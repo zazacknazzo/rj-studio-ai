@@ -422,6 +422,16 @@ AUD01 requires external quarantine/reconciliation before operational restore/egr
 which this ticket does not implement. See [ADR0019](decisions/0019-deterministic-offline-telnyx-sender.md)
 and [validation](architecture/v1-ticket11-validation.md). No production readiness claimed.
 
+The authorized 2026-11-29 continuation adds `telnyx_live_transport.py` as an
+explicit low-level exchange for the same sender/request contract. It verifies
+the signed bytes, uses a fixed TLS endpoint, disables environment proxies and
+retries/redirects, bounds response size and enforces a total HTTP deadline.
+It reads no credentials automatically and is not wired into main, any worker,
+or the offline ASGI composition. Tests intercept its real HTTP client before
+network I/O. This resolves the missing transport library, not the operational
+authority, release, account setup or conversational acceptance gates. See the
+[transport scope](specs/V1-telnyx-live-transport.md).
+
 ## Telnyx Ticket12: isolated offline ASGI ingress
 
 `create_telnyx_offline_app` is an explicit synthetic factory, separate from `main.py`.

@@ -36,3 +36,20 @@ eco, pausa, resultado desconhecido e reinício. Somente então iniciar fase 2.
 O portal autenticado negou WABA e Hosted Embedded Signups pelo nível da conta.
 Após o fluxo GitHub disponível, a avaliação ficou Pending Review (24–48h).
 Esse estado não comprova aprovação futura nem qual nível desbloqueará WhatsApp.
+
+## Continuação humana de 29/11/2026
+
+Revalidação e conclusão da integração autorizadas, incluindo credenciais
+existentes, Computer Use e infraestrutura do projeto. A atualização humana
+identificou o canal privadamente e ampliou a audiência para qualquer pessoa que
+inicie conversa direta com ele. Essa atualização substitui o participante único
+do recorte anterior, sem permitir disparos, campanhas ou merge na main.
+Manter personalidade e Knowledge exatamente como estão. O canal indicado
+coincide com o contato principal publicado no Knowledge: a guarda de telefone
+secundário do teste WAHA anterior não é configuração Telnyx nem autorização para
+ligar aquele runtime. Não trocar silenciosamente de provedor.
+
+Fatia implementável antes da habilitação externa:
+[transporte HTTP explícito](V1-telnyx-live-transport.md), sem wiring de runtime
+nem retirada de quarentena. Falta de conta/chaves/canal validados impede ensaio
+WhatsApp, não autoriza simular entrega ou declarar ambiente conversacional pronto.
