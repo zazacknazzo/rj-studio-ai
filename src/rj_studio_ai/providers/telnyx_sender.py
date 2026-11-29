@@ -1,4 +1,4 @@
-"""Dormant offline Telnyx sender. Only an injected, intercepted exchange is supported."""
+"""Explicit Telnyx sender with an injected exchange; never selected by main."""
 
 import json
 import math
@@ -23,11 +23,12 @@ class TelnyxHttpResponse:
     content_type: str = "application/json"
 
 
-class InterceptedTelnyxExchange(Protocol):
-    """Trusted offline injection; no retries, redirects, credentials or default client.
+class TelnyxExchange(Protocol):
+    """Explicit transport injection; no retries, redirects or default client.
 
-    Implementations must honor the supplied budgets and invoke no external API.
-    This protocol specifies transport behavior; it cannot sandbox arbitrary callables.
+    Offline compositions must inject intercepted exchanges only. A live transport
+    requires a separate operational composition and current authorization. This
+    protocol specifies transport behavior; it cannot sandbox arbitrary callables.
     """
 
     def __call__(
@@ -39,6 +40,10 @@ class InterceptedTelnyxExchange(Protocol):
         retries: Literal[0],
         follow_redirects: Literal[False],
     ) -> TelnyxHttpResponse: ...
+
+
+# Keep historical test consumers compatible; offline factories remain quarantined.
+InterceptedTelnyxExchange = TelnyxExchange
 
 
 class TelnyxOutcomeUnknown(OutboundOutcomeUnknown):
@@ -173,7 +178,7 @@ def _parse_response(response: TelnyxHttpResponse, request: TelnyxRequest) -> Pro
 @dataclass(frozen=True, slots=True, repr=False)
 class TelnyxWhatsAppSender(OutboundMessageSender):
     signer: TelnyxRequestSigner
-    exchange: InterceptedTelnyxExchange
+    exchange: TelnyxExchange
 
     def prepare(self, message: OutboundMessage) -> TelnyxRequest:
         return self.signer.prepare(message)
