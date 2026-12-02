@@ -348,3 +348,21 @@ não renovar autorização nem apagar/reprocessar turnos anteriores. O relatóri
 privado de validação registra os resultados finais sem gerar loop de commits.
 PR17 permanece draft, sem merge. AUD-01/AR-02 continuam abertos sob o aceite já
 registrado; liberdade de resposta não é alteração de escopo operacional.
+
+## Continuidade para o Acer — handoff posterior
+
+O CI46975422495 de7bb2644 concluiu com sucesso nos dois jobs; a execução completa
+correta local passou2608 testes em283,78s. Posteriormente foi publicada v11 só no
+banco privado, com tom mais receptivo, mantendo resposta integral pelo LLM,
+40 fatos e política anterior. O proprietário aprovou essa versão e pediu24/7.
+
+O destino escolhido é Acer Windows10, preservando Windows, com teto autorizado
+de R$50/mês para IA, sem hospedagem paga. A preparação entregue retornou
+`windows_wsl / restart_required`; não há prova de base Docker concluída, migração,
+orçamento mensal implementado ou disponibilidade24/7. A checagem deste handoff
+encontrou Colima parado e portas3000/8001/8765 indisponíveis no Mac. Não herdar
+a frase histórica “ativo” como estado atual.
+
+Retomar em `docs/handoffs/ACER-WINDOWS10-CONTINUE.md`, que reúne escopo,
+autorizações, estado comprovado, fontes do pacote e próximos passos. Os dados
+privados preservados precisam ser conferidos, não recriados a partir da baseline.

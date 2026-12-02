@@ -1,5 +1,9 @@
 # Operação local da Lívia
 
+Para continuar a preparação no Acer Windows10, usar o
+[handoff do Acer](../handoffs/ACER-WINDOWS10-CONTINUE.md) e as fontes em
+`scripts/windows/livia-acer-base/`. Essa base não ativa WhatsApp nem conclui24/7.
+
 O console usa o backend, o adapter WAHA e o pipeline de resposta existentes.
 Ele escuta somente em `http://127.0.0.1:8765`, no computador da operação. Não
 exponha essa porta, o WAHA ou os bancos por túnel ou proxy público.

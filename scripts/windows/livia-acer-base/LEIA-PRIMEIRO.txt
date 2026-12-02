@@ -1,0 +1,48 @@
+LIVIA NO ACER - PREPARAR A BASE MANTENDO O WINDOWS
+
+1. Extraia o ZIP no Acer.
+2. Abra Preparar-Acer.cmd com dois cliques, usando sua conta normal do Windows.
+3. Aceite a solicitacao do proprio Windows para habilitar WSL.
+4. Se pedir reinicio, salve seu trabalho e reinicie quando puder. Depois abra
+   Preparar-Acer.cmd novamente. O pacote nunca reinicia o Acer sozinho.
+5. Ao terminar, cole no chat o arquivo Resultado-Preparacao.txt.
+
+O QUE ESTE PASSO FAZ
+- Habilita/atualiza WSL 2, recurso Microsoft para Linux dentro do Windows.
+- Baixa Ubuntu 24.04 amd64 oficial (aproximadamente 340 MB), confere SHA-256 e
+  importa uma distribuicao separada chamada Livia-Acer, na sua conta Windows.
+- Baixa atualizacoes e Docker Engine do repositorio oficial dentro desse Linux.
+- Em ambiente WSL novo, limita memoria a 2 GB e swap a 2 GB; esses limites
+  sao globais ao WSL. Se ja existir configuracao ou outra distribuicao, para
+  para revisao, em vez de sobrescrever sua configuracao.
+- Grava o resultado ao lado do pacote. Precisa de internet e pode demorar.
+
+O QUE FICA PARA AS PROXIMAS ETAPAS
+A Livia continua no Mac. Este ZIP nao leva chaves, conversas ou sessao e nao
+envia mensagens nem inicia uma segunda atendente. O teto mensal de R$ 50 ainda
+nao foi implementado; no Mac continuam os tetos acumulados anteriores.
+Ainda faltam teste de consumo com a carga real, reinicio sem login,
+recuperacao respeitando pausas, orcamento mensal e migracao com um unico emissor.
+
+MEMORIA
+O relatorio mostrou 3,9 GB utilizaveis, provavelmente de 4 GB instalados.
+Isso permite preparar um teste com cautela; nao prova que a carga cabe em 24/7.
+O consumo observado no Mac era aproximadamente 1,35 GiB no WAHA e 228 MiB
+no backend em uma amostra, sem medir o pico. Windows e WSL precisam de folga.
+Nao sera instalado Docker Desktop. O Windows e seus arquivos sao mantidos.
+
+ARQUIVOS E SEGURANCA
+O Linux e o download ficam em %LOCALAPPDATA%\RJStudioLiviaAcer.
+Nao ha formatacao, reparticionamento ou comando para excluir distribuicoes.
+Nao exponha Docker/WAHA/painel na internet e nao desative antivirus ou firewall.
+Nao coloque credenciais no chat. O resumo omite nomes de conta, IP e chaves.
+O pacote foi validado estaticamente e com simulacoes; a execucao real no Acer
+ainda precisa ser verificada pelo resultado. Este passo nao e operacao definitiva.
+
+FONTES OFICIAIS CONSULTADAS EM 02/12/2026
+https://learn.microsoft.com/en-us/windows/wsl/install
+https://learn.microsoft.com/en-us/windows/wsl/use-custom-distro
+https://learn.microsoft.com/en-us/windows/wsl/systemd
+https://learn.microsoft.com/en-us/windows/wsl/wsl-config
+https://docs.docker.com/engine/install/ubuntu/
+https://cloud-images.ubuntu.com/wsl/releases/24.04/current/SHA256SUMS
