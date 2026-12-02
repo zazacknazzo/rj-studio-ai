@@ -1,7 +1,7 @@
 # Temporary user-approved rollback-risk test, never the SaaS composition.
 services:
   waha:
-    image: rj-livia-waha-webjs:20261126
+    image: rj-livia-waha-webjs:20261202
     build:
       context: ./integrations/waha-webjs
   backend:

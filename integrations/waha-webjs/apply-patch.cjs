@@ -1,4 +1,4 @@
-// Backport the upstream login-route socket fix without replacing vendor guards.
+// Preserve navigation-logout state on the pinned vendor release; keep its guards.
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const patch = require('./socket-patch.json');

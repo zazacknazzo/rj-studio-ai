@@ -35,7 +35,8 @@ const makeNavigate = vm.runInNewContext('(function(){return ' + match[1] + ';})'
   const begin = source.indexOf('    async logout() {');
   const finish = source.indexOf('\n    }\n', begin) + '\n    }'.length;
   assert.ok(begin > 0 && finish > begin);
-  const logout = vm.runInNewContext('({' + source.slice(begin,finish) + '}).logout');
+  const logout = vm.runInNewContext('({' + source.slice(begin,finish) + '}).logout',
+    {setTimeout: callback => {callback();}});
   let deleted = 0;
   await logout.call({pupPage:{evaluate:async()=>{}},
     pupBrowser:{close:async()=>{},isConnected:()=>false},

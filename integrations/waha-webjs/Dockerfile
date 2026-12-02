@@ -1,4 +1,4 @@
-FROM devlikeapro/waha:arm-2026.10.1@sha256:64ecee1e8cea097d8c4b675b4940b12e0b4836ca5923a34633272c263df090fd
+FROM devlikeapro/waha:arm-2026.11.1@sha256:1c2fa502d42b62ba10ee9b623a8090469d6baa47b82b8d6ba23b2f9f8e39341e
 COPY safe-events.cjs /opt/waha-safe-events.cjs
 COPY socket-patch.json apply-patch.cjs verify-patch.cjs verify-logout.cjs /tmp/waha-socket-patch/
 RUN node /tmp/waha-socket-patch/apply-patch.cjs \
