@@ -86,6 +86,29 @@ expanded response details and reading position.
 
 ## Exact next action
 
+User direction at publication: finish publishing only; another agent will finish
+the remaining work. Writing ownership is relinquished after the final normal
+push. Do not repeat live activation or renew the existing authorization.
+
+PR: <https://github.com/zazacknazzo/rj-studio-ai/pull/17>, draft against the
+verified Telnyx baseline, no main merge. Implementation/documentation checkpoint
+`f2319429d775dd7b4acf4b65ef789523b2812235` was pushed and verified. Its CI run
+`46952251488` found the newly catalogued
+[ws advisory GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)
+in the authority fixture dependencies. The follow-up pins transitive `ws` to
+8.23.1 without downgrading Miniflare/Wrangler or weakening the audit. After that
+pin, `npm audit --audit-level=low` reported zero vulnerabilities and all 15
+Node/Worker tests passed again. The earlier 20 Python/workerd integration passes
+precede this dependency pin; inspect the follow-up CI for current Linux evidence.
+
+Remaining for the next agent: check the latest PR CI jobs, complete any final UI
+inspection interrupted by the user's handoff, and finalize user-facing evidence
+files if useful. The Mac launcher and ZIP are in the task's private outputs;
+they were compiled, ad-hoc signed, integrity-checked and opened an authenticated
+Chrome session. They are intentionally outside Git. Browser control was detached
+when restoring the temporary mobile viewport; reattach through fresh inventory
+if an override still needs clearing. No further live state was changed.
+
 ```sh
 git fetch origin
 git status --short --branch
