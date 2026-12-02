@@ -60,6 +60,7 @@ class MessageResponder:
         retry_backoff_seconds: float = 0.1,
         minimum_generation_budget_seconds: float = 0.1,
         completion_delivery_state: DeliveryState = DeliveryState.UNKNOWN,
+        on_finalized: Callable | None = None,
     ) -> None:
         if not safe_failure_reply.strip():
             raise ValueError("Safe failure reply must not be empty")
@@ -79,6 +80,7 @@ class MessageResponder:
         }:
             raise ValueError("Invalid initial Outbound Delivery state")
         self._completion_delivery_state = completion_delivery_state
+        self._on_finalized = on_finalized
 
     def handle(
         self,
@@ -293,13 +295,21 @@ class MessageResponder:
             self._release_for_retryable_failure(claim, deadline)
             raise RetryableWebhookError("Generation provider is unavailable") from error
 
-        return self._complete_owned_reply(
+        result = self._complete_owned_reply(
             claim,
             reply_body,
             deadline,
             handoff_reason=handoff_reason,
             appointment_intake=intake_update,
         )
+        if self._on_finalized is not None:
+            self._on_finalized(
+                claim.inbound_message_id,
+                context,
+                None if generated.trusted_reply is not None else finalized,
+                handoff_reason,
+            )
+        return result
 
     def _build_context(
         self,

@@ -50,6 +50,9 @@ class ConversationContext:
     knowledge: tuple[SalonKnowledgeFact, ...]
     history_may_be_incomplete: bool = False
     appointment_intake: AppointmentIntake | None = None
+    knowledge_version: int | None = None
+    personality_version: int | None = None
+    personality_instructions: str = ""
 
 
 class ConversationContextBuilder:

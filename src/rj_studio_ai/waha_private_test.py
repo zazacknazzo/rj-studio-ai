@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from rj_studio_ai.delivery import OutboundDeliveryExecutor
 from rj_studio_ai.waha_authority import AuthorityClosed, encoded
@@ -45,7 +46,18 @@ class LocalTestAuthority:
 
     @classmethod
     def prepare(
-        cls, path, *, key, scope, head, sequence, participant, deadline, audience="allowlist"
+        cls,
+        path,
+        *,
+        key,
+        scope,
+        head,
+        sequence,
+        participant,
+        deadline,
+        audience="allowlist",
+        operation_mode="private",
+        risk_authorization=None,
     ):
         require(audience in {"allowlist", "all_direct"}, "invalid_audience")
         authority = cls(path, key=key, scope=scope)
@@ -66,6 +78,8 @@ class LocalTestAuthority:
             participant=participant,
             audience=audience,
             deadline=deadline,
+            operation_mode=operation_mode,
+            risk_authorization=risk_authorization,
         )
         authority._append(state, exclusive=True)
         return authority
@@ -163,6 +177,14 @@ class LocalTestAuthority:
 
     def activate(self):
         def mutate(s):
+            if s.get("operation_mode", "private") == "supervised":
+                require(
+                    s.get("audience") == "all_direct"
+                    and isinstance(s.get("risk_authorization"), dict)
+                    and s["risk_authorization"].get("joint_rollback_accepted") is True
+                    and s["risk_authorization"].get("commercial_supervised_authorized") is True,
+                    "commercial_risk_authorization_required",
+                )
             require(
                 s["boot"] == self.boot_id
                 and s["epoch"] == self.epoch
@@ -176,6 +198,19 @@ class LocalTestAuthority:
                 "private_test_activation_denied",
             )
             s.update(enabled=True, paused=False, killed=False, grant=None)
+
+        return self._change(mutate)
+
+    def deactivate(self, *, emergency=False):
+        def mutate(s):
+            require(
+                s["boot"] == self.boot_id and s["epoch"] == self.epoch,
+                "private_test_boot_superseded",
+            )
+            s.update(enabled=False, paused=True, grant=None)
+            if emergency:
+                s["killed"] = True
+                s["deadline"] = 0
 
         return self._change(mutate)
 
@@ -346,9 +381,19 @@ class LocalTestAuthority:
 
 class PrivateTestStore(CloudflareWahaStore):
     def generation_channel_is_available(self, **kwargs):
-        return self.authority.active(
-            self.authority.current()
-        ) and super().generation_channel_is_available(**kwargs)
+        state = self.authority.current()
+        with self._connect(kwargs.get("lock_timeout")) as c:
+            row = c.execute(
+                "SELECT v.customer_address FROM conversations v JOIN messages m "
+                "ON m.conversation_id=v.id WHERE m.id=?",
+                (kwargs["inbound_message_id"],),
+            ).fetchone()
+        return bool(
+            row
+            and self.authority.active(state)
+            and self.authority.permits_participant(state, self.participant_identity(row[0]))
+            and super().generation_channel_is_available(**kwargs)
+        )
 
     def claim_next_delivery(self, **kwargs):
         if kwargs.get("provider") != "waha":
@@ -388,43 +433,72 @@ class PrivateTestStore(CloudflareWahaStore):
 
     def egress_status(self):
         state = self.authority.current()
-        enabled = not self.journal.paused and self.authority.active(state)
+        enabled = (
+            not self.journal.paused and not self.journal.unresolved and self.authority.active(state)
+        )
         return dict(
             egress=enabled,
             egress_blockers=[] if enabled else ["private_test_paused_or_exhausted"],
             authority_epoch=state["epoch"],
-            mode="temporary_private_test",
+            mode="temporary_supervised_waha"
+            if state.get("operation_mode") == "supervised"
+            else "temporary_private_test",
+            operation_mode=state.get("operation_mode", "private"),
+            commercial_supervised_authorized=bool(
+                (state.get("risk_authorization") or {}).get("commercial_supervised_authorized")
+            ),
             audience=state.get("audience", "allowlist"),
             saas_egress_blockers=["AUD-01", "AR-02"],
             test_expires_at=state["deadline"],
             test_intents=len(state["intents"]),
             test_limit=20,
             joint_rollback_protected=False,
+            generation_available=enabled
+            and self.journal.calls < 20
+            and self.journal.reserved_tokens < 500_000
+            and self.journal.reserved_microusd < 1_000_000,
         )
 
 
-def create_waha_private_test_app():
-    settings = WahaSettings(_env_file=".env.b1")
-    cfg_path = Path("/authority/runtime.json")
+def create_waha_private_test_app(settings=None, *, cfg_path=None):
+    settings = settings or WahaSettings(_env_file=".env.b1")
+    cfg_path = Path(cfg_path or "/authority/runtime.json")
     require(
         cfg_path.is_file() and not cfg_path.stat().st_mode & 0o077,
         "private_test_configuration_required",
     )
     cfg = json.loads(cfg_path.read_text())
     authority = LocalTestAuthority(
-        Path("/authority/ledger.jsonl"), key=settings.waha_journal_key, scope=cfg["scope"]
+        cfg_path.parent / "ledger.jsonl", key=settings.waha_journal_key, scope=cfg["scope"]
     )
     require(
         authority.read().get("audience", "allowlist") == settings.waha_audience,
         "authority_audience_mismatch",
     )
+    require(
+        authority.read().get("operation_mode", "private") == settings.waha_operation_mode,
+        "authority_operation_mode_mismatch",
+    )
+    if settings.waha_operation_mode == "supervised":
+        require(
+            settings.waha_audience == "all_direct" and settings.waha_joint_rollback_accepted,
+            "commercial_risk_authorization_required",
+        )
     parts = {}
 
     def pipeline(s):
         def journal(*args, **kwargs):
             return AnchoredWahaJournal(*args, authority=authority, **kwargs)
 
-        return build_waha_pipeline(s, journal_factory=journal, store_factory=PrivateTestStore)
+        store_type = PrivateTestStore
+        if s.salon_knowledge_versions_path is not None:
+            from rj_studio_ai.operational_intelligence import FragmentBatchingMixin
+
+            class OperationalPrivateStore(FragmentBatchingMixin, PrivateTestStore):
+                pass
+
+            store_type = OperationalPrivateStore
+        return build_waha_pipeline(s, journal_factory=journal, store_factory=store_type)
 
     def outbound(adapter, journal, store, api):
         parts.update(adapter=adapter, journal=journal, store=store, api=api)
@@ -440,6 +514,91 @@ def create_waha_private_test_app():
 
     app = create_waha_app(settings, pipeline_builder=pipeline, outbound_factory=outbound)
 
+    @app.exception_handler(AuthorityClosed)
+    async def authority_closed(request, error):
+        import re
+
+        code = str(error)
+        if not re.fullmatch(r"[a-z0-9_]{1,100}", code):
+            code = "authority_unavailable"
+        return JSONResponse({"detail": code}, status_code=409)
+
+    @app.post("/ops/waha/emergency")
+    def emergency(request: Request):
+        if not hmac.compare_digest(
+            request.headers.get("authorization", ""), "Bearer " + settings.waha_operator_token
+        ):
+            raise HTTPException(403, "operator_authentication")
+        with parts["journal"].lock:
+            authority.deactivate(emergency=True)
+            parts["journal"].change("pause")
+        return {"paused": True, "killed": True, "in_flight_possible": True}
+
+    @app.post("/ops/waha/private-test/window")
+    async def authorize_window(request: Request):
+        if not hmac.compare_digest(
+            request.headers.get("authorization", ""), "Bearer " + settings.waha_operator_token
+        ):
+            raise HTTPException(403, "operator_authentication")
+        data = await request.json()
+        minutes = data.get("minutes")
+        if (
+            settings.salon_knowledge_versions_path is None
+            or (
+                settings.waha_audience != "allowlist"
+                and not (
+                    settings.waha_operation_mode == "supervised"
+                    and settings.waha_joint_rollback_accepted
+                    and data.get("commercial_supervised_authorized") is True
+                )
+            )
+            or data.get("acknowledge_joint_rollback") is not True
+            or type(minutes) is not int
+            or not 1 <= minutes <= 60
+        ):
+            raise HTTPException(409, "explicit_bounded_private_authorization_required")
+        with parts["journal"].lock:
+            require(parts["journal"].paused, "pause_before_authorizing_window")
+            require(not parts["journal"].unresolved, "unresolved_model_call_requires_review")
+            require(
+                parts["journal"].calls < 20
+                and parts["journal"].reserved_tokens < 500_000
+                and parts["journal"].reserved_microusd < 1_000_000,
+                "cumulative_budget_exhausted",
+            )
+
+            def mutate(s):
+                require(
+                    s["boot"] == authority.boot_id and s["epoch"] == authority.epoch,
+                    "private_test_boot_superseded",
+                )
+                if settings.waha_operation_mode == "supervised":
+                    require(
+                        (s.get("risk_authorization") or {}).get("commercial_supervised_authorized")
+                        is True,
+                        "commercial_risk_authorization_required",
+                    )
+                require(
+                    not any(i["outcome"] == "unknown" for i in s["intents"].values()),
+                    "unknown_delivery_requires_reconciliation",
+                )
+                s.update(
+                    deadline=int(time() * 1000) + minutes * 60_000,
+                    enabled=False,
+                    paused=True,
+                    killed=True,
+                    grant=None,
+                )
+
+            state = authority._change(mutate)
+        return {
+            "authorized_until": state["deadline"],
+            "max_replies": 20,
+            "calls_preserved": parts["journal"].calls,
+            "commercial_authorized": settings.waha_operation_mode == "supervised",
+        }
+
+    @app.post("/ops/waha/activate")
     @app.post("/ops/waha/private-test/start")
     def activate(request: Request):
         if not hmac.compare_digest(
@@ -463,7 +622,9 @@ def create_waha_private_test_app():
         parts["store"].egress_status()
         return {
             "active": True,
-            "scope": "temporary_private_test",
+            "scope": "temporary_supervised_waha"
+            if settings.waha_operation_mode == "supervised"
+            else "temporary_private_test",
             "audience": settings.waha_audience,
             "max_replies": 20,
             "joint_rollback_protected": False,

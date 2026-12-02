@@ -117,6 +117,8 @@ def decision_instructions(context):
         f"\n\n{APPOINTMENT_EXTRACTION_INSTRUCTIONS}"
     )
     prompt += "\n\n" + appointment_constraints(context.appointment_intake)
+    if context.personality_instructions:
+        prompt += "\n\n" + context.personality_instructions
     if context.history_may_be_incomplete:
         prompt += (
             " O histórico anterior pode estar incompleto; não deduza o que falta "

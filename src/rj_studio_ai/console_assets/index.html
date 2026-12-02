@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Lívia · RJ Studio</title>
+    <link rel="stylesheet" href="/assets/console.css" />
+    <script src="/assets/console.js" defer></script>
+  </head>
+  <body>
+    <div id="login" class="login-screen" hidden>
+      <div class="login-panel">
+        <div class="monogram">RJ</div>
+        <h1>O atendimento começa aqui.</h1>
+        <p>
+          Esta é a área privada da Lívia no RJ Studio. Abra pelo aplicativo
+          <strong>Lívia Operação</strong> neste Mac para entrar com segurança.
+        </p>
+        <p id="login-message" class="muted">
+          A sessão administrativa dura até oito horas.
+        </p>
+      </div>
+    </div>
+    <div id="application" class="app" hidden>
+      <aside class="sidebar">
+        <a class="brand" href="#overview"
+          ><span class="monogram">RJ</span
+          ><span>RJ Studio<small>OPERAÇÃO DA LÍVIA</small></span></a
+        >
+        <nav aria-label="Principal">
+          <button data-view="overview" class="nav active">Atendimento</button>
+          <button data-view="conversations" class="nav">Conversas reais</button>
+          <button data-view="intelligence" class="nav">
+            Inteligência da Lívia
+          </button>
+        </nav>
+        <div class="sidebar-note">
+          <span class="privacy-mark">Área privada</span>
+          <p>WhatsApp verdadeiro.<br />Equipe no controle.</p>
+        </div>
+        <button id="logout" class="quiet">Sair da administração</button>
+      </aside>
+      <main>
+        <header class="topbar">
+          <div>
+            <span class="eyebrow">RJ STUDIO DE BELEZA</span>
+            <h1 id="page-title">Atendimento</h1>
+          </div>
+          <div class="top-status">
+            <span id="connection-badge" class="badge">Verificando conexão</span
+            ><span id="last-refresh" class="muted small"></span>
+          </div>
+        </header>
+        <div id="notice" class="notice" role="status" hidden></div>
+        <section id="overview" class="view">
+          <div class="operation-hero panel">
+            <div>
+              <span class="eyebrow">LÍVIA NO WHATSAPP</span>
+              <h2 id="livia-state">Vamos preparar o atendimento.</h2>
+              <p id="state-description">
+                Conecte o WhatsApp e confira a conta antes de ativar as
+                respostas.
+              </p>
+              <div class="inline-meta">
+                <span id="provider-label">Provedor WAHA</span
+                ><span id="phone-label">Número não verificado</span>
+              </div>
+            </div>
+            <div class="hero-actions">
+              <button
+                class="primary"
+                data-action="connect"
+                id="primary-connect"
+              >
+                Conectar WhatsApp
+              </button>
+              <button class="primary" id="open-activation">Ativar Lívia</button
+              ><button data-action="pause">Pausar Lívia</button>
+            </div>
+          </div>
+          <div class="operation-grid">
+            <section class="panel connection-panel">
+              <div class="section-head">
+                <div>
+                  <span class="eyebrow">CONEXÃO RÁPIDA</span>
+                  <h2>Seu WhatsApp, aqui.</h2>
+                </div>
+                <span id="backend-badge" class="badge neutral">Backend</span>
+              </div>
+              <div id="qr-area" class="qr-area" hidden>
+                <div class="qr-image">
+                  <img
+                    id="qr-image"
+                    alt="QR Code temporário para conectar o WhatsApp Business"
+                    hidden
+                  /><span id="qr-placeholder">Aguardando QR Code…</span>
+                </div>
+                <ol>
+                  <li>Abra o WhatsApp Business da conta esperada.</li>
+                  <li>
+                    Entre em <strong>Aparelhos conectados</strong> e escolha
+                    <strong>Conectar aparelho</strong>.
+                  </li>
+                  <li>
+                    Escaneie este código. A confirmação aparece aqui
+                    automaticamente.
+                  </li>
+                </ol>
+                <p class="small muted">
+                  O QR é temporário, autenticado e exibido somente nesta sessão.
+                </p>
+              </div>
+              <form id="scope-form" class="form-grid">
+                <label
+                  >Provedor<select id="provider-select">
+                    <option value="waha">WAHA</option>
+                    <option disabled>Telnyx · pendente na conta</option>
+                  </select></label
+                >
+                <label
+                  >Número esperado da conta<input
+                    id="expected-phone"
+                    type="tel"
+                    placeholder="+5511999999999"
+                    required
+                    pattern="\+[1-9][0-9]{7,14}"
+                  /><small
+                    >Use o formato internacional, começando com +55.</small
+                  ></label
+                >
+                <label
+                  >Modo de atendimento<select id="operation-mode">
+                    <option value="private">Teste privado no WhatsApp</option>
+                    <option value="supervised">Comercial supervisionado</option>
+                  </select></label
+                >
+                <label id="participant-label"
+                  >WhatsApp autorizado para o teste<input
+                    id="test-participant"
+                    type="tel"
+                    required
+                    pattern="\+[1-9][0-9]{7,14}"
+                  /><small
+                    >Somente este contato poderá conversar com a Lívia.</small
+                  ></label
+                >
+                <p id="mode-description" class="help-block">
+                  Teste privado com limite de 20 chamadas acumuladas. Novas
+                  janelas exigem autorização explícita.
+                </p>
+                <label id="supervised-risk-line" class="checkbox" hidden>
+                  <input id="supervised-risk-ack" type="checkbox" />
+                  Autorizo o comercial supervisionado temporário, somente para
+                  conversas individuais iniciadas pelos clientes, aceitando
+                  especificamente o risco de restauração conjunta AUD-01/AR-02.
+                  Não autorizo disparos ou mensagens espontâneas.
+                </label>
+                <button type="submit">Confirmar conta e escopo</button>
+              </form>
+              <div class="control-row">
+                <button data-action="test">Testar conexão</button
+                ><button data-action="reconnect">Reconectar</button
+                ><button data-action="disconnect" class="quiet">
+                  Desconectar WhatsApp
+                </button>
+              </div>
+              <p class="small muted">
+                Pausar suspende a automação e mantém o WhatsApp conectado.
+                Desconectar para a sessão do provedor, preservando o pareamento.
+              </p>
+            </section>
+            <div class="operation-side">
+              <section class="panel">
+                <span class="eyebrow">ACOMPANHAMENTO</span>
+                <h2>Últimos movimentos</h2>
+                <div class="activity-item">
+                  <span class="label">Mensagem recebida</span>
+                  <p id="last-inbound">Nenhuma mensagem registrada.</p>
+                  <small id="last-inbound-at"></small>
+                </div>
+                <div class="activity-item">
+                  <span class="label">Resposta preparada / enviada</span>
+                  <p id="last-reply">Nenhuma resposta registrada.</p>
+                  <small id="last-reply-at"></small>
+                </div>
+                <div class="activity-item">
+                  <span class="label">Entrega confirmada</span>
+                  <p id="last-delivered">Nenhuma entrega confirmada.</p>
+                  <small id="last-delivered-at"></small>
+                </div>
+                <button class="text-button" data-view="conversations">
+                  Acompanhar conversas
+                </button>
+              </section>
+              <section class="panel usage">
+                <div class="section-head">
+                  <h2>Consumo OpenAI</h2>
+                  <span id="knowledge-pill" class="badge neutral"
+                    >Knowledge</span
+                  >
+                </div>
+                <div class="usage-number">
+                  <strong id="usage-calls">0</strong
+                  ><span>chamadas reservadas de 20</span>
+                </div>
+                <progress
+                  id="usage-progress"
+                  max="20"
+                  value="0"
+                  aria-label="Chamadas reservadas"
+                ></progress>
+                <div class="usage-details">
+                  <span
+                    >Tokens observados
+                    <strong id="usage-tokens">0</strong></span
+                  ><span
+                    >Reserva máxima acumulada
+                    <strong id="usage-cost">US$ 0</strong></span
+                  >
+                </div>
+                <p class="small muted">
+                  A reserva usa a tabela versionada do projeto. Custo faturado
+                  não reconciliado. Limites globais: 500 mil tokens e US$ 1
+                  reservado.
+                </p>
+                <p id="window-state" class="small"></p>
+              </section>
+            </div>
+          </div>
+          <section class="panel guard-panel">
+            <div>
+              <h2>Operação comercial supervisionada</h2>
+              <p id="commercial-state">
+                Confirme o escopo e a autorização da operação supervisionada.
+              </p>
+              <details>
+                <summary>Ver pendências AUD-01 / AR-02</summary>
+                <p>
+                  O ledger local protege reinícios comuns, mas a restauração
+                  conjunta de banco, journal e ledger pode perder autorizações e
+                  consumo. A exceção temporária supervisionada exige aceite
+                  específico desse risco e mantém limites acumulados. A
+                  autoridade e a testemunha independentes continuam pendentes.
+                </p>
+              </details>
+            </div>
+            <button class="danger" data-action="emergency">
+              Desligamento emergencial
+            </button>
+          </section>
+          <section id="errors-panel" class="panel errors" hidden>
+            <h2>Ocorrências operacionais</h2>
+            <ul id="errors-list"></ul>
+          </section>
+        </section>
+        <section id="conversations" class="view" hidden>
+          <div class="section-head">
+            <p class="muted">
+              Acompanhe mensagens e entregas do WhatsApp. Para responder
+              manualmente, pause a conversa primeiro.
+            </p>
+            <a href="/admin/regressions" class="button">Exportar avaliações</a>
+          </div>
+          <div class="conversations-layout panel">
+            <div id="conversation-list" class="conversation-list">
+              <p class="empty">Nenhuma conversa neste escopo.</p>
+            </div>
+            <div class="conversation-detail">
+              <div id="conversation-header" class="conversation-header" hidden>
+                <div>
+                  <h2 id="conversation-name"></h2>
+                  <span id="conversation-state" class="small"></span>
+                </div>
+                <div class="control-row">
+                  <button id="pause-conversation">Pausar conversa</button
+                  ><button id="resume-conversation">Retomar conversa</button>
+                  <button id="release-handoff" hidden>
+                    Encerrar encaminhamento
+                  </button>
+                </div>
+              </div>
+              <div id="message-list" class="message-list">
+                <div class="empty">
+                  <h2>As conversas acontecem no WhatsApp.</h2>
+                  <p>
+                    Selecione uma conversa para acompanhar o atendimento e
+                    avaliar as respostas da Lívia.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="reconciliation-panel" class="panel" hidden>
+            <h2>Envios para verificar</h2>
+            <p class="muted">
+              A verificação procura a confirmação original do envio. Nenhuma
+              mensagem será reenviada. Sem essa evidência, o bloqueio permanece.
+            </p>
+            <div id="reconciliation-list"></div>
+          </div>
+        </section>
+        <section id="intelligence" class="view" hidden>
+          <div class="section-head">
+            <p class="muted">
+              Fatos aprovados e o jeito de atender, no mesmo pipeline do
+              WhatsApp.
+            </p>
+            <span id="active-version-label" class="badge"></span>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Inteligência">
+            <button role="tab" aria-selected="true" data-intel="facts">
+              Knowledge</button
+            ><button role="tab" aria-selected="false" data-intel="personality">
+              Personalidade</button
+            ><button role="tab" aria-selected="false" data-intel="imports">
+              Importações Tally</button
+            ><button role="tab" aria-selected="false" data-intel="versions">
+              Versões e publicação
+            </button>
+          </div>
+          <div id="facts-tab" class="intel-tab">
+            <div class="section-head">
+              <div>
+                <h2>Conhecimento do salão</h2>
+                <p class="muted small">
+                  Alterações criam um rascunho. Fatos pendentes não são
+                  utilizados no atendimento.
+                </p>
+              </div>
+              <button id="add-fact">Adicionar informação</button>
+            </div>
+            <div class="filter-row">
+              <label class="search-label"
+                >Buscar fatos<input
+                  id="fact-search"
+                  type="search"
+                  placeholder="Serviço, preço, política…" /></label
+              ><span id="fact-count" class="muted"></span>
+            </div>
+            <div id="facts-list" class="facts-list"></div>
+            <div class="save-bar">
+              <span id="draft-status">Nenhuma alteração pendente.</span
+              ><button class="primary save-knowledge">Salvar versão</button>
+            </div>
+          </div>
+          <div id="personality-tab" class="intel-tab panel" hidden>
+            <h2>O jeito da Lívia</h2>
+            <p class="muted">
+              Estas preferências orientam o atendimento; fatos, segurança e
+              limites de agendamento continuam validados pelo sistema.
+            </p>
+            <div class="form-grid three-columns">
+              <label
+                >Tom de voz<select id="persona-tone">
+                  <option value="adaptavel">
+                    Adaptável ao jeito da cliente
+                  </option>
+                  <option value="elegante">Elegante e profissional</option>
+                  <option value="acolhedor">Acolhedor e próximo</option>
+                  <option value="direto">Direto e objetivo</option>
+                </select></label
+              ><label
+                >Emojis<select id="persona-emojis">
+                  <option value="poucos">Poucos, quando fizer sentido</option>
+                  <option value="nenhum">Nenhum</option>
+                  <option value="adaptavel">Acompanhar a cliente</option>
+                </select></label
+              ><label
+                >Extensão das respostas<select id="persona-length">
+                  <option value="adaptavel">
+                    Curtas; completas quando necessário
+                  </option>
+                  <option value="curta">Curtas, uma pergunta por vez</option>
+                  <option value="detalhada">Mais detalhadas quando útil</option>
+                </select></label
+              >
+            </div>
+            <label
+              >Estratégia comercial<textarea
+                id="persona-strategy"
+                maxlength="1800"
+                rows="5"
+                placeholder="Como qualificar, acolher objeções e conduzir até o encaminhamento para agendamento."
+              ></textarea></label
+            ><label
+              >Expressões preferidas ou a evitar<textarea
+                id="persona-expressions"
+                maxlength="600"
+                rows="3"
+              ></textarea>
+            </label>
+            <div class="section-head">
+              <h3>Exemplos de atendimento</h3>
+              <button id="add-example">Adicionar exemplo</button>
+            </div>
+            <p class="small muted">
+              Use exemplos fictícios. Os exemplos ensinam estilo e não autorizam
+              preços ou serviços.
+            </p>
+            <div id="examples-list"></div>
+            <div class="save-bar">
+              <span
+                >Publicar a versão aplica estas preferências às próximas
+                gerações.</span
+              ><button class="primary save-knowledge">Salvar versão</button>
+            </div>
+          </div>
+          <div id="imports-tab" class="intel-tab" hidden>
+            <section class="panel">
+              <h2>Respostas da fundadora</h2>
+              <p>
+                Importe a exportação JSON do formulário
+                <a
+                  href="https://tally.so/r/8NQPEk"
+                  target="_blank"
+                  rel="noreferrer"
+                  >Knowledge da Lívia</a
+                >. As respostas serão propostas para revisão, sem publicação
+                automática.
+              </p>
+              <label class="file-label"
+                >Selecionar arquivo JSON<input
+                  type="file"
+                  id="tally-file"
+                  accept="application/json,.json"
+              /></label>
+              <p class="small muted">
+                Confirmações curtas precisam manter a referência à pergunta e ao
+                cadastro que foi confirmado. Conflitos e campos em branco
+                continuam pendentes.
+              </p>
+            </section>
+            <div id="imports-list"></div>
+          </div>
+          <div id="versions-tab" class="intel-tab" hidden>
+            <div class="versions-layout">
+              <section class="panel">
+                <h2>Histórico preservado</h2>
+                <div id="versions-list"></div>
+              </section>
+              <section class="panel">
+                <h2 id="version-title">Revisar alterações</h2>
+                <pre id="version-diff">
+Selecione uma versão para comparar com a publicada.</pre
+                >
+                <div id="approval-area" hidden>
+                  <button id="edit-selected-version">Editar esta versão</button
+                  ><label
+                    >Nome de quem aprova<input
+                      id="approval-actor"
+                      maxlength="80"
+                      placeholder="Responsável pelo salão"
+                  /></label>
+                  <div id="pending-approvals"></div>
+                  <label class="checkbox"
+                    ><input id="publish-confirm" type="checkbox" />Revisei
+                    fontes, preços, condições e pendências desta versão.</label
+                  ><button id="publish-version" class="primary">
+                    Publicar versão aprovada</button
+                  ><button id="rollback-version" hidden>
+                    Restaurar esta versão
+                  </button>
+                  <p class="small muted">
+                    Publicar ou restaurar pausa a Lívia. Retome após conferir o
+                    novo conteúdo. Mensagens já em envio podem concluir.
+                  </p>
+                </div>
+              </section>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <dialog id="fact-dialog">
+      <form id="fact-form">
+        <div class="section-head">
+          <h2>Informação do salão</h2>
+          <button type="button" data-close="fact-dialog" class="quiet">
+            Fechar
+          </button>
+        </div>
+        <label
+          >Identificador<input
+            id="fact-id"
+            required
+            pattern="[a-z0-9][a-z0-9-]*"
+            minlength="3"
+            maxlength="100"
+        /></label>
+        <div class="form-grid two-columns">
+          <label
+            >Categoria<select id="fact-category">
+              <option value="service">Serviço / disponibilidade</option>
+              <option value="price">Preço / condição</option>
+              <option value="policy">Política comercial</option>
+              <option value="identity">Institucional</option>
+              <option value="location">Localização</option>
+              <option value="channel">Canal oficial</option>
+              <option value="hours">Horários</option>
+              <option value="professional">Profissional</option>
+              <option value="handoff_condition">Encaminhamento humano</option>
+            </select></label
+          ><label
+            >Natureza<select id="fact-type">
+              <option value="operational_commercial">
+                Operacional / comercial
+              </option>
+              <option value="technical">Técnica</option>
+            </select></label
+          >
+        </div>
+        <label
+          >Assuntos e termos de busca<input
+            id="fact-topic"
+            required
+            maxlength="300" /></label
+        ><label
+          >Fato atômico ou condição<textarea
+            id="fact-statement"
+            required
+            rows="5"
+            maxlength="2000"
+          ></textarea></label
+        ><label
+          >Fonte verificável<textarea
+            id="fact-source"
+            required
+            rows="2"
+            maxlength="1200"
+          ></textarea>
+        </label>
+        <div id="technical-validation" hidden>
+          <p class="small">
+            Conhecimento técnico aprovado exige validação profissional
+            registrada.
+          </p>
+          <label class="checkbox"
+            ><input id="validator-joelma" type="checkbox" />Validado por
+            Joelma</label
+          ><label class="checkbox"
+            ><input id="validator-rogerio" type="checkbox" />Validado por
+            Rogério</label
+          >
+        </div>
+        <label class="checkbox"
+          ><input id="fact-consultation" type="checkbox" />Este serviço exige
+          consulta humana antes de orientar.</label
+        ><label id="fact-policies-label"
+          >IDs de políticas obrigatórias deste serviço<input
+            id="fact-policies"
+            placeholder="politica-avaliacao, politica-orcamento"
+        /></label>
+        <p class="small muted">
+          Preço e disponibilidade são fatos distintos. Editar um fato retira sua
+          aprovação até uma nova revisão.
+        </p>
+        <button class="primary" type="submit">Adicionar ao rascunho</button>
+      </form>
+    </dialog>
+    <dialog id="activation-dialog">
+      <div class="section-head">
+        <h2 id="activation-title">Ativar teste privado</h2>
+        <button data-close="activation-dialog" class="quiet">Fechar</button>
+      </div>
+      <p id="activation-description">
+        A Lívia responderá apenas ao contato de teste confirmado, pelo WhatsApp
+        verdadeiro.
+      </p>
+      <p>
+        Limite acumulado de 20 chamadas, 500 mil tokens e US$ 1 reservado. A
+        janela autorizada dura até uma hora.
+      </p>
+      <div class="help-block">
+        <strong>Limitação da autoridade local</strong>
+        <p>
+          A restauração conjunta de banco, journal e ledger ainda pode perder
+          registros de autorização, revogação e consumo. Esse risco é diferente
+          do risco de restrição do WAHA. A operação comercial exige o aceite
+          específico da exceção temporária.
+        </p>
+      </div>
+      <label class="checkbox"
+        ><input id="risk-ack" type="checkbox" /><span id="activation-consent"
+          >Autorizo uma hora de teste privado com esse contato e aceito
+          especificamente a limitação de restauração conjunta acima.</span
+        ></label
+      ><button id="confirm-activation" class="primary">
+        Autorizar janela e ativar</button
+      ><button data-action="resume">Retomar janela já autorizada</button>
+    </dialog>
+    <dialog id="handoff-dialog">
+      <div class="section-head">
+        <h2>Encerrar encaminhamento humano</h2>
+        <button data-close="handoff-dialog" class="quiet">Fechar</button>
+      </div>
+      <p>
+        Confirme que a equipe concluiu o atendimento desta conversa. Somente
+        novas mensagens poderão receber respostas; mensagens anteriores não
+        serão reprocessadas. Uma pausa manual continuará ativa até ser retomada.
+      </p>
+      <button id="confirm-handoff-release" class="primary">
+        Confirmar encerramento
+      </button>
+    </dialog>
+    <dialog id="feedback-dialog">
+      <div class="section-head">
+        <h2>Avaliar resposta da Lívia</h2>
+        <button data-close="feedback-dialog" class="quiet">Fechar</button>
+      </div>
+      <form id="feedback-form">
+        <label
+          >Avaliação<select id="feedback-rating">
+            <option value="good">Boa</option>
+            <option value="bad">Ruim</option>
+            <option value="correction">Precisa de correção</option>
+          </select></label
+        ><label
+          >Como deveria responder?<textarea
+            id="feedback-ideal"
+            maxlength="1600"
+            rows="5"
+          ></textarea></label
+        ><label
+          >Observação<textarea
+            id="feedback-note"
+            maxlength="800"
+            rows="2"
+          ></textarea>
+        </label>
+        <p class="small muted">
+          Este registro prepara melhorias e casos de regressão. Não altera fatos
+          nem treina automaticamente a Lívia.
+        </p>
+        <button class="primary" type="submit">Salvar avaliação</button>
+      </form>
+    </dialog>
+    <div id="busy" class="busy" role="status" hidden>
+      <span class="spinner"></span
+      ><span id="busy-label">Aplicando operação…</span>
+    </div>
+  </body>
+</html>
