@@ -222,3 +222,37 @@ comercial ao vivo.
 A publicação deste checkpoint ainda requer push normal e conferência do CI da
 SHA remota. A autorização persistente segue ausente no ambiente real. Não
 confundir opção implementada/testada com autorização,envio ou entrega ao vivo.
+
+### Publicação e prova real após upgrade
+
+Commit de implementação publicado e SHA remota conferida:
+`042b5f456071d2500f493915e2708f6534bca4e6`.
+PR17 atualizado e mantido em rascunho. Main e baseline Telnyx não foram alteradas.
+CI desse checkpoint: run46959491045; fixtures Cloudflare já concluídas com
+sucesso, job offline ainda executando no momento deste registro. Consultar CI
+da SHA final após o push documental; resultado final fica também no relatório
+privado de validação. Não transformar esse estado intermediário em CI aprovado.
+
+O proprietário executou dois turnos reais após o upgrade e confirmou ambos os
+recebimentos nesta conversa. A pergunta geral de progressiva produziu a tabela
+aprovada e uma pergunta de comprimento: uma tentativa, delivered, sem conflito,
+5.094ms. Na mesma conversa, informou cabelo longo. O modelo propôs e o parser
+aceitou: “Para cabelo longo, o valor de Escova progressiva é R$ 250,00”.
+Backend: uma tentativa, delivered, sem conflito, 5.768ms, gpt-6.1-sol, Knowledge e
+personalidade v4, somente a célula aprovada de longo no trace. Isso comprova
+continuidade e realização linguística restrita nesses turnos, não toda a bateria
+comercial. Nenhum envio de teste foi originado pelo agente para clientes.
+
+Após os dois testes: 14 chamadas reservadas, 279.789 tokens, 806.996 microusd,
+12 intentos, nenhum unresolved, autorização temporária ainda ativa até17:58:15
+BRT. A política persistente local continua ausente e depende de aprovação
+específica dos tetos e do risco residual; não presumir aceite pela dispensa de
+custodiante independente. Proposta revisável:100 chamadas,1 milhão de tokens,
+US$5 de reserva e100 intentos totais, incluindo o consumo anterior.
+
+Próxima ação: conferir o CI da SHA final publicada, consultar o status real e,
+com aprovação específica da política, registrar os tetos via console autenticado
+(que deixa pausado) e retomar em ação separada. Não chamar a rota de nova janela
+para simular persistência. Próximos testes reais seguem roteiro privado de
+objeções,agendamento,fragmentos,intervenção e falhas controladas. Não publicar
+fatos novos ou inferir serviços técnicos sem a aprovação pertinente.
