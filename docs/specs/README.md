@@ -1,5 +1,8 @@
 # Version Specifications
 
+- [Console e operação WAHA](WAHA-OPERATIONS.md): approved pela missão de
+  02/12/2026; exceção comercial temporária e supervisionada no ADR 0024.
+
 Estado atual da série Telnyx em22/11/2026: Tickets01–12 aprovados somente OFFLINE;
 Ticket13 autorizado somente para preparação/testes offline conforme issue11.
 Restrições a tickets posteriores nos itens antigos abaixo são HISTÓRICAS, não o

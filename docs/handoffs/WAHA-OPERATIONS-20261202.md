@@ -1,0 +1,100 @@
+# Handoff — Console e operação WAHA
+
+- Repository/origin: `github.com/zazacknazzo/rj-studio-ai`.
+- Exact approved baseline: `46504b0f92eef0359d1ced5be9f7217d18b98c19`, fetched
+  again before publication; remote Telnyx baseline unchanged.
+- Authorized branch: `codex/waha-operations-20261202`.
+- Scope: mission of 02/12; real WAHA operations, existing pipeline, responsive
+  authenticated console, Knowledge/personality versioning, Tally proposals,
+  conversation observation/feedback and scoped supervised commercial exception.
+- Prohibitions: no main merge, unsolicited/bulk messages, raw secrets/Customer
+  data in Git, invented facts, reset usage or automatic window renewal.
+- Exclusive writer: new isolated checkout/branch for this mission, owner
+  authorization to execute; no other writer/sub-agent used. This file is not a lock.
+- Last remote SHA actually verified: `ff1a15ce92ee3b013316601d5bb57ff0d1d35059`
+  (implementation checkpoint, after normal push). Provider checkpoint:
+  `8a3ceeab75f744344b319311c64a77226d270d8d`. Query origin for later documentation
+  commits; do not predict a commit's own hash.
+
+## Checkpoints
+
+| CP | Work completed / WIP / pending | Tests actually run / failures | Remote SHA verified |
+| --- | --- | --- | --- |
+| Baseline | Existing private runtime recovered with records intact; official pinned WEBJS updated | 45 focused tests; actual vendor callback build fixtures passed | `46504b0f92eef0359d1ced5be9f7217d18b98c19` |
+| Console | Loopback admin, authenticated QR, identity/mode/controls, persistent scopes, immutable Knowledge and live context, feedback/traces, batching/manual pause | Full release suite 2,474 passed, no failures/skips, 220.09s; Ruff check/format, compileall, pip check, JS syntax and diff check passed | Same baseline before publication |
+| Safety | Scoped ADR 0024 exception, emergency expiry, cumulative budgets, preserved revocations/history; reviewed handoff release and causal reconciliation UI | 27 focused lifecycle/console/runtime tests passed; migration downgrade refuses before any destructive change | Same baseline before publication |
+| Provider integration | Real business pairing and identity verified; Customer question reached canonical store, generated once and delivered by WAHA | Real delivered ACK, one submission attempt, no status conflict, model latency 4,984ms; owner confirmed receipt | Same baseline before publication |
+| Continuity | Owner tested the same Conversation with hair length; reply selected only the approved long-hair progressiva cell, R$ 250,00 | Real delivered ACK, one attempt, no conflict, model latency 3,909ms; owner confirmed the correct amount | Same baseline before publication |
+| Diagnosis | Own empty `protocol` event falsely triggered manual pause during first generation; control-event filter fixed and deployed | 84 focused regressions passed; removed only the proven false pause via revision-guarded ops; old suppressed inbound was never replayed | Same baseline before publication |
+| External fixtures | Existing Cloudflare authority implementation retained | 15 Node/Worker tests and 20 Python/workerd integration tests passed locally | Same baseline before publication |
+| Security | Public tree scanned; no live state or credentials staged | Gitleaks: only three unchanged baseline false positives accepted by existing checker; pip-audit: no known vulnerabilities, no skipped packages | Same baseline before publication |
+| Publication | Provider and implementation committed and pushed to the authorized branch only | Remote queried after each push; main and baseline remained unchanged | `ff1a15ce92ee3b013316601d5bb57ff0d1d35059` |
+
+The complete local suite ran on macOS / Python 3.14. Separate workerd fixtures
+use loopback. The offline harness blocked external provider calls. GitHub CI
+runs Python 3.12 with kernel network isolation for its main suite; inspect the
+current PR checks separately, rather than treating local checks as that evidence.
+
+## Runtime and operator delivery
+
+The private source configuration and previous profiles/databases were preserved.
+The console selects its current root through the private `settings.runtime`
+record; do not hardcode a scope path from another run. Same-account mode changes
+copy sealed history and preserve cumulative reservations/intents/revocations;
+another account receives isolated history. Old companion profile was preserved,
+and the salon business account uses its separately paired profile.
+
+Console: `http://127.0.0.1:8765`; WAHA and backend are private loopback services.
+The owner receives a local Mac launcher and instructions outside Git. QR/auth
+data, Tally export, Knowledge database and live traces are deliberately private.
+The owner approved draft v3; explicit fact approvals produced publication v4
+with 40 facts (original 22 retained plus 18 confirmed availability facts).
+
+The observed commercial window was authorized on 02/12/2026 until **16:54:40
+America/Sao_Paulo**, with no renewal by reconnect/restart/deploy. An observation
+at 16:23 showed 7 accumulated model reservations and 5 accumulated intents,
+including preserved historical usage. Query the current authenticated status
+before reporting remaining quota. Reservations are conservative estimates using
+the project's versioned rates; actual OpenAI billing was not reconciled.
+After the continuity test, authenticated status showed 9 accumulated calls,
+7 intents, 508,219 microusd reserved, no unresolved model call, and 3 delivered
+responses in the business scope, each with one attempt and no status conflict.
+
+Desktop and 390×844 mobile were inspected using the real authenticated UI;
+document width matched viewport. Delivered response, facts/intents and v4 were
+visible in the conversation. No simulated chat UI was added. Polling preserves
+expanded response details and reading position.
+
+## Risks and limitations
+
+- AUD-01/AR-02 remain open: restoring database, journal and ledger together can
+  lose revocations, consumption and submission history. The owner's specific
+  risk acceptance authorizes only ADR 0024's temporary supervised exception.
+- The exception does not establish independent administrative custody, SaaS
+  readiness or unrestricted production release. No main merge was performed.
+- Manual replies should be preceded by a conversation pause: provider echoes
+  can be absent. A confirmed own delivery ID is required to clear an early echo
+  pause; ordinary global resume never clears manual conversation pauses.
+- Unknown outcomes are never retried. The UI can reconcile only an original
+  causally witnessed acceptance against matching provider evidence; no receipt
+  stays blocked. It searches only the latest 100 messages in the selected chat.
+- No calendar reservation, unsupported photo analysis or pending technical
+  information is claimed. Factual output still uses the trusted renderer, with
+  exact approved table-cell selection where safe; free factual paraphrase is
+  intentionally unproven. Broad live objection/booking quality is not implied
+  by this small live smoke test.
+
+## Exact next action
+
+```sh
+git fetch origin
+git status --short --branch
+git rev-parse origin/codex/waha-operations-20261202
+python scripts/check_telnyx_offline.py --python .venv/bin/python --output work/reproduction -- tests/test_waha_operational_intelligence.py tests/test_waha_console.py tests/test_console_runtime.py tests/test_waha_supervised.py
+```
+
+Use the actual installed Python path if different. Record the executed result
+and current remote SHA before writing. Read the approved spec, ADR 0024 and
+`docs/operations/livia-console.md`; reuse the real console for operations. Do not
+restore/modify live DB files directly, renew authorization implicitly or interpret
+offline tests as evidence that the independently witnessed authority is complete.
