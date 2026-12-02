@@ -3,7 +3,11 @@
 from rj_studio_ai.appointment_intake import AppointmentIntakeUpdate, appointment_change_requested
 from rj_studio_ai.conversation_context import ConversationContext
 from rj_studio_ai.conversational_surface import protected_assertion, question_fields
-from rj_studio_ai.factual_surface import render_price_wording
+from rj_studio_ai.factual_surface import (
+    price_needs_length,
+    render_conversational_price,
+    render_price_wording,
+)
 from rj_studio_ai.handoff import HandoffReason, apply_handoff_policy
 from rj_studio_ai.livia_persona import (
     HUMAN_REVIEW_REPLY,
@@ -74,6 +78,54 @@ def finalize_reply(
             return _clarify(decision, customer_message, "unsupported_critical_claim")
     if not decision.reply_parts:
         return _clarify(decision, customer_message, "missing_reply_plan")
+    price_deferred = False
+    if context.price_style == "conversational":
+        unresolved_prices = [
+            facts[part.knowledge_ref]
+            for part in decision.reply_parts
+            if isinstance(part, FactReplyPart)
+            and facts[part.knowledge_ref].category is SalonKnowledgeCategory.PRICE
+            and render_conversational_price(facts[part.knowledge_ref], part.wording) is None
+        ]
+        part_refs = {
+            part.knowledge_ref for part in decision.reply_parts if isinstance(part, FactReplyPart)
+        }
+        unresolved_prices.extend(
+            facts[ref]
+            for ref in decision.knowledge_refs
+            if ref not in part_refs
+            and facts[ref].category is SalonKnowledgeCategory.PRICE
+            and render_conversational_price(facts[ref], None) is None
+        )
+        if unresolved_prices:
+            price_deferred = True
+            if appointment_intake is None and not decision.handoff:
+                decision = _price_clarification(decision, unresolved_prices)
+            else:
+                blocked = {fact.id for fact in unresolved_prices}
+                decision = decision.model_copy(
+                    update={
+                        "reply_parts": tuple(
+                            part
+                            for part in decision.reply_parts
+                            if not (
+                                isinstance(part, FactReplyPart) and part.knowledge_ref in blocked
+                            )
+                            and not (
+                                isinstance(part, PhraseReplyPart)
+                                and part.phrase is ReplyPhrase.INFORMATION
+                            )
+                        ),
+                        "knowledge_refs": tuple(
+                            ref for ref in decision.knowledge_refs if ref not in blocked
+                        ),
+                        "critical_claims": tuple(
+                            claim
+                            for claim in decision.critical_claims
+                            if claim.knowledge_ref not in blocked
+                        ),
+                    }
+                )
     rendered_categories = {
         facts[part.knowledge_ref].category
         for part in decision.reply_parts
@@ -118,7 +170,9 @@ def finalize_reply(
         )
     if (
         any(
-            intent in required_categories and required_categories[intent] not in rendered_categories
+            intent in required_categories
+            and required_categories[intent] not in rendered_categories
+            and not (price_deferred and intent is Intent.PRICE)
             for intent in decision.intents
         )
         and not conversational_clarification
@@ -167,6 +221,12 @@ def finalize_reply(
     emitted_parts = []
     for part in parts:
         if isinstance(part, ConversationalReplyPart):
+            if (
+                context.price_style == "conversational"
+                and Intent.PRICE in decision.intents
+                and ":" in part.text
+            ):
+                continue
             if protected_assertion(part.text) is not None:
                 return _clarify(decision, customer_message, "unsupported_critical_claim")
             if appointment_intake is not None and undeclared_preference and not part.targets:
@@ -199,7 +259,14 @@ def finalize_reply(
             references.append(fact.id)
             if len(fact.statement) > 800:
                 return _clarify(decision, customer_message, "unsafe_reply_surface")
-            rendered.append(render_price_wording(fact, part.wording) if agentic else fact.statement)
+            rendered.append(
+                render_conversational_price(fact, part.wording)
+                if context.price_style == "conversational"
+                and fact.category is SalonKnowledgeCategory.PRICE
+                else render_price_wording(fact, part.wording)
+                if agentic
+                else fact.statement
+            )
             if fact.category.value in CriticalFactType:
                 claims.append(
                     CriticalFactualClaim(
@@ -324,3 +391,40 @@ def _commercial_clarification(
     if any(question in previous for question in questions):
         return None
     return REPLY_PHRASES[phrase]
+
+
+def _price_clarification(decision, prices):
+    """Keep a valid model-authored qualification instead of emitting a catalog."""
+    questions = [
+        part
+        for part in decision.reply_parts
+        if isinstance(part, ConversationalReplyPart)
+        and part.purpose in {ConversationalPurpose.CLARIFICATION, ConversationalPurpose.QUESTION}
+        and part.information_targets
+        and not part.targets
+        and protected_assertion(part.text) is None
+        and ":" not in part.text
+        and part.text.count("?") == 1
+    ]
+    if questions:
+        question = questions[0]
+    else:
+        text = (
+            "Qual é o comprimento do seu cabelo?"
+            if any(price_needs_length(fact.statement) for fact in prices)
+            else "Qual opção desse serviço você tem em mente?"
+        )
+        question = ConversationalReplyPart(
+            kind="conversation",
+            purpose=ConversationalPurpose.CLARIFICATION,
+            text=text,
+            information_targets=(InformationTarget.CLARIFICATION,),
+        )
+    return decision.model_copy(
+        update={
+            "reply_parts": (question,),
+            "knowledge_refs": (),
+            "critical_claims": (),
+            "uncertainty": UncertaintyLevel.MEDIUM,
+        }
+    )

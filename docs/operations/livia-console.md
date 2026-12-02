@@ -135,3 +135,15 @@ python3 scripts/build_livia_launcher.py --repo . \
 ```
 
 A construção conserva o executável do virtualenv e não incorpora credenciais.
+
+## Preços em conversa
+
+Em **O jeito da Lívia**, a preferência **Como informar preços** permite escolher
+**Conversar e informar apenas o preço pertinente**. Ela faz parte do snapshot
+editorial publicado; o proprietário aprovou e publicou a v5 em02/12.
+
+Nesse modo, se falta comprimento ou variante necessária, a Lívia pergunta antes
+de cotar. Com o detalhe conhecido, informa o preço em frase, sem rótulo com
+dois-pontos ou tabela inteira. Valores e condições aprovadas continuam protegidos;
+edição de personalidade não aprova fatos nem amplia capacidades. Tom carinhoso,
+emojis e continuação são adaptáveis, sem tratamento ou pergunta obrigatórios.

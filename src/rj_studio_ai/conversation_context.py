@@ -53,6 +53,7 @@ class ConversationContext:
     knowledge_version: int | None = None
     personality_version: int | None = None
     personality_instructions: str = ""
+    price_style: Literal["catalog", "conversational"] = "catalog"
 
 
 class ConversationContextBuilder:

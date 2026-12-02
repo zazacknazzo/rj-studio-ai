@@ -11,7 +11,11 @@ from uuid import uuid4
 from rj_studio_ai.conversation_context import ConversationContextBuilder
 from rj_studio_ai.conversational_surface import normalized
 from rj_studio_ai.domain import HumanMessageObserved
-from rj_studio_ai.factual_surface import render_price_wording
+from rj_studio_ai.factual_surface import (
+    render_conversational_price,
+    render_price_wording,
+    select_price_variant,
+)
 from rj_studio_ai.knowledge_versions import Personality, SnapshotKnowledge
 from rj_studio_ai.llm_decision import FactReplyPart, uses_agentic_surface
 
@@ -70,14 +74,32 @@ class VersionedContext(ConversationContextBuilder):
                 ),
                 query,
             )
+        personality = Personality.model_validate(snapshot["document"]["personality"])
+        knowledge = tuple(narrow_price_fact(f, query) for f in context.knowledge)
+        if personality.price_style == "conversational":
+            selected = []
+            for fact in knowledge:
+                narrowed = select_price_variant(fact, kwargs["current_body"])
+                if narrowed.statement == fact.statement and not re.search(
+                    r"\b(?:nao|ou|entre)\b", normalized(kwargs["current_body"])
+                ):
+                    query_history = (
+                        kwargs["current_body"]
+                        + "\n"
+                        + "\n".join(
+                            turn.body for turn in context.history if turn.role == "customer"
+                        )
+                    )
+                    narrowed = select_price_variant(fact, query_history)
+                selected.append(narrowed)
+            knowledge = tuple(selected)
         return replace(
             context,
-            knowledge=tuple(narrow_price_fact(f, query) for f in context.knowledge),
+            knowledge=knowledge,
             knowledge_version=snapshot["id"],
             personality_version=snapshot["id"],
-            personality_instructions=Personality.model_validate(
-                snapshot["document"]["personality"]
-            ).instructions(),
+            price_style=personality.price_style,
+            personality_instructions=personality.instructions(),
         )
 
 
@@ -94,12 +116,13 @@ def trace_recorder(versions, scope):
             for fact in context.knowledge:
                 if fact.id not in candidates:
                     continue
-                wording = (
-                    render_price_wording(fact, parts[fact.id].wording)
-                    if uses_agentic_surface(decision) and fact.id in parts
-                    else fact.statement
-                )
-                if wording in decision.reply_text:
+                part = parts.get(fact.id)
+                wording = fact.statement
+                if context.price_style == "conversational" and fact.category.value == "price":
+                    wording = render_conversational_price(fact, part.wording if part else None)
+                elif uses_agentic_surface(decision) and part is not None:
+                    wording = render_price_wording(fact, part.wording)
+                if wording and wording in decision.reply_text:
                     refs.append(fact.id)
         versions.trace(
             scope,

@@ -48,12 +48,27 @@ class Personality(BaseModel):
     tone: Literal["acolhedor", "elegante", "direto", "adaptavel"] = "adaptavel"
     emojis: Literal["nenhum", "poucos", "adaptavel"] = "poucos"
     length: Literal["curta", "adaptavel", "detalhada"] = "adaptavel"
+    price_style: Literal["catalog", "conversational"] = "catalog"
     strategy: str = Field(default="", max_length=1800)
     expressions: str = Field(default="", max_length=600)
     examples: list[ConversationExample] = Field(default_factory=list, max_length=12)
 
     def instructions(self):
         # These preferences never replace the institutional safety instructions.
+        price_instructions = (
+            "\nModo de preços conversacional aprovado: conduza a conversa, não apresente "
+            "um catálogo. Não use dois-pontos nem liste todos os valores/tamanhos. "
+            "Se falta comprimento ou variante necessária, pergunte esse detalhe antes "
+            "de informar valores; não cite fact nem referência de preço enquanto faltar "
+            "essa variante e não dê mínimo/máximo inventado. Use o que a cliente "
+            "já contou, sem perguntar novamente. Com a opção definida, proponha em "
+            "fact.wording uma frase natural com apenas o preço pertinente e todas as "
+            "condições aprovadas. Acolhimento e próximo passo ficam em conversation. "
+            "Você escolhe as palavras; os exemplos não são um script. Não acrescente "
+            "pergunta ou CTA se a resposta já resolveu a dúvida."
+            if self.price_style == "conversational"
+            else ""
+        )
         return (
             "Preferências editoriais aprovadas, subordinadas às regras de segurança e fatos: "
             + canonical(self.model_dump())
@@ -65,6 +80,7 @@ class Personality(BaseModel):
             "comparar opções aprovadas e sugira um próximo passo sem insistência. "
             "Ao encerrar, aceite a decisão. Não peça fotos: análise de imagens ainda não "
             "está disponível neste canal. Encaminhe à equipe quando a avaliação exigir foto."
+            + price_instructions
         )
 
 

@@ -30,8 +30,10 @@ def batching(tmp_path):
 def test_fragments_have_one_durable_leader_without_rewriting_original_messages(batching):
     adapter, journal, store, *_ = batching
     now = datetime.now(UTC)
+    original_events = []
     for i, body in enumerate(("oi", "quero progressiva", "meu cabelo é longo")):
         event = adapter.receive(webhook_request(envelope(body, "PART" + str(i)))).events[0]
+        original_events.append(event)
         store.record_webhook_events((event,), now=now, require_message_provenance=True)
     assert store.list_pending_generations(now=now) == []
     pending = store.list_pending_generations(now=now + timedelta(seconds=3))
@@ -54,7 +56,7 @@ def test_fragments_have_one_durable_leader_without_rewriting_original_messages(b
             == 2
         )
     # A replay adds neither a Message nor an additional leader.
-    event = adapter.receive(webhook_request(envelope("oi", "PART0"))).events[0]
+    event = original_events[0]
     store.record_webhook_events((event,), now=now, require_message_provenance=True)
     with store._connect() as c:
         assert (

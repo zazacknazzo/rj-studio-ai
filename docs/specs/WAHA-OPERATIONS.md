@@ -109,3 +109,22 @@ Limite da supressão nesta fatia: respostas que já aplicaram efeitos de coleta 
 agendamento mantêm a entrega ordenada. Cancelá-las sem uma compensação
 transacional consumiria perguntas/recuperação que o Customer nunca recebeu.
 Essa compensação continua pendente; a supressão cobre respostas sem esses efeitos.
+
+## Personalidade consultiva e preços conversados — alteração aprovada
+
+O proprietário aprovou explicitamente, após encenar o atendimento, uma voz mais
+acolhedora e próxima. Não transformar carinho, emojis, CTA ou perguntas em frases
+obrigatórias. Acolher o receio, aproveitar detalhes já informados e conduzir um
+próximo passo útil sem interrogatório. A publicação desta mudança altera apenas
+preferências editoriais; preços, fatos, capacidades e políticas permanecem iguais.
+Os valores e recomendações do roleplay não constituem aprovação de fatos novos.
+
+A preferência versionada `price_style=conversational` exige preço em frase, sem
+formato `serviço: valor`. Se uma tabela ainda tem variantes não determinadas,
+perguntar o detalhe pertinente antes de despejar valores. Modelo escolhe o texto;
+validação continua comparando o fato aprovado. Fallback de preço simples deve
+ser uma frase fiel, nunca voltar ao catálogo. Fatos condicionais conservam suas
+condições; tabelas complexas não são reduzidas a mínimo/máximo inferido.
+Snapshots antigos continuam legíveis com `price_style=catalog`. Expor a opção
+no editor existente e aplicá-la ao contexto fixado para cada geração. Manter
+handoff, controle de perguntas de agendamento, sessão e autorização persistente.

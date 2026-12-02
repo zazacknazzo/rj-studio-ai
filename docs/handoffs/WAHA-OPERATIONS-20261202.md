@@ -256,3 +256,45 @@ com aprovação específica da política, registrar os tetos via console autenti
 para simular persistência. Próximos testes reais seguem roteiro privado de
 objeções,agendamento,fragmentos,intervenção e falhas controladas. Não publicar
 fatos novos ou inferir serviços técnicos sem a aprovação pertinente.
+
+## Personalidade consultiva — publicação posterior de 02/12
+
+Novo pedido explícito do proprietário, após roleplay: voz acolhedora e próxima;
+preço em frase, sem dois-pontos, sem despejar tabelas de tamanhos, conduzindo a
+conversa. O roleplay autoriza estilo, não seus preços ou recomendações técnicas.
+
+Baseline desta alteração: `2efb4f819fcbb7c39575131fc0086a18f6f214a3`, conferida
+igual a origin, limpa, com CI run46960682606 aprovado. A política persistente
+havia sido autorizada explicitamente depois do checkpoint anterior e permanece
+ativa com tetos totais100 chamadas/1M tokens/US$5 de reserva/100 intentos. Não
+interpretar os registros históricos acima como o status atual do runtime.
+
+Implementado `Personality.price_style` versionado, editável no console existente:
+`catalog` mantém snapshots antigos legíveis; `conversational` conduz qualificação
+antes de cotar variantes não determinadas e impede retorno ao formato de catálogo.
+Modelo propõe o wording. Fallback de preço simples é uma frase fiel; valores,
+unidades e condições permanecem aprovados. Seleção de variante só reconhece
+cláusulas aprovadas exatas; tabelas condicionais complexas não viram intervalo
+ou mínimo inferido. Handoff e orçamento de perguntas de intake permanecem cercados.
+Trace conserva a fonte aprovada mesmo quando a superfície é uma frase natural.
+
+Validação local:233 testes focados passaram; full suite2593 passou em287,02s.
+A checagem final48 passou, incluindo nova regressão de trace legacy e preço
+conversado. Foi corrigida uma fixture antiga de replay que reconstruía timestamp
+em vez de usar a proveniência original; rejeição real de conflito foi preservada.
+Ruff/format/compileall/pip check/JS syntax/diff check passaram. O CI remoto da
+SHA desta alteração deve ser consultado após o push; não inferir seu resultado.
+
+Backend e console atualizados com pausa controlada e registros privados copiados,
+sem parar o WAHA ou apagar sessão. A versão editorial v5 foi salva/publicada pelo
+console autenticado com CAS e aprovação do pedido atual; nenhum approve_id de
+fato foi enviado. Os40 fatos e o catálogo de serviços foram comparados iguais
+antes/depois. A autorização persistente e seus tetos foram comparados iguais.
+Retomada apenas a mesma política existente. Uso preservado:14 chamadas,
+279.789 tokens reservados,806.996 microusd,12 intentos; nenhuma inferência ou
+mensagem real de teste foi criada pelo agente para esta alteração de personalidade.
+A próxima conversa usa v5; não atribuir a ela entregas registradas na v4.
+
+O risco residual AUD-01/AR-02 continua aceito e aberto. Não houve nova janela,
+reset de uso, autorização financeira ampliada, fatos técnicos aprovados, mudança
+de conta, exposição de credenciais, envio avulso ou merge em main.
