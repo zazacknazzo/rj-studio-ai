@@ -94,6 +94,9 @@ class FactReplyPart(BaseModel):
 
     kind: Literal["fact"]
     knowledge_ref: StrictStr = Field(min_length=3, pattern=r"^[a-z0-9][a-z0-9-]*$")
+    # An untrusted optional realization, never an alternate source of facts.
+    # Legacy Python proposals omit it; new strict provider schemas send null.
+    wording: StrictStr | None = Field(default=None, max_length=400)
 
 
 class ConversationalPurpose(StrEnum):
@@ -265,6 +268,9 @@ def decision_json_schema() -> dict[str, Any]:
     preferences["required"] = list(preferences["properties"])
     for field in preferences["properties"].values():
         field.pop("default", None)
+    factual = schema["$defs"]["FactReplyPart"]
+    factual["properties"]["wording"].pop("default", None)
+    factual["required"] = list(factual["properties"])
     conversational = schema["$defs"]["ConversationalReplyPart"]
     for field in ("targets", "information_targets"):
         conversational["properties"][field].pop("default", None)

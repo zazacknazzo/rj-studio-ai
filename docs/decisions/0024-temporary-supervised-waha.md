@@ -32,3 +32,23 @@ restauração conjunta não autoriza apagar ou reconstruir evidência ambígua.
 
 O aceite comercial é estritamente supervisionado e limitado. Conversa/recibo,
 qualidade, latência e uso reais devem ser observados; testes offline não os provam.
+
+## Continuidade: opção local persistente preparada
+
+A missão de continuidade de 02/12 autorizou preparar controles cotidianos e o
+proprietário dispensou obter custódia independente nesta etapa. A implementação
+adiciona uma autorização local persistente distinta da janela acima: conta e
+escopo explícitos, tetos absolutos cumulativos, consumo e revogações preservados,
+boot pausado e emergência revogando a política. Nenhum registro de autorização
+persistente é criado pela instalação; sua ativação exige aprovação específica do
+escopo, dos tetos e do risco de restauração conjunta pelo proprietário.
+
+A política é uma entrada autenticada e ancorada nos registros locais existentes,
+sem trocar a identidade do escopo ou reinterpretar autorizações antigas. Não há
+renovação horária nem reset diário. Os grants de uma tentativa continuam breves e
+consumíveis uma única vez. O limite absoluto de 200 intentos contém o crescimento
+do ledger local de snapshots; ampliar capacidade exige nova evolução, sem apagar
+inventário de deduplicação. Optou-se por essa exceção local limitada, sujeita ao
+aceite residual, enquanto a custódia externa foi dispensada pelo proprietário.
+AUD-01/AR-02 permanecem abertos. Isso não altera a autoridade Cloudflare B3 nem
+atribui independência administrativa a diretórios, HMAC ou contas do mesmo dono.

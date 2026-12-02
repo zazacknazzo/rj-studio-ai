@@ -100,3 +100,38 @@ gera uma resposta por grupo. Fatos continuam no renderer validado. Uma tabela
 simples de preços pode selecionar a célula exata do comprimento conhecido;
 condições ou comprimento ambíguo mantêm o texto completo. Não há paráfrase factual
 livre, confirmação de agenda sem integração nem análise de foto inexistente.
+
+## Continuidade de 02/12: política local persistente
+
+O diálogo de ativação também oferece uma política supervisionada local sem
+expiração horária. Instalar o código não a autoriza. Antes de confirmar, revisar
+conta, limites totais de chamadas/tokens/reserva em USD/intentos e o aceite
+específico do risco de restauração conjunta. Os tetos incluem todo consumo
+anterior: não são franquias novas. A reserva é uma estimativa conservadora da
+tabela do projeto, não o valor faturado pela OpenAI.
+
+O boot continua pausado e requer retomar a autorização vigente após verificar a
+conta. Pausar conserva a política; emergência a revoga e exige nova aprovação
+explícita. Exaustão bloqueia trabalho novo. Não há reset ou renovação automática.
+A implementação local limita o inventário a 200 intentos acumulados; não promete
+capacidade ilimitada. A custódia independente foi dispensada pelo proprietário
+nesta etapa; AUD-01/AR-02 continuam abertos, com detalhes em
+[operação supervisionada contínua](continuous-supervised.md).
+
+O modelo pode propor wording para uma célula simples de preço com comprimento.
+O parser aceita somente equivalência de serviço, comprimento e centavos;
+condições, tabelas complexas e propostas inválidas preservam o texto aprovado.
+Não há paráfrase factual geral. Uma nova mensagem pode cancelar resposta comum
+comprovadamente ainda não submetida; originais, consumo e tentativas permanecem
+registrados. Trabalho já marcado para submissão e resultados ambíguos não são
+reiniciados. Handoff legítimo mantém sua confirmação e seus bloqueios.
+
+Para construir o mesmo aplicativo com alvo explícito macOS 13 ou posterior:
+
+```sh
+python3 scripts/build_livia_launcher.py --repo . \
+  --runtime-source /caminho/privado/preservado --python ../venv/bin/python \
+  --output /pasta/privada/de/entrega
+```
+
+A construção conserva o executável do virtualenv e não incorpora credenciais.

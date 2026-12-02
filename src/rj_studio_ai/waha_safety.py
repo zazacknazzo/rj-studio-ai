@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 from contextlib import contextmanager
 from pathlib import Path
 from threading import RLock
@@ -15,6 +16,43 @@ from rj_studio_ai.persistence import PersistenceUnavailable, SqliteConversationS
 
 class WahaSafetyError(PersistenceUnavailable):
     pass
+
+
+def validate_persistent_caps(caps, *, calls=0, tokens=0, microusd=0, intents=0):
+    """Absolute lifetime ceilings; bools, coercion and unbounded growth are refused."""
+    bounds = {
+        "calls": (calls, 200),
+        "tokens": (tokens, 5_000_000),
+        "microusd": (microusd, 20_000_000),
+        "intents": (intents, 200),
+    }
+    if not isinstance(caps, dict) or set(caps) != set(bounds):
+        raise WahaSafetyError("invalid_persistent_policy_caps")
+    for name, (used, maximum) in bounds.items():
+        if type(caps[name]) is not int or not max(1, used) <= caps[name] <= maximum:
+            raise WahaSafetyError("invalid_persistent_policy_caps")
+    return dict(caps)
+
+
+def validate_persistent_policy(policy, *, scope, calls=0, tokens=0, microusd=0):
+    if (
+        not isinstance(policy, dict)
+        or policy.get("version") != 1
+        or type(policy.get("version")) is not int
+        or not re.fullmatch(r"[a-f0-9]{32}", str(policy.get("id", "")))
+        or policy.get("scope") != scope
+        or not re.fullmatch(r"[a-f0-9]{64}", str(policy.get("account_hash", "")))
+        or policy.get("operation_mode") != "supervised"
+        or policy.get("audience") != "all_direct"
+        or policy.get("joint_rollback_accepted") is not True
+        or policy.get("persistent_operation_authorized") is not True
+        or type(policy.get("approved_at")) is not int
+        or policy["approved_at"] <= 0
+    ):
+        raise WahaSafetyError("explicit_persistent_scope_authorization_required")
+    return validate_persistent_caps(
+        policy.get("caps"), calls=calls, tokens=tokens, microusd=microusd
+    )
 
 
 def _encoded(value):
@@ -129,12 +167,22 @@ class WahaSafetyJournal:
         self.unresolved = False
         self.db_digest = None
         self.prepared = False
+        self.persistent_policy = None
+        self.policy_revoked = False
+        self.call_cap, self.token_cap, self.cost_cap = 20, 500_000, 1_000_000
         for entry in self.entries:
             kind = entry["kind"]
-            if kind in {"pause", "resume", "boot", "revoke"}:
+            if kind in {"pause", "resume", "boot", "revoke", "emergency", "persistent_policy"}:
+                if (
+                    kind == "persistent_policy"
+                    and entry["control_revision"] != self.control_revision
+                ):
+                    raise WahaSafetyError("persistent_policy_revision_conflict")
                 self.control_revision += 1
-            if kind in {"pause", "boot"}:
+            if kind in {"pause", "boot", "emergency"}:
                 self.paused = True
+                if kind == "emergency" and self.persistent_policy is not None:
+                    self.policy_revoked = True
             elif kind == "resume":
                 self.paused = False
             elif kind == "revoke":
@@ -157,6 +205,29 @@ class WahaSafetyJournal:
             elif kind == "checkpoint":
                 self.db_digest = entry["digest"]
                 self.prepared = False
+            elif kind == "persistent_policy":
+                if not self.paused or self.unresolved:
+                    raise WahaSafetyError("pause_before_authorizing_persistent_policy")
+                policy = entry["policy"]
+                caps = validate_persistent_policy(
+                    policy,
+                    scope=self.scope,
+                    calls=self.calls,
+                    tokens=self.reserved_tokens,
+                    microusd=self.reserved_microusd,
+                )
+                if entry["usage"] != {
+                    "calls": self.calls,
+                    "tokens": self.reserved_tokens,
+                    "microusd": self.reserved_microusd,
+                }:
+                    raise WahaSafetyError("persistent_policy_usage_mismatch")
+                self.persistent_policy, self.policy_revoked = policy, False
+                self.call_cap, self.token_cap, self.cost_cap = (
+                    caps["calls"],
+                    caps["tokens"],
+                    caps["microusd"],
+                )
 
     def refresh(self):
         with self.lock:
@@ -168,7 +239,7 @@ class WahaSafetyJournal:
     def change(self, action, participant=None):
         with self.lock:
             self.refresh()
-            if action not in {"pause", "resume", "boot", "revoke"}:
+            if action not in {"pause", "resume", "boot", "revoke", "emergency"}:
                 raise ValueError("invalid_safety_action")
             entry = {"kind": action}
             if action == "revoke":
@@ -184,6 +255,7 @@ class WahaSafetyJournal:
             return (
                 not self.paused
                 and not self.unresolved
+                and not self.policy_revoked
                 and hashlib.sha256(participant.encode()).hexdigest() not in self.revoked
             )
 
@@ -197,9 +269,10 @@ class WahaSafetyJournal:
             if (
                 self.paused
                 or self.unresolved
-                or self.calls >= 20
-                or self.reserved_tokens + tokens > 500_000
-                or self.reserved_microusd + microusd > 1_000_000
+                or self.policy_revoked
+                or self.calls >= self.call_cap
+                or self.reserved_tokens + tokens > self.token_cap
+                or self.reserved_microusd + microusd > self.cost_cap
             ):
                 raise GenerationFailure("waha_budget_or_pause")
             self.append({"kind": "reserve", "tokens": tokens, "microusd": microusd})

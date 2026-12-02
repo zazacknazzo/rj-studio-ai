@@ -1,8 +1,9 @@
-"""Compose customer-visible facts from approved data, never from model prose."""
+"""Compose approved facts with optional, bounded, equivalent price realization."""
 
 from rj_studio_ai.appointment_intake import AppointmentIntakeUpdate, appointment_change_requested
 from rj_studio_ai.conversation_context import ConversationContext
 from rj_studio_ai.conversational_surface import protected_assertion, question_fields
+from rj_studio_ai.factual_surface import render_price_wording
 from rj_studio_ai.handoff import HandoffReason, apply_handoff_policy
 from rj_studio_ai.livia_persona import (
     HUMAN_REVIEW_REPLY,
@@ -198,7 +199,7 @@ def finalize_reply(
             references.append(fact.id)
             if len(fact.statement) > 800:
                 return _clarify(decision, customer_message, "unsafe_reply_surface")
-            rendered.append(fact.statement)
+            rendered.append(render_price_wording(fact, part.wording) if agentic else fact.statement)
             if fact.category.value in CriticalFactType:
                 claims.append(
                     CriticalFactualClaim(

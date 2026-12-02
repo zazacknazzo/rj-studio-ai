@@ -201,8 +201,8 @@
                   >
                 </div>
                 <div class="usage-number">
-                  <strong id="usage-calls">0</strong
-                  ><span>chamadas reservadas de 20</span>
+                  <strong id="usage-calls">Não verificado</strong
+                  ><span id="usage-call-cap">chamadas reservadas de 20</span>
                 </div>
                 <progress
                   id="usage-progress"
@@ -213,18 +213,20 @@
                 <div class="usage-details">
                   <span
                     >Tokens observados
-                    <strong id="usage-tokens">0</strong></span
+                    <strong id="usage-tokens">Não verificado</strong></span
                   ><span
                     >Reserva máxima acumulada
-                    <strong id="usage-cost">US$ 0</strong></span
+                    <strong id="usage-cost">Não verificado</strong></span
                   >
                 </div>
-                <p class="small muted">
+                <p id="usage-limit-description" class="small muted">
                   A reserva usa a tabela versionada do projeto. Custo faturado
                   não reconciliado. Limites globais: 500 mil tokens e US$ 1
                   reservado.
                 </p>
                 <p id="window-state" class="small"></p>
+                <p id="usage-remaining" class="small"></p>
+                <p id="usage-financial-remaining" class="small muted"></p>
               </section>
             </div>
           </div>
@@ -244,10 +246,23 @@
                   autoridade e a testemunha independentes continuam pendentes.
                 </p>
               </details>
+              <details>
+                <summary id="continuous-state">Operação persistente local preparada</summary>
+                <p id="continuous-description">
+                  Esta opção exige aceite explícito dos tetos cumulativos e do
+                  risco residual. Não há testemunha administrativa independente.
+                  Nenhuma política foi autorizada por instalar o código.
+                </p>
+                <ul id="continuous-requirements"></ul>
+              </details>
             </div>
             <button class="danger" data-action="emergency">
               Desligamento emergencial
             </button>
+          </section>
+          <section id="operation-diagnostics" class="panel" hidden>
+            <h2>Estado do atendimento</h2>
+            <ul id="operation-blockers"></ul>
           </section>
           <section id="errors-panel" class="panel errors" hidden>
             <h2>Ocorrências operacionais</h2>
@@ -567,10 +582,42 @@ Selecione uma versão para comparar com a publicada.</pre
         A Lívia responderá apenas ao contato de teste confirmado, pelo WhatsApp
         verdadeiro.
       </p>
-      <p>
+      <label>Tipo de autorização
+        <select id="authorization-type">
+          <option value="window">Janela temporária de até uma hora</option>
+          <option value="persistent">Persistente local com tetos acumulados</option>
+        </select>
+      </label>
+      <p id="window-limit-description">
         Limite acumulado de 20 chamadas, 500 mil tokens e US$ 1 reservado. A
         janela autorizada dura até uma hora.
       </p>
+      <div id="persistent-policy-form" hidden>
+        <p>
+          Sem prazo de uma hora. Estes tetos são totais desde o início dos
+          registros, incluindo consumo anterior. Não são créditos adicionais.
+          Não há renovação automática; emergência revoga a política.
+        </p>
+        <p id="persistent-scope" class="small"></p>
+        <p id="persistent-usage" class="small"></p>
+        <label>Máximo acumulado de chamadas
+          <input id="policy-calls" type="number" min="1" max="200" step="1" value="100" />
+        </label>
+        <label>Máximo acumulado de tokens reservados
+          <input id="policy-tokens" type="number" min="1" max="5000000" step="1" value="1000000" />
+        </label>
+        <label>Máximo acumulado de reserva financeira (US$)
+          <input id="policy-usd" type="number" min="0.01" max="20" step="0.01" value="5" />
+        </label>
+        <label>Máximo acumulado de intenções de resposta
+          <input id="policy-intents" type="number" min="1" max="200" step="1" value="100" />
+        </label>
+        <p class="small muted">
+          Tetos técnicos: 200 chamadas, 5 milhões de tokens, US$ 20 reservados e
+          200 intenções no histórico completo. A reserva não é faturamento.
+          A autorização é registrada pausada; retomar exige identidade validada.
+        </p>
+      </div>
       <div class="help-block">
         <strong>Limitação da autoridade local</strong>
         <p>
@@ -587,7 +634,7 @@ Selecione uma versão para comparar com a publicada.</pre
         ></label
       ><button id="confirm-activation" class="primary">
         Autorizar janela e ativar</button
-      ><button data-action="resume">Retomar janela já autorizada</button>
+      ><button data-action="resume">Retomar autorização vigente</button>
     </dialog>
     <dialog id="handoff-dialog">
       <div class="section-head">

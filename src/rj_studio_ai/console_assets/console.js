@@ -21,6 +21,7 @@ const state = {
   refreshing: false,
   busy: 0,
   verifiedAfterPair: false,
+  consentScopeKey: null,
 };
 const categoryNames = {
   identity: "Institucional",
@@ -98,6 +99,20 @@ const errors = {
     "A confirmação não foi encontrada no histórico recente do WhatsApp. O bloqueio permanece, sem reenvio.",
   reconciliation_evidence_unverified:
     "Os dados do provedor não comprovaram o envio original. Nenhuma mensagem foi reenviada.",
+  local_usage_unverified:
+    "Não foi possível validar o consumo acumulado no journal, ledger e testemunha locais. Os registros foram preservados.",
+  conversation_metrics_unavailable:
+    "O histórico de consumo do modelo está indisponível. Valores desconhecidos não representam consumo zero.",
+  explicit_persistent_scope_authorization_required:
+    "A política persistente exige confirmar esta conta, os tetos cumulativos e o risco de restauração conjunta.",
+  invalid_persistent_policy_caps:
+    "Os tetos devem ser inteiros, respeitar os máximos técnicos e cobrir todo consumo anterior. Atualize o painel e revise os valores.",
+  persistent_policy_revision_conflict:
+    "Os controles mudaram durante a autorização. Atualize e revise o estado antes de autorizar novamente.",
+  persistent_policy_requires_explicit_reauthorization:
+    "Este escopo possui política persistente. Para mudar seus tetos, selecione a opção persistente e autorize explicitamente.",
+  emergency_requires_new_explicit_window:
+    "A emergência revogou a autorização anterior. É necessário um novo aceite explícito de escopo e limites.",
 };
 function node(tag, text, cls) {
   const n = document.createElement(tag);
@@ -242,6 +257,9 @@ function activity(id, item, empty) {
 }
 function renderSummary(s) {
   state.summary = s;
+  const consentScopeKey = [s.scope, s.operation_revision].join("|");
+  if (consentScopeKey !== state.consentScopeKey) $("risk-ack").checked = false;
+  state.consentScopeKey = consentScopeKey;
   const connected = s.connection.status === "WORKING";
   const status = {
     STOPPED: "Desconectado",
@@ -258,7 +276,11 @@ function renderSummary(s) {
   );
   setBadge(
     "backend-badge",
-    s.backend ? "Backend disponível" : "Backend parado",
+    s.backend
+      ? "Backend disponível"
+      : s.backend_available
+        ? "Backend disponível · não pronto"
+        : "Backend indisponível",
     s.backend ? "good" : "neutral",
   );
   $("livia-state").textContent = s.active
@@ -268,7 +290,9 @@ function renderSummary(s) {
       : "Vamos preparar o atendimento.";
   $("state-description").textContent = s.active
     ? s.mode === "supervised"
-      ? "Comercial supervisionado temporário: somente conversas individuais iniciadas pelos clientes."
+      ? s.persistent_policy
+        ? "Comercial supervisionado local com autorização persistente, tetos cumulativos e risco residual de restauração conjunta."
+        : "Comercial supervisionado temporário: somente conversas individuais iniciadas pelos clientes."
       : "Teste privado ativo dentro da janela e dos limites autorizados."
     : connected
       ? "Confira a identidade e o escopo antes de ativar as respostas."
@@ -300,7 +324,9 @@ function renderSummary(s) {
     state.scopeKey = scopeKey;
     modeDescription();
   }
-  $("commercial-state").textContent = s.commercial_risk_exception
+  $("commercial-state").textContent = s.persistent_policy
+    ? "Política local persistente registrada com aceite explícito do risco residual. Tetos acumulados e revogação permanecem ativos; AUD-01/AR-02 continuam abertos."
+    : s.commercial_risk_exception
     ? "Exceção temporária autorizada: atendimento individual iniciado pelos clientes, com supervisão, limites acumulados e risco de restauração conjunta registrado. AUD-01/AR-02 permanecem abertos."
     : "A operação comercial exige autoridade independente ou aceite explícito da exceção temporária, com escopo e limites registrados.";
   $("activation-title").textContent =
@@ -315,15 +341,20 @@ function renderSummary(s) {
     s.mode === "supervised"
       ? "Autorizo uma hora de atendimento comercial supervisionado, dentro dos limites acumulados, e aceito especificamente a limitação de restauração conjunta acima. Sem disparos ou mensagens espontâneas."
       : "Autorizo uma hora de teste privado com esse contato e aceito especificamente a limitação de restauração conjunta acima.";
-  activity("last-inbound", s.last_inbound, "Nenhuma mensagem registrada.");
-  activity("last-reply", s.last_reply, "Nenhuma resposta registrada.");
-  activity("last-delivered", s.last_delivered, "Nenhuma entrega confirmada.");
+  activity("last-inbound", s.last_inbound,
+    s.conversation_records_available === false ? "Histórico indisponível." : "Nenhuma mensagem registrada.");
+  activity("last-reply", s.last_reply,
+    s.conversation_records_available === false ? "Histórico indisponível." : "Nenhuma resposta registrada.");
+  activity("last-delivered", s.last_delivered,
+    s.conversation_records_available === false ? "Histórico indisponível." : "Nenhuma entrega confirmada.");
   $("usage-calls").textContent =
     s.calls_reserved == null ? "Não verificado" : s.calls_reserved;
-  $("usage-progress").value = s.calls_reserved || 0;
-  $("usage-tokens").textContent = number(
-    (s.usage?.input_tokens || 0) + (s.usage?.output_tokens || 0),
-  );
+  $("usage-progress").hidden = s.calls_reserved == null;
+  if (s.calls_reserved != null) $("usage-progress").value = s.calls_reserved;
+  $("usage-tokens").textContent =
+    s.usage?.input_tokens == null || s.usage?.output_tokens == null
+      ? "Não verificado"
+      : number(s.usage.input_tokens + s.usage.output_tokens);
   $("usage-cost").textContent =
     s.cost_reservation_microusd == null
       ? "Não verificado"
@@ -332,8 +363,46 @@ function renderSummary(s) {
           currency: "USD",
         }).format((s.cost_reservation_microusd || 0) / 1e6);
   $("knowledge-pill").textContent = "Knowledge v" + s.knowledge_version;
+  const diagnostics = s.operation_diagnostics;
+  const limits = diagnostics?.limits;
+  $("usage-call-cap").textContent = "chamadas reservadas de " + (limits?.calls?.maximum ?? 20);
+  $("usage-progress").max = limits?.calls?.maximum ?? 20;
+  $("usage-limit-description").textContent = "Reserva conservadora pela tabela versionada do projeto; faturamento não reconciliado. Tetos acumulados: " +
+    number(limits?.tokens?.maximum ?? 500000) + " tokens e " + new Intl.NumberFormat("pt-BR", {
+      style: "currency", currency: "USD",
+    }).format((limits?.reserved_microusd?.maximum ?? 1000000) / 1e6) + " reservados.";
+  const remaining = (name) => limits?.[name]?.remaining == null
+    ? "não verificado" : number(limits[name].remaining);
+  $("usage-remaining").textContent = limits
+    ? "Saldo dos limites acumulados: " + remaining("calls") + " chamadas, " +
+      remaining("intents") + " intenções e " + remaining("tokens") + " tokens reserváveis."
+    : "Limites restantes não verificados.";
+  $("usage-financial-remaining").textContent = limits?.reserved_microusd?.remaining == null
+    ? "Saldo financeiro reservado não verificado."
+    : "Saldo de reserva: " + new Intl.NumberFormat("pt-BR", {
+      style: "currency", currency: "USD",
+    }).format(limits.reserved_microusd.remaining / 1e6) + " de reserva disponível. Não representa faturamento.";
+  $("operation-blockers").replaceChildren(
+    ...(diagnostics?.blockers || []).map((b) => node("li", b.message)),
+  );
+  $("operation-diagnostics").hidden = !(diagnostics?.blockers || []).length;
+  $("continuous-requirements").replaceChildren(
+    ...(s.continuous_operation?.requirements || []).map((r) => node("li", r.message)),
+  );
+  $("continuous-state").textContent = s.persistent_policy
+    ? s.persistent_policy.revoked ? "Política persistente revogada" : "Política persistente local autorizada"
+    : "Operação persistente local preparada";
+  $("continuous-description").textContent = s.persistent_policy
+    ? "Autorização local com tetos acumulados, sem expiração horária. Boot permanece pausado e cada tentativa tem prazo curto. AUD-01/AR-02 continuam abertos: não há proteção comprovada contra restauração conjunta."
+    : "A opção persistente exige aceite explícito da conta, dos tetos totais e do risco residual. Instalar esta opção não autoriza ativá-la.";
+  $("persistent-scope").textContent = "Conta: " + (s.connection.expected_number || "não verificada") + ". Somente clientes que iniciam conversas individuais.";
+  $("persistent-usage").textContent = "Consumo anterior: " + (s.calls_reserved == null ? "não verificado" : number(s.calls_reserved)) +
+    " chamadas; " + (s.token_reservation == null ? "não verificado" : number(s.token_reservation)) + " tokens reservados; " +
+    (s.test_intents == null ? "não verificado" : number(s.test_intents)) + " intenções.";
   $("window-state").textContent =
-    s.test_expires_at && s.test_expires_at > Date.now()
+    s.persistent_policy
+      ? s.persistent_policy.revoked ? "Política persistente revogada." : "Política local sem expiração horária; tetos acumulados preservados."
+      : s.test_expires_at && s.test_expires_at > Date.now()
       ? "Janela autorizada até " + date(s.test_expires_at)
       : "Nenhuma janela de teste vigente.";
   $("errors-list").replaceChildren(
@@ -356,6 +425,7 @@ function renderSummary(s) {
     runAction("test");
   }
   if (!connected) state.verifiedAfterPair = false;
+  authorizationDescription();
 }
 async function refresh() {
   if (state.refreshing || !state.csrf) return;
@@ -371,6 +441,10 @@ async function refresh() {
   }
 }
 async function runAction(action, data = {}) {
+  if (["activate", "resume"].includes(action)) data = {
+    ...data, operation_revision: state.summary?.operation_revision,
+    confirmed_scope: state.summary?.scope,
+  };
   return work(
     action === "test"
       ? "Verificando conta e backend…"
@@ -900,6 +974,19 @@ async function selectConversation(id, scroll = true) {
           t = m.trace;
         details.open = openDetails.has(String(m.id));
         details.append(summary);
+        details.append(node("p", "Modelo: " + (m.model || "não registrado") +
+          (m.model_provider ? " · " + m.model_provider : "")));
+        details.append(node("p", "Tokens observados: " +
+          (m.input_tokens == null ? "não registrados" : number(m.input_tokens) + " entrada") +
+          (m.output_tokens == null ? "" : " · " + number(m.output_tokens) + " saída")));
+        details.append(node("p", m.estimated_cost_microusd == null
+          ? "Custo por resposta não reconciliado. A reserva acumulada está em Atendimento."
+          : "Custo estimado da resposta: " + new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD" }).format(m.estimated_cost_microusd / 1000000) +
+            " · faturamento não reconciliado"));
+        details.append(node("p", "Tentativas de envio: " +
+          (m.delivery_attempts == null ? "não registradas" : number(m.delivery_attempts)) +
+          (m.delivery_block_reason ? " · " + m.delivery_block_reason : "") +
+          (m.status_conflict ? " · conflito de status; exige revisão" : "")));
         if (t) {
           details.append(
             node(
@@ -922,8 +1009,16 @@ async function selectConversation(id, scroll = true) {
                 t.personality_version,
             ),
           );
+          details.append(node("p", t.selected_facts ? "Fatos efetivamente usados:" : "Referências registradas nesta resposta histórica:"));
           for (const f of t.facts)
             details.append(node("p", f.statement + " · " + f.id));
+          if (t.selected_facts) {
+            const candidates = node("details");
+            candidates.append(node("summary", "Fatos candidatos selecionados"));
+            for (const f of t.selected_facts)
+              candidates.append(node("p", f.statement + " · " + f.id));
+            details.append(candidates);
+          }
         } else
           details.append(
             node(
@@ -966,16 +1061,54 @@ document
   .forEach((b) =>
     b.addEventListener("click", () => runAction(b.dataset.action)),
   );
-$("open-activation").addEventListener("click", () =>
-  $("activation-dialog").showModal(),
-);
+$("open-activation").addEventListener("click", () => {
+  $("risk-ack").checked = false;
+  if (state.summary?.persistent_policy) $("authorization-type").value = "persistent";
+  authorizationDescription();
+  $("activation-dialog").showModal();
+});
+function authorizationDescription() {
+  const persistent = $("authorization-type").value === "persistent";
+  $("persistent-policy-form").hidden = !persistent;
+  $("window-limit-description").hidden = persistent;
+  $("activation-consent").textContent = persistent
+    ? "Autorizo a política local persistente para a conta e os tetos totais acima. Aceito especificamente que a restauração conjunta de banco, journal e ledger pode perder revogações, consumo e tentativas de envio. Não há custódia independente; AUD-01/AR-02 permanecem abertos. Sem disparos."
+    : state.summary?.mode === "supervised"
+      ? "Autorizo uma hora de atendimento comercial supervisionado, dentro dos limites acumulados, e aceito especificamente a limitação de restauração conjunta acima. Sem disparos ou mensagens espontâneas."
+      : "Autorizo uma hora de teste privado com esse contato e aceito especificamente a limitação de restauração conjunta acima.";
+  $("confirm-activation").textContent = persistent
+    ? "Autorizar política e manter pausada" : "Autorizar janela e ativar";
+  $("confirm-activation").disabled = persistent && state.summary?.mode !== "supervised";
+}
+$("authorization-type").addEventListener("change", () => {
+  $("risk-ack").checked = false;
+  authorizationDescription();
+});
+for (const id of ["policy-calls", "policy-tokens", "policy-usd", "policy-intents"])
+  $(id).addEventListener("input", () => { $("risk-ack").checked = false; });
 $("confirm-activation").addEventListener("click", () => {
   if (!$("risk-ack").checked) {
     notice(
-      "A janela privada exige a autorização explícita apresentada na confirmação.",
+      "A autorização exige o aceite explícito do escopo, limites e risco apresentados.",
       true,
     );
     return;
+  }
+  if ($("authorization-type").value === "persistent") {
+    const ids = ["policy-calls", "policy-tokens", "policy-usd", "policy-intents"];
+    if (ids.some((id) => !$(id).reportValidity())) return;
+    return work("Registrando política local persistente…", async () => {
+      await api("/admin/persistent-policy", {
+        confirmed: true, confirmed_scope: state.summary?.scope,
+        operation_revision: state.summary?.operation_revision,
+        acknowledge_joint_rollback: true, persistent_operation_authorized: true,
+        caps: {calls: Number($("policy-calls").value), tokens: Number($("policy-tokens").value),
+          microusd: Math.round(Number($("policy-usd").value) * 1e6), intents: Number($("policy-intents").value)},
+      });
+      $("risk-ack").checked = false;
+      notice("Política registrada com os tetos totais aprovados. A Lívia continua pausada. Use Retomar autorização vigente para iniciar.");
+      await refresh();
+    });
   }
   runAction("activate", {
     authorize_window: true,

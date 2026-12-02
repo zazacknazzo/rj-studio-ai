@@ -26,6 +26,11 @@ from rj_studio_ai.waha_cloudflare import (
     CloudflareWahaStore,
 )
 from rj_studio_ai.waha_live import WahaSettings, build_waha_pipeline, create_waha_app
+from rj_studio_ai.waha_safety import (
+    WahaSafetyError,
+    validate_persistent_caps,
+    validate_persistent_policy,
+)
 
 
 def require(value, message):
@@ -165,13 +170,46 @@ class LocalTestAuthority:
         return state
 
     @staticmethod
-    def active(s):
+    def policy_current(s):
+        policy = s.get("persistent_policy")
+        return bool(
+            policy
+            and not s.get("policy_revoked", False)
+            and policy["scope"] == s["scope"]
+            and policy["operation_mode"] == s.get("operation_mode")
+            and policy["audience"] == s.get("audience")
+        )
+
+    @classmethod
+    def authorization_current(cls, s):
+        if s.get("persistent_policy") is not None:
+            return cls.policy_current(s)
+        return s["deadline"] > time() * 1000
+
+    @staticmethod
+    def intent_cap(s):
+        policy = s.get("persistent_policy")
+        return policy["caps"]["intents"] if policy else 20
+
+    @staticmethod
+    def within_policy_budget(s):
+        policy = s.get("persistent_policy")
+        if policy is None:
+            return True
+        usage = s["usage"]
+        return not s.get("usage_unresolved", False) and all(
+            usage[name] <= policy["caps"][name] for name in ("calls", "tokens", "microusd")
+        )
+
+    @classmethod
+    def active(cls, s):
         return (
             s["enabled"]
             and not s["paused"]
             and not s["killed"]
-            and s["deadline"] > time() * 1000
-            and len(s["intents"]) < 20
+            and cls.authorization_current(s)
+            and cls.within_policy_budget(s)
+            and len(s["intents"]) < cls.intent_cap(s)
             and not any(v["outcome"] == "unknown" for v in s["intents"].values())
         )
 
@@ -188,8 +226,9 @@ class LocalTestAuthority:
             require(
                 s["boot"] == self.boot_id
                 and s["epoch"] == self.epoch
-                and s["deadline"] > time() * 1000
-                and len(s["intents"]) < 20
+                and self.authorization_current(s)
+                and self.within_policy_budget(s)
+                and len(s["intents"]) < self.intent_cap(s)
                 and (
                     s.get("audience", "allowlist") == "all_direct"
                     or s["participant"] not in s["revoked"]
@@ -211,6 +250,8 @@ class LocalTestAuthority:
             if emergency:
                 s["killed"] = True
                 s["deadline"] = 0
+                if s.get("persistent_policy") is not None:
+                    s["policy_revoked"] = True
 
         return self._change(mutate)
 
@@ -242,7 +283,10 @@ class LocalTestAuthority:
             s["grant"] = dict(
                 intent=intent,
                 participant=participant,
-                expires_at=min(s["deadline"], int(time() * 1000) + 120000),
+                expires_at=int(time() * 1000) + 120000
+                if s.get("persistent_policy") is not None
+                else min(s["deadline"], int(time() * 1000) + 120000),
+                policy_id=(s.get("persistent_policy") or {}).get("id"),
             )
 
         return self._change(mutate)
@@ -265,8 +309,72 @@ class LocalTestAuthority:
                 )
                 s.update(head=args["head"], sequence=args["sequence"])
                 entry = args["entry"]
+                if entry["kind"] == "persistent_policy":
+                    require(
+                        entry["authority_revision"] == s["revision"]
+                        and s["paused"]
+                        and not s.get("usage_unresolved", False),
+                        "persistent_policy_revision_conflict",
+                    )
+                    policy, usage = entry["policy"], entry["usage"]
+                    try:
+                        validate_persistent_policy(policy, scope=s["scope"], **usage)
+                        validate_persistent_caps(policy["caps"], intents=len(s["intents"]), **usage)
+                    except (WahaSafetyError, TypeError):
+                        raise AuthorityClosed("invalid_persistent_policy_caps") from None
+                    require(
+                        policy["operation_mode"] == s.get("operation_mode")
+                        and policy["audience"] == s.get("audience")
+                        and not any(v["outcome"] == "unknown" for v in s["intents"].values()),
+                        "persistent_policy_scope_or_unknown_conflict",
+                    )
+                    old_usage = s.get("usage", {"calls": 0, "tokens": 0, "microusd": 0})
+                    require(
+                        all(
+                            type(usage.get(k)) is int and usage[k] >= old_usage[k]
+                            for k in old_usage
+                        )
+                        and (not s.get("persistent_policy") or usage == old_usage),
+                        "persistent_policy_usage_mismatch",
+                    )
+                    s.update(
+                        persistent_policy=deepcopy(policy),
+                        policy_revoked=False,
+                        usage=dict(usage),
+                        usage_unresolved=False,
+                        deadline=None,
+                        paused=True,
+                        enabled=False,
+                        killed=True,
+                        grant=None,
+                    )
+                if entry["kind"] == "reserve":
+                    usage = s.setdefault("usage", {"calls": 0, "tokens": 0, "microusd": 0})
+                    if s.get("persistent_policy"):
+                        caps = s["persistent_policy"]["caps"]
+                        require(
+                            self.policy_current(s)
+                            and s["enabled"]
+                            and not s["paused"]
+                            and not s["killed"]
+                            and not s.get("usage_unresolved", False)
+                            and usage["calls"] + 1 <= caps["calls"]
+                            and usage["tokens"] + entry["tokens"] <= caps["tokens"]
+                            and usage["microusd"] + entry["microusd"] <= caps["microusd"],
+                            "cumulative_budget_exhausted",
+                        )
+                    usage["calls"] += 1
+                    usage["tokens"] += entry["tokens"]
+                    usage["microusd"] += entry["microusd"]
+                    s["usage_unresolved"] = True
+                if entry["kind"] == "settle":
+                    s["usage_unresolved"] = not entry["known"]
                 if entry["kind"] in ("pause", "boot"):
                     s.update(paused=True, enabled=False, grant=None)
+                if entry["kind"] == "emergency":
+                    s.update(paused=True, enabled=False, killed=True, grant=None, deadline=0)
+                    if s.get("persistent_policy") is not None:
+                        s["policy_revoked"] = True
                 if entry["kind"] == "revoke":
                     p = entry["participant_hash"]
                     if p not in s["revoked"]:
@@ -281,16 +389,20 @@ class LocalTestAuthority:
                     s["enabled"]
                     and not s["paused"]
                     and not s["killed"]
+                    and self.authorization_current(s)
+                    and self.within_policy_budget(s)
                     and s["head"] == args["head"]
                     and grant
                     and grant["intent"] == identity
                     and grant["participant"] == args["participant"]
+                    and grant.get("policy_id") == (s.get("persistent_policy") or {}).get("id")
+                    and len(s["intents"]) <= self.intent_cap(s)
                     and self.permits_participant(s, args["participant"])
                     and grant["expires_at"] > time() * 1000,
                     "private_test_permission_expired",
                 )
             if action == "register":
-                require(len(s["intents"]) < 20 or intent, "private_test_cap")
+                require(len(s["intents"]) < self.intent_cap(s) or intent, "private_test_cap")
                 require(
                     not intent
                     or (
@@ -329,6 +441,7 @@ class LocalTestAuthority:
                     epoch=self.epoch,
                     expires_at=s["grant"]["expires_at"],
                     consumed_at=int(time() * 1000),
+                    policy_id=(s.get("persistent_policy") or {}).get("id"),
                 )
                 s["grant"] = None
             elif action == "check_submission":
@@ -336,10 +449,14 @@ class LocalTestAuthority:
                     s["enabled"]
                     and not s["paused"]
                     and not s["killed"]
+                    and self.authorization_current(s)
+                    and self.within_policy_budget(s)
+                    and len(s["intents"]) <= self.intent_cap(s)
                     and intent
                     and intent["outcome"] == "unknown"
                     and intent["boot"] == self.boot_id
                     and intent["epoch"] == self.epoch
+                    and intent.get("policy_id") == (s.get("persistent_policy") or {}).get("id")
                     and intent["expires_at"] > time() * 1000
                     and s["head"] == args["head"]
                     and (intent["token"], intent["digest"], intent["participant"])
@@ -433,6 +550,7 @@ class PrivateTestStore(CloudflareWahaStore):
 
     def egress_status(self):
         state = self.authority.current()
+        policy = state.get("persistent_policy")
         enabled = (
             not self.journal.paused and not self.journal.unresolved and self.authority.active(state)
         )
@@ -440,7 +558,9 @@ class PrivateTestStore(CloudflareWahaStore):
             egress=enabled,
             egress_blockers=[] if enabled else ["private_test_paused_or_exhausted"],
             authority_epoch=state["epoch"],
-            mode="temporary_supervised_waha"
+            mode="local_persistent_supervised_waha"
+            if policy
+            else "temporary_supervised_waha"
             if state.get("operation_mode") == "supervised"
             else "temporary_private_test",
             operation_mode=state.get("operation_mode", "private"),
@@ -451,12 +571,29 @@ class PrivateTestStore(CloudflareWahaStore):
             saas_egress_blockers=["AUD-01", "AR-02"],
             test_expires_at=state["deadline"],
             test_intents=len(state["intents"]),
-            test_limit=20,
+            test_limit=self.authority.intent_cap(state),
+            control_revision=self.journal.control_revision,
+            authority_revision=state["revision"],
+            persistent_policy=None
+            if policy is None
+            else {
+                "id": policy["id"],
+                "scope": policy["scope"],
+                "caps": policy["caps"],
+                "approved_at": policy["approved_at"],
+                "revoked": state.get("policy_revoked", False),
+            },
+            operation_limits={
+                "calls": self.journal.call_cap,
+                "tokens": self.journal.token_cap,
+                "microusd": self.journal.cost_cap,
+                "intents": self.authority.intent_cap(state),
+            },
             joint_rollback_protected=False,
             generation_available=enabled
-            and self.journal.calls < 20
-            and self.journal.reserved_tokens < 500_000
-            and self.journal.reserved_microusd < 1_000_000,
+            and self.journal.calls < self.journal.call_cap
+            and self.journal.reserved_tokens < self.journal.token_cap
+            and self.journal.reserved_microusd < self.journal.cost_cap,
         )
 
 
@@ -530,9 +667,96 @@ def create_waha_private_test_app(settings=None, *, cfg_path=None):
         ):
             raise HTTPException(403, "operator_authentication")
         with parts["journal"].lock:
-            authority.deactivate(emergency=True)
-            parts["journal"].change("pause")
+            # One externally anchored mutation revokes policy and pauses both roots.
+            parts["journal"].change("emergency")
         return {"paused": True, "killed": True, "in_flight_possible": True}
+
+    @app.post("/ops/waha/persistent-policy")
+    async def authorize_persistent_policy(request: Request):
+        if not hmac.compare_digest(
+            request.headers.get("authorization", ""), "Bearer " + settings.waha_operator_token
+        ):
+            raise HTTPException(403, "operator_authentication")
+        data = await request.json()
+        journal = parts["journal"]
+        if (
+            settings.salon_knowledge_versions_path is None
+            or settings.waha_operation_mode != "supervised"
+            or settings.waha_audience != "all_direct"
+            or not settings.waha_joint_rollback_accepted
+            or data.get("confirmed_scope") != journal.scope
+            or data.get("acknowledge_joint_rollback") is not True
+            or data.get("persistent_operation_authorized") is not True
+        ):
+            raise HTTPException(409, "explicit_persistent_scope_authorization_required")
+        with journal.lock:
+            journal.refresh()
+            state = authority.current()
+            require(
+                type(data.get("control_revision")) is int
+                and data["control_revision"] == journal.control_revision
+                and type(data.get("authority_revision")) is int
+                and data["authority_revision"] == state["revision"],
+                "persistent_policy_revision_conflict",
+            )
+            require(
+                journal.paused and state["paused"], "pause_before_authorizing_persistent_policy"
+            )
+            require(not journal.unresolved, "unresolved_model_call_requires_review")
+            require(
+                not any(v["outcome"] == "unknown" for v in state["intents"].values()),
+                "unknown_delivery_requires_reconciliation",
+            )
+            info = parts["api"].session_info()
+            require(
+                info.get("status") == "WORKING"
+                and parts["adapter"].identity_aliases.get((info.get("me") or {}).get("id"))
+                == parts["adapter"].secondary,
+                "private_test_secondary_unverified",
+            )
+            usage = {
+                "calls": journal.calls,
+                "tokens": journal.reserved_tokens,
+                "microusd": journal.reserved_microusd,
+            }
+            try:
+                caps = validate_persistent_caps(
+                    data.get("caps"), intents=len(state["intents"]), **usage
+                )
+            except WahaSafetyError:
+                raise HTTPException(409, "invalid_persistent_policy_caps") from None
+            policy = {
+                "version": 1,
+                "id": uuid4().hex,
+                "scope": journal.scope,
+                "account_hash": hashlib.sha256(parts["adapter"].secondary.encode()).hexdigest(),
+                "operation_mode": settings.waha_operation_mode,
+                "audience": settings.waha_audience,
+                "caps": caps,
+                "joint_rollback_accepted": True,
+                "persistent_operation_authorized": True,
+                "approved_at": int(time() * 1000),
+            }
+            # Keep the original scope/hash and all reservations. This explicit,
+            # versioned authorization changes caps through one anchored advance.
+            journal.append(
+                {
+                    "kind": "persistent_policy",
+                    "policy": policy,
+                    "usage": usage,
+                    "control_revision": journal.control_revision,
+                    "authority_revision": state["revision"],
+                }
+            )
+            journal._state()
+        return {
+            "authorized": True,
+            "active": False,
+            "policy_id": policy["id"],
+            "caps": caps,
+            "no_hourly_expiry": True,
+            "joint_rollback_protected": False,
+        }
 
     @app.post("/ops/waha/private-test/window")
     async def authorize_window(request: Request):
@@ -568,6 +792,10 @@ def create_waha_private_test_app(settings=None, *, cfg_path=None):
             )
 
             def mutate(s):
+                require(
+                    s.get("persistent_policy") is None,
+                    "persistent_policy_requires_explicit_reauthorization",
+                )
                 require(
                     s["boot"] == authority.boot_id and s["epoch"] == authority.epoch,
                     "private_test_boot_superseded",
@@ -622,11 +850,13 @@ def create_waha_private_test_app(settings=None, *, cfg_path=None):
         parts["store"].egress_status()
         return {
             "active": True,
-            "scope": "temporary_supervised_waha"
+            "scope": "local_persistent_supervised_waha"
+            if authority.current().get("persistent_policy")
+            else "temporary_supervised_waha"
             if settings.waha_operation_mode == "supervised"
             else "temporary_private_test",
             "audience": settings.waha_audience,
-            "max_replies": 20,
+            "max_replies": authority.intent_cap(authority.current()),
             "joint_rollback_protected": False,
             "saas_gates_closed": False,
         }

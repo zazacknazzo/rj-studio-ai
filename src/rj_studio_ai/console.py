@@ -221,6 +221,12 @@ def create_console_app(runtime=None):
             "resume",
         }:
             revision = runtime.operation_revision
+            if action in {"activate", "resume"} and (
+                type(data.get("operation_revision")) is not int
+                or data["operation_revision"] != revision
+                or data.get("confirmed_scope") != runtime.scope
+            ):
+                raise ConsoleOperationError("activation_cancelled_by_operator")
 
             def run():
                 if action in {"connect", "reconnect"}:
@@ -268,6 +274,30 @@ def create_console_app(runtime=None):
                 acknowledge_joint_rollback=data.get("acknowledge_joint_rollback") is True,
             )
         )
+
+    @app.post("/admin/persistent-policy")
+    async def persistent_policy(request: Request):
+        import anyio
+
+        data = await request.json()
+        if (
+            data.get("confirmed") is not True
+            or data.get("acknowledge_joint_rollback") is not True
+            or data.get("persistent_operation_authorized") is not True
+        ):
+            raise HTTPException(409, "explicit_persistent_scope_authorization_required")
+
+        def run():
+            with runtime.lock:
+                return runtime.authorize_persistent(
+                    caps=data.get("caps"),
+                    confirmed_scope=data.get("confirmed_scope"),
+                    acknowledge_joint_rollback=True,
+                    persistent_operation_authorized=True,
+                    expected_operation_revision=data.get("operation_revision"),
+                )
+
+        return await anyio.to_thread.run_sync(run)
 
     @app.get("/admin/conversations")
     def conversations():

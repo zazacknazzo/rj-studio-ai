@@ -58,3 +58,54 @@ mobile. Pareamento e conversa/ACK reais dependem do aparelho do proprietário e
 devem ser registrados separadamente de testes sintéticos. A exceção comercial
 supervisionada pode operar somente dentro da autorização específica do ADR 0024;
 produção irrestrita continua dependendo dos gates externos.
+
+## Continuidade operacional autorizada em 02/12/2026
+
+A missão de continuidade do proprietário autoriza evoluir a mesma interface,
+sem merge em main, preservando sessão, histórico, quotas e fatos aprovados.
+
+- Diagnóstico distingue serviço acessível, ingresso pronto e autorização de
+  saída; falha ao observar uso deve aparecer como desconhecida, nunca zero.
+  Mostrar tetos reais, saldos conservadores e bloqueadores específicos.
+- O modelo pode propor realização linguística opcional de uma célula simples
+  de preço. Um parser determinístico de gramática restrita deve recuperar
+  exatamente serviço, comprimento e valor aprovados. Qualificadores, condições,
+  fatos complexos e propostas fora dessa linguagem conservam a declaração
+  aprovada literal. Isso não habilita paráfrase factual geral nem novas ações.
+- Mensagem nova durante geração invalida somente resposta ordinária ainda não
+  finalizada; preservar originais no histórico. Nova entrada antes de submissão
+  cancela somente entrega comprovadamente não submetida. Handoff/opt-out,
+  pedidos humanos, unknown e trabalho já submetido mantêm as cercas existentes.
+- Telemetria distingue fatos candidatos, referências propostas e fatos realmente
+  emitidos após grounding; falha de finalização não conta como resposta enviada.
+- AUD-01/AR-02 continuam abertos sem raiz administrativa independente. O
+  proprietário informou que não existe custodiante independente e dispensou
+  providenciá-lo nesta etapa. Isso não equivale a prova contra restore conjunto.
+  Não ampliar prazo, renovar autorizações nem redefinir uso implicitamente.
+  Qualquer nova autorização operacional deve apresentar escopo, limites e
+  risco residual concretos antes da ativação.
+
+### Política local persistente, preparada sem ativação
+
+Preparar opção operacional supervisionada local, revogável, sem prazo horário,
+com tetos ABSOLUTOS cumulativos de chamadas, tokens reservados, reserva em USD e
+intentos (máximo de 200 intentos no ledger local de snapshots). Nenhum período
+redefine totais; alteração de tetos é nova autorização explícita, não renovação
+automática. O risco de restauração conjunta e a ausência de custódia independente
+continuam visíveis no aceite. Esse modo não fecha AUD-01/AR-02 e não usa B3 como
+prova de independência. Implantar código não autoriza habilitar este modo.
+
+Política e revogação integram o journal/ledger autenticados existentes, vinculados
+a conta, escopo e revisão. Toda reserva e consume aplicam os mesmos caps. Kill
+revoga a política; boot/restart conserva política e consumo mas fica pausado.
+Pausa normal pode ser retomada só após revalidar identidade e política atual;
+resume concorrente não desfaz emergência. Cada tentativa continua com TTL curto,
+um único marcador antes de HTTP, nenhum retry de unknown. Mudança de conta/modo
+não herda autorização persistente nem apaga consumo anterior. UI mostra tetos,
+totais e diferença entre permissão persistente e grant transitório. Aprovação do
+escopo e limites concretos pelo proprietário é obrigatória antes de ativar.
+
+Limite da supressão nesta fatia: respostas que já aplicaram efeitos de coleta de
+agendamento mantêm a entrega ordenada. Cancelá-las sem uma compensação
+transacional consumiria perguntas/recuperação que o Customer nunca recebeu.
+Essa compensação continua pendente; a supressão cobre respostas sem esses efeitos.

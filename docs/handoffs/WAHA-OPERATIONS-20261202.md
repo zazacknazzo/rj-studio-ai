@@ -121,3 +121,104 @@ and current remote SHA before writing. Read the approved spec, ADR 0024 and
 `docs/operations/livia-console.md`; reuse the real console for operations. Do not
 restore/modify live DB files directly, renew authorization implicitly or interpret
 offline tests as evidence that the independently witnessed authority is complete.
+
+## Continuidade na segunda execução de 02/12
+
+O checkout anterior foi retomado limpo em `f9b4622ba8252f011cd5cafc20cb3547e86c2897`,
+igual a origin. A correção de `ws` 8.23.1 já estava commitada/publicada; o CI
+`46952941060` estava concluído com sucesso nos dois jobs. Foram reproduzidos
+27 testes focados, 15 testes Node/Worker, auditoria npm sem vulnerabilidades e
+20 testes Python/workerd após esse pin. O advisory é GHSA-37g9-w4hg-h9qr
+(CVE-2026-140009, esgotamento de memória por respostas Pong automáticas).
+
+A posse anterior estava relinquished; autorização desta missão e lease de
+escrita com lock do SO foram obtidas. Auditorias independentes foram somente
+leitura; implementações paralelas tiveram arquivos exclusivos coordenados.
+Nenhum histórico publicado foi reescrito e nenhum merge foi autorizado.
+
+Colima e console estavam parados; containers anteriores preservados. Colima foi
+recuperado, o mesmo perfil comercial reconectou sem QR e a identidade esperada
+foi validada. Backend retomou pausado. Contadores observados antes do deploy:
+9 chamadas reservadas, 175.639 tokens, 508.219 microusd reservados, 7 intentos;
+3 entregas e 3 tentativas de submissão, uma pausa individual, nenhum handoff
+ativo. Knowledge e personalidade ativos v4; 22 fatos originais +18 aprovados.
+A janela anterior expirou sem renovação implícita.
+
+Implementado nesta continuidade:
+
+- Wording proposto pelo modelo para célula simples de preço, aceito só por
+  gramática restrita com igualdade de serviço/comprimento/centavos. Fonte,
+  condições complexas e fallback literal continuam protegidos; sem nova ação.
+- Cancelamento de resposta comum ainda não submetida quando chega nova entrada
+  elegível, preservando mensagens, tentativas e uso. Sem recall de marcador,
+  unknown ou confirmação de handoff. Respostas com efeitos de intake conservam
+  entrega ordenada; compensar perguntas/recuperação não enviadas exige outra
+  fatia transacional. Isso evita handoff por perguntas que nunca foram enviadas.
+- Trace distingue candidatos e fatos renderizados, inclusive políticas
+  obrigatórias; referências são finalizadas, não raw reasoning/proposal.
+- Diagnóstico distingue backend acessível, ingress pronto e egress autorizado;
+  falha de leitura não mostra zero fictício. Detalhes incluem modelo, tokens,
+  tentativas, motivo/status e custo não reconciliado quando indisponível.
+- Política local persistente preparada sem ativação: tetos absolutos de uso,
+  nenhum reset, CAS/conta/aceite explícitos, boot pausado e emergência revogando.
+  Grants de transporte continuam com120s. Caps máximos locais:200 chamadas,
+  5milhões tokens, US$20 de reserva e200 intentos. Sugestão de UI:100 chamadas,
+  1milhão tokens, US$5 de reserva e100 intentos, incluindo todo uso anterior.
+- Launcher reproduzível com target macOS13. O binário anterior exigia macOS28
+  neste Mac27 e falhou com -10825; compilação corrigida abriu normalmente.
+  Preservado o entrypoint do virtualenv; abrir também recupera VM se o painel
+  sobreviveu a uma parada do Colima. Nenhuma abertura autoriza egress.
+
+O proprietário informou que não existe custodiante independente e que por
+agora não precisa. Essa dependência foi dispensada nesta etapa; não foi
+substituída por prova fictícia. AUD-01/AR-02 permanecem abertos e a nova política
+local exige aceite específico do risco de restore conjunto. O inventário local
+é limitado; não foi promovido o protocolo B3 de snapshots para operação ilimitada.
+
+A revisão privada do Tally comparou export preservado, imports e versões1/3/4:
+31 campos, uma submissão de02/12, 21 propostas, personalidade idêntica e22 fatos
+originais preservados. Alertas heurísticos não são contradições demonstradas.
+Não houve acesso novo às submissões online nesta execução: integração não
+exposta no catálogo e navegador deslogado. Não inferir ausência de respostas
+posteriores. Nenhuma nova informação comercial foi publicada; relatório e
+roteiro WhatsApp ficam nos outputs privados, fora do Git.
+
+Checkpoint em preparação: suíte completa, revisão final, deploy pausado, commit,
+push e CI da SHA final ainda devem ser confirmados antes da entrega.
+
+Durante a continuidade, o estado vivo avançou por ações no painel para uma nova
+janela já registrada até17:58:15 BRT:12 chamadas e10 intentos. Não atribuir essa
+autorização ao agente nem à nova política persistente. Antes do upgrade, a mesma
+janela foi pausada, o consumo pendente drenado e os bancos/journal/ledger foram
+copiados privadamente. Backend e painel foram atualizados;12 chamadas,
+237.819 tokens,686.710 microusd,10 intentos e o prazo foram conferidos intactos.
+A sessão continuou WORKING sem QR. Foi retomada somente a autorização vigente
+que estava ativa, sem chamar a rota de nova janela ou criar política persistente.
+
+A interface atual foi observada autenticada e ativa, incluindo limites/saldos e
+opção persistente preparada. Tela móvel390x844: largura do documento390px, sem
+overflow horizontal; override removido após inspeção. O aplicativo recompilado
+abriu o painel atualizado com sucesso. Foi solicitado ao proprietário um teste
+real de progressiva para cabelo longo após este deploy; até confirmação, a nova
+realização factual é evidência automatizada, não prova de entrega ou qualidade
+comercial ao vivo.
+
+### Validação local final da continuidade
+
+- Suíte completa offline:2.573 testes passaram, sem falhas/skips,272,95s.
+  A primeira execução completa encontrou dois exemplos concretos indevidos no
+  prompt genérico e uma fixture de replay que alterava timestamp. Exemplos
+  removidos; replay usa a proveniência original. Não afrouxar a rejeição real de
+  identidades conflitantes.144 regressões focadas passaram antes da repetição.
+-20 testes Python/workerd e15 testes Node/Worker passaram novamente.
+- Ruff check/format(437 arquivos),compileall,pip check,JS syntax,diff check verdes.
+- pip-audit sem vulnerabilidades conhecidas; npm audit zero vulnerabilidades.
+- Gitleaks no snapshot público:exatamente os três achados históricos, hashes
+  iguais aos esperados pelo checker; nenhum achado novo aceito/ignorado.
+- Revisões independentes corrigiram trace agentic/legacy,policy obrigatória,
+  falso bloqueio de prazo na policy persistente e risco de gastar orçamento de
+  intake em perguntas canceladas. Nenhum outro P1/P2 confirmado nas cercas revistas.
+
+A publicação deste checkpoint ainda requer push normal e conferência do CI da
+SHA remota. A autorização persistente segue ausente no ambiente real. Não
+confundir opção implementada/testada com autorização,envio ou entrega ao vivo.

@@ -27,7 +27,12 @@ from rj_studio_ai.providers.waha import WahaAPI, phone_chat
 from rj_studio_ai.waha_authority import encoded
 from rj_studio_ai.waha_live import WahaSettings, build_waha_pipeline
 from rj_studio_ai.waha_private_test import LocalTestAuthority
-from rj_studio_ai.waha_safety import WahaSafetyJournal, _database_digest
+from rj_studio_ai.waha_safety import (
+    WahaSafetyError,
+    WahaSafetyJournal,
+    _database_digest,
+    validate_persistent_caps,
+)
 
 
 class ConsoleOperationError(ValueError):
@@ -55,6 +60,7 @@ class ConsoleRuntime:
         )
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.lock = RLock()
+        self.control_lock = RLock()
         self.values = dotenv_values(self.source / ".env.b1")
         if not self.values.get("WAHA_OPERATOR_TOKEN") or not self.values.get("WAHA_API_KEY"):
             raise ConsoleOperationError("private_configuration_missing")
@@ -123,9 +129,10 @@ class ConsoleRuntime:
             raise ConsoleOperationError("backend_unavailable") from None
 
     def pause(self, emergency=False):
-        self.operation_revision += 1
-        if emergency:
-            self.versions.set_setting("emergency_latched", True)
+        with self.control_lock:
+            self.operation_revision += 1
+            if emergency:
+                self.versions.set_setting("emergency_latched", True)
         try:
             result = self.backend("ops/waha/emergency" if emergency else "ops/pause", payload={})
             if not result.get("paused"):
@@ -509,6 +516,7 @@ class ConsoleRuntime:
             if self.operation_revision != expected_operation_revision:
                 raise ConsoleOperationError("activation_cancelled_by_operator")
 
+        current()
         supervised = self.config["mode"] == "supervised" and self.config["audience"] == "all_direct"
         if supervised and not (self.config.get("risk_authorization") or {}).get(
             "commercial_supervised_authorized"
@@ -531,7 +539,9 @@ class ConsoleRuntime:
                 },
             )
             current()
-            self.versions.set_setting("emergency_latched", False)
+            with self.control_lock:
+                current()
+                self.versions.set_setting("emergency_latched", False)
         try:
             current()
             self.backend("ops/resume", payload={}, timeout=135)
@@ -540,6 +550,59 @@ class ConsoleRuntime:
         except Exception:
             self.pause()
             raise
+
+    def authorize_persistent(
+        self,
+        *,
+        caps,
+        confirmed_scope,
+        acknowledge_joint_rollback,
+        persistent_operation_authorized,
+        expected_operation_revision,
+    ):
+        """Record explicit lifetime caps, initially paused. Never activate here."""
+        if (
+            confirmed_scope != self.scope
+            or self.config["mode"] != "supervised"
+            or self.config["audience"] != "all_direct"
+            or acknowledge_joint_rollback is not True
+            or persistent_operation_authorized is not True
+        ):
+            raise ConsoleOperationError("explicit_persistent_scope_authorization_required")
+        try:
+            caps = validate_persistent_caps(caps)
+        except WahaSafetyError:
+            raise ConsoleOperationError("invalid_persistent_policy_caps") from None
+
+        def current():
+            if (
+                type(expected_operation_revision) is not int
+                or self.operation_revision != expected_operation_revision
+            ):
+                raise ConsoleOperationError("activation_cancelled_by_operator")
+
+        current()
+        self.verify()
+        current()
+        self.backend("ops/pause", payload={})
+        ready = self.backend("ready")
+        current()
+        result = self.backend(
+            "ops/waha/persistent-policy",
+            payload={
+                "caps": caps,
+                "confirmed_scope": confirmed_scope,
+                "acknowledge_joint_rollback": True,
+                "persistent_operation_authorized": True,
+                "control_revision": ready.get("control_revision"),
+                "authority_revision": ready.get("authority_revision"),
+            },
+        )
+        with self.control_lock:
+            current()
+            self.versions.set_setting("emergency_latched", False)
+            self.operation_revision += 1
+        return result
 
     def database(self):
         path = self.root / ".local/b1/backend/conversations.db"
@@ -576,7 +639,9 @@ class ConsoleRuntime:
                     "SELECT m.id,m.direction,m.body,m.created_at,"
                     "m.in_reply_to_message_id AS reply_to,"
                     "d.state AS delivery,d.status_conflict,g.latency_ms,"
-                    "g.input_tokens,g.output_tokens "
+                    "g.input_tokens,g.output_tokens,g.provider AS model_provider,g.model,"
+                    "g.estimated_cost_microusd,d.safe_error_code AS delivery_block_reason,"
+                    "d.attempt_count AS delivery_attempts "
                     "FROM messages m JOIN conversation_operation_ids ids "
                     "ON ids.conversation_id=m.conversation_id "
                     "LEFT JOIN outbound_deliveries d ON d.outbound_message_id=m.id "
@@ -689,10 +754,23 @@ class ConsoleRuntime:
         result = {
             "provider": "WAHA",
             "mode": self.config["mode"],
+            "scope": self.scope,
+            "operation_revision": self.operation_revision,
             "connection": self.session(),
             "participant": self.config["participant"],
             "backend": False,
+            "backend_available": False,
+            "active": False,
             "paused": True,
+            "calls_reserved": None,
+            "token_reservation": None,
+            "cost_reservation_microusd": None,
+            "test_intents": None,
+            "test_expires_at": None,
+            "unresolved_model_call": None,
+            "unresolved_submissions": None,
+            "conversation_records_available": False,
+            "persistent_policy": None,
             "commercial_ready": False,
             "commercial_risk_exception": bool(
                 (self.config.get("risk_authorization") or {}).get(
@@ -707,35 +785,68 @@ class ConsoleRuntime:
         try:
             ready = self.backend("ready", timeout=6)
             result.update(
+                backend_available=True,
                 backend=bool(ready.get("ingress")),
                 paused=ready.get("paused", True),
                 active=bool(ready.get("egress")),
-                calls_reserved=ready.get("calls_reserved", 0),
-                token_reservation=ready.get("token_reservation", 0),
-                cost_reservation_microusd=ready.get("cost_reservation_microusd", 0),
+                calls_reserved=ready.get("calls_reserved"),
+                token_reservation=ready.get("token_reservation"),
+                cost_reservation_microusd=ready.get("cost_reservation_microusd"),
                 test_expires_at=ready.get("test_expires_at"),
-                test_intents=ready.get("test_intents", 0),
+                test_intents=ready.get("test_intents"),
+                unresolved_model_call=ready.get("unresolved_model_call"),
+                generation_available=ready.get("generation_available"),
+                persistent_policy=ready.get("persistent_policy"),
+                operation_limits=ready.get("operation_limits"),
                 openai_configured=ready.get("openai_configured", False),
             )
             if ready.get("error"):
                 result["errors"].append(ready["error"])
         except ConsoleOperationError as e:
             result["errors"].append(e.code)
+        if any(
+            result[k] is None
+            for k in (
+                "calls_reserved",
+                "token_reservation",
+                "cost_reservation_microusd",
+                "test_intents",
+            )
+        ):
             try:
                 entries, authority = self.safety_snapshot()
                 reservations = [e for e in entries if e["kind"] == "reserve"]
+                unresolved = False
+                for entry in entries:
+                    if entry["kind"] == "reserve":
+                        unresolved = True
+                    elif entry["kind"] == "settle":
+                        unresolved = not entry["known"]
                 result.update(
                     calls_reserved=len(reservations),
                     token_reservation=sum(e["tokens"] for e in reservations),
                     cost_reservation_microusd=sum(e["microusd"] for e in reservations),
                     test_expires_at=authority["deadline"],
                     test_intents=len(authority["intents"]),
-                    usage_source="authenticated_local_records_backend_stopped",
+                    unresolved_model_call=unresolved,
+                    unresolved_submissions=sum(
+                        v["outcome"] == "unknown" for v in authority["intents"].values()
+                    ),
+                    persistent_policy=None
+                    if not authority.get("persistent_policy")
+                    else {
+                        **{
+                            k: authority["persistent_policy"][k]
+                            for k in ("id", "scope", "caps", "approved_at")
+                        },
+                        "revoked": authority.get("policy_revoked", False),
+                    },
+                    operation_limits=(authority.get("persistent_policy") or {}).get("caps"),
+                    usage_source="authenticated_local_records_backend_stopped"
+                    if not result["backend_available"]
+                    else "authenticated_local_records",
                 )
             except Exception:
-                result.update(
-                    calls_reserved=None, token_reservation=None, cost_reservation_microusd=None
-                )
                 result["errors"].append("local_usage_unverified")
         try:
             with self.database() as c:
@@ -753,6 +864,7 @@ class ConsoleRuntime:
                         (direction,),
                     ).fetchone()
                     result[key] = {"body": r[0], "at": r[1], "delivery": r[2]} if r else None
+                result["conversation_records_available"] = True
                 usage = c.execute(
                     "SELECT COUNT(*),COALESCE(SUM(input_tokens),0),COALESCE(SUM(output_tokens),0) "
                     "FROM generation_metrics WHERE provider='openai'"
@@ -762,15 +874,168 @@ class ConsoleRuntime:
                     "input_tokens": usage[1],
                     "output_tokens": usage[2],
                     "billed_cost": None,
+                    "unavailable_reason": None,
                 }
+                unknown = c.execute(
+                    "SELECT COUNT(*) FROM outbound_deliveries WHERE state='unknown'"
+                ).fetchone()[0]
+                result["unresolved_submissions"] = max(
+                    unknown, result["unresolved_submissions"] or 0
+                )
         except (sqlite3.Error, ConsoleOperationError):
             result["usage"] = {
-                "attempts": 0,
-                "input_tokens": 0,
-                "output_tokens": 0,
+                "attempts": None,
+                "input_tokens": None,
+                "output_tokens": None,
                 "billed_cost": None,
+                "unavailable_reason": "conversation_metrics_unavailable",
             }
+            result["errors"].append("conversation_metrics_unavailable")
+        result["operation_diagnostics"] = self.operation_diagnostics(result)
+        result["continuous_operation"] = {
+            "local_supported": True,
+            "enabled": bool(result["persistent_policy"] and result["active"]),
+            "authorized": bool(
+                result["persistent_policy"] and not result["persistent_policy"]["revoked"]
+            ),
+            "independently_witnessed": False,
+            "requirements": [
+                {"code": code, "message": message, "validated": False}
+                for code, message in (
+                    ("AUD-01", "Comprovar proteção contra restauração conjunta das raízes."),
+                    ("AR-02", "Validar a composição estrita no ambiente operacional."),
+                    (
+                        "independent_custody",
+                        "Testemunha com administração e recuperação independentes; "
+                        "custódia não validada.",
+                    ),
+                    (
+                        "persistent_authority_policy",
+                        "Implementar autorização persistente e revogável, "
+                        "com limites configuráveis e histórico preservado.",
+                    ),
+                    (
+                        "scalable_inventory",
+                        "Adaptar o inventário externo para crescimento "
+                        "sem perder deduplicação ou revogações.",
+                    ),
+                )
+            ],
+        }
         return result
+
+    @staticmethod
+    def operation_diagnostics(summary):
+        """Explain observed gates without granting or changing any authority."""
+        limits = {}
+        blockers = []
+
+        def blocked(code, message):
+            blockers.append({"code": code, "message": message})
+
+        # These describe checks in WahaSafetyJournal/LocalTestAuthority;
+        # they are diagnostics, never an alternative configurable enforcement path.
+        for name, field, maximum, code, label in (
+            ("calls", "calls_reserved", 20, "calls_limit_reached", "chamadas"),
+            ("intents", "test_intents", 20, "intents_limit_reached", "intenções"),
+            ("tokens", "token_reservation", 500_000, "tokens_limit_reached", "tokens reservados"),
+            (
+                "reserved_microusd",
+                "cost_reservation_microusd",
+                1_000_000,
+                "cost_limit_reached",
+                "custo reservado",
+            ),
+        ):
+            configured = (summary.get("operation_limits") or {}).get(
+                "microusd" if name == "reserved_microusd" else name
+            )
+            if type(configured) is int and configured > 0:
+                maximum = configured
+            used = summary.get(field)
+            used = used if type(used) is int and used >= 0 else None
+            limits[name] = {
+                "maximum": maximum,
+                "used": used,
+                "remaining": None if used is None else max(0, maximum - used),
+            }
+            if used is not None and used >= maximum:
+                blocked(code, "Limite acumulado de " + label + " atingido.")
+        deadline = summary.get("test_expires_at")
+        policy = summary.get("persistent_policy")
+        expired = (
+            False
+            if policy and not policy["revoked"]
+            else (None if deadline is None else deadline <= time() * 1000)
+        )
+        if not summary["backend_available"]:
+            blocked(
+                "backend_unavailable",
+                "Backend indisponível; respostas automáticas não estão liberadas.",
+            )
+        elif not summary["backend"]:
+            blocked(
+                "backend_not_ready",
+                "Backend responde, mas não está pronto para processar mensagens.",
+            )
+        if summary["connection"].get("status") != "WORKING":
+            blocked("whatsapp_disconnected", "WhatsApp desconectado ou com sessão interrompida.")
+        elif not summary["connection"].get("identity_verified"):
+            blocked(
+                "identity_unverified", "A identidade da conta conectada ainda precisa ser validada."
+            )
+        if summary["emergency_latched"]:
+            blocked(
+                "emergency_latched",
+                "Desligamento emergencial acionado; a autorização anterior não pode ser retomada.",
+            )
+        if policy and policy["revoked"]:
+            blocked(
+                "persistent_policy_revoked",
+                "A autorização persistente foi revogada; "
+                "exige novo aceite explícito de escopo e tetos.",
+            )
+        elif expired:
+            blocked(
+                "authorization_expired",
+                "A janela autorizada terminou ou foi revogada; reconectar não renova o prazo.",
+            )
+        elif deadline is None and not policy:
+            blocked(
+                "authorization_unverified", "Não foi possível verificar o prazo de autorização."
+            )
+        if summary["paused"]:
+            blocked(
+                "automation_paused",
+                "A automação está pausada; o pareamento pode permanecer conectado.",
+            )
+        if summary["unresolved_model_call"]:
+            blocked(
+                "unresolved_model_call",
+                "Há chamada do modelo sem resultado conhecido; verificar antes de retomar.",
+            )
+        if summary["unresolved_submissions"]:
+            blocked(
+                "unknown_delivery_requires_reconciliation",
+                "Há envio com resultado desconhecido; reconciliar sem reenviar.",
+            )
+        if any(limit["used"] is None for limit in limits.values()):
+            blocked(
+                "reservation_usage_unverified",
+                "O consumo reservado não foi integralmente verificado.",
+            )
+        if not summary["active"] and not blockers:
+            blocked("egress_not_enabled", "O backend ainda não confirmou autorização de saída.")
+        return {
+            "egress_enabled": summary["active"],
+            "authorization_expired": expired,
+            "maximum_window_minutes": None if policy else 60,
+            "authorization_mode": "local_persistent" if policy else "temporary_window",
+            "unresolved_model_call": summary["unresolved_model_call"],
+            "unresolved_submissions": summary["unresolved_submissions"],
+            "limits": limits,
+            "blockers": blockers,
+        }
 
     def safety_snapshot(self, *, check_database=False):
         import hmac

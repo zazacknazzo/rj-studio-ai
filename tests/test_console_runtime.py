@@ -192,3 +192,57 @@ def test_explicit_supervised_exception_is_scoped_and_modes_preserve_usage_and_pr
     assert bridge.config["sessions"] == str(profile)
     assert sum(e["kind"] == "reserve" for e in entries) == 1
     assert original.exists() and commercial.exists()
+
+
+def test_message_metadata_exposes_observed_usage_and_real_attempts(runtime):
+    from test_waha_b1 import envelope
+    from test_waha_b1 import request as webhook_request
+
+    from rj_studio_ai.generation import GenerationMetric
+    from rj_studio_ai.persistence import DeliveryState
+
+    bridge, cfg, _ = runtime
+    adapter, journal, store, *_ = build_waha_pipeline(cfg)
+    try:
+        journal.change("resume")
+        event = adapter.receive(webhook_request(envelope("Oi", "METADATA"))).events[0]
+        store.record_webhook_events((event,), require_message_provenance=True)
+        claim = store.claim_generation(event)
+        metric = GenerationMetric(
+            provider="openai",
+            model="synthetic-model",
+            configuration="effort=low",
+            latency_ms=123,
+            input_tokens=100,
+            output_tokens=20,
+            total_tokens=120,
+            estimated_cost_microusd=None,
+            outcome="success",
+            error_code=None,
+        )
+        store.record_generation_metric(
+            inbound_message_id=claim.inbound_message_id,
+            attempt_number=1,
+            metric=metric,
+        )
+        assert store.complete_generation(
+            inbound_message_id=claim.inbound_message_id,
+            owner_token=claim.owner_token,
+            reply_body="Olá.",
+            delivery_state=DeliveryState.PENDING,
+        )
+        opaque = store.automation_identifier(claim.inbound_message_id)
+        messages = bridge.messages(opaque)
+        response = next(m for m in messages if m["direction"] == "outbound")
+        assert response["model"] == "synthetic-model" and response["model_provider"] == "openai"
+        assert (response["input_tokens"], response["output_tokens"]) == (100, 20)
+        assert response["estimated_cost_microusd"] is None
+        assert response["delivery_attempts"] == 0 and response["delivery"] == "pending"
+        assert response["delivery_block_reason"] is None
+        assert not any(
+            "key" in key or "token" in key
+            for key in response
+            if key not in {"input_tokens", "output_tokens"}
+        )
+    finally:
+        journal.close()

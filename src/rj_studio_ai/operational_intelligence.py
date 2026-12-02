@@ -11,7 +11,9 @@ from uuid import uuid4
 from rj_studio_ai.conversation_context import ConversationContextBuilder
 from rj_studio_ai.conversational_surface import normalized
 from rj_studio_ai.domain import HumanMessageObserved
+from rj_studio_ai.factual_surface import render_price_wording
 from rj_studio_ai.knowledge_versions import Personality, SnapshotKnowledge
+from rj_studio_ai.llm_decision import FactReplyPart, uses_agentic_surface
 
 
 def narrow_price_fact(fact, query):
@@ -81,7 +83,24 @@ class VersionedContext(ConversationContextBuilder):
 
 def trace_recorder(versions, scope):
     def record(inbound_id, context, decision, handoff):
-        refs = list(decision.knowledge_refs) if decision is not None and handoff is None else []
+        refs = []
+        if decision is not None and handoff is None:
+            parts = {
+                part.knowledge_ref: part
+                for part in decision.reply_parts
+                if isinstance(part, FactReplyPart)
+            }
+            candidates = set(parts) | {claim.knowledge_ref for claim in decision.critical_claims}
+            for fact in context.knowledge:
+                if fact.id not in candidates:
+                    continue
+                wording = (
+                    render_price_wording(fact, parts[fact.id].wording)
+                    if uses_agentic_surface(decision) and fact.id in parts
+                    else fact.statement
+                )
+                if wording in decision.reply_text:
+                    refs.append(fact.id)
         versions.trace(
             scope,
             inbound_id,
@@ -89,6 +108,11 @@ def trace_recorder(versions, scope):
                 "knowledge_version": context.knowledge_version,
                 "personality_version": context.personality_version,
                 "intents": [i.value for i in decision.intents] if decision is not None else [],
+                "selected_facts": [
+                    {"id": f.id, "statement": f.statement, "source": f.source}
+                    for f in context.knowledge
+                ],
+                "finalized_knowledge_refs": list(decision.knowledge_refs) if decision else [],
                 "facts": [
                     {"id": f.id, "statement": f.statement, "source": f.source}
                     for f in context.knowledge
@@ -149,6 +173,74 @@ class FragmentBatchingMixin:
                 raise ValueError("handoff_episode_conflict")
             return self.get_automation_state(opaque_id)
 
+    def _cancel_stale_unsent(self):
+        """Cancel only ordinary replies overtaken by a new eligible Customer turn.
+
+        Original Messages, model usage and delivery attempts remain durable. The
+        journal lock serializes this check with ingress and the submission marker.
+        Unknown, already submitted and handoff confirmations are never recalled.
+        Intake effects are not undone: those replies keep their ordinary ordered
+        delivery until question/recovery effects have a transactional undo seam.
+        """
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            rows = c.execute(
+                "SELECT d.id FROM outbound_deliveries d "
+                "JOIN messages o ON o.id=d.outbound_message_id "
+                "JOIN messages i ON i.id=o.in_reply_to_message_id "
+                "WHERE d.provider='waha' AND d.handoff_token IS NULL "
+                "AND NOT EXISTS(SELECT 1 FROM appointment_intakes ai "
+                "WHERE ai.last_inbound_message_id=i.id) "
+                "AND d.first_submission_at IS NULL AND d.submission_started_at IS NULL "
+                "AND (d.state IN ('pending','retryable') "
+                "OR (d.state='sending' AND d.lease_expires_at>?)) "
+                "AND NOT EXISTS(SELECT 1 FROM delivery_attempts a "
+                "WHERE a.outbound_delivery_id=d.id AND a.submission_started_at IS NOT NULL) "
+                "AND EXISTS(SELECT 1 FROM messages n JOIN message_processing p "
+                "ON p.inbound_message_id=n.id WHERE n.conversation_id=i.conversation_id "
+                "AND n.direction='inbound' AND p.state='retryable' AND p.attempt_count=0 "
+                "AND n.id>COALESCE((SELECT MAX(b.member_id) FROM waha_message_batches b "
+                "WHERE b.leader_id=i.id),i.id))",
+                (now,),
+            ).fetchall()
+            for (delivery_id,) in rows:
+                c.execute(
+                    "UPDATE delivery_attempts SET outcome='failed', "
+                    "safe_error_code='superseded_before_submission',completed_at=? "
+                    "WHERE outbound_delivery_id=? AND outcome='started'",
+                    (now, delivery_id),
+                )
+                c.execute(
+                    "UPDATE outbound_deliveries SET state='cancelled',owner_token=NULL, "
+                    "lease_expires_at=NULL,next_attempt_at=NULL,updated_at=?, "
+                    "safe_error_code='superseded_before_submission' WHERE id=?",
+                    (now, delivery_id),
+                )
+
+    def complete_generation(self, **kwargs):
+        with self.journal.lock:
+            completed = super().complete_generation(**kwargs)
+            if completed:
+                self._cancel_stale_unsent()
+            return completed
+
+    def claim_next_delivery(self, **kwargs):
+        with self.journal.lock:
+            self._cancel_stale_unsent()
+            return super().claim_next_delivery(**kwargs)
+
+    def authorize_delivery_submission(self, **kwargs):
+        with self.journal.lock:
+            self._cancel_stale_unsent()
+            with self._connect() as c:
+                row = c.execute(
+                    "SELECT state FROM outbound_deliveries WHERE id=?", (kwargs["delivery_id"],)
+                ).fetchone()
+            if row is not None and row[0] == "cancelled":
+                return False
+            return super().authorize_delivery_submission(**kwargs)
+
     def record_webhook_events(self, events, **kwargs):
         with self.journal.lock:
             filtered = []
@@ -164,6 +256,7 @@ class FragmentBatchingMixin:
                         continue
                 filtered.append(event)
             result = super().record_webhook_events(tuple(filtered), **kwargs)
+            self._cancel_stale_unsent()
             for event in filtered:
                 if not isinstance(event, HumanMessageObserved):
                     continue
@@ -214,9 +307,9 @@ class FragmentBatchingMixin:
             if (
                 self.journal.paused
                 or self.journal.unresolved
-                or self.journal.calls >= 20
-                or self.journal.reserved_tokens >= 500_000
-                or self.journal.reserved_microusd >= 1_000_000
+                or self.journal.calls >= getattr(self.journal, "call_cap", 20)
+                or self.journal.reserved_tokens >= getattr(self.journal, "token_cap", 500_000)
+                or self.journal.reserved_microusd >= getattr(self.journal, "cost_cap", 1_000_000)
             ):
                 return []
             if hasattr(self, "authority") and not self.authority.active(self.authority.current()):
