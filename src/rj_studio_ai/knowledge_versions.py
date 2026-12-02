@@ -49,12 +49,28 @@ class Personality(BaseModel):
     emojis: Literal["nenhum", "poucos", "adaptavel"] = "poucos"
     length: Literal["curta", "adaptavel", "detalhada"] = "adaptavel"
     price_style: Literal["catalog", "conversational"] = "catalog"
+    response_mode: Literal["constrained", "llm"] = "constrained"
     strategy: str = Field(default="", max_length=1800)
     expressions: str = Field(default="", max_length=600)
     examples: list[ConversationExample] = Field(default_factory=list, max_length=12)
 
     def instructions(self):
         # These preferences never replace the institutional safety instructions.
+        if self.response_mode == "llm":
+            return (
+                "Preferências editoriais aprovadas: "
+                + canonical(self.model_dump())
+                + "\nEscreva a resposta completa em reply_text, com suas próprias palavras. "
+                "Cadastro e exemplos orientam, não são frases para copiar. Fale como parte "
+                "do salão. Não anuncie espontaneamente ser IA; se perguntarem diretamente, "
+                "seja honesta. Use o histórico, responda ao pedido atual e não repita uma "
+                "pergunta que a cliente já respondeu. Se ela disser como assim, explique "
+                "o que quis dizer e responda a dúvida original, em vez de repetir a pergunta. "
+                "Preço em frase, sem dois-pontos nem catálogo de comprimentos; escolha o "
+                "valor pertinente pelo contexto. Pergunte apenas o que realmente faltar. "
+                "Sem CTA obrigatório, interrogatório ou contador de perguntas. Não peça "
+                "foto para análise automática: essa capacidade não existe neste canal."
+            )
         price_instructions = (
             "\nModo de preços conversacional aprovado: conduza a conversa, não apresente "
             "um catálogo. Não use dois-pontos nem liste todos os valores/tamanhos. "

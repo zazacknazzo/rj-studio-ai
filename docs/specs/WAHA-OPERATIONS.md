@@ -128,3 +128,27 @@ condições; tabelas complexas não são reduzidas a mínimo/máximo inferido.
 Snapshots antigos continuam legíveis com `price_style=catalog`. Expor a opção
 no editor existente e aplicá-la ao contexto fixado para cada geração. Manter
 handoff, controle de perguntas de agendamento, sessão e autorização persistente.
+
+## Resposta integral pelo modelo — alteração explicitamente autorizada
+
+Em 02/12 o proprietário reportou repetição de esclarecimento e pediu liberdade
+ao LLM, aceitando expressamente risco de erro e alucinação. O modo editorial
+versionado `response_mode=llm` envia o `reply_text` completo do modelo, sem
+montagem por frases/fatos, parser de equivalência, pergunta automática ou
+substituição por catálogo. Cadastro aprovado e histórico orientam o modelo,
+mas o texto deste modo não recebe certificação factual determinística.
+
+O modelo conduz a conversa e a coleta de preferências livremente; neste modo
+não há contador de perguntas, recovery obrigatório ou conclusão automática de
+intake. Registros de intake existentes são preservados. A conversa não realiza
+reservas, cancelamentos nem pagamentos. Pedidos humanos explícitos e os gatilhos
+de risco já existentes continuam abrindo handoff; geração não concede ações.
+Autenticação, opt-out, intervenção humana, quotas, sessão, pausa, isolamento,
+deduplicação e tentativa única não são alterados. A aceitação de alucinação não
+autoriza fingir identidade humana nem ampliar limites financeiros/operacionais.
+
+Snapshots anteriores conservam `response_mode=constrained` por padrão. O editor
+permite escolher os modos. Instruções do modo livre não devem conter regras
+contraditórias dizendo que `reply_text` é descartado ou exigindo phrases/facts.
+Trace distingue referências declaradas pelo modelo de fatos verificados;
+nenhum trecho do texto livre é apresentado como fato validado pelo finalizador.

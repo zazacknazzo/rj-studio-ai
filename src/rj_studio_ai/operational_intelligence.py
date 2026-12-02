@@ -75,6 +75,15 @@ class VersionedContext(ConversationContextBuilder):
                 query,
             )
         personality = Personality.model_validate(snapshot["document"]["personality"])
+        if personality.response_mode == "llm":
+            return replace(
+                context,
+                knowledge_version=snapshot["id"],
+                personality_version=snapshot["id"],
+                price_style=personality.price_style,
+                response_mode="llm",
+                personality_instructions=personality.instructions(),
+            )
         knowledge = tuple(narrow_price_fact(f, query) for f in context.knowledge)
         if personality.price_style == "conversational":
             selected = []
@@ -106,7 +115,8 @@ class VersionedContext(ConversationContextBuilder):
 def trace_recorder(versions, scope):
     def record(inbound_id, context, decision, handoff):
         refs = []
-        if decision is not None and handoff is None:
+        native = context.response_mode == "llm"
+        if decision is not None and handoff is None and not native:
             parts = {
                 part.knowledge_ref: part
                 for part in decision.reply_parts
@@ -135,7 +145,12 @@ def trace_recorder(versions, scope):
                     {"id": f.id, "statement": f.statement, "source": f.source}
                     for f in context.knowledge
                 ],
-                "finalized_knowledge_refs": list(decision.knowledge_refs) if decision else [],
+                "response_mode": context.response_mode,
+                "factual_verification": "not_performed" if native else "constrained",
+                "model_declared_refs": list(decision.knowledge_refs) if native and decision else [],
+                "finalized_knowledge_refs": list(decision.knowledge_refs)
+                if decision and not native
+                else [],
                 "facts": [
                     {"id": f.id, "statement": f.statement, "source": f.source}
                     for f in context.knowledge

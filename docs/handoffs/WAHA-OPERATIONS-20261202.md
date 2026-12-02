@@ -298,3 +298,53 @@ A próxima conversa usa v5; não atribuir a ela entregas registradas na v4.
 O risco residual AUD-01/AR-02 continua aceito e aberto. Não houve nova janela,
 reset de uso, autorização financeira ampliada, fatos técnicos aprovados, mudança
 de conta, exposição de credenciais, envio avulso ou merge em main.
+
+## Correção de loop e resposta integral pelo LLM — 02/12
+
+Baseline de código `1aba75f24ddc0e5f99444a5586a1c3efd5ee7965`, igual a origin,
+branch exclusiva `codex/waha-operations-20261202`. Alterações editoriais posteriores
+haviam publicado v6 (voz pessoal) e v9 (redação equivalente dos18 serviços em
+primeira pessoa, com disponibilidade preservada), sem mudança no código.
+
+O proprietário reportou loop e autorizou explicitamente respostas livres pelo
+LLM, aceitando erros e alucinação. O sintoma foi observado e reproduzido com
+dados sintéticos: referência a tabela de preços em uma resposta service_information
+era substituída por esclarecimento fixo, inclusive após a cliente pedir explicação.
+O finalizador não usava reply_text. A troca de personalidade/frases no cadastro
+não corrigia essa causa. O repro anterior falhou; no novo modo conserva exatamente
+o texto proposto pelo modelo. Não afirmar que foi capturado o rascunho bruto do
+modelo nos turnos reais: o trace antigo registrava só a resposta final.
+
+Implementado `response_mode=llm`, versionado e selecionável no editor existente.
+O texto completo do modelo é enviado, sem montagem por partes, parser de preço,
+validação factual literal ou perguntas automáticas. Prompts específicos não
+contêm as regras contraditórias de descartar reply_text. Intake passa a ser
+conversa livre: seus registros antigos ficam preservados, sem novos contadores
+ou terminal automático. Modelo não concede ações. Identidade honesta em pergunta
+direta, pedido explícito de humano, riscos, opt-out, intervenção, isolamento,
+quotas, pausa e tentativa única continuam protegidos. Traces do novo modo
+marcam texto como não verificado e não atribuem a ele fatos finalizados.
+
+Validado repro,14 cenários novos,109 testes focados na primeira seleção e98 na
+seleção final pelo runner com bloqueio de rede. Ruff/format/compileall/pip check,
+JS syntax e diff check passaram. A invocação direta inicial da suite foi incorreta:
+2603 passaram,3 falharam por importação de subprocesso e22 fixtures exigiram o
+runner oficial. Os25 casos afetados passaram dentro da seleção98 com o runner
+correto; nenhuma dessas falhas exigiu mudar código. A execução completa pelo
+runner correto e o CI da SHA final devem ser conferidos após este checkpoint.
+Não apresentar a invocação inicial como full suite verde.
+
+Backend e console atualizados com pausa e cópias privadas; WAHA preservado e
+identidade revalidada. Publicada v10 às18:30:51 BRT, response_mode=llm, exemplos
+fixos removidos da personalidade. Os40 fatos, catálogo, política e tetos foram
+comparados iguais. Retomada somente a política persistente já autorizada.
+Uso no momento da publicação:26 chamadas,580750 tokens reservados,1651562
+microusd,24 intentos. Sem unresolved e sem erros. Nenhum teste pago ou envio
+avulso foi criado pelo agente. Ainda não há confirmação de conversa real na v10.
+
+Próximos comandos: consultar CI pelo SHA de origin e resultado do runner completo;
+verificar o modo publicado e estado ativo no console. Não republicar para testar,
+não renovar autorização nem apagar/reprocessar turnos anteriores. O relatório
+privado de validação registra os resultados finais sem gerar loop de commits.
+PR17 permanece draft, sem merge. AUD-01/AR-02 continuam abertos sob o aceite já
+registrado; liberdade de resposta não é alteração de escopo operacional.

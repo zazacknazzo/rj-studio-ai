@@ -203,14 +203,25 @@ class MessageResponder:
                 reply_body = generated.trusted_reply.body
             else:
                 proposal = generated.decision
+                native = context.response_mode == "llm"
+                if native:
+                    proposal = proposal.model_copy(update={"surface": "agentic"})
                 agentic = uses_agentic_surface(proposal)
-                intake_update = plan_appointment_intake(
-                    proposal,
-                    customer_message=message.body,
-                    prior=context.appointment_intake,
+                intake_update = (
+                    None
+                    if native
+                    else plan_appointment_intake(
+                        proposal,
+                        customer_message=message.body,
+                        prior=context.appointment_intake,
+                    )
                 )
                 proposal = apply_cancellation_recovery_policy(proposal, intake_update)
-                if intake_update is None and appointment_change_requested(message.body):
+                if (
+                    not native
+                    and intake_update is None
+                    and appointment_change_requested(message.body)
+                ):
                     proposal = proposal.model_copy(
                         update={
                             "handoff": True,

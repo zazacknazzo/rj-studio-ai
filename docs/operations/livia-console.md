@@ -78,6 +78,17 @@ privada. Feedback nunca altera automaticamente fatos confiáveis.
 
 ## Inteligência da Lívia
 
+Em **Formulação das respostas**, a opção **Resposta livre pelo modelo** publica
+o texto completo escolhido pelo modelo, usando cadastro e histórico como
+referência. Não monta frases ou substitui o texto por perguntas automáticas.
+Esse modo pode errar ou alucinar e não recebe validação factual determinística;
+o proprietário aceitou esse risco expressamente em 02/12. As preferências para
+agendamento ficam na conversa, sem formulário automático nem limite de perguntas;
+nenhuma reserva/cancelamento/pagamento é executado. Pausas, opt-out, intervenção,
+limites de uso e proteção de envio continuam vigentes. A opção de montagem
+validada mantém o comportamento anterior. Salvar ainda exige publicação para
+aplicar a preferência à próxima geração.
+
 Editar fatos, disponibilidade, condições, personalidade e exemplos gera um
 rascunho. Alterar fato aprovado retira sua aprovação. Salvar uma versão não a
 publica. Revisar fontes e diferenças, selecionar fatos aprovados e publicar

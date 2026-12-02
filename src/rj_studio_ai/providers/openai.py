@@ -102,6 +102,7 @@ class OpenAIReplyGenerator:
                         allowed_knowledge_refs={
                             fact.id for fact in context.knowledge if fact.status == "approved"
                         },
+                        allow_unverified_prose=context.response_mode == "llm",
                     )
         except (TimeoutError, httpx.TimeoutException):
             error_type, error_code = GenerationTimeout, "provider_timeout"

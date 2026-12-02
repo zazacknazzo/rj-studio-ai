@@ -584,6 +584,7 @@ function renderPersonality() {
   $("persona-emojis").value = p.emojis;
   $("persona-length").value = p.length;
   $("persona-price-style").value = p.price_style || "catalog";
+  $("persona-response-mode").value = p.response_mode || "constrained";
   $("persona-strategy").value = p.strategy;
   $("persona-expressions").value = p.expressions;
   renderExamples();
@@ -594,6 +595,7 @@ function readPersonality() {
     emojis: $("persona-emojis").value,
     length: $("persona-length").value,
     price_style: $("persona-price-style").value,
+    response_mode: $("persona-response-mode").value,
     strategy: $("persona-strategy").value,
     expressions: $("persona-expressions").value,
   });
@@ -1211,6 +1213,7 @@ for (const id of [
   "persona-emojis",
   "persona-length",
   "persona-price-style",
+  "persona-response-mode",
   "persona-strategy",
   "persona-expressions",
 ])

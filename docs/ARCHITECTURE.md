@@ -62,6 +62,15 @@ fixed replies remain explicitly trusted for V0 compatibility. See
 [structured decision](structured-decision.md) and ADR 0007 for this contract.
 Ticket 10 persists Human Handoff activation, suppression, and explicit release.
 
+The owner-authorized WAHA editorial mode `response_mode=llm` is an explicit,
+versioned exception to the constrained Ticket 09 surface above. It sends the
+whole model `reply_text`, without deterministic factual certification or the
+bounded intake form. Knowledge and history remain reference context, and old
+intake records remain intact. Native-mode traces label prose as unverified and
+do not list model-declared references as finalized facts. Transport, accounting,
+conversation isolation, opt-out, intervention and explicit human/risk handoff
+controls stay in the same pipeline. See the approved WAHA operations spec.
+
 The SQLite model contains one Outbound Delivery per AI Reply and minimal
 Delivery Attempt evidence. Proactive generation completion atomically creates
 a `pending` delivery. The legacy TwiML path instead records

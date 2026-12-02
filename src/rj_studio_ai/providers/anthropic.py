@@ -299,15 +299,26 @@ class AnthropicReplyGenerator:
                 if fact.status is SalonKnowledgeStatus.APPROVED
             }
         )
-        return validate_llm_decision(payload, allowed_knowledge_refs=allowed_knowledge_refs)
+        return validate_llm_decision(
+            payload,
+            allowed_knowledge_refs=allowed_knowledge_refs,
+            allow_unverified_prose=context is not None and context.response_mode == "llm",
+        )
 
     @classmethod
     def _system_prompt_for(cls, context: "ConversationContext | None") -> str:
+        native = context is not None and context.response_mode == "llm"
         prompt = (
-            f"{cls._system_prompt}\n\n{cls._persona.instructions}\n\n{reply_plan_instructions()}"
-            f"\n\n{APPOINTMENT_EXTRACTION_INSTRUCTIONS}"
+            f"{cls._system_prompt}\n\n{cls._persona.instructions}\n\n"
+            + reply_plan_instructions(native=native)
         )
-        prompt += "\n\n" + appointment_constraints(context.appointment_intake if context else None)
+        if not native:
+            prompt += f"\n\n{APPOINTMENT_EXTRACTION_INSTRUCTIONS}"
+            prompt += "\n\n" + appointment_constraints(
+                context.appointment_intake if context else None
+            )
+        if context is not None and context.personality_instructions:
+            prompt += "\n\n" + context.personality_instructions
         if context is not None and context.history_may_be_incomplete:
             prompt += (
                 " O histórico anterior pode estar incompleto; não deduza o que falta "
@@ -341,6 +352,7 @@ class AnthropicReplyGenerator:
         content = message.body
         if (
             context is not None
+            and context.response_mode != "llm"
             and context.appointment_intake is not None
             and context.appointment_intake.state == "collecting"
         ):

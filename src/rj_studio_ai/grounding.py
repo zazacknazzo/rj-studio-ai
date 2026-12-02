@@ -49,6 +49,16 @@ def finalize_reply(
     required_reason = LiviaPersona().required_handoff_reason(customer_message)
     if required_reason is not None:
         return _clarify(decision, customer_message, required_reason)
+    if context.response_mode == "llm":
+        # Owner-authorized unverified prose. Do not run this through the literal
+        # factual renderer, question templates or durable intake question policy.
+        try:
+            LiviaPersona().validate_agentic_reply(customer_message, decision.reply_text)
+        except PersonaValidationError:
+            return _clarify(decision, customer_message, "unsafe_reply_surface")
+        return apply_handoff_policy(decision).model_copy(
+            update={"surface": "agentic", "critical_claims": (), "reply_parts": ()}
+        )
     try:
         validate_llm_decision(decision.model_dump(mode="json"), allowed_knowledge_refs=set(facts))
     except StructuredDecisionValidationError:
