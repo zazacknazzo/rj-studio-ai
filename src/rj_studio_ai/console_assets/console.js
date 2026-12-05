@@ -37,7 +37,7 @@ const categoryNames = {
 const deliveryNames = {
   pending: "Aguardando envio",
   sending: "Envio em andamento",
-  accepted: "Aceita pelo WAHA",
+  accepted: "Aceita pelo provedor",
   sent: "Enviada",
   delivered: "Entregue",
   read: "Lida",
@@ -267,6 +267,17 @@ function activity(id, item, empty) {
 }
 function renderSummary(s) {
   state.summary = s;
+  const selected = s.provider_management?.selected || "waha";
+  $("provider-select").value = selected;
+  $("provider-description").textContent = selected === "ycloud"
+    ? "API oficial conectada. WhatsApp Business preservado no celular. Teste restrito ao contato autorizado; atendimento comercial fechado."
+    : "Somente um provedor pode responder por vez. A troca exige pausa e diagnóstico da conta.";
+  for (const action of ["reconnect", "disconnect"]) {
+    document.querySelectorAll('[data-action="' + action + '"]').forEach(b => {
+      b.disabled = selected === "ycloud";
+    });
+  }
+  $("operation-mode").disabled = selected === "ycloud";
   const consentScopeKey = [s.scope, s.operation_revision].join("|");
   if (consentScopeKey !== state.consentScopeKey) $("risk-ack").checked = false;
   state.consentScopeKey = consentScopeKey;
@@ -1366,3 +1377,24 @@ $("edit-selected-version").addEventListener("click", () => {
   $("draft-status").textContent =
     "Editando versão " + v.id + ". Salvar cria um novo rascunho.";
 });
+
+$("provider-select").addEventListener("change", () => work(
+  "Conferindo provedor e exclusividade…", async () => {
+    const provider = $("provider-select").value;
+    if (provider === "telnyx") {
+      $("provider-description").textContent =
+        "Telnyx: base dos 13 tickets preservada. Provisionamento e liberação de envio ainda pendentes. O provedor ativo foi mantido.";
+      $("provider-select").value = state.summary?.provider_management?.selected || "waha";
+      return;
+    }
+    try {
+      await api("/admin/providers/select", {provider});
+      state.scopeEdited = false;
+      state.scopeKey = null;
+      await refresh();
+      notice("Provedor selecionado. Confira a conexão antes de ativar.");
+    } finally {
+      $("provider-select").value = state.summary?.provider_management?.selected || "waha";
+    }
+  },
+));

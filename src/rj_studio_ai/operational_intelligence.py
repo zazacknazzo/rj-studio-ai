@@ -164,12 +164,8 @@ def trace_recorder(versions, scope):
     return record
 
 
-class FragmentBatchingMixin:
-    """Bounded debounce with an immutable durable leader and original messages.
-
-    A batch commits before any model call. Replays/restarts reuse the same leader;
-    absorbed Messages are terminal without creating additional AI Replies.
-    """
+class OperationalControlsMixin:
+    """Reviewed handoff release and pause preservation shared by live providers."""
 
     preserve_conversation_pauses = True
 
@@ -210,6 +206,14 @@ class FragmentBatchingMixin:
             if not self.release_handoff(conversation_id=row[0], owner_token=row[1]):
                 raise ValueError("handoff_episode_conflict")
             return self.get_automation_state(opaque_id)
+
+
+class FragmentBatchingMixin(OperationalControlsMixin):
+    """Bounded debounce with an immutable durable leader and original messages.
+
+    A batch commits before any model call. Replays/restarts reuse the same leader;
+    absorbed Messages are terminal without creating additional AI Replies.
+    """
 
     def _cancel_stale_unsent(self):
         """Cancel only ordinary replies overtaken by a new eligible Customer turn.

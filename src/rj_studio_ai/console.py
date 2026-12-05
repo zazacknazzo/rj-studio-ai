@@ -35,7 +35,12 @@ def create_console_app(runtime=None):
         repo = Path(os.environ.get("LIVIA_REPO_ROOT", Path(__file__).resolve().parents[2]))
         source = Path(os.environ.get("LIVIA_RUNTIME_SOURCE", repo))
         directory = Path(os.environ.get("LIVIA_CONSOLE_STATE", repo / ".local/console"))
-        runtime = ConsoleRuntime(repo, source, directory)
+        if os.environ.get("YCLOUD_RUNTIME_CONFIG"):
+            from rj_studio_ai.ycloud_console import ProviderConsoleRuntime
+
+            runtime = ProviderConsoleRuntime(repo, source, directory)
+        else:
+            runtime = ConsoleRuntime(repo, source, directory)
     sessions, bootstraps = {}, {}
     login_attempts = defaultdict(list)
 
@@ -200,6 +205,18 @@ def create_console_app(runtime=None):
     @app.get("/admin/summary")
     def summary():
         return runtime.summary()
+
+    @app.get("/admin/providers")
+    def providers():
+        if not hasattr(runtime, "providers"):
+            return {"selected": "waha", "providers": []}
+        return runtime.providers()
+
+    @app.post("/admin/providers/select")
+    async def select_provider(request: Request):
+        if not hasattr(runtime, "select_provider"):
+            raise HTTPException(409, "provider_management_unavailable")
+        return runtime.select_provider((await request.json()).get("provider"))
 
     @app.get("/admin/qr")
     def qr():

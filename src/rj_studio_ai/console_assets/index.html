@@ -114,10 +114,14 @@
               <form id="scope-form" class="form-grid">
                 <label
                   >Provedor<select id="provider-select">
-                    <option value="waha">WAHA</option>
-                    <option disabled>Telnyx · pendente na conta</option>
+                    <option value="ycloud">YCloud · oficial e principal</option>
+                    <option value="telnyx">Telnyx · alternativa oficial futura</option>
+                    <option value="waha">WAHA · alternativa temporária</option>
                   </select></label
                 >
+                <p id="provider-description" class="help-block" role="status">
+                  Somente um provedor pode responder por vez.
+                </p>
                 <label
                   >Número esperado da conta<input
                     id="expected-phone"

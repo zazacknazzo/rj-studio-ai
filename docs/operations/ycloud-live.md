@@ -1,0 +1,92 @@
+# YCloud — operação privada da Lívia
+
+YCloud é o provedor oficial principal desta composição. O console existente
+continua responsável por Knowledge, personalidade, acompanhamento e intervenção
+da equipe. Telnyx permanece alternativa oficial futura e WAHA temporária; selecionar
+uma alternativa sem corte verificado não a ativa. Não há merge na main.
+
+## Reaproveitamento dos tickets Telnyx
+
+Esta integração utiliza os contratos canônicos, os receipts de ingresso, a
+deduplicação persistente, o journal de eventos, as pausas por intervenção humana,
+o compare-and-set das operações, a outbox, os claims, os executores, o bloqueio de
+resultados ambíguos e a política `evaluate_free_form` implementados no núcleo.
+Não usa o parser Ed25519 nem o contrato HTTP Telnyx para interpretar YCloud.
+A composição offline Telnyx continua quarantinada e seus gates não foram alterados.
+
+`providers/ycloud.py` contém somente autenticação HMAC, normalização e transporte.
+`ycloud_live.py` monta o processamento real com `VersionedContext`, o gerador
+OpenAI existente, orçamento conservador e o banco selado. A pequena extração
+`OperationalControlsMixin` compartilha a liberação revisada de handoff com o WAHA.
+
+## Segredos e instalação local
+
+O instalador operacional mantém um JSON privado (0600), fora do Git, com os
+campos de `YCloudSettings`. `.local/ycloud-runtime-path` aponta para esse arquivo;
+ele não contém os valores dos segredos. O diretório do console conserva o
+`intelligence.db` original. Antes de iniciar YCloud, o processo WAHA deve estar
+parado, sua autoridade/journal pausados e seu controle marcado `provider-retired`.
+O backend YCloud exige essa marca e mantém um lock de processo durante sua vida.
+O WAHA atualizado rejeita a marca antes de construir workers.
+
+Use o aplicativo **Lívia Operação** criado para este checkout. Ele abre o console
+em loopback, com sessão administrativa de uso único, sem iniciar Docker para
+YCloud. O teste de conexão pode iniciar o backend; boot sempre permanece pausado.
+O usuário precisa rever a conta antes de ativar. Reconectar não renova o prazo.
+
+Para executar a composição sem o aplicativo, a partir do checkout configurado:
+
+```sh
+export YCLOUD_RUNTIME_CONFIG="$(cat .local/ycloud-runtime-path)"
+.venv/bin/python -m uvicorn rj_studio_ai.ycloud_live:create_ycloud_app \
+  --factory --host 127.0.0.1 --port 8002 --no-access-log
+```
+
+Nunca copie o JSON, banco, sessões, mensagens ou logs privados para o Git.
+As rotas locais de operação exigem o token existente; o console mantém sua
+autenticação, CSRF, validação de Host e conteúdo privado.
+
+## HTTPS e janela de teste
+
+O Worker da infraestrutura Cloudflare expõe somente `/webhooks/ycloud` como proxy
+de ingresso; preserva os bytes e a assinatura, limita o corpo e não encaminha
+Authorization administrativa. A assinatura é verificada novamente no backend.
+O endereço público do Worker é fixo. A conexão até o Mac ainda depende de um
+túnel local; depois de recriá-lo é preciso atualizar `INGRESS_URL` na configuração
+privada do Worker. Isso não é hospedagem 24/7 nem prova de reinício automático.
+
+O mesmo Worker possui um Durable Object separado para consumo único de intenção
+e reserva de chamadas. Runtime só consome; a chave de operador controla pausa e
+ativação. Não há operação de apagar, resetar uso ou rearmar uma intenção. O prazo
+fixo de uma hora e os tetos de 20 chamadas/20 submissões não são renovados por
+pausa, deploy ou retomada. O ledger externo recebe hashes, nunca texto ou telefone.
+O journal local limita também tokens e reserva financeira, conservados no boot.
+
+AUD-01/AR-02 permanecem abertos. O witness desta janela usa a mesma administração
+Cloudflare; não comprova segregação de IAM nem resolve todos os caminhos de
+restore/rollback. Atendimento contínuo/comercial não é disponibilizado por esta
+composição. Uma nova janela requer nova autorização delimitada e revisão da
+evidência preservada; não apague registros para renovar o teste.
+
+## Semântica de mensagem
+
+- Entrada: assinatura `YCloud-Signature` sobre `timestamp.rawBody`, tolerância de
+  cinco minutos e binding de WABA/número/lista de participantes. `wamid` identifica
+  a mensagem lógica, mesmo com envelope novo. O receipt original não é renovado.
+- Janela: source/event/receipt autenticados e consentimento do teste alimentam a
+  política compartilhada. History/sync, mídia e eventos sem horário de origem
+  não são entrada elegível para geração.
+- Intervenção: `whatsapp.smb.message.echoes` é atividade humana; aciona a pausa
+  persistente da conversa. Ausência de echo não comprova ausência de intervenção;
+  a equipe deve pausar antes de responder manualmente.
+- Opt-out: comandos reconhecidos revogam o participante e pausam a conversa;
+  reiniciar ou retomar globalmente não concede esse consentimento novamente.
+- Saída: intenção UUID persistida na outbox, uma tentativa, gate externo antes do
+  HTTP e resultado desconhecido sem reenvio. `externalId` é só correlação.
+- Recibos: aceitação não significa entrega. `sent/delivered/read/failed` entram
+  pelo mesmo mecanismo monotônico e de correlação já usado pelo núcleo.
+
+Fontes oficiais consultadas em 05/12/2026: [autenticação](https://docs.ycloud.com/en/api-reference/guides/api-fundamentals/authentication),
+[receiver](https://docs.ycloud.com/en/api-reference/guides/api-fundamentals/implement-a-webhook-receiver),
+[envio direto](https://docs.ycloud.com/api-reference/whatsapp-messages/send-a-message-directly),
+[echo do Business App](https://docs.ycloud.com/en/api-reference/guides/examples/webhook-examples/whatsapp-business-app-sent-message-sync-webhook-examples).

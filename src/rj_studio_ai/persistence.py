@@ -2727,7 +2727,7 @@ class SqliteConversationStore:
         next_attempt_at = timestamp if delivery_state is DeliveryState.PENDING else None
         safe_error_code = "legacy_unverified" if delivery_state is DeliveryState.UNKNOWN else None
         accepted_at = timestamp if delivery_state is DeliveryState.ACCEPTED_LEGACY else None
-        submission_key = str(uuid4()) if provider == "telnyx" else None
+        submission_key = str(uuid4()) if provider in {"telnyx", "ycloud"} else None
         fingerprint = None
         if provider == "telnyx":
             body = connection.execute(

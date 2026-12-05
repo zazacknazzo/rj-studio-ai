@@ -26,6 +26,9 @@ def main():
     args = parser.parse_args()
     directory = (args.state or args.repo / ".local/console").resolve()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    official_runtime = args.repo / ".local/ycloud-runtime-path"
+    if official_runtime.is_file():
+        os.environ["YCLOUD_RUNTIME_CONFIG"] = official_runtime.read_text().strip()
     if args.action == "serve":
         os.environ.update(
             LIVIA_RUNTIME_SOURCE=str(args.runtime_source.resolve()),
@@ -48,10 +51,13 @@ def main():
             running = client.get("http://127.0.0.1:8765/health").json().get("console") == "ok"
         # A healthy panel may outlive the VM. Opening the app must also recover
         # that environment; it still never resumes workers or authorizes egress.
-        try:
-            ensure_container_engine()
-        except (OSError, subprocess.SubprocessError):
-            raise SystemExit("Não foi possível verificar o ambiente local do WhatsApp.") from None
+        if not os.environ.get("YCLOUD_RUNTIME_CONFIG"):
+            try:
+                ensure_container_engine()
+            except (OSError, subprocess.SubprocessError):
+                raise SystemExit(
+                    "Não foi possível verificar o ambiente local do WhatsApp."
+                ) from None
         if not running:
             log = directory / "console.log"
             fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)

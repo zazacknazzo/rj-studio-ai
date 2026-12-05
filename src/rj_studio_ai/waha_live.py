@@ -240,6 +240,8 @@ def build_waha_pipeline(
 
 def create_waha_app(settings=None, *, pipeline_builder=build_waha_pipeline, outbound_factory=None):
     settings = settings or WahaSettings(_env_file=".env.b1")
+    if (settings.waha_control_path / "provider-retired").exists():
+        raise ValueError("waha_retired_for_official_provider")
     adapter, journal, store, knowledge, generator, context, runner = pipeline_builder(settings)
     api = WahaAPI(base_url=settings.waha_api_url, api_key=settings.waha_api_key)
     processing = ProcessingExecutor(runner=runner, poll_interval_seconds=0.25, concurrency=1)
