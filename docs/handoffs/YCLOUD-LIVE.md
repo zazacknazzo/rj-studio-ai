@@ -309,3 +309,130 @@ inventário/caminhos e comparar a publicação, reservas, histórico e controles
 antes de modificar os caminhos ou iniciar backend pausado. Não executar
 o verificador WAHA como comprovação YCloud. A continuidade do prazo exige
 preservar o escopo histórico e os registros externos no Durable Object atual.
+
+## Cópia privada e implantação pausada no Acer — 05/12/2026
+
+- O proprietário entregou o arquivo age e confirmou backend/painel Mac parados.
+  A origem continua sem fence permanente segundo o manifesto. Para o ajuste
+  administrativo Cloudflare, o proprietário indicou o chat do Mac.
+- `Get-FileHash -Algorithm SHA256` conferiu o arquivo cifrado contra o
+  `.sha256` entregue. `age -d` autenticou/descriptografou como `livia` em
+  diretório Linux 0700 fora do Git e do filesystem Windows compartilhado.
+  Tar inspecionado antes de extrair: 24 membros, somente arquivos/diretórios,
+  sem caminhos absolutos, traversal ou links. Todos os 22 SHA-256 do manifesto
+  passaram.
+- O estado exportado usa a política contínua de ADR0027. Código e handoff de
+  `296eb846d4c9a87b5f117f8049a051c5e85b11fd` foram inspecionados.
+  Seu CI47559739166 passou nos dois jobs. Incorporado por merge normal com
+  dois pais na branch Acer, sem alterar main ou a branch Mac:
+  `97ed88092b70b934b86f45b7d7da635cbb15aa53` conserva
+  `30f9a05` e `296eb84`. O CI47562169147 desse merge passou nos dois jobs.
+- No Ubuntu, fetch/fast-forward até o merge, `pip check` e o runner oficial:
+  `.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python
+  --output work/acer-continuous-transfer-tests -- tests/test_ycloud_live.py
+  tests/test_ycloud_continuous.py tests/test_waha_monthly_budget.py`.
+  **83 passaram em 166,03s**, zero falhas/skips, HOME sintético e sockets IP
+  bloqueados. Resultado próprio no Acer, distinto do CI de origem.
+
+### Preservação e adaptação privadas
+
+Validaram-se integridade SQLite, digest lógico e seal, MAC/cadeia/head/witness
+dos journals YCloud e WAHA aposentado, âncora do ledger legado e digest da
+publicação. Conhecimento ativo **v11, revisão8, 40 fatos, response_mode=llm**.
+A referência privada e os dados originais extraídos ficaram preservados fora
+do Git. Nenhuma conversa ou credencial está neste handoff.
+
+A cópia de implantação fica em `/home/livia/.local/share/rj-studio`, com
+diretórios0700 e arquivos0600. JSON de runtime adaptado somente nos quatro
+caminhos YCloud/knowledge. Em `intelligence.db`, `settings.runtime.root`
+foi adaptado por CAS ao legado aposentado copiado. Todas as tabelas de
+publicação/histórico foram comparadas iguais e todos os demais arquivos
+do manifesto permaneceram idênticos. O campo legado `sessions` continua
+como referência histórica Mac: esses arquivos não foram exportados e não
+são consumidos pelo runtime YCloud. As sessões originais ficam preservadas
+na origem; não apresentar essa implantação como migração WAHA.
+
+A validação de `YCloudJournal` refez o binding de escopo usando as datas
+originais e confirmou modo contínuo. Uma consulta autenticada `status`
+ao witness existente confirmou política local/remota iguais, ambos pausados,
+duas chamadas anteriores e teto mensalR$50 disponível. Carry/reserva/ID
+foram adotados do snapshot, sem reconfigurar política, zerar uso ou criar DO.
+
+### Execução real local
+
+Backend e console foram iniciados em loopback como `livia`, com logs0600
+no Linux privado. `/ready` autenticado confirmou pausa, egress falso,
+duas reservas, v11, mesma política e mesma reserva mensal. `/ops/test`
+fez somente a leitura da conta YCloud e passou. Painel em8765 respondeu
+via encaminhamento localhost do Windows.
+
+APIs reais do painel passaram por bootstrap de uso único/login, resumo,
+Knowledge e conversas. Resumo manteve política/limite/saldo; Knowledge
+manteve v11/fatos40/llm. Sem autenticação, ready/summary recusaram401.
+Mutação administrativa sem CSRF recusou403 e webhook sem assinatura recusou403.
+O primeiro verificador local omitia Origin no login e recebeu403. Corrigido
+para usar o mesmo protocolo do navegador. Também corrigido o acesso à
+chave `active` da resposta Knowledge. São erros do verificador, não
+mudanças nos controles da aplicação.
+
+Adicionados os modelos `livia-ycloud.service` e `livia-console.service`
+em `scripts/windows/livia-acer-ycloud/`. Instalados no guest dedicado com
+permissão0644 após conferir seu marcador. `systemd-analyze verify`
+passou. Os dois processos manuais foram encerrados por SIGTERM e aguardados;
+`systemctl enable --now livia-ycloud.service livia-console.service`
+iniciou ambos ativos como `livia`. Nova verificação real confirmou boot
+pausado, v11, duas reservas e saldo preservados.
+
+O launcher Windows `Abrir-Livia-Acer.cmd/.ps1` obtém um login efêmero
+somente pelo loopback, abre o navegador e mantém um cliente WSL em primeiro
+plano via `flock ... sleep infinity`, com processo Windows oculto.
+Isso mantém o guest aberto para os serviços enquanto a sessão está presente.
+Teste pelo Windows PowerShell inicialmente expôs perda de aspas duplas em
+`python -c`; trocadas por aspas simples no código Python. Execução normal
+posterior saiu0 e abriu o navegador. O código efêmero não é gravado em arquivo.
+Isso não configura nem prova boot Windows sem login ou recuperação do túnel.
+
+### HTTPS preparado e corte pendente
+
+Instalado cloudflared2026.12.0 amd64 via release oficial. SHA-256 do pacote:
+`463f9762f77350d19cccfa2e8a518f7d69465af9532ef68427c6d1f740c5417d`.
+Comando executado como `livia`:
+`cloudflared tunnel --url http://127.0.0.1:8002 --no-autoupdate --protocol http2`,
+com log privado no Linux.
+
+HTTPS externo do Acer passou com403 sem assinatura e204 para evento assinado
+de tipo de validação sem cliente. Depois disso, pausa e duas reservas
+continuaram iguais. Nenhuma inferência OpenAI ou submissão de mensagem foi
+originada por estes testes.
+
+A conexão atual é Quick Tunnel. A URL está somente na evidência privada e no
+arquivo local de coordenação entregue ao proprietário. Ela pode mudar ao
+recriar o processo. Não comprova24/7 nem recuperação após reboot.
+A URL pública do Worker/YCloud não foi alterada pelo Acer nesta etapa.
+
+O proprietário informou que o chat do Mac fará o ajuste Cloudflare. O Acer
+não recebeu OAuth/token administrativo da conta. Foi entregue
+`AJUSTE-FINAL-MAC.txt` nos outputs deste chat, com destino HTTPS e passos:
+reconfirmar origem parada/retirada, desativar seu arranque operacional,
+girar somente RUNTIME_KEY do Worker existente, preservar OPERATOR_KEY,
+política e identidade do DO, manter pausado e enviar a nova chave somente
+cifrada por age para o Acer. A rotação impede o runtime antigo de consumir
+o witness com sua chave anterior, sem depender apenas de lock local.
+Depois ajustar INGRESS_URL preservando o endpoint público. Para recuperação
+durável, avaliar túnel persistente nos recursos gratuitos existentes,
+sem contratar domínio/plano/hospedagem.
+
+### Próximo passo exato
+
+Aguardar retorno cifrado do ajuste Mac, seu caminho/hash e confirmação
+sanitizada de origem retirada/Worker atualizado. No Acer, conferir hash,
+descriptografar somente no Linux privado e comparar o recibo com o mesmo
+Worker/DO/política. Adaptar apenas a chave de runtime nova na cópia de
+implantação, reiniciar pausado e confirmar rejeição da chave antiga,
+aceitação da nova para status e counters/reserva intactos. Validar o mesmo
+webhook público de ponta a ponta antes de liberar o escopo aprovado.
+
+Persistem o corte, túnel persistente, supervisão Windows/WSL, relógio
+automático, teste de boot real e medição de capacidade. Não ativar novos
+contatos, reenviar unknown, repor baseline pública ou declarar24/7.
+Consultar o CI da SHA final deste checkpoint depois do push.

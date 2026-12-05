@@ -1,0 +1,25 @@
+[Unit]
+Description=Livia local operations console
+After=livia-ycloud.service
+Wants=livia-ycloud.service
+
+[Service]
+Type=simple
+User=livia
+Group=livia
+WorkingDirectory=/home/livia/rj-studio-ai
+Environment=YCLOUD_RUNTIME_CONFIG=/home/livia/.local/share/rj-studio/private/runtime.json
+Environment=LIVIA_RUNTIME_SOURCE=/home/livia/.local/share/rj-studio/legacy-source
+Environment=LIVIA_CONSOLE_STATE=/home/livia/.local/share/rj-studio/console
+Environment=LIVIA_REPO_ROOT=/home/livia/rj-studio-ai
+ExecStart=/home/livia/rj-studio-ai/.venv/bin/python -m uvicorn rj_studio_ai.console:create_console_app --factory --host 127.0.0.1 --port 8765 --no-access-log --no-proxy-headers
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+StandardOutput=append:/home/livia/.local/share/rj-studio/private/acer-console.log
+StandardError=append:/home/livia/.local/share/rj-studio/private/acer-console.log
+
+[Install]
+WantedBy=multi-user.target
