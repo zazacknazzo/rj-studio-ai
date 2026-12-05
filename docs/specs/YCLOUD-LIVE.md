@@ -1,5 +1,10 @@
 # YCloud live — owner-authorized integration, 2026-12-05
 
+The subsequent owner request for continuous policy and R$50/month is implemented
+in the separately owned branch described in [continuous scope](YCLOUD-CONTINUOUS.md).
+That amendment supersedes the initial test-only authorization below for the
+same private allowlist; it does not authorize new recipients or establish24/7.
+
 The owner authorized the official YCloud provider, existing console integration,
 credentials/webhooks and a bounded real conversation with one explicitly named
 participant. This chat owns `codex/ycloud-live-20261205` exclusively. No main merge,

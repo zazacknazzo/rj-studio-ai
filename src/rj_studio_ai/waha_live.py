@@ -69,11 +69,12 @@ def require_test_secondary(secondary, knowledge_path):
 class BudgetedOpenAI:
     """Decorates the existing real factory generator; never substitutes a decision."""
 
-    def __init__(self, settings, journal):
+    def __init__(self, settings, journal, *, reserve_external=None):
         if settings.llm_provider != "openai":
             raise ValueError("waha_requires_openai")
         self.generator = generator_from_settings(settings)
         self.settings, self.journal = settings, journal
+        self.reserve_external = reserve_external
 
     def is_configured(self):
         return self.generator.is_configured()
@@ -97,6 +98,19 @@ class BudgetedOpenAI:
             output_tokens=self.settings.openai_max_output_tokens,
             model=self.settings.openai_model,
         )
+        if self.reserve_external is not None:
+            try:
+                self.reserve_external(
+                    message,
+                    input_tokens=input_bound,
+                    output_tokens=self.settings.openai_max_output_tokens,
+                    model=self.settings.openai_model,
+                )
+            except Exception:
+                # No model request started. Keep the full reservation on both
+                # sides, including a witness response lost after its commit.
+                self.journal.settle(known=True)
+                raise GenerationFailure("ycloud_external_model_reservation_denied") from None
         try:
             generated = self.generator.generate(
                 message, context=context, remaining_budget=remaining_budget

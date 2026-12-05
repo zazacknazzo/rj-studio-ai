@@ -1,8 +1,8 @@
-// Bounded YCloud test extension to the existing Cloudflare authority infrastructure.
+// YCloud one-shot authority: legacy test or explicit continuous monthly policy.
 // Only hashes reach this witness. No messages, phones, API credentials or resets.
 const encode = new TextEncoder();
-async function valid(request, body, key) {
-  if (!key || body.length > 2048) return false;
+async function valid(request, body, key, maximum=2048) {
+  if (!key || body.byteLength > maximum) return false;
   const supplied = request.headers.get('X-Livia-Signature') || '';
   if (!/^[a-f0-9]{64}$/.test(supplied)) return false;
   const hmac = await crypto.subtle.importKey('raw', encode.encode(key),
@@ -41,12 +41,13 @@ export default {
       return new Response('', {status:404});
     const body = await request.arrayBuffer();
     const operator = request.headers.get('X-Livia-Role') === 'operator';
-    if (!await valid(request, body, operator ? env.OPERATOR_KEY : env.RUNTIME_KEY))
+    if (!await valid(request, body, operator ? env.OPERATOR_KEY : env.RUNTIME_KEY,operator?16384:2048))
       return new Response('', {status:403});
     let command;
     try { command = JSON.parse(new TextDecoder().decode(body)); }
     catch { return new Response('', {status:400}); }
-    if (Math.abs(Date.now()/1000-command.time) > 60 || !/^[a-f0-9]{32}$/.test(command.nonce))
+    if (!Number.isInteger(command.time) || Math.abs(Date.now()/1000-command.time) > 60 ||
+        !/^[a-f0-9]{32}$/.test(command.nonce))
       return new Response('', {status:403});
     if (!operator && !['consume','model','status'].includes(command.action))
       return new Response('', {status:403});
@@ -57,35 +58,122 @@ export default {
   }
 };
 export class YCloudGate {
-  constructor(ctx, env) { this.ctx=ctx; this.env=env; }
+  constructor(ctx, env) { this.ctx=ctx; this.env=env; this.now=()=>Date.now(); }
   async fetch(request) {
     const c=await request.json();
-    const now=Date.now();
+    const now=this.now();
     return this.ctx.storage.transaction(async tx => {
       let state=await tx.get('state') || {active:false, models:0, submissions:0, highWater:0};
+      state.revision ??= 0;
+      state.revoked ??= false;
       if (await tx.get('nonce:'+c.nonce)) return new Response('', {status:409});
       await tx.put('nonce:'+c.nonce, now);
       if (now < state.highWater) return new Response('', {status:409});
       state.highWater=now;
-      if (c.action==='pause' && c.operator) state.active=false;
+      const month=budgetPeriod(now);
+      let budget=await tx.get('month:'+month) || {models:0,submissions:0,reserved_microbrl:0};
+      if (['pause','emergency'].includes(c.action) && c.operator) {
+        state.active=false; state.revision++;
+        if (c.action==='emergency') state.revoked=true;
+      } else if (c.action==='configure' && c.operator) {
+        if (state.active || state.revoked || c.expected_revision!==state.revision ||
+            !validPolicy(c.policy,now)) return new Response('',{status:409});
+        if (state.policy) {
+          if (!/^[a-f0-9]{64}$/.test(c.identity)) return new Response('',{status:409});
+          if (canonical(state.policy)!==canonical(c.policy)) return new Response('',{status:409});
+        } else {
+          const carry=c.carry;
+          if (!carry || carry.models!==state.models || carry.submissions!==state.submissions ||
+              !Number.isSafeInteger(carry.microbrl) || carry.microbrl<0 || carry.microbrl>50000000 ||
+              (state.models>0 && carry.microbrl===0) || !Array.isArray(c.retired) ||
+              carry.microbrl<c.policy.prior_reservations.microusd*12 ||
+              (state.models>0 && carry.microbrl===c.policy.prior_reservations.microusd*12) ||
+              c.retired.length!==state.submissions || c.retired.length>20)
+            return new Response('',{status:409});
+          const identities=new Set(), submissions=new Set();
+          for (const intent of c.retired) {
+            if (!/^[a-f0-9]{64}$/.test(intent.identity) ||
+                !/^[a-f0-9-]{32,64}$/.test(intent.submission_key) ||
+                identities.has(intent.identity) || submissions.has(intent.submission_key) ||
+                !await tx.get('model:'+intent.identity) ||
+                !await tx.get('consume:'+intent.submission_key)) return new Response('',{status:409});
+            identities.add(intent.identity); submissions.add(intent.submission_key);
+          }
+          for (const intent of c.retired) {
+            await tx.put('consume:'+intent.identity,await tx.get('consume:'+intent.submission_key));
+          }
+          budget={models:state.models,submissions:state.submissions,reserved_microbrl:carry.microbrl};
+          state.policy=c.policy; state.revision++;
+        }
+      }
       else if (c.action==='activate' && c.operator) {
-        if (now >= Number(this.env.DEADLINE_MS) || state.models >= 20)
+        if (state.revoked || (state.policy
+          ? now>=state.policy.monthly_budget.valid_until || c.policy_id!==state.policy.id ||
+            budget.reserved_microbrl>=50000000 || budget.models>=1000 || budget.submissions>=1000
+          : now >= Number(this.env.DEADLINE_MS) || state.models >= 20))
           return new Response('', {status:409});
-        state.active=true;
+        state.active=true; state.revision++;
       } else if (['model','consume'].includes(c.action)) {
-        if (!state.active || now >= Number(this.env.DEADLINE_MS) ||
+        if (!state.active || state.revoked ||
+            (state.policy ? c.policy_id!==state.policy.id || now>=state.policy.monthly_budget.valid_until
+                          : now>=Number(this.env.DEADLINE_MS) || c.policy_id) ||
             !/^[a-f0-9-]{32,64}$/.test(c.identity) || !/^[a-f0-9]{64}$/.test(c.digest))
           return new Response('', {status:409});
         // Never clear these records, including after pause/restart/activation.
         const key=c.action+':'+c.identity;
-        if (await tx.get(key) || state[c.action==='model'?'models':'submissions'] >= 20)
+        const counter=c.action==='model'?'models':'submissions';
+        if (await tx.get(key) || (state.policy ? budget[counter]>=1000 : state[counter]>=20))
           return new Response('', {status:409});
+        if (state.policy) {
+          if (c.action==='model') {
+            if (!Number.isInteger(c.input_tokens) || c.input_tokens<0 || c.input_tokens>128000 ||
+                !Number.isInteger(c.output_tokens) || c.output_tokens<1 || c.output_tokens>8192)
+              return new Response('',{status:409});
+            const amount=(c.input_tokens*5+c.output_tokens*10)*12;
+            if (c.amount_microbrl!==amount || budget.reserved_microbrl+amount>50000000)
+              return new Response('',{status:409});
+            budget.reserved_microbrl+=amount;
+          } else if (!/^[a-f0-9]{64}$/.test(c.identity) || !await tx.get('model:'+c.identity)) {
+            return new Response('',{status:409});
+          }
+          budget[counter]++;
+        }
         await tx.put(key, {digest:c.digest, consumedAt:now});
-        state[c.action==='model'?'models':'submissions']++;
+        state[counter]++;
       } else if (c.action!=='status') return new Response('', {status:400});
+      if (state.policy) await tx.put('month:'+month,budget);
       await tx.put('state', state);
-      return Response.json({...state, active:state.active && now < Number(this.env.DEADLINE_MS),
-                            deadline:Number(this.env.DEADLINE_MS)});
+      return Response.json({...state,
+        active:state.active && !state.revoked && (state.policy
+          ? now<state.policy.monthly_budget.valid_until : now<Number(this.env.DEADLINE_MS)),
+        deadline:state.policy ? null : Number(this.env.DEADLINE_MS),
+        monthly_ai_budget:state.policy ? {...budget,period:month,limit_microbrl:50000000} : null});
     });
   }
+}
+
+export function budgetPeriod(at) {
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'})
+    .formatToParts(new Date(at));
+  return parts.find(p=>p.type==='year').value+'-'+parts.find(p=>p.type==='month').value;
+}
+function canonical(value) {
+  if (value===null || typeof value!=='object') return JSON.stringify(value);
+  return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}';
+}
+function validPolicy(p,now) {
+  if (!p || !/^[a-f0-9]{32}$/.test(p.id) || !/^[a-f0-9]{64}$/.test(p.scope) ||
+      !Number.isSafeInteger(p.approved_at) || Math.abs(now-p.approved_at)>60000 ||
+      budgetPeriod(now)!==budgetPeriod(p.approved_at)) return false;
+  const prior=p.prior_reservations;
+  if (!prior || Object.keys(prior).sort().join(',')!=='calls,microusd,source_sha256,tokens' ||
+      !['calls','tokens','microusd'].every(k=>Number.isSafeInteger(prior[k]) && prior[k]>=0) ||
+      !/^[a-f0-9]{64}$/.test(prior.source_sha256) ||
+      Boolean(prior.calls)!==Boolean(prior.tokens) || Boolean(prior.calls)!==Boolean(prior.microusd) ||
+      Boolean(prior.calls)!==(prior.source_sha256!=='0'.repeat(64))) return false;
+  const expected={version:1,id:p.id,scope:p.scope,operation_mode:'continuous',audience:'allowlist',
+    approved_at:p.approved_at,joint_rollback_accepted:true,monthly_model_cap:1000,monthly_submission_cap:1000,
+    prior_reservations:prior,monthly_budget:{version:1,profile:'openai-sol-20261202-brl50-v1',limit_microbrl:50000000,
+                    configured_at:p.approved_at,valid_until:Date.UTC(2027,0,2)}};
+  return p.approved_at>=Date.UTC(2026,11,2) && now<Date.UTC(2027,0,2) && canonical(p)===canonical(expected);
 }

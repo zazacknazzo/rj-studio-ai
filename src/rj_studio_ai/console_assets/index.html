@@ -140,7 +140,7 @@
                   </select></label
                 >
                 <label id="participant-label"
-                  >WhatsApp autorizado para o teste<input
+                  ><span id="participant-label-text">WhatsApp autorizado para o teste</span><input
                     id="test-participant"
                     type="tel"
                     required
@@ -240,13 +240,13 @@
           </div>
           <section class="panel guard-panel">
             <div>
-              <h2>Operação comercial supervisionada</h2>
+              <h2 id="commercial-heading">Operação comercial supervisionada</h2>
               <p id="commercial-state">
                 Confirme o escopo e a autorização da operação supervisionada.
               </p>
               <details>
-                <summary>Ver pendências AUD-01 / AR-02</summary>
-                <p>
+                <summary id="audit-state-title">Ver pendências AUD-01 / AR-02</summary>
+                <p id="audit-state-description">
                   O ledger local protege reinícios comuns, mas a restauração
                   conjunta de banco, journal e ledger pode perder autorizações e
                   consumo. A exceção temporária supervisionada exige aceite

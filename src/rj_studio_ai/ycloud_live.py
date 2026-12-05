@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import time
+from typing import Literal
 from uuid import uuid4
 
 import anyio
@@ -46,11 +47,20 @@ from rj_studio_ai.providers.ycloud import (
     timestamp,
 )
 from rj_studio_ai.waha_live import BudgetedOpenAI, WahaSettings
-from rj_studio_ai.waha_safety import WahaConversationStore, WahaSafetyError, WahaSafetyJournal
+from rj_studio_ai.waha_monthly_budget import microbrl
+from rj_studio_ai.waha_safety import WahaConversationStore, WahaSafetyError
 from rj_studio_ai.whatsapp_policy import ConsentEvidence, InboundWindowEvidence, evaluate_free_form
+from rj_studio_ai.ycloud_policy import (
+    YCloudJournal,
+    YCloudModelReservation,
+    logical_identity,
+    propose_policy,
+    validate_policy,
+)
 
 
 class YCloudSettings(WahaSettings):
+    ycloud_operation_mode: Literal["private", "continuous"] = "private"
     ycloud_api_key: str = Field(default="", repr=False, exclude=True)
     ycloud_webhook_secret: str = Field(default="", repr=False, exclude=True)
     ycloud_phone: str = Field(default="", repr=False, exclude=True)
@@ -70,10 +80,11 @@ class YCloudWitness:
 
     def __init__(self, settings):
         self.settings = settings
+        self.policy_id = None
         if not settings.ycloud_witness_url.startswith("https://"):
             raise ValueError("ycloud_external_witness_required")
 
-    def command(self, action, *, identity="", digest="", operator=False):
+    def command(self, action, *, identity="", digest="", operator=False, **details):
         key = (
             self.settings.ycloud_witness_operator_key
             if operator
@@ -81,6 +92,7 @@ class YCloudWitness:
         )
         wire = json.dumps(
             {
+                **details,
                 "action": action,
                 "identity": identity,
                 "digest": digest,
@@ -112,7 +124,12 @@ class YCloudWitness:
             raise OutboundOutcomeUnknown("ycloud_witness_unavailable_or_consumed") from None
 
     def consume(self, identity, digest):
-        self.command("consume", identity=identity, digest=digest)
+        self.command(
+            "consume",
+            identity=identity,
+            digest=digest,
+            **({"policy_id": self.policy_id} if self.policy_id else {}),
+        )
 
 
 class YCloudStore(OperationalControlsMixin, WahaConversationStore):
@@ -129,12 +146,18 @@ class YCloudStore(OperationalControlsMixin, WahaConversationStore):
         return super().initialize()
 
     def active(self):
+        if self.settings.ycloud_operation_mode == "continuous":
+            return self.journal.permits_generation("global") and self.journal.policy_current()
         return self.settings.ycloud_authorized_at <= datetime.now(
             UTC
         ) < self.settings.ycloud_authorized_until and self.journal.permits_generation("global")
 
     def list_pending_generations(self, **kwargs):
         if not self.active():
+            return []
+        if self.settings.ycloud_operation_mode == "continuous" and not (
+            self.journal.monthly_budget_status() or {}
+        ).get("available"):
             return []
         with self._connect() as connection:
             rows = connection.execute(
@@ -187,9 +210,15 @@ class YCloudStore(OperationalControlsMixin, WahaConversationStore):
             consent=ConsentEvidence(
                 s.ycloud_phone,
                 message.recipient_address,
-                "owner-authorized-private-test-20261205",
-                s.ycloud_authorized_at,
-                s.ycloud_authorized_until,
+                (self.journal.persistent_policy or {}).get(
+                    "id", "owner-authorized-private-test-20261205"
+                ),
+                datetime.fromtimestamp(self.journal.persistent_policy["approved_at"] / 1000, UTC)
+                if s.ycloud_operation_mode == "continuous"
+                else s.ycloud_authorized_at,
+                datetime.fromtimestamp(self.journal.monthly_budget["valid_until"] / 1000, UTC)
+                if s.ycloud_operation_mode == "continuous"
+                else s.ycloud_authorized_until,
             ),
             now=now,
         ).eligible
@@ -314,17 +343,24 @@ class YCloudStore(OperationalControlsMixin, WahaConversationStore):
                 if not self.eligible(message):
                     raise OutboundPermanentError("ycloud_window_or_scope_closed")
                 with self._connect() as c:
-                    if not self._current_submission(
+                    current = self._current_submission(
                         c, delivery_id, owner_token, message, started=True
-                    ):
+                    )
+                    if not current:
                         raise OutboundPermanentError(
                             "ycloud_submission_ownership_or_policy_changed"
                         )
+                    return current[0]
 
-            check()
+            inbound_identity = check()
         # Allow local pause/opt-out while the external authority is answering.
         # externalId is correlation only; failure discards this permit forever.
-        self.witness.consume(message.submission_key, hashlib.sha256(wire).hexdigest())
+        identity = (
+            logical_identity(inbound_identity)
+            if (self.settings.ycloud_operation_mode == "continuous")
+            else message.submission_key
+        )
+        self.witness.consume(identity, hashlib.sha256(wire).hexdigest())
         with self.journal.lock:
             check()
             yield
@@ -340,22 +376,23 @@ class WitnessedGenerator:
     def generate(self, message, **kwargs):
         try:
             # Reserve externally before model I/O; a consumed key never refreshes.
-            identity = hashlib.sha256(
-                (message.provider + ":" + message.provider_message_id).encode()
-            ).hexdigest()
+            identity = logical_identity(message.provider_message_id)
             self.witness.command("model", identity=identity, digest=identity)
         except OutboundOutcomeUnknown:
             raise GenerationFailure("ycloud_external_model_reservation_denied") from None
         return self.generator.generate(message, **kwargs)
 
 
-def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None):
+def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, budget_clock=None):
     if settings is None:
         path = Path(os.environ["YCLOUD_RUNTIME_CONFIG"])
         if path.stat().st_mode & 0o077:
             raise ValueError("private_ycloud_configuration_required")
         settings = YCloudSettings(_env_file=None, **json.loads(path.read_text()))
     s = settings
+    continuous = s.ycloud_operation_mode == "continuous"
+    if continuous:
+        s.waha_monthly_budget_required = True
     if len(s.waha_operator_token) < 32 or (api is None and not s.ycloud_api_key):
         raise ValueError("ycloud_private_credentials_required")
     if not (s.ycloud_provider_root / "b1/control/provider-retired").exists():
@@ -386,13 +423,20 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None):
         "authorized_at": s.ycloud_authorized_at.isoformat(),
         "authorized_until": s.ycloud_authorized_until.isoformat(),
     }
-    journal = WahaSafetyJournal(
+    journal = YCloudJournal(
         s.ycloud_state / "control",
         s.ycloud_state / "witness/head.json",
         key=s.waha_journal_key,
         scope=scope,
+        continuous_required=continuous,
+        budget_clock=budget_clock,
     )
+    if journal.persistent_policy is not None and not continuous:
+        journal.close()
+        lease.close()
+        raise ValueError("ycloud_continuous_policy_cannot_downgrade")
     witness = witness or YCloudWitness(s)
+    witness.policy_id = (journal.persistent_policy or {}).get("id")
     store = YCloudStore(
         s.ycloud_state / "conversations.db", journal=journal, settings=s, witness=witness
     )
@@ -410,7 +454,11 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None):
             use_history_for_knowledge=True,
         ),
     )
-    generator = generator or WitnessedGenerator(BudgetedOpenAI(s, journal), witness)
+    generator = generator or (
+        BudgetedOpenAI(s, journal, reserve_external=YCloudModelReservation(witness))
+        if continuous
+        else WitnessedGenerator(BudgetedOpenAI(s, journal), witness)
+    )
     responder = MessageResponder(
         store=store,
         generator=generator,
@@ -468,12 +516,14 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None):
 
     @app.exception_handler(WahaSafetyError)
     @app.exception_handler(PersistenceUnavailable)
+    @app.exception_handler(OutboundOutcomeUnknown)
     async def unavailable(request, error):
         return Response(status_code=503)
 
     @app.get("/ready")
     def ready():
         journal.refresh()
+        policy = journal.persistent_policy
         return {
             "provider": "YCloud",
             "ingress": True,
@@ -485,9 +535,20 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None):
             "openai_configured": generator.is_configured(),
             "knowledge_version": versions.get()["id"],
             "scope": journal.scope,
-            "test_expires_at": s.ycloud_authorized_until.isoformat(),
+            "operation_mode": s.ycloud_operation_mode,
+            "test_expires_at": None if continuous else s.ycloud_authorized_until.isoformat(),
             "commercial_ready": False,
-            "commercial_blockers": ["continuous_operation_not_configured"],
+            "commercial_blockers": ["audience_limited_to_authorized_contacts"]
+            if continuous and journal.policy_current()
+            else ["continuous_operation_not_configured"],
+            "persistent_policy": None
+            if policy is None
+            else {
+                **policy,
+                "revoked": journal.policy_revoked,
+            },
+            "monthly_ai_budget": journal.monthly_budget_status(),
+            "continuous_policy_ready": continuous and journal.policy_current(),
             "ar_02": "closed_ycloud_strict_transport",
             "aud_01": "unresolved_owner_accepted_2026_12_05",
             "control_revision": journal.control_revision,
@@ -550,15 +611,114 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None):
         except InvalidWebhookPayload:
             return Response(status_code=422)
 
+    @app.post("/ops/continuous-policy")
+    async def continuous_policy(request: Request):
+        data = await request.json()
+
+        def configure():
+            with journal.lock:
+                journal.refresh()
+                if (
+                    not continuous
+                    or not journal.paused
+                    or journal.unresolved
+                    or journal.policy_revoked
+                    or data.get("confirmed_scope") != journal.scope
+                    or type(data.get("control_revision")) is not int
+                    or data["control_revision"] != journal.control_revision
+                    or type(data.get("monthly_limit_brl")) is not int
+                    or data.get("monthly_limit_brl") != 50
+                    or data.get("persistent_operation_authorized") is not True
+                    or data.get("acknowledge_joint_rollback") is not True
+                ):
+                    raise HTTPException(409, "ycloud_policy_requires_current_paused_state")
+                with store._connect() as c:
+                    if c.execute(
+                        "SELECT COUNT(*) FROM outbound_deliveries WHERE provider='ycloud' "
+                        "AND state IN ('sending','unknown','failed')"
+                    ).fetchone()[0]:
+                        raise HTTPException(409, "unknown_delivery_requires_reconciliation")
+                    retired = c.execute(
+                        "SELECT i.provider_message_id,d.submission_key FROM outbound_deliveries d "
+                        "JOIN messages o ON o.id=d.outbound_message_id "
+                        "JOIN messages i ON i.id=o.in_reply_to_message_id "
+                        "WHERE d.provider='ycloud' AND d.submission_started_at IS NOT NULL"
+                    ).fetchall()
+                remote = witness.command("pause", operator=True)
+                if remote.get("policy"):
+                    policy = validate_policy(remote["policy"], journal.scope)
+                else:
+                    policy = propose_policy(
+                        journal.scope, journal.budget_clock(), data.get("prior_reservations")
+                    )
+                    remote = witness.command(
+                        "configure",
+                        operator=True,
+                        expected_revision=remote["revision"],
+                        policy=policy,
+                        carry={
+                            "models": journal.calls,
+                            "submissions": len(retired),
+                            "microbrl": microbrl(
+                                journal.reserved_microusd + policy["prior_reservations"]["microusd"]
+                            ),
+                        },
+                        retired=[
+                            {"identity": logical_identity(identity), "submission_key": key}
+                            for identity, key in retired
+                        ],
+                    )
+                    if remote.get("policy") != policy:
+                        raise WahaSafetyError("ycloud_external_policy_unverified")
+                journal.adopt_policy(
+                    policy,
+                    control_revision=data["control_revision"],
+                    authority_revision=remote["revision"],
+                )
+                witness.policy_id = policy["id"]
+                return ready()
+
+        return await anyio.to_thread.run_sync(configure)
+
+    @app.post("/ops/monthly-budget")
+    async def monthly_budget(request: Request):
+        data = await request.json()
+
+        def configure():
+            with journal.lock:
+                journal.refresh()
+                if (
+                    not continuous
+                    or data.get("confirmed_scope") != journal.scope
+                    or type(data.get("control_revision")) is not int
+                    or data["control_revision"] != journal.control_revision
+                    or journal.persistent_policy is None
+                ):
+                    raise HTTPException(409, "monthly_budget_requires_current_paused_policy")
+                remote = witness.command("status")
+                if remote.get("policy") != journal.persistent_policy or remote.get("active"):
+                    raise HTTPException(409, "ycloud_external_policy_unverified")
+                status = journal.configure_monthly_budget(
+                    control_revision=journal.control_revision, authority_revision=remote["revision"]
+                )
+                return {"configured": True, "active": False, "monthly_ai_budget": status}
+
+        return await anyio.to_thread.run_sync(configure)
+
     @app.post("/ops/{action}")
     def control(action: str):
         with journal.lock:
             if action in {"pause", "emergency"}:
-                journal.change("pause")
-                witness.command("pause", operator=True)
+                journal.change("emergency" if action == "emergency" else "pause")
+                witness.command("emergency" if action == "emergency" else "pause", operator=True)
             elif action in {"activate", "resume"}:
                 api.account(s.ycloud_phone, s.ycloud_waba_id)
-                if not s.ycloud_authorized_at <= datetime.now(UTC) < s.ycloud_authorized_until:
+                if continuous and not journal.policy_current():
+                    raise HTTPException(409, "monthly_budget_configuration_required")
+                if (
+                    not continuous
+                    and not s.ycloud_authorized_at <= datetime.now(UTC) < s.ycloud_authorized_until
+                ):
                     raise HTTPException(409, "ycloud_test_expired")
                 with store._connect() as c:
                     unresolved = c.execute(
@@ -567,7 +727,11 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None):
                     ).fetchone()[0]
                 if unresolved or journal.unresolved:
                     raise HTTPException(409, "unknown_delivery_requires_reconciliation")
-                witness.command("activate", operator=True)
+                witness.command(
+                    "activate",
+                    operator=True,
+                    **({"policy_id": witness.policy_id} if continuous else {}),
+                )
                 journal.change("resume")
             elif action == "test":
                 return api.account(s.ycloud_phone, s.ycloud_waba_id)

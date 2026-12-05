@@ -171,6 +171,27 @@ class ProviderConsoleRuntime(ConsoleRuntime):
             raise ConsoleOperationError("activation_cancelled_by_operator")
         return self.backend("ops/activate", payload={})
 
+    def configure_monthly_budget(self, *, confirmed_scope, operation_revision):
+        if self.selected_provider != "ycloud":
+            return super().configure_monthly_budget(
+                confirmed_scope=confirmed_scope, operation_revision=operation_revision
+            )
+        with self.lock:
+            if (
+                confirmed_scope != self.scope
+                or type(operation_revision) is not int
+                or operation_revision != self.operation_revision
+            ):
+                raise ConsoleOperationError("activation_cancelled_by_operator")
+            ready = self.backend("ready")
+            return self.backend(
+                "ops/monthly-budget",
+                payload={
+                    "confirmed_scope": confirmed_scope,
+                    "control_revision": ready["control_revision"],
+                },
+            )
+
     def configure(self, phone, participant, mode, **kwargs):
         if self.selected_provider != "ycloud":
             return super().configure(phone, participant, mode, **kwargs)
@@ -237,6 +258,7 @@ class ProviderConsoleRuntime(ConsoleRuntime):
                 "unresolved_model_call": None,
                 "scope": "ycloud-unavailable",
                 "test_expires_at": self.ycloud["ycloud_authorized_until"],
+                "operation_mode": self.ycloud.get("ycloud_operation_mode", "private"),
                 "knowledge_version": self.versions.get()["id"],
             }
         result = {
@@ -256,16 +278,16 @@ class ProviderConsoleRuntime(ConsoleRuntime):
             },
             "participant": self.ycloud["ycloud_participants"][0],
             "conversation_records_available": True,
-            "commercial_risk_exception": False,
-            "emergency_latched": False,
-            "persistent_policy": None,
-            "monthly_ai_budget": None,
+            "commercial_risk_exception": ready.get("operation_mode") == "continuous",
+            "emergency_latched": (ready.get("persistent_policy") or {}).get("revoked", False),
+            "persistent_policy": ready.get("persistent_policy"),
+            "monthly_ai_budget": ready.get("monthly_ai_budget"),
             "errors": [] if available else ["ycloud_backend_unavailable"],
             "test_intents": None,
             "provider_management": self.providers(),
-            "test_expires_at": int(
-                datetime.fromisoformat(ready["test_expires_at"]).timestamp() * 1000
-            ),
+            "test_expires_at": None
+            if ready.get("test_expires_at") is None
+            else int(datetime.fromisoformat(ready["test_expires_at"]).timestamp() * 1000),
         }
         with self.database() as c:
             for name, condition in (
@@ -294,4 +316,45 @@ class ProviderConsoleRuntime(ConsoleRuntime):
             ).fetchone()
             result["usage"] = {"input_tokens": usage[0], "output_tokens": usage[1]}
         result["operation_diagnostics"] = self.operation_diagnostics(result)
+        if ready.get("operation_mode") == "continuous":
+            # Legacy diagnostics describe lifetime test caps; these are monthly.
+            monthly = result["monthly_ai_budget"] or {}
+            blockers = [
+                b
+                for b in result["operation_diagnostics"]["blockers"]
+                if b["code"]
+                not in {
+                    "calls_limit_reached",
+                    "intents_limit_reached",
+                    "tokens_limit_reached",
+                    "cost_limit_reached",
+                }
+            ]
+            if not monthly.get("available"):
+                blockers.append(
+                    {
+                        "code": monthly.get("block_reason")
+                        or "monthly_budget_configuration_required",
+                        "message": "Novas chamadas de IA bloqueadas pelo controle mensal.",
+                    }
+                )
+            used = monthly.get("models_reserved")
+            result["operation_diagnostics"].update(
+                authorization_mode="continuous_allowlist",
+                maximum_window_minutes=None,
+                limits={
+                    "calls": {
+                        "maximum": 1000,
+                        "used": used,
+                        "remaining": None if used is None else max(0, 1000 - used),
+                    }
+                },
+                blockers=blockers,
+            )
+            result["continuous_operation"] = {
+                "enabled": result["active"],
+                "requirements": [
+                    {"message": "Inicialização e recuperação no Acer ainda precisam de validação."}
+                ],
+            }
         return result

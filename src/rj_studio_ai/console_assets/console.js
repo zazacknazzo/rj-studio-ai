@@ -278,6 +278,11 @@ function renderSummary(s) {
     });
   }
   $("operation-mode").disabled = selected === "ycloud";
+  $("operation-mode").querySelector('[value="private"]').textContent = "Teste privado no WhatsApp";
+  $("participant-label-text").textContent = "WhatsApp autorizado para o teste";
+  $("commercial-heading").textContent = "Operação comercial supervisionada";
+  $("open-activation").textContent = "Ativar Lívia";
+  $("open-activation").disabled = false;
   const consentScopeKey = [s.scope, s.operation_revision].join("|");
   if (consentScopeKey !== state.consentScopeKey) $("risk-ack").checked = false;
   state.consentScopeKey = consentScopeKey;
@@ -459,6 +464,36 @@ function renderSummary(s) {
   }
   if (!connected) state.verifiedAfterPair = false;
   authorizationDescription();
+  if (s.provider === "YCloud") renderYCloudAuthorization(s);
+}
+
+function renderYCloudAuthorization(s) {
+  $("audit-state-title").textContent = "AR-02 concluído · risco AUD-01 aceito";
+  $("audit-state-description").textContent = "Cada envio exige autorização vinculada à mensagem e de uso único. O proprietário aceitou o risco de restauração conjunta; a independência administrativa permanece pendente.";
+  if (s.operation_mode !== "continuous") return;
+  $("provider-description").textContent = "API oficial conectada. WhatsApp Business preservado no celular. Atendimento contínuo restrito aos contatos autorizados.";
+  $("operation-mode").querySelector('[value="private"]').textContent = "Contatos autorizados";
+  $("participant-label-text").textContent = "WhatsApp autorizado para atendimento";
+  $("mode-description").textContent = "Lista de contatos preservada, com autorização contínua e orçamento mensal.";
+  $("commercial-heading").textContent = "Autorização do atendimento";
+  const monthly = s.monthly_ai_budget;
+  const policy = s.persistent_policy;
+  const revoked = policy?.revoked;
+  $("state-description").textContent = s.active
+    ? "Atendimento contínuo pela YCloud, restrito aos contatos autorizados e ao orçamento mensal."
+    : "Política contínua preparada. A Lívia permanece pausada até a retomada.";
+  $("commercial-state").textContent = "Escopo restrito aos contatos já autorizados. Teto de IA: R$50 por mês. AR-02 concluído; risco AUD-01 aceito pelo proprietário.";
+  $("open-activation").textContent = "Retomar Lívia";
+  $("open-activation").disabled = !s.continuous_policy_ready || !monthly?.available;
+  $("usage-call-cap").textContent = "chamadas históricas · " + (monthly?.models_reserved ?? "não verificado") + " de 1.000 neste mês";
+  $("usage-progress").max = 1000;
+  $("usage-progress").value = monthly?.models_reserved ?? 0;
+  $("usage-limit-description").textContent = "Limites mensais: R$50 de reserva de IA, até 1.000 chamadas e 1.000 respostas. O consumo anterior permanece registrado.";
+  $("usage-remaining").textContent = monthly ? "Trava mensal: " + monthly.models_reserved + " de 1.000 chamadas. O saldo financeiro é verificado antes de cada chamada." : "Orçamento mensal ainda não configurado.";
+  $("usage-financial-remaining").textContent = monthly ? "Saldo de reserva mensal: " + new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(monthly.remaining_microbrl/1e6) : "Saldo mensal não verificado.";
+  $("continuous-state").textContent = revoked ? "Política contínua revogada" : policy ? "Política contínua registrada" : "Política contínua pendente";
+  $("continuous-description").textContent = "Autorização sem prazo horário, com orçamento mensal e lista de contatos preservada. Reiniciar mantém a operação pausada.";
+  $("window-state").textContent = policy ? revoked ? "Política revogada pela emergência." : "Sem vencimento horário. Perfil de preços válido até " + date(policy.monthly_budget.valid_until) + "." : "Aguardando configuração da política contínua.";
 }
 async function refresh() {
   if (state.refreshing || !state.csrf) return;
@@ -496,7 +531,7 @@ async function runAction(action, data = {}) {
             "Desligamento emergencial aplicado. Um envio já em trânsito ainda pode concluir.",
           test: "Identidade e backend verificados. A ativação continua sob seu controle.",
           activate: "Lívia ativada no escopo autorizado.",
-          resume: "Janela autorizada retomada.",
+          resume: state.summary?.operation_mode === "continuous" ? "Política contínua retomada." : "Janela autorizada retomada.",
         }[action],
       );
       await refresh();
@@ -1099,6 +1134,9 @@ document
     b.addEventListener("click", () => runAction(b.dataset.action)),
   );
 $("open-activation").addEventListener("click", () => {
+  if (state.summary?.provider === "YCloud" && state.summary?.operation_mode === "continuous") {
+    return runAction("resume");
+  }
   $("risk-ack").checked = false;
   if (state.summary?.persistent_policy) $("authorization-type").value = "persistent";
   authorizationDescription();
