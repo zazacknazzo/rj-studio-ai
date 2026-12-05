@@ -37,3 +37,4 @@ Add an ADR only for a hard-to-reverse choice that would be surprising without it
 - [0023 — Autoridade WAHA](0023-cloudflare-waha-authority-and-independent-witness.md): testemunha independente e evidência causal de envio.
 - [0024 — Exceção WAHA supervisionada](0024-temporary-supervised-waha.md): aceite específico do proprietário, limites acumulados e risco de restauração conjunta ainda aberto.
 - [0025 — Reserva mensal em reais](0025-local-monthly-brl-reservation.md): teto adicional deR$50, conversão conservadora, data autenticada e consumo preservado.
+- [0026 — Autorização YCloud obrigatória](0026-ycloud-mandatory-submission-authority.md): AR-02 fechado no transporte estrito; AUD-01 tecnicamente aberto com aceite do proprietário.

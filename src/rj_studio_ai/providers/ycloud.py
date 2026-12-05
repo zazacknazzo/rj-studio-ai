@@ -169,16 +169,34 @@ class YCloudAPI:
         self._key, self.client = key, client
 
     def request(self, method, path, *, timeout=10, payload=None):
+        # Supported account access is read-only. Outbound HTTP has one guarded API.
+        if method != "GET" or path != "whatsapp/phoneNumbers" or payload is not None:
+            raise OutboundPermanentError("ycloud_guarded_submission_required")
+        return self._exchange(method, path, timeout=timeout)
+
+    def _exchange(self, method, path, *, timeout, wire=None):
         with (
             httpx.Client(trust_env=False) if self.client is None else nullcontext(self.client)
         ) as c:
             return c.request(
                 method,
                 "https://api.ycloud.com/v2/" + path,
-                headers={"X-API-Key": self._key},
-                json=payload,
+                headers={"X-API-Key": self._key, "Content-Type": "application/json"},
+                content=wire,
                 timeout=timeout,
                 follow_redirects=False,
+            )
+
+    def submit(self, message, *, store, timeout):
+        # A caller cannot substitute a permissive eligibility callback or store.
+        from rj_studio_ai.ycloud_live import YCloudStore
+
+        if type(store) is not YCloudStore:
+            raise OutboundPermanentError("ycloud_strict_store_required")
+        wire = encode_message(message)
+        with store.submission(message, wire):
+            return self._exchange(
+                "POST", "whatsapp/messages/sendDirectly", timeout=timeout, wire=wire
             )
 
     def account(self, sender, waba):
@@ -195,28 +213,33 @@ class YCloudAPI:
         return {"connected": True, "coexistence": True, "quality": item.get("qualityRating")}
 
 
-class YCloudSender(OutboundMessageSender):
-    def __init__(self, api, *, eligible, witness):
-        self.api, self.eligible, self.witness = api, eligible, witness
-
-    def send(self, message, *, timeout_seconds):
-        if not self.eligible(message):
-            raise OutboundPermanentError("ycloud_window_or_scope_closed")
-        payload = {
+def encode_message(message):
+    if not isinstance(message.submission_key, str) or not message.submission_key:
+        raise OutboundPermanentError("ycloud_submission_identity_required")
+    return json.dumps(
+        {
             "from": phone(message.sender_address),
             "to": phone(message.recipient_address),
             "type": "text",
             "text": {"body": message.body, "preview_url": False},
             "externalId": message.submission_key,
-        }
-        # externalId is correlation ONLY. A separate durable one-shot gate consumes
-        # the logical intent before HTTP and refuses it forever after ambiguity.
-        digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+
+
+class YCloudSender(OutboundMessageSender):
+    def __init__(self, api, *, store):
+        from rj_studio_ai.ycloud_live import YCloudStore
+
+        if type(api) is not YCloudAPI or type(store) is not YCloudStore:
+            raise ValueError("ycloud_guarded_composition_required")
+        self.api, self.store = api, store
+
+    def send(self, message, *, timeout_seconds):
         try:
-            self.witness.consume(message.submission_key, digest)
-            response = self.api.request(
-                "POST", "whatsapp/messages/sendDirectly", timeout=timeout_seconds, payload=payload
-            )
+            response = self.api.submit(message, store=self.store, timeout=timeout_seconds)
             if response.status_code in {400, 401, 403, 404, 422}:
                 raise OutboundPermanentError("ycloud_rejected")
             if response.status_code not in {200, 201}:

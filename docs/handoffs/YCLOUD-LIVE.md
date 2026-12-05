@@ -8,7 +8,9 @@
   A posse é humana; este documento não é lock. Não editar a branch operacional
   do Acer, descartar WIP, reescrever histórico ou fazer merge na main.
 - Escopo: integração real YCloud, console existente e teste de uma hora com um
-  participante explicitamente autorizado. Não liberar atendimento contínuo.
+  participante explicitamente autorizado. Em 05/12, o proprietário também pediu
+  fechamento AR-02 e aceitou o risco residual AUD-01; operação contínua ainda
+  precisa de configuração própria. Este checkpoint não renova o teste vencido.
 - SHA remota: consultar origin depois do push; não prever o hash deste documento.
 
 ## Executado
@@ -61,9 +63,11 @@ bloqueado, corrigido filtrando provider/participante antes do runner canônico.
 
 ## Riscos e pendências
 
-AUD-01/AR-02 abertos. O novo gate externo impede repetição da mesma intenção no
-fluxo implementado e conserva uso após pausa/redeploy; administração continua na
-mesma conta Cloudflare. Não comprova independência de IAM ou de todos os restores.
+AR-02 fechado no transporte YCloud estrito, conforme ADR0026; a atualização
+substitui a avaliação aberta do primeiro checkpoint. AUD-01 permanece
+tecnicamente aberto com aceite explícito do proprietário para operacionalização
+YCloud. O gate externo conserva uso após pausa/redeploy; administração continua
+na mesma conta Cloudflare. Não comprova independência de IAM ou de todos os restores.
 O caminho Telnyx offline continua quarantinado. `externalId` não é idempotência.
 
 A URL pública é fixa, mas a ligação ao backend depende do Mac e do túnel atual.
@@ -77,8 +81,30 @@ da equipe ainda não foram exercitados nesta sessão. O número pessoal autoriza
 
 ## Próxima ação exata
 
-Commit/push normal somente a branch autorizada; verificar SHA de origin
-e CI com o mesmo head_sha. Registrar o resultado do CI no relato de entrega.
+Checkpoint AR-02 parte da SHA publicada
+`1d67323efd6582ed9a2416cbaddda09bb83e08cc`. Store genérico/legado negam YCloud;
+sender/runner exigem o mesmo store estrito; permissão efêmera é vinculada à
+resposta/owner/lease e consumida antes de witness e HTTP. Hash do witness cobre
+os bytes HTTP exatos. Pausa durante resposta externa é permitida e rechecável.
+Não há retry automático nem recuperação de permissão no restart.
+
+Validação deste checkpoint: os três testes de contorno falharam antes da
+correção. Recorte de 346 testes do núcleo/transportes/console passou com HOME
+sintético e sockets IP bloqueados. Após o ajuste final de concorrência,
+`tests/test_ycloud_live.py` passou com 55 casos no mesmo guard. Os recortes se
+sobrepõem. Ruff check/format, compileall, pip check e diff check passaram.
+CI anterior da SHA de entrada passou em
+https://github.com/zazacknazzo/rj-studio-ai/actions/runs/47540809024;
+não o confundir com o CI da nova SHA.
+
+Backend real reiniciado com o transporte estrito; `/ready` autenticado confirmou
+AR-02 fechado e AUD-01 aceito/aberto, boot pausado, egress falso, duas reservas
+anteriores e Knowledge v11 preservados. Escopo privado e prazo permaneceram
+iguais. Nenhuma mensagem real foi enviada neste fechamento.
+
+Próximo comando: `git push origin codex/ycloud-live-20261205` após commit normal
+e scan de segredos; verificar SHA de origin e CI integral com o mesmo head_sha.
+Registrar o resultado do CI no relato de entrega.
 Para nova retomada: fetch/status/este handoff, confirmar posse humana, ler o
 estado privado e repetir `tests/test_ycloud_live.py` sem credenciais de runtime.
 Nunca renovar o prazo ou liberar clientes por inferência de conexão/CI.

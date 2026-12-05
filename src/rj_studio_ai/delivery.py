@@ -17,6 +17,7 @@ from rj_studio_ai.providers.base import (
     OutboundRetryableError,
 )
 from rj_studio_ai.providers.telnyx_sender import TelnyxOutcomeUnknown, TelnyxWhatsAppSender
+from rj_studio_ai.providers.ycloud import YCloudSender
 from rj_studio_ai.telnyx_request import InvalidTelnyxRequest
 from rj_studio_ai.telnyx_submission import RetryEvidence
 
@@ -29,6 +30,12 @@ logger = logging.getLogger(__name__)
 
 
 def _sender_provider(sender: OutboundMessageSender, provider: str | None) -> str | None:
+    if isinstance(sender, YCloudSender):
+        if provider not in (None, "ycloud"):
+            raise ValueError("YCloud sender requires YCloud delivery provider")
+        return "ycloud"
+    if provider == "ycloud":
+        raise ValueError("YCloud delivery requires guarded sender")
     if isinstance(sender, TelnyxWhatsAppSender):
         if provider not in (None, "telnyx"):
             raise ValueError("Telnyx sender requires Telnyx delivery provider")
@@ -48,6 +55,8 @@ class OutboundDeliveryRunner:
 
     def __post_init__(self) -> None:
         self.provider = _sender_provider(self.sender, self.provider)
+        if isinstance(self.sender, YCloudSender) and self.sender.store is not self.store:
+            raise ValueError("YCloud runner and sender require the same strict store")
         if not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
             raise ValueError("Outbound timeout must be positive")
         if self.maximum_attempts < 1:

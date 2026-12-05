@@ -1165,6 +1165,10 @@ class SqliteConversationStore:
                 provider = connection.execute(
                     "SELECT provider FROM outbound_deliveries WHERE id=?", (delivery_id,)
                 ).fetchone()
+                # YCloud requires its strict store and an ephemeral transport permit.
+                # Neither a generic composition nor recovery may mint that permit.
+                if provider is not None and provider[0] == "ycloud":
+                    return False
                 if provider is not None and provider[0] == "telnyx":
                     if self._telnyx_egress_quarantined:
                         return False
@@ -1264,7 +1268,7 @@ class SqliteConversationStore:
                     """
                     UPDATE outbound_deliveries AS delivery
                     SET submission_started_at = COALESCE(submission_started_at, ?)
-                    WHERE id = ? AND provider != 'telnyx' AND (
+                    WHERE id = ? AND provider NOT IN ('telnyx', 'ycloud') AND (
                         state = 'accepted_legacy'
                         OR (state = 'unknown' AND safe_error_code = 'legacy_unverified')
                     ) AND EXISTS (

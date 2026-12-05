@@ -5,7 +5,7 @@ import hashlib
 import hmac
 import json
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import time
@@ -28,16 +28,23 @@ from rj_studio_ai.operational_intelligence import (
     VersionedContext,
     trace_recorder,
 )
-from rj_studio_ai.persistence import DeliveryState, PersistenceUnavailable, SqliteConversationStore
+from rj_studio_ai.persistence import DeliveryState, PersistenceUnavailable
 from rj_studio_ai.processing import ProcessingExecutor, ProcessingRunner
 from rj_studio_ai.providers.base import (
     InvalidWebhookPayload,
     InvalidWebhookSignature,
     OutboundOutcomeUnknown,
+    OutboundPermanentError,
     ProviderWebhookRequest,
 )
 from rj_studio_ai.providers.waha import is_waha_opt_out
-from rj_studio_ai.providers.ycloud import YCloudAdapter, YCloudAPI, YCloudSender, timestamp
+from rj_studio_ai.providers.ycloud import (
+    YCloudAdapter,
+    YCloudAPI,
+    YCloudSender,
+    encode_message,
+    timestamp,
+)
 from rj_studio_ai.waha_live import BudgetedOpenAI, WahaSettings
 from rj_studio_ai.waha_safety import WahaConversationStore, WahaSafetyError, WahaSafetyJournal
 from rj_studio_ai.whatsapp_policy import ConsentEvidence, InboundWindowEvidence, evaluate_free_form
@@ -111,9 +118,15 @@ class YCloudWitness:
 class YCloudStore(OperationalControlsMixin, WahaConversationStore):
     """Reuse sealed SQLite plus the same claim/CAS/handoff gates used by Telnyx."""
 
-    def __init__(self, path, *, journal, settings):
+    def __init__(self, path, *, journal, settings, witness):
         super().__init__(path, journal=journal)
-        self.settings = settings
+        self.settings, self.witness = settings, witness
+        # Deliberately not persisted: restart never recreates permission to send.
+        self._submission_permits = {}
+
+    def initialize(self):
+        self._submission_permits.clear()
+        return super().initialize()
 
     def active(self):
         return self.settings.ycloud_authorized_at <= datetime.now(
@@ -181,19 +194,140 @@ class YCloudStore(OperationalControlsMixin, WahaConversationStore):
             now=now,
         ).eligible
 
-    def authorize_delivery_submission(self, **kwargs):
-        message = kwargs.get("message")
+    def _current_submission(self, c, delivery_id, owner_token, message, *, started):
+        return c.execute(
+            """
+            SELECT inbound.provider_message_id FROM outbound_deliveries d
+            JOIN messages outbound ON outbound.id=d.outbound_message_id
+            JOIN messages inbound ON inbound.id=outbound.in_reply_to_message_id
+            JOIN conversations v ON v.id=outbound.conversation_id
+            JOIN message_processing p ON p.inbound_message_id=inbound.id
+            WHERE d.id=? AND d.owner_token=? AND d.state='sending'
+              AND d.provider='ycloud' AND d.provider_channel_id=?
+              AND v.provider='ycloud' AND d.recipient_address=v.customer_address
+              AND inbound.recipient_address=d.provider_channel_id
+              AND v.customer_address=? AND outbound.body=? AND d.submission_key=?
+              AND d.submission_key IS NOT NULL AND d.attempt_count=1
+              AND d.lease_expires_at>? AND (d.submission_started_at IS NOT NULL)=?
+              AND outbound.direction='outbound' AND outbound.provider='ycloud'
+              AND inbound.direction='inbound' AND inbound.provider='ycloud'
+              AND inbound.conversation_id=outbound.conversation_id AND p.state='completed'
+              AND EXISTS (
+                SELECT 1 FROM inbound_event_receipts r WHERE r.provider='ycloud'
+                AND r.provider_message_id=inbound.provider_message_id
+                AND r.channel_id=d.provider_channel_id AND r.customer_address=v.customer_address
+                AND r.message_occurred_at IS NOT NULL
+              )
+              AND EXISTS (
+                SELECT 1 FROM delivery_attempts a WHERE a.outbound_delivery_id=d.id
+                AND a.owner_token=d.owner_token AND a.outcome='started'
+                AND (a.submission_started_at IS NOT NULL)=?
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM conversation_automation_controls ctl
+                WHERE ctl.conversation_id=v.id
+                  AND (ctl.paused=1 OR ctl.revision!=p.automation_revision)
+              )
+              AND p.automation_revision=COALESCE((
+                SELECT revision FROM conversation_automation_controls WHERE conversation_id=v.id
+              ),0)
+              AND (
+                (d.handoff_token IS NULL AND NOT EXISTS (
+                    SELECT 1 FROM conversation_handoffs h WHERE h.conversation_id=v.id
+                    AND h.active=1
+                )) OR EXISTS (
+                    SELECT 1 FROM conversation_handoffs h WHERE h.conversation_id=v.id
+                    AND h.active=1 AND h.owner_token=d.handoff_token
+                )
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM outbound_deliveries conflict JOIN messages m
+                ON m.id=conflict.outbound_message_id
+                WHERE m.conversation_id=v.id AND conflict.status_conflict=1
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM messages prior
+                JOIN message_processing pp ON pp.inbound_message_id=prior.id
+                LEFT JOIN messages reply ON reply.in_reply_to_message_id=prior.id
+                  AND reply.direction='outbound'
+                LEFT JOIN outbound_deliveries pd ON pd.outbound_message_id=reply.id
+                WHERE prior.conversation_id=v.id AND prior.direction='inbound'
+                  AND prior.id<inbound.id AND (
+                    pp.state NOT IN ('completed','suppressed') OR
+                    (pp.state='completed' AND (pd.id IS NULL OR pd.status_conflict=1
+                      OR pd.state NOT IN ('accepted','sent','delivered','read',
+                                          'accepted_legacy','cancelled')))
+                  )
+              )
+            """,
+            (
+                delivery_id,
+                owner_token,
+                message.sender_address,
+                message.recipient_address,
+                message.body,
+                message.submission_key,
+                datetime.now(UTC).isoformat(),
+                started,
+                started,
+            ),
+        ).fetchone()
+
+    def authorize_delivery_submission(
+        self, *, delivery_id, owner_token, message=None, now=None, http_request=None
+    ):
+        del now  # Strict live authorization always uses the current clock.
         with self.journal.lock:
-            if message is None or not self.eligible(message):
+            if message is None or http_request is not None or not self.eligible(message):
                 return False
             with self._connect() as c:
-                row = c.execute(
-                    "SELECT provider FROM outbound_deliveries WHERE id=?", (kwargs["delivery_id"],)
-                ).fetchone()
-            if row != ("ycloud",):
-                return False
-            # Existing durable owner, lease, pause revision, ordering and handoff CAS.
-            return SqliteConversationStore.authorize_delivery_submission(self, **kwargs)
+                c.execute("BEGIN IMMEDIATE")
+                if not self._current_submission(
+                    c, delivery_id, owner_token, message, started=False
+                ):
+                    return False
+                stamp = datetime.now(UTC).isoformat()
+                c.execute(
+                    "UPDATE outbound_deliveries SET submission_started_at=?,first_submission_at=? "
+                    "WHERE id=? AND owner_token=?",
+                    (stamp, stamp, delivery_id, owner_token),
+                )
+                c.execute(
+                    "UPDATE delivery_attempts SET submission_started_at=? "
+                    "WHERE outbound_delivery_id=? AND owner_token=? AND outcome='started'",
+                    (stamp, delivery_id, owner_token),
+                )
+            self._submission_permits[message.submission_key] = (delivery_id, owner_token, message)
+            return True
+
+    @contextmanager
+    def submission(self, message, wire):
+        # Serializes policy changes with the final checks and the HTTP boundary.
+        # No database transaction remains open during witness/provider I/O.
+        with self.journal.lock:
+            permit = self._submission_permits.pop(message.submission_key, None)
+            if permit is None or permit[2] != message or wire != encode_message(message):
+                raise OutboundPermanentError("ycloud_submission_permit_required")
+            delivery_id, owner_token, _ = permit
+
+            def check():
+                if not self.eligible(message):
+                    raise OutboundPermanentError("ycloud_window_or_scope_closed")
+                with self._connect() as c:
+                    if not self._current_submission(
+                        c, delivery_id, owner_token, message, started=True
+                    ):
+                        raise OutboundPermanentError(
+                            "ycloud_submission_ownership_or_policy_changed"
+                        )
+
+            check()
+        # Allow local pause/opt-out while the external authority is answering.
+        # externalId is correlation only; failure discards this permit forever.
+        self.witness.consume(message.submission_key, hashlib.sha256(wire).hexdigest())
+        with self.journal.lock:
+            check()
+            yield
 
 
 class WitnessedGenerator:
@@ -258,9 +392,11 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None):
         key=s.waha_journal_key,
         scope=scope,
     )
-    store = YCloudStore(s.ycloud_state / "conversations.db", journal=journal, settings=s)
-    store.initialize()  # sealed store boots paused; it never resumes from restored SQLite.
     witness = witness or YCloudWitness(s)
+    store = YCloudStore(
+        s.ycloud_state / "conversations.db", journal=journal, settings=s, witness=witness
+    )
+    store.initialize()  # sealed store boots paused; it never resumes from restored SQLite.
     api = api or YCloudAPI(s.ycloud_api_key)
     versions = KnowledgeVersions(s.salon_knowledge_versions_path, s.salon_knowledge_path)
     knowledge = LiveKnowledge(versions)
@@ -283,7 +419,7 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None):
         completion_delivery_state=DeliveryState.PENDING,
         on_finalized=trace_recorder(versions, journal.scope),
     )
-    sender = YCloudSender(api, eligible=store.eligible, witness=witness)
+    sender = YCloudSender(api, store=store)
     outbound = OutboundDeliveryExecutor(
         store=store,
         sender=sender,
@@ -351,7 +487,9 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None):
             "scope": journal.scope,
             "test_expires_at": s.ycloud_authorized_until.isoformat(),
             "commercial_ready": False,
-            "commercial_blockers": ["AUD-01", "AR-02"],
+            "commercial_blockers": ["continuous_operation_not_configured"],
+            "ar_02": "closed_ycloud_strict_transport",
+            "aud_01": "unresolved_owner_accepted_2026_12_05",
             "control_revision": journal.control_revision,
             "unresolved_model_call": journal.unresolved,
         }

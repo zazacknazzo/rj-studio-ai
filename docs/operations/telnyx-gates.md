@@ -60,6 +60,13 @@ recontada como execuçãoT13. Resultados atuais ficam no relatório A–P.
 
 ## Ordem de decisão
 
+Atualização de escopo em 05/12/2026: esta matriz conserva a avaliação Telnyx.
+Na operação YCloud, o proprietário pediu fechamento de AR-02 e aceitou o risco
+residual de AUD-01. O transporte YCloud estrito não delega ao store genérico;
+ver [ADR 0026](../decisions/0026-ycloud-mandatory-submission-authority.md) e os testes
+`test_ycloud_live.py`. Essa exceção não encerra AUD-01 tecnicamente, não promove
+Telnyx e não autoriza por si só novos destinatários ou atendimento contínuo.
+
 1. Desenvolvimento OFFLINE: baseline/exclusividade/ambiente/escopo preservados,
    spec antes de código, testes e auditoria do orquestrador.
 2. Próximo gate externo: NO-GO sem nova autorização explícita e zero bloqueadores

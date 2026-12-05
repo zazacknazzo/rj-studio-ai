@@ -84,7 +84,10 @@ The owner-authorized YCloud private composition now reuses these durable seams,
 the Telnyx-era WhatsApp eligibility policy and the existing versioned intelligence
 console. Its provider-specific authentication, Business App echo and one-shot live
 transport are documented in [YCloud operations](operations/ycloud-live.md).
-This does not promote the quarantined Telnyx composition or close AUD-01/AR-02.
+YCloud AR-02 now uses a strict, one-shot transport authorization, independently of
+the generic-store path. AUD-01 remains technically unresolved with explicit owner
+risk acceptance; this does not promote the quarantined Telnyx composition.
+See [ADR 0026](decisions/0026-ycloud-mandatory-submission-authority.md).
 
 Messaging Migration 01 separates the seams while keeping the synchronous path:
 

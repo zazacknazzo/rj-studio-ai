@@ -62,11 +62,39 @@ fixo de uma hora e os tetos de 20 chamadas/20 submissões não são renovados po
 pausa, deploy ou retomada. O ledger externo recebe hashes, nunca texto ou telefone.
 O journal local limita também tokens e reserva financeira, conservados no boot.
 
-AUD-01/AR-02 permanecem abertos. O witness desta janela usa a mesma administração
-Cloudflare; não comprova segregação de IAM nem resolve todos os caminhos de
-restore/rollback. Atendimento contínuo/comercial não é disponibilizado por esta
-composição. Uma nova janela requer nova autorização delimitada e revisão da
-evidência preservada; não apague registros para renovar o teste.
+AR-02 está fechado para a composição YCloud estrita descrita abaixo. Em
+05/12/2026, o proprietário aceitou o risco residual de AUD-01 e dispensou seu
+fechamento técnico como pré-requisito da sua operacionalização YCloud.
+AUD-01 continua tecnicamente aberto: a mesma administração Cloudflare pode
+restaurar as duas raízes; não há prova de segregação de IAM. Isso não altera os
+gates históricos Telnyx nem declara disponibilidade contínua. A política atual
+continua sendo a janela privada delimitada; não apague registros para renová-la.
+
+## Fechamento AR-02 — YCloud
+
+O store genérico recusa autorização YCloud, inclusive na resposta legada. O
+store YCloud verifica o claim/lease/tentativa, os bytes lógicos da resposta,
+proveniência, processamento completo, ordem, conflitos, revisão de pausa e
+handoff antes de marcar a submissão duravelmente. Emite somente uma permissão
+em memória, vinculada a essa mensagem/dono; boot a descarta. O runner e o sender
+exigem o mesmo store estrito e o provider correspondente.
+
+O cliente público de conta só admite leitura da conta; o método de submissão
+exige o store estrito. O transporte consome a permissão, verifica novamente a
+política atual, consome o witness externo com o hash SHA-256 dos bytes HTTP
+exatos e repete as verificações antes do POST. Pausa/opt-out podem ser registrados
+enquanto o witness responde. O lock local cobre a última verificação e a chamada
+HTTP de até cinco segundos: uma pausa confirmada precede o próximo envio; ela
+não desfaz uma requisição que já começou. Não há transação SQLite aberta durante
+I/O externo. Timeout, resposta inválida ou witness incerto não recriam permissão.
+
+Os testes `tests/test_ycloud_live.py` exercitam o transporte HTTP real com
+MockTransport, o store selado e os runners de produção, incluindo contornos,
+alteração de destinatário/conteúdo/chave, pausa/opt-out/handoff, dono/lease,
+expiração/janela, concorrência com o witness, restart e resultado desconhecido.
+O fechamento cobre APIs suportadas de runtime/manutenção; código arbitrário com
+acesso às credenciais do processo continua sujeito à custódia do operador.
+Não é prova de restauração conjunta segura nem de execução 24/7.
 
 ## Semântica de mensagem
 
