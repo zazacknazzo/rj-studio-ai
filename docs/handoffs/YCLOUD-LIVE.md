@@ -184,3 +184,128 @@ assinatura e controles sem reenviar resultados desconhecidos. Recuperação e
 24/7 exigem teste real de boot do Windows, supervisão do WSL e medição de
 recursos. Base, transferência, orçamento operacional, corte e continuidade
 ainda não foram comprovados nesta retomada.
+
+## Base real no Acer — 05/12/2026, após confirmação UAC
+
+A posse permanece com este chat no Acer. Fetch/status confirmaram HEAD e origin
+em `e3a26a2fa115c6b5bdb9769fb6db4c2e95ecef4f`, limpo, antes desta etapa.
+
+### Causa, correção e WSL comprovados
+
+O primeiro acionamento do auxiliar local confirmou os dois recursos em
+`Enabled`, sem reinício pendente CBS/Windows Update. Parou antes do update
+porque `ReadAllBytes` encontrou a saída redirecionada ainda aberta
+(`IOException`, HRESULT `0x80131501`). A captura temporária foi corrigida
+para `System.Diagnostics.Process`, leitura assíncrona dos dois streams e
+`WaitForExit`, sem arquivos de saída compartilhados. Teste próprio com
+`cmd.exe /u /c ... exit /b 6` preservou texto e saída 6.
+
+Com UAC aprovado pelo proprietário, executou-se somente
+`wsl.exe --update --web-download`. O relatório registra conclusão com saída
+0. Houve registros sobrepostos de auxiliares no relatório temporário, ambos
+com atualização/versão/status finais em 0. A versão foi conferida novamente
+fora do auxiliar: WSL 3.0.5.0, kernel 6.18.58.1-1 e status padrão 2, saída 0.
+O estado anterior era -444 / `0xFFFFFE44`, kernel ausente. O histórico da
+falha Store 0x80070005 permanece no handoff Acer. O auxiliar completo antigo
+de preparação Windows/Docker não foi reexecutado.
+
+Na conta Windows original, executou-se:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/livia-acer-ycloud/Preparar-Ubuntu.ps1 -UbuntuArchive <rootfs-local-verificado>
+wsl.exe --list --verbose
+wsl.exe -d Livia-Acer -u root --exec sh -c 'cat /etc/os-release; uname -r; free -m; df -h /; command -v python3'
+```
+
+O script saiu 0. Ubuntu 24.04 iniciou com
+`6.18.58.1-microsoft-standard-WSL2`. Registro da distribuição confirmou
+`Livia-Acer`, versão 2 e caminho do pacote
+`%LOCALAPPDATA%\RJStudioLiviaAcer\WSL`, com marcador original.
+Nenhuma distribuição anterior estava registrada. A configuração pessoal
+`.wslconfig` estava ausente e continuou ausente. O aviso inicial de sessão
+systemd root foi rechecado: `systemctl --failed` retornou zero unidades e
+`user@0.service` estava ativo.
+
+### Python e verificações próprias
+
+No guest dedicado, conferidos arquitetura x86_64, Ubuntu 24.04, kernel WSL2 e
+marcador `/etc/livia-acer-owned=livia-acer-preparation-v1`. Executados
+`apt-get update -qq` e
+`apt-get install -y --no-install-recommends python3-venv git curl ca-certificates`.
+Criado usuário Linux `livia`, sem sudo, com home próprio. Python 3.12.3.
+
+Como `livia`, clone da branch autorizada em `/home/livia/rj-studio-ai`,
+origin/branch/SHA conferidos, depois:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install --disable-pip-version-check -q -r requirements/ci.lock
+.venv/bin/python -m pip install --disable-pip-version-check -q --no-deps --no-build-isolation -e .
+.venv/bin/python -m pip check
+.venv/bin/python -c 'import rj_studio_ai.ycloud_live, rj_studio_ai.console; print("YCLOUD_IMPORTS_OK")'
+.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python --output work/acer-ycloud-tests -- tests/test_ycloud_live.py tests/test_waha_monthly_budget.py
+```
+
+Dependências e imports passaram. Primeira execução teve **61 passaram e
+7 falharam em 123,66s**, preservada em `work/acer-ycloud-tests`.
+As falhas negavam ativação/claim/autorização. A reprodução instrumentada
+demonstrou `ycloud_test_expired` quando o relógio retornava cerca de
+14 segundos e ficava anterior ao começo da autorização sintética.
+
+### Relógio do host e do guest
+
+Windows estava aproximadamente 16 segundos adiantado. HEAD HTTPS Microsoft
+e `w32tm /stripchart` contra Microsoft e Cloudflare concordaram com o
+desvio. W32Time estava parado, inicialização Manual. Com UAC aprovado,
+`Start-Service W32Time` e `w32tm /resync /rediscover` foram executados.
+O comando informou falta de dados NTP, apesar da saída 0. A consulta seguiu
+`Local CMOS Clock`, leap 3, sem sincronização comprovada. Não tratar essa
+saída 0 como hora sincronizada.
+
+Amostra Linux de 40s mostrou saltos repetidos de aproximadamente +16/-16s.
+Parar `systemd-timesyncd` temporariamente eliminou os saltos repetidos,
+mas deixou o guest adiantado. Com nova confirmação UAC, o auxiliar conferiu
+duas datas HTTPS concordantes (Microsoft/Cloudflare), limite de divergência
+e tempo de resposta, e usou `Set-Date` para corrigir o Windows.
+`systemd-timesyncd` foi reiniciado no guest. Nova amostra Microsoft NTP
+mediu aproximadamente +0,8s. Uma amostra Linux posterior registrou
+40,900s de relógio civil / 40,091s monotônicos e **zero saltos**.
+A sincronização automática persistente do Windows ainda precisa de validação
+após boot e em prazo maior. Nenhuma configuração pessoal de NTP foi substituída.
+
+Os mesmos 68 testes foram repetidos, com guard de sockets IP e HOME sintético,
+em diretório novo `work/acer-ycloud-tests-clock-fixed`:
+**68 passaram em 149,31s, zero falhas/skips**, saída 0. As verificações de
+autorização do runtime permaneceram iguais. Ruff check, Ruff format
+(456 arquivos), compileall de src e git diff check passaram no guest.
+O CI da SHA publicada deste handoff precisa ser consultado após publicação.
+
+### Transferência preparada e bloqueio atual
+
+Instalado `age` no Ubuntu dedicado. Gerada identidade somente em
+`/home/livia/.config/livia-transfer/acer.agekey` (0600, diretório 0700).
+Somente o destinatário público foi exportado para o arquivo de saída deste
+chat. Um roundtrip de criptografia/descriptografia com conteúdo sintético
+passou. A chave privada não saiu do filesystem Linux nem foi publicada.
+
+O proprietário informou que ainda não existe canal de transferência.
+Preparadas instruções locais para produzir no Mac uma cópia consistente,
+com origem parada, cifrada para esse destinatário e acompanhada de inventário
+e referência privados dentro do arquivo protegido. O arquivo cifrado pode
+chegar por USB ou outro meio privado. Informar neste chat apenas o caminho
+local e SHA-256. Conferir posse/retirada do emissor de origem antes de copiar
+e novamente no corte.
+
+Amostras durante a preparação: guest com cerca de 1,86GiB de memória e 1GiB
+de swap, Windows com aproximadamente 295–400MiB livres. Isso ainda não mede
+capacidade da aplicação com dados reais. Backend e console foram importados
+e exercitados em testes sintéticos, ainda sem configuração privada ou
+serviços operacionais no Acer. Migração, orçamento operacional, witness
+contínuo, destino HTTPS e boot sem login continuam pendentes.
+
+Próximo passo exato: receber o arquivo `.tar.age` privado, verificar hash,
+descriptografar como `livia` em diretório 0700 fora do checkout, inspecionar
+inventário/caminhos e comparar a publicação, reservas, histórico e controles
+antes de modificar os caminhos ou iniciar backend pausado. Não executar
+o verificador WAHA como comprovação YCloud. A continuidade do prazo exige
+preservar o escopo histórico e os registros externos no Durable Object atual.
