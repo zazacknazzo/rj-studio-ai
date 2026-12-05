@@ -94,6 +94,9 @@ class FactReplyPart(BaseModel):
 
     kind: Literal["fact"]
     knowledge_ref: StrictStr = Field(min_length=3, pattern=r"^[a-z0-9][a-z0-9-]*$")
+    # An untrusted optional realization, never an alternate source of facts.
+    # Legacy Python proposals omit it; new strict provider schemas send null.
+    wording: StrictStr | None = Field(default=None, max_length=400)
 
 
 class ConversationalPurpose(StrEnum):
@@ -193,8 +196,8 @@ class LLMDecision(BaseModel):
     next_action: NextConversationalAction | None = None
     intents: tuple[Intent, ...] = Field(min_length=1)
     reply_text: StrictStr = Field(min_length=1, max_length=MAX_REPLY_TEXT_CHARACTERS)
-    # Empty only for older proposals and deterministic fixed replies. Free text
-    # is never used to render a probabilistic decision, even when parts are empty.
+    # Constrained mode renders these parts; owner-authorized llm mode sends the
+    # complete reply_text and uses no factual rendering plan.
     reply_parts: tuple[ReplyPart, ...] = Field(default=(), max_length=8)
     uncertainty: UncertaintyLevel
     knowledge_refs: tuple[StrictStr, ...]
@@ -225,6 +228,7 @@ def validate_llm_decision(
     payload: object,
     *,
     allowed_knowledge_refs: set[str],
+    allow_unverified_prose: bool = False,
 ) -> LLMDecision:
     """Parse an LLM proposal without letting provider dictionaries into the core."""
     if not isinstance(payload, dict):
@@ -236,6 +240,8 @@ def validate_llm_decision(
             "Structured decision has an invalid schema"
         ) from error
 
+    if allow_unverified_prose:
+        return decision
     declared_references = set(decision.knowledge_refs)
     if not declared_references.issubset(allowed_knowledge_refs):
         raise StructuredDecisionValidationError(
@@ -265,6 +271,9 @@ def decision_json_schema() -> dict[str, Any]:
     preferences["required"] = list(preferences["properties"])
     for field in preferences["properties"].values():
         field.pop("default", None)
+    factual = schema["$defs"]["FactReplyPart"]
+    factual["properties"]["wording"].pop("default", None)
+    factual["required"] = list(factual["properties"])
     conversational = schema["$defs"]["ConversationalReplyPart"]
     for field in ("targets", "information_targets"):
         conversational["properties"][field].pop("default", None)

@@ -5,16 +5,68 @@ import hashlib
 import hmac
 import json
 import os
+import re
 from contextlib import contextmanager
 from pathlib import Path
 from threading import RLock
 
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.persistence import PersistenceUnavailable, SqliteConversationStore
+from rj_studio_ai.waha_monthly_budget import (
+    INPUT_MICROUSD_PER_TOKEN,
+    LIMIT_MICROBRL,
+    MAX_INPUT_TOKENS,
+    MODEL,
+    OUTPUT_MICROUSD_PER_TOKEN,
+    PROFILE,
+    MonthlyBudgetError,
+    VerifiedBudgetClock,
+    configuration,
+    microbrl,
+    period,
+    validate_configuration,
+)
 
 
 class WahaSafetyError(PersistenceUnavailable):
     pass
+
+
+def validate_persistent_caps(caps, *, calls=0, tokens=0, microusd=0, intents=0):
+    """Absolute lifetime ceilings; bools, coercion and unbounded growth are refused."""
+    bounds = {
+        "calls": (calls, 200),
+        "tokens": (tokens, 5_000_000),
+        "microusd": (microusd, 20_000_000),
+        "intents": (intents, 200),
+    }
+    if not isinstance(caps, dict) or set(caps) != set(bounds):
+        raise WahaSafetyError("invalid_persistent_policy_caps")
+    for name, (used, maximum) in bounds.items():
+        if type(caps[name]) is not int or not max(1, used) <= caps[name] <= maximum:
+            raise WahaSafetyError("invalid_persistent_policy_caps")
+    return dict(caps)
+
+
+def validate_persistent_policy(policy, *, scope, calls=0, tokens=0, microusd=0):
+    if (
+        not isinstance(policy, dict)
+        or policy.get("version") != 1
+        or type(policy.get("version")) is not int
+        or not re.fullmatch(r"[a-f0-9]{32}", str(policy.get("id", "")))
+        or policy.get("scope") != scope
+        or not re.fullmatch(r"[a-f0-9]{64}", str(policy.get("account_hash", "")))
+        or policy.get("operation_mode") != "supervised"
+        or policy.get("audience") != "all_direct"
+        or policy.get("joint_rollback_accepted") is not True
+        or policy.get("persistent_operation_authorized") is not True
+        or type(policy.get("approved_at")) is not int
+        or policy["approved_at"] <= 0
+    ):
+        raise WahaSafetyError("explicit_persistent_scope_authorization_required")
+    return validate_persistent_caps(
+        policy.get("caps"), calls=calls, tokens=tokens, microusd=microusd
+    )
 
 
 def _encoded(value):
@@ -44,12 +96,13 @@ class WahaSafetyJournal:
     One process holds an OS lock for its lifetime; all mutations are serialized.
     """
 
-    def __init__(self, directory: Path, witness: Path, *, key: str, scope: dict):
+    def __init__(self, directory: Path, witness: Path, *, key: str, scope: dict, budget_clock=None):
         if len(key) < 32 or directory.resolve() == witness.parent.resolve():
             raise ValueError("invalid_safety_roots")
         self.lock = RLock()
         self.directory, self.witness = directory, witness
         self.key = key.encode()
+        self.budget_clock = budget_clock or VerifiedBudgetClock()
         for parent in (directory, witness.parent):
             parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             os.chmod(parent, 0o700)
@@ -129,12 +182,33 @@ class WahaSafetyJournal:
         self.unresolved = False
         self.db_digest = None
         self.prepared = False
+        self.persistent_policy = None
+        self.policy_revoked = False
+        self.monthly_budget = None
+        self.budget_months = {}
+        self.budget_last_at = 0
+        self.call_cap, self.token_cap, self.cost_cap = 20, 500_000, 1_000_000
         for entry in self.entries:
             kind = entry["kind"]
-            if kind in {"pause", "resume", "boot", "revoke"}:
+            if kind in {
+                "pause",
+                "resume",
+                "boot",
+                "revoke",
+                "emergency",
+                "persistent_policy",
+                "monthly_budget",
+            }:
+                if (
+                    kind in {"persistent_policy", "monthly_budget"}
+                    and entry["control_revision"] != self.control_revision
+                ):
+                    raise WahaSafetyError("persistent_policy_revision_conflict")
                 self.control_revision += 1
-            if kind in {"pause", "boot"}:
+            if kind in {"pause", "boot", "emergency"}:
                 self.paused = True
+                if kind == "emergency" and self.persistent_policy is not None:
+                    self.policy_revoked = True
             elif kind == "resume":
                 self.paused = False
             elif kind == "revoke":
@@ -146,6 +220,8 @@ class WahaSafetyJournal:
                 self.reserved_tokens += entry["tokens"]
                 self.reserved_microusd += entry["microusd"]
                 self.unresolved = True
+                if self.monthly_budget is not None:
+                    self._replay_monthly_reserve(entry)
             elif kind == "settle":
                 if not self.unresolved:
                     raise WahaSafetyError("safety_invalid_settlement")
@@ -157,6 +233,123 @@ class WahaSafetyJournal:
             elif kind == "checkpoint":
                 self.db_digest = entry["digest"]
                 self.prepared = False
+            elif kind == "persistent_policy":
+                if not self.paused or self.unresolved:
+                    raise WahaSafetyError("pause_before_authorizing_persistent_policy")
+                policy = entry["policy"]
+                caps = validate_persistent_policy(
+                    policy,
+                    scope=self.scope,
+                    calls=self.calls,
+                    tokens=self.reserved_tokens,
+                    microusd=self.reserved_microusd,
+                )
+                if entry["usage"] != {
+                    "calls": self.calls,
+                    "tokens": self.reserved_tokens,
+                    "microusd": self.reserved_microusd,
+                }:
+                    raise WahaSafetyError("persistent_policy_usage_mismatch")
+                self.persistent_policy, self.policy_revoked = policy, False
+                self.call_cap, self.token_cap, self.cost_cap = (
+                    caps["calls"],
+                    caps["tokens"],
+                    caps["microusd"],
+                )
+            elif kind == "monthly_budget":
+                try:
+                    config = validate_configuration(entry["configuration"])
+                    at = config["configured_at"]
+                    if not self.paused or self.unresolved or at < self.budget_last_at:
+                        raise MonthlyBudgetError("monthly_budget_requires_pause_and_known_usage")
+                    expected_carry = self.reserved_microusd if self.monthly_budget is None else 0
+                    if entry["carry_microusd"] != expected_carry:
+                        raise MonthlyBudgetError("monthly_budget_carry_mismatch")
+                    if self.monthly_budget is None:
+                        self.budget_months[period(at)] = microbrl(expected_carry)
+                    self.monthly_budget = config
+                    self.budget_last_at = at
+                except (KeyError, TypeError, MonthlyBudgetError):
+                    raise WahaSafetyError("monthly_budget_invalid_history") from None
+
+    def _replay_monthly_reserve(self, entry):
+        try:
+            at = entry["budget_at"]
+            month = period(at)
+            if (
+                at < self.budget_last_at
+                or at >= self.monthly_budget["valid_until"]
+                or entry["budget_period"] != month
+                or entry["budget_profile"] != PROFILE
+                or entry["microbrl"] != microbrl(entry["microusd"])
+            ):
+                raise MonthlyBudgetError("monthly_budget_invalid_reservation")
+            total = self.budget_months.get(month, 0) + entry["microbrl"]
+            if total > LIMIT_MICROBRL:
+                raise MonthlyBudgetError("monthly_budget_exhausted")
+            self.budget_months[month] = total
+            self.budget_last_at = at
+        except (KeyError, TypeError, MonthlyBudgetError):
+            raise WahaSafetyError("monthly_budget_invalid_history") from None
+
+    def configure_monthly_budget(self, *, control_revision, authority_revision):
+        with self.lock:
+            self.refresh()
+            if (
+                not self.paused
+                or self.unresolved
+                or self.policy_revoked
+                or self.persistent_policy is None
+                or type(control_revision) is not int
+                or control_revision != self.control_revision
+            ):
+                raise WahaSafetyError("monthly_budget_requires_current_paused_policy")
+            at = self.budget_clock()
+            if at < self.budget_last_at:
+                raise WahaSafetyError("monthly_budget_clock_rollback")
+            self.append(
+                {
+                    "kind": "monthly_budget",
+                    "configuration": configuration(at),
+                    "carry_microusd": self.reserved_microusd if self.monthly_budget is None else 0,
+                    "control_revision": control_revision,
+                    "authority_revision": authority_revision,
+                }
+            )
+            self._state()
+            return self.monthly_budget_status()
+
+    def monthly_budget_status(self):
+        if self.monthly_budget is None:
+            return None
+        reason, at = None, None
+        try:
+            at = self.budget_clock()
+            if at < self.budget_last_at:
+                reason = "monthly_budget_clock_rollback"
+            elif at >= self.monthly_budget["valid_until"]:
+                reason = "monthly_budget_prices_require_review"
+        except MonthlyBudgetError as error:
+            reason = str(error)
+        month = period(at) if at is not None else period(self.budget_last_at)
+        reserved = self.budget_months.get(month, 0)
+        if reason is None and reserved >= LIMIT_MICROBRL:
+            reason = "monthly_budget_exhausted"
+        return {
+            "currency": "BRL",
+            "period": month,
+            "limit_microbrl": LIMIT_MICROBRL,
+            "reserved_microbrl": reserved,
+            "remaining_microbrl": max(0, LIMIT_MICROBRL - reserved),
+            "billing_actual_microbrl": None,
+            "profile": PROFILE,
+            "usd_brl_ceiling": 10,
+            "fees_margin_percent": 20,
+            "valid_until": self.monthly_budget["valid_until"],
+            "available": reason is None,
+            "block_reason": reason,
+            "lifetime_caps_still_apply": True,
+        }
 
     def refresh(self):
         with self.lock:
@@ -168,7 +361,7 @@ class WahaSafetyJournal:
     def change(self, action, participant=None):
         with self.lock:
             self.refresh()
-            if action not in {"pause", "resume", "boot", "revoke"}:
+            if action not in {"pause", "resume", "boot", "revoke", "emergency"}:
                 raise ValueError("invalid_safety_action")
             entry = {"kind": action}
             if action == "revoke":
@@ -184,25 +377,57 @@ class WahaSafetyJournal:
             return (
                 not self.paused
                 and not self.unresolved
+                and not self.policy_revoked
                 and hashlib.sha256(participant.encode()).hexdigest() not in self.revoked
             )
 
-    def reserve(self, *, input_tokens, output_tokens):
+    def reserve(self, *, input_tokens, output_tokens, model=None):
         with self.lock:
             self.refresh()
             # Versioned project-approved 2026-10-02 rates, conservative cache-write
             # price for every input token. This is an estimate, not current billing.
             tokens = input_tokens + output_tokens
             microusd = (input_tokens * 5 + 1) // 2 + output_tokens * 10
+            extra = {}
+            if self.monthly_budget is not None:
+                try:
+                    at = self.budget_clock()
+                    month = period(at)
+                    if (
+                        model != MODEL
+                        or type(input_tokens) is not int
+                        or not 0 <= input_tokens <= MAX_INPUT_TOKENS
+                        or type(output_tokens) is not int
+                        or output_tokens <= 0
+                        or at < self.budget_last_at
+                        or at >= self.monthly_budget["valid_until"]
+                    ):
+                        raise MonthlyBudgetError("monthly_budget_model_prices_or_clock_unverified")
+                    microusd = (
+                        input_tokens * INPUT_MICROUSD_PER_TOKEN
+                        + output_tokens * OUTPUT_MICROUSD_PER_TOKEN
+                    )
+                    amount = microbrl(microusd)
+                    if self.budget_months.get(month, 0) + amount > LIMIT_MICROBRL:
+                        raise MonthlyBudgetError("monthly_budget_exhausted")
+                    extra = {
+                        "budget_at": at,
+                        "budget_period": month,
+                        "budget_profile": PROFILE,
+                        "microbrl": amount,
+                    }
+                except MonthlyBudgetError as error:
+                    raise GenerationFailure(str(error)) from None
             if (
                 self.paused
                 or self.unresolved
-                or self.calls >= 20
-                or self.reserved_tokens + tokens > 500_000
-                or self.reserved_microusd + microusd > 1_000_000
+                or self.policy_revoked
+                or self.calls >= self.call_cap
+                or self.reserved_tokens + tokens > self.token_cap
+                or self.reserved_microusd + microusd > self.cost_cap
             ):
                 raise GenerationFailure("waha_budget_or_pause")
-            self.append({"kind": "reserve", "tokens": tokens, "microusd": microusd})
+            self.append({"kind": "reserve", "tokens": tokens, "microusd": microusd, **extra})
             self._state()
 
     def settle(self, *, known):

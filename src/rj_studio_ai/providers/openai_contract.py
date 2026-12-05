@@ -109,14 +109,18 @@ class Usage(BaseModel):
 
 def decision_instructions(context):
     """Same institutional instructions and context as the existing runtime adapter."""
+    native = context.response_mode == "llm"
     prompt = (
         "Responda em português brasileiro, de forma breve. "
         "Não invente fatos do salão; peça esclarecimento quando faltar contexto. "
         "Produza somente a decisão estruturada, sem raciocínio textual."
-        f"\n\n{LiviaPersona().instructions}\n\n{reply_plan_instructions()}"
-        f"\n\n{APPOINTMENT_EXTRACTION_INSTRUCTIONS}"
+        f"\n\n{LiviaPersona().instructions}\n\n{reply_plan_instructions(native=native)}"
     )
-    prompt += "\n\n" + appointment_constraints(context.appointment_intake)
+    if not native:
+        prompt += f"\n\n{APPOINTMENT_EXTRACTION_INSTRUCTIONS}"
+        prompt += "\n\n" + appointment_constraints(context.appointment_intake)
+    if context.personality_instructions:
+        prompt += "\n\n" + context.personality_instructions
     if context.history_may_be_incomplete:
         prompt += (
             " O histórico anterior pode estar incompleto; não deduza o que falta "
@@ -130,7 +134,11 @@ def decision_instructions(context):
 
 def response_request(message, context, *, model, reasoning_effort, max_output_tokens):
     content = message.body
-    if context.appointment_intake is not None and context.appointment_intake.state == "collecting":
+    if (
+        context.response_mode != "llm"
+        and context.appointment_intake is not None
+        and context.appointment_intake.state == "collecting"
+    ):
         content = context.appointment_intake.context_text() + "\n\n" + content
     return {
         "model": model,

@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import re
+import unicodedata
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,7 +14,10 @@ from urllib.parse import urlparse
 import httpx
 
 from rj_studio_ai.domain import (
+    DeliveryStatus,
+    DeliveryStatusReceived,
     EventOrigin,
+    HumanMessageObserved,
     InboundMessageReceived,
     MessageReference,
     OutboundMessage,
@@ -33,6 +37,32 @@ from rj_studio_ai.providers.base import (
 )
 
 WAHA_CONTACT_TIMEOUT_SECONDS = 40
+
+
+def is_waha_opt_out(body):
+    text = (
+        "".join(
+            c
+            for c in unicodedata.normalize("NFKD", body.casefold())
+            if not unicodedata.combining(c)
+        )
+        .strip()
+        .rstrip(".! ")
+    )
+    return text in {
+        "pare",
+        "parar",
+        "stop",
+        "sair",
+        "cancelar mensagens",
+        "nao me envie mensagens",
+    } or bool(
+        re.fullmatch(
+            r"(?:por favor[, ]+)?(?:nao quero (?:mais )?receber (?:suas? )?mensagens|"
+            r"pare de (?:me )?(?:mandar|enviar) mensagens|me (?:remova|tire) (?:da |dessa )lista)",
+            text,
+        )
+    )
 
 
 def phone_chat(value: str) -> str:
@@ -60,9 +90,18 @@ class WahaObservation:
 
 class WahaAdapter(InboundWebhookAdapter):
     def __init__(
-        self, *, secret, secondary, participants, session="default", clock=time, all_direct=False
+        self,
+        *,
+        secret,
+        secondary,
+        participants,
+        session="default",
+        clock=time,
+        all_direct=False,
+        operational_events=False,
     ):
         self.all_direct = all_direct
+        self.operational_events = operational_events
         self._secret = secret
         self.secondary = phone_chat(secondary)
         self.participants = frozenset(phone_chat(p) for p in participants)
@@ -140,6 +179,85 @@ class WahaAdapter(InboundWebhookAdapter):
             if raw.get("event") == "session.status":
                 # A reconnect observation never grants authority or resumes automation.
                 return WahaObservation(empty, disconnected=payload.get("status") != "WORKING")
+            if self.operational_events and raw.get("event") in {"message.any", "message.ack"}:
+                if self.identity_aliases.get((raw.get("me") or {}).get("id")) != self.secondary:
+                    raise ValueError()
+                if payload.get("fromMe") is not True:
+                    return WahaObservation(empty)
+                if raw["event"] == "message.any" and (payload.get("_data") or {}).get("type") in {
+                    "protocol",
+                    "e2e_notification",
+                    "notification_template",
+                    "notification",
+                    "gp2",
+                    "ciphertext",
+                    "call_log",
+                    "revoked",
+                }:
+                    # WhatsApp emits own protocol/control Messages (including
+                    # empty sync events) when a Customer writes. They are not
+                    # a team response and must never create a human pause.
+                    return WahaObservation(empty)
+                recipient = payload.get("to")
+                customer = self.identity_aliases.get(
+                    recipient, recipient if self.all_direct else None
+                )
+                if not self.accepts_sender(customer) or payload.get("participant"):
+                    return WahaObservation(empty)
+                identifier = payload.get("id")
+                if isinstance(identifier, dict):
+                    identifier = identifier.get("_serialized")
+                match = (
+                    re.fullmatch(r"true_([0-9]{1,20}@(c\.us|lid))_[A-Za-z0-9_-]{1,128}", identifier)
+                    if isinstance(identifier, str)
+                    else None
+                )
+                if not match or not re.fullmatch(r"evt_[A-Za-z0-9_-]{1,128}", raw.get("id", "")):
+                    raise ValueError()
+                if match[1] != recipient and self.identity_aliases.get(match[1]) != customer:
+                    return WahaObservation(empty, disconnected=True)
+                origin = (
+                    EventOrigin.PROVIDER
+                    if raw["event"] == "message.ack"
+                    else EventOrigin.HUMAN_OPERATOR
+                )
+                metadata = ProviderEventMetadata(
+                    event_id=raw["id"],
+                    origin=origin,
+                    occurred_at=datetime.fromtimestamp(timestamp / 1000, UTC),
+                    message_aliases=(MessageReference("waha-wire", identifier),),
+                )
+                if raw["event"] == "message.ack":
+                    ack = payload.get("ack")
+                    if type(ack) is not int or ack not in {-1, 1, 2, 3, 4}:
+                        return WahaObservation(empty)
+                    status = {
+                        -1: DeliveryStatus.FAILED,
+                        1: DeliveryStatus.SENT,
+                        2: DeliveryStatus.DELIVERED,
+                        3: DeliveryStatus.READ,
+                        4: DeliveryStatus.READ,
+                    }[ack]
+                    event = DeliveryStatusReceived(
+                        provider="waha",
+                        provider_message_id=identifier,
+                        status=status,
+                        channel_id=self.secondary,
+                        customer_address=customer,
+                        metadata=metadata,
+                        safe_error_code="provider_delivery_failed" if ack == -1 else None,
+                    )
+                else:
+                    if self.identity_aliases.get(payload.get("from")) != self.secondary:
+                        raise ValueError()
+                    event = HumanMessageObserved(
+                        provider="waha",
+                        provider_message_id=identifier,
+                        channel_id=self.secondary,
+                        customer_address=customer,
+                        metadata=metadata,
+                    )
+                return WahaObservation(ProviderWebhookEventBatch((event,)), participant=customer)
             if raw.get("event") != "message":
                 return WahaObservation(empty)
             if self.identity_aliases.get(raw.get("me", {}).get("id")) != self.secondary:
@@ -195,15 +313,7 @@ class WahaAdapter(InboundWebhookAdapter):
             return WahaObservation(
                 ProviderWebhookEventBatch((message,)),
                 participant=sender,
-                opt_out=body.strip().casefold().rstrip(".! ")
-                in {
-                    "pare",
-                    "parar",
-                    "stop",
-                    "sair",
-                    "cancelar mensagens",
-                    "não me envie mensagens",
-                },
+                opt_out=is_waha_opt_out(body),
             )
         except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
             raise InvalidWebhookPayload("waha_invalid_envelope") from None

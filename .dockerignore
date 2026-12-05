@@ -8,5 +8,6 @@
 !src/**
 !knowledge/
 !knowledge/rj_studio.yaml
+!knowledge/tally_import_map.json
 **/__pycache__/
 **/*.pyc

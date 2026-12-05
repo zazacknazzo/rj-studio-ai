@@ -1,5 +1,12 @@
 # RJ Studio AI
 
+Operação local WAHA autorizada em 02/12: [console da Lívia](docs/operations/livia-console.md).
+Continuidade no Acer mantendo Windows10: [checkpoint e próximo passo](docs/handoffs/ACER-WINDOWS10-CONTINUE.md).
+O pacote prepara WSL/Docker; migração, orçamento mensal e24/7 ainda não concluídos.
+O [ADR 0024](docs/decisions/0024-temporary-supervised-waha.md) registra a exceção
+comercial temporária, limitada e supervisionada. Essa autorização é separada dos
+gates Telnyx e SaaS descritos abaixo.
+
 Sprint G0: [smoke sintético da Lívia](docs/architecture/g0-staging-validation.md),
 [readiness Telnyx e pareceres separados](docs/operations/telnyx-g0-readiness.md)
 e [procedimento futuro sem execução](docs/operations/telnyx-g0-first-real-test.md).

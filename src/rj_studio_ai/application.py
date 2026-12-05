@@ -60,6 +60,7 @@ class MessageResponder:
         retry_backoff_seconds: float = 0.1,
         minimum_generation_budget_seconds: float = 0.1,
         completion_delivery_state: DeliveryState = DeliveryState.UNKNOWN,
+        on_finalized: Callable | None = None,
     ) -> None:
         if not safe_failure_reply.strip():
             raise ValueError("Safe failure reply must not be empty")
@@ -79,6 +80,7 @@ class MessageResponder:
         }:
             raise ValueError("Invalid initial Outbound Delivery state")
         self._completion_delivery_state = completion_delivery_state
+        self._on_finalized = on_finalized
 
     def handle(
         self,
@@ -201,14 +203,25 @@ class MessageResponder:
                 reply_body = generated.trusted_reply.body
             else:
                 proposal = generated.decision
+                native = context.response_mode == "llm"
+                if native:
+                    proposal = proposal.model_copy(update={"surface": "agentic"})
                 agentic = uses_agentic_surface(proposal)
-                intake_update = plan_appointment_intake(
-                    proposal,
-                    customer_message=message.body,
-                    prior=context.appointment_intake,
+                intake_update = (
+                    None
+                    if native
+                    else plan_appointment_intake(
+                        proposal,
+                        customer_message=message.body,
+                        prior=context.appointment_intake,
+                    )
                 )
                 proposal = apply_cancellation_recovery_policy(proposal, intake_update)
-                if intake_update is None and appointment_change_requested(message.body):
+                if (
+                    not native
+                    and intake_update is None
+                    and appointment_change_requested(message.body)
+                ):
                     proposal = proposal.model_copy(
                         update={
                             "handoff": True,
@@ -293,13 +306,21 @@ class MessageResponder:
             self._release_for_retryable_failure(claim, deadline)
             raise RetryableWebhookError("Generation provider is unavailable") from error
 
-        return self._complete_owned_reply(
+        result = self._complete_owned_reply(
             claim,
             reply_body,
             deadline,
             handoff_reason=handoff_reason,
             appointment_intake=intake_update,
         )
+        if self._on_finalized is not None:
+            self._on_finalized(
+                claim.inbound_message_id,
+                context,
+                None if generated.trusted_reply is not None else finalized,
+                handoff_reason,
+            )
+        return result
 
     def _build_context(
         self,

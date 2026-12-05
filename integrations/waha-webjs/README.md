@@ -1,38 +1,33 @@
-# WEBJS login compatibility
+# WEBJS login compatibility and session preservation
 
-The pinned WAHA 2026.10.1 image waits for WAWebSocketModel during authentication.
-On 26 November 2026 the new WhatsApp /login/ route did not expose that module.
-The browser displayed the login page but the session stayed STARTING with no API QR.
+The temporary local composition pins `devlikeapro/waha:arm-2026.11.1` at
+`sha256:1c2fa502d42b62ba10ee9b623a8090469d6baa47b82b8d6ba23b2f9f8e39341e`.
+This vendor release already includes the BackendEventBus login-route fix and
+the authenticated Socket listeners previously backported in this repository.
+No dependency download occurs during the derived-image build.
 
-This derived image backports the provider's [socket fix
-38eb45b](https://github.com/devlikeapro/whatsapp-web.js/commit/38eb45b2759450cc6fccb6a7a3f2cbc3bdb87db2),
-published 24 November. It uses BackendEventBus for the login route and keeps
-the existing Socket listeners on the authenticated route. The vendor's additional
-hasSynced logout guard is retained. All other vendor modifications remain intact.
-No dependency download is performed during the build.
+The remaining Client.js change preserves LocalAuth files on navigation logout,
+the failure described in [upstream issue 201987](https://github.com/wwebjs/whatsapp-web.js/issues/201987).
+The callback still emits DISCONNECTED/LOGOUT and stops the channel. The backend
+closes processing and egress; restarting requires current account verification.
+Explicit operator logout still removes credentials. Reconnect/stop in the
+operational console does not invoke destructive logout.
 
-A separate local change handles the destructive navigation-logout path described
-in [upstream issue 201987](https://github.com/wwebjs/whatsapp-web.js/issues/201987).
-The live client emitted LOGOUT six minutes after pairing while the user confirmed
-the companion remained listed on the phone. The navigation callback now still
-emits DISCONNECTED/LOGOUT and stops the channel, but leaves LocalAuth files intact.
-There is no automatic reactivation or dismissal of genuine device unlinking:
-explicit restart and the backend's full identity validation are still required.
-The explicit operator logout method still removes credentials. Build tests execute
-the real callbacks to verify these boundaries.
+The existing safe-events hook records only allowlisted lifecycle diagnostics in
+a bounded private file. It never records QR, contacts, message bodies or auth
+payloads and cannot change lifecycle behavior.
 
-Both the original Client.js and the patched result are checked against SHA-256
-values in socket-patch.json. A source change or non-unique hunk fails the build.
-The build checks JavaScript syntax and exercises actual event-registration code
-for both routes, re-injection, and logout teardown without any WhatsApp network call.
-
-Build from the repository root:
+Source and patched Client.js SHA-256 values are checked in `socket-patch.json`.
+A changed source or non-unique hunk fails the build. Build fixtures execute the
+actual event registration and logout callbacks for the two routes, re-injection,
+profile preservation and explicit logout. These tests make no WhatsApp call.
 
 ```sh
-docker build -t rj-livia-waha-webjs:20261126 integrations/waha-webjs
+docker build -t rj-livia-waha-webjs:20261202 integrations/waha-webjs
 ```
 
-The private-test Compose override selects this image. The base Compose and its
-original pinned image remain available. Session volumes and webhook authentication
-are unchanged. Runtime validation reached SCAN_QR_CODE through the authenticated
-WAHA API; pairing and real bidirectional delivery require separate evidence.
+The private-test Compose override uses this image. The base Compose pin remains
+available. Existing session files are preserved; the separate business profile
+was paired through the authenticated, in-memory QR in the local console. Real
+Customer ingress, response acceptance and delivered ACK were observed on 02/12;
+see the operational handoff for the boundaries of this evidence.

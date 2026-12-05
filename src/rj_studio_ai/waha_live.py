@@ -18,6 +18,7 @@ from pydantic import Field
 from rj_studio_ai.application import MessageResponder
 from rj_studio_ai.config import Settings
 from rj_studio_ai.conversation_context import ConversationContextBuilder, ConversationContextLimits
+from rj_studio_ai.domain import InboundMessageReceived
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.persistence import DeliveryState, PersistenceUnavailable
 from rj_studio_ai.processing import ProcessingExecutor, ProcessingRunner
@@ -46,6 +47,12 @@ class WahaSettings(Settings):
     waha_state_path: Path = Path(".local/b1/backend/conversations.db")
     waha_control_path: Path = Path(".local/b1/control")
     waha_witness_path: Path = Path(".local/b1/witness/head.json")
+    salon_knowledge_versions_path: Path | None = None
+    waha_public_account_authorized: bool = False
+    waha_operational_events: bool = False
+    waha_operation_mode: Literal["private", "supervised"] = "private"
+    waha_joint_rollback_accepted: bool = False
+    waha_monthly_budget_required: bool = False
 
 
 def require_test_secondary(secondary, knowledge_path):
@@ -72,6 +79,8 @@ class BudgetedOpenAI:
         return self.generator.is_configured()
 
     def generate(self, message, *, context, remaining_budget):
+        if self.settings.waha_monthly_budget_required and self.journal.monthly_budget is None:
+            raise GenerationFailure("monthly_budget_configuration_required")
         if not self.journal.permits_generation(message.customer_address):
             raise GenerationFailure("waha_paused_or_revoked")
         wire = response_request(
@@ -84,7 +93,9 @@ class BudgetedOpenAI:
         # UTF-8 request bytes + protocol margin conservatively bound model tokens.
         input_bound = len(json.dumps(wire, ensure_ascii=False).encode()) + 1024
         self.journal.reserve(
-            input_tokens=input_bound, output_tokens=self.settings.openai_max_output_tokens
+            input_tokens=input_bound,
+            output_tokens=self.settings.openai_max_output_tokens,
+            model=self.settings.openai_model,
         )
         try:
             generated = self.generator.generate(
@@ -92,7 +103,13 @@ class BudgetedOpenAI:
             )
         except GenerationFailure as error:
             metric = error.metric
-            known = metric is not None and metric.input_tokens is not None
+            known = (
+                metric is not None
+                and metric.input_tokens is not None
+                and 0 <= metric.input_tokens <= input_bound
+                and metric.output_tokens is not None
+                and 0 <= metric.output_tokens <= self.settings.openai_max_output_tokens
+            )
             self.journal.settle(known=known)
             raise
         except BaseException:
@@ -115,6 +132,10 @@ class BudgetedOpenAI:
 
 
 def _change_core_pause(store, action, participant=None):
+    if participant is None and getattr(store, "preserve_conversation_pauses", False):
+        # Global journal/authority controls fence processing and submission.
+        # A global resume must never release a human's per-Conversation pause.
+        return
     with store._connect() as connection:
         rows = connection.execute(
             "SELECT ids.opaque_id,conversations.customer_address FROM conversation_operation_ids "
@@ -137,12 +158,14 @@ def build_waha_pipeline(
 ):
     if len(settings.waha_operator_token) < 32:
         raise ValueError("waha_operator_token_required")
-    require_test_secondary(settings.waha_secondary_phone, settings.salon_knowledge_path)
+    if not settings.waha_public_account_authorized:
+        require_test_secondary(settings.waha_secondary_phone, settings.salon_knowledge_path)
     adapter = WahaAdapter(
         secret=settings.waha_webhook_secret,
         secondary=settings.waha_secondary_phone,
         participants=settings.waha_authorized_phones,
         all_direct=settings.waha_audience == "all_direct",
+        operational_events=settings.waha_operational_events,
     )
     journal = journal_factory(
         settings.waha_control_path,
@@ -152,6 +175,12 @@ def build_waha_pipeline(
             "secondary": adapter.secondary,
             "participants": sorted(adapter.participants),
             **({"audience": "all_direct"} if adapter.all_direct else {}),
+            **(
+                {"operation_mode": "supervised", "joint_rollback_exception": True}
+                if settings.waha_operation_mode == "supervised"
+                and settings.waha_joint_rollback_accepted
+                else {}
+            ),
             "model": settings.openai_model,
             "reasoning": settings.openai_reasoning_effort,
             "max_output": settings.openai_max_output_tokens,
@@ -166,6 +195,14 @@ def build_waha_pipeline(
         store = store_factory(settings.waha_state_path, journal=journal)
         store.initialize()
         knowledge = SalonKnowledgeRepository(settings.salon_knowledge_path)
+        versions = None
+        if settings.salon_knowledge_versions_path is not None:
+            from rj_studio_ai.knowledge_versions import KnowledgeVersions, LiveKnowledge
+
+            versions = KnowledgeVersions(
+                settings.salon_knowledge_versions_path, settings.salon_knowledge_path
+            )
+            knowledge = LiveKnowledge(versions)
         knowledge.load()
         generator = BudgetedOpenAI(settings, journal)
         context = ConversationContextBuilder(
@@ -178,12 +215,21 @@ def build_waha_pipeline(
                 use_history_for_knowledge=True,
             ),
         )
+        on_finalized = None
+        if versions is not None:
+            from rj_studio_ai.operational_intelligence import VersionedContext, trace_recorder
+
+            context = VersionedContext(
+                store=store, salon_knowledge=knowledge, limits=context._limits
+            )
+            on_finalized = trace_recorder(versions, journal.scope)
         responder = MessageResponder(
             store=store,
             generator=generator,
             safe_failure_reply="Vou chamar a equipe para te ajudar.",
             context_builder=context,
             completion_delivery_state=DeliveryState.PENDING,
+            on_finalized=on_finalized,
         )
         runner = ProcessingRunner(store=store, responder=responder)
         return adapter, journal, store, knowledge, generator, context, runner
@@ -220,6 +266,7 @@ def create_waha_app(settings=None, *, pipeline_builder=build_waha_pipeline, outb
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store, app.state.journal = store, journal
+    app.state.adapter, app.state.api = adapter, api
     app.state.processing_executor = processing
     app.state.context_builder = context
     # Structural: no Outbound Executor or permissive store is composed.
@@ -233,7 +280,11 @@ def create_waha_app(settings=None, *, pipeline_builder=build_waha_pipeline, outb
 
     @app.get("/health")
     def health():
-        return {"process": "ok", "channel": "waha-private"}
+        return {
+            "process": "ok",
+            "channel": "waha-private",
+            "console_capable": settings.salon_knowledge_versions_path is not None,
+        }
 
     @app.get("/ready")
     def ready(request: Request):
@@ -269,6 +320,9 @@ def create_waha_app(settings=None, *, pipeline_builder=build_waha_pipeline, outb
             if outbound is not None:
                 payload.update(store.egress_status())
                 payload["outbound"] = outbound.is_alive()
+            if settings.waha_monthly_budget_required and journal.monthly_budget is None:
+                payload["generation_available"] = False
+                payload["monthly_budget_required"] = True
             return JSONResponse(payload, status_code=503)
         except (WahaSafetyError, PersistenceUnavailable):
             return JSONResponse(
@@ -419,6 +473,8 @@ def create_waha_app(settings=None, *, pipeline_builder=build_waha_pipeline, outb
                         observation.batch.events, require_message_provenance=True
                     )
                     for event in observation.batch.events:
+                        if not isinstance(event, InboundMessageReceived):
+                            continue
                         if observation.opt_out:
                             _change_core_pause(store, "pause", event.customer_address)
                         if not journal.permits_generation(event.customer_address):
@@ -434,5 +490,44 @@ def create_waha_app(settings=None, *, pipeline_builder=build_waha_pipeline, outb
             raise HTTPException(503, "webhook_persistence_unavailable") from None
         processing.wake()
         return Response(status_code=204)
+
+    @app.get("/ops/conversations/{opaque_id}")
+    def conversation_state(opaque_id: str, request: Request):
+        require_operator(request)
+        try:
+            return store.get_automation_state(opaque_id)
+        except LookupError:
+            raise HTTPException(404, "conversation_not_found") from None
+
+    @app.post("/ops/conversations/{opaque_id}/{action}")
+    async def conversation_operation(opaque_id: str, action: str, request: Request):
+        require_operator(request)
+        if action == "release-handoff" and hasattr(store, "release_operational_handoff"):
+            data = await request.json()
+            if data.get("confirmed") is not True:
+                raise HTTPException(409, "handoff_release_confirmation_required")
+            try:
+                result = await anyio.to_thread.run_sync(
+                    lambda: store.release_operational_handoff(
+                        opaque_id, data.get("revision"), data.get("episode")
+                    )
+                )
+            except (LookupError, ValueError):
+                raise HTTPException(409, "handoff_episode_conflict") from None
+            processing.wake()
+            return result
+        if action not in {"pause", "resume"}:
+            raise HTTPException(404, "operation_not_found")
+        data = await request.json()
+        try:
+            result = await anyio.to_thread.run_sync(
+                lambda: store.change_automation(
+                    opaque_id, action, data["operation_id"], data["revision"], "console-local"
+                )
+            )
+        except (LookupError, ValueError):
+            raise HTTPException(409, "conversation_operation_conflict") from None
+        processing.wake()
+        return result
 
     return app
