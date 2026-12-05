@@ -1,7 +1,8 @@
 LIVIA NO ACER - PREPARAR A BASE MANTENDO O WINDOWS
 
-1. Extraia o ZIP no Acer.
+1. Extraia o ZIP no Acer. Abra a pasta extraida antes de executar.
 2. Abra Preparar-Acer.cmd com dois cliques, usando sua conta normal do Windows.
+   Nao abra Verificar-Acer.cmd: ele e o diagnostico antigo, nao a preparacao.
 3. Aceite a solicitacao do proprio Windows para habilitar WSL.
 4. Se pedir reinicio, salve seu trabalho e reinicie quando puder. Depois abra
    Preparar-Acer.cmd novamente. O pacote nunca reinicia o Acer sozinho.
@@ -18,9 +19,10 @@ O QUE ESTE PASSO FAZ
 - Grava o resultado ao lado do pacote. Precisa de internet e pode demorar.
 
 O QUE FICA PARA AS PROXIMAS ETAPAS
-A Livia continua no Mac. Este ZIP nao leva chaves, conversas ou sessao e nao
-envia mensagens nem inicia uma segunda atendente. O teto mensal de R$ 50 ainda
-nao foi implementado; no Mac continuam os tetos acumulados anteriores.
+Os dados anteriores permanecem no Mac; confira seu estado separadamente.
+Este ZIP nao leva chaves, conversas ou sessao e nao
+envia mensagens nem inicia uma segunda atendente. Este pacote nao configura o teto mensal de R$ 50;
+os tetos acumulados anteriores continuam preservados.
 Ainda faltam teste de consumo com a carga real, reinicio sem login,
 recuperacao respeitando pausas, orcamento mensal e migracao com um unico emissor.
 
@@ -45,4 +47,4 @@ https://learn.microsoft.com/en-us/windows/wsl/use-custom-distro
 https://learn.microsoft.com/en-us/windows/wsl/systemd
 https://learn.microsoft.com/en-us/windows/wsl/wsl-config
 https://docs.docker.com/engine/install/ubuntu/
-https://cloud-images.ubuntu.com/wsl/releases/24.04/current/SHA256SUMS
+https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/SHA256SUMS

@@ -13,6 +13,8 @@ import httpx
 import uvicorn
 from dotenv import dotenv_values
 
+from rj_studio_ai.container_runtime import ensure_container_engine
+
 
 def main():
     parser = argparse.ArgumentParser(description="Console privado da Lívia")
@@ -46,16 +48,10 @@ def main():
             running = client.get("http://127.0.0.1:8765/health").json().get("console") == "ok"
         # A healthy panel may outlive the VM. Opening the app must also recover
         # that environment; it still never resumes workers or authorizes egress.
-        status = subprocess.run(["colima", "status"], capture_output=True, check=False)
-        if status.returncode:
-            result = subprocess.run(
-                ["colima", "start", "--cpu", "4", "--memory", "6"],
-                capture_output=True,
-                check=False,
-                timeout=90,
-            )
-            if result.returncode:
-                raise SystemExit("Não foi possível iniciar o ambiente local do WhatsApp.")
+        try:
+            ensure_container_engine()
+        except (OSError, subprocess.SubprocessError):
+            raise SystemExit("Não foi possível verificar o ambiente local do WhatsApp.") from None
         if not running:
             log = directory / "console.log"
             fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)

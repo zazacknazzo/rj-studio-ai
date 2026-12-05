@@ -2,6 +2,10 @@
 
 - [Console e operação WAHA](WAHA-OPERATIONS.md): approved pela missão de
   02/12/2026; exceção comercial temporária e supervisionada no ADR 0024.
+- [Preparação Acer Windows/WSL](ACER-WINDOWS10-PREPARATION.md): approved;
+  execução física continua do TXT comprovado, sem reinstalação global.
+- [Operação Acer e orçamento](ACER-OPERATIONS-BUDGET.md): approved pelo pedido
+  explícito de continuidade; implantação e prova de reinício ainda pendentes.
 
 Estado atual da série Telnyx em22/11/2026: Tickets01–12 aprovados somente OFFLINE;
 Ticket13 autorizado somente para preparação/testes offline conforme issue11.

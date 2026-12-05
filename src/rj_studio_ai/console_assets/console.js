@@ -47,6 +47,16 @@ const deliveryNames = {
   retryable: "Aguardando avaliação",
 };
 const errors = {
+  monthly_budget_requires_current_paused_policy:
+    "Pause a operação e confira a política vigente e as pendências antes de aplicar o teto.",
+  monthly_budget_clock_unverified:
+    "Não foi possível conferir a data com o provedor. Novas chamadas permanecem bloqueadas.",
+  monthly_budget_clock_rollback:
+    "A data verificada retrocedeu. O consumo foi preservado e precisa de conferência.",
+  monthly_budget_prices_require_review:
+    "A tabela de preços e a conversão precisam ser revistas antes de novas chamadas.",
+  monthly_budget_exhausted:
+    "O saldo mensal não cobre outra chamada. As reservas permanecem registradas.",
   backend_unavailable:
     "O backend está parado ou indisponível. Confirme o escopo e use Testar conexão para inicializá-lo.",
   pair_whatsapp_first:
@@ -385,6 +395,18 @@ function renderSummary(s) {
   $("operation-blockers").replaceChildren(
     ...(diagnostics?.blockers || []).map((b) => node("li", b.message)),
   );
+  const monthly = s.monthly_ai_budget;
+  const reais = (amount) => amount == null ? "não verificado" : new Intl.NumberFormat("pt-BR", {
+    style: "currency", currency: "BRL",
+  }).format(amount / 1e6);
+  $("monthly-budget-state").textContent = monthly
+    ? monthly.period + ": " + reais(monthly.reserved_microbrl) + " reservados de " +
+      reais(monthly.limit_microbrl) + ". Saldo " + reais(monthly.remaining_microbrl) +
+      ". Conversão conservadora R$10/US$ + 20%; cobrança efetiva ainda não reconciliada." +
+      (monthly.block_reason ? " " + (errors[monthly.block_reason] || "Novas chamadas bloqueadas; confira as pendências.") : "")
+    : "Teto mensal de R$50 ainda não configurado neste ambiente.";
+  $("configure-monthly-budget").disabled = !s.paused || !s.backend_available ||
+    !s.persistent_policy || s.persistent_policy.revoked;
   $("operation-diagnostics").hidden = !(diagnostics?.blockers || []).length;
   $("continuous-requirements").replaceChildren(
     ...(s.continuous_operation?.requirements || []).map((r) => node("li", r.message)),
@@ -1316,6 +1338,19 @@ setInterval(() => {
   if (!document.hidden && !state.busy) refresh();
 }, 5000);
 login();
+
+$("configure-monthly-budget").addEventListener("click", () => work(
+  "Aplicando teto mensal de R$50…", async () => {
+    await api("/admin/monthly-budget", {
+      method: "POST", body: {
+        confirmed_scope: state.summary.scope,
+        operation_revision: state.summary.operation_revision,
+      },
+    });
+    await refresh();
+    notice("Teto mensal registrado. A operação continua pausada.");
+  },
+));
 
 $("edit-selected-version").addEventListener("click", () => {
   if (state.dirty) {

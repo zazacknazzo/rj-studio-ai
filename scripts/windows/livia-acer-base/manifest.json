@@ -16,14 +16,16 @@
     "hardware_and_ownership_cases": 12,
     "wsl_argument_preservation": true,
     "bash_syntax": true,
-    "rejects_non_wsl_before_install": true
+    "rejects_non_wsl_before_install": true,
+    "negative_hardware_cases_use_scenario_arguments": true
   },
   "files": {
-    "Habilitar-WSL.ps1": "309c852553e175f55c7bb1f6f72ac066ce75c9256799d8daae0b3859a2032f2c",
-    "Preparar-Acer.cmd": "8b704a00cab8f08b53244d632339dd0c2ceb1574808fb58a45be04b7437b8e4f",
-    "Check-Package.ps1": "441278c231d620b905211d42dd7f76e13c9cc46abd0f2ebde9468864ae0b0aae",
-    "LEIA-PRIMEIRO.txt": "181c4377ec389abf66212b596c099c4f308d38c7e30a7b9ea9ac7a40046ba500",
-    "Preparar-Acer.ps1": "95fdb92ba754f10dae34159dade6609749dfd23d2aa111eac341e33ff3aa5187",
-    "preparar-linux.sh": "c041e127a4cc8dfa137c70811a300ee28e8c76aaeb35c3b4a190aecab4d25fd2"
-  }
+    "Habilitar-WSL.ps1": "68b32e9b0a561e28c6fa19ae84a188adcae77d3d93d0bbda0a04ac4c096288f5",
+    "Preparar-Acer.cmd": "468fb4ad3e855c8038efed0d140d729311dfceffe03c2fe6a8589a1882d05d95",
+    "Check-Package.ps1": "aba2806f8a55c3cd9258f923eead1ad5a921687021730d1cd33dd289e0259f71",
+    "LEIA-PRIMEIRO.txt": "4b6fd59c50af33f8b3f1f7ec8fb6951d24343e24054e712edf5fde73adf1b058",
+    "Preparar-Acer.ps1": "33befee56bed3e7f5ff912951ec9ec9c6ce5e97a613a48add294bc2cb087dd8f",
+    "preparar-linux.sh": "0c45fc666ab175d725a644ad526275bc8136bb19c11f153ef4c085692fbd0c9c"
+  },
+  "ubuntu_archive_url": "https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz"
 }

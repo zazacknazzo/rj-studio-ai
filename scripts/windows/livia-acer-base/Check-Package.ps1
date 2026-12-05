@@ -8,7 +8,7 @@ foreach ($file in @('Preparar-Acer.ps1','Habilitar-WSL.ps1')) {
 . (Join-Path $folder 'Preparar-Acer.ps1') -LibraryOnly
 if ((Get-LiviaBaseDecision 19045 3.9 171 $true) -ne 'can_prepare_with_memory_caution') { throw 'Actual Acer report incorrectly rejected' }
 foreach ($scenario in @(@(19045,2,171,$true),@(18362,3.9,171,$true),@(19045,3.9,5,$true),@(19045,3.9,171,$false))) {
-    if ((Get-LiviaBaseDecision @input) -eq 'can_prepare_with_memory_caution') { throw 'Invalid hardware accepted' }
+    if ((Get-LiviaBaseDecision @scenario) -eq 'can_prepare_with_memory_caution') { throw 'Invalid hardware accepted' }
 }
 if ((Get-LiviaProfileDecision @() $false $false $false) -ne 'create_dedicated_distribution') { throw 'Fresh profile rejected' }
 if ((Get-LiviaProfileDecision @('Personal') $false $false $false) -ne 'existing_wsl_review_required') { throw 'Personal WSL configuration not protected' }

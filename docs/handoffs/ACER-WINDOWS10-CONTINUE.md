@@ -1,13 +1,14 @@
 # Handoff — Acer Windows10 / continuidade da Lívia
 
 - Repository/origin: `zazacknazzo/rj-studio-ai` / `https://github.com/zazacknazzo/rj-studio-ai`.
-- Exact approved code baseline: `7bb264403061d7ebe811bb3ae19f68141d007325`.
+- Exact baseline desta retomada: `9372e859525a955aa1c66daf3c9284c25854f855`.
 - Authorized branch: `codex/waha-operations-20261202`, PR17 draft; sem merge em main.
 - Scope: terminar a preparação e migração para o Acer, manter Windows e voz
   aprovada, implementar teto mensal de R$50 de IA e continuidade verificada.
-- Exclusive writer: obter posse exclusiva antes de escrever; este arquivo não
-  é lock. Encerrar/reconciliar qualquer outro escritor; nada de force/reset.
-- Last remote SHA verified antes deste checkpoint: baseline acima. Consultar
+- Exclusive writer: o proprietário confirmou exclusividade deste chat antes
+  das alterações. Este arquivo não é lock. Novo chat deve reconfirmar posse;
+  nada de force/reset.
+- Last remote SHA verified antes deste checkpoint: `9372e859525a955aa1c66daf3c9284c25854f855`. Consultar
   origin para o SHA do checkpoint atual; não usar o hash de um parágrafo histórico.
 
 ## Checkpoints
@@ -125,3 +126,73 @@ Em seguida ler o TXT novo anexado pelo proprietário e continuar do estágio rea
 Consultar CI do SHA final deste checkpoint; não herdar como teste próprio o
 CI aprovado de7bb2644. Progresso deve ser concreto e autônomo, sem repetir
 permissões que já foram dadas e sem declarar 24/7 concluído antes dos testes.
+
+## Retomada própria — 05/12/2026
+
+Fetch confirmou a branch limpa e a igualdade com9372e859 no início. O CI desse
+checkpoint terminou aprovado: run46991098897, ambos os jobs. O proprietário
+confirmou este chat como único escritor e reiterou continuar no Acer; pesquisa
+de nuvem gratuita não autoriza migração/contratação. Oferta comercial preservada:
+R$300/mês + R$500 de implantação. Nenhum merge, hospedagem ou envio de teste pago.
+
+Em05/12, o proprietário confirmou que ainda não havia reiniciado/reexecutado a
+base e informou que faria isso. O TXT de preparação comprovado continua sendo `windows_wsl / restart_required`.
+Depois ele forneceu Resultado-Acer.txt, do verificador antigo de hardware:
+3,9GB, virtualização enabled e WSL disponível; isso não prova Ubuntu/Docker
+concluídos. O pacote Preparar-Acer.cmd foi reentregue com a mesma identidade de
+posse e checagens de retomada, aceitando3,9GB para teste. Aguardamos o novo
+Resultado-Preparacao.txt; não executar a próxima etapa como se já existisse.
+
+Rechecagem própria no Mac: Colima parado e nenhuma escuta nas portas3000/8001/8765.
+Verificador somente leitura autenticou journal/witness/authority e seal do banco:
+v11,40 fatos, `response_mode=llm`,32 chamadas,671402 tokens reservados,
+1924274 microusd e30 intentos, zero unknown. Referência privada salva fora do Git.
+Nada foi ativado ou configurado nos dados operacionais; orçamento segue ausente
+nesses dados até implantação explícita do incremento no destino.
+
+### Código preparado
+
+- Reserva mensal adicional em microBRL, antes de chamar o modelo, teto fixoR$50,
+  conversão conservadora R$10/US$ +20%, perfil de preços versionado com expiração
+  fixa; tempo autenticado por HEAD sem chave e interpolação monotônica. Carry do
+  consumo anterior, concorrência, reinício e mês civil preservam reservas.
+  Nunca confundir com fatura; limites cumulativos anteriores seguem aplicados.
+- Docker Engine/Compose no WSL sem socket Colima. Base WEBJS2026.11.1 amd64
+  fixada em `sha256:292034dc935fcc63882ebd960d328c35e8776a5610305979290e43c530591134`.
+  Manifest/config do registry e layers foram autenticados por hash; Client.js
+  tem a mesma fonte esperada do patch. Patches e verificações Node de login,
+  logout e preservação de perfil passaram sobre os arquivos reais extraídos.
+  Não houve build/execução dessa imagem nem ativação de sessão no Acer.
+- `acer_continuity` compara estado privado e cópia integral dos arquivos regulares
+  de sessão; `relocate` adapta somente caminhos de settings.runtime com CAS e
+  lock do destino. Exige origem parada confirmada; não é lock entre hosts.
+- Relatório base deixa de afirmar atendimento ativo no Mac; check PowerShell
+  realmente passa cada cenário negativo e a retomada Linux evita repetir upgrade de uma base já concluída.
+  Verificador Windows distingue boot alterado, falta de prova, pausa e operação
+  observada; não comprova início sem login. Esses scripts não instalam a aplicação.
+
+### Testes desta retomada
+
+Os registros finais da execução e do CI da nova SHA devem ser conferidos no
+relatório de entrega; não herdar o CI da9372 como prova do novo código.
+Suíte intermediária própria:2625 passaram em185,82s pelo runner oficial com
+bloqueio de rede Python, antes da última regressão de transferência/cópia.
+Após a revisão,63 testes focados passaram em9,80s. A revisão detectou e corrigiu
+sombreamento do digest do banco pelo digest de arquivo e proteção excessiva de
+raiz no caso legado; nenhum dado real foi alterado por essas falhas de teste.
+Parser PowerShell:12 casos de base/posse +6 de continuidade passaram. Bash/Node
+syntax, Ruff, format, compileall e pip check passaram. A amostra HTTPS de data
+foi validada sem chave ou inferência. Repetição completa final:2626 testes
+passaram, sem falhas/skips, em195,31s pelo mesmo runner. O CI da nova SHA deve
+ser conferido depois do push; o relatório externo registra o resultado final.
+
+### Próxima ação exata
+
+Ler o NOVO Resultado-Preparacao.txt do Acer. Só se indicar base concluída,
+preparar implantação/cópia privada, conferir recursos e fazer corte coordenado.
+Não executar `Verificar-Continuidade.ps1` agora como substituto da instalação.
+Antes de iniciar destino: Mac parado e aposentado para emissão, todas as raízes
+preservadas e verificadas, caminhos Linux adaptados, orçamento configurado com
+o destino pausado. Depois validar a mesma conta e capacidade real; só então
+transferir responsabilidade e testar reinício Windows. Sem essa evidência,
+preparação da aplicação, migração e24/7 continuam pendentes.

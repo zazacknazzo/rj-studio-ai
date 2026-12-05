@@ -2,7 +2,8 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const source = fs.readFileSync('/app/node_modules/whatsapp-web.js/src/Client.js', 'utf8');
+const app = process.env.WAHA_VERIFY_ROOT || '/app';
+const source = fs.readFileSync(app + '/node_modules/whatsapp-web.js/src/Client.js', 'utf8');
 const match = source.match(/this\.pupPage\.on\('framenavigated', (async \(frame\) => \{[\s\S]*?\n        \})\);/);
 assert.ok(match, 'navigation callback exists');
 const makeNavigate = vm.runInNewContext('(function(){return ' + match[1] + ';})');

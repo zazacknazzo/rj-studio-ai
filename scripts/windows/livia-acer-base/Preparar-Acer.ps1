@@ -54,7 +54,7 @@ function Save-LiviaReport {
     $lines = @('LIVIA - PREPARACAO DO ACER', '', ('Etapa: ' + $report.Stage), ('Resultado: ' + $report.Status),
         ('Windows build: ' + $report.WindowsBuild), ('RAM utilizavel (GB): ' + $report.RamUsableGB),
         ('Espaco livre (GB): ' + $report.FreeDiskGB), '', ('Proximo passo: ' + $report.NextStep), '',
-        'O Windows foi preservado. A Livia continua atendendo no Mac.',
+        'O Windows foi preservado. O estado do atendimento no Mac deve ser conferido separadamente.',
         'Este pacote nao transfere sessao, chaves, historico ou mensagens.',
         'O orcamento mensal de R$ 50 e a operacao automatica ainda nao foram configurados.',
         'Cole este resumo no chat. Nao precisa enviar o log inteiro.')
@@ -138,7 +138,7 @@ try {
         if (-not (Test-Path -LiteralPath $archive) -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHash) {
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             Write-Host 'Baixando Ubuntu oficial, cerca de 340 MB. Aguarde...'
-            Invoke-WebRequest -UseBasicParsing -Uri 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz' -OutFile $archive
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz' -OutFile $archive
         }
         if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHash) { throw 'ubuntu_checksum_mismatch' }
         New-Item -ItemType Directory -Path $install -Force | Out-Null

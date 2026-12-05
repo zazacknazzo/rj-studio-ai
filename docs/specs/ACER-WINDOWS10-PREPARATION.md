@@ -1,10 +1,14 @@
 # Preparação do Acer Windows 10 — escopo aprovado
 
+Status: approved
+
 O proprietário aprovou a personalidade local v11, pediu continuidade 24/7,
 definiu teto de R$50/mês para IA e escolheu usar um Acer próprio para evitar
 hospedagem paga. Exigiu manter o Windows. Nenhuma contratação de nuvem foi
 autorizada. Este checkpoint publica a preparação existente e sua continuidade;
-não implementa nem declara concluídos orçamento mensal, migração ou 24/7.
+não configura orçamento mensal, migração ou24/7. O incremento de código para
+orçamento e portabilidade está em `ACER-OPERATIONS-BUDGET.md`; implantação real
+continua separada do pacote de preparação da base.
 
 ## Preparação entregue
 
@@ -41,10 +45,12 @@ ser preservados. A aceitação de erro/alucinação não remove proteção de en
 pausa, opt-out, intervenção humana, orçamento e deduplicação. A migração deve
 ter somente um ambiente emissor, preservando sessão e inventários de tentativas.
 
-Continuam pendentes orçamento mensal em reais com reserva antes de chamada e
-conversão/taxas explícitas, armazenamento que não pare no limite acumulado de
-teste, portabilidade do console atualmente ligado a Colima, imagem WAHA x64,
-retomada após falha sem desfazer pausa e teste de reinício sem login no Windows.
+O código agora oferece reserva mensal em reais com conversão/taxas explícitas,
+console compatível com Docker Engine no WSL e seleção de imagem WEBJS x64
+fixada por digest. Isso não comprova implantação ou execução no Acer.
+Continuam pendentes configuração do orçamento no destino, armazenamento que não
+pare no limite acumulado de teste, build/carga real da imagem x64, retomada após
+falha sem desfazer pausa e teste de reinício sem login no Windows.
 Não ampliar contadores apagando evidência, remover cercas por configuração ou
 prometer limite real de faturamento usando apenas reservas estimadas.
 

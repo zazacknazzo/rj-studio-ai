@@ -22,6 +22,7 @@ import httpx
 import yaml
 from dotenv import dotenv_values
 
+from rj_studio_ai.container_runtime import compose_command, docker_environment
 from rj_studio_ai.knowledge_versions import KnowledgeVersions, canonical, utcnow
 from rj_studio_ai.providers.waha import WahaAPI, phone_chat
 from rj_studio_ai.waha_authority import encoded
@@ -145,10 +146,7 @@ class ConsoleRuntime:
             return {"paused": True, "workers_stopped": True, "in_flight_possible": True}
 
     def _run(self, args, *, timeout=60):
-        env = {
-            **os.environ,
-            "DOCKER_HOST": "unix://" + str(Path.home() / ".colima/default/docker.sock"),
-        }
+        env = docker_environment()
         try:
             r = subprocess.run(
                 args, cwd=self.repo, env=env, capture_output=True, timeout=timeout, check=False
@@ -165,7 +163,7 @@ class ConsoleRuntime:
         env_path = self.root / ".env.b1"
         self._run(
             [
-                "docker-compose",
+                *compose_command(),
                 "--env-file",
                 str(env_path),
                 "-f",
@@ -208,6 +206,21 @@ class ConsoleRuntime:
                 },
             }
         }
+        if self.config.get("platform") == "linux/amd64":
+            override["services"]["waha"].update(
+                platform="linux/amd64",
+                image="rj-livia-waha-webjs:20261202-amd64",
+                build={
+                    "context": str(self.repo / "integrations/waha-webjs"),
+                    "args": {
+                        "WAHA_BASE": "devlikeapro/waha:latest-2026.11.1@sha256:"
+                        "292034dc935fcc63882ebd960d328c35e8776a5610305979290e43c530591134"
+                    },
+                },
+            )
+            override["services"]["backend"]["environment"].update(
+                WAHA_MONTHLY_BUDGET_REQUIRED="true",
+            )
         private_write(self.directory / "compose.runtime.yaml", yaml.safe_dump(override))
 
     def ensure_backend(self):
@@ -613,6 +626,28 @@ class ConsoleRuntime:
         c.execute("PRAGMA query_only=ON")
         return c
 
+    def configure_monthly_budget(self, *, confirmed_scope, operation_revision):
+        with self.lock:
+            if (
+                confirmed_scope != self.scope
+                or type(operation_revision) is not int
+                or operation_revision != self.operation_revision
+            ):
+                raise ConsoleOperationError("activation_cancelled_by_operator")
+            # This records the already-authorized R$50 ceiling; it never resumes.
+            ready = self.backend("ready")
+            if not ready.get("paused", True):
+                raise ConsoleOperationError("monthly_budget_requires_current_paused_policy")
+            return self.backend(
+                "ops/waha/monthly-budget",
+                payload={
+                    "confirmed_scope": confirmed_scope,
+                    "monthly_limit_brl": 50,
+                    "control_revision": ready.get("control_revision"),
+                    "authority_revision": ready.get("authority_revision"),
+                },
+            )
+
     def conversations(self):
         with self.database() as c:
             return [
@@ -771,6 +806,7 @@ class ConsoleRuntime:
             "unresolved_submissions": None,
             "conversation_records_available": False,
             "persistent_policy": None,
+            "monthly_ai_budget": None,
             "commercial_ready": False,
             "commercial_risk_exception": bool(
                 (self.config.get("risk_authorization") or {}).get(
@@ -797,6 +833,7 @@ class ConsoleRuntime:
                 unresolved_model_call=ready.get("unresolved_model_call"),
                 generation_available=ready.get("generation_available"),
                 persistent_policy=ready.get("persistent_policy"),
+                monthly_ai_budget=ready.get("monthly_ai_budget"),
                 operation_limits=ready.get("operation_limits"),
                 openai_configured=ready.get("openai_configured", False),
             )
@@ -842,6 +879,18 @@ class ConsoleRuntime:
                         "revoked": authority.get("policy_revoked", False),
                     },
                     operation_limits=(authority.get("persistent_policy") or {}).get("caps"),
+                    monthly_ai_budget=None
+                    if not authority.get("monthly_budget")
+                    else {
+                        "currency": "BRL",
+                        "period": "período não verificado",
+                        "limit_microbrl": authority["monthly_budget"]["limit_microbrl"],
+                        "reserved_microbrl": None,
+                        "remaining_microbrl": None,
+                        "billing_actual_microbrl": None,
+                        "available": False,
+                        "block_reason": "backend_unavailable",
+                    },
                     usage_source="authenticated_local_records_backend_stopped"
                     if not result["backend_available"]
                     else "authenticated_local_records",

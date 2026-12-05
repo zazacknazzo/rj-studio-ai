@@ -1,0 +1,32 @@
+LIVIA - VERIFICAR CONTINUIDADE NO ACER
+
+Este diretorio contem verificadores. Nao instala WSL, nao migra dados e nao
+inicia ou ativa WhatsApp. Nao substitui o Preparar-Acer.cmd ja entregue.
+
+NO ESTAGIO ATUAL
+Se Resultado-Preparacao.txt informa windows_wsl / restart_required, salve seu
+trabalho, reinicie o Acer e abra o MESMO Preparar-Acer.cmd. Aguarde o novo TXT.
+Nao execute estes verificadores como se a aplicacao ja estivesse instalada.
+
+DEPOIS DA BASE E DA TRANSFERENCIA PRIVADA VERIFICADAS
+A instalacao operacional usara /opt/rj-livia/venv e /opt/rj-livia/console.
+Esses caminhos ainda precisam existir no Linux dedicado Livia-Acer.
+
+1. Com a origem parada e o destino pausado, compare a copia privada com
+   acer_continuity verify --strict-sessions antes do primeiro boot da sessao.
+   A ferramenta exige todos os arquivos regulares da sessao, nao apenas pasta vazia.
+2. Para registrar a referencia do teste de reinicio, use nesta pasta:
+   powershell.exe -NoProfile -File Verificar-Continuidade.ps1 -Action reference
+3. Salve seu trabalho e reinicie o Windows quando puder.
+4. Para verificar o estado depois do reinicio:
+   powershell.exe -NoProfile -File Verificar-Continuidade.ps1
+5. Confira Resultado-Continuidade.txt. Pausa, bloqueio ou falta de prova nao
+   sao convertidos em sucesso. Nenhum deles e removido pela verificacao.
+
+O teste diferencia reinicio real do Windows de reinicio de processo/WSL.
+Ele observa o estado depois que voce entra no Windows. Isso, isoladamente,
+NAO comprova inicio automatico antes do login ou disponibilidade 24/7.
+Agendamento, recuperacao automatica e capacidade precisam de prova no Acer.
+
+Referencias, bancos, chaves e sessao sao privados. Nao coloque esses arquivos
+no Git ou no chat. A verificacao nao reenvia mensagens nem apaga registros.

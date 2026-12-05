@@ -16,6 +16,6 @@ try {
     if ($LASTEXITCODE -ne 0) { exit 6 }
     exit 0
 } catch {
-    Write-Host 'Nao consegui preparar os componentes WSL. A Livia continua no Mac.'
+    Write-Host 'Nao consegui preparar os componentes WSL. O estado da Livia no Mac deve ser conferido separadamente.'
     exit 7
 }

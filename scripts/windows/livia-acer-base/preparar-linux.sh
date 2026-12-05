@@ -13,6 +13,12 @@ if test -e "$owner"; then
 else
     printf '%s\n' livia-acer-preparation-v1 > "$owner"
 fi
+# Resume a completed owned base without upgrading/reinstalling Docker.
+if command -v docker >/dev/null && docker compose version --short >/dev/null 2>&1 \
+    && test -f /etc/wsl.conf && grep -qx 'systemd=true' /etc/wsl.conf; then
+    printf '%s\n' 'BASE_LINUX_EXISTENTE_PRESERVADA_SEM_WHATSAPP'
+    exit 0
+fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get upgrade -y

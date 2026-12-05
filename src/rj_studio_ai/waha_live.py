@@ -52,6 +52,7 @@ class WahaSettings(Settings):
     waha_operational_events: bool = False
     waha_operation_mode: Literal["private", "supervised"] = "private"
     waha_joint_rollback_accepted: bool = False
+    waha_monthly_budget_required: bool = False
 
 
 def require_test_secondary(secondary, knowledge_path):
@@ -78,6 +79,8 @@ class BudgetedOpenAI:
         return self.generator.is_configured()
 
     def generate(self, message, *, context, remaining_budget):
+        if self.settings.waha_monthly_budget_required and self.journal.monthly_budget is None:
+            raise GenerationFailure("monthly_budget_configuration_required")
         if not self.journal.permits_generation(message.customer_address):
             raise GenerationFailure("waha_paused_or_revoked")
         wire = response_request(
@@ -90,7 +93,9 @@ class BudgetedOpenAI:
         # UTF-8 request bytes + protocol margin conservatively bound model tokens.
         input_bound = len(json.dumps(wire, ensure_ascii=False).encode()) + 1024
         self.journal.reserve(
-            input_tokens=input_bound, output_tokens=self.settings.openai_max_output_tokens
+            input_tokens=input_bound,
+            output_tokens=self.settings.openai_max_output_tokens,
+            model=self.settings.openai_model,
         )
         try:
             generated = self.generator.generate(
@@ -98,7 +103,13 @@ class BudgetedOpenAI:
             )
         except GenerationFailure as error:
             metric = error.metric
-            known = metric is not None and metric.input_tokens is not None
+            known = (
+                metric is not None
+                and metric.input_tokens is not None
+                and 0 <= metric.input_tokens <= input_bound
+                and metric.output_tokens is not None
+                and 0 <= metric.output_tokens <= self.settings.openai_max_output_tokens
+            )
             self.journal.settle(known=known)
             raise
         except BaseException:
@@ -309,6 +320,9 @@ def create_waha_app(settings=None, *, pipeline_builder=build_waha_pipeline, outb
             if outbound is not None:
                 payload.update(store.egress_status())
                 payload["outbound"] = outbound.is_alive()
+            if settings.waha_monthly_budget_required and journal.monthly_budget is None:
+                payload["generation_available"] = False
+                payload["monthly_budget_required"] = True
             return JSONResponse(payload, status_code=503)
         except (WahaSafetyError, PersistenceUnavailable):
             return JSONResponse(

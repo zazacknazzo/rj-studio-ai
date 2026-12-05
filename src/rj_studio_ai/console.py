@@ -299,6 +299,18 @@ def create_console_app(runtime=None):
 
         return await anyio.to_thread.run_sync(run)
 
+    @app.post("/admin/monthly-budget")
+    async def monthly_budget(request: Request):
+        import anyio
+
+        data = await request.json()
+        return await anyio.to_thread.run_sync(
+            lambda: runtime.configure_monthly_budget(
+                confirmed_scope=data.get("confirmed_scope"),
+                operation_revision=data.get("operation_revision"),
+            )
+        )
+
     @app.get("/admin/conversations")
     def conversations():
         return runtime.conversations()

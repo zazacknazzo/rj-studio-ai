@@ -26,6 +26,14 @@ from rj_studio_ai.waha_cloudflare import (
     CloudflareWahaStore,
 )
 from rj_studio_ai.waha_live import WahaSettings, build_waha_pipeline, create_waha_app
+from rj_studio_ai.waha_monthly_budget import (
+    LIMIT_MICROBRL,
+    PROFILE,
+    MonthlyBudgetError,
+    microbrl,
+    period,
+    validate_configuration,
+)
 from rj_studio_ai.waha_safety import (
     WahaSafetyError,
     validate_persistent_caps,
@@ -309,6 +317,26 @@ class LocalTestAuthority:
                 )
                 s.update(head=args["head"], sequence=args["sequence"])
                 entry = args["entry"]
+                if entry["kind"] == "monthly_budget":
+                    require(
+                        entry["authority_revision"] == s["revision"]
+                        and s["paused"]
+                        and not s.get("usage_unresolved", False)
+                        and self.policy_current(s)
+                        and not any(v["outcome"] == "unknown" for v in s["intents"].values()),
+                        "monthly_budget_requires_current_paused_policy",
+                    )
+                    try:
+                        config = validate_configuration(entry["configuration"])
+                        at = config["configured_at"]
+                        require(at >= s.get("budget_last_at", 0), "monthly_budget_clock_rollback")
+                        carry = s["usage"]["microusd"] if not s.get("monthly_budget") else 0
+                        require(entry["carry_microusd"] == carry, "monthly_budget_carry_mismatch")
+                        if not s.get("monthly_budget"):
+                            s["budget_months"] = {period(at): microbrl(carry)}
+                        s.update(monthly_budget=config, budget_last_at=at)
+                    except (MonthlyBudgetError, KeyError, TypeError):
+                        raise AuthorityClosed("monthly_budget_invalid_configuration") from None
                 if entry["kind"] == "persistent_policy":
                     require(
                         entry["authority_revision"] == s["revision"]
@@ -363,6 +391,24 @@ class LocalTestAuthority:
                             and usage["microusd"] + entry["microusd"] <= caps["microusd"],
                             "cumulative_budget_exhausted",
                         )
+                    if s.get("monthly_budget"):
+                        try:
+                            at = entry["budget_at"]
+                            month = period(at)
+                            total = s["budget_months"].get(month, 0) + microbrl(entry["microusd"])
+                            require(
+                                at >= s["budget_last_at"]
+                                and at < s["monthly_budget"]["valid_until"]
+                                and entry["budget_period"] == month
+                                and entry["budget_profile"] == PROFILE
+                                and entry["microbrl"] == microbrl(entry["microusd"])
+                                and total <= LIMIT_MICROBRL,
+                                "monthly_budget_exhausted_or_unverified",
+                            )
+                            s["budget_months"][month] = total
+                            s["budget_last_at"] = at
+                        except (MonthlyBudgetError, KeyError, TypeError):
+                            raise AuthorityClosed("monthly_budget_invalid_reservation") from None
                     usage["calls"] += 1
                     usage["tokens"] += entry["tokens"]
                     usage["microusd"] += entry["microusd"]
@@ -551,6 +597,7 @@ class PrivateTestStore(CloudflareWahaStore):
     def egress_status(self):
         state = self.authority.current()
         policy = state.get("persistent_policy")
+        monthly = self.journal.monthly_budget_status()
         enabled = (
             not self.journal.paused and not self.journal.unresolved and self.authority.active(state)
         )
@@ -583,6 +630,7 @@ class PrivateTestStore(CloudflareWahaStore):
                 "approved_at": policy["approved_at"],
                 "revoked": state.get("policy_revoked", False),
             },
+            monthly_ai_budget=monthly,
             operation_limits={
                 "calls": self.journal.call_cap,
                 "tokens": self.journal.token_cap,
@@ -591,6 +639,7 @@ class PrivateTestStore(CloudflareWahaStore):
             },
             joint_rollback_protected=False,
             generation_available=enabled
+            and (monthly is None or monthly["available"])
             and self.journal.calls < self.journal.call_cap
             and self.journal.reserved_tokens < self.journal.token_cap
             and self.journal.reserved_microusd < self.journal.cost_cap,
@@ -757,6 +806,38 @@ def create_waha_private_test_app(settings=None, *, cfg_path=None):
             "no_hourly_expiry": True,
             "joint_rollback_protected": False,
         }
+
+    @app.post("/ops/waha/monthly-budget")
+    async def authorize_monthly_budget(request: Request):
+        if not hmac.compare_digest(
+            request.headers.get("authorization", ""), "Bearer " + settings.waha_operator_token
+        ):
+            raise HTTPException(403, "operator_authentication")
+        data = await request.json()
+        journal = parts["journal"]
+        with journal.lock:
+            journal.refresh()
+            state = authority.current()
+            require(
+                data.get("confirmed_scope") == journal.scope
+                and data.get("monthly_limit_brl") == 50
+                and type(data.get("monthly_limit_brl")) is int
+                and type(data.get("authority_revision")) is int
+                and data["authority_revision"] == state["revision"]
+                and state["paused"]
+                and not state.get("usage_unresolved", False)
+                and authority.policy_current(state)
+                and not any(v["outcome"] == "unknown" for v in state["intents"].values()),
+                "monthly_budget_requires_current_paused_policy",
+            )
+            try:
+                status = journal.configure_monthly_budget(
+                    control_revision=data.get("control_revision"),
+                    authority_revision=state["revision"],
+                )
+            except (WahaSafetyError, MonthlyBudgetError) as error:
+                raise HTTPException(409, str(error)) from None
+        return {"configured": True, "active": False, "monthly_ai_budget": status}
 
     @app.post("/ops/waha/private-test/window")
     async def authorize_window(request: Request):
