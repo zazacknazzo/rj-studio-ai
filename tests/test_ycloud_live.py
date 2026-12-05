@@ -193,7 +193,9 @@ def API():
     return api
 
 
-def composition(tmp_path):
+def composition(
+    tmp_path, *, settings_changes=None, witness=None, production_generator=False, budget_clock=None
+):
     now = datetime.now(UTC)
     retired = tmp_path / "shared/b1/control/provider-retired"
     retired.parent.mkdir(parents=True)
@@ -213,8 +215,15 @@ def composition(tmp_path):
         salon_knowledge_versions_path=tmp_path / "intelligence.db",
         salon_knowledge_path=Path("knowledge/rj_studio.yaml").resolve(),
     )
+    settings = settings.model_copy(update=settings_changes or {})
     generator, api = Generator(), API()
-    app = create_ycloud_app(settings, witness=Witness(), generator=generator, api=api)
+    app = create_ycloud_app(
+        settings,
+        witness=witness or Witness(),
+        generator=None if production_generator else generator,
+        api=api,
+        budget_clock=budget_clock,
+    )
     return settings, app, generator, api
 
 

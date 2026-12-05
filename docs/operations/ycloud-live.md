@@ -5,6 +5,43 @@ continua responsável por Knowledge, personalidade, acompanhamento e intervenç�
 da equipe. Telnyx permanece alternativa oficial futura e WAHA temporária; selecionar
 uma alternativa sem corte verificado não a ativa. Não há merge na main.
 
+## Política contínua e R$50/mês
+
+O incremento aprovado dos itens2/3 está na branch separada
+`codex/ycloud-continuous-budget-20261205`, de posse exclusiva do Mac. A branch
+`codex/ycloud-live-20261205` continua pertencendo ao Acer; o responsável no Acer
+deve incorporar o incremento por merge normal, preservando seu WIP.
+
+`ycloud_operation_mode=continuous` exige política aprovada e orçamento mensal.
+As datas antigas do teste permanecem no JSON como identidade do escopo selado;
+não editá-las para renovar autorização. O mesmo journal e Durable Object são
+reaproveitados, com todos os counters e tombstones. Uma configuração assinada do
+operador registra allowlist contínua, R$50/mês e travas adicionais de1000 reservas
+de modelo/1000 submissões por mês. Totais históricos continuam monotônicos.
+
+Com backend/witness pausados e uso conhecido, `POST /ops/continuous-policy`
+exige token administrativo, escopo, revisão atual, limite50 e autorização/aceite
+explícitos. Antes do primeiro upgrade, o operador inclui `prior_reservations`
+verificadas na origem. A Cloudflare confere o uso YCloud anterior, migra os
+tombstones lógicos e aprova a política. O journal adota essa mesma aprovação e
+registra o orçamento, mantendo a pausa. Falha parcial com journal íntegro permite
+adotar a mesma aprovação; não recriar ID, trocar raízes ou apagar registros.
+
+O carry inicial inclui a reserva YCloud e as reservas anteriores verificadas de
+outro provedor, com hash da evidência. A configuração repetida preserva tudo.
+O painel mostra reserva/saldo BRL, chamadas históricas e a trava mensal, sem
+confundir o antigo limite de20 chamadas com a nova política. Reserva não é fatura.
+O teto financeiro usa o perfil conservador de ADR0025 e um relógio autenticado;
+a Cloudflare também calcula a reserva e decide o mês pelo seu próprio relógio.
+Não há reembolso automático após falha. A revisão de preços é necessária até
+01/01/2027 às21h de São Paulo (02/01 UTC); a política não renova esse prazo.
+
+Configurar não ativa o atendimento. Boot, reinício e upgrade permanecem pausados.
+`activate/resume` exige a conta correta, política/orçamento válidos, witness e
+ausência de resultado ambíguo. Emergência revoga a política. Novos destinatários
+continuam fora do escopo. Hospedagem, transferência privada e reinício real do
+Acer permanecem etapas separadas; ver [handoff contínuo](../handoffs/YCLOUD-CONTINUOUS.md).
+
 ## Reaproveitamento dos tickets Telnyx
 
 Esta integração utiliza os contratos canônicos, os receipts de ingresso, a

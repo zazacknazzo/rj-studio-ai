@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac, randomUUID} from 'node:crypto';
 import {Miniflare, convertV4MiniflareOptions} from 'miniflare';
+import {YCloudGate,budgetPeriod} from '../src/ycloud-witness.mjs';
 
 const runtime='synthetic-runtime-key', operator='synthetic-operator-key';
 function signed(action, extra={}, role='runtime') {
@@ -43,4 +44,135 @@ test('YCloud external gate keeps consumed intents across pause and refuses repla
     const state=await (await send(signed('status'))).json();
     assert.equal(state.models,1); assert.equal(state.submissions,1);
   } finally { await mf.dispose(); }
+});
+
+function policy(at=Date.now()) {
+  return {version:1,id:'f'.repeat(32),scope:'a'.repeat(64),operation_mode:'continuous',
+    audience:'allowlist',approved_at:at,joint_rollback_accepted:true,
+    monthly_model_cap:1000,monthly_submission_cap:1000,
+    prior_reservations:{calls:0,tokens:0,microusd:0,source_sha256:'0'.repeat(64)},
+    monthly_budget:{version:1,profile:'openai-sol-20261202-brl50-v1',limit_microbrl:50000000,
+      configured_at:at,valid_until:Date.UTC(2027,0,2)}};
+}
+function fixture(deadline=Date.now()-60000) {
+  return new Miniflare(convertV4MiniflareOptions({workers:[{modules:true,
+    scriptPath:new URL('../src/ycloud-witness.mjs',import.meta.url).pathname,
+    compatibilityDate:'2026-11-20',bindings:{RUNTIME_KEY:runtime,OPERATOR_KEY:operator,
+      INGRESS_URL:'https://synthetic.trycloudflare.com/webhooks/ycloud',DEADLINE_MS:String(deadline)},
+    durableObjects:{GATE:{className:'YCloudGate',useSQLite:true}}}]}));
+}
+const identity=i=>i.toString(16).padStart(64,'0');
+function reserve(i,input_tokens=128000,output_tokens=8192) {
+  return {identity:identity(i),policy_id:'f'.repeat(32),input_tokens,output_tokens,
+    amount_microbrl:(input_tokens*5+output_tokens*10)*12};
+}
+
+test('YCloud real durable continuous budget is CAS-bound and cannot exceed BRL50 under concurrency',async()=>{
+  const mf=fixture(), p=policy();
+  const send=(action,extra={},role='runtime')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  const configuration={policy:p,expected_revision:0,carry:{models:0,submissions:0,microbrl:0},retired:[]};
+  try {
+    assert.equal((await send('configure',configuration)).status,403);
+    assert.equal((await send('activate',{},'operator')).status,409);
+    assert.equal((await send('configure',{...configuration,expected_revision:1},'operator')).status,409);
+    assert.equal((await send('configure',configuration,'operator')).status,200);
+    let state=await (await send('status')).json();
+    assert.equal(state.active,false); assert.equal(state.deadline,null);
+    assert.equal((await send('configure',{...configuration,expected_revision:1},'operator')).status,200);
+    assert.equal((await send('activate',{policy_id:p.id},'operator')).status,200);
+    assert.equal((await send('model',{...reserve(20),amount_microbrl:1})).status,409);
+    assert.equal((await send('model',{...reserve(21),policy_id:'b'.repeat(32)})).status,409);
+    const results=await Promise.all(Array.from({length:6},(_,i)=>send('model',reserve(i))));
+    assert.equal(results.filter(r=>r.status===200).length,5);
+    state=await (await send('status')).json();
+    assert.equal(state.models,5); assert.equal(state.monthly_ai_budget.reserved_microbrl,43315200);
+    assert.equal((await send('model',reserve(10,111411,1))).status,200);
+    assert.equal((await send('model',reserve(11,0,1))).status,409);
+    state=await (await send('status')).json();
+    assert.equal(state.monthly_ai_budget.reserved_microbrl,49999980);
+    const funded=results.findIndex(r=>r.status===200);
+    assert.equal((await send('consume',{identity:identity(funded),policy_id:p.id})).status,200);
+    assert.equal((await send('consume',{identity:identity(funded),policy_id:p.id})).status,409);
+    assert.equal((await send('consume',{identity:identity(99),policy_id:p.id})).status,409);
+    assert.equal((await send('model',reserve(12,0,1))).status,409);
+    assert.equal((await send('emergency',{},'operator')).status,200);
+    assert.equal((await send('activate',{policy_id:p.id},'operator')).status,409);
+    state=await (await send('status')).json();
+    assert.equal(state.revoked,true); assert.equal(state.models,6); assert.equal(state.submissions,1);
+  } finally {await mf.dispose();}
+});
+
+test('YCloud upgrade preserves prior counters and retires legacy UUID submissions without erasure',async()=>{
+  const mf=fixture(Date.now()+60000), p=policy(), legacy=randomUUID();
+  const send=(action,extra={},role='runtime')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  try {
+    await send('activate',{},'operator');
+    assert.equal((await send('model',{identity:identity(1)})).status,200);
+    assert.equal((await send('consume',{identity:legacy})).status,200);
+    const paused=await (await send('pause',{},'operator')).json();
+    const configuration={policy:p,expected_revision:paused.revision,
+      carry:{models:1,submissions:1,microbrl:3600},retired:[{identity:identity(1),submission_key:legacy}]};
+    assert.equal((await send('configure',{...configuration,carry:{models:1,submissions:1,microbrl:0}},'operator')).status,409);
+    assert.equal((await send('configure',configuration,'operator')).status,200);
+    assert.equal((await send('activate',{policy_id:p.id},'operator')).status,200);
+    assert.equal((await send('model',{...reserve(1,0,1)})).status,409);
+    assert.equal((await send('consume',{identity:identity(1),policy_id:p.id})).status,409);
+    assert.equal((await send('consume',{identity:legacy})).status,409);
+    const state=await (await send('status')).json();
+    assert.equal(state.models,1); assert.equal(state.submissions,1);
+    assert.equal(state.monthly_ai_budget.reserved_microbrl,3600);
+    assert.equal(state.monthly_ai_budget.models,1);
+  } finally {await mf.dispose();}
+});
+
+test('YCloud calendar uses Sao Paulo, preserves old months, and refuses rollback/expired pricing',async()=>{
+  const data=new Map();
+  const gate=new YCloudGate({storage:{transaction:async fn=>fn({
+    get:async k=>structuredClone(data.get(k)),put:async(k,v)=>data.set(k,structuredClone(v))
+  })}},{DEADLINE_MS:'1'});
+  let at=Date.UTC(2026,11,31,2,59,59); gate.now=()=>at;
+  const send=(action,extra={})=>gate.fetch(new Request('https://gate/command',{method:'POST',body:JSON.stringify({
+    action,operator:true,nonce:randomUUID().replaceAll('-',''),digest:'b'.repeat(64),...extra})}));
+  const p=policy(at);
+  assert.equal((await send('configure',{policy:p,expected_revision:0,carry:{models:0,submissions:0,microbrl:0},retired:[]})).status,200);
+  await send('activate',{policy_id:p.id});
+  assert.equal((await send('model',reserve(1,0,1))).status,200);
+  at=Date.UTC(2027,0,1,2,59,59);
+  assert.equal(budgetPeriod(at),'2026-12');
+  assert.equal((await send('model',reserve(2,0,1))).status,200);
+  at+=1000;
+  assert.equal(budgetPeriod(at),'2027-01');
+  assert.equal((await send('model',reserve(3,0,1))).status,200);
+  assert.equal(data.get('month:2026-12').reserved_microbrl,240);
+  assert.equal(data.get('month:2027-01').reserved_microbrl,120);
+  assert.equal((await send('model',reserve(1,0,1))).status,409);
+  at-=1000;
+  assert.equal((await send('model',reserve(4,0,1))).status,409);
+  at=Date.UTC(2027,0,2);
+  assert.equal((await send('model',reserve(4,0,1))).status,409);
+});
+
+test('YCloud monthly count ceiling does not reset the historical model counter',async()=>{
+  const data=new Map();
+  const gate=new YCloudGate({storage:{transaction:async fn=>fn({
+    get:async k=>structuredClone(data.get(k)),put:async(k,v)=>data.set(k,structuredClone(v))
+  })}},{DEADLINE_MS:'1'});
+  let at=Date.UTC(2026,11,5,18); gate.now=()=>at;
+  const send=(action,extra={})=>gate.fetch(new Request('https://gate/command',{method:'POST',body:JSON.stringify({
+    action,operator:true,nonce:randomUUID().replaceAll('-',''),digest:'b'.repeat(64),...extra})}));
+  const p=policy(at);
+  await send('configure',{policy:p,expected_revision:0,carry:{models:0,submissions:0,microbrl:0},retired:[]});
+  await send('activate',{policy_id:p.id});
+  // Boundary fixture: do not issue 999 identical setup operations to reach it.
+  data.set('state',{...data.get('state'),models:999});
+  data.set('month:2026-12',{models:999,submissions:0,reserved_microbrl:119880});
+  assert.equal((await send('model',reserve(1,0,1))).status,200);
+  assert.equal((await send('model',reserve(2,0,1))).status,409);
+  assert.equal(data.get('state').models,1000);
+  at=Date.UTC(2027,0,1,3);
+  assert.equal((await send('model',reserve(2,0,1))).status,200);
+  assert.equal(data.get('state').models,1001);
+  const budget=data.get('month:2027-01');
+  data.set('month:2027-01',{...budget,submissions:1000});
+  assert.equal((await send('consume',{identity:identity(2),policy_id:p.id})).status,409);
 });

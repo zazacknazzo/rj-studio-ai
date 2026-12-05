@@ -88,6 +88,10 @@ YCloud AR-02 now uses a strict, one-shot transport authorization, independently 
 the generic-store path. AUD-01 remains technically unresolved with explicit owner
 risk acceptance; this does not promote the quarantined Telnyx composition.
 See [ADR 0026](decisions/0026-ycloud-mandatory-submission-authority.md).
+The separately authorized continuous YCloud mode replaces the test window with
+local/external monthly BRL reservation, retains the original scope and carries
+verified previous-provider reservations. It boots paused and preserves the
+allowlist; see [ADR 0027](decisions/0027-ycloud-continuous-monthly-policy.md).
 
 Messaging Migration 01 separates the seams while keeping the synchronous path:
 
