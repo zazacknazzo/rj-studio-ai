@@ -196,3 +196,68 @@ preservadas e verificadas, caminhos Linux adaptados, orçamento configurado com
 o destino pausado. Depois validar a mesma conta e capacidade real; só então
 transferir responsabilidade e testar reinício Windows. Sem essa evidência,
 preparação da aplicação, migração e24/7 continuam pendentes.
+
+## Acer local — diagnóstico de WSL em 05/12/2026
+
+- O proprietário designou este chat no Acer como único escritor e o Mac como
+  leitor/revisor. PR #17 em rascunho. Clone em pasta isolada do chat com MinGit
+  x64 cujo ZIP oficial foi conferido via SHA-256 da release. `git fetch origin`,
+  `git remote get-url origin`, `git branch --show-current`, `git rev-parse HEAD
+  origin/codex/waha-operations-20261202`, `git status --short --branch` e
+  `git rev-list --left-right --count HEAD...origin/codex/waha-operations-20261202`
+  confirmaram origin esperado, branch autorizada e checkout limpo com
+  divergência 0/0 em `878425a3fc591aca4971656ab3007b9977758db7`.
+- O `Resultado-Preparacao.json` do pacote mais recente, às 11:00:26 BRT,
+  confirmou `windows_wsl / needs_review`. O DISM do mesmo período registrou
+  estado 7 (`DISM_INSTALL_STATE_INSTALLED`) para
+  `Microsoft-Windows-Subsystem-Linux` às 10:58:13 e
+  `VirtualMachinePlatform` às 10:58:16. Na consulta atual do registro, os
+  indicadores CBS `RebootPending` e Windows Update `RebootRequired` estavam
+  ausentes. `PendingFileRenameOperations` existia. A checagem atual via
+  `dism.exe /Online /Get-FeatureInfo /FeatureName:<recurso>` deu 740 para ambos
+  no terminal não elevado.
+- `Get-WinEvent` no canal `Microsoft-Windows-Store/Operational` correlacionou
+  `wsl.exe` (evento 2000, 10:58:17) com a solicitação de instalação do produto
+  WSL `9P9TQF7MRM4R` (evento 2006). O catálogo retornou HTTP 200. Às 11:00:23,
+  o evento 2008 registrou `Error encountered attempting to create install
+  service work` em `InstallQueue2::CreateWorkForCatalogItem`, com HRESULT
+  `-2147024891` / `0x80070005` (Win32 5, `Acesso negado.`). A falha
+  comprovada ocorreu na fila de instalação da Microsoft Store, depois da
+  consulta dos recursos Windows.
+- O `Habilitar-WSL.ps1` entregue chama `wsl.exe --update` e devolve 6 caso o
+  processo WSL devolva valor diferente de zero. O código 6 é o caminho esperado
+  para a falha encontrada. O código histórico do processo WSL e o
+  `ExitCode` observado pelo pai não foram gravados pelo pacote. O pai
+  agrupa as saídas em `wsl_feature_setup_failed`; o evento da Store é a
+  evidência independente da falha de atualização. O código 5 do auxiliar
+  significa falta de elevação, 7 significa exceção, 3010 exige reinício.
+  A execução do DISM no auxiliar anterior chegou a consultar ambos os recursos.
+- No terminal do Codex, `wsl.exe` do sistema tinha versão de arquivo
+  `10.0.19041.5794`. `wsl --help` listou `--update --web-download`,
+  `--update --inbox` e `--import ... --version`. `wsl --version` deu opção
+  inválida e saída -1. `wsl --status` e `wsl --list` deram acesso negado e
+  -1 nesse terminal. A leitura do perfil não encontrou chave de registro Lxss,
+  `.wslconfig` ou raiz do pacote. Revalidar no usuário interativo antes de
+  importar. Nenhuma prova de WSL2 executando, Ubuntu ou Docker nesta etapa.
+- Teste próprio neste Windows: `powershell.exe -NoProfile -ExecutionPolicy
+  Bypass -File Check-Package.ps1` no pacote entregue saiu 0 (parser, 12 casos
+  de hardware/propriedade e argumentos com espaços). Nenhum instalador
+  integral foi executado nesta retomada.
+- A tentativa de lançar o auxiliar pontual via `Start-Process -Verb RunAs`
+  no terminal do Codex falhou com `0xc0000142`. O acionamento interativo foi
+  solicitado. O auxiliar temporário só consulta recursos/reinício e executa
+  a atualização pontual com captura de código e saída.
+
+### Próximo passo no Acer
+
+No PowerShell elevado da conta Windows original, confirmar os estados com
+`Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Windows-Subsystem-Linux`
+e `Get-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform`.
+Com ambos em `Enabled`, executar `wsl.exe --update --web-download` e capturar
+imediatamente `$LASTEXITCODE`. Conferir `wsl.exe --version` e
+`wsl.exe --status`. Usar o relatório da correção pontual desta retomada se
+já disponível. Se houver erro ou reinício específico, registrar o resultado
+antes de prosseguir. Na conta original, conferir `wsl.exe --list --verbose`,
+`.wslconfig` e o marcador/caminho antes de importar ou iniciar `Livia-Acer`.
+Retomar apenas a distribuição dedicada e o Docker Engine. Aplicação, sessão,
+corte e operação de atendimento estão fora desta etapa.
