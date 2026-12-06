@@ -440,7 +440,9 @@ class ProviderConsoleRuntime(ConsoleRuntime):
             result["continuous_operation"] = {
                 "enabled": result["active"],
                 "requirements": [
-                    {"message": "Inicialização e recuperação no Acer ainda precisam de validação."}
-                ],
+                    {"message": "Atendimento permanece limitado aos contatos autorizados."}
+                ]
+                if ready.get("audience") != "customer_initiated"
+                else [],
             }
         return result

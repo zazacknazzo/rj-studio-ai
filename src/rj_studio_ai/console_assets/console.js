@@ -484,6 +484,7 @@ function renderSummary(s) {
 }
 
 function renderYCloudAuthorization(s) {
+  const commercial = s.audience === "customer_initiated";
   const states = {
     idle: ["A Lívia está disponível, aguardando mensagens.", "Atendimento autorizado no escopo atual."],
     active: ["A Lívia está atendendo.", "Há uma resposta em preparação ou entrega."],
@@ -516,16 +517,18 @@ function renderYCloudAuthorization(s) {
   $("audit-state-title").textContent = "AR-02 concluído · risco AUD-01 aceito";
   $("audit-state-description").textContent = "Cada envio exige autorização vinculada à mensagem e de uso único. O proprietário aceitou o risco de restauração conjunta; a independência administrativa permanece pendente.";
   if (s.operation_mode !== "continuous") return;
-  $("provider-description").textContent = "API oficial YCloud. WhatsApp Business preservado no celular. Atendimento contínuo restrito aos contatos autorizados.";
-  $("operation-mode").querySelector('[value="private"]').textContent = "Contatos autorizados";
+  $("provider-description").textContent = commercial
+    ? "API oficial YCloud. Atendimento comercial às clientes que iniciarem contato. WhatsApp Business preservado no celular."
+    : "API oficial YCloud. WhatsApp Business preservado no celular. Atendimento contínuo restrito aos contatos autorizados.";
+  $("operation-mode").querySelector('[value="private"]').textContent = commercial ? "Atendimento comercial" : "Contatos autorizados";
   $("participant-label-text").textContent = "WhatsApp autorizado para atendimento";
-  $("mode-description").textContent = "Lista de contatos preservada, com autorização contínua e orçamento mensal.";
+  $("mode-description").textContent = commercial ? "Novas clientes podem iniciar atendimento. Pausas individuais e opt-out continuam válidos." : "Lista de contatos preservada, com autorização contínua e orçamento mensal.";
   $("commercial-heading").textContent = "Autorização do atendimento";
   const monthly = s.monthly_ai_budget;
   const policy = s.persistent_policy;
   const revoked = policy?.revoked;
   if (!observed) $("state-description").textContent = "Confira o estado operacional antes de retomar.";
-  $("commercial-state").textContent = "Escopo restrito aos contatos já autorizados. Teto de IA: R$50 por mês. AR-02 concluído; risco AUD-01 aceito pelo proprietário.";
+  $("commercial-state").textContent = (commercial ? "Atendimento comercial autorizado para entradas de clientes. " : "Escopo restrito aos contatos já autorizados. ") + "Teto de IA: R$50 por mês. AR-02 concluído; risco AUD-01 aceito pelo proprietário.";
   $("open-activation").textContent = "Retomar Lívia";
   $("open-activation").disabled = !s.continuous_policy_ready || !monthly?.available;
   $("usage-call-cap").textContent = "chamadas históricas · " + (monthly?.models_reserved ?? "não verificado") + " de 1.000 neste mês";

@@ -57,6 +57,7 @@ from rj_studio_ai.ycloud_policy import (
     YCloudModelReservation,
     logical_identity,
     propose_policy,
+    validate_audience_authorization,
     validate_policy,
 )
 from rj_studio_ai.ycloud_reconciliation import reconcile_ycloud
@@ -84,6 +85,7 @@ class YCloudWitness:
     def __init__(self, settings):
         self.settings = settings
         self.policy_id = None
+        self.audience_authorization_id = None
         if not settings.ycloud_witness_url.startswith("https://"):
             raise ValueError("ycloud_external_witness_required")
 
@@ -95,6 +97,11 @@ class YCloudWitness:
         )
         wire = json.dumps(
             {
+                **(
+                    {"audience_authorization_id": self.audience_authorization_id}
+                    if self.audience_authorization_id
+                    else {}
+                ),
                 **details,
                 "action": action,
                 "identity": identity,
@@ -217,7 +224,7 @@ class YCloudStore(MessageBatchingMixin, WahaConversationStore):
         if (
             not self.active()
             or message.sender_address != s.ycloud_phone
-            or message.recipient_address not in s.ycloud_participants
+            or not self.allows_customer(message.recipient_address)
             or not self.journal.permits_generation(message.recipient_address)
         ):
             return False
@@ -233,25 +240,55 @@ class YCloudStore(MessageBatchingMixin, WahaConversationStore):
         evidence = tuple(
             InboundWindowEvidence(*(timestamp(v) if v else None for v in r)) for r in rows
         )
+        consent = ConsentEvidence(
+            s.ycloud_phone,
+            message.recipient_address,
+            (self.journal.persistent_policy or {}).get(
+                "id", "owner-authorized-private-test-20261205"
+            ),
+            datetime.fromtimestamp(self.journal.persistent_policy["approved_at"] / 1000, UTC)
+            if s.ycloud_operation_mode == "continuous"
+            else s.ycloud_authorized_at,
+            datetime.fromtimestamp(self.journal.monthly_budget["valid_until"] / 1000, UTC)
+            if s.ycloud_operation_mode == "continuous"
+            else s.ycloud_authorized_until,
+        )
+        if self.journal.audience_authorization:
+            # A customer's authenticated request permits this service reply, never
+            # a marketing opt-in inferred from the owner's commercial approval.
+            source = max(
+                (
+                    e.source_at
+                    for e in evidence
+                    if e.source_at is not None and e.source_at <= e.event_at <= e.received_at <= now
+                ),
+                default=None,
+            )
+            if source is None:
+                return False
+            consent = ConsentEvidence(
+                s.ycloud_phone,
+                message.recipient_address,
+                "customer-inbound:" + self.journal.audience_authorization["id"],
+                source,
+                source + timedelta(hours=24),
+            )
         return evaluate_free_form(
             channel_id=s.ycloud_phone,
             customer_address=message.recipient_address,
             evidence=evidence,
-            consent=ConsentEvidence(
-                s.ycloud_phone,
-                message.recipient_address,
-                (self.journal.persistent_policy or {}).get(
-                    "id", "owner-authorized-private-test-20261205"
-                ),
-                datetime.fromtimestamp(self.journal.persistent_policy["approved_at"] / 1000, UTC)
-                if s.ycloud_operation_mode == "continuous"
-                else s.ycloud_authorized_at,
-                datetime.fromtimestamp(self.journal.monthly_budget["valid_until"] / 1000, UTC)
-                if s.ycloud_operation_mode == "continuous"
-                else s.ycloud_authorized_until,
-            ),
+            consent=consent,
             now=now,
         ).eligible
+
+    def allows_customer(self, customer):
+        with self.journal.lock:
+            self.journal.refresh()
+            return customer in self.settings.ycloud_participants or bool(
+                self.settings.ycloud_operation_mode == "continuous"
+                and self.journal.audience_authorization
+                and not self.journal.policy_revoked
+            )
 
     def _current_submission(self, c, delivery_id, owner_token, message, *, started):
         if not isinstance(message.submission_key, str) or not message.submission_key:
@@ -458,6 +495,7 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         sender=s.ycloud_phone,
         waba_id=s.ycloud_waba_id,
         participants=s.ycloud_participants,
+        customer_allowed=lambda customer: store.allows_customer(customer),
     )
     scope = {
         "provider": "ycloud",
@@ -480,6 +518,7 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         raise ValueError("ycloud_continuous_policy_cannot_downgrade")
     witness = witness or YCloudWitness(s)
     witness.policy_id = (journal.persistent_policy or {}).get("id")
+    witness.audience_authorization_id = (journal.audience_authorization or {}).get("id")
     store = YCloudStore(
         s.ycloud_state / "conversations.db", journal=journal, settings=s, witness=witness
     )
@@ -669,10 +708,28 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
             "scope": journal.scope,
             "operation_mode": s.ycloud_operation_mode,
             "test_expires_at": None if continuous else s.ycloud_authorized_until.isoformat(),
-            "commercial_ready": False,
-            "commercial_blockers": ["audience_limited_to_authorized_contacts"]
-            if policy_ready
-            else [policy_blocker],
+            "audience": "customer_initiated" if journal.audience_authorization else "allowlist",
+            "audience_authorization": journal.audience_authorization,
+            "commercial_ready": bool(
+                journal.audience_authorization
+                and policy_ready
+                and not observed["operational_failure"]
+                and not observed["uncertain_deliveries"]
+            ),
+            "commercial_blockers": (
+                ([] if policy_ready else [policy_blocker])
+                + (
+                    []
+                    if journal.audience_authorization
+                    else ["audience_limited_to_authorized_contacts"]
+                )
+                + (["operational_failure"] if observed["operational_failure"] else [])
+                + (
+                    ["unknown_delivery_requires_reconciliation"]
+                    if observed["uncertain_deliveries"]
+                    else []
+                )
+            ),
             "persistent_policy": None
             if policy is None
             else {
@@ -811,6 +868,63 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
                 return ready()
 
         return await anyio.to_thread.run_sync(configure)
+
+    @app.post("/ops/commercial-audience")
+    async def commercial_audience(request: Request):
+        data = await request.json()
+
+        def configure():
+            with journal.lock:
+                journal.refresh()
+                if (
+                    not continuous
+                    or not journal.paused
+                    or not runtime_available()
+                    or journal.unresolved
+                    or not journal.policy_current()
+                    or data.get("confirmed_scope") != journal.scope
+                    or type(data.get("control_revision")) is not int
+                    or data["control_revision"] != journal.control_revision
+                    or data.get("customer_initiated_commercial_authorized") is not True
+                ):
+                    raise HTTPException(409, "ycloud_audience_requires_current_paused_state")
+                try:
+                    authorization = validate_audience_authorization(
+                        data.get("authorization"), journal.persistent_policy
+                    )
+                except WahaSafetyError:
+                    raise HTTPException(409, "ycloud_audience_authorization_invalid") from None
+                with store._connect() as c:
+                    if c.execute(
+                        "SELECT COUNT(*) FROM outbound_deliveries WHERE provider='ycloud' "
+                        "AND state IN ('pending','retryable','sending','unknown','failed')"
+                    ).fetchone()[0]:
+                        raise HTTPException(409, "pending_delivery_requires_review")
+                probe_account()
+                remote = witness.command("status", operator=True)
+                if remote.get("active") or remote.get("policy") != journal.persistent_policy:
+                    raise HTTPException(409, "ycloud_external_policy_unverified")
+                if remote.get("audience_authorization") is None:
+                    remote = witness.command(
+                        "authorize_audience",
+                        operator=True,
+                        expected_revision=remote["revision"],
+                        authorization=authorization,
+                    )
+                if remote.get("audience_authorization") != authorization:
+                    raise HTTPException(409, "ycloud_external_audience_unverified")
+                journal.adopt_audience(
+                    authorization,
+                    control_revision=data["control_revision"],
+                    authority_revision=remote["revision"],
+                )
+                witness.audience_authorization_id = authorization["id"]
+                return ready()
+
+        try:
+            return await anyio.to_thread.run_sync(configure)
+        except OutboundOutcomeUnknown:
+            raise HTTPException(503, "ycloud_audience_uncertain_check_status") from None
 
     @app.post("/ops/monthly-budget")
     async def monthly_budget(request: Request):

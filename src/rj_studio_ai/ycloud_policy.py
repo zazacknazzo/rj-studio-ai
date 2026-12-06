@@ -91,6 +91,36 @@ def validate_policy(value, scope):
         raise WahaSafetyError("ycloud_continuous_policy_invalid") from None
 
 
+def validate_audience_authorization(value, policy):
+    """An additive audience approval cannot replace financial history or identity."""
+    try:
+        if (
+            policy is None
+            or not isinstance(value, dict)
+            or type(value.get("approved_at")) is not int
+            or not policy["approved_at"]
+            <= value["approved_at"]
+            < policy["monthly_budget"]["valid_until"]
+            or not re.fullmatch("[a-f0-9]{32}", str(value.get("id", "")))
+            or not re.fullmatch("[a-f0-9]{64}", str(value.get("approval_sha256", "")))
+        ):
+            raise ValueError()
+        expected = {
+            "version": 1,
+            "id": value["id"],
+            "policy_id": policy["id"],
+            "scope": policy["scope"],
+            "audience": "customer_initiated",
+            "approved_at": value["approved_at"],
+            "approval_sha256": value["approval_sha256"],
+        }
+        if type(value.get("version")) is not int or value != expected:
+            raise ValueError()
+        return json.loads(json.dumps(value))
+    except (ValueError, TypeError, KeyError):
+        raise WahaSafetyError("ycloud_audience_authorization_invalid") from None
+
+
 class YCloudJournal(WahaSafetyJournal):
     """Upgrade only this provider; legacy WAHA caps and policies remain unchanged."""
 
@@ -101,7 +131,7 @@ class YCloudJournal(WahaSafetyJournal):
     def _state(self):
         super()._state()
         self.admission_after = None
-        policy, revoked = None, False
+        policy, revoked, audience = None, False, None
         usage = {"calls": 0, "tokens": 0, "microusd": 0}
         for entry in self.entries:
             if entry["kind"] == "ycloud_admission_cutoff":
@@ -124,6 +154,15 @@ class YCloudJournal(WahaSafetyJournal):
                 policy = validate_policy(entry["policy"], self.scope)
             elif entry["kind"] == "emergency" and policy is not None:
                 revoked = True
+            elif entry["kind"] == "ycloud_audience_authorization":
+                if (
+                    audience is not None
+                    or type(entry.get("authority_revision")) is not int
+                    or entry["authority_revision"] < 1
+                ):
+                    raise WahaSafetyError("ycloud_audience_history_conflict")
+                audience = validate_audience_authorization(entry["authorization"], policy)
+        self.audience_authorization = audience
         if policy is not None:
             self.persistent_policy = policy
             self.policy_revoked = revoked
@@ -142,6 +181,34 @@ class YCloudJournal(WahaSafetyJournal):
     def policy_current(self):
         with self.lock:
             return self._policy_current_snapshot()
+
+    def adopt_audience(self, authorization, *, control_revision, authority_revision):
+        with self.lock:
+            self.refresh()
+            authorization = validate_audience_authorization(authorization, self.persistent_policy)
+            if (
+                not self.paused
+                or self.unresolved
+                or not self.policy_current()
+                or type(control_revision) is not int
+                or control_revision != self.control_revision
+                or type(authority_revision) is not int
+                or authority_revision < 1
+                or self.budget_clock() < authorization["approved_at"]
+            ):
+                raise WahaSafetyError("ycloud_audience_requires_current_paused_state")
+            if self.audience_authorization is not None:
+                if self.audience_authorization != authorization:
+                    raise WahaSafetyError("ycloud_audience_cannot_be_replaced")
+                return
+            self.append(
+                {
+                    "kind": "ycloud_audience_authorization",
+                    "authorization": authorization,
+                    "authority_revision": authority_revision,
+                }
+            )
+            self._state()
 
     def _policy_current_snapshot(self):
         if self.persistent_policy is None or self.policy_revoked or self.monthly_budget is None:

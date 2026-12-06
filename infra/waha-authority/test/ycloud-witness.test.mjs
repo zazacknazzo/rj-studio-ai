@@ -67,6 +67,49 @@ function reserve(i,input_tokens=128000,output_tokens=8192) {
     amount_microbrl:(input_tokens*5+output_tokens*10)*12};
 }
 
+test('commercial audience is operator/CAS bound and keeps consumed keys and financial ceiling',async()=>{
+  const mf=fixture(), p=policy();
+  const send=(action,extra={},role='runtime')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  try {
+    assert.equal((await send('configure',{policy:p,expected_revision:0,
+      carry:{models:0,submissions:0,microbrl:0},retired:[]},'operator')).status,200);
+    await send('activate',{policy_id:p.id},'operator');
+    assert.equal((await send('model',reserve(1))).status,200);
+    assert.equal((await send('consume',{identity:identity(1),policy_id:p.id})).status,200);
+    const a={version:1,id:'e'.repeat(32),policy_id:p.id,scope:p.scope,
+      audience:'customer_initiated',approved_at:Date.now(),approval_sha256:'d'.repeat(64)};
+    let before=await (await send('status')).json();
+    const grant=()=>({authorization:a,expected_revision:before.revision});
+    assert.equal((await send('authorize_audience',grant())).status,403);
+    assert.equal((await send('authorize_audience',grant(),'operator')).status,409);
+    await send('pause',{},'operator'); before=await (await send('status')).json();
+    assert.equal((await send('authorize_audience',{...grant(),expected_revision:before.revision-1},'operator')).status,409);
+    assert.equal((await send('authorize_audience',{...grant(),authorization:{...a,scope:'b'.repeat(64)}},'operator')).status,409);
+    assert.equal((await send('authorize_audience',grant(),'operator')).status,200);
+    const after=await (await send('status')).json();
+    assert.deepEqual(after.policy,before.policy);
+    assert.deepEqual(after.monthly_ai_budget,before.monthly_ai_budget);
+    assert.equal(after.models,before.models); assert.equal(after.submissions,before.submissions);
+    assert.deepEqual(after.audience_authorization,a);
+    assert.equal((await send('authorize_audience',{...grant(),expected_revision:after.revision},'operator')).status,200);
+    assert.equal((await send('authorize_audience',{...grant(),expected_revision:after.revision,
+      authorization:{...a,id:'f'.repeat(32)}},'operator')).status,409);
+    assert.equal((await send('activate',{policy_id:p.id},'operator')).status,409);
+    const binding={audience_authorization_id:a.id,policy_id:p.id};
+    assert.equal((await send('activate',binding,'operator')).status,200);
+    assert.equal((await send('model',reserve(2))).status,409);
+    assert.equal((await send('model',{...reserve(2),...binding})).status,200);
+    assert.equal((await send('consume',{identity:identity(2),policy_id:p.id})).status,409);
+    assert.equal((await send('consume',{identity:identity(1),...binding})).status,409);
+    assert.equal((await send('consume',{identity:identity(2),...binding})).status,200);
+    const results=await Promise.all(Array.from({length:6},(_,i)=>send('model',{...reserve(i+10),...binding})));
+    assert.ok(results.some(r=>r.status===409));
+    const final=await (await send('status')).json();
+    assert.ok(final.monthly_ai_budget.reserved_microbrl<=50000000);
+    assert.ok(final.models>=before.models); assert.equal(final.submissions,2);
+  } finally { await mf.dispose(); }
+});
+
 test('YCloud real durable continuous budget is CAS-bound and cannot exceed BRL50 under concurrency',async()=>{
   const mf=fixture(), p=policy();
   const send=(action,extra={},role='runtime')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));

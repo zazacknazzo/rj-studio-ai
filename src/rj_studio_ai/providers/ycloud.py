@@ -49,9 +49,10 @@ def timestamp(value):
 class YCloudAdapter(InboundWebhookAdapter):
     name = "ycloud"
 
-    def __init__(self, *, secret, sender, waba_id, participants, clock=time):
+    def __init__(self, *, secret, sender, waba_id, participants, clock=time, customer_allowed=None):
         self._secret, self.sender, self.waba_id, self.clock = secret, phone(sender), waba_id, clock
         self.participants = frozenset(phone(p) for p in participants)
+        self.customer_allowed = customer_allowed or (lambda customer: customer in self.participants)
         if not secret or not waba_id or not self.participants or sender in self.participants:
             raise ValueError("ycloud_private_scope_required")
 
@@ -105,7 +106,11 @@ class YCloudAdapter(InboundWebhookAdapter):
                 return empty
             source, destination = phone(item["from"]), phone(item["to"])
             customer, channel = (source, destination) if inbound else (destination, source)
-            if channel != self.sender or customer not in self.participants:
+            if (
+                channel != self.sender
+                or customer == self.sender
+                or not self.customer_allowed(customer)
+            ):
                 return empty
             identity = item["id"]
             if not isinstance(identity, str) or not 1 <= len(identity) <= 200:

@@ -121,7 +121,19 @@ export class YCloudGate {
           state.policy=c.policy; state.revision++;
         }
       }
+      else if (c.action==='authorize_audience' && c.operator) {
+        if (state.active || state.revoked || !state.policy ||
+            c.expected_revision!==state.revision || !validAudience(c.authorization,state.policy,now))
+          return new Response('',{status:409});
+        if (state.audience_authorization && canonical(state.audience_authorization)!==canonical(c.authorization))
+          return new Response('',{status:409});
+        if (!state.audience_authorization) {
+          state.audience_authorization=c.authorization; state.revision++;
+        }
+      }
       else if (c.action==='activate' && c.operator) {
+        if (state.audience_authorization && c.audience_authorization_id!==state.audience_authorization.id)
+          return new Response('',{status:409});
         if (state.revoked || (state.policy
           ? now>=state.policy.monthly_budget.valid_until || c.policy_id!==state.policy.id ||
             budget.reserved_microbrl>=50000000 || budget.models>=1000 || budget.submissions>=1000
@@ -129,6 +141,8 @@ export class YCloudGate {
           return new Response('', {status:409});
         state.active=true; state.revision++;
       } else if (['model','consume'].includes(c.action)) {
+        if (state.audience_authorization && c.audience_authorization_id!==state.audience_authorization.id)
+          return new Response('',{status:409});
         if (!state.active || state.revoked ||
             (state.policy ? c.policy_id!==state.policy.id || now>=state.policy.monthly_budget.valid_until
                           : now>=Number(this.env.DEADLINE_MS) || c.policy_id) ||
@@ -191,4 +205,12 @@ function validPolicy(p,now) {
     prior_reservations:prior,monthly_budget:{version:1,profile:'openai-sol-20261202-brl50-v1',limit_microbrl:50000000,
                     configured_at:p.approved_at,valid_until:Date.UTC(2027,0,2)}};
   return p.approved_at>=Date.UTC(2026,11,2) && now<Date.UTC(2027,0,2) && canonical(p)===canonical(expected);
+}
+
+function validAudience(a,p,now) {
+  if (!a || !/^[a-f0-9]{32}$/.test(a.id) || !/^[a-f0-9]{64}$/.test(a.approval_sha256) ||
+      !Number.isSafeInteger(a.approved_at) || Math.abs(now-a.approved_at)>60000 ||
+      a.approved_at<p.approved_at || now>=p.monthly_budget.valid_until) return false;
+  return canonical(a)===canonical({version:1,id:a.id,policy_id:p.id,scope:p.scope,
+    audience:'customer_initiated',approved_at:a.approved_at,approval_sha256:a.approval_sha256});
 }
