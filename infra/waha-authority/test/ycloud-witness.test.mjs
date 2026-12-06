@@ -67,6 +67,62 @@ function reserve(i,input_tokens=128000,output_tokens=8192) {
     amount_microbrl:(input_tokens*5+output_tokens*10)*12};
 }
 
+test('confirmed usage credits once while paused, retains tombstones and frees only the original reserve',async()=>{
+  const mf=fixture(), p=policy();
+  const send=(action,extra={},role='runtime')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  try {
+    await send('configure',{policy:p,expected_revision:0,carry:{models:0,submissions:0,microbrl:0},retired:[]},'operator');
+    await send('activate',{policy_id:p.id},'operator');
+    const item=reserve(71,1000,1024);
+    assert.equal((await send('model',item)).status,200);
+    await send('consume',{identity:item.identity,policy_id:p.id});
+    await send('pause',{},'operator');
+    const usage={input_tokens:100,output_tokens:20,total_tokens:120,cached_input_tokens:30,
+                 cache_write_tokens:10,reasoning_tokens:5};
+    const settlement={identity:item.identity,policy_id:p.id,profile:'openai-sol-20261202-confirmed-v1',usage};
+    for (const invalid of [{total_tokens:0},{input_tokens:true},{cached_input_tokens:101},
+                           {output_tokens:1025,total_tokens:1125},{reasoning_tokens:21}]) {
+      assert.equal((await send('settle_model',{...settlement,usage:{...usage,...invalid}})).status,409);
+    }
+    assert.equal((await send('settle_model',{...settlement,digest:'c'.repeat(64)})).status,409);
+    const results=await Promise.all([send('settle_model',settlement),send('settle_model',settlement)]);
+    assert.deepEqual(results.map(r=>r.status),[200,200]);
+    const first=await results[0].json();
+    assert.equal(first.usage_settlement.actual_microbrl,4476);
+    assert.equal(first.monthly_ai_budget.reserved_microbrl,4476);
+    assert.equal(first.monthly_ai_budget.released_microbrl,item.amount_microbrl-4476);
+    assert.equal(first.active,false); assert.equal(first.models,1); assert.equal(first.submissions,1);
+    assert.equal((await send('settle_model',{...settlement,usage:{...usage,cached_input_tokens:20}})).status,409);
+    await send('activate',{policy_id:p.id},'operator');
+    assert.equal((await send('model',item)).status,409);
+    assert.equal((await send('consume',{identity:item.identity,policy_id:p.id})).status,409);
+    await send('emergency',{},'operator');
+    assert.equal((await send('settle_model',settlement)).status,200);
+    const state=await (await send('status')).json();
+    assert.equal(state.revoked,true); assert.equal(state.active,false);
+    assert.equal(state.monthly_ai_budget.reserved_microbrl,4476);
+  } finally {await mf.dispose();}
+});
+
+test('settlements allow gross reserves beyond BRL50 while net commitment remains bounded',async()=>{
+  const mf=fixture(), p=policy();
+  const send=(action,extra={},role='runtime')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  try {
+    await send('configure',{policy:p,expected_revision:0,carry:{models:0,submissions:0,microbrl:0},retired:[]},'operator');
+    await send('activate',{policy_id:p.id},'operator');
+    for(let i=100;i<110;i++) {
+      assert.equal((await send('model',reserve(i))).status,200);
+      const r=await send('settle_model',{identity:identity(i),policy_id:p.id,
+        profile:'openai-sol-20261202-confirmed-v1',usage:{input_tokens:1,output_tokens:1,total_tokens:2,
+          cached_input_tokens:0,cache_write_tokens:0,reasoning_tokens:0}});
+      assert.equal(r.status,200);
+    }
+    const state=await (await send('status')).json();
+    assert.equal(state.models,10); assert.equal(state.monthly_ai_budget.reserved_microbrl,1440);
+    assert.ok(state.monthly_ai_budget.released_microbrl>50000000);
+  } finally {await mf.dispose();}
+});
+
 test('YCloud real durable continuous budget is CAS-bound and cannot exceed BRL50 under concurrency',async()=>{
   const mf=fixture(), p=policy();
   const send=(action,extra={},role='runtime')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
@@ -145,6 +201,18 @@ test('YCloud calendar uses Sao Paulo, preserves old months, and refuses rollback
   assert.equal((await send('model',reserve(3,0,1))).status,200);
   assert.equal(data.get('month:2026-12').reserved_microbrl,240);
   assert.equal(data.get('month:2027-01').reserved_microbrl,120);
+  const settlement={identity:identity(1),policy_id:p.id,profile:'openai-sol-20261202-confirmed-v1',
+    usage:{input_tokens:0,output_tokens:0,total_tokens:0,cached_input_tokens:0,
+           cache_write_tokens:0,reasoning_tokens:0}};
+  assert.equal((await send('settle_model',settlement)).status,200);
+  assert.equal(data.get('month:2026-12').reserved_microbrl,120);
+  assert.equal(data.get('month:2027-01').reserved_microbrl,120);
+  const restarted=new YCloudGate(gate.ctx,{DEADLINE_MS:'1'}); restarted.now=()=>at;
+  const retry=await restarted.fetch(new Request('https://gate/command',{method:'POST',body:JSON.stringify({
+    action:'settle_model',operator:false,nonce:randomUUID().replaceAll('-',''),digest:'b'.repeat(64),
+    ...settlement})}));
+  assert.equal(retry.status,200);
+  assert.equal(data.get('month:2026-12').reserved_microbrl,120);
   assert.equal((await send('model',reserve(1,0,1))).status,409);
   at-=1000;
   assert.equal((await send('model',reserve(4,0,1))).status,409);

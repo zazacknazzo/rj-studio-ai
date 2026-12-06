@@ -1,6 +1,7 @@
 """Responses wire contract shared by runtime and live eval; no orchestration or billing."""
 
 import json
+from dataclasses import replace
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -10,7 +11,7 @@ from rj_studio_ai.appointment_intake import (
     appointment_constraints,
 )
 from rj_studio_ai.livia_persona import LiviaPersona, reply_plan_instructions
-from rj_studio_ai.llm_decision import decision_json_schema
+from rj_studio_ai.llm_decision import StructuredDecisionValidationError, decision_json_schema
 
 Count = Annotated[int, Field(strict=True, ge=0)]
 
@@ -107,9 +108,88 @@ class Usage(BaseModel):
         )
 
 
-def decision_instructions(context):
+NATIVE_FIELDS = {"intents", "reply_text", "uncertainty", "handoff", "handoff_reason", "next_action"}
+
+
+def native_schema():
+    """Native prose has no factual rendering plan or appointment extraction."""
+    full = decision_json_schema()
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {k: v for k, v in full["properties"].items() if k in NATIVE_FIELDS},
+        "required": [k for k in full["properties"] if k in NATIVE_FIELDS],
+        "$defs": {
+            k: v
+            for k, v in full["$defs"].items()
+            if k in {"Intent", "UncertaintyLevel", "NextConversationalAction"}
+        },
+    }
+
+    def compact(value):
+        if isinstance(value, dict):
+            return {k: compact(v) for k, v in value.items() if k not in {"title", "default"}}
+        if isinstance(value, list):
+            return [compact(v) for v in value]
+        return value
+
+    return compact(schema)
+
+
+def native_proposal(payload):
+    if not isinstance(payload, dict) or set(payload) != NATIVE_FIELDS:
+        raise StructuredDecisionValidationError("Invalid native reply schema")
+    return {
+        **payload,
+        "surface": "agentic",
+        "reply_parts": [],
+        "knowledge_refs": [],
+        "critical_claims": [],
+        "appointment_preferences": None,
+    }
+
+
+def decision_instructions(context, *, compact_native=False):
     """Same institutional instructions and context as the existing runtime adapter."""
     native = context.response_mode == "llm"
+    if native and compact_native:
+        # All approved instructions and fact fields remain intact. Only unused
+        # output metadata instructions and repeated field labels are removed.
+        prompt = (
+            "Responda em português brasileiro, de forma breve. Não invente fatos do salão; "
+            "peça esclarecimento quando faltar contexto. Produza somente a decisão "
+            "estruturada, sem raciocínio textual.\n\n"
+            + LiviaPersona().instructions
+            + "\n\n"
+            + reply_plan_instructions(native=True, compact_native=True)
+        )
+        if context.personality_instructions:
+            prompt += "\n\n" + context.personality_instructions
+        if context.knowledge:
+            rows = [
+                [
+                    f.id,
+                    f.category.value,
+                    f.topic,
+                    f.fact_type.value,
+                    f.statement,
+                    f.requires_human_consultation,
+                    sorted(f.mandatory_policy_ids),
+                ]
+                for f in context.knowledge
+            ]
+            prompt += (
+                "\n\nApproved Salon Knowledge (JSON; cada linha: id, category, topic, type, "
+                "statement, requires_human_consultation, mandatory_policy_ids):\n"
+                + json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
+            )
+        # Keep changing history diagnostics after the stable approved material.
+        if context.history_may_be_incomplete:
+            prompt += (
+                "\nO histórico anterior pode estar incompleto; não deduza o que falta "
+                "e peça esclarecimento quando isso for relevante."
+            )
+        return prompt
     prompt = (
         "Responda em português brasileiro, de forma breve. "
         "Não invente fatos do salão; peça esclarecimento quando faltar contexto. "
@@ -132,7 +212,9 @@ def decision_instructions(context):
     return prompt
 
 
-def response_request(message, context, *, model, reasoning_effort, max_output_tokens):
+def response_request(
+    message, context, *, model, reasoning_effort, max_output_tokens, optimize_native=False
+):
     content = message.body
     if (
         context.response_mode != "llm"
@@ -140,7 +222,8 @@ def response_request(message, context, *, model, reasoning_effort, max_output_to
         and context.appointment_intake.state == "collecting"
     ):
         content = context.appointment_intake.context_text() + "\n\n" + content
-    return {
+    optimized = optimize_native and context.response_mode == "llm"
+    request = {
         "model": model,
         "instructions": decision_instructions(context),
         "input": [
@@ -154,13 +237,41 @@ def response_request(message, context, *, model, reasoning_effort, max_output_to
                 "type": "json_schema",
                 "name": "rj_decision",
                 "strict": True,
-                "schema": decision_json_schema(),
+                "schema": native_schema() if optimized else decision_json_schema(),
             }
         },
         "store": False,
         "service_tier": "default",
         "max_output_tokens": max_output_tokens,
     }
+    if optimized:
+        request.pop("instructions")
+        request["prompt_cache_options"] = {"mode": "explicit"}
+        request["input"].insert(
+            0,
+            {
+                "role": "developer",
+                "content": [
+                    {
+                        "type": "input_text",
+                        "text": decision_instructions(
+                            replace(context, history_may_be_incomplete=False), compact_native=True
+                        ),
+                        "prompt_cache_breakpoint": {"mode": "explicit"},
+                    }
+                ],
+            },
+        )
+        if context.history_may_be_incomplete:
+            request["input"].insert(
+                1,
+                {
+                    "role": "developer",
+                    "content": "O histórico anterior pode estar incompleto; não deduza o que falta "
+                    "e peça esclarecimento quando isso for relevante.",
+                },
+            )
+    return request
 
 
 def response_status(data):

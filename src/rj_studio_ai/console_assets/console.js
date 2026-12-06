@@ -416,8 +416,11 @@ function renderSummary(s) {
     style: "currency", currency: "BRL",
   }).format(amount / 1e6);
   $("monthly-budget-state").textContent = monthly
-    ? monthly.period + ": " + reais(monthly.reserved_microbrl) + " reservados de " +
+    ? monthly.period + ": " + reais(monthly.reserved_microbrl) + " comprometidos de " +
       reais(monthly.limit_microbrl) + ". Saldo " + reais(monthly.remaining_microbrl) +
+      (monthly.released_microbrl == null ? "" : ". Sobra liberada: " + reais(monthly.released_microbrl) +
+        ". Consumo confirmado estimado: " + reais(monthly.confirmed_estimated_microbrl) +
+        (monthly.pending_usage_settlements ? ". Conciliações pendentes: " + monthly.pending_usage_settlements : "")) +
       ". Conversão conservadora R$10/US$ + 20%; cobrança efetiva ainda não reconciliada." +
       (monthly.block_reason ? " " + (errors[monthly.block_reason] || "Novas chamadas bloqueadas; confira as pendências.") : "")
     : "Teto mensal de R$50 ainda não configurado neste ambiente.";
@@ -488,7 +491,7 @@ function renderYCloudAuthorization(s) {
   $("usage-call-cap").textContent = "chamadas históricas · " + (monthly?.models_reserved ?? "não verificado") + " de 1.000 neste mês";
   $("usage-progress").max = 1000;
   $("usage-progress").value = monthly?.models_reserved ?? 0;
-  $("usage-limit-description").textContent = "Limites mensais: R$50 de reserva de IA, até 1.000 chamadas e 1.000 respostas. O consumo anterior permanece registrado.";
+  $("usage-limit-description").textContent = "Limites mensais: R$50 de IA, até 1.000 chamadas e 1.000 respostas. O consumo confirmado libera a sobra da reserva; uso incerto conserva a reserva integral. O histórico permanece registrado.";
   $("usage-remaining").textContent = monthly ? "Trava mensal: " + monthly.models_reserved + " de 1.000 chamadas. O saldo financeiro é verificado antes de cada chamada." : "Orçamento mensal ainda não configurado.";
   $("usage-financial-remaining").textContent = monthly ? "Saldo de reserva mensal: " + new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(monthly.remaining_microbrl/1e6) : "Saldo mensal não verificado.";
   $("continuous-state").textContent = revoked ? "Política contínua revogada" : policy ? "Política contínua registrada" : "Política contínua pendente";

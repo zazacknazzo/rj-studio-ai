@@ -24,6 +24,7 @@ from rj_studio_ai.providers.openai_contract import (
     Usage,
     UsageValidationError,
     incomplete_reason,
+    native_proposal,
     response_decision_proposal,
     response_request,
     response_status,
@@ -79,6 +80,7 @@ class OpenAIReplyGenerator:
             model=self.model,
             reasoning_effort=self.reasoning_effort,
             max_output_tokens=self.max_output_tokens,
+            optimize_native=True,
         )
         started = monotonic()
         data = None
@@ -97,8 +99,11 @@ class OpenAIReplyGenerator:
                 elif response_status(data) != "completed":
                     error_code = "provider_incomplete"
                 else:
+                    proposal = response_decision_proposal(data)
+                    if context.response_mode == "llm":
+                        proposal = native_proposal(proposal)
                     decision = validate_llm_decision(
-                        response_decision_proposal(data),
+                        proposal,
                         allowed_knowledge_refs={
                             fact.id for fact in context.knowledge if fact.status == "approved"
                         },

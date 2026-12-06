@@ -50,17 +50,25 @@ _HANDOFF_TRIGGERS = (
 )
 
 
-def reply_plan_instructions(*, native: bool = False) -> str:
+def reply_plan_instructions(*, native: bool = False, compact_native: bool = False) -> str:
     if native:
         return (
             "Modo de resposta integral pelo LLM, autorizado pelo proprietário com aceite "
-            "de risco de erro e alucinação. Use surface=agentic. Escreva em reply_text a "
+            "de risco de erro e alucinação. "
+            + ("" if compact_native else "Use surface=agentic. ")
+            + "Escreva em reply_text a "
             "mensagem completa que a cliente vai receber, em linguagem natural. "
             "Você escolhe palavras, explicação, recomendações, ordem e perguntas conforme "
             "o histórico. Não há catálogo de frases, montagem por blocos ou parser de "
-            "equivalência factual neste modo. Use reply_parts=[], critical_claims=[] e "
-            "knowledge_refs=[]; appointment_preferences=null. Esses metadados não "
-            "controlam a formulação nem são necessários para responder. O cadastro aprovado "
+            "equivalência factual neste modo. "
+            + (
+                ""
+                if compact_native
+                else "Use reply_parts=[], critical_claims=[] e knowledge_refs=[]; "
+                "appointment_preferences=null. Esses metadados não controlam a formulação "
+                "nem são necessários para responder. "
+            )
+            + "O cadastro aprovado "
             "é contexto de referência; use seus dados e preserve valores e condições, sem "
             "copiar a redação. Se não souber, diga isso naturalmente; não faça perguntas "
             "genéricas repetidas ou já respondidas. Uma tabela de preços não obriga a "

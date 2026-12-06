@@ -437,6 +437,10 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         raise ValueError("ycloud_continuous_policy_cannot_downgrade")
     witness = witness or YCloudWitness(s)
     witness.policy_id = (journal.persistent_policy or {}).get("id")
+    if continuous:
+        # A previous process may have confirmed usage before losing the remote
+        # receipt. Reconcile while still paused, even if its net budget is full.
+        YCloudModelReservation(witness).reconcile(journal)
     store = YCloudStore(
         s.ycloud_state / "conversations.db", journal=journal, settings=s, witness=witness
     )
