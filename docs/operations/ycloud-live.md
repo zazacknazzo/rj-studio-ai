@@ -184,17 +184,21 @@ backend/painel/conector no guest; o backend conserva boot pausado.
 A configuração inicial usa logon interativo.
 `Habilitar-Inicio-No-Boot.ps1`, elevado na mesma conta original, verifica
 a tarefa e a distribuição próprias, preserva uma cópia XML da tarefa e
-configura S4U limitado, com gatilhos de boot (atraso30s) e login. A conta
+configura S4U limitado, somente com gatilho de boot (atraso30s). A conta
 registrada é resolvida para SID antes da comparação, incluindo o formato
 de nome normalizado pelo Agendador. S4U dispensa armazenamento de senha;
 suas limitações de acesso Windows precisam ser verificadas no equipamento.
 [Contexto de segurança Microsoft](https://learn.microsoft.com/en-us/windows/win32/taskschd/principal-logontype)
 
-No Acer, a partida fria do guest por S4U passou com backend/painel e ingresso
-público disponíveis e pausados. O reinício real do Windows, a execução antes
-do login, recuperação de rede/relógio e capacidade continuam exigindo prova
-própria. Compare o LastBootUpTime do Windows com a referência anterior e
-valide novamente a mesma política, publicação, histórico e reservas.
+No Acer, a partida fria do guest por S4U e o primeiro reinício real do Windows
+passaram com backend/painel e ingresso público disponíveis e pausados.
+A configuração inicial com dois gatilhos não isolava a partida por boot da
+partida por login. Uma segunda solicitação com a tarefa já Running reproduziu
+0x800710E0 sob IgnoreNew, sem interromper a instância. O helper agora registra
+somente startup para permitir prova independente de login no próximo reboot.
+Compare o LastBootUpTime do Windows com a referência anterior e valide
+novamente a mesma política, publicação, histórico e reservas. Recuperação de
+rede/relógio prolongada e capacidade sob carga ainda exigem prova própria.
 
 ## Semântica de mensagem
 

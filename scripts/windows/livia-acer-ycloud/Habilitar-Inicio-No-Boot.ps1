@@ -42,8 +42,10 @@ if (-not (Test-Path -LiteralPath $backup)) {
 $sid = $identity.User.Value
 $startup = New-ScheduledTaskTrigger -AtStartup
 $startup.Delay = 'PT30S'
-$logon = New-ScheduledTaskTrigger -AtLogOn -User $sid
 $batch = New-ScheduledTaskPrincipal -UserId $sid -LogonType S4U -RunLevel Limited
-Set-ScheduledTask -TaskName $name -TaskPath '\' -Principal $batch -Trigger @($startup, $logon) | Out-Null
-Write-Output 'Tarefa configurada para boot e login, usando S4U da conta original.'
+# One startup trigger makes the boot independent of interactive sign-in.
+# A second logon trigger can start the same task first (including ARSO), then
+# make the startup request return 0x800710E0 under IgnoreNew.
+Set-ScheduledTask -TaskName $name -TaskPath '\' -Principal $batch -Trigger $startup | Out-Null
+Write-Output 'Tarefa configurada somente para boot, usando S4U da conta original.'
 Write-Output 'Valide a partida fria do WSL e depois um reinicio real do Windows.'

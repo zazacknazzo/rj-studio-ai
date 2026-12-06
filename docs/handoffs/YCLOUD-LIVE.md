@@ -653,3 +653,96 @@ Não declarar boot sem login ou24/7 a partir da partida fria do WSL.
 A operação continua pausada nesta preparação. A liberação posterior deve
 respeitar a decisão do proprietário, a allowlist atual e os controles
 persistentes, conservando os resultados desconhecidos.
+
+## Reinício real observado e isolamento do gatilho de boot — 05/12/2026
+
+O proprietário reiniciou o Windows e confirmou que aguardou na tela de
+entrada antes de entrar. LastBootUpTime mudou de
+`2026-12-05T13:34:55.5000000Z` para
+`2026-12-06T01:34:08.5000000Z` (05/12,22:34:08 no Acer).
+Antes de qualquer comando Linux desta retomada, Livia-Acer já estava Running
+e a tarefa definitiva estava Running. Os três serviços entraram em
+active/running às22:35:54 locais, NRestarts=0. Dois processos wsl.exe
+observados estavam na sessão Windows0, coerente com a execução S4U.
+
+### Limite da prova e resultado do Agendador
+
+O Windows registrou sessão interativa às01:34:17Z e explorer às01:34:25Z,
+embora o proprietário tenha aguardado antes de entrar. Preparação automática
+da sessão enquanto a tela permanece bloqueada é uma hipótese compatível
+([ARSO da Microsoft](https://learn.microsoft.com/en-us/windows-server/security/windows-authentication/winlogon-automatic-restart-sign-on-arso)).
+Não foi demonstrado que ARSO ocorreu neste equipamento. AutoAdminLogon
+estava desabilitado, o que não resolve sozinho essa distinção. O histórico
+Operational do Agendador estava desabilitado.
+
+A tarefa tinha gatilhos de login e boot, atraso30s, IgnoreNew e uma instância.
+LastRunUTC01:34:34Z, LastTaskResult2147946720 (`0x800710E0`),
+mensagem original `O operador ou administrador recusou o pedido.`
+Executou-se uma solicitação adicional controlada via COM Schedule.Service,
+GetFolder/GetTask e Run(null), mantendo a instância já existente.
+O pedido retornou sem nova instância e reproduziu o mesmo resultado,
+atualizando LastRunUTC para01:45:12Z. Isso demonstra que o código pode
+representar a recusa de uma segunda partida, sem falha da instância ativa.
+É compatível com disputa dos dois gatilhos neste boot, mas os eventos
+disponíveis não identificam conclusivamente o primeiro gatilho.
+
+Corrigiu-se `Habilitar-Inicio-No-Boot.ps1` para registrar somente o gatilho
+de startup com atraso30s, conservando S4U limitado, conta original,
+ação de keepalive, IgnoreNew e demais parâmetros. O helper manteve suas
+verificações de propriedade e backup. Também foi preservado fora do Git
+o XML imediatamente anterior à retirada do gatilho de login.
+Parser PowerShell passou. Execução real com UAC confirmado saiu0 e a
+leitura posterior confirmou exatamente um BootTrigger/PT30S, S4U e
+instância Running. Não se reiniciaram serviços para aplicar essa alteração.
+O resultado antigo da tarefa persiste até nova partida e não é um novo erro.
+
+### Testes próprios após o reinício
+
+Executados no Acer nesta retomada, todos com saída0:
+
+- `verify-public-cutover.py`, pelo Python da venv dedicada. Ingresso
+  público sem assinatura403, evento sintético sem cliente assinado sobre
+  bytes originais204, corpo adulterado403 e rotas administrativas404.
+  Chave antiga403, nova200, operador200. Autoridade pausada, egress falso,
+  mesma política, duas reservas e duas submissões históricas.
+- `verify-post-restart-preservation.py`. História e publicação idênticas
+  à referência privada, prefixos dos journals preservados.
+- `verify-live-tunnel-metrics.py`. Quatro conexões HA.
+- `verify-real-runtime.py`. Ready local autenticado, painel autenticado,
+  rejeição sem autenticação/CSRF, leitura da conta do provider, publicação
+  privada v11/40 fatos/llm, teto mensalR$50 e reserva acumulada preservada.
+  Nenhum teste chamou o modelo ou submeteu mensagem.
+
+`systemctl show` confirmou os três serviços ativos. `date -u +%s`
+no guest e o epoch Windows concordaram no mesmo segundo nesta amostra.
+`free -m`: guest1861MiB,606MiB usados,1254MiB disponíveis,
+swap1024MiB sem uso. Windows510MiB livres na amostra posterior.
+Isso não comprova estabilidade prolongada do relógio nem capacidade sob carga.
+
+### Estado e próximo passo exato
+
+Operação local e autoridade externa continuam pausadas. Nenhum consentimento,
+bloqueio ou entrega desconhecida foi limpo. Não houve ativação nem envio pago.
+O primeiro reinício real demonstrou retorno automático do conjunto, mas não
+isola início pelo boot de início pelo login. Não declarar24/7 ou boot sem
+dependência de login como concluídos.
+
+Depois de publicar este checkpoint e conferir seu CI, salvar o trabalho e
+reiniciar pelo Windows uma segunda vez, aguardando cerca de dois minutos
+na tela de entrada. No retorno, antes de executar qualquer comando no guest:
+
+```powershell
+Get-CimInstance Win32_OperatingSystem | Select-Object LastBootUpTime
+Get-ScheduledTask -TaskName RJStudio-Livia-Acer-WSL
+Get-ScheduledTaskInfo -TaskName RJStudio-Livia-Acer-WSL
+wsl.exe --list --verbose
+```
+
+Conferir que só há BootTrigger/PT30S, que o boot mudou e que Livia-Acer e
+tarefa já estão Running. Então verificar início dos serviços e repetir os
+probes públicos/privados sem inferência ou envio, conservando a pausa.
+A ausência de LogonTrigger torna essa próxima prova independente do disparo
+de login, mesmo se o Windows preparar uma sessão automaticamente.
+Referências sanitizadas locais em outputs:
+`Resultado-Primeiro-Reinicio-Windows.json` e
+`Referencia-Segundo-Reinicio-Windows.json`.
