@@ -1,6 +1,6 @@
 # V1 final pre-production review
 
-Status: independent-review corrections in progress
+Status: complete — independent corrections validated; commercial release gated
 
 Evidence: [validation and residual gates](../architecture/v1-final-review-validation.md).
 Technical review completion does not authorize unrestricted commercial activation.
@@ -12,8 +12,11 @@ This amendment requires real-lifespan executor health to block authority and
 explain safe recovery; paused/suppressed later Customer Messages must supersede
 provably unsubmitted obsolete Replies across restart. Submitted/unknown work,
 original Messages, committed intake effects and reservations remain preserved.
-The earlier completion assessment is superseded pending these checks and paused
-installation; branch exclusivity and all original prohibitions remain in force.
+The earlier completion assessment is superseded by the independent corrections
+and scoped evidence in the handoff: full CI and paused installation completed.
+Branch exclusivity and all original prohibitions remain in force. A fresh real
+supervised flow after these corrections remains a commercial-release condition,
+not an executed test in this follow-up.
 
 The owner authorized this review on 2026-12-06 in the attached final-review
 request and explicitly confirmed exclusive ownership of

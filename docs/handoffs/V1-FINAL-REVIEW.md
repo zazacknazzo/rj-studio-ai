@@ -7,7 +7,7 @@
 - Scope: [approved final review](../specs/V1-final-review.md).
 - Preserve live configuration, customer data, budgets, journals and witness.
   No main merge, new contacts or unrestricted commercial activation.
-- Last code remote SHA verified: `b57362a5e85d8826fad7d3982aa6a2aa46fd32b9`.
+- Last code remote SHA verified: `1c79454bbaf4cf9f9a937f30101314119ea1d756`.
   Query origin for the latest documentation checkpoint; do not predict its SHA.
 
 ## Checkpoints
@@ -15,15 +15,15 @@
 Independent follow-up authorized by the owner on 2026-12-06: "sim, reproduza e
 corrija". Clean local/origin baseline eae0b400967c3cabdbba6d4ad8338a2930d9f5ee
 verified before editing. Both supplied offline reproducers confirmed the defects.
-Implementation and regression verification are in progress; the previous broad
-stability conclusion is withdrawn. See [fixes and recovery](../architecture/v1-independent-corrections.md).
+Corrections, full CI, paused installation and post-install audit completed; the
+previous broad stability conclusion is withdrawn. See [fixes and recovery](../architecture/v1-independent-corrections.md).
 
 Initial fix checkpoint a05765ab722f53ee23379fc141d18aeab44228c8 passed31 focused
 tests plus lint/format/JS syntax/compile. CI47677989946 had2771 passed/1 failed:
 removing the intake-ordering exception changed an existing ordinary WAHA flow.
 No installation occurred. The correction preserves that ordinary exception and
 invalidates proven-unsent intake Replies when later input is suppressed; added
-tests cover pause/restart with committed intake effects. Full CI must pass again.
+tests cover pause/restart with committed intake effects. The next full CI passed.
 
 | CP | Completed / WIP / pending | Checks actually executed | Remote SHA verified |
 | --- | --- | --- | --- |
@@ -31,6 +31,18 @@ tests cover pause/restart with committed intake effects. Full CI must pass again
 | 1 | Shared batching, operational/human context, exact-evidence reconciliation, factual vetoes and improvement console implemented. Published integration checkpoint. | CI47667133825: Worker success; Python2757 passed/7 failed. Three stale migration-head assertions, two human-contract/privacy issues, a deterministic-clock fixture and missing-key authorization exception corrected. Primary local correction suite24 passed; corrected batching8 passed; operational7 passed in preceding run. Full CI must be repeated before installation. | `6054ecdc0ebd6f70f41902cc0b5f848392848d1f` |
 | 2 | Corrected integration installed on paused Acer after a private, stopped-service backup. Git tracking was expanded only for the review branch; no WIP discarded. Configuration, policy, publication and counters preserved. | CI47668482423 success: Python2764 passed, Worker protocol20 passed, real workerd/npm checks, dependency audit, Gitleaks, format/lint/compile. Post-install account/model capability reads and public signature checks passed; databases integrity/FK clean, three YCloud delivered, no unknown/pending. | `938d0f769c38d79f7b22337446a17f9280203df9` |
 | 3 | Atomic financial/status correction installed with another private backup; actual human echo and CAS resume/pause validated; final console/state evidence sanitized. | CI47669826368 success: Python2766 passed, Worker job success. Local atomicity2 passed. Nine concurrent live ready reads matched policy/carry. Config/publication/counters/authority unchanged, three delivered, one team text retained. | `b57362a5e85d8826fad7d3982aa6a2aa46fd32b9` |
+
+Independent correction checkpoint4: remote code
+`1c79454bbaf4cf9f9a937f30101314119ea1d756` verified and installed paused after
+private stopped-service backup. Final local regression/intake9 passed (8 new
+cases). CI47679215315 success:2774 Python plus20 Worker protocol, workerd and
+all quality/security checks. Actual Acer both executors alive, executor_failure
+false; authenticated console and9 concurrent ready snapshots confirmed pause
+and financial consistency. Both SQLite integrity/FK clean; configuration,
+publication, policy, counters and budget unchanged. Three YCloud delivered,
+no pending/unknown, witness inactive, individual test Conversation paused.
+No new real AI submission or paid call, main merge or commercial activation.
+A new supervised real flow remains a release gate, not evidence executed here.
 
 Post-install comparison reproduced a further status race: the initial local
 display reported1982940microBRL, but the initial external witness already held
@@ -91,12 +103,12 @@ explicit evidence; offline test success does not authorize commercial operation.
 ## Exact next action
 
 Fetch origin, inspect status/divergence and obtain the actual branch SHA. Keep
-the operation paused. For a new technical continuation reproduce the atomicity
-focus in an isolated copy with the installed venv and the existing offline guard:
+the operation paused. For a new technical continuation reproduce the independent
+findings seam in an isolated copy with the installed venv and existing offline guard:
 
 ```sh
 python scripts/check_telnyx_offline.py --python /home/livia/rj-studio-ai/.venv/bin/python \
-  --output /tmp/v1-review-next-atomicity -- tests/test_ycloud_continuous.py -k readers_never
+  --output /tmp/v1-independent-next -- tests/test_independent_review_regressions.py tests/test_waha_intake_supersession.py
 ```
 
 The evidence directory must not already exist. Do not rerun the owner's real

@@ -57,8 +57,13 @@ subsequent failure or Customer correction.
 Eight added regression cases cover real-lifespan trace failure and paused recovery,
 outbound executor loss, submitted/unknown preservation and obsolete Reply
 cancellation with/without restart, with/without committed intake effects. The
-existing ordinary WAHA intake-ordering regression is also required. Focused checks, full branch CI and paused Acer
-installation are recorded in the handoff when actually completed. No new real
+existing ordinary WAHA intake-ordering regression is also required. Final local
+regression/intake seam9 passed. CI47679215315 on code1c79454 passed2774 Python
+tests plus20 Worker protocol tests, real workerd fixtures and quality/security
+checks. The paused Acer installation completed after a private stopped-service
+backup: both executors alive, all private configuration/policy/publication/usage
+preserved, no pending/unknown YCloud deliveries. Authenticated live console and9
+concurrent ready samples confirmed health, pause and budget consistency. No new real
 customer flow, paid inference or physical WhatsApp send is part of this fix run.
 The previous human test remains historical evidence; a new supervised real flow
 is still needed before any commercial release. AUD-01, partial semantic factual
