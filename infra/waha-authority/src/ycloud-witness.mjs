@@ -15,16 +15,31 @@ export default {
     if (new URL(request.url).pathname === '/webhooks/ycloud' && request.method === 'POST') {
       // Stable public ingress; only this path is forwarded to the private backend.
       // Preserve bytes/signature and never forward administrative credentials.
-      const target=new URL(env.INGRESS_URL);
-      if (target.protocol!=='https:' || !target.hostname.endsWith('.trycloudflare.com') ||
-          target.pathname!=='/webhooks/ycloud') return new Response('',{status:503});
+      let target, transport;
+      if (env.INGRESS_MODE === 'vpc') {
+        if (!env.YCLOUD_INGRESS || typeof env.YCLOUD_INGRESS.fetch !== 'function')
+          return new Response('', {status:503});
+        target = new URL('http://127.0.0.1:8002/webhooks/ycloud');
+        transport = env.YCLOUD_INGRESS;
+      } else {
+        if (env.INGRESS_MODE && env.INGRESS_MODE !== 'quick')
+          return new Response('', {status:503});
+        try { target = new URL(env.INGRESS_URL); }
+        catch { return new Response('', {status:503}); }
+        if (target.protocol!=='https:' || !target.hostname.endsWith('.trycloudflare.com') ||
+            target.pathname!=='/webhooks/ycloud') return new Response('',{status:503});
+        transport = env.INGRESS_TRANSPORT;
+      }
       const reader=request.body?.getReader(), chunks=[];
       let length=0;
       if (!reader) return new Response('',{status:400});
       while (true) {
         const {done,value}=await reader.read(); if (done) break;
         length+=value.length;
-        if (length>262144) { await reader.cancel(); return new Response('',{status:413}); }
+        if (length>262144) {
+          reader.cancel().catch(()=>{});
+          return new Response('',{status:413});
+        }
         chunks.push(value);
       }
       const body=new Uint8Array(length); let offset=0;
@@ -33,7 +48,7 @@ export default {
         signal:AbortSignal.timeout(5000),headers:{'Content-Type':request.headers.get('Content-Type')||'',
         'YCloud-Signature':request.headers.get('YCloud-Signature')||''}});
       try {
-        const response=await (env.INGRESS_TRANSPORT ? env.INGRESS_TRANSPORT.fetch(forwarded) : fetch(forwarded));
+        const response=await (transport ? transport.fetch(forwarded) : fetch(forwarded));
         return new Response(null,{status:response.status});
       } catch { return new Response('',{status:503}); }
     }

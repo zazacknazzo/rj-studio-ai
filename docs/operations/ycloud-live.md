@@ -133,6 +133,57 @@ O fechamento cobre APIs suportadas de runtime/manutenção; código arbitrário 
 acesso às credenciais do processo continua sujeito à custódia do operador.
 Não é prova de restauração conjunta segura nem de execução 24/7.
 
+## Ingresso persistente no Acer
+
+O modo `INGRESS_MODE=vpc` usa o binding VPC Service `YCLOUD_INGRESS`,
+restrito na conta Cloudflare ao named Tunnel do Acer, IPv4 `127.0.0.1`,
+HTTP8002. O Worker constrói o destino fixo
+`http://127.0.0.1:8002/webhooks/ycloud`. Somente POST para o caminho público
+`/webhooks/ycloud` chega a esse binding. Os bytes e a assinatura YCloud
+são preservados, com limite262144 bytes e timeout5s. Cabeçalhos de
+administração e cookies do cliente ficam fora da requisição encaminhada.
+Host e Content-Length são definidos pelo transporte.
+
+Na configuração privada do Worker existente, incluir:
+
+```json
+{
+  "vars": {
+    "INGRESS_MODE": "vpc"
+  },
+  "vpc_services": [
+    {
+      "binding": "YCLOUD_INGRESS",
+      "service_id": "<servico-http-restrito-ja-criado>"
+    }
+  ]
+}
+```
+
+Mesclar esses campos à configuração existente, preservando as demais vars,
+secrets, migrações, bindings e identidade do Durable Object. Binding ausente
+em modo VPC retorna503. A implantação anterior sem esse modo continua
+compreendendo INGRESS_URL HTTPS de Quick Tunnel para compatibilidade de leitura.
+YCloudGate conserva o código de política, orçamento e consumo único.
+O serviço VPC escolhe host/porta pela configuração registrada na conta.
+[Referência Cloudflare](https://developers.cloudflare.com/workers-vpc/configuration/vpc-services/)
+
+O conector roda como `livia` pelo modelo `livia-tunnel.service`, usando
+`cloudflared tunnel --no-autoupdate --protocol quic run --token-file`.
+A credencial pertence ao arquivo0600 no Linux privado indicado no modelo.
+O arquivo de log também deve existir com dono `livia` e modo0600 antes
+de iniciar a unidade. `systemd-analyze verify` e `systemctl is-active`
+verificam as unidades; a métrica loopback
+`cloudflared_tunnel_ha_connections` comprova as conexões atuais.
+
+`Registrar-Inicio-Livia.ps1`, executado na conta Windows original, confere
+marcador/caminho/versão WSL2 e registra a tarefa
+`RJStudio-Livia-Acer-WSL` após login desse usuário. Ela mantém um cliente
+WSL em primeiro plano com flock, sem guardar senha. Systemd inicia
+backend/painel/conector no guest; o backend conserva boot pausado.
+A tarefa tem logon interativo. Boot Windows sem login, recuperação de
+rede/relógio e capacidade ainda exigem testes próprios no Acer.
+
 ## Semântica de mensagem
 
 - Entrada: assinatura `YCloud-Signature` sobre `timestamp.rawBody`, tolerância de

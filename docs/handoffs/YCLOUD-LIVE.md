@@ -436,3 +436,115 @@ Persistem o corte, túnel persistente, supervisão Windows/WSL, relógio
 automático, teste de boot real e medição de capacidade. Não ativar novos
 contatos, reenviar unknown, repor baseline pública ou declarar24/7.
 Consultar o CI da SHA final deste checkpoint depois do push.
+
+## Retorno Mac, chave rotacionada e conector persistente — 05/12/2026
+
+- Entrada na branch Acer limpa em
+  `5e3091d3c799e3007446eb3ffea4551def9693a8`, igual a origin após fetch.
+  O retorno age entregue pelo proprietário teve SHA-256 conferido com o
+  arquivo de checksum. Descriptografia autenticada como `livia` em
+  diretório Linux0700, JSON0600, fora do Git e do filesystem compartilhado.
+- Recibo do Mac informa origem parada, configuração retirada do boot e três
+  launchers desabilitados. O ingresso público ainda não havia sido trocado:
+  o antigo Quick Tunnel do Acer deixou de resolver após seu processo terminar.
+  O Mac criou named Tunnel e VPC Service HTTP restrito a127.0.0.1:8002,
+  preservando Worker, namespace DO, política e orçamento existentes.
+- O Acer conferiu hashes da chave antiga/nova, Worker/conta da configuração
+  privada, mesmo ID de política e counters. Aplicou somente
+  `ycloud_witness_runtime_key` no JSON de implantação, mantendo backup0600.
+  OPERATOR_KEY, escopo, datas originais, política, bancos e reservas foram
+  preservados. Teste HTTP próprio ao mesmo witness retornou **403 para a
+  chave antiga e200 para a nova**. Estado externo continua pausado,
+  com revisões/counters/reserva iguais ao recibo.
+- Credencial do named Tunnel foi conferida contra seu ID e o VPC Service do
+  retorno, gravada em arquivo0600 no Linux privado. Nenhum segredo foi
+  impresso, enviado ao Git ou incluído nos modelos de serviço.
+
+### Conector e supervisão no equipamento
+
+`livia-tunnel.service` executa como `livia` com o binário real
+`/usr/bin/cloudflared`, `--protocol quic` e `--token-file`.
+Instalado0644 após verificar o marcador de posse da distribuição.
+`systemd-analyze verify` passou; backend e console foram reiniciados
+pausados e `systemctl enable --now livia-tunnel.service` deixou os três
+serviços ativos. O arquivo de log criado inicialmente pelo systemd como root
+foi ajustado para dono `livia`, modo0600, permitindo a verificação privada.
+
+Logs mostraram registros QUIC e a métrica loopback
+`cloudflared_tunnel_ha_connections` confirmou **4 conexões atuais**.
+Oito registros históricos no log não foram tratados como oito conexões
+simultâneas. O conector permanece sob systemd, sem depender do processo
+temporário de Quick Tunnel.
+
+`Registrar-Inicio-Livia.ps1` verificou marcador/caminho/versão2 de
+`Livia-Acer` na conta original e registrou
+`RJStudio-Livia-Acer-WSL`. A tarefa usa token interativo desse usuário,
+dispara após seu login e mantém `wsl.exe ... flock ... sleep infinity`
+fora da árvore de processos do terminal do Codex. Execução atual Running,
+resultado267009 (tarefa em execução), sem limite de duração e sem senha
+armazenada. A tarefa existente só é reutilizada quando descrição, conta e
+ação correspondem ao pacote. A tarefa não comprova boot sem login.
+
+### Ingresso VPC preparado pelo Acer
+
+No Worker, `INGRESS_MODE=vpc` exige binding VPC Service
+`YCLOUD_INGRESS` e usa destino fixo
+`http://127.0.0.1:8002/webhooks/ycloud`.
+Mantém somente POST no caminho público de webhook, bytes e assinatura
+originais, limite262144 bytes e timeout5s. Autorização/cookies/cabeçalhos
+administrativos do cliente não são encaminhados. Query do cliente não
+altera o destino. Binding ausente fecha com503; o modo legado continua
+legível para os callers existentes. Comparação própria confirmou o trecho
+`YCloudGate` e as funções de política/orçamento **idênticos** ao checkpoint.
+
+A leitura de corpo acima do limite cancela o stream e responde413 sem
+esperar uma promessa de cancelamento que podia ficar pendente. A primeira
+execução ampliada revelou três testes cancelados por essa espera;
+corrigido mantendo o cancelamento e retornando a recusa imediatamente.
+
+### Testes próprios desta retomada
+
+- Node22.23.5 Linux x64 instalado em diretório do usuário a partir de fonte
+  oficial, SHA-256 conferido contra SHASUMS256 via HTTPS; dependências de teste
+  instaladas com `npm ci --ignore-scripts --no-audit --no-fund`.
+- `node --check src/ycloud-witness.mjs` passou.
+- Recorte ingresso+witness passou com9 testes. Primeiro recorte teve duas
+  falhas de fixture: Miniflare acrescenta Host/Content-Length e serializa
+  Request.redirect entre bindings, e uma exceção no binding de fixture chega
+  como resposta500. Corrigida a observação dos cabeçalhos de transporte e
+  usado o Worker real diretamente para testar exceção/redirect manual.
+- Suíte completa `node --test --test-concurrency=1 test/*.test.mjs`:
+  **24 passaram em28,31s**, zero falhas/cancelamentos/skips, após a correção
+  do cancelamento de corpo. Log anterior de21 aprovados/3 cancelados ficou
+  preservado fora do Git.
+- Configuração candidata VPC gerada somente no Linux privado a partir da
+  configuração existente, com main local, `INGRESS_MODE=vpc` e
+  `vpc_services` usando `YCLOUD_INGRESS`/service_id do recibo.
+  `wrangler deploy --dry-run` passou. Nenhum deploy remoto foi feito pelo
+  Acer, que continua sem OAuth/token administrativo Cloudflare.
+- Parser/execução Windows PowerShell do registrador e estado real da tarefa
+  conferidos. Validação de serviço, métricas QUIC e consultas ao witness
+  foram executadas no Acer. Nenhuma reserva de modelo, inferência paga ou
+  envio foi acionado por esta retomada.
+
+### Próximo passo exato no Mac e no Acer
+
+O chat do Mac, que tem o acesso Cloudflare, deve buscar a SHA publicada
+pelo Acer, manter sua branch operacional intacta e implantar o mesmo Worker
+com `INGRESS_MODE=vpc` e binding `YCLOUD_INGRESS` apontando ao VPC Service
+já criado. A configuração de porta/host do serviço deve continuar restrita.
+Preservar a chave de runtime já rotacionada, OPERATOR_KEY, endpoint público,
+namespace/classe/identidade DO, migrações e estado. Manter autoridade pausada.
+Os exemplos de configuração estão em `docs/operations/ycloud-live.md`.
+
+Após confirmação sanitizada do deployment Mac, o Acer valida novamente
+o endpoint público fixo: recusa sem assinatura, evento assinado sem cliente,
+rotas administrativas indisponíveis, chave antiga403/nova200 e
+política/consumo preservados. Só depois avaliar a liberação do escopo aprovado.
+O conector estar conectado e o dry-run passar não comprovam o Worker
+público já roteando pelo VPC.
+
+Permanecem teste de boot real do Windows, funcionamento sem login,
+recuperação após falha/rede/relógio e capacidade. A tarefa após login e os
+serviços Linux são preparação observada; não declarar24/7 sem essas provas.
+Consultar o CI da SHA final desta retomada após publicação.
