@@ -2,6 +2,12 @@
 
 ## Parecer
 
+**Atualização da conferência independente:** dois defeitos foram reproduzidos
+na baseline eae0b40 e invalidaram a conclusão de estabilidade sem ressalvas abaixo.
+Correções, recuperação segura e limites estão em
+[correções independentes](v1-independent-corrections.md); o handoff registra os
+checks e a instalação efetivamente concluídos. Não houve liberação comercial.
+
 Base técnica corrigida e instalada no Acer, preparada para a semana de
 aprimoramento supervisionado no escopo autorizado. Atendimento global permanece
 pausado, com a mesma allowlist. **Não liberada para atendimento comercial amplo.**

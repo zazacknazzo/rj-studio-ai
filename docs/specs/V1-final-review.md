@@ -1,9 +1,19 @@
 # V1 final pre-production review
 
-Status: complete
+Status: independent-review corrections in progress
 
 Evidence: [validation and residual gates](../architecture/v1-final-review-validation.md).
 Technical review completion does not authorize unrestricted commercial activation.
+
+On 2026-12-06 the owner explicitly requested reproduction and correction of the
+two findings in Conferencia-Independente-V1.zip. Baseline fetched and verified:
+`eae0b400967c3cabdbba6d4ad8338a2930d9f5ee`. Both defects reproduced offline.
+This amendment requires real-lifespan executor health to block authority and
+explain safe recovery; paused/suppressed later Customer Messages must supersede
+provably unsubmitted obsolete Replies across restart. Submitted/unknown work,
+original Messages, committed intake effects and reservations remain preserved.
+The earlier completion assessment is superseded pending these checks and paused
+installation; branch exclusivity and all original prohibitions remain in force.
 
 The owner authorized this review on 2026-12-06 in the attached final-review
 request and explicitly confirmed exclusive ownership of

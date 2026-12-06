@@ -59,6 +59,8 @@ const deliveryNames = {
   retryable: "Aguardando avaliação",
 };
 const errors = {
+  executor_failure_requires_review_and_restart:
+    "Um executor parou. Revise a falha e as entregas pendentes; reinicie o serviço pausado antes de retomar.",
   review_scope_unavailable: "Não foi possível verificar o escopo desta avaliação. Confira o provedor e tente novamente.",
   monthly_budget_requires_current_paused_policy:
     "Pause a operação e confira a política vigente e as pendências antes de aplicar o teto.",
@@ -499,7 +501,7 @@ function renderYCloudAuthorization(s) {
     $("livia-state").textContent = observed[0];
     $("state-description").textContent = observed[1];
   }
-  $("open-activation").hidden = !s.paused || s.generation_in_progress;
+  $("open-activation").hidden = !s.paused || s.generation_in_progress || s.executor_failure;
   const d = s.connection_diagnostics || {};
   const observations = [
     ["Backend", s.backend_available], ["Conta YCloud autenticada", d.ycloud_authenticated],

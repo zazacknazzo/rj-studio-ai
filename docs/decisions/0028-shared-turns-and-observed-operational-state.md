@@ -39,3 +39,15 @@ continues to deny spending; it does not reuse expired time evidence.
 No unrestricted commercial activation, main merge, new paid call or provider
 change follows from this decision. AUD-01 remains technically open under the
 existing owner's explicit residual-risk acceptance.
+
+Independent-review amendment, 2026-12-06: a real-lifespan executor's death blocks
+generation and strict send authority and appears as an operational failure even
+under manual pause. HTTP200 /ready remains a diagnostic response; runtime_ready,
+executor_failure and per-executor health report actual capability. The console
+blocks activation and explains review/restart. No automatic thread restart or
+regeneration follows a post-commit trace failure: completed processing and any
+submitted/unknown outcomes must first be reviewed, then restart boots paused.
+Pre-lifespan manual runners remain an explicit test/maintenance mode, not a claim
+that production workers are alive. Paused/suppressed unattempted later Customer
+Messages invalidate only provably unsubmitted obsolete Replies. Intake effects
+remain conserved, without pretending to undo business transactions or spending.

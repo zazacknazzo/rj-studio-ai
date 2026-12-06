@@ -27,7 +27,7 @@ class ObservedGenerator:
                 self._in_flight -= 1
 
 
-def ycloud_status(store, generator, monthly, *, connection_lost=False):
+def ycloud_status(store, generator, monthly, *, connection_lost=False, executors=None):
     journal = store.journal
     with store._connect() as c:
         delivery = dict(
@@ -45,7 +45,13 @@ def ycloud_status(store, generator, monthly, *, connection_lost=False):
     generating = generator.in_flight > 0
     uncertain = delivery.get("unknown", 0)
     failed = delivery.get("failed", 0)
-    operational_failure = bool((journal.unresolved and not generating) or failed)
+    executors = executors or {"started": False, "processing": None, "outbound": None}
+    executor_failure = bool(
+        executors["started"] and not (executors["processing"] and executors["outbound"])
+    )
+    operational_failure = bool(
+        (journal.unresolved and not generating) or failed or executor_failure
+    )
     budget_blocked = monthly is not None and not monthly.get("available")
     budget_exhausted = budget_blocked and monthly.get("block_reason") in {
         "monthly_budget_exhausted",
@@ -53,7 +59,9 @@ def ycloud_status(store, generator, monthly, *, connection_lost=False):
         "monthly_submission_cap_reached",
     }
     operational_failure = operational_failure or bool(budget_blocked and not budget_exhausted)
-    if journal.paused:
+    if executor_failure:
+        state = "operational_failure"
+    elif journal.paused:
         state = "manual_pause"
     elif uncertain:
         state = "uncertain_delivery"
@@ -77,6 +85,9 @@ def ycloud_status(store, generator, monthly, *, connection_lost=False):
         "generation_count": generator.in_flight,
         "manual_paused": journal.paused,
         "operational_failure": operational_failure,
+        "executors": executors,
+        "executor_failure": executor_failure,
+        "runtime_ready": not operational_failure,
         "uncertain_deliveries": uncertain,
         "human_conversations": handoffs,
         "conversation_states": {"human_handoff": handoffs},

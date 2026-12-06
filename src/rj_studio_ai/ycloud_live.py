@@ -169,6 +169,8 @@ class YCloudStore(MessageBatchingMixin, WahaConversationStore):
             return super().record_webhook_events(events, **kwargs)
 
     def active(self):
+        if not getattr(self, "runtime_available", lambda: True)():
+            return False
         if self.settings.ycloud_operation_mode == "continuous":
             return self.journal.permits_generation("global") and self.journal.policy_current()
         return self.settings.ycloud_authorized_at <= datetime.now(
@@ -537,14 +539,33 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         concurrency=1,
         on_completion=outbound.wake,
     )
+    runtime = {"phase": "manual"}
+
+    def executor_health():
+        started = runtime["phase"] != "manual"
+        return {
+            "started": started,
+            "processing": processing.is_alive() if started else None,
+            "outbound": outbound.is_alive() if started else None,
+        }
+
+    def runtime_available():
+        health = executor_health()
+        return runtime["phase"] == "manual" or (
+            runtime["phase"] == "running" and health["processing"] and health["outbound"]
+        )
+
+    store.runtime_available = runtime_available
 
     @asynccontextmanager
     async def lifespan(app):
         processing.start()
         outbound.start()
+        runtime["phase"] = "running"
         try:
             yield
         finally:
+            runtime["phase"] = "stopping"
             journal.change("pause")
             processing.stop()
             outbound.stop()
@@ -593,7 +614,11 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         )
         account_current = account if fresh else None
         observed = ycloud_status(
-            store, generator, monthly, connection_lost=fresh and bool(diagnostics["error"])
+            store,
+            generator,
+            monthly,
+            connection_lost=fresh and bool(diagnostics["error"]),
+            executors=executor_health(),
         )
         policy_ready = bool(
             continuous
@@ -820,6 +845,8 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
                 store.suppress_unstarted_generations()
                 witness.command("emergency" if action == "emergency" else "pause", operator=True)
             elif action in {"activate", "resume"}:
+                if not runtime_available():
+                    raise HTTPException(409, "executor_failure_requires_review_and_restart")
                 probe_account()
                 if continuous and not journal.policy_current():
                     raise HTTPException(409, "monthly_budget_configuration_required")

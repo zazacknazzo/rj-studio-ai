@@ -1062,6 +1062,12 @@ class ConsoleRuntime:
                 "automation_paused",
                 "A automação está pausada; o pareamento pode permanecer conectado.",
             )
+        if summary.get("executor_failure"):
+            blocked(
+                "executor_failure_requires_review_and_restart",
+                "Um executor parou. Revise a falha e as entregas pendentes; "
+                "reinicie o serviço pausado antes de retomar.",
+            )
         if summary["unresolved_model_call"]:
             blocked(
                 "unresolved_model_call",

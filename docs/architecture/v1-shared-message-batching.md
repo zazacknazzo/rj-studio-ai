@@ -28,12 +28,15 @@ a question mark receive the same quiet interval as other short fragments.
 
 ## New arrivals and submission evidence
 
-An eligible later Customer Message can supersede an ordinary reply while it is
+An unattempted later Customer Message, including one suppressed by a pause,
+can supersede an obsolete reply while it is
 pending, definitively retryable or held by a current delivery claim. Cancellation
 requires absent first/current submission markers, absent provider acceptance,
 absent provider message ID and no delivery attempt with a submission marker.
-An expired sending lease, unknown outcome, submitted reply, handoff confirmation
-or reply with committed appointment-intake effects is preserved. Original
+An expired sending lease, unknown outcome, submitted reply or handoff confirmation
+is preserved. Cancellation does not undo committed appointment-intake effects:
+they remain conservative bookkeeping and can cause earlier human review, never
+justify releasing an obsolete reply. Original
 Messages, model reservations and delivery-attempt evidence are never refunded
 or erased. Cancelled replies do not enter Customer-visible assistant history.
 
@@ -42,6 +45,11 @@ before strict authorization records its submission marker. The one-use permit,
 external witness, exact request bytes and rechecks before HTTP are unchanged.
 After the marker, an arrival cannot recall the response or authorize a resend.
 The residual race of a Message arriving after submission begins remains explicit.
+
+This check also runs when the later Message is persisted during global or
+Conversation pause, and at delivery claim/submission after restart. Suppressed
+input stays terminal: resuming does not replay it or regenerate the old Reply.
+A fresh Customer Message is needed for new generation.
 
 The next generation sees previous Customer Messages and the new coherent turn.
 It cannot cross an unresolved delivery barrier. Provider-specific opt-out,

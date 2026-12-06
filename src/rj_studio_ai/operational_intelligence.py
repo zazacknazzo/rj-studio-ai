@@ -225,8 +225,8 @@ class MessageBatchingMixin(OperationalControlsMixin):
         Original Messages, model usage and delivery attempts remain durable. The
         journal lock serializes this check with ingress and the submission marker.
         Unknown, already submitted and handoff confirmations are never recalled.
-        Intake effects are not undone: those replies keep their ordinary ordered
-        delivery until question/recovery effects have a transactional undo seam.
+        Intake effects are retained conservatively, never rolled back or refunded.
+        They cannot justify submitting an obsolete reply after a Customer correction.
         """
         now = datetime.now(UTC).isoformat()
         with self._connect() as c:
@@ -236,8 +236,6 @@ class MessageBatchingMixin(OperationalControlsMixin):
                 "JOIN messages o ON o.id=d.outbound_message_id "
                 "JOIN messages i ON i.id=o.in_reply_to_message_id "
                 "WHERE d.provider=? AND d.handoff_token IS NULL "
-                "AND NOT EXISTS(SELECT 1 FROM appointment_intakes ai "
-                "WHERE ai.last_inbound_message_id=i.id) "
                 "AND d.first_submission_at IS NULL AND d.submission_started_at IS NULL "
                 "AND d.provider_message_id IS NULL AND d.accepted_at IS NULL "
                 "AND (d.state IN ('pending','retryable') "
@@ -247,7 +245,7 @@ class MessageBatchingMixin(OperationalControlsMixin):
                 "AND EXISTS(SELECT 1 FROM messages n JOIN message_processing p "
                 "ON p.inbound_message_id=n.id WHERE n.conversation_id=i.conversation_id "
                 "AND n.provider=i.provider AND n.direction='inbound' "
-                "AND p.state='retryable' AND p.attempt_count=0 "
+                "AND p.state IN ('retryable','suppressed') AND p.attempt_count=0 "
                 "AND n.id>COALESCE((SELECT MAX(b.member_id) FROM waha_message_batches b "
                 "WHERE b.leader_id=i.id),i.id))",
                 (self.batching_provider, now),

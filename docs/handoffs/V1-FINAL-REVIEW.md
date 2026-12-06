@@ -12,6 +12,12 @@
 
 ## Checkpoints
 
+Independent follow-up authorized by the owner on 2026-12-06: "sim, reproduza e
+corrija". Clean local/origin baseline eae0b400967c3cabdbba6d4ad8338a2930d9f5ee
+verified before editing. Both supplied offline reproducers confirmed the defects.
+Implementation and regression verification are in progress; the previous broad
+stability conclusion is withdrawn. See [fixes and recovery](../architecture/v1-independent-corrections.md).
+
 | CP | Completed / WIP / pending | Checks actually executed | Remote SHA verified |
 | --- | --- | --- | --- |
 | 0 | Read AGENTS, issue18, relevant specs/ADRs/handoffs; fetched origin; verified clean baseline and isolated worktree; read-only Acer audit. Implementation WIP. | Primary baseline YCloud composition integration test passed; two authenticated-clock outage/concurrency tests passed. Existing baseline CI47598084660 completed/success inspected. | Baseline above |
