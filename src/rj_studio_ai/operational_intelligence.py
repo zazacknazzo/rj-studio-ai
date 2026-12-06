@@ -208,12 +208,16 @@ class OperationalControlsMixin:
             return self.get_automation_state(opaque_id)
 
 
-class FragmentBatchingMixin(OperationalControlsMixin):
+class MessageBatchingMixin(OperationalControlsMixin):
     """Bounded debounce with an immutable durable leader and original messages.
 
     A batch commits before any model call. Replays/restarts reuse the same leader;
     absorbed Messages are terminal without creating additional AI Replies.
     """
+
+    # Keep the existing FK-backed table: its historic name is not a provider
+    # boundary. Message IDs and the explicit provider predicate isolate batches.
+    batching_provider: str
 
     def _cancel_stale_unsent(self):
         """Cancel only ordinary replies overtaken by a new eligible Customer turn.
@@ -231,20 +235,22 @@ class FragmentBatchingMixin(OperationalControlsMixin):
                 "SELECT d.id FROM outbound_deliveries d "
                 "JOIN messages o ON o.id=d.outbound_message_id "
                 "JOIN messages i ON i.id=o.in_reply_to_message_id "
-                "WHERE d.provider='waha' AND d.handoff_token IS NULL "
+                "WHERE d.provider=? AND d.handoff_token IS NULL "
                 "AND NOT EXISTS(SELECT 1 FROM appointment_intakes ai "
                 "WHERE ai.last_inbound_message_id=i.id) "
                 "AND d.first_submission_at IS NULL AND d.submission_started_at IS NULL "
+                "AND d.provider_message_id IS NULL AND d.accepted_at IS NULL "
                 "AND (d.state IN ('pending','retryable') "
                 "OR (d.state='sending' AND d.lease_expires_at>?)) "
                 "AND NOT EXISTS(SELECT 1 FROM delivery_attempts a "
                 "WHERE a.outbound_delivery_id=d.id AND a.submission_started_at IS NOT NULL) "
                 "AND EXISTS(SELECT 1 FROM messages n JOIN message_processing p "
                 "ON p.inbound_message_id=n.id WHERE n.conversation_id=i.conversation_id "
-                "AND n.direction='inbound' AND p.state='retryable' AND p.attempt_count=0 "
+                "AND n.provider=i.provider AND n.direction='inbound' "
+                "AND p.state='retryable' AND p.attempt_count=0 "
                 "AND n.id>COALESCE((SELECT MAX(b.member_id) FROM waha_message_batches b "
                 "WHERE b.leader_id=i.id),i.id))",
-                (now,),
+                (self.batching_provider, now),
             ).fetchall()
             for (delivery_id,) in rows:
                 c.execute(
@@ -285,6 +291,82 @@ class FragmentBatchingMixin(OperationalControlsMixin):
 
     def record_webhook_events(self, events, **kwargs):
         with self.journal.lock:
+            result = super().record_webhook_events(events, **kwargs)
+            self._cancel_stale_unsent()
+            return result
+
+    def list_pending_generations(self, *, now=None):
+        now = now or datetime.now(UTC)
+        with self._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            rows = c.execute(
+                "SELECT m.id,m.conversation_id,m.body,m.created_at FROM messages m "
+                "JOIN message_processing p ON p.inbound_message_id=m.id "
+                "WHERE m.provider=? AND p.state='retryable' AND p.attempt_count=0 "
+                "AND NOT EXISTS(SELECT 1 FROM waha_message_batches b WHERE b.leader_id=m.id) "
+                "ORDER BY m.conversation_id,m.id",
+                (self.batching_provider,),
+            ).fetchall()
+            waiting = set()
+            for _, items in groupby(rows, key=lambda r: r[1]):
+                candidates = list(items)
+                group = [candidates[0]]
+                for row in candidates[1:8]:
+                    gap = (
+                        datetime.fromisoformat(row[3]) - datetime.fromisoformat(group[-1][3])
+                    ).total_seconds()
+                    if gap > 1.8 or len("\n".join(x[2] for x in (*group, row)).encode()) > 4096:
+                        break
+                    group.append(row)
+                first_age = (now - datetime.fromisoformat(group[0][3])).total_seconds()
+                last_age = (now - datetime.fromisoformat(group[-1][3])).total_seconds()
+                last_body = group[-1][2].strip()
+                quiet = (
+                    1.2
+                    if len(last_body) < 80
+                    else 0.75
+                    if last_body.endswith(("?", "!", "."))
+                    else 1.0
+                )
+                if last_age < quiet and first_age < 3.0 and len(group) < 8:
+                    waiting.update(r[0] for r in group)
+                    continue
+                leader = group[0][0]
+                for position, row in enumerate(group):
+                    c.execute(
+                        "INSERT INTO waha_message_batches(leader_id,member_id,position) "
+                        "VALUES(?,?,?)",
+                        (leader, row[0], position),
+                    )
+                    if position:
+                        c.execute(
+                            "UPDATE message_processing SET state='suppressed',updated_at=? "
+                            "WHERE inbound_message_id=? AND state='retryable' AND attempt_count=0",
+                            (now.isoformat(), row[0]),
+                        )
+        return [
+            p
+            for p in super().list_pending_generations(now=now)
+            if p.inbound_message_id not in waiting
+        ]
+
+    def claim_generation(self, message, **kwargs):
+        result = super().claim_generation(message, **kwargs)
+        with self._connect(kwargs.get("lock_timeout")) as c:
+            rows = c.execute(
+                "SELECT m.body FROM waha_message_batches b "
+                "JOIN messages m ON m.id=b.member_id WHERE b.leader_id=? "
+                "ORDER BY b.position",
+                (result.inbound_message_id,),
+            ).fetchall()
+        return replace(result, inbound_body="\n".join(r[0] for r in rows)) if rows else result
+
+
+class WahaEchoControlsMixin:
+    """WAHA's own-message observations stay a transport-specific concern."""
+
+    def record_webhook_events(self, events, **kwargs):
+        with self.journal.lock:
             filtered = []
             for event in events:
                 if isinstance(event, HumanMessageObserved):
@@ -298,7 +380,6 @@ class FragmentBatchingMixin(OperationalControlsMixin):
                         continue
                 filtered.append(event)
             result = super().record_webhook_events(tuple(filtered), **kwargs)
-            self._cancel_stale_unsent()
             for event in filtered:
                 if not isinstance(event, HumanMessageObserved):
                     continue
@@ -343,6 +424,12 @@ class FragmentBatchingMixin(OperationalControlsMixin):
                         "DELETE FROM waha_manual_echoes WHERE provider_message_id=?", (provider_id,)
                     )
 
+
+class FragmentBatchingMixin(WahaEchoControlsMixin, MessageBatchingMixin):
+    """Compatibility composition for the existing supervised WAHA runtime."""
+
+    batching_provider = "waha"
+
     def list_pending_generations(self, *, now=None):
         with self.journal.lock:
             self.journal.refresh()
@@ -357,66 +444,4 @@ class FragmentBatchingMixin(OperationalControlsMixin):
             if hasattr(self, "authority") and not self.authority.active(self.authority.current()):
                 return []
         self._resolve_own_echoes()
-        now = now or datetime.now(UTC)
-        with self._connect() as c:
-            c.execute("BEGIN IMMEDIATE")
-            rows = c.execute(
-                "SELECT m.id,m.conversation_id,m.body,m.created_at FROM messages m "
-                "JOIN message_processing p ON p.inbound_message_id=m.id "
-                "WHERE m.provider='waha' AND p.state='retryable' AND p.attempt_count=0 "
-                "AND NOT EXISTS(SELECT 1 FROM waha_message_batches b WHERE b.leader_id=m.id) "
-                "ORDER BY m.conversation_id,m.id"
-            ).fetchall()
-            waiting = set()
-            for _, items in groupby(rows, key=lambda r: r[1]):
-                candidates = list(items)
-                group = [candidates[0]]
-                for row in candidates[1:8]:
-                    gap = (
-                        datetime.fromisoformat(row[3]) - datetime.fromisoformat(group[-1][3])
-                    ).total_seconds()
-                    if gap > 1.8 or len("\n".join(x[2] for x in (*group, row)).encode()) > 4096:
-                        break
-                    group.append(row)
-                first_age = (now - datetime.fromisoformat(group[0][3])).total_seconds()
-                last_age = (now - datetime.fromisoformat(group[-1][3])).total_seconds()
-                last_body = group[-1][2].strip()
-                quiet = (
-                    0.45
-                    if last_body.endswith(("?", "!", "."))
-                    else 1.2
-                    if len(last_body) < 40
-                    else 0.7
-                )
-                if last_age < quiet and first_age < 3.0 and len(group) < 8:
-                    waiting.update(r[0] for r in group)
-                    continue
-                leader = group[0][0]
-                for position, row in enumerate(group):
-                    c.execute(
-                        "INSERT INTO waha_message_batches(leader_id,member_id,position) "
-                        "VALUES(?,?,?)",
-                        (leader, row[0], position),
-                    )
-                    if position:
-                        c.execute(
-                            "UPDATE message_processing SET state='suppressed',updated_at=? "
-                            "WHERE inbound_message_id=? AND state='retryable' AND attempt_count=0",
-                            (now.isoformat(), row[0]),
-                        )
-        return [
-            p
-            for p in super().list_pending_generations(now=now)
-            if p.inbound_message_id not in waiting
-        ]
-
-    def claim_generation(self, message, **kwargs):
-        result = super().claim_generation(message, **kwargs)
-        with self._connect(kwargs.get("lock_timeout")) as c:
-            rows = c.execute(
-                "SELECT m.body FROM waha_message_batches b "
-                "JOIN messages m ON m.id=b.member_id WHERE b.leader_id=? "
-                "ORDER BY b.position",
-                (result.inbound_message_id,),
-            ).fetchall()
-        return replace(result, inbound_body="\n".join(r[0] for r in rows)) if rows else result
+        return super().list_pending_generations(now=now)

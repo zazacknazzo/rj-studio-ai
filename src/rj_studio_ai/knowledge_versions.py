@@ -43,6 +43,22 @@ class ConversationExample(BaseModel):
     response: str = Field(min_length=1, max_length=800)
 
 
+class ReviewScores(BaseModel):
+    """Optional human scores, never automatic training or trusted salon facts."""
+
+    model_config = ConfigDict(extra="forbid")
+    naturalness: int | None = Field(default=None, ge=1, le=5, strict=True)
+    empathy: int | None = Field(default=None, ge=1, le=5, strict=True)
+    consultative_diagnosis: int | None = Field(default=None, ge=1, le=5, strict=True)
+    commercial_persuasion: int | None = Field(default=None, ge=1, le=5, strict=True)
+    objections: int | None = Field(default=None, ge=1, le=5, strict=True)
+    personalization: int | None = Field(default=None, ge=1, le=5, strict=True)
+    contextual_continuity: int | None = Field(default=None, ge=1, le=5, strict=True)
+    factual_accuracy: int | None = Field(default=None, ge=1, le=5, strict=True)
+    next_step: int | None = Field(default=None, ge=1, le=5, strict=True)
+    human_handoff: int | None = Field(default=None, ge=1, le=5, strict=True)
+
+
 class Personality(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tone: Literal["acolhedor", "elegante", "direto", "adaptavel"] = "adaptavel"
@@ -184,6 +200,15 @@ class KnowledgeVersions:
                 );
                 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             """)
+            # Backend and console share this database and may boot together.
+            # Serialize inspect/ALTER and baseline creation as one short unit.
+            c.execute("BEGIN IMMEDIATE")
+            columns = {row[1] for row in c.execute("PRAGMA table_info(feedback)")}
+            for column in ("evidence", "scores"):
+                if column not in columns:
+                    c.execute(
+                        f"ALTER TABLE feedback ADD COLUMN {column} TEXT NOT NULL DEFAULT '{{}}'"
+                    )
             if baseline is not None and c.execute("SELECT 1 FROM active").fetchone() is None:
                 raw = yaml.safe_load(baseline.read_text())
                 doc = KnowledgeDocument(facts=raw["facts"]).model_dump(mode="json")
@@ -305,15 +330,15 @@ class KnowledgeVersions:
             )
         return self.get(version)
 
-    def diff(self, version):
+    def diff(self, version, *, against=None):
         snapshot = self.get(version)
-        active = self.get()
+        active = self.get(against)
         return "\n".join(
             difflib.unified_diff(
                 json.dumps(active["document"], ensure_ascii=False, indent=2).splitlines(),
                 json.dumps(snapshot["document"], ensure_ascii=False, indent=2).splitlines(),
-                fromfile=f"publicada-v{active['id']}",
-                tofile=f"proposta-v{version}",
+                fromfile=f"base-v{active['id']}",
+                tofile=f"comparada-v{version}",
                 lineterm="",
             )
         )
@@ -334,28 +359,89 @@ class KnowledgeVersions:
                 (scope, inbound_id, canonical(data)),
             )
 
-    def feedback(self, scope, message_id, rating, ideal="", note=""):
+    def feedback(self, scope, message_id, rating, ideal="", note="", *, evidence=None, scores=None):
         if rating not in {"good", "bad", "correction"}:
             raise ValueError("feedback_rating_invalid")
         if len(ideal) > 1600 or len(note) > 800:
             raise ValueError("feedback_too_large")
+        scores = ReviewScores.model_validate(scores or {}).model_dump(exclude_none=True)
         with self.connect() as c:
             c.execute(
-                "INSERT INTO feedback(scope,message_id,rating,ideal,note,created_at) "
-                "VALUES(?,?,?,?,?,?)",
-                (scope, message_id, rating, ideal, note, utcnow()),
+                "INSERT INTO feedback(scope,message_id,rating,ideal,note,created_at,"
+                "evidence,scores) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (
+                    scope,
+                    message_id,
+                    rating,
+                    ideal,
+                    note,
+                    utcnow(),
+                    canonical(evidence or {}),
+                    canonical(scores),
+                ),
             )
 
-    def regressions(self, scope):
+    def reviews(self, scope, *, corrections_only=False):
         with self.connect() as c:
             return [
-                dict(r)
+                {
+                    **dict(r),
+                    "evidence": json.loads(r["evidence"]),
+                    "scores": json.loads(r["scores"]),
+                }
                 for r in c.execute(
-                    "SELECT message_id,rating,ideal,note,created_at FROM feedback "
-                    "WHERE scope=? AND ideal<>'' ORDER BY id",
+                    "SELECT id,message_id,rating,ideal,note,created_at,evidence,scores "
+                    "FROM feedback "
+                    "WHERE scope=? "
+                    + ("AND ideal<>'' " if corrections_only else "")
+                    + "ORDER BY id",
                     (scope,),
                 )
             ]
+
+    def regressions(self, scope):
+        return self.reviews(scope, corrections_only=True)
+
+    def purge_review_evidence(self, scope, *, before, apply=False):
+        """Explicitly redact copied raw context; never a startup/worker side effect.
+
+        Ideal answers and operator notes are retained and can contain personal
+        data. This is deliberately not advertised as a complete privacy purge.
+        """
+        if not isinstance(before, datetime) or before.tzinfo is None:
+            raise ValueError("timezone_aware_cutoff_required")
+        cutoff = before.astimezone(UTC).isoformat()
+        with self.connect() as c:
+            if apply:
+                c.execute("BEGIN IMMEDIATE")
+            rows = c.execute(
+                "SELECT id,evidence FROM feedback WHERE scope=? AND created_at<?",
+                (scope, cutoff),
+            ).fetchall()
+            pending = []
+            for row in rows:
+                evidence = json.loads(row["evidence"])
+                if not evidence or evidence.get("context_redacted"):
+                    continue
+                pending.append(
+                    (
+                        canonical(
+                            {
+                                **evidence,
+                                "input": None,
+                                "response": None,
+                                "observed_history": [],
+                                "context_redacted": True,
+                                "context_redacted_at": utcnow(),
+                            }
+                        ),
+                        row["id"],
+                    )
+                )
+            if apply:
+                c.executemany("UPDATE feedback SET evidence=? WHERE id=?", pending)
+        return {"matched": len(pending), "redacted": len(pending) if apply else 0, "applied": apply}
 
 
 class SnapshotKnowledge(SalonKnowledgeRepository):

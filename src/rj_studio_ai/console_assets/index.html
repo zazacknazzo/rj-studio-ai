@@ -15,7 +15,7 @@
         <h1>O atendimento começa aqui.</h1>
         <p>
           Esta é a área privada da Lívia no RJ Studio. Abra pelo aplicativo
-          <strong>Lívia Operação</strong> neste Mac para entrar com segurança.
+          <strong>Lívia Operação</strong> neste computador para entrar com segurança.
         </p>
         <p id="login-message" class="muted">
           A sessão administrativa dura até oito horas.
@@ -169,6 +169,7 @@
                   Desconectar WhatsApp
                 </button>
               </div>
+              <p id="connection-diagnostics" class="small muted" hidden></p>
               <p class="small muted">
                 Pausar suspende a automação e mantém o WhatsApp conectado.
                 Desconectar para a sessão do provedor, preservando o pareamento.
@@ -283,7 +284,8 @@
               Acompanhe mensagens e entregas do WhatsApp. Para responder
               manualmente, pause a conversa primeiro.
             </p>
-            <a href="/admin/regressions" class="button">Exportar avaliações</a>
+            <a href="/admin/reviews" class="button">Exportar avaliações privadas</a>
+            <a href="/admin/regressions" class="button">Exportar casos de regressão</a>
           </div>
           <div class="conversations-layout panel">
             <div id="conversation-list" class="conversation-list">
@@ -472,6 +474,7 @@
               </section>
               <section class="panel">
                 <h2 id="version-title">Revisar alterações</h2>
+                <label>Comparar com<select id="compare-against"></select></label>
                 <pre id="version-diff">
 Selecione uma versão para comparar com a publicada.</pre
                 >
@@ -672,6 +675,11 @@ Selecione uma versão para comparar com a publicada.</pre
         <button data-close="feedback-dialog" class="quiet">Fechar</button>
       </div>
       <form id="feedback-form">
+        <fieldset id="feedback-scores">
+          <legend>Aspectos do atendimento · 1 a 5 (opcionais)</legend>
+          <p class="small muted">1: precisa melhorar · 3: adequado · 5: excelente.
+            Deixe sem nota o que não se aplica.</p>
+        </fieldset>
         <label
           >Avaliação<select id="feedback-rating">
             <option value="good">Boa</option>
@@ -693,7 +701,8 @@ Selecione uma versão para comparar com a publicada.</pre
         </label>
         <p class="small muted">
           Este registro prepara melhorias e casos de regressão. Não altera fatos
-          nem treina automaticamente a Lívia.
+          nem treina automaticamente a Lívia. A exportação inclui mensagens privadas;
+          substitua dados pessoais por dados fictícios antes de compartilhar um caso.
         </p>
         <button class="primary" type="submit">Salvar avaliação</button>
       </form>

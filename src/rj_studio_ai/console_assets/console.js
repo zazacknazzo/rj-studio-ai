@@ -34,6 +34,18 @@ const categoryNames = {
   policy: "Política",
   handoff_condition: "Encaminhamento",
 };
+const reviewAspects = {
+  naturalness: "Naturalidade",
+  empathy: "Empatia",
+  consultative_diagnosis: "Diagnóstico consultivo",
+  commercial_persuasion: "Persuasão comercial",
+  objections: "Tratamento de objeções",
+  personalization: "Personalização",
+  contextual_continuity: "Continuidade contextual",
+  factual_accuracy: "Precisão factual",
+  next_step: "Condução para avaliação ou agendamento",
+  human_handoff: "Transferência apropriada para a equipe",
+};
 const deliveryNames = {
   pending: "Aguardando envio",
   sending: "Envio em andamento",
@@ -47,6 +59,7 @@ const deliveryNames = {
   retryable: "Aguardando avaliação",
 };
 const errors = {
+  review_scope_unavailable: "Não foi possível verificar o escopo desta avaliação. Confira o provedor e tente novamente.",
   monthly_budget_requires_current_paused_policy:
     "Pause a operação e confira a política vigente e as pendências antes de aplicar o teto.",
   monthly_budget_clock_unverified:
@@ -270,7 +283,7 @@ function renderSummary(s) {
   const selected = s.provider_management?.selected || "waha";
   $("provider-select").value = selected;
   $("provider-description").textContent = selected === "ycloud"
-    ? "API oficial conectada. WhatsApp Business preservado no celular. Teste restrito ao contato autorizado; atendimento comercial fechado."
+    ? "API oficial YCloud selecionada. WhatsApp Business preservado no celular. Atendimento restrito aos contatos autorizados."
     : "Somente um provedor pode responder por vez. A troca exige pausa e diagnóstico da conta.";
   for (const action of ["reconnect", "disconnect"]) {
     document.querySelectorAll('[data-action="' + action + '"]').forEach(b => {
@@ -293,7 +306,8 @@ function renderSummary(s) {
     SCAN_QR_CODE: "Aguardando leitura do QR",
     WORKING: "WhatsApp conectado",
     FAILED: "Conexão interrompida",
-    UNAVAILABLE: "WAHA indisponível",
+    UNAVAILABLE: "Provedor indisponível",
+    UNVERIFIED: "Conexão ainda não verificada",
   };
   setBadge(
     "connection-badge",
@@ -468,10 +482,39 @@ function renderSummary(s) {
 }
 
 function renderYCloudAuthorization(s) {
+  const states = {
+    idle: ["A Lívia está disponível, aguardando mensagens.", "Atendimento autorizado no escopo atual."],
+    active: ["A Lívia está atendendo.", "Há uma resposta em preparação ou entrega."],
+    generating: ["A Lívia está preparando uma resposta.", "Geração em andamento. Aguarde a conclusão; não é uma pausa."],
+    manual_pause: ["A Lívia está pausada.", "Pausa registrada pelo operador ou pela inicialização."],
+    operational_failure: ["A Lívia precisa de uma verificação.", "Há uma pendência operacional. Confira os bloqueios antes de retomar."],
+    budget_exhausted: ["Novas gerações bloqueadas pelo orçamento.", "As reservas foram preservadas. Confira o saldo e os limites mensais."],
+    uncertain_delivery: ["Há uma entrega com resultado incerto.", "Não reenvie. Consulte a reconciliação e preserve o bloqueio."],
+    human_handoff: ["Há conversas com a equipe.", "Essas conversas permanecem pausadas até a retomada individual."],
+    connection_lost: ["A conexão com a YCloud precisa de verificação.", "O backend está disponível; a última verificação da conta falhou."],
+    authorization_blocked: ["O atendimento está bloqueado.", "Confira a política, a janela e os controles operacionais."],
+  };
+  const observed = states[s.operational_state];
+  if (observed) {
+    $("livia-state").textContent = observed[0];
+    $("state-description").textContent = observed[1];
+  }
+  $("open-activation").hidden = !s.paused || s.generation_in_progress;
+  const d = s.connection_diagnostics || {};
+  const observations = [
+    ["Backend", s.backend_available], ["Conta YCloud autenticada", d.ycloud_authenticated],
+    ["Número comercial validado", d.business_number_validated],
+    ["Webhook público", d.webhook_public_available], ["Cloudflare", d.cloudflare_available],
+    ["OpenAI disponível", d.openai_available], ["Atendimento autorizado", d.attendance_authorized],
+  ];
+  $("connection-diagnostics").hidden = false;
+  $("connection-diagnostics").textContent = observations.map(([label, value]) =>
+    label + ": " + (value === true ? "confirmado" : value === false ? "não disponível" : "não verificado")
+  ).join(" · ") + ". Testar conexão atualiza a observação da conta por 60 segundos.";
   $("audit-state-title").textContent = "AR-02 concluído · risco AUD-01 aceito";
   $("audit-state-description").textContent = "Cada envio exige autorização vinculada à mensagem e de uso único. O proprietário aceitou o risco de restauração conjunta; a independência administrativa permanece pendente.";
   if (s.operation_mode !== "continuous") return;
-  $("provider-description").textContent = "API oficial conectada. WhatsApp Business preservado no celular. Atendimento contínuo restrito aos contatos autorizados.";
+  $("provider-description").textContent = "API oficial YCloud. WhatsApp Business preservado no celular. Atendimento contínuo restrito aos contatos autorizados.";
   $("operation-mode").querySelector('[value="private"]').textContent = "Contatos autorizados";
   $("participant-label-text").textContent = "WhatsApp autorizado para atendimento";
   $("mode-description").textContent = "Lista de contatos preservada, com autorização contínua e orçamento mensal.";
@@ -479,9 +522,7 @@ function renderYCloudAuthorization(s) {
   const monthly = s.monthly_ai_budget;
   const policy = s.persistent_policy;
   const revoked = policy?.revoked;
-  $("state-description").textContent = s.active
-    ? "Atendimento contínuo pela YCloud, restrito aos contatos autorizados e ao orçamento mensal."
-    : "Política contínua preparada. A Lívia permanece pausada até a retomada.";
+  if (!observed) $("state-description").textContent = "Confira o estado operacional antes de retomar.";
   $("commercial-state").textContent = "Escopo restrito aos contatos já autorizados. Teto de IA: R$50 por mês. AR-02 concluído; risco AUD-01 aceito pelo proprietário.";
   $("open-activation").textContent = "Retomar Lívia";
   $("open-activation").disabled = !s.continuous_policy_ready || !monthly?.available;
@@ -735,6 +776,10 @@ async function saveKnowledge() {
   });
 }
 function renderVersions() {
+  const comparison = $("compare-against"), previous = comparison.value;
+  comparison.replaceChildren(new Option("Versão publicada atual", ""),
+    ...state.knowledge.versions.map((v) => new Option("Versão " + v.id, String(v.id))));
+  if ([...comparison.options].some((o) => o.value === previous)) comparison.value = previous;
   $("versions-list").replaceChildren(
     ...state.knowledge.versions.map((v) => {
       const row = node("div", null, "version-row");
@@ -751,7 +796,8 @@ function renderVersions() {
   );
 }
 async function selectVersion(id) {
-  const data = await api("/admin/knowledge/" + id);
+  const against = $("compare-against").value;
+  const data = await api("/admin/knowledge/" + id + (against ? "?against=" + against : ""));
   state.selectedVersion = data.snapshot;
   $("version-title").textContent =
     "Versão " +
@@ -759,7 +805,7 @@ async function selectVersion(id) {
     " · " +
     (data.snapshot.published ? "já publicada" : "em revisão");
   $("version-diff").textContent =
-    data.diff || "Esta versão coincide com a versão publicada.";
+    data.diff || "Esta versão coincide com a versão " + data.compared_with + ".";
   $("approval-area").hidden = false;
   $("publish-confirm").checked = false;
   $("publish-version").hidden = data.snapshot.published;
@@ -986,6 +1032,28 @@ async function loadConversations() {
             }),
           ),
         );
+      if (item.provider === "ycloud" && item.state === "unknown" && item.possible_submission && item.reconcilable_identity) {
+        const label = node("label", "ID original da mensagem na YCloud");
+        const input = document.createElement("input");
+        input.type = "text";
+        input.maxLength = 200;
+        input.autocomplete = "off";
+        label.append(input);
+        row.append(label, node("p", "Copie o ID do envio original na YCloud. A consulta deverá confirmar destinatário, texto e referência exatos. Ausência de prova mantém o bloqueio."));
+        const verify = button("Consultar evidência do envio original", () =>
+          work("Consultando evidência na YCloud…", async () => {
+            await api("/admin/reconciliation/" + item.id, {
+              confirmed: true, provider_message_id: input.value.trim(),
+              control_revision: state.summary?.control_revision,
+            });
+            notice("Evidência conferida. Nenhuma mensagem foi reenviada; a pausa foi preservada.");
+            await refresh();
+            await loadConversations();
+          }),
+        );
+        verify.disabled = !state.summary?.paused;
+        row.append(verify, node("small", "A verificação exige pausa global local e externa."));
+      }
       return row;
     }),
   );
@@ -1032,7 +1100,7 @@ async function selectConversation(id, scroll = true) {
       el.append(node("p", m.body));
       const meta = node("div", null, "message-meta");
       meta.append(
-        node("span", m.direction === "inbound" ? "Cliente" : "Lívia"),
+        node("span", m.source === "human" ? "Equipe" : m.direction === "inbound" ? "Cliente" : "Lívia"),
         node("span", date(m.created_at)),
       );
       if (m.delivery)
@@ -1040,7 +1108,7 @@ async function selectConversation(id, scroll = true) {
       if (m.latency_ms != null)
         meta.append(node("span", m.latency_ms + " ms · modelo"));
       el.append(meta);
-      if (m.direction === "outbound") {
+      if (m.direction === "outbound" && m.source !== "human") {
         const details = node("details"),
           summary = node("summary", "Fatos, intenção e versão"),
           t = m.trace;
@@ -1081,12 +1149,17 @@ async function selectConversation(id, scroll = true) {
                 t.personality_version,
             ),
           );
-          details.append(node("p", t.selected_facts ? "Fatos efetivamente usados:" : "Referências registradas nesta resposta histórica:"));
-          for (const f of t.facts)
+          const unverified = t.factual_verification === "not_performed" || t.response_mode === "llm";
+          details.append(node("p", unverified
+            ? "Redação livre do modelo: sem certificação factual semântica. Confira valores, condições e serviços nas referências."
+            : t.selected_facts ? "Fatos validados na resposta:" : "Referências registradas nesta resposta histórica:"));
+          for (const f of (t.facts || []))
             details.append(node("p", f.statement + " · " + f.id));
+          if (unverified && (t.model_declared_refs || []).length)
+            details.append(node("p", "Referências declaradas pelo modelo (não comprovadas): " + t.model_declared_refs.join(", ")));
           if (t.selected_facts) {
             const candidates = node("details");
-            candidates.append(node("summary", "Fatos candidatos selecionados"));
+            candidates.append(node("summary", "Fatos de referência fornecidos ao modelo"));
             for (const f of t.selected_facts)
               candidates.append(node("p", f.statement + " · " + f.id));
             details.append(candidates);
@@ -1105,6 +1178,7 @@ async function selectConversation(id, scroll = true) {
             () => {
               state.feedbackMessage = m.id;
               $("feedback-form").reset();
+              renderReviewScores();
               $("feedback-dialog").showModal();
             },
             "text-button",
@@ -1365,12 +1439,30 @@ $("feedback-form").addEventListener("submit", (e) => {
       rating: $("feedback-rating").value,
       ideal: $("feedback-ideal").value,
       note: $("feedback-note").value,
+      scores: Object.fromEntries([...document.querySelectorAll("[data-review-score]")]
+        .filter((input) => input.value !== "")
+        .map((input) => [input.dataset.reviewScore, Number(input.value)])),
     });
     $("feedback-dialog").close();
     notice(
       "Avaliação salva para revisão e regressão. O Knowledge não foi alterado.",
     );
   });
+});
+function renderReviewScores() {
+  const fieldset = $("feedback-scores");
+  fieldset.querySelectorAll("label").forEach((label) => label.remove());
+  for (const [key, name] of Object.entries(reviewAspects)) {
+    const label = node("label", name), select = node("select");
+    select.dataset.reviewScore = key;
+    select.append(new Option("Sem nota / não se aplica", ""),
+      ...[1, 2, 3, 4, 5].map((score) => new Option(String(score), String(score))));
+    label.append(select);
+    fieldset.append(label);
+  }
+}
+$("compare-against").addEventListener("change", () => {
+  if (state.selectedVersion) selectVersion(state.selectedVersion.id).catch((error) => notice(error.message));
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) clearQR();

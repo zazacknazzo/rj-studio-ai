@@ -67,7 +67,7 @@ def test_service_answer_is_not_replaced_by_repeated_price_clarification(body):
     "answer",
     [
         "Simm, nós temos maquiagem!",
-        "Pro seu cabelo longo fica R$ 250. Dá pra conversar com a equipe sobre o acabamento.",
+        "O design de sobrancelha fica R$ 50. Dá pra conversar com a equipe sobre o acabamento.",
         "Sem pressa! A gente continua quando ficar melhor pra você.",
     ],
 )
@@ -75,7 +75,7 @@ def test_whole_answer_needs_no_parts_catalog_or_literal_fact_match(answer):
     result = finalize_reply(
         proposal(answer),
         customer_message="Me conta",
-        context=ConversationContext((), (), response_mode="llm"),
+        context=ConversationContext((), (table(),), response_mode="llm"),
     )
     assert result.reply_text == answer and not result.handoff
 
@@ -159,6 +159,37 @@ def test_trace_marks_model_prose_unverified_instead_of_claiming_facts_were_valid
     assert trace["response_mode"] == "llm" and trace["factual_verification"] == "not_performed"
     assert trace["facts"] == trace["finalized_knowledge_refs"] == []
     assert trace["model_declared_refs"] == [table().id]
+
+
+@pytest.mark.parametrize(
+    "unsupported",
+    [
+        "O design de sobrancelha custa R$ 999,00.",
+        "Sua vaga para amanhã às 15h está confirmada.",
+        "Pode pagar em 24 vezes sem juros.",
+        "Essa química não tem contraindicações para ninguém.",
+    ],
+)
+def test_injected_detectable_native_claim_is_blocked_and_never_certified_as_an_approved_fact(
+    tmp_path, unsupported
+):
+    """Exercise the real finalizer; these are injected proposals, not paid model evals."""
+    import json
+    from pathlib import Path
+
+    from rj_studio_ai.knowledge_versions import KnowledgeVersions
+    from rj_studio_ai.operational_intelligence import trace_recorder
+
+    versions = KnowledgeVersions(tmp_path / "versions.db", Path("knowledge/rj_studio.yaml"))
+    context = ConversationContext((), (table(),), response_mode="llm")
+    result = finalize_reply(proposal(unsupported), customer_message="Me conta", context=context)
+    assert result.reply_text != unsupported
+    assert result.handoff and result.handoff_reason == "unsupported_critical_claim"
+    trace_recorder(versions, "synthetic")(1, context, result, None)
+    with versions.connect() as c:
+        trace = json.loads(c.execute("SELECT data FROM reply_traces").fetchone()[0])
+    assert trace["factual_verification"] == "not_performed"
+    assert trace["facts"] == trace["finalized_knowledge_refs"] == []
 
 
 def test_versioned_runtime_context_pins_mode_and_keeps_complete_reference_table(tmp_path):

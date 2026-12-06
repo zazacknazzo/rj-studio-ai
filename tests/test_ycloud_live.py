@@ -236,6 +236,12 @@ def post(client, raw):
     )
 
 
+def process_ready(app):
+    """Advance only the batching clock; exercise the unchanged production runner."""
+    app.state.store.list_pending_generations(now=datetime.now(UTC) + timedelta(seconds=3))
+    return app.state.processing.run_once()
+
+
 def test_real_composition_dedup_memory_delivery_and_human_pause(tmp_path):
     settings, app, generator, api = composition(tmp_path)
     auth = {"Authorization": "Bearer " + OPERATOR}
@@ -247,20 +253,20 @@ def test_real_composition_dedup_memory_delivery_and_human_pause(tmp_path):
     inbound = event()
     assert post(client, inbound).status_code == 204
     assert post(client, inbound).status_code == 204
-    app.state.processing.run_once()
+    process_ready(app)
     delivery = outbound.run_once()
     assert delivery.state.value == "accepted"
     assert len(api.sent) == 1 and api.sent[0]["externalId"]
     assert post(client, event("whatsapp.message.updated", identity="out-1")).status_code == 204
     assert post(client, event(identity="two")).status_code == 204
-    app.state.processing.run_once()
+    process_ready(app)
     outbound.run_once()
     assert len(generator.contexts) == 2
     assert len(generator.contexts[1].history) >= 2
     assert generator.contexts[1].knowledge_version is not None
     assert post(client, event("whatsapp.smb.message.echoes", identity="manual")).status_code == 204
     assert post(client, event(identity="three")).status_code == 204
-    app.state.processing.run_once()
+    process_ready(app)
     assert len(generator.contexts) == 2
     assert len(api.sent) == 2
     app.state.journal.close()
@@ -273,7 +279,7 @@ def test_opt_out_and_paused_restart_preserve_evidence(tmp_path):
     auth = {"Authorization": "Bearer " + OPERATOR}
     client.post("/ops/activate", headers=auth)
     assert post(client, event(text={"body": "Pare de me enviar mensagens"})).status_code == 204
-    app.state.processing.run_once()
+    process_ready(app)
     assert not generator.contexts and not api.sent
     # Release both lifetime resources explicitly because no lifespan was started.
     app.state.journal.close()
@@ -284,7 +290,7 @@ def test_opt_out_and_paused_restart_preserve_evidence(tmp_path):
     assert reopened.get("/ready", headers=auth).json()["paused"]
     assert reopened.post("/ops/activate", headers=auth).status_code == 200
     assert post(reopened, event(identity="after-restart")).status_code == 204
-    restarted.state.processing.run_once()
+    process_ready(restarted)
     assert not restarted.state.sender.api.sent
     restarted.state.journal.close()
     restarted.state.lease.close()
@@ -307,7 +313,7 @@ def owned_delivery(app):
         == 200
     )
     assert post(client, event()).status_code == 204
-    app.state.processing.run_once()
+    process_ready(app)
     claim = app.state.store.claim_next_delivery(provider="ycloud")
     assert claim is not None
     message = OutboundMessage(
@@ -545,7 +551,7 @@ def test_unknown_delivery_is_not_recovered_or_retried(tmp_path):
         client = TestClient(app)
         client.post("/ops/activate", headers={"Authorization": "Bearer " + OPERATOR})
         post(client, event())
-        app.state.processing.run_once()
+        process_ready(app)
         calls = []
 
         def exchange(request):
@@ -557,7 +563,7 @@ def test_unknown_delivery_is_not_recovered_or_retried(tmp_path):
         outcome = runner.run_once()
         assert outcome.state is DeliveryState.UNKNOWN
         assert runner.run_once() is None
-        assert app.state.processing.run_once() is None
+        assert process_ready(app) is None
         assert len(calls) == 1
     finally:
         app.state.journal.close()

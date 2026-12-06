@@ -135,6 +135,7 @@ class YCloudAdapter(InboundWebhookAdapter):
                 body = item["text"]["body"]
                 if not isinstance(body, str) or not body.strip() or len(body) > 16000:
                     raise ValueError()
+                body.encode("utf-8")
                 # wamid is stable even if provider emits another envelope/message ID.
                 event = InboundMessageReceived(
                     "ycloud",
@@ -145,7 +146,10 @@ class YCloudAdapter(InboundWebhookAdapter):
                     metadata=metadata,
                 )
             elif kind == "whatsapp.smb.message.echoes":
-                event = HumanMessageObserved("ycloud", identity, channel, customer, metadata)
+                text = item.get("text", {}).get("body") if item.get("type") == "text" else None
+                event = HumanMessageObserved(
+                    "ycloud", identity, channel, customer, metadata, body=text
+                )
             else:
                 status = item.get("status")
                 if status not in {"sent", "delivered", "read", "failed"}:
@@ -170,7 +174,10 @@ class YCloudAPI:
 
     def request(self, method, path, *, timeout=10, payload=None):
         # Supported account access is read-only. Outbound HTTP has one guarded API.
-        if method != "GET" or path != "whatsapp/phoneNumbers" or payload is not None:
+        read_only = path == "whatsapp/phoneNumbers" or re.fullmatch(
+            r"whatsapp/messages/[A-Za-z0-9_-]{1,200}", path
+        )
+        if method != "GET" or not read_only or payload is not None:
             raise OutboundPermanentError("ycloud_guarded_submission_required")
         return self._exchange(method, path, timeout=timeout)
 
@@ -211,6 +218,17 @@ class YCloudAPI:
         ):
             raise ValueError("ycloud_coexistence_unverified")
         return {"connected": True, "coexistence": True, "quality": item.get("qualityRating")}
+
+    def message(self, identity):
+        if not isinstance(identity, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", identity):
+            raise ValueError("ycloud_provider_message_identity_required")
+        response = self.request("GET", "whatsapp/messages/" + identity)
+        if response.status_code != 200:
+            raise ValueError("ycloud_reconciliation_evidence_unavailable")
+        result = response.json()
+        if not isinstance(result, dict):
+            raise ValueError("ycloud_reconciliation_evidence_unavailable")
+        return result
 
 
 def encode_message(message):

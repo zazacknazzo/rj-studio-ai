@@ -1,5 +1,6 @@
 """Provider selection within the existing private console, preserving its intelligence UI."""
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -31,12 +32,26 @@ class ProviderConsoleRuntime(ConsoleRuntime):
         return self.versions.setting("selected_provider", "waha")
 
     @property
+    def trace_scopes(self):
+        return [self.scope] if self.selected_provider == "ycloud" else super().trace_scopes
+
+    @property
     def scope(self):
         if hasattr(self, "ycloud") and self.selected_provider == "ycloud":
-            try:
-                return self.backend("ready")["scope"]
-            except ConsoleOperationError:
-                return "ycloud-unavailable"
+            scope = {
+                "provider": "ycloud",
+                "sender": self.ycloud["ycloud_phone"],
+                "participants": sorted(self.ycloud["ycloud_participants"]),
+                "authorized_at": datetime.fromisoformat(
+                    self.ycloud["ycloud_authorized_at"]
+                ).isoformat(),
+                "authorized_until": datetime.fromisoformat(
+                    self.ycloud["ycloud_authorized_until"]
+                ).isoformat(),
+            }
+            return hashlib.sha256(
+                json.dumps(scope, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
         return super().scope
 
     def backend(self, path, *, payload=None, timeout=8):
@@ -239,7 +254,60 @@ class ProviderConsoleRuntime(ConsoleRuntime):
     def pending_reconciliations(self):
         if self.selected_provider != "ycloud":
             return super().pending_reconciliations()
-        return []  # Unknown YCloud outcomes require provider evidence, never a resend control.
+        with self.database() as c:
+            return [
+                {**dict(r), "causal_receipt": False, "provider": "ycloud", "diagnostic_only": True}
+                for r in c.execute(
+                    "SELECT d.id,d.state,d.created_at AS at,d.safe_error_code,"
+                    "d.submission_started_at IS NOT NULL AS possible_submission,"
+                    "d.payload_fingerprint IS NOT NULL AS reconcilable_identity,"
+                    "d.provider_message_id IS NOT NULL AS provider_identity_known "
+                    "FROM outbound_deliveries d WHERE d.provider='ycloud' "
+                    "AND d.state IN ('unknown','sending','failed') ORDER BY d.id DESC LIMIT 100"
+                )
+            ]
+
+    def messages(self, opaque_id):
+        rows = super().messages(opaque_id)
+        if self.selected_provider != "ycloud":
+            return rows
+        with self.database() as c:
+            human = [
+                {
+                    "id": "human-" + str(r["id"]),
+                    "direction": "outbound",
+                    "source": "human",
+                    "body": r["body"],
+                    "created_at": r["received_at"],
+                    "trace": None,
+                }
+                for r in c.execute(
+                    "SELECT h.id,h.body,h.received_at FROM human_message_context h "
+                    "JOIN conversation_operation_ids ids USING(conversation_id) "
+                    "WHERE ids.opaque_id=? AND h.provider='ycloud' "
+                    "AND NOT EXISTS (SELECT 1 FROM outbound_deliveries d "
+                    "WHERE d.provider=h.provider AND d.provider_channel_id=h.channel_id "
+                    "AND d.provider_message_id=h.provider_message_id) "
+                    "ORDER BY h.received_at DESC,h.id DESC LIMIT 200",
+                    (opaque_id,),
+                )
+            ]
+        return sorted([*rows, *human], key=lambda r: r["created_at"])[-200:]
+
+    def reconcile(self, delivery_id, *, provider_message_id=None, control_revision=None):
+        if self.selected_provider != "ycloud":
+            return super().reconcile(delivery_id)
+        if not isinstance(provider_message_id, str) or not provider_message_id:
+            raise ConsoleOperationError("ycloud_provider_evidence_required")
+        return self.backend(
+            f"ops/reconciliation/{delivery_id}",
+            payload={
+                "confirmed": True,
+                "provider_message_id": provider_message_id,
+                "control_revision": control_revision,
+            },
+            timeout=20,
+        )
 
     def summary(self):
         if self.selected_provider != "ycloud":
@@ -270,11 +338,23 @@ class ProviderConsoleRuntime(ConsoleRuntime):
             "active": ready["egress"],
             "operation_revision": self.operation_revision,
             "connection": {
-                "status": "WORKING" if available else "UNAVAILABLE",
+                "status": "UNAVAILABLE"
+                if not available
+                else (
+                    "WORKING"
+                    if (ready.get("connection_diagnostics") or {}).get("business_number_validated")
+                    else "FAILED"
+                    if (ready.get("connection_diagnostics") or {}).get("account_error")
+                    else "UNVERIFIED"
+                ),
                 "number": self.ycloud["ycloud_phone"],
                 "expected_number": self.ycloud["ycloud_phone"],
-                "identity_verified": available,
-                "coexistence": True,
+                "identity_verified": bool(
+                    (ready.get("connection_diagnostics") or {}).get("business_number_validated")
+                ),
+                "coexistence": (ready.get("connection_diagnostics") or {}).get(
+                    "coexistence_verified"
+                ),
             },
             "participant": self.ycloud["ycloud_participants"][0],
             "conversation_records_available": True,
@@ -316,6 +396,12 @@ class ProviderConsoleRuntime(ConsoleRuntime):
             ).fetchone()
             result["usage"] = {"input_tokens": usage[0], "output_tokens": usage[1]}
         result["operation_diagnostics"] = self.operation_diagnostics(result)
+        if ready.get("generation_in_progress"):
+            result["operation_diagnostics"]["blockers"] = [
+                b
+                for b in result["operation_diagnostics"]["blockers"]
+                if b["code"] not in {"unresolved_model_call", "egress_not_enabled"}
+            ]
         if ready.get("operation_mode") == "continuous":
             # Legacy diagnostics describe lifetime test caps; these are monthly.
             monthly = result["monthly_ai_budget"] or {}

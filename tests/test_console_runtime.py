@@ -232,6 +232,10 @@ def test_message_metadata_exposes_observed_usage_and_real_attempts(runtime):
             delivery_state=DeliveryState.PENDING,
         )
         opaque = store.automation_identifier(claim.inbound_message_id)
+        bridge.config["parent_scopes"] = ["old-synthetic-scope"]
+        bridge.versions.trace(bridge.scope, claim.inbound_message_id, {"source": "current"})
+        # A later write in an ancestor must not replace this account's evidence.
+        bridge.versions.trace("old-synthetic-scope", claim.inbound_message_id, {"source": "old"})
         messages = bridge.messages(opaque)
         response = next(m for m in messages if m["direction"] == "outbound")
         assert response["model"] == "synthetic-model" and response["model_provider"] == "openai"
@@ -239,6 +243,34 @@ def test_message_metadata_exposes_observed_usage_and_real_attempts(runtime):
         assert response["estimated_cost_microusd"] is None
         assert response["delivery_attempts"] == 0 and response["delivery"] == "pending"
         assert response["delivery_block_reason"] is None
+        assert response["trace"] == {"source": "current"}
+
+        from rj_studio_ai.ycloud_console import ProviderConsoleRuntime
+
+        class SyntheticYCloudView(ProviderConsoleRuntime):
+            def __init__(self):
+                self.versions = bridge.versions
+                self.config = {"parent_scopes": [bridge.scope, "old-synthetic-scope"]}
+                self.ycloud = {}
+
+            @property
+            def scope(self):
+                return "synthetic-ycloud-scope"
+
+            def database(self):
+                return bridge.database()
+
+        bridge.versions.set_setting("selected_provider", "ycloud")
+        view = SyntheticYCloudView()
+        response_without_trace = next(
+            m for m in view.messages(opaque) if m["direction"] == "outbound"
+        )
+        assert response_without_trace["trace"] is None
+        bridge.versions.trace(
+            "synthetic-ycloud-scope", claim.inbound_message_id, {"source": "ycloud"}
+        )
+        response_with_trace = next(m for m in view.messages(opaque) if m["direction"] == "outbound")
+        assert response_with_trace["trace"] == {"source": "ycloud"}
         assert not any(
             "key" in key or "token" in key
             for key in response

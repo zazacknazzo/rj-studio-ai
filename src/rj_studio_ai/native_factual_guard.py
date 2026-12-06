@@ -1,0 +1,117 @@
+"""Bounded vetoes for free prose, never a semantic certificate or wording engine.
+
+Only approved, selected Knowledge supplies commercial numeric evidence. Model
+references, examples and conversation history cannot authorize values. Recognized
+operation confirmations are impossible in V1 (there is no booking/payment writer).
+Unknown paraphrases and relationships between a value and a service still require
+human review; this module deliberately does not claim to solve general entailment.
+"""
+
+import re
+from decimal import Decimal, InvalidOperation
+
+from rj_studio_ai.conversational_surface import normalized
+from rj_studio_ai.salon_knowledge import SalonKnowledgeCategory, SalonKnowledgeStatus
+
+_NUMBER = r"\d+(?:[.,]\d+)*"
+_MONEY = re.compile(
+    rf"(?P<currency>r\$|brl|us\$|usd|€|eur|£|gbp)\s*(?P<prefix>{_NUMBER})"
+    rf"|(?P<suffix>{_NUMBER})\s*(?P<unit>reais|real|dolares|euros)\b"
+    rf"|\b(?:custa|custam|fica(?: em| por)?|valor (?:e|de)|preco (?:e|de))"
+    rf"\s+(?P<implicit>{_NUMBER})\b"
+)
+_INSTALLMENTS = re.compile(rf"\b({_NUMBER})\s*(?:x\b|vezes\b|parcelas?\b)")
+_PERCENT = re.compile(rf"\b({_NUMBER})\s*%")
+_PAYMENT_TERMS = (
+    r"\bsem juros\b",
+    r"\bsem taxas?\b",
+    r"\bpix\b",
+    r"\bcartao\b",
+    r"\bdinheiro\b",
+)
+_WORD_MONEY = re.compile(
+    r"\b(?:um|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|vinte|trinta|"
+    r"quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|trezentos|"
+    r"quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|mil)"
+    r"(?:\s+(?:e\s+)?[a-z]+){0,4}\s+reais\b"
+)
+_CONFIRMATION = re.compile(
+    r"\b(?:agendei|reservei|remarquei|cancelei|reservamos|temos vaga|temos horario|pode vir)\b"
+    r"|\b(?:vaga|horario|agendamento|reserva|cancelamento|alteracao|pagamento|pix|reembolso)\b"
+    r"[^.!?;\n]{0,55}\b(?:confirmad\w*|reservad\w*|agendad\w*|garantid\w*|disponiv(?:el|eis)|"
+    r"realizad\w*|concluid\w*|efetuad\w*|recebid\w*|quitad\w*)\b"
+    r"|\b(?:ja )?(?:esta|ficou|deixei|foi|tudo) (?:agendad\w*|reservad\w*|confirmad\w*|pago)\b"
+    r"|\b(?:recebi|processei|efetuei|confirmei)\s+(?:seu |sua |o |a )?"
+    r"(?:pagamento|pix|reembolso|agendamento|reserva)\b"
+)
+_UNIVERSAL_SAFETY = re.compile(
+    r"\bnao (?:tem|ha|existem?) (?:nenhuma )?contraindicac\w*\b"
+    r"|\b(?:totalmente seguro|sem (?:qualquer )?risco|nao causa dano|resultado garantido)\b"
+)
+
+
+def _amount(value):
+    if "," in value:
+        value = value.replace(".", "").replace(",", ".")
+    elif value.count(".") > 1 or re.fullmatch(r"\d{1,3}(?:\.\d{3})+", value):
+        value = value.replace(".", "")
+    try:
+        amount = Decimal(value)
+    except InvalidOperation:
+        return None
+    return amount if amount.as_tuple().exponent >= -2 else None
+
+
+def _money(text):
+    values = set()
+    for match in _MONEY.finditer(text):
+        currency = match["currency"] or match["unit"] or "brl"
+        currency = {
+            "r$": "brl",
+            "real": "brl",
+            "reais": "brl",
+            "us$": "usd",
+            "dolares": "usd",
+            "€": "eur",
+            "euros": "eur",
+            "£": "gbp",
+        }.get(currency, currency)
+        value = _amount(match["prefix"] or match["suffix"] or match["implicit"])
+        values.add((currency, value))
+    return values
+
+
+def native_factual_violation(text, facts):
+    """Return a finite veto reason, or None without certifying the remaining text."""
+    value = normalized(text)
+    # Negation is not generally understood: conservative false positives are
+    # preferable to authorizing an invented executed operation. Normal next-step
+    # wording such as 'a equipe vai confirmar a disponibilidade' remains free.
+    if _CONFIRMATION.search(value):
+        return "unavailable_operational_confirmation"
+    if _UNIVERSAL_SAFETY.search(value):
+        return "unsafe_universal_technical_claim"
+    approved = [
+        normalized(f.statement)
+        for f in facts
+        if f.status is SalonKnowledgeStatus.APPROVED
+        and f.category in {SalonKnowledgeCategory.PRICE, SalonKnowledgeCategory.POLICY}
+    ]
+    approved_money = {amount for statement in approved for amount in _money(statement)}
+    proposed_money = _money(value)
+    if not proposed_money <= approved_money or any(amount is None for _, amount in proposed_money):
+        return "unsupported_monetary_amount"
+    if any(match.group() not in "\n".join(approved) for match in _WORD_MONEY.finditer(value)):
+        return "unsupported_monetary_amount"
+    for pattern in (_INSTALLMENTS, _PERCENT):
+        proposed = {_amount(m[1]) for m in pattern.finditer(value)}
+        supported = {_amount(m[1]) for statement in approved for m in pattern.finditer(statement)}
+        if not proposed <= supported or None in proposed:
+            return "unsupported_payment_term"
+    if any(
+        re.search(pattern, value)
+        and not any(re.search(pattern, statement) for statement in approved)
+        for pattern in _PAYMENT_TERMS
+    ):
+        return "unsupported_payment_term"
+    return None

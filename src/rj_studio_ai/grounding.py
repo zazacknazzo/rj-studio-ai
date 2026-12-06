@@ -31,6 +31,7 @@ from rj_studio_ai.llm_decision import (
     uses_agentic_surface,
     validate_llm_decision,
 )
+from rj_studio_ai.native_factual_guard import native_factual_violation
 from rj_studio_ai.salon_knowledge import SalonKnowledgeCategory, SalonKnowledgeStatus
 
 
@@ -50,8 +51,10 @@ def finalize_reply(
     if required_reason is not None:
         return _clarify(decision, customer_message, required_reason)
     if context.response_mode == "llm":
-        # Owner-authorized unverified prose. Do not run this through the literal
-        # factual renderer, question templates or durable intake question policy.
+        # Preserve free prose while vetoing recognized unsupported numeric claims
+        # and actions V1 cannot execute. This is not semantic fact certification.
+        if native_factual_violation(decision.reply_text, facts.values()) is not None:
+            return _clarify(decision, customer_message, "unsupported_critical_claim")
         try:
             LiviaPersona().validate_agentic_reply(customer_message, decision.reply_text)
         except PersonaValidationError:

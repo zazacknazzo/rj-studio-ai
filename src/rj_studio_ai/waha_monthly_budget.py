@@ -6,6 +6,7 @@ The lifetime authorization remains an independent, stricter fence.
 
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from threading import Lock
 from time import monotonic
 from zoneinfo import ZoneInfo
 
@@ -76,10 +77,20 @@ class VerifiedBudgetClock:
 
     def __init__(self):
         self.sample = None
+        self._lock = Lock()
+        self._retry_after = 0
 
     def __call__(self):
+        # Polling and status readers share one clock. A failed time authority
+        # must deny reservations without spawning a new HTTPS request per poll.
+        with self._lock:
+            return self._current()
+
+    def _current(self):
         now = monotonic()
         if self.sample is None or not 0 <= now - self.sample[1] < 300:
+            if now < self._retry_after:
+                raise MonthlyBudgetError("monthly_budget_clock_unverified")
             started = monotonic()
             try:
                 with httpx.Client(trust_env=False, timeout=3, follow_redirects=False) as client:
@@ -92,6 +103,8 @@ class VerifiedBudgetClock:
                 if monotonic() - started > 3:
                     raise ValueError()
             except (httpx.HTTPError, KeyError, ValueError, TypeError, OverflowError):
+                self._retry_after = monotonic() + 5
                 raise MonthlyBudgetError("monthly_budget_clock_unverified") from None
             self.sample = at_ms, monotonic()
+            self._retry_after = 0
         return self.sample[0] + int((monotonic() - self.sample[1]) * 1000)

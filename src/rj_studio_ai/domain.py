@@ -124,19 +124,26 @@ class DeliveryStatusReceived:
 
 @dataclass(frozen=True, slots=True)
 class HumanMessageObserved:
-    """Outbound human activity without Customer input or AI Reply content."""
+    """Outbound human activity; optional text is history, never Customer input."""
 
     provider: str
     provider_message_id: str
     channel_id: str
     customer_address: str
     metadata: ProviderEventMetadata
+    body: str | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _require_identifiers(
             self.provider, self.provider_message_id, self.channel_id, self.customer_address
         )
         _require_origin(self.metadata, EventOrigin.HUMAN_OPERATOR)
+        if self.body is not None and (
+            not isinstance(self.body, str) or not self.body.strip() or len(self.body) > 16000
+        ):
+            raise ValueError("Invalid human Message text")
+        if self.body is not None:
+            self.body.encode("utf-8")
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,6 +295,7 @@ class OutboundMessage:
 class MessageRecord:
     direction: str
     body: str
+    source: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

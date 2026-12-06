@@ -146,7 +146,10 @@ class TelnyxMessageAdapter(InboundWebhookAdapter):
                 message_occurred_at=_source_time(body.get("timestamp"), occurred_at),
             )
             if echo:
-                event = HumanMessageObserved("telnyx", message_id, channel, customer, metadata)
+                text = body.get("text", {}).get("body") if body.get("type") == "text" else None
+                event = HumanMessageObserved(
+                    "telnyx", message_id, channel, customer, metadata, body=text
+                )
             elif body.get("type") in ("edit", "revoke"):
                 kind = body["type"]
                 change = body[kind]

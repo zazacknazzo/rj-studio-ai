@@ -165,3 +165,89 @@ def test_handoff_release_requires_explicit_review_and_keeps_episode_binding(cons
     assert calls == [
         (f"ops/conversations/{opaque}/release-handoff", {"payload": {**payload, "confirmed": True}})
     ]
+
+
+def test_review_freezes_reply_context_versions_and_scores_without_publishing(console):
+    client, runtime, _ = console
+    headers, _ = sign_in(client, runtime)
+    before = runtime.versions.get()
+    trace = {
+        "personality_version": 1,
+        "knowledge_version": 1,
+        "response_mode": "llm",
+        "factual_verification": "not_performed",
+        "selected_facts": [],
+    }
+    rows = [
+        {"id": 1, "direction": "inbound", "body": "Quanto custa?"},
+        {
+            "id": 2,
+            "direction": "outbound",
+            "body": "Resposta sintética incorreta.",
+            "reply_to": 1,
+            "delivery": "delivered",
+            "trace": trace,
+        },
+    ]
+    runtime.messages = lambda opaque: rows if opaque == "a" * 32 else []
+    request = {
+        "conversation_id": "a" * 32,
+        "message_id": 2,
+        "rating": "correction",
+        "ideal": "Consultar apenas o preço aprovado.",
+        "scores": {"factual_accuracy": 1},
+    }
+    assert client.post("/admin/feedback", json=request, headers=headers).status_code == 200
+    rows[1]["body"] = "Mensagem alterada após revisão."
+    trace["personality_version"] = 99
+    case = client.get("/admin/regressions").json()["cases"][0]
+    assert case["evidence"]["input"] == "Quanto custa?"
+    assert case["evidence"]["response"] == "Resposta sintética incorreta."
+    assert case["evidence"]["trace"]["personality_version"] == 1
+    assert case["evidence"]["requires_sanitization_before_sharing"] is True
+    assert case["scores"] == {"factual_accuracy": 1}
+    assert runtime.versions.get() == before
+    assert client.get("/admin/reviews").json()["reviews"][0] == case
+    request["conversation_id"] = "b" * 32
+    assert client.post("/admin/feedback", json=request, headers=headers).status_code == 404
+    assert len(runtime.versions.reviews(runtime.scope)) == 1
+
+
+def test_review_bad_scores_and_wrong_reply_do_not_create_feedback(console):
+    client, runtime, _ = console
+    headers, _ = sign_in(client, runtime)
+    runtime.messages = lambda opaque: [{"id": 2, "direction": "outbound", "body": "Sintética"}]
+    result = client.post(
+        "/admin/feedback",
+        json={
+            "conversation_id": "a" * 32,
+            "message_id": 2,
+            "rating": "good",
+            "scores": {"empathy": True},
+        },
+        headers=headers,
+    )
+    assert result.status_code == 422
+    assert runtime.versions.reviews(runtime.scope) == []
+    client.cookies.clear()
+    for path in ("/admin/reviews", "/admin/regressions"):
+        assert client.get(path).status_code == 401
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"message_id": True},
+        {"rating": []},
+        {"ideal": None},
+        {"scores": []},
+        {"conversation_id": "invalid"},
+    ],
+)
+def test_malformed_review_is_rejected_without_reading_or_writing_customer_context(console, changes):
+    client, runtime, _ = console
+    headers, _ = sign_in(client, runtime)
+    runtime.messages = lambda opaque: pytest.fail("invalid review must not read customer context")
+    request = {"conversation_id": "a" * 32, "message_id": 2, "rating": "good", **changes}
+    assert client.post("/admin/feedback", json=request, headers=headers).status_code == 422
+    assert runtime.versions.reviews(runtime.scope) == []

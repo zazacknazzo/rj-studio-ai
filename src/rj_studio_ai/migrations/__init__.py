@@ -78,6 +78,48 @@ class MigrationManager:
 
     @staticmethod
     def _schema_matches(connection: Connection, inspector: Inspector) -> bool:
+        if "ycloud_reconciliation_evidence" not in inspector.get_table_names():
+            return False
+        if {
+            column["name"] for column in inspector.get_columns("ycloud_reconciliation_evidence")
+        } != {
+            "delivery_id",
+            "submission_key",
+            "provider_message_id",
+            "request_digest",
+            "evidence_digest",
+            "control_revision",
+            "observed_at",
+        }:
+            return False
+        if not {
+            "ycloud_submitted_identity_immutable",
+            "ycloud_submitted_body_immutable",
+            "ycloud_reconciliation_requires_submission",
+            "ycloud_reconciliation_evidence_no_update",
+            "ycloud_reconciliation_evidence_no_delete",
+        }.issubset(
+            {
+                row[0]
+                for row in connection.exec_driver_sql(
+                    "SELECT name FROM sqlite_master WHERE type='trigger'"
+                )
+            }
+        ):
+            return False
+        if "human_message_context" not in inspector.get_table_names():
+            return False
+        if {column["name"] for column in inspector.get_columns("human_message_context")} != {
+            "id",
+            "conversation_id",
+            "provider",
+            "provider_message_id",
+            "channel_id",
+            "body",
+            "occurred_at",
+            "received_at",
+        }:
+            return False
         if "waha_reconciliation_evidence" not in inspector.get_table_names():
             return False
         if {column["name"] for column in inspector.get_columns("waha_reconciliation_evidence")} != {

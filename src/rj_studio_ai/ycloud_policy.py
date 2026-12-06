@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from rj_studio_ai.generation import GenerationFailure
@@ -99,9 +100,20 @@ class YCloudJournal(WahaSafetyJournal):
 
     def _state(self):
         super()._state()
+        self.admission_after = None
         policy, revoked = None, False
         usage = {"calls": 0, "tokens": 0, "microusd": 0}
         for entry in self.entries:
+            if entry["kind"] == "ycloud_admission_cutoff":
+                try:
+                    cutoff = datetime.fromisoformat(entry["after"])
+                    if cutoff.utcoffset() is None or (
+                        self.admission_after is not None and cutoff < self.admission_after
+                    ):
+                        raise ValueError()
+                    self.admission_after = cutoff
+                except (ValueError, KeyError, TypeError):
+                    raise WahaSafetyError("ycloud_admission_history_invalid") from None
             if entry["kind"] == "reserve":
                 usage["calls"] += 1
                 usage["tokens"] += entry["tokens"]
@@ -135,6 +147,16 @@ class YCloudJournal(WahaSafetyJournal):
             return self.budget_last_at <= at < self.monthly_budget["valid_until"]
         except MonthlyBudgetError:
             return False
+
+    def change(self, action, participant=None):
+        with self.lock:
+            if action == "resume":
+                self.refresh()
+                cutoff = max(
+                    self.admission_after or datetime.min.replace(tzinfo=UTC), datetime.now(UTC)
+                )
+                self.append({"kind": "ycloud_admission_cutoff", "after": cutoff.isoformat()})
+            return super().change(action, participant)
 
     def permits_generation(self, participant):
         with self.lock:

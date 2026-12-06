@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import os
+import sqlite3
 from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -25,10 +26,11 @@ from rj_studio_ai.domain import InboundMessageReceived
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.knowledge_versions import KnowledgeVersions, LiveKnowledge
 from rj_studio_ai.operational_intelligence import (
-    OperationalControlsMixin,
+    MessageBatchingMixin,
     VersionedContext,
     trace_recorder,
 )
+from rj_studio_ai.operational_status import ObservedGenerator, ycloud_status
 from rj_studio_ai.persistence import DeliveryState, PersistenceUnavailable
 from rj_studio_ai.processing import ProcessingExecutor, ProcessingRunner
 from rj_studio_ai.providers.base import (
@@ -57,6 +59,7 @@ from rj_studio_ai.ycloud_policy import (
     propose_policy,
     validate_policy,
 )
+from rj_studio_ai.ycloud_reconciliation import reconcile_ycloud
 
 
 class YCloudSettings(WahaSettings):
@@ -132,8 +135,10 @@ class YCloudWitness:
         )
 
 
-class YCloudStore(OperationalControlsMixin, WahaConversationStore):
+class YCloudStore(MessageBatchingMixin, WahaConversationStore):
     """Reuse sealed SQLite plus the same claim/CAS/handoff gates used by Telnyx."""
+
+    batching_provider = "ycloud"
 
     def __init__(self, path, *, journal, settings, witness):
         super().__init__(path, journal=journal)
@@ -143,7 +148,25 @@ class YCloudStore(OperationalControlsMixin, WahaConversationStore):
 
     def initialize(self):
         self._submission_permits.clear()
-        return super().initialize()
+        result = super().initialize()
+        self.suppress_unstarted_generations()
+        return result
+
+    def suppress_unstarted_generations(self):
+        """Pause/boot never revives old, unstarted Customer work on activation."""
+        with self.journal.lock, self._connect() as c:
+            c.execute(
+                "UPDATE message_processing SET state='suppressed',updated_at=? "
+                "WHERE state='retryable' AND attempt_count=0 AND inbound_message_id IN "
+                "(SELECT id FROM messages WHERE provider='ycloud' AND direction='inbound')",
+                (datetime.now(UTC).isoformat(),),
+            )
+
+    def record_webhook_events(self, events, **kwargs):
+        with self.journal.lock:
+            kwargs["suppress_generation"] = self.journal.paused
+            kwargs["generation_admission_after"] = self.journal.admission_after
+            return super().record_webhook_events(events, **kwargs)
 
     def active(self):
         if self.settings.ycloud_operation_mode == "continuous":
@@ -159,19 +182,24 @@ class YCloudStore(OperationalControlsMixin, WahaConversationStore):
             self.journal.monthly_budget_status() or {}
         ).get("available"):
             return []
+        pending = super().list_pending_generations(**kwargs)
+        if not pending:
+            return []
         with self._connect() as connection:
             rows = connection.execute(
                 "SELECT m.id,v.customer_address FROM messages m "
-                "JOIN conversations v ON v.id=m.conversation_id WHERE m.provider='ycloud'"
+                "JOIN conversations v ON v.id=m.conversation_id "
+                "JOIN message_processing p ON p.inbound_message_id=m.id "
+                "WHERE m.provider='ycloud' AND p.state IN ('retryable','processing')"
             ).fetchall()
-        eligible = {
-            identity for identity, customer in rows if self.journal.permits_generation(customer)
+        # Each check replays the authenticated journal. Terminal history and
+        # multiple fragments of one Customer must not multiply that work on
+        # every executor poll. Submission still revalidates all current gates.
+        allowed = {
+            customer: self.journal.permits_generation(customer) for customer in {r[1] for r in rows}
         }
-        return [
-            c
-            for c in super().list_pending_generations(**kwargs)
-            if c.inbound_message_id in eligible
-        ]
+        eligible = {identity for identity, customer in rows if allowed[customer]}
+        return [c for c in pending if c.inbound_message_id in eligible]
 
     def generation_channel_is_available(self, **kwargs):
         return self.active() and super().generation_channel_is_available(**kwargs)
@@ -238,6 +266,7 @@ class YCloudStore(OperationalControlsMixin, WahaConversationStore):
               AND v.customer_address=? AND outbound.body=? AND d.submission_key=?
               AND d.submission_key IS NOT NULL AND d.attempt_count=1
               AND d.lease_expires_at>? AND (d.submission_started_at IS NOT NULL)=?
+              AND (?=0 OR d.payload_fingerprint=?)
               AND outbound.direction='outbound' AND outbound.provider='ycloud'
               AND inbound.direction='inbound' AND inbound.provider='ycloud'
               AND inbound.conversation_id=outbound.conversation_id AND p.state='completed'
@@ -299,6 +328,8 @@ class YCloudStore(OperationalControlsMixin, WahaConversationStore):
                 datetime.now(UTC).isoformat(),
                 started,
                 started,
+                hashlib.sha256(encode_message(message)).hexdigest(),
+                started,
             ),
         ).fetchone()
 
@@ -307,6 +338,7 @@ class YCloudStore(OperationalControlsMixin, WahaConversationStore):
     ):
         del now  # Strict live authorization always uses the current clock.
         with self.journal.lock:
+            self._cancel_stale_unsent()
             if message is None or http_request is not None or not self.eligible(message):
                 return False
             with self._connect() as c:
@@ -317,9 +349,16 @@ class YCloudStore(OperationalControlsMixin, WahaConversationStore):
                     return False
                 stamp = datetime.now(UTC).isoformat()
                 c.execute(
-                    "UPDATE outbound_deliveries SET submission_started_at=?,first_submission_at=? "
+                    "UPDATE outbound_deliveries SET submission_started_at=?,first_submission_at=?,"
+                    "payload_fingerprint=? "
                     "WHERE id=? AND owner_token=?",
-                    (stamp, stamp, delivery_id, owner_token),
+                    (
+                        stamp,
+                        stamp,
+                        hashlib.sha256(encode_message(message)).hexdigest(),
+                        delivery_id,
+                        owner_token,
+                    ),
                 )
                 c.execute(
                     "UPDATE delivery_attempts SET submission_started_at=? "
@@ -459,6 +498,19 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         if continuous
         else WitnessedGenerator(BudgetedOpenAI(s, journal), witness)
     )
+    generator = ObservedGenerator(generator)
+    diagnostics = {"account": None, "checked_at": None, "error": None}
+
+    def probe_account():
+        diagnostics["checked_at"] = datetime.now(UTC).isoformat()
+        try:
+            result = api.account(s.ycloud_phone, s.ycloud_waba_id)
+        except (ValueError, httpx.HTTPError):
+            diagnostics.update(account=None, error="ycloud_connection_unverified")
+            raise HTTPException(503, "ycloud_connection_unverified") from None
+        diagnostics.update(account=result, error=None)
+        return result
+
     responder = MessageResponder(
         store=store,
         generator=generator,
@@ -524,11 +576,58 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
     def ready():
         journal.refresh()
         policy = journal.persistent_policy
+        monthly = journal.monthly_budget_status()
+        account = diagnostics["account"]
+        checked_at = diagnostics["checked_at"]
+        fresh = (
+            checked_at is not None
+            and (datetime.now(UTC) - datetime.fromisoformat(checked_at)).total_seconds() < 60
+        )
+        account_current = account if fresh else None
+        observed = ycloud_status(
+            store, generator, monthly, connection_lost=fresh and bool(diagnostics["error"])
+        )
+        policy_ready = bool(
+            continuous
+            and policy is not None
+            and not journal.policy_revoked
+            and monthly is not None
+            and monthly.get("block_reason")
+            not in {
+                "monthly_budget_clock_unverified",
+                "monthly_budget_clock_rollback",
+                "monthly_budget_prices_require_review",
+                "monthly_budget_invalid_time",
+            }
+        )
+        policy_blocker = (
+            "continuous_operation_not_configured"
+            if policy is None
+            else "continuous_policy_revoked"
+            if journal.policy_revoked
+            else (monthly or {}).get("block_reason") or "continuous_policy_not_current"
+        )
         return {
             "provider": "YCloud",
             "ingress": True,
-            "paused": not store.active(),
+            "paused": journal.paused,
             "egress": store.active(),
+            **observed,
+            "connection_diagnostics": {
+                "backend_available": True,
+                "ycloud_authenticated": True if account_current else None,
+                "business_number_validated": True if account_current else None,
+                "coexistence_verified": True if account_current else None,
+                "account_checked_at": checked_at,
+                "account_observation_current": fresh,
+                "account_error": diagnostics["error"],
+                "webhook_configured": True,
+                "webhook_public_available": None,
+                "cloudflare_available": None,
+                "openai_configured": generator.is_configured(),
+                "openai_available": None,
+                "attendance_authorized": store.active(),
+            },
             "calls_reserved": journal.calls,
             "token_reservation": journal.reserved_tokens,
             "cost_reservation_microusd": journal.reserved_microusd,
@@ -539,16 +638,16 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
             "test_expires_at": None if continuous else s.ycloud_authorized_until.isoformat(),
             "commercial_ready": False,
             "commercial_blockers": ["audience_limited_to_authorized_contacts"]
-            if continuous and journal.policy_current()
-            else ["continuous_operation_not_configured"],
+            if policy_ready
+            else [policy_blocker],
             "persistent_policy": None
             if policy is None
             else {
                 **policy,
                 "revoked": journal.policy_revoked,
             },
-            "monthly_ai_budget": journal.monthly_budget_status(),
-            "continuous_policy_ready": continuous and journal.policy_current(),
+            "monthly_ai_budget": monthly,
+            "continuous_policy_ready": policy_ready,
             "ar_02": "closed_ycloud_strict_transport",
             "aud_01": "unresolved_owner_accepted_2026_12_05",
             "control_revision": journal.control_revision,
@@ -710,9 +809,10 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         with journal.lock:
             if action in {"pause", "emergency"}:
                 journal.change("emergency" if action == "emergency" else "pause")
+                store.suppress_unstarted_generations()
                 witness.command("emergency" if action == "emergency" else "pause", operator=True)
             elif action in {"activate", "resume"}:
-                api.account(s.ycloud_phone, s.ycloud_waba_id)
+                probe_account()
                 if continuous and not journal.policy_current():
                     raise HTTPException(409, "monthly_budget_configuration_required")
                 if (
@@ -734,10 +834,31 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
                 )
                 journal.change("resume")
             elif action == "test":
-                return api.account(s.ycloud_phone, s.ycloud_waba_id)
+                return {
+                    **probe_account(),
+                    "connection_diagnostics": ready()["connection_diagnostics"],
+                }
             else:
                 raise HTTPException(404)
             return ready()
+
+    @app.post("/ops/reconciliation/{delivery_id}")
+    async def reconcile(delivery_id: int, request: Request):
+        data = await request.json()
+        if data.get("confirmed") is not True or type(data.get("control_revision")) is not int:
+            raise HTTPException(409, "ycloud_reconciliation_confirmation_required")
+        try:
+            return await anyio.to_thread.run_sync(
+                lambda: reconcile_ycloud(
+                    store,
+                    api,
+                    delivery_id=delivery_id,
+                    provider_message_id=data.get("provider_message_id"),
+                    expected_revision=data["control_revision"],
+                )
+            )
+        except (ValueError, httpx.HTTPError, sqlite3.Error):
+            raise HTTPException(409, "ycloud_reconciliation_evidence_unverified") from None
 
     @app.get("/ops/conversations/{opaque}")
     def conversation(opaque: str):

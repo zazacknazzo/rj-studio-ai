@@ -6,7 +6,7 @@ from threading import RLock
 
 import pytest
 from fastapi.testclient import TestClient
-from test_ycloud_live import CUSTOMER, OPERATOR, composition, event, post
+from test_ycloud_live import CUSTOMER, OPERATOR, composition, event, post, process_ready
 
 from rj_studio_ai.delivery import OutboundDeliveryRunner
 from rj_studio_ai.generation import GeneratedReply, GenerationFailure, GenerationMetric
@@ -140,7 +140,7 @@ def test_continuous_upgrade_after_expired_test_is_paused_and_budgeted(continuous
     assert ready["monthly_ai_budget"]["limit_microbrl"] == 50_000_000
     assert client.post("/ops/activate", headers=AUTH).status_code == 200
     assert post(client, event()).status_code == 204
-    app.state.processing.run_once()
+    process_ready(app)
     assert model.calls == ["wamid.one"]
     assert app.state.journal.calls == 1 and not app.state.journal.unresolved
     reservation = next(data for action, data in witness.commands if action == "model")
@@ -153,7 +153,7 @@ def test_continuous_upgrade_after_expired_test_is_paused_and_budgeted(continuous
     assert delivery.state.value == "accepted" and len(api.sent) == 1
     assert witness.consumed == {logical_identity("wamid.one")}
     assert not post(client, event(identity="outside", **{"from": "+15550009999"})).is_error
-    app.state.processing.run_once()
+    process_ready(app)
     assert len(model.calls) == 1
 
 
@@ -186,7 +186,7 @@ def test_monthly_reservation_denies_before_paid_model_http(continuous):
         journal.reserve(input_tokens=0, output_tokens=1, model=MODEL)
     assert journal.path.read_bytes() == before and not model.calls
     assert post(TestClient(app), event()).status_code == 204
-    app.state.processing.run_once()
+    process_ready(app)
     assert not model.calls
 
 
@@ -197,7 +197,7 @@ def test_witness_denial_keeps_local_reservation_without_paid_request(continuous)
     client.post("/ops/activate", headers=AUTH)
     witness.deny_model = True
     post(client, event())
-    app.state.processing.run_once()
+    process_ready(app)
     assert not model.calls
     assert app.state.journal.calls == 1 and not app.state.journal.unresolved
     assert app.state.journal.monthly_budget_status()["reserved_microbrl"] > 0
@@ -259,7 +259,7 @@ def test_existing_private_usage_and_partial_adoption_are_preserved(tmp_path, mon
     client.post("/ops/activate", headers=AUTH)
     for identity in ["one", "two"]:
         post(client, event(identity=identity))
-        app.state.processing.run_once()
+        process_ready(app)
         OutboundDeliveryRunner(app.state.store, app.state.sender, 1).run_once()
     before = (
         app.state.journal.calls,
@@ -397,6 +397,7 @@ def test_console_uses_continuous_monthly_budget_without_legacy_twenty_call_block
         "ycloud_state": str(settings.ycloud_state),
         "ycloud_phone": settings.ycloud_phone,
         "ycloud_participants": list(settings.ycloud_participants),
+        "ycloud_authorized_at": settings.ycloud_authorized_at.isoformat(),
         "ycloud_authorized_until": settings.ycloud_authorized_until.isoformat(),
     }
     client = TestClient(app)

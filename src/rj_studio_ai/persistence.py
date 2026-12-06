@@ -35,6 +35,7 @@ from rj_studio_ai.domain import (
 from rj_studio_ai.generation import GenerationMetric
 from rj_studio_ai.generation_pause import apply_pending_human_pauses
 from rj_studio_ai.handoff import HandoffReason
+from rj_studio_ai.human_message_context import record_human_text
 from rj_studio_ai.inbound_events import record_inbound_event, validate_message_scope
 from rj_studio_ai.migrations import MigrationManager
 from rj_studio_ai.operational_events import OPERATIONAL_EVENT_TYPES, record_operational_event
@@ -536,6 +537,8 @@ class SqliteConversationStore:
         deadline: ExecutionDeadline | None = None,
         require_message_provenance: bool = False,
         channel_binding: TelnyxChannelBinding | None = None,
+        suppress_generation: bool = False,
+        generation_admission_after: datetime | None = None,
     ) -> None:
         """Persist one authenticated provider batch atomically before its ACK."""
         for event in events:
@@ -591,6 +594,7 @@ class SqliteConversationStore:
                                 provider=event.provider,
                                 customer_address=event.customer_address,
                             )
+                            record_human_text(connection, event, timestamp)
                             if (
                                 require_message_provenance
                                 and connection.execute(
@@ -614,7 +618,23 @@ class SqliteConversationStore:
                             and not record_inbound_event(connection, event, received_at=timestamp)
                         ):
                             continue
-                        self._get_or_create_inbound(connection, event, timestamp)
+                        inbound_id = self._get_or_create_inbound(connection, event, timestamp)
+                        metadata = getattr(event, "metadata", None)
+                        source = None if metadata is None else metadata.message_occurred_at
+                        admitted = generation_admission_after is None or (
+                            source is not None
+                            and generation_admission_after
+                            < source
+                            <= metadata.occurred_at
+                            <= datetime.fromisoformat(timestamp)
+                        )
+                        if suppress_generation or not admitted:
+                            connection.execute(
+                                "UPDATE message_processing SET state='suppressed',updated_at=? "
+                                "WHERE inbound_message_id=? AND state='retryable' "
+                                "AND attempt_count=0",
+                                (timestamp, inbound_id),
+                            )
                 require_budget()
         except sqlite3.Error:
             # SQL errors may contain external identifiers (including trigger messages).
@@ -2173,6 +2193,9 @@ class SqliteConversationStore:
                 connection.execute(
                     "DELETE FROM appointment_intakes WHERE updated_at < ?", (cutoff_text,)
                 )
+                connection.execute(
+                    "DELETE FROM human_message_context WHERE received_at < ?", (cutoff_text,)
+                )
                 messages_deleted = connection.execute(
                     "DELETE FROM messages WHERE created_at < ?",
                     (cutoff_text,),
@@ -3163,7 +3186,10 @@ class SqliteConversationStore:
                 cutoff = datetime.fromisoformat(str(current[1])) - maximum_age
                 rows = connection.execute(
                     """
-                    SELECT candidate.direction, candidate.body, candidate.created_at
+                    SELECT candidate.direction, candidate.body, candidate.created_at,
+                        CASE WHEN candidate.direction='inbound' THEN candidate.id
+                             ELSE candidate.in_reply_to_message_id END,
+                        CASE candidate.direction WHEN 'outbound' THEN 1 ELSE 0 END
                     FROM messages AS candidate
                     WHERE candidate.conversation_id = ?
                       AND candidate.created_at >= ?
@@ -3233,18 +3259,52 @@ class SqliteConversationStore:
                         inbound_message_id,
                     ),
                 ).fetchone()
+                human_rows = connection.execute(
+                    "SELECT 'outbound',h.body,h.received_at,COALESCE(("
+                    "SELECT MAX(m.id) FROM messages m WHERE m.conversation_id=h.conversation_id "
+                    "AND m.direction='inbound' AND m.created_at<=h.received_at),0),2 "
+                    "FROM human_message_context h WHERE h.conversation_id=? "
+                    "AND h.received_at>=? AND h.received_at<? AND h.occurred_at<=? "
+                    "AND NOT EXISTS (SELECT 1 FROM outbound_deliveries d "
+                    "WHERE d.provider=h.provider AND d.provider_channel_id=h.channel_id "
+                    "AND d.provider_message_id=h.provider_message_id) "
+                    "ORDER BY h.received_at DESC,h.id DESC LIMIT ?",
+                    (
+                        int(current[0]),
+                        cutoff.isoformat(),
+                        current[1],
+                        current[1],
+                        maximum_messages + 1,
+                    ),
+                ).fetchall()
+                human_older = connection.execute(
+                    "SELECT EXISTS(SELECT 1 FROM human_message_context "
+                    "WHERE conversation_id=? AND received_at<?)",
+                    (int(current[0]), cutoff.isoformat()),
+                ).fetchone()[0]
         except (sqlite3.Error, ValueError) as error:
             raise PersistenceUnavailable(
                 "Conversation context persistence is unavailable"
             ) from error
-        has_omitted_messages = len(rows) > maximum_messages or bool(older_message_exists[0])
+        rows = sorted([*rows, *human_rows], key=lambda r: (r[3], r[4], r[2]), reverse=True)
+        has_omitted_messages = (
+            len(rows) > maximum_messages or bool(older_message_exists[0]) or bool(human_older)
+        )
         history: list[MessageRecord] = []
         try:
-            for direction, body, created_at in reversed(rows[:maximum_messages]):
+            for direction, body, created_at, _, position in reversed(rows[:maximum_messages]):
                 timestamp = datetime.fromisoformat(str(created_at))
                 if timestamp.utcoffset() is None:
                     raise ValueError("Stored timestamp has no timezone")
-                history.append(MessageRecord(direction=str(direction), body=str(body)))
+                if position == 2:
+                    body = "[Mensagem da equipe pelo WhatsApp] " + body
+                history.append(
+                    MessageRecord(
+                        direction=str(direction),
+                        body=str(body),
+                        source="human" if position == 2 else None,
+                    )
+                )
         except ValueError as error:
             raise PersistenceUnavailable(
                 "Conversation context has an invalid Message timestamp"

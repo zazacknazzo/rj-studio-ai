@@ -40,6 +40,7 @@ class ConversationContextLimits:
 class ConversationTurn:
     role: Literal["customer", "ai_attendant"]
     body: str
+    source: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,7 +172,7 @@ def _trim_history(
         selected.append(turn)
         remaining_budget -= cost
     selected.reverse()
-    if selected and selected[0].role == "ai_attendant":
+    if selected and selected[0].role == "ai_attendant" and selected[0].source != "human":
         selected.pop(0)
         was_trimmed = True
     return tuple(selected), was_trimmed
@@ -181,7 +182,7 @@ def _turn_from_record(record: MessageRecord) -> ConversationTurn:
     if record.direction == "inbound":
         return ConversationTurn(role="customer", body=record.body)
     if record.direction == "outbound":
-        return ConversationTurn(role="ai_attendant", body=record.body)
+        return ConversationTurn(role="ai_attendant", body=record.body, source=record.source)
     raise ValueError("Stored Conversation history has an unsupported Message direction")
 
 

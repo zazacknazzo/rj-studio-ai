@@ -146,3 +146,110 @@ def test_price_detail_keeps_exact_approved_amount_and_ambiguous_query_keeps_tabl
     assert narrow_price_fact(fact, "Curto ou longo?") == fact
     assert narrow_price_fact(fact, "Não é longo") == fact
     assert "270,00" in narrow_price_fact(fact, "extra longo").statement
+
+
+def test_compare_two_historical_personalities_does_not_change_publication(versions):
+    baseline = versions.get()
+    doc = deepcopy(baseline["document"])
+    doc["personality"]["tone"] = "elegante"
+    first = versions.save(doc, base=baseline["id"], actor="operador")
+    doc["personality"]["tone"] = "direto"
+    second = versions.save(doc, base=first["id"], actor="operador")
+    comparison = versions.diff(second["id"], against=first["id"])
+    assert '-    "tone": "elegante"' in comparison
+    assert '+    "tone": "direto"' in comparison
+    assert versions.get() == baseline
+
+
+def test_review_migration_preserves_existing_feedback_and_private_scope(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old-intelligence.db"
+    with sqlite3.connect(path) as c:
+        c.execute(
+            "CREATE TABLE feedback(id INTEGER PRIMARY KEY, scope TEXT NOT NULL, "
+            "message_id INTEGER NOT NULL, rating TEXT NOT NULL, ideal TEXT NOT NULL, "
+            "note TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
+        c.execute("INSERT INTO feedback VALUES(1,'old',2,'correction','ideal','note','date')")
+    versions = KnowledgeVersions(path, BASELINE)
+    old = versions.regressions("old")[0]
+    assert old["ideal"] == "ideal" and old["evidence"] == old["scores"] == {}
+    assert versions.regressions("other") == []
+    evidence = {"response": "Resposta sintética", "trace": {"personality_version": 1}}
+    versions.feedback("new", 2, "good", evidence=evidence, scores={"empathy": 5})
+    assert versions.regressions("new") == []
+    assert versions.reviews("new")[0]["evidence"] == evidence
+    assert versions.reviews("new")[0]["scores"] == {"empathy": 5}
+    assert len(versions.reviews("old")) == 1
+
+
+@pytest.mark.parametrize(
+    "scores", [{"empathy": 0}, {"factual_accuracy": 6}, {"empathy": True}, {"arbitrary": 3}]
+)
+def test_review_rejects_invalid_or_undeclared_scores_without_writing(versions, scores):
+    with pytest.raises(ValidationError):
+        versions.feedback("synthetic", 2, "good", scores=scores)
+    assert versions.reviews("synthetic") == []
+
+
+def test_review_context_redaction_is_explicit_scoped_and_preserves_scores_and_versions(versions):
+    from datetime import UTC, datetime
+
+    evidence = {
+        "input": "Synthetic customer",
+        "response": "Synthetic response",
+        "observed_history": [{"body": "Synthetic history"}],
+        "trace": {"personality_version": 1},
+        "reply_to": 1,
+    }
+    for scope in ("selected", "other"):
+        versions.feedback(
+            scope,
+            2,
+            "correction",
+            "Keep ideal",
+            "Keep note",
+            evidence=evidence,
+            scores={"empathy": 4},
+        )
+    cutoff = datetime(2099, 1, 1, tzinfo=UTC)
+    assert versions.purge_review_evidence("selected", before=cutoff)["redacted"] == 0
+    assert versions.reviews("selected")[0]["evidence"] == evidence
+    assert versions.purge_review_evidence("selected", before=cutoff, apply=True)["redacted"] == 1
+    review = versions.reviews("selected")[0]
+    assert review["evidence"]["input"] is review["evidence"]["response"] is None
+    assert review["evidence"]["observed_history"] == []
+    assert review["evidence"]["trace"] == {"personality_version": 1}
+    assert review["ideal"] == "Keep ideal" and review["note"] == "Keep note"
+    assert review["scores"] == {"empathy": 4}
+    assert versions.reviews("other")[0]["evidence"] == evidence
+    assert versions.purge_review_evidence("selected", before=cutoff, apply=True)["matched"] == 0
+
+
+def test_backend_and_console_can_initialize_the_same_legacy_database_together(tmp_path):
+    import sqlite3
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    path = tmp_path / "shared-intelligence.db"
+    with sqlite3.connect(path) as c:
+        c.execute(
+            "CREATE TABLE feedback(id INTEGER PRIMARY KEY, scope TEXT NOT NULL, "
+            "message_id INTEGER NOT NULL, rating TEXT NOT NULL, ideal TEXT NOT NULL, "
+            "note TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
+    barrier = Barrier(2)
+
+    def boot():
+        barrier.wait(timeout=10)
+        return KnowledgeVersions(path, BASELINE).get()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        snapshots = list(pool.map(lambda _: boot(), range(2)))
+    assert snapshots[0] == snapshots[1]
+    versions = KnowledgeVersions(path)
+    assert len(versions.list()) == 1
+    assert len(versions.get()["document"]["facts"]) == 22
+    versions.feedback("synthetic", 2, "good", scores={"empathy": 5})
+    assert versions.reviews("synthetic")[0]["scores"] == {"empathy": 5}

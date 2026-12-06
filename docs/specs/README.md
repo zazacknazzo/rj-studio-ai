@@ -1,5 +1,8 @@
 # Version Specifications
 
+- [V1 final pre-production review](V1-final-review.md): approved by the owner's
+  2026-12-06 review request; no unrestricted activation or main merge.
+
 - [Console e operação WAHA](WAHA-OPERATIONS.md): approved pela missão de
   02/12/2026; exceção comercial temporária e supervisionada no ADR 0024.
 - [Preparação Acer Windows/WSL](ACER-WINDOWS10-PREPARATION.md): approved;

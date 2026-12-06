@@ -11,16 +11,18 @@ from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
 from time import monotonic
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from rj_studio_ai.console_runtime import ConsoleOperationError, ConsoleRuntime
 from rj_studio_ai.knowledge_versions import (
     KnowledgeConflict,
+    ReviewScores,
     canonical,
     stage_tally_services,
     tally_proposals,
@@ -28,6 +30,16 @@ from rj_studio_ai.knowledge_versions import (
 )
 
 ASSETS = Path(__file__).with_name("console_assets")
+
+
+class ReplyReviewInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    conversation_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    message_id: int = Field(ge=1)
+    rating: Literal["good", "bad", "correction"]
+    ideal: str = Field(default="", max_length=1600)
+    note: str = Field(default="", max_length=800)
+    scores: ReviewScores = Field(default_factory=ReviewScores)
 
 
 def create_console_app(runtime=None):
@@ -370,25 +382,79 @@ def create_console_app(runtime=None):
     async def reconcile(delivery_id: int, request: Request):
         import anyio
 
-        if (await request.json()).get("confirmed") is not True:
+        data = await request.json()
+        if data.get("confirmed") is not True:
             raise HTTPException(409, "reconciliation_confirmation_required")
+        if getattr(runtime, "selected_provider", None) == "ycloud":
+            return await anyio.to_thread.run_sync(
+                lambda: runtime.reconcile(
+                    delivery_id,
+                    provider_message_id=data.get("provider_message_id"),
+                    control_revision=data.get("control_revision"),
+                )
+            )
         return await anyio.to_thread.run_sync(lambda: runtime.reconcile(delivery_id))
+
+    def record_feedback(data):
+        scope = runtime.scope
+        if scope in {"unconfigured", "ycloud-unavailable"}:
+            raise ConsoleOperationError("review_scope_unavailable")
+        # Validate ownership against the selected Conversation and active scope.
+        rows = runtime.messages(data["conversation_id"])
+        if type(data.get("message_id")) is not int or not any(
+            r["id"] == data["message_id"]
+            and r["direction"] == "outbound"
+            and r.get("source") != "human"
+            for r in rows
+        ):
+            raise HTTPException(404, "reply_not_found")
+        index, reply = next(
+            (index, row) for index, row in enumerate(rows) if row["id"] == data["message_id"]
+        )
+        preceding = rows[:index]
+        original = next((r for r in preceding if r["id"] == reply.get("reply_to")), None)
+        # Freeze the evidence now: a later publication, retention purge or trace
+        # update must not silently change what the operator reviewed. This stays
+        # in the private intelligence database and is never approved Knowledge.
+        evidence = {
+            "schema_version": 1,
+            "input": None if original is None else original["body"],
+            "response": reply["body"],
+            "reply_to": reply.get("reply_to"),
+            "delivery": reply.get("delivery"),
+            "trace": reply.get("trace"),
+            "observed_history": [
+                {key: row.get(key) for key in ("id", "direction", "body", "delivery", "source")}
+                for row in preceding[-20:]
+            ],
+            "context_kind": "bounded_console_history_not_exact_model_prompt",
+            "context_truncated": len(preceding) > 20 or len(rows) >= 200,
+            "requires_sanitization_before_sharing": True,
+        }
+        try:
+            runtime.versions.feedback(
+                scope,
+                data["message_id"],
+                data["rating"],
+                data.get("ideal", ""),
+                data.get("note", ""),
+                evidence=evidence,
+                scores=data.get("scores"),
+            )
+        except (TypeError, ValueError):
+            raise HTTPException(422, "invalid_reply_review") from None
+        return {"saved": True, "knowledge_changed": False}
 
     @app.post("/admin/feedback")
     async def feedback(request: Request):
-        data = await request.json()
-        # Validate ownership against the selected Conversation and active scope.
-        rows = runtime.messages(data["conversation_id"])
-        if not any(r["id"] == data["message_id"] and r["direction"] == "outbound" for r in rows):
-            raise HTTPException(404, "reply_not_found")
-        runtime.versions.feedback(
-            runtime.scope,
-            data["message_id"],
-            data["rating"],
-            data.get("ideal", ""),
-            data.get("note", ""),
-        )
-        return {"saved": True, "knowledge_changed": False}
+        try:
+            data = ReplyReviewInput.model_validate(await request.json()).model_dump()
+        except (TypeError, ValueError):
+            raise HTTPException(422, "invalid_reply_review") from None
+        # Provider cutover and account configuration use the same lock. A reply
+        # must not be read from one provider and reviewed under another scope.
+        with runtime.lock:
+            return record_feedback(data)
 
     @app.get("/admin/regressions")
     def regressions():
@@ -396,9 +462,26 @@ def create_console_app(runtime=None):
             {
                 "kind": "human_review_regression_candidates",
                 "not_trusted_knowledge": True,
+                "contains_private_conversation_content": True,
+                "requires_sanitization_before_sharing": True,
+                "not_an_automatic_eval_verdict": True,
                 "cases": runtime.versions.regressions(runtime.scope),
             },
             headers={"Content-Disposition": 'attachment; filename="regressoes-livia.json"'},
+        )
+
+    @app.get("/admin/reviews")
+    def reviews():
+        return JSONResponse(
+            {
+                "kind": "human_reply_reviews",
+                "contains_private_conversation_content": True,
+                "requires_sanitization_before_sharing": True,
+                "not_trusted_knowledge": True,
+                "score_scale": {"minimum": 1, "maximum": 5, "unscored": None},
+                "reviews": runtime.versions.reviews(runtime.scope),
+            },
+            headers={"Content-Disposition": 'attachment; filename="avaliacoes-livia.json"'},
         )
 
     @app.get("/admin/knowledge")
@@ -406,8 +489,12 @@ def create_console_app(runtime=None):
         return {"active": runtime.versions.get(), "versions": runtime.versions.list()}
 
     @app.get("/admin/knowledge/{version}")
-    def knowledge_version(version: int):
-        return {"snapshot": runtime.versions.get(version), "diff": runtime.versions.diff(version)}
+    def knowledge_version(version: int, against: int | None = None):
+        return {
+            "snapshot": runtime.versions.get(version),
+            "diff": runtime.versions.diff(version, against=against),
+            "compared_with": runtime.versions.get(against)["id"],
+        }
 
     @app.post("/admin/knowledge/save")
     async def save_knowledge(request: Request):

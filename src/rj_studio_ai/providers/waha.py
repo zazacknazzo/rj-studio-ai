@@ -256,6 +256,13 @@ class WahaAdapter(InboundWebhookAdapter):
                         channel_id=self.secondary,
                         customer_address=customer,
                         metadata=metadata,
+                        body=payload.get("body")
+                        if (
+                            payload.get("hasMedia") is False
+                            and isinstance(payload.get("body"), str)
+                            and payload["body"].strip()
+                        )
+                        else None,
                     )
                 return WahaObservation(ProviderWebhookEventBatch((event,)), participant=customer)
             if raw.get("event") != "message":

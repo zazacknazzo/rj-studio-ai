@@ -664,6 +664,10 @@ class ConsoleRuntime:
                 )
             ]
 
+    @property
+    def trace_scopes(self):
+        return [*self.config.get("parent_scopes", []), self.scope]
+
     def messages(self, opaque_id):
         if not re.fullmatch(r"[a-f0-9]{32}", opaque_id):
             raise ConsoleOperationError("conversation_not_found")
@@ -690,14 +694,14 @@ class ConsoleRuntime:
                 )
             ]
         with self.versions.connect() as c:
-            scopes = [*self.config.get("parent_scopes", []), self.scope]
+            scopes = self.trace_scopes
             traces = {
                 r[0]: json.loads(r[1])
                 for r in c.execute(
                     "SELECT inbound_id,data FROM reply_traces WHERE scope IN ("
                     + ",".join("?" for _ in scopes)
-                    + ") ORDER BY rowid",
-                    scopes,
+                    + ") ORDER BY CASE WHEN scope=? THEN 1 ELSE 0 END,rowid",
+                    [*scopes, self.scope],
                 )
             }
         for row in rows:
