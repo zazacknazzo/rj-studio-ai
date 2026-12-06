@@ -1,6 +1,9 @@
 # V1 final pre-production review
 
-Status: approved
+Status: complete
+
+Evidence: [validation and residual gates](../architecture/v1-final-review-validation.md).
+Technical review completion does not authorize unrestricted commercial activation.
 
 The owner authorized this review on 2026-12-06 in the attached final-review
 request and explicitly confirmed exclusive ownership of

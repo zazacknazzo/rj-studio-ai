@@ -1,5 +1,10 @@
 # Architecture
 
+The 2026-12-06 V1 review adds shared durable WAHA/YCloud batching, private team
+context, atomic operational/budget observations and exact-evidence YCloud
+reconciliation. See [review validation](architecture/v1-final-review-validation.md)
+and [ADR0028](decisions/0028-shared-turns-and-observed-operational-state.md).
+
 This document distinguishes the implemented baseline from the approved target.
 The runtime baseline is V1 through Ticket 11 plus Messaging Migrations 01–06.
 ADR 0006 owns the messaging migration. Twilio remains available and Meta

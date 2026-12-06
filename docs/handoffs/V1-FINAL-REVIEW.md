@@ -7,7 +7,8 @@
 - Scope: [approved final review](../specs/V1-final-review.md).
 - Preserve live configuration, customer data, budgets, journals and witness.
   No main merge, new contacts or unrestricted commercial activation.
-- Last baseline remote SHA verified: `d7c0ef9e7c7b125f61d3689a6c471e78061939dd`.
+- Last code remote SHA verified: `b57362a5e85d8826fad7d3982aa6a2aa46fd32b9`.
+  Query origin for the latest documentation checkpoint; do not predict its SHA.
 
 ## Checkpoints
 
@@ -16,6 +17,7 @@
 | 0 | Read AGENTS, issue18, relevant specs/ADRs/handoffs; fetched origin; verified clean baseline and isolated worktree; read-only Acer audit. Implementation WIP. | Primary baseline YCloud composition integration test passed; two authenticated-clock outage/concurrency tests passed. Existing baseline CI47598084660 completed/success inspected. | Baseline above |
 | 1 | Shared batching, operational/human context, exact-evidence reconciliation, factual vetoes and improvement console implemented. Published integration checkpoint. | CI47667133825: Worker success; Python2757 passed/7 failed. Three stale migration-head assertions, two human-contract/privacy issues, a deterministic-clock fixture and missing-key authorization exception corrected. Primary local correction suite24 passed; corrected batching8 passed; operational7 passed in preceding run. Full CI must be repeated before installation. | `6054ecdc0ebd6f70f41902cc0b5f848392848d1f` |
 | 2 | Corrected integration installed on paused Acer after a private, stopped-service backup. Git tracking was expanded only for the review branch; no WIP discarded. Configuration, policy, publication and counters preserved. | CI47668482423 success: Python2764 passed, Worker protocol20 passed, real workerd/npm checks, dependency audit, Gitleaks, format/lint/compile. Post-install account/model capability reads and public signature checks passed; databases integrity/FK clean, three YCloud delivered, no unknown/pending. | `938d0f769c38d79f7b22337446a17f9280203df9` |
+| 3 | Atomic financial/status correction installed with another private backup; actual human echo and CAS resume/pause validated; final console/state evidence sanitized. | CI47669826368 success: Python2766 passed, Worker job success. Local atomicity2 passed. Nine concurrent live ready reads matched policy/carry. Config/publication/counters/authority unchanged, three delivered, one team text retained. | `b57362a5e85d8826fad7d3982aa6a2aa46fd32b9` |
 
 Post-install comparison reproduced a further status race: the initial local
 display reported1982940microBRL, but the initial external witness already held
@@ -24,9 +26,16 @@ reservations:23091288microBRL plus1982940 equals25074228 exactly. Journal,
 configuration, policy, counters and witness totals did not change. The local
 read could observe the superclass replay before YCloud restored the policy and
 carry. Ready/policy/monthly snapshots now take the journal lock; a generator's
-configuration read also uses it. New controlled concurrency tests must pass and
-the newest CI must be checked before applying this final correction. No budget
-reset, refund, new model request or customer submission is permitted.
+configuration read also uses it. Controlled concurrency and integral CI passed;
+the corrected code is installed. No budget reset, refund, new model request or
+AI submission occurred. The owner sent one human test Message, retained privately.
+
+The15-second maintenance helper startup allowance was too short under Acer
+cold-start contention. It stopped the service conservatively; a longer bounded
+wait confirmed healthy startup, NRestarts0, with pause and all roots preserved.
+No integrity error, restore, credential change or counter reset resolved it.
+
+Complete evidence/limits: [final validation](../architecture/v1-final-review-validation.md).
 
 Synthetic Acer load:40 requests including replays,20 unique inbounds, four
 generated/mock-accepted replies;80% fewer mock generations. ACK p95 594ms,
@@ -68,8 +77,18 @@ explicit evidence; offline test success does not authorize commercial operation.
 
 ## Exact next action
 
-Finish focused slices, synchronize the test mirror from this exclusive worktree,
-run full checks/CI and synthetic load, review diffs and apply the verified commit
-to the paused Acer without changing private configuration or reopening egress.
-Update this handoff with actual results, residual risks and the remote SHA
-obtained from origin after publication. Never predict the commit's own hash.
+Fetch origin, inspect status/divergence and obtain the actual branch SHA. Keep
+the operation paused. For a new technical continuation reproduce the atomicity
+focus in an isolated copy with the installed venv and the existing offline guard:
+
+```sh
+python scripts/check_telnyx_offline.py --python /home/livia/rj-studio-ai/.venv/bin/python \
+  --output /tmp/v1-review-next-atomicity -- tests/test_ycloud_continuous.py -k readers_never
+```
+
+The evidence directory must not already exist. Do not rerun the owner's real
+Message or delivered replies. The owner may use the existing console's version,
+review and regression workflow for the improvement week. Publication/rollback
+pause automation. Global/individual activation, broader audience and main merge
+remain separate owner decisions; do not clear unknown, refund usage or retire
+the witness to advance them.
