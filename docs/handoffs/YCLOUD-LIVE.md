@@ -746,3 +746,88 @@ de login, mesmo se o Windows preparar uma sessão automaticamente.
 Referências sanitizadas locais em outputs:
 `Resultado-Primeiro-Reinicio-Windows.json` e
 `Referencia-Segundo-Reinicio-Windows.json`.
+
+## Segundo reinício real com somente BootTrigger — 05/12/2026
+
+O proprietário informou novo reinício. A observação inicial desta retomada
+foi feita antes de qualquer comando que executasse algo no guest.
+LastBootUpTime mudou da referência `2026-12-06T01:34:08.5000000Z` para
+`2026-12-06T01:56:01.5000000Z` (05/12,22:56:01 no Acer).
+
+### Prova própria da partida automática
+
+Executados primeiro no Windows:
+
+```powershell
+Get-CimInstance Win32_OperatingSystem
+Get-ScheduledTask -TaskName RJStudio-Livia-Acer-WSL
+Get-ScheduledTaskInfo -TaskName RJStudio-Livia-Acer-WSL
+Get-CimInstance Win32_Process -Filter "Name='wsl.exe'"
+wsl.exe --list --verbose
+```
+
+Às01:59:56Z a tarefa já estava Running, principal S4U, exatamente um
+MSFT_TaskBootTrigger com Delay PT30S, sem LogonTrigger. LastRunUTC
+01:56:56Z, resultado267009 (`0x00041301`, tarefa em execução).
+Dois processos wsl.exe já existentes estavam na sessão Windows0.
+A lista mostrou Livia-Acer Running, versão2. Nenhum Start-ScheduledTask,
+launcher, comando guest ou reinício manual dos serviços foi executado antes
+dessa observação. O erro anterior0x800710E0 não apareceu nesta leitura.
+
+Depois dessa coleta, `systemctl show` confirmou livia-ycloud,
+livia-console e livia-tunnel active/running, NRestarts=0, início às
+22:57:46 locais, anterior às verificações. Fetch/status/rev-parse
+confirmaram origin correto, branch exclusiva autorizada, Windows e guest
+limpos na SHA `52a16326919b12cb1083303255cf0b5c339888fe`.
+
+A partida pelo gatilho de boot está comprovada nesta configuração e neste
+reinício real. O gatilho de login não participa da configuração.
+Não foi medido separadamente o instante em que o proprietário desbloqueou
+a tela, nem se afirma ausência de uma sessão preparada automaticamente
+pelo Windows. A prova é de partida automática pelo BootTrigger em S4U.
+
+### Verificações próprias após a partida
+
+Pelo Python da venv dedicada, executaram-se novamente, todos com saída0:
+
+- `verify-public-cutover.py`: sem assinatura403, bytes originais assinados
+  de evento sintético sem cliente204, corpo adulterado403, rotas
+  administrativas públicas404. Chaves antiga403/nova200/operador200.
+- `verify-post-restart-preservation.py`: histórico e publicação iguais à
+  referência privada e prefixos dos journals preservados.
+- `verify-live-tunnel-metrics.py`: quatro conexões HA.
+- `verify-real-runtime.py`: backend/painel autenticados, proteção de
+  autenticação/CSRF, leitura de conta do provider e orçamento preservados.
+
+Política e escopo inalterados, pausa local/externa, egress falso, duas
+reservas e duas submissões históricas. Publicação privada v11,40 fatos,
+response_mode=llm, tetoR$50 e reserva acumulada preservados.
+Nenhuma inferência, mensagem real ou contratação foi feita.
+
+`date -u +%s` e epoch Windows concordaram no segundo1796522423.
+`free -m`: guest1861MiB,595MiB usados,1265MiB disponíveis,
+swap1024MiB sem uso. Windows314MiB livres na observação inicial.
+É uma amostra pausada, sem comprovação de picos ou estabilidade prolongada.
+
+### Checkpoint e próximo passo
+
+Evidência sanitizada em outputs deste chat:
+`Resultado-Segundo-Reinicio-Windows.json`. Os dados privados continuam
+fora do Git. Não houve alteração de código, tarefa ou serviços nesta
+retomada. Somente documentação da prova e metadados sanitizados foram
+preparados para publicação normal na branch autorizada.
+
+A etapa de partida automática pelo boot está validada. Docker continua
+dispensado pelo plano YCloud atual. O corte público permanece apontando
+ao Acer, com a chave anterior do Mac recusada e operação pausada.
+AUD-01 permanece tecnicamente aberto com o aceite residual já registrado.
+
+Próximo passo exato após publicar e conferir o CI desta SHA: manter a
+pausa e apresentar ao proprietário o resultado desta validação. A liberação
+de atendimento depende da decisão operacional do proprietário e dos
+controles vigentes de consentimento/janela/allowlist, sem limpar bloqueios
+ou reenviar resultados desconhecidos. Antes de liberar, conferir novamente
+a origem Mac e o witness para impedir dois emissores.
+Recuperação prolongada de rede/relógio, capacidade sob carga e operação24/7
+continuam sem comprovação completa. Nenhum terceiro reboot é necessário
+para repetir a prova já obtida.

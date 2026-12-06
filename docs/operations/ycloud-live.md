@@ -195,10 +195,13 @@ passaram com backend/painel e ingresso público disponíveis e pausados.
 A configuração inicial com dois gatilhos não isolava a partida por boot da
 partida por login. Uma segunda solicitação com a tarefa já Running reproduziu
 0x800710E0 sob IgnoreNew, sem interromper a instância. O helper agora registra
-somente startup para permitir prova independente de login no próximo reboot.
-Compare o LastBootUpTime do Windows com a referência anterior e valide
-novamente a mesma política, publicação, histórico e reservas. Recuperação de
-rede/relógio prolongada e capacidade sob carga ainda exigem prova própria.
+somente startup. No segundo reinício real, o Windows mostrou novo boot,
+somente BootTrigger/PT30S, S4U, tarefa Running/0x00041301 e WSL2 já Running
+antes de qualquer comando no guest. Os três serviços e o ingresso público
+voltaram automaticamente, com política, publicação, histórico e reservas
+preservados. Isso comprova partida pelo boot nesta configuração. Recuperação
+de rede/relógio prolongada, capacidade sob carga e operação24/7 ainda exigem
+prova própria. A Lívia permanece pausada até a decisão operacional do dono.
 
 ## Semântica de mensagem
 
