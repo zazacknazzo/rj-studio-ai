@@ -14,6 +14,22 @@
 | CP | Completed / WIP / pending | Checks actually executed | Remote SHA verified |
 | --- | --- | --- | --- |
 | 0 | Read AGENTS, issue18, relevant specs/ADRs/handoffs; fetched origin; verified clean baseline and isolated worktree; read-only Acer audit. Implementation WIP. | Primary baseline YCloud composition integration test passed; two authenticated-clock outage/concurrency tests passed. Existing baseline CI47598084660 completed/success inspected. | Baseline above |
+| 1 | Shared batching, operational/human context, exact-evidence reconciliation, factual vetoes and improvement console implemented. Published integration checkpoint. | CI47667133825: Worker success; Python2757 passed/7 failed. Three stale migration-head assertions, two human-contract/privacy issues, a deterministic-clock fixture and missing-key authorization exception corrected. Primary local correction suite24 passed; corrected batching8 passed; operational7 passed in preceding run. Full CI must be repeated before installation. | `6054ecdc0ebd6f70f41902cc0b5f848392848d1f` |
+
+Synthetic Acer load:40 requests including replays,20 unique inbounds, four
+generated/mock-accepted replies;80% fewer mock generations. ACK p95 594ms,
+maximum850ms initially. Adding50 retained synthetic messages produced p952033ms
+and maximum6451ms during CPU contention. Mock inbound-to-acceptance p9517.76s
+is a manually drained workload, not public/model/customer delivery latency.
+Peak process RSS147768KiB; no live model call or customer submission. Original
+messages/batch memberships20/20, no HTTP error. All integrity controls retained.
+
+Browser smoke used the real console application with a separate fake runtime
+and synthetic SQLite on loopback8766. The primary reviewer inspected persona,
+historical diff/rollback control, human-labelled context and unverified LLM
+references, then saved a synthetic correction with Naturalidade5/Precisão4.
+The UI confirmed the evaluation was saved without changing Knowledge. No real
+customer data, private credentials or live publication were used for this smoke.
 
 ## Initial environment evidence
 

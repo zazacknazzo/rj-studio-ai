@@ -131,7 +131,7 @@ class HumanMessageObserved:
     channel_id: str
     customer_address: str
     metadata: ProviderEventMetadata
-    body: str | None = field(default=None, kw_only=True)
+    body: str | None = field(default=None, kw_only=True, repr=False)
 
     def __post_init__(self) -> None:
         _require_identifiers(

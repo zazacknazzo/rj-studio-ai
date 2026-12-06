@@ -45,7 +45,10 @@ def receive(app, body, identifier, *, at=None, customer=None):
         source_time = at.isoformat()
         raw["createTime"] = source_time
         raw["whatsappInboundMessage"]["sendTime"] = source_time
-    canonical = adapter().receive(wire(raw)).events[0]
+    bridge = adapter()
+    if at is not None:
+        bridge.clock = lambda: at.timestamp()
+    canonical = bridge.receive(wire(raw)).events[0]
     if customer:
         canonical = replace(canonical, customer_address=customer)
     app.state.store.record_webhook_events((canonical,), now=at, require_message_provenance=True)
@@ -136,8 +139,9 @@ def test_maximum_wait_bounds_fragments_and_restart_preserves_batch_without_repla
                 (leader,),
             ).fetchall()
         assert [row[0] for row in members] == list(FRAGMENTS)
-        receive(reopened, "Podemos continuar?", "after-restart")
-        assert process_ready(reopened) is not None
+        receive(reopened, "Podemos continuar?", "after-restart", at=now + timedelta(seconds=4))
+        reopened.state.store.list_pending_generations(now=now + timedelta(seconds=7))
+        assert reopened.state.processing.run_once() is not None
         assert [turn.body for turn in generator.contexts[0].history] == list(FRAGMENTS)
     finally:
         reopened.state.journal.close()

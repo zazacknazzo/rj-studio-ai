@@ -129,10 +129,17 @@ def test_classification_has_six_explicit_categories(make_event, kind):
 
 
 @pytest.mark.parametrize("make_event", [human, edit, revoke, lifecycle])
-def test_operational_events_have_no_text_that_can_become_an_ai_reply(make_event):
+def test_operational_events_cannot_become_an_ai_reply(make_event):
     event = make_event()
     assert not isinstance(event, (InboundMessage, AIReply))
-    assert "body" not in {field.name for field in fields(event)}
+    if isinstance(event, HumanMessageObserved):
+        assert event.body is None
+        observed = replace(event, body="Texto privado sintético da equipe")
+        assert observed.body == "Texto privado sintético da equipe"
+        assert observed.body not in repr(observed)
+        assert not isinstance(observed, (InboundMessage, AIReply))
+    else:
+        assert "body" not in {field.name for field in fields(event)}
     with pytest.raises(FrozenInstanceError):
         event.provider = "changed"
 

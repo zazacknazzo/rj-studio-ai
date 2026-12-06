@@ -252,6 +252,8 @@ class YCloudStore(MessageBatchingMixin, WahaConversationStore):
         ).eligible
 
     def _current_submission(self, c, delivery_id, owner_token, message, *, started):
+        if not isinstance(message.submission_key, str) or not message.submission_key:
+            return None
         return c.execute(
             """
             SELECT inbound.provider_message_id FROM outbound_deliveries d

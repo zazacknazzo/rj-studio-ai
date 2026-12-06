@@ -73,7 +73,7 @@ def test_openai_metrics_upgrade_preserves_old_evidence_and_rolls_back(tmp_path, 
                 assert all(row[-2:] == (None, None) for row in rows)
             else:
                 assert rows == before[table]
-        expected = "0012_agentic_intake" if interrupt else "0025_waha_message_batches"
+        expected = "0012_agentic_intake" if interrupt else "0027_ycloud_reconciliation"
         assert (
             connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == expected
         )
