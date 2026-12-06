@@ -2,7 +2,7 @@ import copy
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import RLock
+from threading import Event, RLock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,12 +13,51 @@ from rj_studio_ai.generation import GeneratedReply, GenerationFailure, Generatio
 from rj_studio_ai.knowledge_versions import KnowledgeVersions
 from rj_studio_ai.providers.base import OutboundOutcomeUnknown
 from rj_studio_ai.waha_monthly_budget import MODEL, microbrl, period
-from rj_studio_ai.waha_safety import WahaSafetyError
+from rj_studio_ai.waha_safety import WahaSafetyError, WahaSafetyJournal
 from rj_studio_ai.ycloud_console import ProviderConsoleRuntime
 from rj_studio_ai.ycloud_live import create_ycloud_app
 from rj_studio_ai.ycloud_policy import logical_identity, propose_policy, validate_policy
 
 AUTH = {"Authorization": "Bearer " + OPERATOR}
+
+
+@pytest.mark.parametrize("reader", ["budget", "policy"])
+def test_readers_never_observe_inherited_budget_before_prior_provider_carry(continuous, reader):
+    _, app, _, _, _, _ = continuous
+    prior = {"calls": 32, "tokens": 671402, "microusd": 1924274, "source_sha256": "d" * 64}
+    assert configure(app, prior_reservations=prior).status_code == 200
+    journal = app.state.journal
+    expected = microbrl(prior["microusd"])
+    entered = Event()
+
+    def read():
+        entered.set()
+        return journal.monthly_budget_status() if reader == "budget" else journal.policy_current()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with journal.lock:
+            # Stop a real replay at its inherited intermediate state. It has
+            # not yet restored the YCloud policy or added previous-provider use.
+            WahaSafetyJournal._state(journal)
+            assert journal.persistent_policy is None
+            future = pool.submit(read)
+            assert entered.wait(2)
+            try:
+                with pytest.raises(TimeoutError):
+                    future.result(timeout=0.05)
+            finally:
+                journal._state()
+        observed = future.result(timeout=10)
+    if reader == "budget":
+        assert observed["reserved_microbrl"] == expected
+        assert observed["previous_operations_microbrl"] == expected
+        assert observed["lifetime_caps_still_apply"] is False
+    else:
+        assert observed is True
+    ready = TestClient(app).get("/ready", headers=AUTH).json()
+    assert ready["continuous_policy_ready"]
+    assert ready["persistent_policy"]["prior_reservations"] == prior
+    assert ready["monthly_ai_budget"]["reserved_microbrl"] == expected
 
 
 class Witness:

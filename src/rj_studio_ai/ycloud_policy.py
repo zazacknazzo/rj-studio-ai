@@ -140,6 +140,10 @@ class YCloudJournal(WahaSafetyJournal):
                 self.budget_months[month] = total
 
     def policy_current(self):
+        with self.lock:
+            return self._policy_current_snapshot()
+
+    def _policy_current_snapshot(self):
         if self.persistent_policy is None or self.policy_revoked or self.monthly_budget is None:
             return False
         try:
@@ -231,6 +235,10 @@ class YCloudJournal(WahaSafetyJournal):
             return super().reserve(**kwargs)
 
     def monthly_budget_status(self):
+        with self.lock:
+            return self._continuous_budget_status_snapshot()
+
+    def _continuous_budget_status_snapshot(self):
         status = super().monthly_budget_status()
         if status is not None:
             status["lifetime_caps_still_apply"] = self.persistent_policy is None

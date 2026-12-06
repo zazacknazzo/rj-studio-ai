@@ -15,6 +15,18 @@
 | --- | --- | --- | --- |
 | 0 | Read AGENTS, issue18, relevant specs/ADRs/handoffs; fetched origin; verified clean baseline and isolated worktree; read-only Acer audit. Implementation WIP. | Primary baseline YCloud composition integration test passed; two authenticated-clock outage/concurrency tests passed. Existing baseline CI47598084660 completed/success inspected. | Baseline above |
 | 1 | Shared batching, operational/human context, exact-evidence reconciliation, factual vetoes and improvement console implemented. Published integration checkpoint. | CI47667133825: Worker success; Python2757 passed/7 failed. Three stale migration-head assertions, two human-contract/privacy issues, a deterministic-clock fixture and missing-key authorization exception corrected. Primary local correction suite24 passed; corrected batching8 passed; operational7 passed in preceding run. Full CI must be repeated before installation. | `6054ecdc0ebd6f70f41902cc0b5f848392848d1f` |
+| 2 | Corrected integration installed on paused Acer after a private, stopped-service backup. Git tracking was expanded only for the review branch; no WIP discarded. Configuration, policy, publication and counters preserved. | CI47668482423 success: Python2764 passed, Worker protocol20 passed, real workerd/npm checks, dependency audit, Gitleaks, format/lint/compile. Post-install account/model capability reads and public signature checks passed; databases integrity/FK clean, three YCloud delivered, no unknown/pending. | `938d0f769c38d79f7b22337446a17f9280203df9` |
+
+Post-install comparison reproduced a further status race: the initial local
+display reported1982940microBRL, but the initial external witness already held
+25074228microBRL. The immutable policy includes1924274microUSD of prior-provider
+reservations:23091288microBRL plus1982940 equals25074228 exactly. Journal,
+configuration, policy, counters and witness totals did not change. The local
+read could observe the superclass replay before YCloud restored the policy and
+carry. Ready/policy/monthly snapshots now take the journal lock; a generator's
+configuration read also uses it. New controlled concurrency tests must pass and
+the newest CI must be checked before applying this final correction. No budget
+reset, refund, new model request or customer submission is permitted.
 
 Synthetic Acer load:40 requests including replays,20 unique inbounds, four
 generated/mock-accepted replies;80% fewer mock generations. ACK p95 594ms,

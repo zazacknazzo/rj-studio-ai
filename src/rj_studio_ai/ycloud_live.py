@@ -576,6 +576,12 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
 
     @app.get("/ready")
     def ready():
+        # Replay temporarily reconstructs the base state before adding YCloud's
+        # policy/carry. Never expose that intermediate state to the operator.
+        with journal.lock:
+            return readiness_snapshot()
+
+    def readiness_snapshot():
         journal.refresh()
         policy = journal.persistent_policy
         monthly = journal.monthly_budget_status()

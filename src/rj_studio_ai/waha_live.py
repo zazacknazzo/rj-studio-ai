@@ -80,8 +80,9 @@ class BudgetedOpenAI:
         return self.generator.is_configured()
 
     def generate(self, message, *, context, remaining_budget):
-        if self.settings.waha_monthly_budget_required and self.journal.monthly_budget is None:
-            raise GenerationFailure("monthly_budget_configuration_required")
+        with self.journal.lock:
+            if self.settings.waha_monthly_budget_required and self.journal.monthly_budget is None:
+                raise GenerationFailure("monthly_budget_configuration_required")
         if not self.journal.permits_generation(message.customer_address):
             raise GenerationFailure("waha_paused_or_revoked")
         wire = response_request(
