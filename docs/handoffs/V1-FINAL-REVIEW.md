@@ -7,10 +7,32 @@
 - Scope: [approved final review](../specs/V1-final-review.md).
 - Preserve live configuration, customer data, budgets, journals and witness.
   No main merge, new contacts or unrestricted commercial activation.
-- Last code remote SHA verified: `1c79454bbaf4cf9f9a937f30101314119ea1d756`.
+- Last code remote SHA verified: `0c5dfc1b519a068a108cc3750265aeb837261cad`.
   Query origin for the latest documentation checkpoint; do not predict its SHA.
 
 ## Checkpoints
+
+## Current commercial release
+
+The owner explicitly authorized full commercial release on2026-12-06, superseding
+the earlier audience/activation gate. Approved scope and completed evidence:
+[commercial release](../specs/V1-commercial-release.md), [ADR0029](../decisions/0029-commercial-inbound-audience.md).
+Actual state: commercial customer-initiated text ACTIVE locally and externally,
+both executors healthy, config/Knowledge v11/financial policy/usage preserved.
+Code0c5dfc1b519a068a108cc3750265aeb837261cad installed after stopped-service
+private backup. CI47700510204 success:2783 Python plus20 Worker protocol, real
+workerd and quality/security checks. Same Worker deployed via authenticated
+dashboard, active version e443380c, no new credential/object/binding. Exact
+additive audience authorization retains the immutable original financial scope
+and requires its ID externally for activation/model/consume. Initial incomplete
+local adoption was inspected against remote state and adopted with the same ID.
+
+Fresh owner-confirmed real flow:5 additional model reservations,2 delivered
+Replies and3 superseded/unsubmitted cancellations. Totals8 models/5 deliveries;
+30031788microBRL reserved of50000000. Activation did not add inference/submission.
+Opt-outs and other human controls remain authoritative. No main merge, campaign
+or new-client synthetic input in the live database. Previous paused-state records
+below are historical, not the current operating state.
 
 Independent follow-up authorized by the owner on 2026-12-06: "sim, reproduza e
 corrija". Clean local/origin baseline eae0b400967c3cabdbba6d4ad8338a2930d9f5ee
@@ -102,18 +124,20 @@ explicit evidence; offline test success does not authorize commercial operation.
 
 ## Exact next action
 
-Fetch origin, inspect status/divergence and obtain the actual branch SHA. Keep
-the operation paused. For a new technical continuation reproduce the independent
-findings seam in an isolated copy with the installed venv and existing offline guard:
+Fetch origin, inspect status/divergence and obtain the actual branch SHA. The
+owner-authorized commercial operation is active; do not pause/reconfigure it
+merely to review code. Use isolated copies for synthetic checks. For maintenance,
+pause deliberately and preserve the audience authorization and external keys.
+Reproduce the commercial/independent seams with the existing offline guard:
 
 ```sh
 python scripts/check_telnyx_offline.py --python /home/livia/rj-studio-ai/.venv/bin/python \
-  --output /tmp/v1-independent-next -- tests/test_independent_review_regressions.py tests/test_waha_intake_supersession.py
+  --output /tmp/v1-commercial-next -- tests/test_ycloud_commercial.py tests/test_independent_review_regressions.py
 ```
 
 The evidence directory must not already exist. Do not rerun the owner's real
 Message or delivered replies. The owner may use the existing console's version,
 review and regression workflow for the improvement week. Publication/rollback
-pause automation. Global/individual activation, broader audience and main merge
-remain separate owner decisions; do not clear unknown, refund usage or retire
-the witness to advance them.
+pause automation. Commercial audience/activation is approved and implemented;
+main merge, proactive campaigns, budget expansion and clearing human controls
+are not. Do not clear unknown, refund usage or retire the witness.

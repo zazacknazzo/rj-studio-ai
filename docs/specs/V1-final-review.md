@@ -5,6 +5,10 @@ Status: complete — independent corrections validated; commercial release gated
 Evidence: [validation and residual gates](../architecture/v1-final-review-validation.md).
 Technical review completion does not authorize unrestricted commercial activation.
 
+Subsequent explicit owner approval and implemented commercial activation on
+2026-12-06 are recorded in [commercial release](V1-commercial-release.md).
+Earlier pause/release-gate statements below describe the review checkpoint.
+
 On 2026-12-06 the owner explicitly requested reproduction and correction of the
 two findings in Conferencia-Independente-V1.zip. Baseline fetched and verified:
 `eae0b400967c3cabdbba6d4ad8338a2930d9f5ee`. Both defects reproduced offline.

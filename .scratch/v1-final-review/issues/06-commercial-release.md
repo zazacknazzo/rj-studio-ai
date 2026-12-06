@@ -1,6 +1,6 @@
 # Owner-authorized commercial inbound release
 
-Status: in-progress
+Status: done
 
 Implement approved docs/specs/V1-commercial-release.md. Same human-exclusive
 branch, origin baseline4fcb5af8bea3538e6d302ee78a37bd8f8d287f99. Preserve roots,
@@ -23,3 +23,14 @@ passed. Real workerd audience/CAS/consumed-key/budget test passed. Lint, format,
 compile and JS syntax passed. Full CI and paused installation pending.
 Wrangler lacks deployment authentication; existing Cloudflare browser opens at
 login. Do not create new credentials or replace the object to bypass this.
+
+Completed: owner logged into existing Cloudflare dashboard; code-only deployment
+e443380c observed active, with existing object/bindings/secrets. Code0c5dfc1 CI
+47700510204 passed2783 Python plus20 Worker protocol, workerd and all quality/
+security checks. Paused Acer deployment backed up and preserved private state.
+Exact remote audience grant adopted locally after inspecting an incomplete
+adoption; no second remote grant, reset or automatic replay. Both authorities
+activated and private console verified commercial audience, egress, healthy
+executors, BRL50 ceiling and monotonic usage. Config/publication/policy intact,
+SQLite integrity/FK clean, no new paid request from activation. Real acceptance
+completed above. Main remains untouched. See commercial release spec for limits.
