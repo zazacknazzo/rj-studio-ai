@@ -181,8 +181,20 @@ marcador/caminho/versão WSL2 e registra a tarefa
 `RJStudio-Livia-Acer-WSL` após login desse usuário. Ela mantém um cliente
 WSL em primeiro plano com flock, sem guardar senha. Systemd inicia
 backend/painel/conector no guest; o backend conserva boot pausado.
-A tarefa tem logon interativo. Boot Windows sem login, recuperação de
-rede/relógio e capacidade ainda exigem testes próprios no Acer.
+A configuração inicial usa logon interativo.
+`Habilitar-Inicio-No-Boot.ps1`, elevado na mesma conta original, verifica
+a tarefa e a distribuição próprias, preserva uma cópia XML da tarefa e
+configura S4U limitado, com gatilhos de boot (atraso30s) e login. A conta
+registrada é resolvida para SID antes da comparação, incluindo o formato
+de nome normalizado pelo Agendador. S4U dispensa armazenamento de senha;
+suas limitações de acesso Windows precisam ser verificadas no equipamento.
+[Contexto de segurança Microsoft](https://learn.microsoft.com/en-us/windows/win32/taskschd/principal-logontype)
+
+No Acer, a partida fria do guest por S4U passou com backend/painel e ingresso
+público disponíveis e pausados. O reinício real do Windows, a execução antes
+do login, recuperação de rede/relógio e capacidade continuam exigindo prova
+própria. Compare o LastBootUpTime do Windows com a referência anterior e
+valide novamente a mesma política, publicação, histórico e reservas.
 
 ## Semântica de mensagem
 

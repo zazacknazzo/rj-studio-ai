@@ -548,3 +548,108 @@ Permanecem teste de boot real do Windows, funcionamento sem login,
 recuperação após falha/rede/relógio e capacidade. A tarefa após login e os
 serviços Linux são preparação observada; não declarar24/7 sem essas provas.
 Consultar o CI da SHA final desta retomada após publicação.
+
+## Corte público conferido pelo Acer e preparação do boot — 05/12/2026
+
+O proprietário entregou o retorno sanitizado do Mac, que informou implantação
+da SHA `0053d4f7ddf440ea4f234971480b687cd12a4975` no mesmo Worker com
+`INGRESS_MODE=vpc`/binding `YCLOUD_INGRESS`, origem retirada e autoridade
+pausada. Fetch/status no Acer confirmaram essa mesma SHA local/remota limpa.
+Relatos do Mac foram tratados como referência; as verificações abaixo são
+execuções próprias no equipamento.
+
+### Ingresso e preservação
+
+A mesma URL pública foi verificada pelo Acer. POST sem assinatura403;
+evento sintético sem cliente, com espaços/Unicode e assinatura dos bytes
+originais204; corpo alterado após assinar403. GET /ready, POST /ops/activate,
+GET /docs e GET /webhooks/ycloud retornaram404 no Worker.
+
+Status autenticado ao witness: chave antiga403, nova200, operador200.
+Política completa igual à referência privada, autoridade pausada, duas
+reservas e duas submissões históricas preservadas. Ready local confirmou
+pausa/egress falso, mesma política e reserva mensal, tetoR$50 disponível.
+Publicação v11,40 fatos, modo llm e digest conferiram. Nenhuma inferência,
+reserva ou submissão de mensagem foi originada por estes testes.
+
+### Recuperação própria e recursos
+
+Com operação pausada, aplicou-se `systemctl kill --kill-whom=main
+--signal=SIGKILL` separadamente a `livia-ycloud.service` e
+`livia-tunnel.service`. Ambos voltaram ativos com novo PID por
+Restart=on-failure; observou-se NRestarts=1. A verificação posterior e a
+partida fria descrita adiante conservaram os dados.
+
+Amostra própria com aplicação pausada: Windows4011MiB utilizáveis e639MiB
+livres; guest1861MiB,513MiB usados,1348MiB disponíveis, swap1024MiB com0MiB
+usados. Backend aproximadamente131MiB RSS e console52MiB RSS. Trata-se de
+amostra ociosa, ainda sem medição de picos no atendimento autorizado.
+
+### S4U e tarefa de boot
+
+A tarefa inicialmente interativa não demonstrava início antes do login.
+Criou-se um teste temporário S4U para a conta original. A primeira tentativa
+sem elevação recebeu Acesso negado. Com UAC confirmado, a tarefa temporária
+saiu0 e o probe Linux verificou backend pausado, duas reservas, painel e
+acesso ao webhook público. Senha não foi armazenada.
+
+O helper `Habilitar-Inicio-No-Boot.ps1` foi preparado para elevar somente
+essa configuração. O primeiro acionamento recusou a tarefa porque o
+Agendador devolveu o nome da conta sem o mesmo formato literal da identidade
+Windows. A conta traduzida tinha o mesmo SID. Corrigidas as verificações de
+propriedade nesse helper e em `Registrar-Inicio-Livia.ps1` para resolver
+NTAccount em SID. A repetição elevada confirmou saída0.
+
+O helper preservou XML anterior fora do Git, manteve ação/conta e definiu
+S4U limitado na tarefa definitiva `RJStudio-Livia-Acer-WSL`, com gatilhos
+de startup (atraso30s) e login. Os demais parâmetros da tarefa foram
+preservados. A tarefa temporária de teste foi removida com elevação após
+conferir descrição de posse e ausência de execução.
+
+### Partida fria do WSL observada
+
+Executados no guest dedicado, com dados já pausados:
+
+```text
+systemctl stop livia-console.service livia-ycloud.service livia-tunnel.service
+Stop-ScheduledTask -TaskName RJStudio-Livia-Acer-WSL
+wsl.exe --terminate Livia-Acer
+wsl.exe --list --verbose
+Start-ScheduledTask -TaskName RJStudio-Livia-Acer-WSL
+```
+
+A lista mostrou Livia-Acer Stopped antes da partida e Running depois da tarefa
+S4U. Tarefa Running, resultado267009, dois gatilhos. Probe posterior ao
+cold start saiu0, incluindo rede Linux/ingresso público. Testes públicos
+403/204/404 e chaves403/200 foram repetidos e passaram. Comparação posterior
+confirmou histórico/publicação idênticos e prefixos dos journals preservados.
+
+A reexecução normal de `Registrar-Inicio-Livia.ps1` passou após a correção
+de SID e conservou S4U/dois gatilhos. O teste valida partida do guest em
+sessão não interativa nesta inicialização do host. O Windows ainda não foi
+reiniciado neste checkpoint.
+
+### Próximo passo físico e critério de prova
+
+A referência sanitizada antes do reinício está nos outputs deste chat em
+`Referencia-Antes-Reinicio-Windows.json`; a evidência completa fica no
+Linux privado. LastBootUpTime anterior, UTC:
+`2026-12-05T13:34:55.5000000Z`. Consultar origin para a SHA atual.
+
+Depois do commit/push e CI deste checkpoint, solicitar ao proprietário que
+salve o trabalho e reinicie o Acer pelo Windows. Aguardar cerca de dois
+minutos na tela de entrada antes de fazer login na mesma conta e retornar
+ao chat. Aguardar na tela é parte da observação humana, não substitui
+evidência técnica. No retorno, faça as verificações abaixo.
+
+- LastBootUpTime realmente diferente e tarefa executada pelo gatilho de boot;
+- início dos serviços/conector e endpoint público antes do login, quando
+  demonstrável pelos eventos/horários e por observação externa;
+- pausa, mesma política/escopo/consumo/publicação/histórico;
+- relógio verificado e recuperação da rede;
+- recursos do equipamento.
+
+Não declarar boot sem login ou24/7 a partir da partida fria do WSL.
+A operação continua pausada nesta preparação. A liberação posterior deve
+respeitar a decisão do proprietário, a allowlist atual e os controles
+persistentes, conservando os resultados desconhecidos.

@@ -24,10 +24,14 @@ $arguments = '-d Livia-Acer -u livia --exec flock -n /home/livia/.local/share/rj
 $sid = $identity.User.Value
 $existing = Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue
 if ($existing) {
+    $taskOwner = $existing.Principal.UserId
+    if ($taskOwner -notmatch '^S-1-') {
+        $taskOwner = ([Security.Principal.NTAccount]::new($taskOwner)).Translate([Security.Principal.SecurityIdentifier]).Value
+    }
     if ($existing.Description -cne $description -or $existing.Actions.Count -ne 1 -or
         $existing.Actions[0].Execute -ine $executable -or
         $existing.Actions[0].Arguments -cne $arguments -or
-        $existing.Principal.UserId -notin @($sid, $identity.Name)) {
+        $taskOwner -ne $sid) {
         throw 'existing_scheduled_task_requires_review'
     }
 } else {
