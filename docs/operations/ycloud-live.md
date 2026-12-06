@@ -7,10 +7,10 @@ uma alternativa sem corte verificado não a ativa. Não há merge na main.
 
 ## Política contínua e R$50/mês
 
-O incremento aprovado dos itens2/3 está na branch separada
-`codex/ycloud-continuous-budget-20261205`, de posse exclusiva do Mac. A branch
-`codex/ycloud-live-20261205` continua pertencendo ao Acer; o responsável no Acer
-deve incorporar o incremento por merge normal, preservando seu WIP.
+O incremento aprovado dos itens2/3 veio da branch
+`codex/ycloud-continuous-budget-20261205` e já foi incorporado por merge normal.
+A branch `codex/ycloud-live-20261205` continua pertencendo exclusivamente ao
+Acer. O Mac permanece em revisão e nas operações externas delegadas pelo dono.
 
 `ycloud_operation_mode=continuous` exige política aprovada e orçamento mensal.
 As datas antigas do teste permanecem no JSON como identidade do escopo selado;
@@ -88,15 +88,18 @@ autenticação, CSRF, validação de Host e conteúdo privado.
 O Worker da infraestrutura Cloudflare expõe somente `/webhooks/ycloud` como proxy
 de ingresso; preserva os bytes e a assinatura, limita o corpo e não encaminha
 Authorization administrativa. A assinatura é verificada novamente no backend.
-O endereço público do Worker é fixo. A conexão até o Mac ainda depende de um
-túnel local; depois de recriá-lo é preciso atualizar `INGRESS_URL` na configuração
-privada do Worker. Isso não é hospedagem 24/7 nem prova de reinício automático.
+O endereço público do Worker é fixo. A implantação atual usa VPC Service e
+named Tunnel persistente até o Acer, conforme a seção de ingresso persistente.
+O corte público e a partida automática pelo boot foram verificados no Acer.
+Isso não comprova estabilidade24/7 ou capacidade sob carga.
 
 O mesmo Worker possui um Durable Object separado para consumo único de intenção
 e reserva de chamadas. Runtime só consome; a chave de operador controla pausa e
-ativação. Não há operação de apagar, resetar uso ou rearmar uma intenção. O prazo
-fixo de uma hora e os tetos de 20 chamadas/20 submissões não são renovados por
-pausa, deploy ou retomada. O ledger externo recebe hashes, nunca texto ou telefone.
+ativação. Não há operação de apagar, resetar uso ou rearmar uma intenção. No modo
+privado, o prazo de uma hora e os tetos de20 chamadas/20 submissões não são
+renovados por pausa, deploy ou retomada. No modo contínuo atual, aplicam-se a
+política e o orçamento mensal descritos acima, preservando a identidade histórica
+do escopo e seus contadores. O ledger externo recebe hashes, nunca texto ou telefone.
 O journal local limita também tokens e reserva financeira, conservados no boot.
 
 AR-02 está fechado para a composição YCloud estrita descrita abaixo. Em
@@ -105,7 +108,8 @@ fechamento técnico como pré-requisito da sua operacionalização YCloud.
 AUD-01 continua tecnicamente aberto: a mesma administração Cloudflare pode
 restaurar as duas raízes; não há prova de segregação de IAM. Isso não altera os
 gates históricos Telnyx nem declara disponibilidade contínua. A política atual
-continua sendo a janela privada delimitada; não apague registros para renová-la.
+é contínua para a allowlist aprovada, com orçamento mensal configurado;
+não apague registros ou altere as datas históricas para renovar autorização.
 
 ## Fechamento AR-02 — YCloud
 
@@ -202,6 +206,18 @@ voltaram automaticamente, com política, publicação, histórico e reservas
 preservados. Isso comprova partida pelo boot nesta configuração. Recuperação
 de rede/relógio prolongada, capacidade sob carga e operação24/7 ainda exigem
 prova própria. A Lívia permanece pausada até a decisão operacional do dono.
+
+Em05/12/2026, um teste real no Acer gerou uma resposta com v11 e foi entregue
+uma única vez ao contato já autorizado, com recebimento confirmado pelo dono.
+A primeira observação foi interrompida cedo pelo auxiliar deste chat, que
+confundiu ready.paused durante a chamada de modelo com pausa durável.
+Esse campo reflete disponibilidade e pode ser verdadeiro enquanto a reserva
+do modelo está em andamento. Um acompanhamento não deve inferir dele que
+houve uma ordem de pausa. A resposta pending foi liberada somente após provar
+attempt_count=0, zero tentativas e ausência de todos os marcadores de submissão.
+Não houve segunda geração nem reenvio de entrega ambígua. O teste terminou
+com três entregas delivered no total e pausa local/externa. Ver o handoff
+para a evidência sanitizada e os limites da validação.
 
 ## Semântica de mensagem
 

@@ -831,3 +831,91 @@ a origem Mac e o witness para impedir dois emissores.
 Recuperação prolongada de rede/relógio, capacidade sob carga e operação24/7
 continuam sem comprovação completa. Nenhum terceiro reboot é necessário
 para repetir a prova já obtida.
+
+## Teste real no Acer, entrega única confirmada — 05/12/2026
+
+O proprietário pediu explicitamente avançar ao teste real e confirmou acesso
+ao único contato já autorizado. Isso autorizou uma geração de IA e uma
+resposta real nesse escopo. Não se ampliou allowlist nem se alterou política,
+personalidade, bloqueios ou revogações.
+
+Fetch/status/rev-parse confirmaram origin correto, branch autorizada exclusiva
+e Windows/guest na SHA `17328ce34d39c2f7a11737b9ffb66826ae9361d4`.
+Preflight próprio verificou pausa local/externa, política contínua válida,
+tetoR$50 disponível, publicação v11/40 fatos/llm e conta YCloud em leitura.
+SQLite somente leitura mostrou duas entregas delivered, dois processamentos
+completed, nenhuma geração pendente e nenhuma entrega ambígua.
+O probe público voltou a verificar assinatura403/204/403, rotas404,
+chave retirada do Mac403 e credenciais vigentes200.
+
+### Falha do acompanhamento e correção pontual
+
+Um primeiro auxiliar lançado com nohup não permaneceu em execução e não
+produziu sinal de prontidão. A causa do seu encerramento não foi isolada.
+Confirmou-se então pausa local/externa e contadores ainda2/2. A execução
+efetiva usou uma sessão persistente do terminal, com finally de pausa e
+prazo de cinco minutos.
+
+O acompanhamento local interpretava `/ready.paused` como pausa durável.
+Esse campo é derivado de `not store.active()`, que também fica verdadeiro
+durante a reserva ainda não resolvida de uma chamada normal ao modelo.
+O acompanhamento encerrou cedo e enviou POST /ops/pause enquanto a
+resposta ainda era gerada. O proprietário relatou não ter recebido.
+Essa falha foi do auxiliar operacional deste chat, sem alteração no código
+da aplicação. A reserva foi mantida.
+
+A leitura posterior provou terceira geração completed e uma resposta pending,
+attempt_count=0, zero linhas em delivery_attempts, provider_message_id ausente
+e submission_started_at/first_submission_at/accepted_at ausentes.
+Contato/canal correspondiam ao escopo já autorizado. Não havia outra
+geração pendente. Witness tinha models3/submissions2. Portanto a resposta
+não havia sido submetida, sem resultado de envio ambíguo a rearmar.
+
+Retirou-se do auxiliar a inferência incorreta sobre ready.paused.
+Um auxiliar separado, com essas pré-condições verificadas novamente, liberou
+somente a resposta existente via POST /ops/activate. Não se pediu nova
+mensagem ao proprietário e não se fez outra geração. Ao observar o estado
+de submissão, o finally executou POST /ops/pause e verificou o witness.
+
+### Resultado comprovado
+
+O YCloud confirmou delivered. SQLite registrou exatamente uma tentativa e
+uma linha em delivery_attempts, com ID do provedor presente. O proprietário
+confirmou no chat que recebeu a resposta. Totais locais/externos passaram
+de duas para três reservas de modelo e de duas para três submissões.
+A recuperação acrescentou zero chamadas ao modelo.
+
+Reserva conservadora mensal adicional937320microBRL, aproximadamenteR$0,94.
+Esse valor é reserva do controle, não cobrança efetiva comprovada.
+TetoR$50, política e publicação v11 foram preservados. Estado final:
+três processamentos completed, três entregas delivered, nenhum pending,
+nenhuma chamada não resolvida, pausa local/externa e egress falso.
+
+### Execuções e evidência
+
+Auxiliares locais em work deste chat, chamados com o Python da venv dedicada:
+`preflight-live-test.py`, `verify-public-cutover.py`,
+`run-one-live-test.py`, `pause-and-check-live-test.py`,
+`inspect-live-progress.py`, `inspect-pending-test-response.py` e
+`deliver-existing-test-response.py`. O preflight leu /ready, POST /ops/test,
+status autenticado do witness e SQLite em modo ro. Os únicos comandos
+de controle operacional foram POST /ops/activate e POST /ops/pause.
+A primeira execução foi preservada no resultado, sem apagar sua falha.
+
+Evidência sanitizada em outputs:
+`Teste-Real-Acer-Primeira-Observacao.json` e
+`Teste-Real-Acer-Concluido.json`. Não publicar mensagens, resposta, número,
+ID de mensagem, bancos, runtime.json ou logs privados. Este checkpoint
+altera somente documentação pública. Conferir o CI da SHA publicada.
+
+### Estado e próximo passo exato
+
+O teste real de uma resposta no Acer está concluído e confirmado pelo dono.
+A Lívia voltou à pausa ao terminar, conforme o escopo combinado.
+Não repetir o teste, não reenviar a resposta já delivered e não renovar
+contadores. A próxima decisão do proprietário é a liberação de atendimento
+contínuo no escopo atual. Até essa decisão, manter a pausa.
+Se houver liberação, consultar /ready e status do witness, confirmar política,
+orçamento, ausência de pendências e exclusividade do emissor antes de ativar.
+Capacidade sob carga e estabilidade24/7 continuam sem comprovação completa.
+AUD-01 conserva o aceite residual já registrado e permanece tecnicamente aberto.
