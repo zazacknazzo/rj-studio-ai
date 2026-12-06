@@ -112,3 +112,10 @@ Não havia provas financeiras pendentes vinculadas a conciliar no boot.
 Orçamento local bruto/líquidoR$32,184348, liberadoR$0, estimativa confirmada pelo
 novo protocoloR$0 e pendências0. Witness continuaR$31,108068,9 reservas e6
 submissões. A diferença histórica conservadora foi preservada integralmente.
+
+## Seguimento — testes sem resposta após retomada
+
+Diagnóstico e correção de relógio do envelope registrados no
+[handoff de continuidade](YCLOUD-CLOCK-SKEW-ACER.md). O proprietário autorizou
+a retomada posterior; confirmar estado real no runtime, sem assumir a pausa
+da instalação anterior como estado atual.

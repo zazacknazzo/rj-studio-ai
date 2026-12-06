@@ -36,7 +36,11 @@ from rj_studio_ai.generation import GenerationMetric
 from rj_studio_ai.generation_pause import apply_pending_human_pauses
 from rj_studio_ai.handoff import HandoffReason
 from rj_studio_ai.human_message_context import record_human_text
-from rj_studio_ai.inbound_events import record_inbound_event, validate_message_scope
+from rj_studio_ai.inbound_events import (
+    record_inbound_event,
+    validate_message_scope,
+    validated_event_time,
+)
 from rj_studio_ai.migrations import MigrationManager
 from rj_studio_ai.operational_events import OPERATIONAL_EVENT_TYPES, record_operational_event
 from rj_studio_ai.sqlite import (
@@ -231,6 +235,8 @@ class SqliteConversationStore:
     _generation_lease = timedelta(seconds=30)
     _delivery_lease = timedelta(seconds=30)
     _maximum_generation_attempts = 2
+
+    inbound_event_clock_skew = timedelta(0)
 
     def __init__(
         self,
@@ -623,10 +629,14 @@ class SqliteConversationStore:
                         source = None if metadata is None else metadata.message_occurred_at
                         admitted = generation_admission_after is None or (
                             source is not None
-                            and generation_admission_after
-                            < source
-                            <= metadata.occurred_at
-                            <= datetime.fromisoformat(timestamp)
+                            and generation_admission_after < source
+                            and validated_event_time(
+                                source,
+                                metadata.occurred_at,
+                                datetime.fromisoformat(timestamp),
+                                envelope_clock_skew=self.inbound_event_clock_skew,
+                            )
+                            is not None
                         )
                         if suppress_generation or not admitted:
                             connection.execute(
@@ -3077,10 +3087,14 @@ class SqliteConversationStore:
             source = None if metadata is None else metadata.message_occurred_at
             if not (
                 source is not None
-                and datetime.fromisoformat(cutoff[0])
-                < source
-                <= metadata.occurred_at
-                <= datetime.fromisoformat(timestamp)
+                and datetime.fromisoformat(cutoff[0]) < source
+                and validated_event_time(
+                    source,
+                    metadata.occurred_at,
+                    datetime.fromisoformat(timestamp),
+                    envelope_clock_skew=self.inbound_event_clock_skew,
+                )
+                is not None
             ):
                 connection.execute(
                     "UPDATE message_processing SET state='suppressed', owner_token=NULL, "

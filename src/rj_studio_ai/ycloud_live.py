@@ -24,6 +24,7 @@ from rj_studio_ai.conversation_context import ConversationContextLimits
 from rj_studio_ai.delivery import OutboundDeliveryExecutor
 from rj_studio_ai.domain import InboundMessageReceived
 from rj_studio_ai.generation import GenerationFailure
+from rj_studio_ai.inbound_events import validated_event_time
 from rj_studio_ai.knowledge_versions import KnowledgeVersions, LiveKnowledge
 from rj_studio_ai.operational_intelligence import (
     MessageBatchingMixin,
@@ -146,6 +147,7 @@ class YCloudStore(MessageBatchingMixin, WahaConversationStore):
     """Reuse sealed SQLite plus the same claim/CAS/handoff gates used by Telnyx."""
 
     batching_provider = "ycloud"
+    inbound_event_clock_skew = timedelta(seconds=1)
 
     def __init__(self, path, *, journal, settings, witness):
         super().__init__(path, journal=journal)
@@ -237,8 +239,21 @@ class YCloudStore(MessageBatchingMixin, WahaConversationStore):
                 "AND channel_id=? AND customer_address=? ORDER BY received_at DESC LIMIT 50",
                 (s.ycloud_phone, message.recipient_address),
             ).fetchall()
-        evidence = tuple(
+        raw_evidence = tuple(
             InboundWindowEvidence(*(timestamp(v) if v else None for v in r)) for r in rows
+        )
+        evidence = tuple(
+            InboundWindowEvidence(item.source_at, effective, item.received_at)
+            for item in raw_evidence
+            if (
+                effective := validated_event_time(
+                    item.source_at,
+                    item.event_at,
+                    item.received_at,
+                    envelope_clock_skew=self.inbound_event_clock_skew,
+                )
+            )
+            is not None
         )
         consent = ConsentEvidence(
             s.ycloud_phone,
