@@ -225,8 +225,9 @@ class MessageBatchingMixin(OperationalControlsMixin):
         Original Messages, model usage and delivery attempts remain durable. The
         journal lock serializes this check with ingress and the submission marker.
         Unknown, already submitted and handoff confirmations are never recalled.
-        Intake effects are retained conservatively, never rolled back or refunded.
-        They cannot justify submitting an obsolete reply after a Customer correction.
+        Ordinary intake questions retain their existing ordering. A later suppressed
+        correction still invalidates an unsent reply; committed intake effects are
+        retained conservatively, never rolled back or refunded.
         """
         now = datetime.now(UTC).isoformat()
         with self._connect() as c:
@@ -246,6 +247,8 @@ class MessageBatchingMixin(OperationalControlsMixin):
                 "ON p.inbound_message_id=n.id WHERE n.conversation_id=i.conversation_id "
                 "AND n.provider=i.provider AND n.direction='inbound' "
                 "AND p.state IN ('retryable','suppressed') AND p.attempt_count=0 "
+                "AND (p.state='suppressed' OR NOT EXISTS(SELECT 1 FROM appointment_intakes ai "
+                "WHERE ai.last_inbound_message_id=i.id)) "
                 "AND n.id>COALESCE((SELECT MAX(b.member_id) FROM waha_message_batches b "
                 "WHERE b.leader_id=i.id),i.id))",
                 (self.batching_provider, now),

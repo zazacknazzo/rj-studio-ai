@@ -18,6 +18,13 @@ verified before editing. Both supplied offline reproducers confirmed the defects
 Implementation and regression verification are in progress; the previous broad
 stability conclusion is withdrawn. See [fixes and recovery](../architecture/v1-independent-corrections.md).
 
+Initial fix checkpoint a05765ab722f53ee23379fc141d18aeab44228c8 passed31 focused
+tests plus lint/format/JS syntax/compile. CI47677989946 had2771 passed/1 failed:
+removing the intake-ordering exception changed an existing ordinary WAHA flow.
+No installation occurred. The correction preserves that ordinary exception and
+invalidates proven-unsent intake Replies when later input is suppressed; added
+tests cover pause/restart with committed intake effects. Full CI must pass again.
+
 | CP | Completed / WIP / pending | Checks actually executed | Remote SHA verified |
 | --- | --- | --- | --- |
 | 0 | Read AGENTS, issue18, relevant specs/ADRs/handoffs; fetched origin; verified clean baseline and isolated worktree; read-only Acer audit. Implementation WIP. | Primary baseline YCloud composition integration test passed; two authenticated-clock outage/concurrency tests passed. Existing baseline CI47598084660 completed/success inspected. | Baseline above |

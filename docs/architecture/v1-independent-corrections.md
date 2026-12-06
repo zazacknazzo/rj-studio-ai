@@ -24,8 +24,10 @@ obsolete Replies only with positive absence of every submission/acceptance
 marker. The same check runs at ingress, completion, claim and authorization.
 Pause/restart cannot release those obsolete Replies. Suppressed input remains
 context, not a queued regeneration; fresh input can continue the Conversation.
-Submitted/unknown outcomes and handoff confirmations are preserved. Original
-Messages, attempts, intake effects and financial reservations are never erased
+Submitted/unknown outcomes and handoff confirmations are preserved. Ordinary
+ordered intake questions keep their existing behavior
+when later input is retryable; a later suppressed correction invalidates those
+questions too. Original Messages, attempts, intake effects and financial reservations are never erased
 or refunded. Retained intake counters can cause conservative earlier escalation.
 
 ## Recovery after executor failure
@@ -52,9 +54,10 @@ subsequent failure or Customer correction.
 
 ## Verification checkpoint
 
-Six added regression cases cover real-lifespan trace failure and paused recovery,
+Eight added regression cases cover real-lifespan trace failure and paused recovery,
 outbound executor loss, submitted/unknown preservation and obsolete Reply
-cancellation with/without restart. Focused checks, full branch CI and paused Acer
+cancellation with/without restart, with/without committed intake effects. The
+existing ordinary WAHA intake-ordering regression is also required. Focused checks, full branch CI and paused Acer
 installation are recorded in the handoff when actually completed. No new real
 customer flow, paid inference or physical WhatsApp send is part of this fix run.
 The previous human test remains historical evidence; a new supervised real flow

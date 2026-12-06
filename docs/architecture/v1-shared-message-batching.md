@@ -34,7 +34,10 @@ pending, definitively retryable or held by a current delivery claim. Cancellatio
 requires absent first/current submission markers, absent provider acceptance,
 absent provider message ID and no delivery attempt with a submission marker.
 An expired sending lease, unknown outcome, submitted reply or handoff confirmation
-is preserved. Cancellation does not undo committed appointment-intake effects:
+is preserved. Ordinary ordered appointment-intake questions retain the existing
+exception while later input remains retryable; a later suppressed input (including
+pause/boot) invalidates a proven-unsent question too. Cancellation does not undo
+committed appointment-intake effects:
 they remain conservative bookkeeping and can cause earlier human review, never
 justify releasing an obsolete reply. Original
 Messages, model reservations and delivery-attempt evidence are never refunded

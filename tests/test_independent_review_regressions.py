@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from time import monotonic, sleep
 
 import pytest
@@ -15,7 +16,9 @@ from test_ycloud_live import (
     process_ready,
 )
 
+from rj_studio_ai.appointment_intake import plan_appointment_intake
 from rj_studio_ai.delivery import OutboundDeliveryRunner
+from rj_studio_ai.evaluation.suite import fixture_decision
 from rj_studio_ai.persistence import DeliveryState
 from rj_studio_ai.ycloud_live import create_ycloud_app
 
@@ -133,13 +136,42 @@ def test_paused_correction_preserves_submitted_and_unknown_evidence(tmp_path, un
 
 
 @pytest.mark.parametrize("restart", [False, True])
-def test_paused_correction_never_releases_obsolete_unsubmitted_reply(tmp_path, restart):
+@pytest.mark.parametrize("intake", [False, True])
+def test_paused_correction_never_releases_obsolete_unsubmitted_reply(tmp_path, restart, intake):
     settings, app, _, api = composition(tmp_path)
     client = TestClient(app)
     try:
         client.post("/ops/activate", headers=AUTH).raise_for_status()
         post(client, event(identity="prior", text={"body": "Quero progressiva"}))
-        assert process_ready(app) is not None
+        if intake:
+            store = app.state.store
+            candidate = store.list_pending_generations(
+                now=datetime.now(UTC) + timedelta(seconds=3)
+            )[0]
+            message = store.load_recoverable_inbound_message(
+                inbound_message_id=candidate.inbound_message_id
+            )
+            claim = store.claim_generation(message)
+            assert claim.acquired
+            update = plan_appointment_intake(
+                fixture_decision(
+                    intents=["appointment_interest"],
+                    appointment_preferences=None,
+                    reply_parts=[{"kind": "phrase", "phrase": "help"}],
+                ),
+                customer_message=message.body,
+                prior=None,
+            )
+            assert store.complete_generation(
+                inbound_message_id=claim.inbound_message_id,
+                owner_token=claim.owner_token,
+                reply_body="Qual serviço você gostaria de agendar?",
+                appointment_intake=update,
+                delivery_state=DeliveryState.PENDING,
+            )
+            prior_intake = store.get_appointment_intake(inbound_message_id=claim.inbound_message_id)
+        else:
+            assert process_ready(app) is not None
         client.post("/ops/pause", headers=AUTH).raise_for_status()
         post(client, event(identity="correction", text={"body": "Mudei de ideia, só corte"}))
         if restart:
@@ -155,6 +187,11 @@ def test_paused_correction_never_releases_obsolete_unsubmitted_reply(tmp_path, r
             is None
         )
         assert not api.sent
+        if intake:
+            assert (
+                app.state.store.get_appointment_intake(inbound_message_id=claim.inbound_message_id)
+                == prior_intake
+            )
         with app.state.store._connect() as db:
             delivery = db.execute(
                 "SELECT state,attempt_count,first_submission_at FROM outbound_deliveries"
