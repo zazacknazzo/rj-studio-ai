@@ -919,3 +919,9 @@ Se houver liberação, consultar /ready e status do witness, confirmar política
 orçamento, ausência de pendências e exclusividade do emissor antes de ativar.
 Capacidade sob carga e estabilidade24/7 continuam sem comprovação completa.
 AUD-01 conserva o aceite residual já registrado e permanece tecnicamente aberto.
+
+## Atualização de conciliação e tokens — 06/12/2026
+
+Estado operacional atual e merge das evoluções Acer/Mac registrados em
+[handoff Acer](YCLOUD-USAGE-SETTLEMENT-ACER.md). O estado ativo/pausado e os
+contadores históricos acima devem ser confrontados com essa manutenção.

@@ -19,6 +19,9 @@ Canonical inbound → SQLite admission → Processing Executor
 The Responses wire contract lives in `providers/openai_contract.py`: the existing
 instructions, request/schema, output extraction, completion check and strict
 usage parser are shared with eval. No intelligence instructions were changed.
+Owner-approved native response mode later gained a compact runtime-only wire
+(ADR0028): six relevant output fields, lossless fact rows and a stable developer
+prefix. The frozen eval request and constrained mode retain the original wire.
 The runtime adapter performs one async Responses request without transport
 retries or eval token-counting/bookkeeping. Its bounded cancellation covers
 request and cleanup. Production still has 10 seconds total and a 1-second

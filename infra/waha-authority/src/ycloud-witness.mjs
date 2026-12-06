@@ -64,7 +64,7 @@ export default {
     if (!Number.isInteger(command.time) || Math.abs(Date.now()/1000-command.time) > 60 ||
         !/^[a-f0-9]{32}$/.test(command.nonce))
       return new Response('', {status:403});
-    if (!operator && !['consume','model','status'].includes(command.action))
+    if (!operator && !['consume','model','settle_model','status'].includes(command.action))
       return new Response('', {status:403});
     const id = env.GATE.idFromName('livia-ycloud-private-test-20261205');
     return env.GATE.get(id).fetch('https://gate/command', {
@@ -87,6 +87,7 @@ export class YCloudGate {
       state.highWater=now;
       const month=budgetPeriod(now);
       let budget=await tx.get('month:'+month) || {models:0,submissions:0,reserved_microbrl:0};
+      let usageSettlement;
       if (['pause','emergency'].includes(c.action) && c.operator) {
         state.active=false; state.revision++;
         if (c.action==='emergency') state.revoked=true;
@@ -140,6 +141,31 @@ export class YCloudGate {
           : now >= Number(this.env.DEADLINE_MS) || state.models >= 20))
           return new Response('', {status:409});
         state.active=true; state.revision++;
+      } else if (c.action==='settle_model') {
+        // Financial settlement is allowed while paused/revoked/expired. It never
+        // changes activation, policy, model counters or one-shot tombstones.
+        const item=await tx.get('model:'+c.identity);
+        const actual=item && confirmedCost(c.usage,item);
+        if (!state.policy || c.policy_id!==state.policy.id || !item ||
+            !item.reservation || item.digest!==c.digest || item.policy_id!==c.policy_id ||
+            c.profile!=='openai-sol-20261202-confirmed-v1' || actual===null ||
+            actual>item.reservation.amount_microbrl)
+          return new Response('',{status:409});
+        usageSettlement={identity:c.identity,digest:item.digest,profile:c.profile,period:item.period,
+          actual_microbrl:actual,released_microbrl:item.reservation.amount_microbrl-actual};
+        if (item.usage) {
+          if (canonical(item.usage)!==canonical(c.usage)) return new Response('',{status:409});
+        } else {
+          let original=item.period===month ? budget : await tx.get('month:'+item.period);
+          if (!original || original.reserved_microbrl<usageSettlement.released_microbrl)
+            return new Response('',{status:409});
+          original.reserved_microbrl-=usageSettlement.released_microbrl;
+          original.released_microbrl=(original.released_microbrl||0)+usageSettlement.released_microbrl;
+          original.confirmed_estimated_microbrl=(original.confirmed_estimated_microbrl||0)+actual;
+          if (item.period===month) budget=original;
+          else await tx.put('month:'+item.period,original);
+          await tx.put('model:'+c.identity,{...item,usage:c.usage});
+        }
       } else if (['model','consume'].includes(c.action)) {
         if (state.audience_authorization && c.audience_authorization_id!==state.audience_authorization.id)
           return new Response('',{status:409});
@@ -167,16 +193,23 @@ export class YCloudGate {
           }
           budget[counter]++;
         }
-        await tx.put(key, {digest:c.digest, consumedAt:now});
+        await tx.put(key, {digest:c.digest, consumedAt:now,
+          ...(state.policy && c.action==='model' ? {policy_id:c.policy_id,period:month,
+            reservation:{input_tokens:c.input_tokens,output_tokens:c.output_tokens,
+                         amount_microbrl:c.amount_microbrl}} : {})});
         state[counter]++;
       } else if (c.action!=='status') return new Response('', {status:400});
       if (state.policy) await tx.put('month:'+month,budget);
       await tx.put('state', state);
       return Response.json({...state,
+        usage_settlement_profile:'openai-sol-20261202-confirmed-v1',
+        ...(usageSettlement ? {usage_settlement:usageSettlement} : {}),
         active:state.active && !state.revoked && (state.policy
           ? now<state.policy.monthly_budget.valid_until : now<Number(this.env.DEADLINE_MS)),
         deadline:state.policy ? null : Number(this.env.DEADLINE_MS),
-        monthly_ai_budget:state.policy ? {...budget,period:month,limit_microbrl:50000000} : null});
+        monthly_ai_budget:state.policy ? {...budget,
+          gross_reserved_microbrl:budget.reserved_microbrl+(budget.released_microbrl||0),
+          period:month,limit_microbrl:50000000} : null});
     });
   }
 }
@@ -189,6 +222,19 @@ export function budgetPeriod(at) {
 function canonical(value) {
   if (value===null || typeof value!=='object') return JSON.stringify(value);
   return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}';
+}
+function confirmedCost(usage,item) {
+  const keys=['input_tokens','output_tokens','total_tokens','cached_input_tokens',
+              'cache_write_tokens','reasoning_tokens'];
+  if (!usage || !item.reservation || Object.keys(usage).sort().join(',')!==keys.sort().join(',') ||
+      !keys.every(k=>Number.isSafeInteger(usage[k]) && usage[k]>=0) ||
+      usage.input_tokens>item.reservation.input_tokens || usage.output_tokens>item.reservation.output_tokens ||
+      usage.total_tokens!==usage.input_tokens+usage.output_tokens ||
+      usage.cached_input_tokens+usage.cache_write_tokens>usage.input_tokens ||
+      usage.reasoning_tokens>usage.output_tokens) return null;
+  const uncached=usage.input_tokens-usage.cached_input_tokens-usage.cache_write_tokens;
+  return Math.ceil((uncached*20+usage.cached_input_tokens+usage.cache_write_tokens*50+
+                    usage.output_tokens*100)/10)*12;
 }
 function validPolicy(p,now) {
   if (!p || !/^[a-f0-9]{32}$/.test(p.id) || !/^[a-f0-9]{64}$/.test(p.scope) ||

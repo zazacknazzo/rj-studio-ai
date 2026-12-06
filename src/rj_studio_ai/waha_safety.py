@@ -271,6 +271,13 @@ class WahaSafetyJournal:
                     self.budget_last_at = at
                 except (KeyError, TypeError, MonthlyBudgetError):
                     raise WahaSafetyError("monthly_budget_invalid_history") from None
+            self._after_entry(entry)
+
+    def _after_entry(self, entry):
+        """Provider-specific accounting, replayed in journal order."""
+
+    def _reservation_metadata(self):
+        return {}
 
     def _replay_monthly_reserve(self, entry):
         try:
@@ -427,7 +434,15 @@ class WahaSafetyJournal:
                 or self.reserved_microusd + microusd > self.cost_cap
             ):
                 raise GenerationFailure("waha_budget_or_pause")
-            self.append({"kind": "reserve", "tokens": tokens, "microusd": microusd, **extra})
+            self.append(
+                {
+                    "kind": "reserve",
+                    "tokens": tokens,
+                    "microusd": microusd,
+                    **extra,
+                    **self._reservation_metadata(),
+                }
+            )
             self._state()
 
     def settle(self, *, known):
