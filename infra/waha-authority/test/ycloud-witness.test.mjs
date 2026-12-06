@@ -306,7 +306,7 @@ test('commercial grant survives paused settlement without widening egress or res
     assert.equal((await send('pause',{},'operator')).status,200);
     const usage={input_tokens:100,output_tokens:20,total_tokens:120,cached_input_tokens:30,
       cache_write_tokens:10,reasoning_tokens:5};
-    const receipt={identity:item.identity,digest:item.digest,policy_id:p.id,
+    const receipt={identity:item.identity,policy_id:p.id,
       profile:'openai-sol-20261202-confirmed-v1',usage};
     assert.equal((await send('settle_model',receipt)).status,200);
     assert.equal((await send('settle_model',receipt)).status,200);

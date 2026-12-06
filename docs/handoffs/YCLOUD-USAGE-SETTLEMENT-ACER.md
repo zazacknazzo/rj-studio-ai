@@ -25,7 +25,9 @@
 | 3 | Branch Acer avançou por merge normal até a baseline operacional; merge normal do checkpoint Mac preserva ambas as evoluções | Seis conflitos resolvidos mantendo audience/cutoff/locks/política factual e accounting em ordem |
 | 4 | Integração ajustada e testes adicionais de reinício/settlement comercial | Primeiro recorte:100 passaram/3 falharam; fixtures adaptadas ao batching e hook de replay; os3 casos mais novo teste passaram (4/4 em22,12s) |
 | 5 | Contrato real auditado em memória, sem inferência | v11/40 fatos/personalidade/histórico preservados; seis campos, developer prefix, explicit-only; gpt-6.1-sol/low/1024;19.286→14.299 bytes (25,86%) |
-| 6 | Checks locais de código | Ruff, format500 arquivos, compileall e pip check passaram; primeiro npm26/27, falha de enroll em fixture durante contenção; repetição sequencial e CI integral pendentes neste checkpoint |
+| 6 | Checks locais de código | Ruff, format501 arquivos, compileall e pip check passaram; npm inicial26/27 (enroll sob contenção); repetição27/28 (27 existentes passaram; novo caso tinha digest sintético ausente), corrigido e passou isolado |
+| 7 | Runtime integrado instalado e validado pausado | Backend/console/tunnel ativos, NRestarts0; um backend emissor, executores saudáveis; console autenticado confirmou v11/40 fatos; configuração, todas as tabelas dos dois bancos e prefixo completo do journal idênticos à baseline |
+| 8 | Publicação normal somente na branch Acer | Mergec1da457334262fff41d81fbc0037453274d354bc tem os dois pais exatos; CI47706100812 revelou o erro do novo teste Worker, corrigido no checkpoint seguinte; consultar origin/CI da entrega |
 
 ## Estado real e limites
 
@@ -75,7 +77,38 @@ Os testes Python passaram pelo `scripts/check_telnyx_offline.py` com o Python
 da `.venv`, ambiente sem credenciais e bloqueio de sockets IP. O snapshot Mac
 e cada recorte têm diretórios novos em `work/usage-*`, sem dados reais.
 
-Concluir repetição sequencial do npm/protocolo, publicar somente a branch Acer,
-verificar CI da SHA exata, iniciar os serviços systemd existentes pausados e
-comparar todas as tabelas/configuração/prefixo do journal com a baseline.
-Registrar resultado final e próximo comando, sem inferência nem ativação.
+Publicação e instalação já executadas. Runtime de produção idêntico ao merge
+`c1da457334262fff41d81fbc0037453274d354bc`; o checkpoint seguinte corrige somente
+um teste sintético e atualiza este handoff. O relatório de entrega registra o
+CI integral da SHA final; para continuidade, ler o SHA real em origin e seu CI,
+sem tratar uma execução anterior como prova desse checkpoint.
+
+```sh
+git fetch origin
+git status --short --branch
+git rev-parse HEAD origin/codex/ycloud-live-20261205
+```
+
+Consultar `/ready` e status autenticado do witness usando os auxiliares privados
+existentes, sem imprimir segredos. Manter PAUSADO até nova solicitação explícita
+do proprietário. Não iniciar inferência/envio para medir economia, não editar
+reservas legadas nem reduzir o carry. AUD-01 conserva o aceite anterior; AR-02
+permanece `closed_ycloud_strict_transport`.
+
+## Verificação após o boot
+
+Os serviços existentes foram iniciados com
+`systemctl start livia-ycloud livia-console`; o Tunnel continuou ativo sem
+reinstalação ou mudança de configuração. Ready e console autenticados confirmaram
+`manual_paused=true`, `egress=false`, `runtime_ready=true`, ambos executores
+saudáveis e nenhum modelo irresolvido. Um único processo backend detém o lock de
+egress; o marcador de aposentadoria do provedor anterior foi preservado.
+
+Todas as tabelas de backend e console foram comparadas por digest lógico antes
+e depois, sem alterações. Os dois bancos passaram novamente em integridade/FK.
+O journal manteve o prefixo byte a byte e acrescentou somente `checkpoint` e
+`boot`: zero reservas, confirmações, créditos, geração ou envio novos.
+Não havia provas financeiras pendentes vinculadas a conciliar no boot.
+Orçamento local bruto/líquidoR$32,184348, liberadoR$0, estimativa confirmada pelo
+novo protocoloR$0 e pendências0. Witness continuaR$31,108068,9 reservas e6
+submissões. A diferença histórica conservadora foi preservada integralmente.
