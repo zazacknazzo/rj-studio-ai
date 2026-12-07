@@ -198,3 +198,9 @@ message omitted the existing test's literal `backup/restore` wording. Corrected
 only that error text; focused migration test and exact-head CI must verify it.
 Owner additionally authorized resuming only the existing test Conversation after
 installation for the fresh physical voice test; other human pauses stay intact.
+
+Final decoder review replaced Python `preexec_fn` with existing util-linux
+prlimit: Python preexec callbacks are unsafe in the multithreaded service and
+may hang before subprocess timeout. Kept CPU/address-space/file-size limits and
+fixed PATH. Actual decoder test now runs in a thread; decoder/transcriber cases
+and actual OGG/Opus smoke passed, Ruff passed. Final CI must use this checkpoint.

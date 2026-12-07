@@ -13,6 +13,8 @@ Download only fixed HTTPS YCloud media paths, no redirects, verify the signed
 media hash, max16MiB. Bounded ffmpeg decoding allows audio demuxers and file/pipe,
 one stream, mono16k PCM and at most180 seconds actual decoded samples. Reject
 longer clips without silent truncation. Remove private temporary recordings.
+Apply process limits through util-linux prlimit, without Python preexec callbacks
+in the multithreaded service. Subprocess timeout covers process execution.
 Transcripts exceeding normal context bounds pause the Conversation for review.
 
 Use existing OpenAI credentials and gpt-transcribe, USD0.0045/minute in official

@@ -6,7 +6,6 @@ import hashlib
 import io
 import json
 import os
-import resource
 import subprocess
 import tempfile
 import wave
@@ -91,12 +90,6 @@ def download_audio(key, url, expected_hash, *, client_factory=httpx.Client):
         raise AudioUnavailable("audio_download_unavailable") from None
 
 
-def _decoder_limits():
-    resource.setrlimit(resource.RLIMIT_CPU, (6, 6))
-    resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024, 512 * 1024 * 1024))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (6_000_000, 6_000_000))
-
-
 def decode_audio(content, *, private_root, timeout=7):
     """Bound actual decoded samples, not attacker-controlled duration headers."""
     if not 0 < len(content) <= MAX_AUDIO_BYTES:
@@ -109,6 +102,11 @@ def decode_audio(content, *, private_root, timeout=7):
         try:
             result = subprocess.run(
                 [
+                    "prlimit",
+                    "--cpu=6:6",
+                    "--as=536870912:536870912",
+                    "--fsize=6000000:6000000",
+                    "--",
                     "ffmpeg",
                     "-nostdin",
                     "-hide_banner",
@@ -147,7 +145,6 @@ def decode_audio(content, *, private_root, timeout=7):
                 capture_output=True,
                 timeout=timeout,
                 check=False,
-                preexec_fn=_decoder_limits,
                 env={"PATH": "/usr/bin:/bin", "HOME": str(private_root)},
             )
             if result.returncode != 0 or not output.exists():

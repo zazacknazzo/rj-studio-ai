@@ -5,6 +5,7 @@ import copy
 import hashlib
 import io
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from uuid import uuid4
 
@@ -375,7 +376,12 @@ def test_media_download_verifies_bytes_and_does_not_follow_redirects(case):
 
 
 def test_actual_decoder_bounds_duration_and_removes_private_files(tmp_path):
-    result, duration = decode_audio(RAW, private_root=tmp_path, timeout=30)
+    # Production preparation runs in a thread. Avoid Python preexec callbacks
+    # after fork, which can deadlock before subprocess timeouts take effect.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        result, duration = pool.submit(decode_audio, RAW, private_root=tmp_path, timeout=30).result(
+            timeout=40
+        )
     assert duration == 1000 and result.startswith(b"RIFF")
     with pytest.raises(AudioUnavailable):
         decode_audio(recording(181), private_root=tmp_path, timeout=30)
