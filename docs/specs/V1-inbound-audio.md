@@ -1,6 +1,6 @@
 # V1 inbound voice transcription
 
-Status: installed and active; fresh physical voice acceptance pending
+Status: complete; installed, active and physical voice acceptance verified
 
 Owner request on2026-12-07 in the same exclusive chat: "quero que a livia ouça
 audio, como fazer". Baseline5ee4b3a960229941c74815e5d410457879e1faa7 verified
@@ -48,5 +48,8 @@ Private backup/configuration/financial history/Knowledge preserved. Same Worker
 and Durable Object updated as8cb110af; matching additive audio grant adopted.
 Commercial service active, audio180s/text replies enabled. Owner separately
 authorized resuming only the existing test Conversation; that resume is done.
-Fresh physical voice requested; no arrival observed at this checkpoint. Do not
-equate installation and synthetic CI with successful real transcription/delivery.
+Owner sent a fresh physical voice on2026-12-07. Observed durable transcript,
+completed normal text generation and actual delivered reply. Exactly one new
+transcription and one text generation were recorded after the test marker.
+No automatic replay/retry, executor failure or customer-content export. This
+verifies the real processing/delivery path, not universal speech accuracy.

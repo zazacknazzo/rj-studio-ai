@@ -239,12 +239,11 @@ allowed resuming only the existing test Conversation. Done through its current
 CAS control; other human controls and all opt-outs preserved. Test marker records
 the current Message boundary; old Messages must not be replayed for acceptance.
 
-Fresh physical voice requested asynchronously from the Customer/test side to
-the salon. Latest observation: no new audio, zero test model/transcription calls,
-commercial service active and executors healthy. Physical acceptance remains
-pending; ticket stays in-progress. Do not describe real audio as verified yet.
+At the installation handoff, fresh physical voice had been requested from the
+Customer/test side; none had arrived yet. That pending step was completed by
+the physical acceptance recorded below.
 
-Next exact observation on the same Acer, without sending/retrying anything:
+Observation used on the same Acer, without sending/retrying anything:
 
 ```sh
 cd /home/livia/rj-studio-ai
@@ -253,9 +252,26 @@ cd /home/livia/rj-studio-ai
 
 Private persistent marker/proofs live under the existing runtime private root;
 the helper source and sanitized delivery artifacts are in this chat workspace.
-Wait for one fresh voice, inspect transcript existence and actual delivered/read
-reply metadata, then record physical acceptance. Never print customer content,
+Physical acceptance is now recorded below. Never print customer content,
 phone, media URL or credentials. Keep commercial service active. Do not re-adopt
 the grant, reset/reprice history, replay the voice, clear other controls or merge
 main. Fetch origin to obtain the current documentation checkpoint SHA; installed
 application code remains the exact6a1ba2b CI-verified commit above.
+
+## Physical voice accepted — 2026-12-07
+
+Owner reported sending a fresh audio. Read-only observation found transcribed
+audio with nonempty transcript, normal generation completed with gpt-6.1-sol,
+then delivery progressed from sending to delivered. Exactly one transcription
+and one text generation after the marker, no replay, no executor failure;
+commercial operation remains active. This is the actual voice-to-text-reply
+path, not borrowed evidence from earlier text tests. The private receipt/proof
+and sanitized workspace output contain no exported customer text/audio/media
+URL; the sanitized copy also omits the logical Message hash. Ticket07 is done
+and the audio spec's physical acceptance is complete. Application code remains
+the CI-verified6a1ba2b; this checkpoint changes documentation only.
+
+Next: normal owner-authorized Customer-initiated operation with the existing
+audio duration, shared budget, human controls and no-retry gates. Do not replay
+the accepted voice, refund its reservation or ask for another acceptance clip
+without a new reason. No main merge or expanded audience/budget was performed.

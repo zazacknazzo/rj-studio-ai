@@ -1,6 +1,6 @@
 # Inbound audio, existing budget
 
-Status: in-progress
+Status: done
 
 Implement approved docs/specs/V1-inbound-audio.md. Same human-exclusive branch,
 origin baseline5ee4b3a960229941c74815e5d410457879e1faa7. No customer data in Git.
@@ -28,3 +28,10 @@ Three active readiness calls completed in0.367/0.225/0.276s after installation.
 Owner approved resuming only the test Conversation; done, no opt-out cleared.
 Physical fresh audio requested but not yet received. Keep in-progress until the
 voice transcript and delivered reply are actually observed.
+
+Physical acceptance completed2026-12-07 after the owner sent a fresh voice.
+Observed audio state transcribed, nonempty transcript, normal generation
+completed with gpt-6.1-sol and reply delivered. One transcription and one text
+generation after marker, no retry or executor failure. Commercial operation
+remains active. Private proof retains routing evidence; sanitized output omits
+customer content, media URLs and message identity. Acceptance criteria met.
