@@ -52,6 +52,14 @@ from rj_studio_ai.waha_live import BudgetedOpenAI, WahaSettings
 from rj_studio_ai.waha_monthly_budget import microbrl
 from rj_studio_ai.waha_safety import WahaConversationStore, WahaSafetyError
 from rj_studio_ai.whatsapp_policy import ConsentEvidence, InboundWindowEvidence, evaluate_free_form
+from rj_studio_ai.ycloud_audio import (
+    AudioPreparer,
+    AudioStoreMixin,
+    OpenAITranscriber,
+    decode_audio,
+    download_audio,
+)
+from rj_studio_ai.ycloud_audio_budget import MAX_AUDIO_SECONDS, validate_audio_authorization
 from rj_studio_ai.ycloud_policy import (
     YCloudJournal,
     YCloudModelReservation,
@@ -86,6 +94,7 @@ class YCloudWitness:
         self.settings = settings
         self.policy_id = None
         self.audience_authorization_id = None
+        self.audio_authorization_id = None
         if not settings.ycloud_witness_url.startswith("https://"):
             raise ValueError("ycloud_external_witness_required")
 
@@ -103,6 +112,11 @@ class YCloudWitness:
                     else {}
                 ),
                 **details,
+                **(
+                    {"audio_authorization_id": self.audio_authorization_id}
+                    if self.audio_authorization_id
+                    else {}
+                ),
                 "action": action,
                 "identity": identity,
                 "digest": digest,
@@ -142,7 +156,7 @@ class YCloudWitness:
         )
 
 
-class YCloudStore(MessageBatchingMixin, WahaConversationStore):
+class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
     """Reuse sealed SQLite plus the same claim/CAS/handoff gates used by Telnyx."""
 
     batching_provider = "ycloud"
@@ -168,6 +182,7 @@ class YCloudStore(MessageBatchingMixin, WahaConversationStore):
                 "(SELECT id FROM messages WHERE provider='ycloud' AND direction='inbound')",
                 (datetime.now(UTC).isoformat(),),
             )
+        self.suppress_unstarted_audio()
 
     def record_webhook_events(self, events, **kwargs):
         with self.journal.lock:
@@ -496,6 +511,7 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         waba_id=s.ycloud_waba_id,
         participants=s.ycloud_participants,
         customer_allowed=lambda customer: store.allows_customer(customer),
+        audio_enabled=lambda: bool(journal.audio_authorization),
     )
     scope = {
         "provider": "ycloud",
@@ -519,6 +535,7 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
     witness = witness or YCloudWitness(s)
     witness.policy_id = (journal.persistent_policy or {}).get("id")
     witness.audience_authorization_id = (journal.audience_authorization or {}).get("id")
+    witness.audio_authorization_id = (journal.audio_authorization or {}).get("id")
     store = YCloudStore(
         s.ycloud_state / "conversations.db", journal=journal, settings=s, witness=witness
     )
@@ -572,8 +589,22 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         concurrency=1,
         maximum_attempts=1,
     )
+    audio_temp = s.ycloud_state / "voice-temp"
+    audio_temp.mkdir(mode=0o700, exist_ok=True)
+    audio_temp.chmod(0o700)
     processing = ProcessingExecutor(
-        runner=ProcessingRunner(store, responder),
+        runner=ProcessingRunner(
+            store,
+            responder,
+            prepare=AudioPreparer(
+                store,
+                witness,
+                download=lambda url, digest: download_audio(s.ycloud_api_key, url, digest),
+                decode=lambda raw: decode_audio(raw, private_root=audio_temp),
+                transcriber=OpenAITranscriber(s.openai_api_key),
+                validate_context=context.build,
+            ),
+        ),
         poll_interval_seconds=0.25,
         concurrency=1,
         on_completion=outbound.wake,
@@ -606,7 +637,7 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         finally:
             runtime["phase"] = "stopping"
             journal.change("pause")
-            processing.stop()
+            processing.drain()
             outbound.stop()
             journal.close()
             lease.close()
@@ -710,6 +741,12 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
             "test_expires_at": None if continuous else s.ycloud_authorized_until.isoformat(),
             "audience": "customer_initiated" if journal.audience_authorization else "allowlist",
             "audience_authorization": journal.audience_authorization,
+            "inbound_audio": {
+                "enabled": bool(journal.audio_authorization),
+                "maximum_seconds": MAX_AUDIO_SECONDS,
+                "reply_type": "text",
+                "authorization": journal.audio_authorization,
+            },
             "commercial_ready": bool(
                 journal.audience_authorization
                 and policy_ready
@@ -925,6 +962,69 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
             return await anyio.to_thread.run_sync(configure)
         except OutboundOutcomeUnknown:
             raise HTTPException(503, "ycloud_audience_uncertain_check_status") from None
+
+    @app.post("/ops/audio-authorization")
+    async def audio_authorization(request: Request):
+        data = await request.json()
+
+        def configure():
+            with journal.lock:
+                journal.refresh()
+                if (
+                    not continuous
+                    or not journal.paused
+                    or not runtime_available()
+                    or journal.unresolved
+                    or not journal.policy_current()
+                    or data.get("confirmed_scope") != journal.scope
+                    or type(data.get("control_revision")) is not int
+                    or data["control_revision"] != journal.control_revision
+                    or data.get("inbound_audio_authorized") is not True
+                ):
+                    raise HTTPException(409, "ycloud_audio_requires_current_paused_state")
+                try:
+                    authorization = validate_audio_authorization(
+                        data.get("authorization"),
+                        journal.persistent_policy,
+                        journal.audience_authorization,
+                    )
+                except WahaSafetyError:
+                    raise HTTPException(409, "ycloud_audio_authorization_invalid") from None
+                with store._connect() as c:
+                    if c.execute(
+                        "SELECT COUNT(*) FROM outbound_deliveries WHERE provider='ycloud' "
+                        "AND state IN ('pending','retryable','sending','unknown','failed')"
+                    ).fetchone()[0]:
+                        raise HTTPException(409, "pending_delivery_requires_review")
+                probe_account()
+                remote = witness.command("status", operator=True)
+                if (
+                    remote.get("active")
+                    or remote.get("policy") != journal.persistent_policy
+                    or remote.get("audience_authorization") != journal.audience_authorization
+                ):
+                    raise HTTPException(409, "ycloud_external_policy_unverified")
+                if remote.get("audio_authorization") is None:
+                    remote = witness.command(
+                        "authorize_audio",
+                        operator=True,
+                        expected_revision=remote["revision"],
+                        authorization=authorization,
+                    )
+                if remote.get("audio_authorization") != authorization:
+                    raise HTTPException(409, "ycloud_external_audio_unverified")
+                journal.adopt_audio(
+                    authorization,
+                    control_revision=data["control_revision"],
+                    authority_revision=remote["revision"],
+                )
+                witness.audio_authorization_id = authorization["id"]
+                return ready()
+
+        try:
+            return await anyio.to_thread.run_sync(configure)
+        except OutboundOutcomeUnknown:
+            raise HTTPException(503, "ycloud_audio_uncertain_check_status") from None
 
     @app.post("/ops/monthly-budget")
     async def monthly_budget(request: Request):

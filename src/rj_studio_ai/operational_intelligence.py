@@ -301,7 +301,9 @@ class MessageBatchingMixin(OperationalControlsMixin):
         with self._connect() as c:
             c.execute("BEGIN IMMEDIATE")
             rows = c.execute(
-                "SELECT m.id,m.conversation_id,m.body,m.created_at FROM messages m "
+                "SELECT m.id,m.conversation_id,m.body,m.created_at,"
+                "EXISTS(SELECT 1 FROM ycloud_audio_jobs a WHERE a.inbound_message_id=m.id) "
+                "FROM messages m "
                 "JOIN message_processing p ON p.inbound_message_id=m.id "
                 "WHERE m.provider=? AND p.state='retryable' AND p.attempt_count=0 "
                 "AND NOT EXISTS(SELECT 1 FROM waha_message_batches b WHERE b.leader_id=m.id) "
@@ -311,12 +313,18 @@ class MessageBatchingMixin(OperationalControlsMixin):
             waiting = set()
             for _, items in groupby(rows, key=lambda r: r[1]):
                 candidates = list(items)
+                if candidates[0][4]:
+                    continue
                 group = [candidates[0]]
                 for row in candidates[1:8]:
                     gap = (
                         datetime.fromisoformat(row[3]) - datetime.fromisoformat(group[-1][3])
                     ).total_seconds()
-                    if gap > 1.8 or len("\n".join(x[2] for x in (*group, row)).encode()) > 4096:
+                    if (
+                        row[4]
+                        or gap > 1.8
+                        or len("\n".join(x[2] for x in (*group, row)).encode()) > 4096
+                    ):
                         break
                     group.append(row)
                 first_age = (now - datetime.fromisoformat(group[0][3])).total_seconds()

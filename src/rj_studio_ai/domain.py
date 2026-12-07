@@ -78,6 +78,18 @@ class InboundMessageReceived(InboundMessage):
             _require_origin(self.metadata, EventOrigin.CUSTOMER)
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class AudioAttachment:
+    url: str
+    mime_type: str
+    sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class InboundAudioReceived(InboundMessageReceived):
+    attachment: AudioAttachment = field(kw_only=True, repr=False)
+
+
 class DeliveryStatus(StrEnum):
     UNKNOWN = "unknown"
     SENT = "sent"
@@ -250,6 +262,7 @@ def classify_provider_event(event: object) -> ProviderEventKind:
     kinds = {
         InboundMessage: ProviderEventKind.CUSTOMER_MESSAGE,  # Historical internal input.
         InboundMessageReceived: ProviderEventKind.CUSTOMER_MESSAGE,
+        InboundAudioReceived: ProviderEventKind.CUSTOMER_MESSAGE,
         HumanMessageObserved: ProviderEventKind.HUMAN_ACTIVITY,
         DeliveryStatusReceived: ProviderEventKind.DELIVERY_STATUS,
         ChannelAvailabilityChanged: ProviderEventKind.CHANNEL_LIFECYCLE,

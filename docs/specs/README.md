@@ -1,5 +1,8 @@
 # Version Specifications
 
+- [V1 inbound audio](V1-inbound-audio.md): owner authorized on2026-12-07;
+  bounded transcription, shared BRL50 budget, physical acceptance pending.
+
 - [V1 final pre-production review](V1-final-review.md): complete within the owner's
   2026-12-06 scope; evidence and residual gates documented; no unrestricted activation or main merge.
 

@@ -62,6 +62,55 @@ function fixture(deadline=Date.now()-60000) {
     durableObjects:{GATE:{className:'YCloudGate',useSQLite:true}}}]}));
 }
 const identity=i=>i.toString(16).padStart(64,'0');
+
+test('audio uses the same durable monthly pool, unique keys and requires current grant on old runtimes',async()=>{
+  const mf=fixture(), p=policy();
+  const send=(action,extra={},role='runtime')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  try {
+    await send('configure',{policy:p,expected_revision:0,carry:{models:0,submissions:0,microbrl:0},retired:[]},'operator');
+    const audience={version:1,id:'e'.repeat(32),policy_id:p.id,scope:p.scope,
+      audience:'customer_initiated',approved_at:Date.now(),approval_sha256:'d'.repeat(64)};
+    await send('authorize_audience',{expected_revision:1,authorization:audience},'operator');
+    const a={version:1,id:'c'.repeat(32),policy_id:p.id,scope:p.scope,
+      audience_authorization_id:audience.id,approved_at:Date.now(),approval_sha256:'b'.repeat(64),
+      model:'gpt-transcribe',maximum_seconds:180,maximum_bytes:16777216,
+      reservation_microusd:13500,reservation_microbrl:162000,valid_until:p.monthly_budget.valid_until};
+    const binding={policy_id:p.id,audience_authorization_id:audience.id,audio_authorization_id:a.id};
+    const grant={expected_revision:2,authorization:a};
+    assert.equal((await send('authorize_audio',grant)).status,403);
+    assert.equal((await send('authorize_audio',{...grant,authorization:{...a,reservation_microbrl:1}},'operator')).status,409);
+    assert.equal((await send('authorize_audio',grant,'operator')).status,200);
+    let state=await (await send('status')).json();
+    assert.deepEqual(state.audio_authorization,a);
+    assert.equal(state.monthly_ai_budget.reserved_microbrl,0);
+    assert.equal((await send('activate',{policy_id:p.id,audience_authorization_id:audience.id},'operator')).status,409);
+    assert.equal((await send('activate',binding,'operator')).status,200);
+    assert.equal((await send('model',{...reserve(1),audience_authorization_id:audience.id})).status,409);
+    assert.equal((await send('model',{...reserve(1),...binding})).status,200);
+    const audio=i=>({...binding,identity:identity(i),model:'gpt-transcribe',media_sha256:'b'.repeat(64),
+      duration_ms:1000,media_bytes:32044,amount_microbrl:162000});
+    assert.equal((await send('transcribe',{...audio(10),duration_ms:180001})).status,409);
+    assert.equal((await send('transcribe',{...audio(10),model:'fake'})).status,409);
+    assert.equal((await send('transcribe',audio(10))).status,200);
+    assert.equal((await send('transcribe',audio(10))).status,409);
+    // Concurrent text/audio reservations all share the same serialized ceiling.
+    const results=await Promise.all(Array.from({length:6},(_,i)=>send('model',{...reserve(20+i),...binding})));
+    assert.ok(results.some(r=>r.status===409));
+    state=await (await send('status')).json();
+    const before=state.monthly_ai_budget.reserved_microbrl;
+    assert.ok(before<=50000000);
+    assert.equal(state.transcriptions,1);
+    await send('pause',{},'operator');
+    assert.equal((await send('transcribe',audio(11))).status,409);
+    await send('activate',binding,'operator');
+    assert.equal((await send('transcribe',audio(10))).status,409);
+    assert.equal((await send('consume',{...binding,identity:identity(10)})).status,409);
+    const after=await (await send('status')).json();
+    assert.equal(after.monthly_ai_budget.reserved_microbrl,before);
+    assert.deepEqual(after.policy,p);
+  } finally {await mf.dispose();}
+});
+
 function reserve(i,input_tokens=128000,output_tokens=8192) {
   return {identity:identity(i),policy_id:'f'.repeat(32),input_tokens,output_tokens,
     amount_microbrl:(input_tokens*5+output_tokens*10)*12};

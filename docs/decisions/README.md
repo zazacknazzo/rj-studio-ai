@@ -40,3 +40,4 @@ Add an ADR only for a hard-to-reverse choice that would be surprising without it
 - [0026 — Autorização YCloud obrigatória](0026-ycloud-mandatory-submission-authority.md): AR-02 fechado no transporte estrito; AUD-01 tecnicamente aberto com aceite do proprietário.
 - [0027 — Política YCloud contínua](0027-ycloud-continuous-monthly-policy.md): reserva mensal de R$50 local/externa, carry verificado entre provedores e migração sem apagar o escopo histórico.
 - [0028 — Turnos e estado operacional compartilhados](0028-shared-turns-and-observed-operational-state.md): agrupamento neutro, contexto da equipe, evidência de avaliação e limites da redação livre.
+- [0030 — Áudio recebido](0030-inbound-audio-shared-budget.md): transcrição antes da resposta, autorização adicional e o mesmo teto mensal de R$50.

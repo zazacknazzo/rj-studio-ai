@@ -11,10 +11,12 @@ from time import time
 import httpx
 
 from rj_studio_ai.domain import (
+    AudioAttachment,
     DeliveryStatus,
     DeliveryStatusReceived,
     EventOrigin,
     HumanMessageObserved,
+    InboundAudioReceived,
     InboundMessageReceived,
     MessageReference,
     ProviderEventMetadata,
@@ -49,10 +51,21 @@ def timestamp(value):
 class YCloudAdapter(InboundWebhookAdapter):
     name = "ycloud"
 
-    def __init__(self, *, secret, sender, waba_id, participants, clock=time, customer_allowed=None):
+    def __init__(
+        self,
+        *,
+        secret,
+        sender,
+        waba_id,
+        participants,
+        clock=time,
+        customer_allowed=None,
+        audio_enabled=None,
+    ):
         self._secret, self.sender, self.waba_id, self.clock = secret, phone(sender), waba_id, clock
         self.participants = frozenset(phone(p) for p in participants)
         self.customer_allowed = customer_allowed or (lambda customer: customer in self.participants)
+        self.audio_enabled = audio_enabled or (lambda: False)
         if not secret or not waba_id or not self.participants or sender in self.participants:
             raise ValueError("ycloud_private_scope_required")
 
@@ -135,20 +148,29 @@ class YCloudAdapter(InboundWebhookAdapter):
                 # Old history/replayed source events never reopen Meta's service window.
                 if not 0 <= self.clock() - sent.timestamp() <= 86400:
                     return empty
-                if item.get("type") != "text":
+                audio = item.get("type") == "audio" and self.audio_enabled()
+                if item.get("type") != "text" and not audio:
                     return empty
-                body = item["text"]["body"]
+                attachment = None
+                if audio:
+                    media = item["audio"]
+                    values = [media[k] for k in ("link", "mime_type", "sha256")]
+                    if any(not isinstance(v, str) or not 1 <= len(v) <= 8192 for v in values):
+                        raise ValueError()
+                    attachment = AudioAttachment(*values)
+                body = "[Mensagem de áudio]" if audio else item["text"]["body"]
                 if not isinstance(body, str) or not body.strip() or len(body) > 16000:
                     raise ValueError()
                 body.encode("utf-8")
                 # wamid is stable even if provider emits another envelope/message ID.
-                event = InboundMessageReceived(
+                event = (InboundAudioReceived if audio else InboundMessageReceived)(
                     "ycloud",
                     item.get("wamid") or identity,
                     customer,
                     channel,
                     body,
                     metadata=metadata,
+                    **({"attachment": attachment} if audio else {}),
                 )
             elif kind == "whatsapp.smb.message.echoes":
                 text = item.get("text", {}).get("body") if item.get("type") == "text" else None

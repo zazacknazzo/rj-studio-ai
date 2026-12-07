@@ -272,6 +272,25 @@ class ProviderConsoleRuntime(ConsoleRuntime):
         if self.selected_provider != "ycloud":
             return rows
         with self.database() as c:
+            audio = {
+                r["inbound_message_id"]: dict(r)
+                for r in c.execute(
+                    "SELECT a.inbound_message_id,a.state,a.transcript FROM ycloud_audio_jobs a "
+                    "JOIN messages m ON m.id=a.inbound_message_id "
+                    "JOIN conversation_operation_ids ids "
+                    "ON ids.conversation_id=m.conversation_id WHERE ids.opaque_id=?",
+                    (opaque_id,),
+                )
+            }
+            for row in rows:
+                item = audio.get(row["id"])
+                if item:
+                    row["audio_state"] = item["state"]
+                    row["body"] = (
+                        "[Áudio transcrito] " + item["transcript"]
+                        if item["state"] == "transcribed"
+                        else "[Áudio — escute no WhatsApp; transcrição " + item["state"] + "]"
+                    )
             human = [
                 {
                     "id": "human-" + str(r["id"]),

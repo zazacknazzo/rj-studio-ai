@@ -64,7 +64,7 @@ export default {
     if (!Number.isInteger(command.time) || Math.abs(Date.now()/1000-command.time) > 60 ||
         !/^[a-f0-9]{32}$/.test(command.nonce))
       return new Response('', {status:403});
-    if (!operator && !['consume','model','status'].includes(command.action))
+    if (!operator && !['consume','model','transcribe','status'].includes(command.action))
       return new Response('', {status:403});
     const id = env.GATE.idFromName('livia-ycloud-private-test-20261205');
     return env.GATE.get(id).fetch('https://gate/command', {
@@ -131,7 +131,17 @@ export class YCloudGate {
           state.audience_authorization=c.authorization; state.revision++;
         }
       }
+      else if (c.action==='authorize_audio' && c.operator) {
+        if (state.active || state.revoked || c.expected_revision!==state.revision ||
+            !validAudio(c.authorization,state.policy,state.audience_authorization,now))
+          return new Response('',{status:409});
+        if (state.audio_authorization && canonical(state.audio_authorization)!==canonical(c.authorization))
+          return new Response('',{status:409});
+        if (!state.audio_authorization) { state.audio_authorization=c.authorization; state.revision++; }
+      }
       else if (c.action==='activate' && c.operator) {
+        if (state.audio_authorization && c.audio_authorization_id!==state.audio_authorization.id)
+          return new Response('',{status:409});
         if (state.audience_authorization && c.audience_authorization_id!==state.audience_authorization.id)
           return new Response('',{status:409});
         if (state.revoked || (state.policy
@@ -140,7 +150,9 @@ export class YCloudGate {
           : now >= Number(this.env.DEADLINE_MS) || state.models >= 20))
           return new Response('', {status:409});
         state.active=true; state.revision++;
-      } else if (['model','consume'].includes(c.action)) {
+      } else if (['model','consume','transcribe'].includes(c.action)) {
+        if (state.audio_authorization && c.audio_authorization_id!==state.audio_authorization.id)
+          return new Response('',{status:409});
         if (state.audience_authorization && c.audience_authorization_id!==state.audience_authorization.id)
           return new Response('',{status:409});
         if (!state.active || state.revoked ||
@@ -150,11 +162,22 @@ export class YCloudGate {
           return new Response('', {status:409});
         // Never clear these records, including after pause/restart/activation.
         const key=c.action+':'+c.identity;
-        const counter=c.action==='model'?'models':'submissions';
+        const counter=c.action==='consume'?'submissions':'models';
         if (await tx.get(key) || (state.policy ? budget[counter]>=1000 : state[counter]>=20))
           return new Response('', {status:409});
         if (state.policy) {
-          if (c.action==='model') {
+          if (c.action==='transcribe') {
+            if (!state.audio_authorization || now>=state.audio_authorization.valid_until ||
+                !/^[a-f0-9]{64}$/.test(c.identity) || c.model!=='gpt-transcribe' ||
+                !/^[a-f0-9]{64}$/.test(c.media_sha256) ||
+                !Number.isSafeInteger(c.duration_ms) || c.duration_ms<1 || c.duration_ms>180000 ||
+                !Number.isSafeInteger(c.media_bytes) || c.media_bytes<1 || c.media_bytes>16777216 ||
+                c.amount_microbrl!==162000 || budget.reserved_microbrl+162000>50000000)
+              return new Response('',{status:409});
+            budget.reserved_microbrl+=162000;
+            budget.transcriptions=(budget.transcriptions||0)+1;
+            state.transcriptions=(state.transcriptions||0)+1;
+          } else if (c.action==='model') {
             if (!Number.isInteger(c.input_tokens) || c.input_tokens<0 || c.input_tokens>128000 ||
                 !Number.isInteger(c.output_tokens) || c.output_tokens<1 || c.output_tokens>8192)
               return new Response('',{status:409});
@@ -166,7 +189,7 @@ export class YCloudGate {
             return new Response('',{status:409});
           }
           budget[counter]++;
-        }
+        } else if (c.action==='transcribe') return new Response('',{status:409});
         await tx.put(key, {digest:c.digest, consumedAt:now});
         state[counter]++;
       } else if (c.action!=='status') return new Response('', {status:400});
@@ -213,4 +236,15 @@ function validAudience(a,p,now) {
       a.approved_at<p.approved_at || now>=p.monthly_budget.valid_until) return false;
   return canonical(a)===canonical({version:1,id:a.id,policy_id:p.id,scope:p.scope,
     audience:'customer_initiated',approved_at:a.approved_at,approval_sha256:a.approval_sha256});
+}
+
+function validAudio(a,p,audience,now) {
+  if (!p || !audience || !a || !/^[a-f0-9]{32}$/.test(a.id) ||
+      !/^[a-f0-9]{64}$/.test(a.approval_sha256) || !Number.isSafeInteger(a.approved_at) ||
+      Math.abs(now-a.approved_at)>60000 || a.approved_at<p.approved_at || now>=p.monthly_budget.valid_until)
+    return false;
+  return canonical(a)===canonical({version:1,id:a.id,policy_id:p.id,scope:p.scope,
+    audience_authorization_id:audience.id,approved_at:a.approved_at,approval_sha256:a.approval_sha256,
+    model:'gpt-transcribe',maximum_seconds:180,maximum_bytes:16777216,
+    reservation_microusd:13500,reservation_microbrl:162000,valid_until:p.monthly_budget.valid_until});
 }

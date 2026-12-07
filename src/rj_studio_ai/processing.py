@@ -7,6 +7,7 @@ from threading import Event, Lock, Thread
 from time import monotonic
 
 from rj_studio_ai.application import MessageResponder, RetryableWebhookError
+from rj_studio_ai.domain import InboundMessage
 from rj_studio_ai.persistence import (
     GenerationClaimResult,
     GenerationRecoveryNotAvailable,
@@ -21,6 +22,7 @@ class ProcessingRunner:
     store: SqliteConversationStore
     responder: MessageResponder
     monotonic_clock: Callable[[], float] = monotonic
+    prepare: Callable[[InboundMessage], InboundMessage | None] | None = None
     _stop_acquisition: Event = field(init=False, default_factory=Event)
     _acquisition_gate: Lock = field(init=False, default_factory=Lock)
 
@@ -40,6 +42,10 @@ class ProcessingRunner:
                 )
             except GenerationRecoveryNotAvailable:
                 continue
+            if self.prepare is not None:
+                message = self.prepare(message)
+                if message is None:
+                    continue
             with self._acquisition_gate:
                 if self._stop_acquisition.is_set():
                     return None

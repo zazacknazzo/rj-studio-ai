@@ -26,6 +26,7 @@ from rj_studio_ai.domain import (
     DeliveryStatus,
     DeliveryStatusReceived,
     HumanMessageObserved,
+    InboundAudioReceived,
     InboundMessage,
     InboundMessageReceived,
     MessageRecord,
@@ -634,6 +635,23 @@ class SqliteConversationStore:
                                 "WHERE inbound_message_id=? AND state='retryable' "
                                 "AND attempt_count=0",
                                 (timestamp, inbound_id),
+                            )
+                        if isinstance(event, InboundAudioReceived):
+                            connection.execute(
+                                "INSERT OR IGNORE INTO ycloud_audio_jobs "
+                                "(inbound_message_id,media_url,mime_type,"
+                                "expected_sha256,state,updated_at) "
+                                "VALUES(?,?,?,?,?,?)",
+                                (
+                                    inbound_id,
+                                    event.attachment.url,
+                                    event.attachment.mime_type,
+                                    event.attachment.sha256,
+                                    "suppressed"
+                                    if suppress_generation or not admitted
+                                    else "pending",
+                                    timestamp,
+                                ),
                             )
                 require_budget()
         except sqlite3.Error:
@@ -3186,11 +3204,15 @@ class SqliteConversationStore:
                 cutoff = datetime.fromisoformat(str(current[1])) - maximum_age
                 rows = connection.execute(
                     """
-                    SELECT candidate.direction, candidate.body, candidate.created_at,
+                    SELECT candidate.direction,
+                        CASE WHEN audio.state='transcribed'
+                             THEN '[Áudio transcrito] ' || audio.transcript
+                             ELSE candidate.body END, candidate.created_at,
                         CASE WHEN candidate.direction='inbound' THEN candidate.id
                              ELSE candidate.in_reply_to_message_id END,
                         CASE candidate.direction WHEN 'outbound' THEN 1 ELSE 0 END
                     FROM messages AS candidate
+                    LEFT JOIN ycloud_audio_jobs AS audio ON audio.inbound_message_id=candidate.id
                     WHERE candidate.conversation_id = ?
                       AND candidate.created_at >= ?
                       AND (

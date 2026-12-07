@@ -4,7 +4,7 @@ import json
 import sqlite3
 from datetime import UTC
 
-from rj_studio_ai.domain import InboundMessageReceived
+from rj_studio_ai.domain import InboundAudioReceived, InboundMessageReceived
 
 
 def record_inbound_event(
@@ -81,6 +81,7 @@ def validate_message_scope(connection: sqlite3.Connection, event: object) -> Non
 
     if type(event) not in (
         InboundMessageReceived,
+        InboundAudioReceived,
         HumanMessageObserved,
         MessageEdited,
         MessageRevoked,

@@ -141,3 +141,32 @@ review and regression workflow for the improvement week. Publication/rollback
 pause automation. Commercial audience/activation is approved and implemented;
 main merge, proactive campaigns, budget expansion and clearing human controls
 are not. Do not clear unknown, refund usage or retire the witness.
+
+## Inbound audio checkpoint — 2026-12-07
+
+Owner requested inbound audio in this chat, on the same exclusive branch.
+Baseline verified local/origin5ee4b3a960229941c74815e5d410457879e1faa7.
+Spec V1-inbound-audio and ADR0030 describe the approved additive slice.
+Implemented transcript preparation before normal generation, original immutable
+Message plus atomic media job, bounded ffmpeg and authenticated fixed-origin
+download, transcript history/console, audio ordering barrier and per-Conversation
+human review on failed/unknown transcription. Existing50BRL monthly ledger and
+same Durable Object gain immutable priced audio authorization; no pool/reset.
+Replies remain text; this does not import historical WhatsApp conversations.
+
+Executed in isolated Linux copy:22 synthetic audio tests passed with no kernel
+network interfaces, existing live/commercial tests passed, Ruff passed. Seven
+real workerd YCloud tests passed, including shared financial concurrency and
+requiring audio authorization on old-runtime actions. ffmpeg installed in live
+OS from existing repositories; commercial Python code/state still unchanged.
+No real messages or paid inference issued by these tests. Full CI, private
+backup/deployment, same-object Worker update, additive grant and physical voice
+test remain. AUD-01 and factual interpretation limits remain as documented.
+
+Next: verify the actual pushed SHA and complete both GitHub CI jobs, then fresh
+private runtime/counter snapshot, deliberate pause and backed-up fast-forward
+deployment. Preserve byte-identical private configuration, policy, audience,
+financial history, Knowledge version, human controls, keys and object identity.
+Grant audio while paused, activate the existing commercial scope, and request
+one fresh physical audio only after activation is verified. Do not claim live
+audio acceptance until its transcript and actual reply delivery are observed.

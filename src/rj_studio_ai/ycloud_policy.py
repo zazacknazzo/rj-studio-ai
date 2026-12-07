@@ -17,6 +17,7 @@ from rj_studio_ai.waha_monthly_budget import (
     validate_configuration,
 )
 from rj_studio_ai.waha_safety import WahaSafetyError, WahaSafetyJournal
+from rj_studio_ai.ycloud_audio_budget import AudioBudgetMixin, replay_audio
 
 MONTHLY_MODEL_CAP = 1000
 MONTHLY_SUBMISSION_CAP = 1000
@@ -121,7 +122,7 @@ def validate_audience_authorization(value, policy):
         raise WahaSafetyError("ycloud_audience_authorization_invalid") from None
 
 
-class YCloudJournal(WahaSafetyJournal):
+class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
     """Upgrade only this provider; legacy WAHA caps and policies remain unchanged."""
 
     def __init__(self, *args, continuous_required=False, **kwargs):
@@ -177,6 +178,7 @@ class YCloudJournal(WahaSafetyJournal):
                 if total > 50_000_000:
                     raise WahaSafetyError("monthly_budget_exhausted")
                 self.budget_months[month] = total
+        replay_audio(self)
 
     def policy_current(self):
         with self.lock:
@@ -324,6 +326,10 @@ class YCloudJournal(WahaSafetyJournal):
                 entry["kind"] == "reserve" and entry.get("budget_period") == status["period"]
                 for entry in self.entries
             )
+            status["transcriptions_reserved"] = sum(
+                item["period"] == status["period"] for item in self.audio_reservations.values()
+            )
+            status["models_reserved"] += status["transcriptions_reserved"]
             for entry in self.entries:
                 if (
                     entry["kind"] == "ycloud_continuous_policy"

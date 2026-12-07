@@ -25,6 +25,7 @@ jobs:
           work/venv/bin/python -m pip install --no-deps -r requirements/ci.lock
           work/venv/bin/python -m pip install --no-deps --no-build-isolation -e .
           work/venv/bin/python -m pip freeze --all > work/resolved.txt
+          command -v ffmpeg
       - name: Audit resolved dependencies (public advisory service)
         run: |
           work/venv/bin/pip-audit --cache-dir work/advisory-cache --format json --output work/pip-audit.json
