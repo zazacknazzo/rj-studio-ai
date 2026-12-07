@@ -18,3 +18,13 @@ Existing YCloud live/commercial suites passed. Seven real workerd YCloud witness
 tests passed including concurrent shared budget. Ruff passed. No paid model
 calls or customer messages from these tests. Complete CI, backed-up deployment,
 grant adoption and fresh physical voice acceptance remain pending.
+
+Deployment checkpoint: CI47896884822 passed in full, installed exact6a1ba2b.
+Backed up and preserved private state/configuration/Knowledge and financial
+history. Existing external Worker8cb110af and same object retain old keys and
+usage; matching audio grant adopted and commercial service active. Idle polling
+reduced after reproducing authenticated-readiness starvation on the old runtime.
+Three active readiness calls completed in0.367/0.225/0.276s after installation.
+Owner approved resuming only the test Conversation; done, no opt-out cleared.
+Physical fresh audio requested but not yet received. Keep in-progress until the
+voice transcript and delivered reply are actually observed.

@@ -1,6 +1,6 @@
 # V1 inbound voice transcription
 
-Status: approved implementation in progress
+Status: installed and active; fresh physical voice acceptance pending
 
 Owner request on2026-12-07 in the same exclusive chat: "quero que a livia ouça
 audio, como fazer". Baseline5ee4b3a960229941c74815e5d410457879e1faa7 verified
@@ -41,3 +41,12 @@ Required evidence: synthetic actual composition, replay/restart/pause/opt-out,
 two authorities and unchanged shared financial ceiling, media validation, no
 network/paid calls in tests, complete CI, private backup/deployment, matching
 audio authorization and one fresh physical voice test before claiming live success.
+
+Installed2026-12-07 at6a1ba2b052f9e19806f5a96596d718caae3fc86a after exact
+CI47896884822 passed2844 Python tests,20 protocol fixtures and the Worker suite.
+Private backup/configuration/financial history/Knowledge preserved. Same Worker
+and Durable Object updated as8cb110af; matching additive audio grant adopted.
+Commercial service active, audio180s/text replies enabled. Owner separately
+authorized resuming only the existing test Conversation; that resume is done.
+Fresh physical voice requested; no arrival observed at this checkpoint. Do not
+equate installation and synthetic CI with successful real transcription/delivery.

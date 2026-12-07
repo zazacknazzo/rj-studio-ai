@@ -216,3 +216,46 @@ pressure. Direct explicit operator pause succeeded; local/external paused,
 31/30 historical counts and33179472/32103192microBRL preserved in private snapshot.
 Reduce both idle polls from250ms to1s: authenticated inbound/completion still
 wake executors immediately. Validate active readiness latency after deployment.
+
+## Installed audio checkpoint — 2026-12-07
+
+Exact code6a1ba2b052f9e19806f5a96596d718caae3fc86a passed CI47896884822:
+2844 Python tests,20 protocol fixtures, Worker suite, security/dependency,
+Ruff/format511 files/compile checks. Normal published history only; main untouched.
+Clean old Acer df0b81d was paused; private backup integrity passed. Existing
+review branch fast-forwarded to6a1ba2b, backend/console restarted paused and
+healthy. Configuration hash, original financial policy/audience, Knowledge v11,
+calls/tokens/gross cost and every existing monthly status field were preserved.
+Same Worker/namespace/object/bindings/secrets: version8cb110af, no consumed-key
+reset. Audio grant adopted locally/externally while paused, then existing
+commercial scope activated. No paid inference or customer send by setup.
+
+Local baseline31 reservations/33179472microBRL and external30/32103192 retained
+their documented conservative gap. Audio reserves162000microBRL in the same50BRL
+monthly pool, max180s, replies text. No audio refunds/automatic paid retries.
+Active authenticated readiness samples0.367/0.225/0.276s; these are point samples,
+not a capacity/SLA proof. Additional owner approval in this chat explicitly
+allowed resuming only the existing test Conversation. Done through its current
+CAS control; other human controls and all opt-outs preserved. Test marker records
+the current Message boundary; old Messages must not be replayed for acceptance.
+
+Fresh physical voice requested asynchronously from the Customer/test side to
+the salon. Latest observation: no new audio, zero test model/transcription calls,
+commercial service active and executors healthy. Physical acceptance remains
+pending; ticket stays in-progress. Do not describe real audio as verified yet.
+
+Next exact observation on the same Acer, without sending/retrying anything:
+
+```sh
+cd /home/livia/rj-studio-ai
+.venv/bin/python /tmp/audio_voice_acceptance.py observe
+```
+
+Private persistent marker/proofs live under the existing runtime private root;
+the helper source and sanitized delivery artifacts are in this chat workspace.
+Wait for one fresh voice, inspect transcript existence and actual delivered/read
+reply metadata, then record physical acceptance. Never print customer content,
+phone, media URL or credentials. Keep commercial service active. Do not re-adopt
+the grant, reset/reprice history, replay the voice, clear other controls or merge
+main. Fetch origin to obtain the current documentation checkpoint SHA; installed
+application code remains the exact6a1ba2b CI-verified commit above.
