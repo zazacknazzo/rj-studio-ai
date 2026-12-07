@@ -204,3 +204,15 @@ prlimit: Python preexec callbacks are unsafe in the multithreaded service and
 may hang before subprocess timeout. Kept CPU/address-space/file-size limits and
 fixed PATH. Actual decoder test now runs in a thread; decoder/transcriber cases
 and actual OGG/Opus smoke passed, Ruff passed. Final CI must use this checkpoint.
+
+CI47890388528 passed all2844 Python tests,20 protocol fixtures and Worker suite;
+security/dependency/lint/format/compile checks passed. Same existing Worker code
+published as8cb110af; namespace/bindings/secrets preserved. Before local install,
+active old Acer runtime df0b81d intermittently starved authenticated readiness
+queries for35s, while401 ingress middleware remained responsive. Read-only
+inspection: two idle executors used about77% CPU,949 journal entries/268253bytes,
+147 Messages, no pending processing/delivery, no service restart or memory
+pressure. Direct explicit operator pause succeeded; local/external paused,
+31/30 historical counts and33179472/32103192microBRL preserved in private snapshot.
+Reduce both idle polls from250ms to1s: authenticated inbound/completion still
+wake executors immediately. Validate active readiness latency after deployment.
