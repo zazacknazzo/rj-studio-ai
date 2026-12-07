@@ -190,3 +190,11 @@ audio receives no refund. The runtime remains active and audio disabled.
 Ten actual workerd YCloud tests passed after integration. Full Python recut and
 new CI remain required. Initial CI's offline job lacked ffmpeg on the runner;
 install it from existing Ubuntu repositories during the network-enabled setup.
+
+Integrated CI47887096477: security/dependency/lint/format/compile checks passed;
+20 Python protocol fixtures and the real Worker suite passed. Python full suite
+2843 passed/1 failed: the destructive-downgrade guard correctly raised but its
+message omitted the existing test's literal `backup/restore` wording. Corrected
+only that error text; focused migration test and exact-head CI must verify it.
+Owner additionally authorized resuming only the existing test Conversation after
+installation for the fresh physical voice test; other human pauses stay intact.
