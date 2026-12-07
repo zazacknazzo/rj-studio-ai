@@ -22,7 +22,9 @@ AUTH = {"Authorization": "Bearer " + OPERATOR}
 
 
 @pytest.mark.parametrize("reader", ["budget", "policy"])
-def test_readers_never_observe_inherited_budget_before_prior_provider_carry(continuous, reader):
+def test_readers_never_observe_inherited_budget_before_prior_provider_carry(
+    continuous, reader, monkeypatch
+):
     _, app, _, _, _, _ = continuous
     prior = {"calls": 32, "tokens": 671402, "microusd": 1924274, "source_sha256": "d" * 64}
     assert configure(app, prior_reservations=prior).status_code == 200
@@ -38,7 +40,10 @@ def test_readers_never_observe_inherited_budget_before_prior_provider_carry(cont
         with journal.lock:
             # Stop a real replay at its inherited intermediate state. It has
             # not yet restored the YCloud policy or added previous-provider use.
-            WahaSafetyJournal._state(journal)
+            # Hold replay before the provider hook restores policy/carry.
+            with monkeypatch.context() as replay:
+                replay.setattr(journal, "_after_entry", lambda entry: None)
+                WahaSafetyJournal._state(journal)
             assert journal.persistent_policy is None
             future = pool.submit(read)
             assert entered.wait(2)

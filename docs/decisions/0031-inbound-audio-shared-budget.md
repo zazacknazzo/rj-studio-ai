@@ -1,4 +1,4 @@
-# 0030 — Inbound audio in the existing durable Conversation
+# 0031 — Inbound audio in the existing durable Conversation
 
 Status: accepted, 2026-12-07. Owner requested inbound audio in the existing chat.
 

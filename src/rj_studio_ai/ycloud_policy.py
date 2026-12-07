@@ -18,6 +18,7 @@ from rj_studio_ai.waha_monthly_budget import (
 )
 from rj_studio_ai.waha_safety import WahaSafetyError, WahaSafetyJournal
 from rj_studio_ai.ycloud_audio_budget import AudioBudgetMixin, replay_audio
+from rj_studio_ai.ycloud_usage import USAGE_PROFILE, confirmed_usage, usage_cost
 
 MONTHLY_MODEL_CAP = 1000
 MONTHLY_SUBMISSION_CAP = 1000
@@ -130,55 +131,143 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
         super().__init__(*args, **kwargs)
 
     def _state(self):
-        super()._state()
+        self.model_reservations, self.confirmations, self.credits = {}, {}, {}
+        self.known_models, self._last_model_identity = set(), None
+        self._prior_applied = False
         self.admission_after = None
-        policy, revoked, audience = None, False, None
-        usage = {"calls": 0, "tokens": 0, "microusd": 0}
-        for entry in self.entries:
-            if entry["kind"] == "ycloud_admission_cutoff":
-                try:
-                    cutoff = datetime.fromisoformat(entry["after"])
-                    if cutoff.utcoffset() is None or (
-                        self.admission_after is not None and cutoff < self.admission_after
-                    ):
-                        raise ValueError()
-                    self.admission_after = cutoff
-                except (ValueError, KeyError, TypeError):
-                    raise WahaSafetyError("ycloud_admission_history_invalid") from None
-            if entry["kind"] == "reserve":
-                usage["calls"] += 1
-                usage["tokens"] += entry["tokens"]
-                usage["microusd"] += entry["microusd"]
-            elif entry["kind"] == "ycloud_continuous_policy":
-                if policy is not None or entry["usage"] != usage:
-                    raise WahaSafetyError("ycloud_policy_history_conflict")
-                policy = validate_policy(entry["policy"], self.scope)
-            elif entry["kind"] == "emergency" and policy is not None:
-                revoked = True
-            elif entry["kind"] == "ycloud_audience_authorization":
-                if (
-                    audience is not None
-                    or type(entry.get("authority_revision")) is not int
-                    or entry["authority_revision"] < 1
-                ):
-                    raise WahaSafetyError("ycloud_audience_history_conflict")
-                audience = validate_audience_authorization(entry["authorization"], policy)
-        self.audience_authorization = audience
-        if policy is not None:
-            self.persistent_policy = policy
-            self.policy_revoked = revoked
-            # The owner replaced the test's lifetime ceilings with monthly gates.
-            # Historical counters remain monotonic; the financial gate is mandatory.
-            self.call_cap = self.token_cap = self.cost_cap = 2**63 - 1
-            if self.monthly_budget is not None:
-                month = period(policy["approved_at"])
-                total = self.budget_months.get(month, 0) + microbrl(
-                    policy["prior_reservations"]["microusd"]
-                )
-                if total > 50_000_000:
-                    raise WahaSafetyError("monthly_budget_exhausted")
-                self.budget_months[month] = total
+        self.audience_authorization = None
+        super()._state()
         replay_audio(self)
+
+    def _after_entry(self, entry):
+        kind = entry["kind"]
+        if kind == "ycloud_admission_cutoff":
+            try:
+                cutoff = datetime.fromisoformat(entry["after"])
+                if cutoff.utcoffset() is None or (
+                    self.admission_after is not None and cutoff < self.admission_after
+                ):
+                    raise ValueError()
+                self.admission_after = cutoff
+            except (ValueError, KeyError, TypeError):
+                raise WahaSafetyError("ycloud_admission_history_invalid") from None
+        elif kind == "ycloud_audience_authorization":
+            if (
+                self.audience_authorization is not None
+                or type(entry.get("authority_revision")) is not int
+                or entry["authority_revision"] < 1
+            ):
+                raise WahaSafetyError("ycloud_audience_history_conflict")
+            self.audience_authorization = validate_audience_authorization(
+                entry["authorization"], self.persistent_policy
+            )
+        elif kind == "ycloud_continuous_policy":
+            if self.persistent_policy is not None or entry["usage"] != {
+                "calls": self.calls,
+                "tokens": self.reserved_tokens,
+                "microusd": self.reserved_microusd,
+            }:
+                raise WahaSafetyError("ycloud_policy_history_conflict")
+            self.persistent_policy = validate_policy(entry["policy"], self.scope)
+            self.call_cap = self.token_cap = self.cost_cap = 2**63 - 1
+        elif (
+            kind == "monthly_budget"
+            and self.persistent_policy is not None
+            and not self._prior_applied
+        ):
+            self._prior_applied = True
+            month = period(self.persistent_policy["approved_at"])
+            total = self.budget_months.get(month, 0) + microbrl(
+                self.persistent_policy["prior_reservations"]["microusd"]
+            )
+            if total > 50_000_000:
+                raise WahaSafetyError("monthly_budget_exhausted")
+            self.budget_months[month] = total
+        elif kind == "reserve":
+            self._last_model_identity = None
+            if "model_reservation" not in entry:
+                return
+            item = entry["model_reservation"]
+            identity = item["identity"]
+            if identity in self.model_reservations or not re.fullmatch("[a-f0-9]{64}", identity):
+                raise WahaSafetyError("ycloud_reservation_conflict")
+            if (
+                item["policy_id"] != self.persistent_policy["id"]
+                or item["amount_microbrl"] != entry["microbrl"]
+                or item["input_tokens"] * 5 + item["output_tokens"] * 10 != entry["microusd"]
+            ):
+                raise WahaSafetyError("ycloud_reservation_conflict")
+            self.model_reservations[identity] = {**item, "period": entry["budget_period"]}
+            self._last_model_identity = identity
+        elif kind == "settle" and entry["known"] and self._last_model_identity is not None:
+            self.known_models.add(self._last_model_identity)
+        elif kind == "ycloud_usage_confirmed":
+            identity = entry["identity"]
+            item = self.model_reservations.get(identity)
+            if (
+                item is None
+                or identity not in self.known_models
+                or identity in self.confirmations
+                or entry["profile"] != USAGE_PROFILE
+            ):
+                raise WahaSafetyError("ycloud_usage_conflict")
+            amount = usage_cost(
+                entry["usage"], input_bound=item["input_tokens"], output_bound=item["output_tokens"]
+            )
+            if amount > item["amount_microbrl"]:
+                raise WahaSafetyError("ycloud_usage_conflict")
+            self.confirmations[identity] = entry["usage"]
+        elif kind == "ycloud_usage_credit":
+            identity = entry["identity"]
+            item = self.model_reservations.get(identity)
+            if item is None or identity not in self.confirmations or identity in self.credits:
+                raise WahaSafetyError("ycloud_usage_conflict")
+            actual = usage_cost(self.confirmations[identity])
+            receipt = settlement_receipt(identity, item, actual)
+            if entry["receipt"] != receipt:
+                raise WahaSafetyError("ycloud_usage_conflict")
+            self.budget_months[item["period"]] -= receipt["released_microbrl"]
+            self.credits[identity] = receipt
+
+    def _reservation_metadata(self):
+        return getattr(self, "_next_model_reservation", {})
+
+    def confirm_usage(self, identity, usage):
+        with self.lock:
+            self.refresh()
+            if identity not in self.known_models:
+                raise WahaSafetyError("ycloud_usage_unresolved")
+            item = self.model_reservations[identity]
+            usage_cost(usage, input_bound=item["input_tokens"], output_bound=item["output_tokens"])
+            if identity in self.confirmations:
+                if self.confirmations[identity] != usage:
+                    raise WahaSafetyError("ycloud_usage_conflict")
+                return
+            self.append(
+                {
+                    "kind": "ycloud_usage_confirmed",
+                    "identity": identity,
+                    "profile": USAGE_PROFILE,
+                    "usage": usage,
+                }
+            )
+            self._state()
+
+    def credit_usage(self, identity, receipt):
+        with self.lock:
+            self.refresh()
+            expected = settlement_receipt(
+                identity,
+                self.model_reservations[identity],
+                usage_cost(self.confirmations[identity]),
+            )
+            if receipt != expected:
+                raise WahaSafetyError("ycloud_usage_conflict")
+            if identity not in self.credits:
+                self.append(
+                    {"kind": "ycloud_usage_credit", "identity": identity, "receipt": receipt}
+                )
+                self._state()
 
     def policy_current(self):
         with self.lock:
@@ -284,7 +373,7 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
                 self._state()
             return self.monthly_budget_status()
 
-    def reserve(self, **kwargs):
+    def reserve(self, *, model_reservation=None, **kwargs):
         with self.lock:
             self.refresh()
             if self.continuous_required or self.persistent_policy is not None:
@@ -301,7 +390,24 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
                     or not 0 < kwargs["output_tokens"] <= MAX_OUTPUT_TOKENS
                 ):
                     raise GenerationFailure("ycloud_unpriced_model_request")
-            return super().reserve(**kwargs)
+            if model_reservation is not None:
+                if model_reservation["identity"] in self.model_reservations:
+                    raise GenerationFailure("ycloud_model_already_reserved")
+                expected = reservation_details(
+                    model_reservation["identity"],
+                    self.persistent_policy["id"],
+                    kwargs["input_tokens"],
+                    kwargs["output_tokens"],
+                )
+                if model_reservation != expected:
+                    raise GenerationFailure("ycloud_reservation_conflict")
+            self._next_model_reservation = (
+                {"model_reservation": model_reservation} if model_reservation else {}
+            )
+            try:
+                return super().reserve(**kwargs)
+            finally:
+                self._next_model_reservation = {}
 
     def monthly_budget_status(self):
         with self.lock:
@@ -310,6 +416,21 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
     def _continuous_budget_status_snapshot(self):
         status = super().monthly_budget_status()
         if status is not None:
+            released = sum(
+                r["released_microbrl"]
+                for r in self.credits.values()
+                if r["period"] == status["period"]
+            )
+            status["released_microbrl"] = released
+            status["gross_reserved_microbrl"] = status["reserved_microbrl"] + released
+            status["confirmed_estimated_microbrl"] = sum(
+                r["actual_microbrl"]
+                for r in self.credits.values()
+                if r["period"] == status["period"]
+            )
+            status["pending_usage_settlements"] = len(
+                self.confirmations.keys() - self.credits.keys()
+            )
             status["lifetime_caps_still_apply"] = self.persistent_policy is None
             status["monthly_model_cap"] = MONTHLY_MODEL_CAP
             status["monthly_submission_cap"] = MONTHLY_SUBMISSION_CAP
@@ -348,6 +469,48 @@ class YCloudModelReservation:
     def __init__(self, witness):
         self.witness = witness
 
+    def reserve_local(self, journal, message, **bounds):
+        self.reconcile(journal)
+        journal.reserve(
+            **bounds,
+            model_reservation=reservation_details(
+                logical_identity(message.provider_message_id),
+                self.witness.policy_id,
+                bounds["input_tokens"],
+                bounds["output_tokens"],
+            ),
+        )
+
+    def confirm(self, journal, message, metric):
+        try:
+            usage = confirmed_usage(metric)
+            journal.confirm_usage(logical_identity(message.provider_message_id), usage)
+        except (ValueError, KeyError):
+            return  # Uncertain accounting keeps the entire reservation.
+        self.reconcile(journal)
+
+    def reconcile(self, journal):
+        # Credit failures must not turn a valid model reply into a second model
+        # call. Confirmation survives restart; retrying only this mutation is safe.
+        journal.refresh()
+        for identity in journal.confirmations.keys() - journal.credits.keys():
+            item = journal.model_reservations[identity]
+            try:
+                result = self.witness.command(
+                    "settle_model",
+                    identity=identity,
+                    digest=item["digest"],
+                    policy_id=item["policy_id"],
+                    profile=USAGE_PROFILE,
+                    usage=journal.confirmations[identity],
+                )
+                journal.credit_usage(identity, result.get("usage_settlement"))
+            except (ValueError, WahaSafetyError, KeyError):
+                continue
+            except Exception:
+                # Network/response loss retains local funds and durable proof.
+                continue
+
     def __call__(self, message, *, input_tokens, output_tokens, model):
         if (
             model != MODEL
@@ -358,16 +521,28 @@ class YCloudModelReservation:
         ):
             raise ValueError("ycloud_unpriced_model_request")
         identity = logical_identity(message.provider_message_id)
-        reservation = {
-            "input_tokens": input_tokens,
-            "output_tokens": output_tokens,
-            "amount_microbrl": microbrl(input_tokens * 5 + output_tokens * 10),
-        }
-        digest = hashlib.sha256(json.dumps(reservation, sort_keys=True).encode()).hexdigest()
         self.witness.command(
             "model",
-            identity=identity,
-            digest=digest,
-            policy_id=self.witness.policy_id,
-            **reservation,
+            **reservation_details(identity, self.witness.policy_id, input_tokens, output_tokens),
         )
+
+
+def reservation_details(identity, policy_id, input_tokens, output_tokens):
+    reservation = {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "amount_microbrl": microbrl(input_tokens * 5 + output_tokens * 10),
+    }
+    digest = hashlib.sha256(json.dumps(reservation, sort_keys=True).encode()).hexdigest()
+    return {**reservation, "identity": identity, "policy_id": policy_id, "digest": digest}
+
+
+def settlement_receipt(identity, item, actual):
+    return {
+        "identity": identity,
+        "digest": item["digest"],
+        "profile": USAGE_PROFILE,
+        "period": item["period"],
+        "actual_microbrl": actual,
+        "released_microbrl": item["amount_microbrl"] - actual,
+    }

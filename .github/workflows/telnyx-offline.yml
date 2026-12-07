@@ -20,6 +20,8 @@ jobs:
           python-version: "3.12"
       - name: Install the resolved public toolchain (network allowed here)
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
           python -m venv work/venv
           work/venv/bin/python -m pip install --upgrade pip==26.3
           work/venv/bin/python -m pip install --no-deps -r requirements/ci.lock

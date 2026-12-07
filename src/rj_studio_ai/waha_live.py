@@ -80,6 +80,8 @@ class BudgetedOpenAI:
         return self.generator.is_configured()
 
     def generate(self, message, *, context, remaining_budget):
+        if hasattr(self.reserve_external, "reconcile"):
+            self.reserve_external.reconcile(self.journal)
         with self.journal.lock:
             if self.settings.waha_monthly_budget_required and self.journal.monthly_budget is None:
                 raise GenerationFailure("monthly_budget_configuration_required")
@@ -91,10 +93,17 @@ class BudgetedOpenAI:
             model=self.settings.openai_model,
             reasoning_effort=self.settings.openai_reasoning_effort,
             max_output_tokens=self.settings.openai_max_output_tokens,
+            optimize_native=True,
         )
         # UTF-8 request bytes + protocol margin conservatively bound model tokens.
         input_bound = len(json.dumps(wire, ensure_ascii=False).encode()) + 1024
-        self.journal.reserve(
+
+        def reserve(**bounds):
+            if hasattr(self.reserve_external, "reserve_local"):
+                return self.reserve_external.reserve_local(self.journal, message, **bounds)
+            return self.journal.reserve(**bounds)
+
+        reserve(
             input_tokens=input_bound,
             output_tokens=self.settings.openai_max_output_tokens,
             model=self.settings.openai_model,
@@ -126,6 +135,7 @@ class BudgetedOpenAI:
                 and 0 <= metric.output_tokens <= self.settings.openai_max_output_tokens
             )
             self.journal.settle(known=known)
+            self._confirm_usage(message, metric)
             raise
         except BaseException:
             self.journal.settle(known=False)
@@ -139,11 +149,16 @@ class BudgetedOpenAI:
             and metric.output_tokens <= self.settings.openai_max_output_tokens
         )
         self.journal.settle(known=known)
+        self._confirm_usage(message, metric)
         if not known:
             raise GenerationFailure("waha_usage_unverified", metric)
         # Retain the canonical runtime metric. Estimated cost stays null without a
         # current approved runtime table; the journal records a versioned ceiling.
         return replace(generated, metric=metric)
+
+    def _confirm_usage(self, message, metric):
+        if hasattr(self.reserve_external, "confirm"):
+            self.reserve_external.confirm(self.journal, message, metric)
 
 
 def _change_core_pause(store, action, participant=None):

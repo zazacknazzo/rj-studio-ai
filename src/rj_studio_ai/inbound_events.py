@@ -2,9 +2,29 @@
 
 import json
 import sqlite3
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 
 from rj_studio_ai.domain import InboundAudioReceived, InboundMessageReceived
+
+
+def validated_event_time(source_at, event_at, received_at, *, envelope_clock_skew=timedelta(0)):
+    """Bound only envelope-clock skew; the original Message time cannot be future.
+
+    Return derived window evidence, without changing the persisted provider receipt.
+    All providers remain strict unless their store explicitly allows a bounded skew.
+    """
+    if not all(
+        isinstance(t, datetime) and t.utcoffset() is not None
+        for t in (source_at, event_at, received_at)
+    ):
+        return None
+    if not (
+        source_at <= event_at
+        and source_at <= received_at
+        and event_at - received_at <= envelope_clock_skew
+    ):
+        return None
+    return min(event_at, received_at)
 
 
 def record_inbound_event(

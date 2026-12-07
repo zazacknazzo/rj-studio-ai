@@ -146,7 +146,7 @@ are not. Do not clear unknown, refund usage or retire the witness.
 
 Owner requested inbound audio in this chat, on the same exclusive branch.
 Baseline verified local/origin5ee4b3a960229941c74815e5d410457879e1faa7.
-Spec V1-inbound-audio and ADR0030 describe the approved additive slice.
+Spec V1-inbound-audio and ADR0031 describe the approved additive slice.
 Implemented transcript preparation before normal generation, original immutable
 Message plus atomic media job, bounded ffmpeg and authenticated fixed-origin
 download, transcript history/console, audio ordering barrier and per-Conversation
@@ -170,3 +170,23 @@ financial history, Knowledge version, human controls, keys and object identity.
 Grant audio while paused, activate the existing commercial scope, and request
 one fresh physical audio only after activation is verified. Do not claim live
 audio acceptance until its transcript and actual reply delivery are observed.
+
+### Runtime baseline reconciliation
+
+Read-only predeployment inspection found the Acer already at
+df0b81d6a1788d8f143cf46526aaf2a976194381 on its original branch, clean. Its
+confirmed text usage/compact wire and bounded envelope-clock correction were
+absent from this review branch baseline. Fetched origin and merged that exact
+published history normally into this exclusive review branch; no reset/rebase,
+other-branch write or production mutation. Resolved four conflicts retaining
+both audio and existing usage reconciliation/clock behavior. Renumbered the
+audio ADR0031 to preserve the previously published envelope ADR0030.
+
+The31-local/30-remote model count and1076280microBRL conservative local excess
+were already documented in YCLOUD-USAGE-SETTLEMENT-ACER.md and observed unchanged.
+Do not erase, credit or force those historical values equal. Preserve the
+separate baselines and existing legitimate confirmed text usage settlements;
+audio receives no refund. The runtime remains active and audio disabled.
+Ten actual workerd YCloud tests passed after integration. Full Python recut and
+new CI remain required. Initial CI's offline job lacked ffmpeg on the runner;
+install it from existing Ubuntu repositories during the network-enabled setup.

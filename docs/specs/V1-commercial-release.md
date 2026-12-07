@@ -55,3 +55,15 @@ reservations/5 deliveries/3 cancellations; reservation30031788microBRL of
 50000000, unchanged by deployment/audience adoption/activation. Real new-client
 outside the old list was not fabricated; that admission/reply seam was synthetic.
 Main not merged. Publication v11/40 facts/llm and both SQLite integrity/FK valid.
+
+
+## Acer recovery continuation — 2026-12-06
+
+After explicitly requesting resume, the owner reported two new tests without
+reply and confirmed also sending Business App Messages. The repair is within the
+approved V1 diagnosis/operation scope: correct fresh Customer admission despite
+bounded YCloud envelope-clock skew, preserve takeover and all financial gates,
+and resume only the existing test contact through operational CAS for future
+input. See [ADR0030](../decisions/0030-ycloud-bounded-envelope-clock-skew.md).
+No replay of suppressed work, broader audience, paid synthetic inference or
+removal of human intervention is authorized by this continuation.

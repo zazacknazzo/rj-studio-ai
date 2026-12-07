@@ -375,12 +375,12 @@ def test_media_download_verifies_bytes_and_does_not_follow_redirects(case):
 
 
 def test_actual_decoder_bounds_duration_and_removes_private_files(tmp_path):
-    result, duration = decode_audio(RAW, private_root=tmp_path)
+    result, duration = decode_audio(RAW, private_root=tmp_path, timeout=30)
     assert duration == 1000 and result.startswith(b"RIFF")
     with pytest.raises(AudioUnavailable):
-        decode_audio(recording(181), private_root=tmp_path)
+        decode_audio(recording(181), private_root=tmp_path, timeout=30)
     with pytest.raises(AudioUnavailable):
-        decode_audio(b"not audio", private_root=tmp_path)
+        decode_audio(b"not audio", private_root=tmp_path, timeout=30)
     assert not list(tmp_path.iterdir())
 
 

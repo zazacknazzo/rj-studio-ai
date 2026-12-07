@@ -163,7 +163,11 @@ def decode_audio(content, *, private_root, timeout=7):
                 ):
                     raise AudioUnavailable("audio_duration_limit")
             return data, duration_ms
-        except (OSError, subprocess.SubprocessError, wave.Error, EOFError):
+        except subprocess.TimeoutExpired:
+            raise AudioUnavailable("audio_decode_timeout") from None
+        except (wave.Error, EOFError):
+            raise AudioUnavailable("audio_decoded_wave_invalid") from None
+        except (OSError, subprocess.SubprocessError):
             raise AudioUnavailable("audio_decoder_unavailable") from None
 
 
