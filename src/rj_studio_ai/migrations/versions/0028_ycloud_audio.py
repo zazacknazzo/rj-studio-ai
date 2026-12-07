@@ -30,4 +30,4 @@ def upgrade():
 
 
 def downgrade():
-    raise RuntimeError("Audio evidence requires reviewed backup/restore, never destructive downgrade")
+    raise RuntimeError("Audio evidence requires reviewed backup/restore; downgrade prohibited")
