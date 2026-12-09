@@ -1,6 +1,6 @@
 # Corrigir interrupções técnicas sem perder controles comerciais
 
-Status: in-progress
+Status: done
 
 Spec aprovada no contexto do pedido do proprietário:
 `docs/specs/LIVIA-CONTINUITY.md`. Branch exclusiva deste chat:
@@ -15,3 +15,7 @@ ajustes AC propostos; testes offline e observação real separada da entrega.
 
 - Diagnóstico e rodadas de teste em `docs/handoffs/LIVIA-CONTINUITY.md`.
 - Confirmar recorte final antes de aplicação e preservar evidência da instalação.
+- Código c54d8bc validado (66 locais;2873 no CI), aplicado e observado ativo.
+  Backup, comparação de37 tabelas, orçamento, controles humanos e energia
+  documentados no handoff. Liberação individual do contato de teste aguarda
+  decisão explícita; não faz parte da retirada da trava global já concluída.

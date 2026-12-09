@@ -62,3 +62,50 @@ depois desse recorte; fonte formatada sincronizada de volta para o checkout Git.
 Os diretórios de testes contêm somente dados sintéticos. Evidências privadas
 e backups reais ficam fora de Git. Nenhuma implantação foi feita até este
 checkpoint documental; registrar aplicação e verificação no seguimento.
+
+## Aplicação e verificação em09/12/2026
+
+Código aplicado: `c54d8bc9579f3adcc895e10e3ba62c9cd9815293`, na branch própria.
+PR20 aberto em draft contra a revisão, sem merge ou pedido de revisores. CI
+48336867898 concluído/success:2873 testes Python, fixtures Cloudflare/workerd,
+security/dependencies/lint/format/compile. A falha local do decoder composto não
+se reproduziu na suíte completa do CI; não houve alteração/afrouxamento do decoder.
+
+Pausa explícita local/externa, backend parado e backup privado completo. Alguns
+artefatos históricos pertencem a root; a primeira cópia não privilegiada foi
+incompleta e foi preservada. Uma nova cópia administrativa conferiu83 arquivos
+e os dois SQLite (integridade/FK/igualdade lógica), sem mudar permissões da origem.
+Após boot corrigido, todos os registros anteriores das37 tabelas, prefixo integral
+do journal, config, Knowledge e publicação v11 estavam preservados.
+
+A tentativa antiga terminou com reserva integral conservada e evento adicional
+autenticado: `unresolved_model_call=false`, `unconfirmed_model_usage=1`. Local:
+34 chamadas,34074036microBRL reservados,15925964 disponíveis; externo:33 reservas,
+25 submissões e32997756microBRL reservados. A diferença histórica1076280 foi
+mantida. Nenhuma reserva/consumo foi zerado ou creditado sem prova.
+
+Retomada pelo endpoint existente, conta revalidada, mesmo witness/política ativos.
+Opt-in de continuidade habilitado por escopo/revisão. Prova final: `paused=false`,
+`egress=true`, `runtime_ready=true`, `commercial_ready=true`, ambos executores
+saudáveis, zero entregas ambíguas, zero bloqueios comerciais globais e supervisor
+sem erro. Readiness observada em72ms após aquecimento. Sem teste pago/envio sintético.
+
+Backend novo PID49762; console31564 e Tunnel323 permaneceram ativos sem restart;
+todos com NRestarts0 e unidades habilitadas. Cloudflare4 conexões; ingresso público
+continua alcançando a validação de assinatura. Launcher existente executado, painel
+autenticado e aberto no Chrome. Sessão do console não foi reiniciada pela instalação.
+
+Windows AC: suspensão1800→0s, hibernação10800→0s e tampa1→0. DC preservado:
+suspensão7200s, hibernação10800s, tampa1. Tarefa WSL original continua Running.
+Não houve novo reboot físico para testar a opção; recuperação foi validada offline.
+
+As pausas individuais/opt-outs foram preservados. Nove Conversations estavam sob
+controle humano na prova final; houve intervenção real durante o trabalho. Pedido
+de autorização para liberar somente o contato de teste permanece sem resposta.
+Não inferir liberação de todas as Conversations da retomada global. Uma NOVA
+Message pelo lado do Customer é necessária para nova evidência de atendimento
+real; não confundir readiness com confirmação de entrega física.
+
+Provas e backups completos somente na raiz privada existente. Relatório e patch
+sem segredos ficam nos outputs deste chat. Código e estado de produção devem ser
+consultados ao retomar, sem assumir que estes contadores continuem atuais.
