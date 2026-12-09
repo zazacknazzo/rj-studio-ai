@@ -134,7 +134,15 @@ class WahaSafetyJournal:
         entries = []
         head = "0" * 64
         try:
-            for number, line in enumerate(self.path.read_bytes().splitlines(), 1):
+            contents = self.path.read_bytes()
+            witness_contents = self.witness.read_bytes()
+            verified = getattr(self, "_verified_contents", None)
+            if verified == (contents, witness_contents, self.head, len(self.entries)):
+                # Compare the actual complete bytes, never file timestamps or
+                # size. Identical already-authenticated bytes need no repeated
+                # JSON decoding/HMAC on every idle executor poll.
+                return
+            for number, line in enumerate(contents.splitlines(), 1):
                 record = json.loads(line)
                 unsigned = {k: record[k] for k in ("sequence", "prior", "entry")}
                 mac = hmac.new(self.key, _encoded(unsigned), hashlib.sha256).hexdigest()
@@ -146,7 +154,7 @@ class WahaSafetyJournal:
                     raise ValueError()
                 head = mac
                 entries.append(record["entry"])
-            witness = json.loads(self.witness.read_bytes())
+            witness = json.loads(witness_contents)
             if witness != {"sequence": len(entries), "head": head}:
                 raise ValueError()
         except (ValueError, KeyError, TypeError, OSError):
@@ -156,6 +164,7 @@ class WahaSafetyJournal:
         ):
             raise WahaSafetyError("safety_live_rollback")
         self.entries, self.head = entries, head
+        self._verified_contents = (contents, witness_contents, head, len(entries))
 
     def append(self, entry):
         with self.lock:

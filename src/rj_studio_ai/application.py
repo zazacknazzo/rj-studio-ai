@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import replace
+from math import isfinite
 from time import monotonic, sleep
 
 from rj_studio_ai.appointment_intake import (
@@ -61,6 +62,8 @@ class MessageResponder:
         minimum_generation_budget_seconds: float = 0.1,
         completion_delivery_state: DeliveryState = DeliveryState.UNKNOWN,
         on_finalized: Callable | None = None,
+        transient_failure_reply: str | None = None,
+        processing_total_seconds: float = ExecutionDeadline.DEFAULT_TOTAL_SECONDS,
     ) -> None:
         if not safe_failure_reply.strip():
             raise ValueError("Safe failure reply must not be empty")
@@ -81,6 +84,16 @@ class MessageResponder:
             raise ValueError("Invalid initial Outbound Delivery state")
         self._completion_delivery_state = completion_delivery_state
         self._on_finalized = on_finalized
+        if transient_failure_reply is not None and not transient_failure_reply.strip():
+            raise ValueError("Transient failure reply must not be empty")
+        if (
+            type(processing_total_seconds) not in {int, float}
+            or not isfinite(processing_total_seconds)
+            or processing_total_seconds <= ExecutionDeadline.DEFAULT_FINALIZATION_MARGIN_SECONDS
+        ):
+            raise ValueError("Processing budget must leave time for finalization")
+        self._transient_failure_reply = transient_failure_reply
+        self._processing_total_seconds = processing_total_seconds
 
     def handle(
         self,
@@ -151,7 +164,9 @@ class MessageResponder:
         if lifecycle.blocked_by_predecessor:
             return None
         canonical_message = replace(message, body=lifecycle.inbound_body)
-        deadline = execution_deadline or ExecutionDeadline.start(clock=monotonic_clock)
+        deadline = execution_deadline or ExecutionDeadline.start(
+            clock=monotonic_clock, total_seconds=self._processing_total_seconds
+        )
         if lifecycle.state is GenerationState.RETRYABLE and lifecycle.attempt_count >= 2:
             lifecycle = self._claim_exhausted_finalization(lifecycle, deadline)
             if lifecycle.acquired:
@@ -348,8 +363,12 @@ class MessageResponder:
         claim: GenerationClaimResult,
         message: InboundMessage,
         deadline: ExecutionDeadline,
+        *,
+        transient: bool = False,
     ) -> AIReply:
         required_reason = LiviaPersona().required_handoff_reason(message.body)
+        if transient and self._transient_failure_reply is not None and required_reason is None:
+            return self._complete_owned_reply(claim, self._transient_failure_reply, deadline)
         reason = (
             safe_handoff_reason(required_reason)
             if required_reason is not None
@@ -403,6 +422,16 @@ class MessageResponder:
     ) -> AIReply:
         if claim.owner_token is None:
             raise RetryableWebhookError("Generation claim owner is unavailable") from error
+        if self._transient_failure_reply is not None and error.error_code in {
+            "provider_timeout",
+            "provider_connection",
+            "provider_rate_limit",
+            "provider_unavailable",
+            "generation_deadline",
+        }:
+            # A consumed YCloud model identity cannot be retried. End this turn
+            # once, without a permanent technical Human Handoff for future turns.
+            return self._complete_failure(claim, message, deadline, transient=True)
         if claim.attempt_count >= 2:
             return self._complete_failure(claim, message, deadline)
 

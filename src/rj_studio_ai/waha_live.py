@@ -7,6 +7,7 @@ import re
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
+from time import monotonic
 from typing import Literal
 from uuid import uuid4
 
@@ -80,7 +81,10 @@ class BudgetedOpenAI:
         return self.generator.is_configured()
 
     def generate(self, message, *, context, remaining_budget):
-        if hasattr(self.reserve_external, "reconcile"):
+        started = monotonic()
+        if hasattr(self.reserve_external, "prepare"):
+            self.reserve_external.prepare(self.journal)
+        elif hasattr(self.reserve_external, "reconcile"):
             self.reserve_external.reconcile(self.journal)
         with self.journal.lock:
             if self.settings.waha_monthly_budget_required and self.journal.monthly_budget is None:
@@ -123,7 +127,9 @@ class BudgetedOpenAI:
                 raise GenerationFailure("ycloud_external_model_reservation_denied") from None
         try:
             generated = self.generator.generate(
-                message, context=context, remaining_budget=remaining_budget
+                message,
+                context=context,
+                remaining_budget=max(0.0, remaining_budget - (monotonic() - started)),
             )
         except GenerationFailure as error:
             metric = error.metric
@@ -136,6 +142,8 @@ class BudgetedOpenAI:
             )
             self.journal.settle(known=known)
             self._confirm_usage(message, metric)
+            if not known and hasattr(self.reserve_external, "finish_unknown"):
+                self.reserve_external.finish_unknown(self.journal, message, error)
             raise
         except BaseException:
             self.journal.settle(known=False)
