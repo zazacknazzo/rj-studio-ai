@@ -61,6 +61,7 @@ from rj_studio_ai.ycloud_audio import (
     download_audio,
 )
 from rj_studio_ai.ycloud_audio_budget import MAX_AUDIO_SECONDS, validate_audio_authorization
+from rj_studio_ai.ycloud_continuity import YCloudContinuity
 from rj_studio_ai.ycloud_policy import (
     YCloudJournal,
     YCloudModelReservation,
@@ -200,6 +201,47 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
         return self.settings.ycloud_authorized_at <= datetime.now(
             UTC
         ) < self.settings.ycloud_authorized_until and self.journal.permits_generation("global")
+
+    def recover_finished_unknown_model(self):
+        """Startup only: durable terminal processing proves the old request exited.
+
+        An unclosed reserve, active claim, unrelated error or possible outbound
+        remains blocked. This never authorizes attendance or revives old work.
+        """
+        journal = self.journal
+        with journal.lock:
+            if not journal.unresolved or not journal.continuous_required:
+                return
+            with self._connect() as c:
+                rows = c.execute(
+                    "SELECT m.provider_message_id,p.state,g.error_code "
+                    "FROM generation_metrics g JOIN messages m ON m.id=g.inbound_message_id "
+                    "JOIN message_processing p ON p.inbound_message_id=m.id "
+                    "WHERE m.provider='ycloud' ORDER BY g.id DESC LIMIT 1"
+                ).fetchall()
+                if not rows:
+                    return
+                identity, state, error = rows[0]
+                identity = logical_identity(identity)
+                if (
+                    state not in {"completed", "suppressed"}
+                    or error
+                    not in {
+                        "provider_timeout",
+                        "provider_connection",
+                        "provider_rate_limit",
+                        "provider_unavailable",
+                    }
+                    or identity != journal._last_model_identity
+                    or identity not in journal.finished_unknown_models
+                ):
+                    return
+                possible = c.execute(
+                    "SELECT COUNT(*) FROM outbound_deliveries d WHERE d.provider='ycloud' "
+                    "AND d.state IN ('sending','unknown','failed')"
+                ).fetchone()[0]
+            if not possible:
+                journal.retire_finished_unknown_model(identity)
 
     def list_pending_generations(self, **kwargs):
         if not self.active():
@@ -559,6 +601,8 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         s.ycloud_state / "conversations.db", journal=journal, settings=s, witness=witness
     )
     store.initialize()  # sealed store boots paused; it never resumes from restored SQLite.
+    if continuous:
+        store.recover_finished_unknown_model()
     api = api or YCloudAPI(s.ycloud_api_key)
     versions = KnowledgeVersions(s.salon_knowledge_versions_path, s.salon_knowledge_path)
     knowledge = LiveKnowledge(versions)
@@ -572,8 +616,9 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
             use_history_for_knowledge=True,
         ),
     )
+    accounting = YCloudModelReservation(witness, defer_reconciliation=True) if continuous else None
     generator = generator or (
-        BudgetedOpenAI(s, journal, reserve_external=YCloudModelReservation(witness))
+        BudgetedOpenAI(s, journal, reserve_external=accounting)
         if continuous
         else WitnessedGenerator(BudgetedOpenAI(s, journal), witness)
     )
@@ -597,6 +642,13 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         context_builder=context,
         completion_delivery_state=DeliveryState.PENDING,
         on_finalized=trace_recorder(versions, journal.scope),
+        transient_failure_reply=(
+            "Tive uma instabilidade para responder. "
+            "Pode me mandar sua mensagem de novo em instantes?"
+            if continuous
+            else None
+        ),
+        processing_total_seconds=25.0 if continuous else 10.0,
     )
     sender = YCloudSender(api, store=store)
     outbound = OutboundDeliveryExecutor(
@@ -611,6 +663,14 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
     audio_temp = s.ycloud_state / "voice-temp"
     audio_temp.mkdir(mode=0o700, exist_ok=True)
     audio_temp.chmod(0o700)
+
+    def processing_completed():
+        outbound.wake()
+        if accounting is not None:
+            # The reply and its lifecycle are durable before remote financial
+            # I/O. A lost credit receipt retains funds and is retried separately.
+            accounting.reconcile(journal)
+
     processing = ProcessingExecutor(
         runner=ProcessingRunner(
             store,
@@ -626,7 +686,7 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         ),
         poll_interval_seconds=1.0,
         concurrency=1,
-        on_completion=outbound.wake,
+        on_completion=processing_completed,
     )
     runtime = {"phase": "manual"}
 
@@ -651,10 +711,12 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         processing.start()
         outbound.start()
         runtime["phase"] = "running"
+        continuity.start()
         try:
             yield
         finally:
             runtime["phase"] = "stopping"
+            continuity.stop()
             journal.change("pause")
             processing.drain()
             outbound.stop()
@@ -798,7 +860,64 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
             "aud_01": "unresolved_owner_accepted_2026_12_05",
             "control_revision": journal.control_revision,
             "unresolved_model_call": journal.unresolved,
+            "unconfirmed_model_usage": len(journal.retired_unknown_models),
+            "continuity": {
+                "enabled": journal.continuity_enabled,
+                "attendance_requested": journal.continuity_desired,
+                "last_error": continuity.last_error,
+            },
         }
+
+    def observe_continuity():
+        with journal.lock:
+            observed = readiness_snapshot()
+            needs_external = journal.paused
+            policy_id = (journal.persistent_policy or {}).get("id")
+            audience_id = (journal.audience_authorization or {}).get("id")
+        observed["external_authorization_current"] = False
+        if needs_external:
+            external = witness.command("status")
+            observed["external_authorization_current"] = bool(
+                external.get("active") is True
+                and not external.get("revoked")
+                and (external.get("policy") or {}).get("id") == policy_id
+                and (external.get("audience_authorization") or {}).get("id") == audience_id
+            )
+        return observed
+
+    def resume_local_continuity():
+        store.suppress_unstarted_generations()
+        journal.change("resume")
+        processing.wake()
+
+    continuity = YCloudContinuity(
+        journal,
+        observe=observe_continuity,
+        probe_account=probe_account,
+        resume_local=resume_local_continuity,
+        terminate=lambda: os._exit(70),
+        maintenance=(lambda: accounting.reconcile(journal)) if accounting is not None else None,
+    )
+    app.state.continuity = continuity
+
+    @app.post("/ops/continuity")
+    async def configure_continuity(request: Request):
+        body = await request.json()
+        with journal.lock:
+            if (
+                not continuous
+                or body.get("confirmed_scope") != journal.scope
+                or type(body.get("control_revision")) is not int
+                or body["control_revision"] != journal.control_revision
+                or type(body.get("enabled")) is not bool
+                or body.get("automatic_recovery_authorized") is not True
+                or (body["enabled"] and not store.active())
+            ):
+                raise HTTPException(409, "continuity_requires_current_active_authorization")
+            if body["enabled"]:
+                probe_account()
+            journal.set_continuity(enabled=body["enabled"], desired=body["enabled"])
+            return ready()
 
     @app.post("/webhooks/ycloud")
     async def webhook(request: Request):
@@ -1074,6 +1193,8 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
     def control(action: str):
         with journal.lock:
             if action in {"pause", "emergency"}:
+                if journal.continuity_enabled:
+                    journal.set_continuity(enabled=True, desired=False)
                 journal.change("emergency" if action == "emergency" else "pause")
                 store.suppress_unstarted_generations()
                 witness.command("emergency" if action == "emergency" else "pause", operator=True)
@@ -1101,6 +1222,8 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
                     **({"policy_id": witness.policy_id} if continuous else {}),
                 )
                 journal.change("resume")
+                if journal.continuity_enabled:
+                    journal.set_continuity(enabled=True, desired=True)
             elif action == "test":
                 return {
                     **probe_account(),

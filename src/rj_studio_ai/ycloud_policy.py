@@ -133,6 +133,8 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
     def _state(self):
         self.model_reservations, self.confirmations, self.credits = {}, {}, {}
         self.known_models, self._last_model_identity = set(), None
+        self.finished_unknown_models, self.retired_unknown_models = set(), set()
+        self.continuity_enabled, self.continuity_desired = False, False
         self._prior_applied = False
         self.admission_after = None
         self.audience_authorization = None
@@ -141,7 +143,20 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
 
     def _after_entry(self, entry):
         kind = entry["kind"]
-        if kind == "ycloud_admission_cutoff":
+        if kind == "ycloud_continuity":
+            if (
+                self.persistent_policy is None
+                or type(entry.get("enabled")) is not bool
+                or type(entry.get("desired")) is not bool
+                or (entry["desired"] and not entry["enabled"])
+                or type(entry.get("control_revision")) is not int
+                or entry.get("control_revision") != self.control_revision
+            ):
+                raise WahaSafetyError("ycloud_continuity_history_invalid")
+            self.continuity_enabled = entry["enabled"]
+            self.continuity_desired = entry["desired"]
+            self.control_revision += 1
+        elif kind == "ycloud_admission_cutoff":
             try:
                 cutoff = datetime.fromisoformat(entry["after"])
                 if cutoff.utcoffset() is None or (
@@ -199,8 +214,27 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
                 raise WahaSafetyError("ycloud_reservation_conflict")
             self.model_reservations[identity] = {**item, "period": entry["budget_period"]}
             self._last_model_identity = identity
-        elif kind == "settle" and entry["known"] and self._last_model_identity is not None:
-            self.known_models.add(self._last_model_identity)
+        elif kind == "settle" and self._last_model_identity is not None:
+            if entry["known"]:
+                self.known_models.add(self._last_model_identity)
+            else:
+                self.finished_unknown_models.add(self._last_model_identity)
+        elif kind == "ycloud_finished_unknown_model":
+            identity = entry["identity"]
+            item = self.model_reservations.get(identity)
+            if (
+                not self.unresolved
+                or identity != self._last_model_identity
+                or identity not in self.finished_unknown_models
+                or identity in self.retired_unknown_models
+                or item is None
+                or entry["digest"] != item["digest"]
+            ):
+                raise WahaSafetyError("ycloud_unknown_model_not_finished")
+            # The request has exited locally; its full financial reservation and
+            # one-shot identity remain. Unknown usage never becomes known usage.
+            self.retired_unknown_models.add(identity)
+            self.unresolved = False
         elif kind == "ycloud_usage_confirmed":
             identity = entry["identity"]
             item = self.model_reservations.get(identity)
@@ -231,6 +265,52 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
 
     def _reservation_metadata(self):
         return getattr(self, "_next_model_reservation", {})
+
+    def set_continuity(self, *, enabled, desired):
+        with self.lock:
+            self.refresh()
+            if (
+                not self.continuous_required
+                or self.persistent_policy is None
+                or type(enabled) is not bool
+                or type(desired) is not bool
+                or (desired and not enabled)
+            ):
+                raise WahaSafetyError("ycloud_continuity_authorization_required")
+            if (enabled, desired) != (self.continuity_enabled, self.continuity_desired):
+                self.append(
+                    {
+                        "kind": "ycloud_continuity",
+                        "enabled": enabled,
+                        "desired": desired,
+                        "control_revision": self.control_revision,
+                    }
+                )
+                self._state()
+
+    def retire_finished_unknown_model(self, identity):
+        with self.lock:
+            self.refresh()
+            if identity in self.retired_unknown_models:
+                return
+            item = self.model_reservations.get(identity)
+            if (
+                not self.continuous_required
+                or self.persistent_policy is None
+                or not self.unresolved
+                or identity != self._last_model_identity
+                or identity not in self.finished_unknown_models
+                or item is None
+            ):
+                raise WahaSafetyError("ycloud_unknown_model_not_finished")
+            self.append(
+                {
+                    "kind": "ycloud_finished_unknown_model",
+                    "identity": identity,
+                    "digest": item["digest"],
+                }
+            )
+            self._state()
 
     def confirm_usage(self, identity, usage):
         with self.lock:
@@ -466,11 +546,25 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
 class YCloudModelReservation:
     """Called after local durable reservation and strictly before paid model I/O."""
 
-    def __init__(self, witness):
+    def __init__(self, witness, *, defer_reconciliation=False):
         self.witness = witness
+        self.defer_reconciliation = defer_reconciliation
+
+    def prepare(self, journal):
+        if not self.defer_reconciliation:
+            self.reconcile(journal)
+
+    def finish_unknown(self, journal, message, error):
+        if error.error_code in {
+            "provider_timeout",
+            "provider_connection",
+            "provider_rate_limit",
+            "provider_unavailable",
+        }:
+            journal.retire_finished_unknown_model(logical_identity(message.provider_message_id))
 
     def reserve_local(self, journal, message, **bounds):
-        self.reconcile(journal)
+        self.prepare(journal)
         journal.reserve(
             **bounds,
             model_reservation=reservation_details(
@@ -487,14 +581,27 @@ class YCloudModelReservation:
             journal.confirm_usage(logical_identity(message.provider_message_id), usage)
         except (ValueError, KeyError):
             return  # Uncertain accounting keeps the entire reservation.
-        self.reconcile(journal)
+        self.prepare(journal)
 
     def reconcile(self, journal):
         # Credit failures must not turn a valid model reply into a second model
         # call. Confirmation survives restart; retrying only this mutation is safe.
-        journal.refresh()
-        for identity in journal.confirmations.keys() - journal.credits.keys():
-            item = journal.model_reservations[identity]
+        with journal.lock:
+            journal.refresh()
+            pending = [
+                (
+                    identity,
+                    dict(journal.model_reservations[identity]),
+                    dict(journal.confirmations[identity]),
+                )
+                for identity in journal.confirmations.keys() - journal.credits.keys()
+            ]
+        # The background supervisor and post-completion path must stay bounded
+        # even after a long outage. Boot/manual reconciliation keeps its original
+        # complete sweep; each deferred tick submits at most one idempotent proof.
+        if self.defer_reconciliation:
+            pending = pending[:1]
+        for identity, item, usage in pending:
             try:
                 result = self.witness.command(
                     "settle_model",
@@ -502,7 +609,7 @@ class YCloudModelReservation:
                     digest=item["digest"],
                     policy_id=item["policy_id"],
                     profile=USAGE_PROFILE,
-                    usage=journal.confirmations[identity],
+                    usage=usage,
                 )
                 journal.credit_usage(identity, result.get("usage_settlement"))
             except (ValueError, WahaSafetyError, KeyError):
