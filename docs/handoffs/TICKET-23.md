@@ -113,3 +113,40 @@ Linux integral corrigido em curso em quatro grupos sem rede. Pendente
 consolidar resultados e fechar relatório após validação final.
 Próximo comando após conferir origin e com a porta 4183 livre
 `node checks/livia/integrated.js work/screens`.
+
+## CP3 · entrega para avaliação
+
+UI, testes e atalho verificados no origin em c042ccc607b87cc96eb9dfb7558a5a74feddd995.
+Issue #23 reconferida, sem alteração. Linux isolado com FFmpeg e prlimit em
+c571642 teve 2.890 testes aprovados em quatro grupos. Sem diff posterior
+em src e tests. A repetição intermediária d02ebd1 foi interrompida após a
+falha conhecida do teste negativo. No Mac 33 testes locais e de áudio passaram
+após a correção, com o caso positivo do decoder reservado ao Linux. Comandos,
+revisões, resultados e limites no [relatório](../operations/livia-s2.md).
+[Teste de cinco minutos](../operations/livia-s2-teste.md). A aplicação de
+entrega foi aberta autenticada em Chrome usando base local vazia.
+O último commit acrescenta documentação. Consultar a SHA efetiva no origin.
+
+Sem WIP de implementação. Restam avaliação do proprietário, auditoria do
+orquestrador e refinamento posterior de Personalidade e Conhecimento.
+Sem autorização de S3 ou ativação real. AUD-01 aberto, AR-02 restrito,
+equivalência de f409755 desconhecida. Não transferir a pasta .local.
+
+### Próxima ação da conta que retomar
+
+Obter exclusividade humana. Na raiz da branch S2, executar
+
+```sh
+git fetch origin && git remote -v && git status -sb && git worktree list
+git rev-parse HEAD origin/codex/livia-piloto-s2-integracao
+git rev-list --left-right --count HEAD...origin/codex/livia-piloto-s2-integracao
+```
+
+Com divergência zero e sem WIP alheio, reler AGENTS.md e este handoff.
+Preparar a .venv conforme o relatório e reproduzir o teste antes de escrever.
+
+```sh
+.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_local.py
+```
+
+Registrar o resultado da própria execução. Aguardar as duas avaliações.
