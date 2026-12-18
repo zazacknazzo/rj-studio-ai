@@ -357,3 +357,59 @@ def test_isolate_invalid_store_and_executor_write_failure(tmp_path, monkeypatch)
         assert api(client, "B")["status"] == "Executor indisponível"
     with TestClient(create_companies(root), base_url=ORIGIN) as client:
         wait_for(client, "B", 2)
+
+
+def test_capture_refuses_foreign_permit_and_lost_witness(tmp_path, monkeypatch):
+    from rj_studio_ai.providers.base import OutboundOutcomeUnknown
+
+    app = create_companies(tmp_path / "root")
+    sender = app.state.pumps["A"].delivery.sender
+    other = app.state.pumps["B"].delivery.sender
+    original = sender.send
+    rejected = []
+
+    def remove_evidence(message, **kwargs):
+        with pytest.raises(OutboundOutcomeUnknown):
+            other.send(message, **kwargs)
+        witness = sender.store.witness
+        saved = witness.read_bytes()
+        witness.unlink()
+        try:
+            with pytest.raises(OutboundOutcomeUnknown):
+                original(message, **kwargs)
+            rejected.append(True)
+        finally:
+            witness.write_bytes(saved)
+        raise OutboundOutcomeUnknown()
+
+    monkeypatch.setattr(sender, "send", remove_evidence)
+    with TestClient(app, base_url=ORIGIN) as client:
+        for key in "ABC":
+            api(client, key, "action", incoming(client, key, "teste"))
+        for key in "BC":
+            wait_for(client, key, 2)
+        for _ in range(80):
+            if api(client, "A")["chats"][0]["control"] == "blocked":
+                break
+            time.sleep(0.05)
+        assert rejected == [True]
+        assert api(client, "A", "summary")["captured"] == 0
+
+
+def test_revoked_membership_after_middleware_and_no_reader_mutation(tmp_path, monkeypatch):
+    app = create_companies(tmp_path / "root")
+    with TestClient(app, base_url=ORIGIN) as client:
+        event = incoming(client, "B", "teste")
+        body = dict(admission=event["admission"], paused=True)
+        api(client, "B", "automation", body, 403, "reader")
+        accounts = app.state.accounts
+        original = accounts.authorize
+
+        def revoke(request):
+            allowed = original(request)
+            accounts.members.pop("B-operator", None)
+            return allowed
+
+        monkeypatch.setattr(accounts, "authorize", revoke)
+        api(client, "B", "action", event, 401)
+        assert api(client, "B", role="reader")["chats"] == []

@@ -121,7 +121,7 @@ function section(inQueue) {
 
 function status() {
   const paused = snapshot?.counts.paused ?? chats.length - active();
-  return `<aside class="status">
+  return `<aside class="status ${mode === "offline" || snapshot?.ready === false ? "inactive" : ""}">
     <div class="voice">${Array.from(
       { length: 12 },
       (_, i) =>
@@ -178,7 +178,7 @@ function companyTools() {
 function review(key) {
   if (integrated && key === "conexoes" && mode === "offline")
     return empty("Estado indisponível", "Aguardando reconexão local. WhatsApp real indisponível.");
-  return `<p class="intro">Prévia de leitura · ${key === "conexoes" ? "Conexão real indisponível" : "Edição e publicação indisponíveis"}</p>
+  return `<p class="intro">${snapshot?.company && key === "conexoes" && snapshot.writable ? "Teste local" : "Prévia de leitura"} · ${key === "conexoes" ? "Conexão real indisponível" : "Edição e publicação indisponíveis"}</p>
     <section class="panel review">${(integrated ? snapshot.reviews : reviews)[key].map(([title, text]) => `<div><h2>${safe(title)}</h2><p>${safe(text)}</p></div>`).join("")}</section>${key === "conexoes" ? companyTools() : ""}`;
 }
 
@@ -198,12 +198,15 @@ function composer(action) {
   </div>`;
 }
 function starter() {
-  return integrated && snapshot.writable !== false && (!chats.length || (snapshot.canStart && location.hash === "#conversas"))
+  return integrated &&
+    snapshot.writable !== false &&
+    (!chats.length || (snapshot.canStart && location.hash === "#conversas"))
     ? `<section class="panel">${composer("customer")}</section>`
     : "";
 }
 function thread(chat, from) {
-  const step = snapshot?.writable === false ? null : integrated ? chat.action : demo.nextAction(chat);
+  const step =
+    snapshot?.writable === false ? null : integrated ? chat.action : demo.nextAction(chat);
   const paused = chat.control !== "auto";
   const issue = chat.issue;
   return `<a class="back" href="#${from}">${icon("back")}${pages[from]}</a>
@@ -219,15 +222,17 @@ function thread(chat, from) {
         }
         <h3>Próxima ação</h3>
         <p>${
-          snapshot?.writable === false ? "Acesso somente para leitura." : !step
-            ? "Ação bloqueada. Confira a conexão e o estado da conversa."
-            : step === "take"
-              ? paused
-                ? "Assuma para cuidar desta pendência."
-                : "Ao assumir, você pausa a Lívia nesta conversa."
-              : step === "resolve"
-                ? issue.next + " Resolver mantém a IA pausada."
-                : "A IA continua pausada. Ao devolver, a Lívia só atenderá novas mensagens."
+          snapshot?.writable === false
+            ? "Acesso somente para leitura."
+            : !step
+              ? "Ação bloqueada. Confira a conexão e o estado da conversa."
+              : step === "take"
+                ? paused
+                  ? "Assuma para cuidar desta pendência."
+                  : "Ao assumir, você pausa a Lívia nesta conversa."
+                : step === "resolve"
+                  ? issue.next + " Resolver mantém a IA pausada."
+                  : "A IA continua pausada. Ao devolver, a Lívia só atenderá novas mensagens."
         }</p>
         ${step ? `<button class="primary" data-action="${step}" ${mode === "offline" ? "disabled" : ""}>${actions[step]}</button>` : ""}
       </section>
@@ -297,7 +302,10 @@ function render() {
     .map((k) => link(k, k === key || (k === "mais" && secondary.includes(key))))
     .join("");
   if (unavailable) nav.querySelector(".count").remove();
-  document.title = (current?.name || pages[key]) + " · Lívia · Simulação";
+  document.title =
+    (current?.name || pages[key]) +
+    " · Lívia · Simulação" +
+    (snapshot?.company ? " · " + snapshot.company : "");
   const intro = `<div class="heading"><h1>${pages[key]}</h1>
     ${key === "inicio" && !unavailable ? `<small>Atualizado às ${clock(updated)}</small>` : ""}</div>`;
   const offline =
@@ -364,6 +372,24 @@ function openDialog(release) {
   dialog.showModal();
 }
 
+// A second press at the same position may land on the newly rendered page.
+// Suppress its default focus change as well as the duplicate command.
+let lastPress;
+document.addEventListener("mousedown", (e) => {
+  if (!integrated) return;
+  if (
+    lastPress &&
+    performance.now() - lastPress.at < 450 &&
+    Math.hypot(e.clientX - lastPress.x, e.clientY - lastPress.y) < 6
+  ) {
+    e.preventDefault();
+    return;
+  }
+  lastPress = e.target.closest(".control button, [data-action=automation]")
+    ? { at: performance.now(), x: e.clientX, y: e.clientY }
+    : undefined;
+});
+
 document.addEventListener("click", (e) => {
   const button = e.target.closest("button");
   if (!button) return;
@@ -377,7 +403,12 @@ document.addEventListener("click", (e) => {
   }
   if (integrated && (sending || e.detail > 1)) return;
   // A double tap can hit a different action after the first DOM replacement.
-  if (integrated && (button.closest(".control") || action === "automation") && e.detail && performance.now() - lastControl < 450)
+  if (
+    integrated &&
+    (button.closest(".control") || action === "automation") &&
+    e.detail &&
+    performance.now() - lastControl < 450
+  )
     return;
   if (action === "demo") return openDialog(false);
   if (action === "close") return dialog.close();
@@ -406,10 +437,14 @@ document.addEventListener("click", (e) => {
   (main.querySelector(".control button") || main).focus({ preventScroll: true });
 });
 window.addEventListener("hashchange", () => {
-  if (integrated && location.hash.startsWith("#operador=")) { clearSession(); render(); return location.reload(); }
+  if (integrated && location.hash.startsWith("#operador=")) {
+    clearSession();
+    render();
+    return location.reload();
+  }
   dialog.close();
   if (integrated) {
-    drafts.customer = drafts.manual = warning = "";
+    if (snapshot?.company) drafts.customer = drafts.manual = warning = "";
     document.activeElement.blur();
   }
   render();
@@ -435,11 +470,9 @@ async function submit(action) {
   if (action === "customer") {
     command.admission = snapshot.admission;
     if (snapshot.company && current) command.id = current.id;
-  }
-  else if (tool) {
+  } else if (tool) {
     if (!snapshot.writable || (action === "summary" && !snapshot.summary)) return;
-  }
-  else {
+  } else {
     if (!current) return;
     command.id = current.id;
     command.review = action === "release" ? reviewedRevision : current.review;
@@ -462,13 +495,17 @@ async function submit(action) {
         warning = `Recebidas de clientes · ${data.received}. Respostas capturadas da Lívia · ${data.captured}.`;
       return;
     }
-    const result = action === "automation"
-      ? await api.request({ paused: !snapshot.paused, admission: snapshot.admission }, "/api/automation")
-      : await api.request(command);
+    const result =
+      action === "automation"
+        ? await api.request(
+            { paused: !snapshot.paused, admission: snapshot.admission },
+            "/api/automation",
+          )
+        : await api.request(command);
     if (sequence !== generation) return;
     const created = result.chats.find((chat) => !chats.some((old) => old.id === chat.id));
     adopt(result);
-    if (["take","resolve","automation"].includes(action)) lastControl = performance.now();
+    if (["take", "resolve", "automation"].includes(action)) lastControl = performance.now();
     if (command.text && location.hash === route) drafts[action] = "";
     document.getElementById("notice").textContent = {
       automation: snapshot.paused ? "Atendimento pausado." : "Atendimento retomado.",
@@ -502,7 +539,12 @@ async function submit(action) {
     } else if (route === location.hash && action === "manual") {
       main.querySelector(".control button")?.focus();
     } else if (route === location.hash)
-      (document.getElementById(action) || main.querySelector(".control button") || main).focus({
+      (
+        document.getElementById(action) ||
+        main.querySelector(`[data-action="${action}"]`) ||
+        main.querySelector(".control button") ||
+        main
+      ).focus({
         preventScroll: true,
       });
   }
@@ -524,7 +566,10 @@ async function refresh() {
     if (generation !== sequence) return;
     updated = observedAt;
     if (mode !== "normal" || JSON.stringify(next) !== JSON.stringify(snapshot)) {
-      if (dialog.open && next.chats.find((chat) => chat.id === current?.id)?.review !== reviewedRevision) {
+      if (
+        dialog.open &&
+        next.chats.find((chat) => chat.id === current?.id)?.review !== reviewedRevision
+      ) {
         dialog.close();
         warning = "A conversa mudou. Revise o histórico antes de devolver.";
       }

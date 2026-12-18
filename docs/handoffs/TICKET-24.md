@@ -83,3 +83,16 @@ com 54 aceites cada, 3,54 e 4,81/s, sem erro. JSON em docs/evidence/livia-s3.
 CP4 em andamento local. Chrome S3 passou a primeira rodada. S2 perdeu foco
 após toque duplo. Correção em validação. Repetir Linux, Mac e carga isolada.
 Próximo comando com porta 4184 livre `.venv/bin/python scripts/livia_s3_load.py`.
+
+## CP4 · regressões e navegador
+
+CP3 verificado em 6e38925bc08b046cf0e072d568436ef0f90f0183.
+Mac 139 passaram em 63,10 s e 2 negativos adicionais em 2,36 s (revogação
+após middleware e perda de testemunha no transporte). Carga com Linux já
+encerrado, 54/54 em 11,396 s, pico 112,16 MiB. Um teste de navegador tentou
+reservar a porta ainda ocupada pela carga e recusou iniciar, repetido em
+sequência. Chrome prévia e S2 OK nas três larguras após corrigir foco no
+segundo mousedown. S3 três abas, troca de sessão e reinício passaram antes
+da extensão do teste de revisão e controle humano. Repetição móvel, suíte
+Linux e entrega ainda pendentes. Próximo comando com 4184 livre
+`node checks/livia/companies.js work/screens3 --mobile`.

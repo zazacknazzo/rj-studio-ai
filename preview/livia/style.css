@@ -831,3 +831,10 @@ html {
 [data-integrated] main > .panel + .panel {
   margin-top: 18px;
 }
+.status.inactive i {
+  background: #ffdb99;
+  flex: none;
+}
+.status.inactive .voice {
+  display: none;
+}
