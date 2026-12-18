@@ -1,6 +1,7 @@
 """Standalone synthetic operator surface. Never mount on a provider app."""
 
 import fcntl
+import os
 import secrets
 import sqlite3
 import time
@@ -25,13 +26,16 @@ def create_app(directory: Path):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     if directory.is_symlink() or directory.stat().st_mode & 0o077:
         raise ValueError("Diretório local deve ser privado")
+    for path in directory.iterdir():
+        if path.is_symlink() or not path.is_file() or path.stat().st_uid != os.getuid():
+            raise ValueError("Arquivo local inválido")
     lease = (directory / "operator.lock").open("a")
     try:
         fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+        store = LocalStore(directory)
+    except Exception:
         lease.close()
         raise
-    store = LocalStore(directory)
 
     pump = Pump(store)
 
@@ -52,6 +56,11 @@ def create_app(directory: Path):
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
+        if any(
+            len(request.headers.getlist(k)) > 1
+            for k in ("host", "origin", "authorization", "content-length", "content-type")
+        ):
+            return Response(status_code=400)
         if "http://" + request.headers.get("host", "") != ORIGIN:
             return Response(status_code=403)
         if request.method != "GET" and request.headers.get("origin") != ORIGIN:
@@ -62,6 +71,10 @@ def create_app(directory: Path):
                 auth, ("Bearer " + app.state.ticket).encode()
             ):
                 return Response(status_code=401)
+        if request.method == "POST":
+            size = request.headers.get("content-length", "")
+            if not size.isdecimal() or len(size) > 5 or int(size) > 8192:
+                return Response(status_code=413)
         try:
             response = await call_next(request)
         except (sqlite3.Error, PersistenceUnavailable):

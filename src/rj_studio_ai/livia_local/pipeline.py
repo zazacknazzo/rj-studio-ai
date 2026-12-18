@@ -117,9 +117,9 @@ class Pump:
         self.store.running = True
         try:
             while not self.stop.wait(0.25):
+                if self.store.available():
+                    self.processing.run_once()
                 with self.store.journal.lock:
-                    if self.store.available():
-                        self.processing.run_once()
                     if self.store.available():
                         self.delivery.run_once()
         finally:
@@ -133,6 +133,7 @@ class Command(BaseModel):
     text: str | None = Field(default=None, min_length=1, max_length=1000)
     id: str | None = Field(default=None, pattern="^[a-f0-9]{32}$")
     review: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    admission: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     confirmed: bool = False
 
 
@@ -146,11 +147,14 @@ def execute(store, command, source):
             if db.execute(
                 "SELECT 1 FROM inbound_event_receipts WHERE provider_message_id=? "
                 "UNION ALL SELECT 1 FROM human_message_context WHERE provider_message_id=? "
-                "UNION ALL SELECT 1 FROM automation_operation_receipts WHERE operation_id=?",
-                (command.operation,) * 3,
+                "UNION ALL SELECT 1 FROM automation_operation_receipts WHERE operation_id=? "
+                "UNION ALL SELECT 1 FROM local_resolutions WHERE operation=?",
+                (command.operation,) * 4,
             ).fetchone():
                 raise ValueError("duplicate")
         if command.action == "customer":
+            if command.admission != store.admission():
+                raise ValueError("stale_admission")
             receive(store, command, source)
         else:
             control(store, command, source)
@@ -182,6 +186,12 @@ def control(store, command, source):
         raise ValueError("invalid_transition")
     state = store.get_automation_state(command.id)
     if command.action == "resolve":
+        # Reserve before release. A crash may consume the key, never certify success.
+        with store._connect() as db:
+            db.execute(
+                "INSERT INTO local_resolutions VALUES (?,?)",
+                (command.operation, state["handoff_episode"]),
+            )
         store.release_operational_handoff(command.id, state["revision"], state["handoff_episode"])
         return
     if command.action == "release" and (not command.confirmed or not store.available()):

@@ -1,5 +1,7 @@
 """Read model shared by the six screens, under the local writer lock."""
 
+import sqlite3
+from contextlib import closing
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
@@ -65,12 +67,41 @@ class LocalStore(MessageBatchingMixin, SqliteConversationStore):
     batching_provider = "synthetic"
 
     def __init__(self, directory):
-        super().__init__(directory / "synthetic.sqlite")
+        path = directory / "synthetic.sqlite"
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # Refuse unrelated databases before Alembic or recovery touches them.
+        if path.exists():
+            with path.open("rb") as stream:
+                if stream.read(72)[68:] != b"LVS2":
+                    raise ValueError("Banco sem identidade S2")
+        else:
+            path.touch(mode=0o600, exist_ok=False)
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("PRAGMA application_id=0x4c565332")
+        super().__init__(path)
         self.journal = SimpleNamespace(lock=RLock())
         self.profile = Profile()
         self.pause_file = directory / "PAUSA"
         self.running = False
         self.initialize()
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS local_resolutions "
+                "(operation TEXT PRIMARY KEY, episode TEXT NOT NULL)"
+            )
+
+    def list_pending_generations(self, **kwargs):
+        with self.journal.lock:
+            return super().list_pending_generations(**kwargs)
+
+    def admission(self):
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT opaque_id, COALESCE(revision,0) "
+                "FROM conversation_operation_ids LEFT JOIN conversation_automation_controls "
+                "USING(conversation_id)"
+            ).fetchone()
+            return sha256(canonical([row, self.available()]).encode()).hexdigest()
 
     def available(self):
         return self.running and not self.pause_file.exists()
@@ -96,6 +127,7 @@ class LocalStore(MessageBatchingMixin, SqliteConversationStore):
                 active=active, paused=len(chats) - active, pending=sum(c["pending"] for c in chats)
             )
             return dict(
+                admission=self.admission(),
                 chats=chats,
                 counts=counts,
                 ready=ready,
@@ -110,7 +142,10 @@ class LocalStore(MessageBatchingMixin, SqliteConversationStore):
         pending = control["handoff_active"]
         issue = None
         row = db.execute(
-            "SELECT reason_code,activated_at FROM conversation_handoffs WHERE conversation_id=?",
+            "SELECT reason_code,activated_at FROM conversation_handoffs h "
+            "LEFT JOIN conversation_automation_controls c USING(conversation_id) "
+            "WHERE conversation_id=? AND (h.active=1 OR c.resumed_at IS NULL "
+            "OR h.released_at>c.resumed_at)",
             (number,),
         ).fetchone()
         if row and (paused or pending):
@@ -142,6 +177,16 @@ class LocalStore(MessageBatchingMixin, SqliteConversationStore):
             id=opaque,
             name="Cliente de teste",
             messages=messages,
+            processing=bool(
+                db.execute(
+                    "SELECT 1 FROM messages m JOIN message_processing p "
+                    "ON p.inbound_message_id=m.id "
+                    "WHERE m.conversation_id=? AND p.state IN ('retryable','processing') LIMIT 1",
+                    (number,),
+                ).fetchone()
+            )
+            and ready
+            and not blocked,
             issue=issue,
             pending=pending,
             action=action,

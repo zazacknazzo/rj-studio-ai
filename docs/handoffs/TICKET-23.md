@@ -57,3 +57,16 @@ sem prlimit. Linux isolado em 7499fb6 passou 2.878 testes em 289,71 s.
 Interface de escrita e revisão ainda pendentes. Próximo comando após conferir
 a branch remota
 `.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_local.py`.
+
+## CP2 · jornada de escrita
+
+Backend anterior verificado em 337f0d71c36e536e3e13250cb611f24a7886ca02.
+Formulários de teste e resposta humana, confirmação vinculada à revisão,
+atualização sem reenvio. Revisores de segurança e confiabilidade encontraram
+risco de banco alheio, atraso entre abas, exclusão mútua durante inferência,
+reuso de ID de resolução e motivo antigo. Corrigidos com identificação prévia
+do arquivo, revisão de admissão, escopo menor de lock, reserva de operação
+e filtro temporal. 10 testes passaram no Mac em 12,71 s incluindo geração
+em voo. Sintaxe ES module corrigida e verificada. Pendentes Chrome integrado,
+revisão de contrato, engenharia e UX e suíte Linux desta revisão. Próximo comando
+`node --input-type=module --check <preview/livia/app.js`.

@@ -7,6 +7,12 @@ const queue = integrated
   : demo.queue;
 const safe = integrated ? api.escapeText : (text) => text;
 let snapshot;
+let sending = false;
+let sequence = 0;
+let reviewedRevision;
+let warning = "";
+const drafts = { customer: "", manual: "" };
+
 if (integrated) {
   const badge = document.querySelector(".demo");
   badge.outerHTML = '<span class="demo local">Teste local · IA simulada</span>';
@@ -51,7 +57,8 @@ let mode = integrated ? "loading" : "normal";
 let current;
 const clock = (at) =>
   new Date(at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-const active = () => integrated ? snapshot.counts.active : chats.filter((c) => c.control === "auto").length;
+const active = () =>
+  integrated ? snapshot.counts.active : chats.filter((c) => c.control === "auto").length;
 const count = (n) => `<span class="count">${n}</span>`;
 const link = (
   key,
@@ -71,7 +78,9 @@ function avatar(chat) {
   return `<span class="avatar ${chat.id}" aria-hidden="true">${initials}</span>`;
 }
 function label(chat) {
-  return { auto: "Com Lívia", waiting: "Aguardando", human: "Com você", blocked: "Bloqueada" }[chat.control];
+  return { auto: "Com Lívia", waiting: "Aguardando", human: "Com você", blocked: "Bloqueada" }[
+    chat.control
+  ];
 }
 function row(chat, inQueue = false) {
   const last = chat.messages.at(-1);
@@ -117,7 +126,7 @@ function status() {
         `<svg viewBox="0 0 300 72" preserveAspectRatio="none" aria-hidden="true">
         <path d="M-1 ${55 - i * 2} C80 ${60 - i * 6} 94 ${-45 + i * 7} 160 ${34 + i * 2} S246 ${75 - i * 7} 301 ${19 + i * 2}"/></svg>`,
     ).join("")}</div>
-    <h2><i></i>${mode === "offline" ? "Sem conexão" : snapshot?.status ?? "Lívia ativa"}</h2>
+    <h2><i></i>${mode === "offline" ? "Sem conexão" : (snapshot?.status ?? "Lívia ativa")}</h2>
     <p>${mode === "offline" ? "Exibindo o último estado conhecido." : integrated ? "Modelo simulado · sem WhatsApp real." : "Atendimento automático no WhatsApp simulado."}</p>
     <dl><div><dt>Com a Lívia</dt><dd>${active()}</dd></div>
     <div><dt>IA pausada</dt><dd>${paused}</dd></div></dl>
@@ -164,6 +173,20 @@ const actions = {
   resolve: "Resolver pendência",
   release: "Devolver à Lívia",
 };
+function composer(action) {
+  const customer = action === "customer";
+  return `<div class="compose">
+    <label for="${action}">${customer ? "Cliente de teste" : "Sua resposta manual"}</label>
+    <textarea rows="2" maxlength="1000" id="${action}" placeholder="${customer ? "Ex. Qual o horário de atendimento?" : "Escreva como operador…"}">${safe(drafts[action])}</textarea>
+    <div><small>Somente local · use dados fictícios</small>
+      <button class="primary" data-action="${action}">${customer ? "Simular mensagem" : "Responder"}</button></div>
+  </div>`;
+}
+function starter() {
+  return integrated && !chats.length
+    ? `<section class="panel">${composer("customer")}</section>`
+    : "";
+}
 function thread(chat, from) {
   const step = integrated ? chat.action : demo.nextAction(chat);
   const paused = chat.control !== "auto";
@@ -181,29 +204,38 @@ function thread(chat, from) {
         }
         <h3>Próxima ação</h3>
         <p>${
-          !step ? "Ação bloqueada. Confira a conexão e o estado da conversa." : step === "take"
-            ? paused
-              ? "Assuma para cuidar desta pendência."
-              : "Ao assumir, você pausa a Lívia nesta conversa."
-            : step === "resolve"
-              ? issue.next + " Resolver mantém a IA pausada."
-              : "A IA continua pausada. Ao devolver, a Lívia só atenderá novas mensagens."
+          !step
+            ? "Ação bloqueada. Confira a conexão e o estado da conversa."
+            : step === "take"
+              ? paused
+                ? "Assuma para cuidar desta pendência."
+                : "Ao assumir, você pausa a Lívia nesta conversa."
+              : step === "resolve"
+                ? issue.next + " Resolver mantém a IA pausada."
+                : "A IA continua pausada. Ao devolver, a Lívia só atenderá novas mensagens."
         }</p>
         ${step ? `<button class="primary" data-action="${step}" ${mode === "offline" ? "disabled" : ""}>${actions[step]}</button>` : ""}
       </section>
       <section class="panel history"><h2>Histórico</h2>${chat.messages
         .map(
           (m) =>
-            `<div class="bubble ${m.author === "Lívia" ? "reply" : ""}"><strong>${m.author}</strong><p>${safe(m.text)}</p><time>${clock(m.at)}</time></div>`,
+            `<div class="bubble ${m.author === "Lívia" ? "reply" : m.author === "Você" ? "reply manual" : ""}"><strong>${m.author}</strong><p>${safe(m.text)}</p><time>${clock(m.at)}</time></div>`,
         )
         .join("")}
-        <small>Somente leitura · envio indisponível</small></section>
+        ${
+          integrated
+            ? `
+          ${chat.processing ? '<small role="status">Processando mensagem…</small>' : ""}
+          ${chat.manual ? composer("manual") : ""}
+          ${composer("customer")}`
+            : "<small>Somente leitura · envio indisponível</small>"
+        }</section>
     </div>`;
 }
 
 function page(key) {
   if (key === "inicio")
-    return `<div class="split">${status()}<div class="feed">${section(true)}${section(false)}</div></div>`;
+    return `<div class="split">${status()}<div class="feed">${starter()}${section(true)}${section(false)}</div></div>`;
   if (key === "mais")
     return `<div class="panel more">${secondary.map((k) => link(k, false)).join("")}</div>`;
   if (reviews[key]) return review(key);
@@ -213,9 +245,11 @@ function page(key) {
       ? "Mais antigas primeiro · a Lívia está pausada nestas conversas."
       : "Mais recentes primeiro · abra uma conversa para ver o histórico."
   }</p>
-    <section class="panel">${list(isQueue)}</section>`;
+    ${isQueue ? "" : starter()}<section class="panel">${list(isQueue)}</section>`;
 }
 function render() {
+  const focus = document.activeElement;
+  const editing = focus instanceof HTMLTextAreaElement;
   const [route, id] = location.hash.slice(1).split("/");
   const key = Object.hasOwn(pages, route) ? route : "inicio";
   current = ["pendencias", "conversas"].includes(key) && chats.find((c) => c.id === id);
@@ -233,7 +267,12 @@ function render() {
     <button data-action="normal">Reconectar</button></div>`
       : "";
   if (mode === "login") {
-    main.innerHTML = intro + empty("Entre como operador", "Abra o arquivo Entrar.html desta execução. A sessão termina ao reiniciar ou após oito horas.");
+    main.innerHTML =
+      intro +
+      empty(
+        "Entre como operador",
+        "Abra o arquivo Entrar.html desta execução. A sessão termina ao reiniciar ou após oito horas.",
+      );
   } else if (unavailable) {
     main.innerHTML =
       intro +
@@ -242,10 +281,24 @@ function render() {
       }</h2>
       ${integrated && mode === "loading" ? "" : `<button data-action="normal">${mode === "error" ? "Tentar novamente" : "Concluir simulação"}</button>`}</div>`;
   } else {
-    main.innerHTML = offline + (current ? thread(current, key) : intro + page(key));
+    const message = warning
+      ? `<div role="alert" class="alert">${warning} <button data-action="dismiss">Entendi</button></div>`
+      : "";
+    main.innerHTML = offline + message + (current ? thread(current, key) : intro + page(key));
+    if (integrated) {
+      main.querySelectorAll(".control button, .compose button, textarea").forEach((node) => {
+        node.disabled = mode !== "normal" || sending;
+      });
+      const input = editing && document.getElementById(focus.id);
+      if (input) {
+        input.focus({ preventScroll: true });
+        input.setSelectionRange(focus.selectionStart, focus.selectionEnd);
+      }
+    }
   }
 }
 function openDialog(release) {
+  reviewedRevision = current?.review;
   dialog.innerHTML = `<div class="section-title"><h2 id="dialog-title">${release ? "Devolver à Lívia?" : "Simulação local"}</h2>
     <button aria-label="Fechar" data-action="close">${icon("close")}</button></div>
     ${
@@ -277,12 +330,17 @@ document.addEventListener("click", (e) => {
   const action = button.dataset.action;
   if (action === "skip") return main.focus();
   if (integrated && action === "normal") return refresh();
+  if (integrated && action === "dismiss") {
+    warning = "";
+    return render();
+  }
+  if (integrated && (sending || e.detail > 1)) return;
   if (action === "demo") return openDialog(false);
   if (action === "close") return dialog.close();
   if (action === "release") return openDialog(true);
   const confirmed = action === "confirm" && dialog.open;
   if (dialog.open) dialog.close();
-  if (integrated) return;
+  if (integrated) return submit(confirmed ? "release" : action);
   if (["take", "resolve"].includes(action) || confirmed) {
     if (mode !== "normal" || !current) return;
     const next = demo.change(current, confirmed ? "release" : action);
@@ -305,6 +363,7 @@ document.addEventListener("click", (e) => {
 });
 window.addEventListener("hashchange", () => {
   dialog.close();
+  if (integrated) document.activeElement.blur();
   render();
   main.focus();
   window.scrollTo(0, 0);
@@ -317,14 +376,79 @@ setInterval(() => {
 }, 30000);
 render();
 
+document.addEventListener("input", (event) => {
+  if (event.target instanceof HTMLTextAreaElement) drafts[event.target.id] = event.target.value;
+});
+
+async function submit(action) {
+  if (mode !== "normal" || sending) return;
+  const command = { action, operation: crypto.randomUUID().replaceAll("-", "") };
+  if (action === "customer") command.admission = snapshot.admission;
+  else {
+    command.id = current.id;
+    command.review = action === "release" ? reviewedRevision : current.review;
+    command.confirmed = action === "release";
+  }
+  if (Object.hasOwn(drafts, action)) {
+    const input = document.getElementById(action);
+    if (!input.value.trim()) return input.focus();
+    command.text = input.value.trim();
+  }
+  const route = location.hash;
+  sending = true;
+  sequence++;
+  warning = "";
+  render();
+  try {
+    const result = await api.request(command);
+    snapshot = result;
+    chats = result.chats;
+    updated = Date.now();
+    if (command.text) drafts[action] = "";
+    document.getElementById("notice").textContent = {
+      customer: "Mensagem registrada no teste.",
+      manual: "Resposta manual capturada.",
+      take: "Você assumiu. IA pausada.",
+      resolve: "Pendência resolvida. IA continua pausada.",
+      release: "Devolvida à Lívia para novas mensagens.",
+    }[action];
+    if (route === location.hash && !current && action === "customer")
+      location.hash = "conversas/" + chats[0].id;
+  } catch (error) {
+    if (error.message === "401") mode = "login";
+    else if (error.message === "409")
+      warning = "A conversa mudou. Revise o histórico antes de agir.";
+    else {
+      warning =
+        "Sem confirmação. Confira o histórico antes de repetir. Nada será reenviado automaticamente.";
+      if (command.text) drafts[action] = "";
+    }
+  } finally {
+    sending = false;
+    render();
+    if (warning) main.querySelector(".alert")?.scrollIntoView();
+    else if (route === location.hash)
+      (document.getElementById(action) || main.querySelector(".control button") || main).focus({
+        preventScroll: true,
+      });
+  }
+  if (warning) refresh();
+}
+
 let fetching = false;
 async function refresh() {
-  if (fetching || mode === "login") return;
+  if (sending || fetching || mode === "login") return;
+  const generation = sequence;
   fetching = true;
   try {
     const next = await api.request();
+    if (generation !== sequence) return;
     updated = Date.now();
     if (mode !== "normal" || JSON.stringify(next) !== JSON.stringify(snapshot)) {
+      if (dialog.open) {
+        dialog.close();
+        warning = "A conversa mudou. Revise o histórico antes de devolver.";
+      }
       snapshot = next;
       chats = next.chats;
       mode = "normal";
@@ -334,6 +458,7 @@ async function refresh() {
       if (stamp) stamp.textContent = "Atualizado às " + clock(updated);
     }
   } catch (error) {
+    if (generation !== sequence) return;
     const next = error.message === "401" ? "login" : snapshot ? "offline" : "error";
     if (mode !== next) {
       mode = next;
