@@ -14,6 +14,7 @@ from rj_studio_ai.livia_persona import (
     REPLY_PHRASES,
     LiviaPersona,
     PersonaValidationError,
+    institutional_phrase,
 )
 from rj_studio_ai.llm_decision import (
     ConversationalPurpose,
@@ -174,7 +175,7 @@ def finalize_reply(
     clarification = _commercial_clarification(decision, context, rendered_categories)
     if clarification is not None:
         if LiviaPersona().requires_identity_transparency(customer_message):
-            clarification = REPLY_PHRASES[ReplyPhrase.IDENTITY] + " " + clarification
+            clarification = institutional_phrase(ReplyPhrase.IDENTITY) + " " + clarification
         return decision.model_copy(
             update={
                 "reply_text": clarification,
@@ -289,7 +290,7 @@ def finalize_reply(
                     )
                 )
     if persona.requires_identity_transparency(customer_message):
-        rendered.insert(0, REPLY_PHRASES[ReplyPhrase.IDENTITY])
+        rendered.insert(0, institutional_phrase(ReplyPhrase.IDENTITY))
     if agentic and not rendered:
         # Denied conversational action, not a new safety/terminal policy.
         return decision.model_copy(
@@ -355,7 +356,7 @@ def _clarify(decision: LLMDecision, customer_message: str, reason: str) -> LLMDe
     }:
         text = HUMAN_REVIEW_REPLY
     if LiviaPersona().requires_identity_transparency(customer_message):
-        text = REPLY_PHRASES[ReplyPhrase.IDENTITY] + " " + text
+        text = institutional_phrase(ReplyPhrase.IDENTITY) + " " + text
     authorized = apply_handoff_policy(decision, required_reason=HandoffReason(reason))
     return authorized.model_copy(
         update={

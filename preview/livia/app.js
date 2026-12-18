@@ -164,6 +164,8 @@ const reviews = {
   ],
 };
 function review(key) {
+  if (integrated && key === "conexoes" && mode === "offline")
+    return empty("Estado indisponível", "Aguardando reconexão local. WhatsApp real indisponível.");
   return `<p class="intro">Prévia de leitura · ${key === "conexoes" ? "Conexão real indisponível" : "Edição e publicação indisponíveis"}</p>
     <section class="panel review">${(integrated ? snapshot.reviews : reviews)[key].map(([title, text]) => `<div><h2>${safe(title)}</h2><p>${safe(text)}</p></div>`).join("")}</section>`;
 }
@@ -193,7 +195,7 @@ function thread(chat, from) {
   const issue = chat.issue;
   return `<a class="back" href="#${from}">${icon("back")}${pages[from]}</a>
     <div class="person">${avatar(chat)}<div><h1>${chat.name}</h1>
-      <small class="${chat.control}">${label(chat)} · ${paused ? "IA pausada" : "IA ativa"}</small></div></div>
+      <small class="${chat.control}">${integrated && mode === "offline" ? "Estado indisponível" : label(chat) + " · " + (paused ? "IA pausada" : "IA ativa")}</small></div></div>
     <div class="split">
       <section class="panel control">
         ${
@@ -362,6 +364,7 @@ document.addEventListener("click", (e) => {
   (main.querySelector(".control button") || main).focus({ preventScroll: true });
 });
 window.addEventListener("hashchange", () => {
+  if (integrated && location.hash.startsWith("#operador=")) return location.reload();
   dialog.close();
   if (integrated) document.activeElement.blur();
   render();
@@ -401,9 +404,7 @@ async function submit(action) {
   render();
   try {
     const result = await api.request(command);
-    snapshot = result;
-    chats = result.chats;
-    updated = Date.now();
+    adopt(result);
     if (command.text) drafts[action] = "";
     document.getElementById("notice").textContent = {
       customer: "Mensagem registrada no teste.",
@@ -435,22 +436,26 @@ async function submit(action) {
   if (warning) refresh();
 }
 
+function adopt({ observedAt, ...data }) {
+  updated = observedAt;
+  snapshot = data;
+  chats = data.chats;
+}
 let fetching = false;
 async function refresh() {
   if (sending || fetching || mode === "login") return;
   const generation = sequence;
   fetching = true;
   try {
-    const next = await api.request();
+    const { observedAt, ...next } = await api.request();
     if (generation !== sequence) return;
-    updated = Date.now();
+    updated = observedAt;
     if (mode !== "normal" || JSON.stringify(next) !== JSON.stringify(snapshot)) {
       if (dialog.open) {
         dialog.close();
         warning = "A conversa mudou. Revise o histórico antes de devolver.";
       }
-      snapshot = next;
-      chats = next.chats;
+      adopt({observedAt, ...next});
       mode = "normal";
       render();
     } else {

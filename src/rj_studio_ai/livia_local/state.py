@@ -1,6 +1,7 @@
 """Read model shared by the six screens, under the local writer lock."""
 
 import sqlite3
+import time
 from contextlib import closing
 from datetime import datetime
 from hashlib import sha256
@@ -24,6 +25,8 @@ REASONS = {
 
 
 class Profile:
+    name = "ambiente de teste"
+
     def __init__(self):
         self.document = KnowledgeDocument.model_validate_json(
             Path(__file__).with_name("profile.json").read_bytes()
@@ -41,6 +44,7 @@ class Profile:
             or [["Conhecimento", "Sem fatos aprovados."]],
             "personalidade": [
                 ["Tom de voz", tone.tone.capitalize()],
+                ["Identificação", "Lívia, atendente virtual do " + self.name + "."],
                 ["Como responder", tone.strategy or "Sem orientação adicional."],
                 ["Extensão", tone.length.capitalize()],
                 ["Emojis", tone.emojis.capitalize()],
@@ -106,6 +110,14 @@ class LocalStore(MessageBatchingMixin, SqliteConversationStore):
     def available(self):
         return self.running and not self.pause_file.exists()
 
+    def reviewed_chat(self, opaque):
+        with self.journal.lock, self._connect() as db:
+            row = db.execute(
+                "SELECT conversation_id FROM conversation_operation_ids WHERE opaque_id=?",
+                (opaque,),
+            ).fetchone()
+            return self._chat(db, row[0], opaque, self.available()) if row else None
+
     def view(self):
         with self.journal.lock, self._connect() as db:
             ready = self.available()
@@ -113,7 +125,7 @@ class LocalStore(MessageBatchingMixin, SqliteConversationStore):
                 "Simulação ativa"
                 if ready
                 else "Simulação pausada"
-                if self.pause_file.exists()
+                if self.running
                 else "Executor indisponível"
             )
             chats = [
@@ -127,6 +139,7 @@ class LocalStore(MessageBatchingMixin, SqliteConversationStore):
                 active=active, paused=len(chats) - active, pending=sum(c["pending"] for c in chats)
             )
             return dict(
+                observedAt=time.time_ns() // 1000000,
                 admission=self.admission(),
                 chats=chats,
                 counts=counts,

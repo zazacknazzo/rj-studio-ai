@@ -828,6 +828,6 @@ html {
 .manual {
   background: var(--sand);
 }
-[data-integrated] .panel + .panel {
+[data-integrated] main > .panel + .panel {
   margin-top: 18px;
 }

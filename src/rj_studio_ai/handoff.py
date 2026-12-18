@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 
-from rj_studio_ai.livia_persona import REPLY_PHRASES, LiviaPersona
+from rj_studio_ai.livia_persona import LiviaPersona, institutional_phrase
 from rj_studio_ai.llm_decision import LLMDecision, ReplyPhrase
 
 
@@ -84,5 +84,5 @@ def handoff_confirmation(reason: HandoffReason, customer_message: str) -> str:
             "Vou chamar a equipe agora."
         )
     if LiviaPersona().requires_identity_transparency(customer_message):
-        text = REPLY_PHRASES[ReplyPhrase.IDENTITY] + " " + text
+        text = institutional_phrase(ReplyPhrase.IDENTITY) + " " + text
     return text

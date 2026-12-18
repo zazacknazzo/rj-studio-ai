@@ -70,3 +70,17 @@ e filtro temporal. 10 testes passaram no Mac em 12,71 s incluindo geração
 em voo. Sintaxe ES module corrigida e verificada. Pendentes Chrome integrado,
 revisão de contrato, engenharia e UX e suíte Linux desta revisão. Próximo comando
 `node --input-type=module --check <preview/livia/app.js`.
+
+## CP3 · correções de revisão
+
+CP2 verificado em 5c590ddea8245f0c50c076d9cfac7a71e902fac2.
+Revisões independentes de engenharia e contrato encontraram estado antigo
+na queda, relógio do navegador, falha mascarada por pausa e marca histórica
+na identidade. Reproduzida pergunta sobre IA. Ajustadas identidade restrita
+ao contexto de execução sintético, leitura do relógio, status e consulta de
+controle. 12 testes passaram no Mac em 17,42 s, Ruff, compileall e pip check
+passaram. 29 testes do Worker e 20 da ponte também passaram. Em Chrome a
+primeira reentrada após restart ficou no login. Corrigida a troca do fragmento
+na mesma aba. Desktop completou o fluxo com sete POST. CP3 ainda em curso.
+Próximo comando após fetch e conferência de origem
+`.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_local.py`.

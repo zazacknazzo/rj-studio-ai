@@ -18,6 +18,7 @@ from rj_studio_ai.domain import (
     InboundMessageReceived,
     ProviderEventMetadata,
 )
+from rj_studio_ai.livia_persona import institution
 from rj_studio_ai.llm_decision import LLMDecision
 from rj_studio_ai.operational_intelligence import VersionedContext
 from rj_studio_ai.persistence import DeliveryState
@@ -114,6 +115,7 @@ class Pump:
         )
 
     def run(self):
+        token = institution.set(self.store.profile.name)
         self.store.running = True
         try:
             while not self.stop.wait(0.25):
@@ -124,6 +126,7 @@ class Pump:
                         self.delivery.run_once()
         finally:
             self.store.running = False
+            institution.reset(token)
 
 
 class Command(BaseModel):
@@ -162,7 +165,7 @@ def execute(store, command, source):
 
 
 def control(store, command, source):
-    chat = next((c for c in store.view()["chats"] if c["id"] == command.id), None)
+    chat = store.reviewed_chat(command.id)
     if not chat or chat["review"] != command.review:
         raise ValueError("stale_review")
     if command.action == "manual" and chat["manual"]:

@@ -253,3 +253,24 @@ def test_human_can_take_during_generation(operator, monkeypatch):
     time.sleep(0.7)
     assert len(chat(operator)["messages"]) == 1
     assert operator.get("/api/state").json()["ready"]
+
+
+def test_synthetic_identity_survives_handoff_without_changing_default(operator):
+    from rj_studio_ai.livia_persona import LiviaPersona
+
+    send(operator, "Você é IA?")
+    answer = chat(operator, 2)["messages"][-1]["text"]
+    assert "atendente virtual" in answer and "RJ Studio" not in answer
+    assert "RJ Studio" not in operator.app.state.model.last_request["instructions"]
+    send(operator, "Você é IA? Quero falar com uma pessoa")
+    confirmation = chat(operator, 4)["messages"][-1]["text"]
+    assert "atendente virtual" in confirmation and "RJ Studio" not in confirmation
+    assert "RJ Studio" in LiviaPersona().instructions
+
+
+def test_executor_failure_takes_priority_over_pause(tmp_path):
+    from rj_studio_ai.livia_local.state import LocalStore
+
+    store = LocalStore(tmp_path / "demo")
+    store.pause_file.touch()
+    assert store.view()["status"] == "Executor indisponível"

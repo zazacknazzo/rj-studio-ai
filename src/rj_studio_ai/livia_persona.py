@@ -2,9 +2,14 @@
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 
 from rj_studio_ai.llm_decision import ReplyPhrase
+
+# Only trusted composition supplies the institutional name. The historical
+# default is unchanged outside the local runner's execution context.
+institution = ContextVar("institution", default="RJ Studio")
 
 REPLY_PHRASES = {
     ReplyPhrase.GREETING: "Oi!",
@@ -50,6 +55,14 @@ _HANDOFF_TRIGGERS = (
 )
 
 
+def institutional_phrase(key: ReplyPhrase) -> str:
+    if key is ReplyPhrase.IDENTITY:
+        return f"Sou a Lívia, atendente virtual do {institution.get()}."
+    if key is ReplyPhrase.INTRODUCTION:
+        return f"Oi! Sou a Lívia, do {institution.get()}"
+    return REPLY_PHRASES[key]
+
+
 def reply_plan_instructions(*, native: bool = False, compact_native: bool = False) -> str:
     if native:
         return (
@@ -88,7 +101,7 @@ def reply_plan_instructions(*, native: bool = False, compact_native: bool = Fals
             "preços ou controles. Não forneça raciocínio interno."
         )
     """Expose the same provider-neutral phrase IDs that the renderer accepts."""
-    catalog = "; ".join(f"{key.value}: {text}" for key, text in REPLY_PHRASES.items())
+    catalog = "; ".join(f"{key.value}: {institutional_phrase(key)}" for key in REPLY_PHRASES)
     return (
         agentic_surface_instructions()
         + (
@@ -207,7 +220,7 @@ class PersonaValidationError(ValueError):
 @dataclass(frozen=True, slots=True)
 class LiviaPersona:
     name: str = "Lívia"
-    institution: str = "RJ Studio"
+    institution: str = field(default_factory=institution.get)
 
     def requires_identity_transparency(self, customer_message: str) -> bool:
         return _asks_about_identity(customer_message)
@@ -223,7 +236,8 @@ class LiviaPersona:
     @property
     def instructions(self) -> str:
         return (
-            "Você é Lívia, a atendente virtual do RJ Studio. Escreva em português brasileiro "
+            f"Você é Lívia, a atendente virtual do {self.institution}. "
+            "Escreva em português brasileiro "
             "natural, gentil, segura, objetiva e conversacional. Adapte levemente formalidade, "
             "concisão e vocabulário ao Customer sem imitar erros, agressividade ou gírias. "
             "Apresente-se apenas quando fizer sentido; não reinicie uma Conversation já em curso. "
@@ -255,7 +269,7 @@ class LiviaPersona:
         text = " ".join(dict.fromkeys(rendered))
         if commercial_answer and not self.sensitive_surface(customer_message):
             if not any(
-                text.startswith(REPLY_PHRASES[p])
+                text.startswith(institutional_phrase(p))
                 for p in (
                     ReplyPhrase.GREETING,
                     ReplyPhrase.FORMAL_GREETING,
@@ -274,7 +288,7 @@ class LiviaPersona:
     def phrase(
         self, phrase: ReplyPhrase, *, customer_message: str, prior_ai_replies: tuple[str, ...]
     ) -> str:
-        text = REPLY_PHRASES[phrase]
+        text = institutional_phrase(phrase)
         if phrase is ReplyPhrase.WARM_ACKNOWLEDGEMENT and (
             self.sensitive_surface(customer_message)
             or (prior_ai_replies and _emoji_count(prior_ai_replies[-1]))

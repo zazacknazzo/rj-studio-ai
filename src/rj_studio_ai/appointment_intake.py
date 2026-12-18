@@ -8,7 +8,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from rj_studio_ai.handoff import HandoffReason
-from rj_studio_ai.livia_persona import REPLY_PHRASES, LiviaPersona
+from rj_studio_ai.livia_persona import LiviaPersona, institutional_phrase
 from rj_studio_ai.llm_decision import (
     ConversationalReplyPart,
     Intent,
@@ -393,7 +393,7 @@ def intake_question(update: AppointmentIntakeUpdate, customer_message: str) -> s
     }
     text = questions[update.awaiting_field]
     if LiviaPersona().requires_identity_transparency(customer_message):
-        text = REPLY_PHRASES[ReplyPhrase.IDENTITY] + " " + text
+        text = institutional_phrase(ReplyPhrase.IDENTITY) + " " + text
     return text
 
 
