@@ -8,6 +8,7 @@ const queue = integrated
 const safe = integrated ? api.escapeText : (text) => text;
 let snapshot;
 let sending = false;
+let lastControl = -Infinity;
 let sequence = 0;
 let reviewedRevision;
 let warning = "";
@@ -67,13 +68,14 @@ const link = (
   ${selected ? 'aria-current="page"' : ""}>${icon(key)}${pages[key]}${key === "pendencias" ? count(snapshot?.counts.pending ?? queue(chats).length) : ""}</a>`;
 
 function wait(at) {
-  const min = Math.floor((Date.now() - at) / 60000);
+  const min = Math.max(0, Math.floor(((integrated ? updated : Date.now()) - at) / 60000));
   return `<span class="wait" data-since="${at}">${icon("time")}${min < 60 ? min + " min" : Math.floor(min / 60) + " h " + (min % 60) + " min"}</span>`;
 }
 function avatar(chat) {
   const initials = chat.name
     .split(" ")
-    .map((word) => word[0])
+    .filter((word) => word !== "de")
+    .map((word) => word[0].toUpperCase())
     .join("");
   return `<span class="avatar ${chat.id}" aria-hidden="true">${initials}</span>`;
 }
@@ -265,15 +267,16 @@ function render() {
     ${key === "inicio" && !unavailable ? `<small>Atualizado às ${clock(updated)}</small>` : ""}</div>`;
   const offline =
     mode === "offline"
-      ? `<div class="alert" role="alert">Sem conexão · ações pausadas
+      ? `<div class="alert" role="alert">Sem conexão · ações pausadas${integrated ? " · últimos dados conhecidos" : ""}
     <button data-action="normal">Reconectar</button></div>`
       : "";
   if (mode === "login") {
+    sessionStorage.removeItem("livia.operator");
     main.innerHTML =
       intro +
       empty(
         "Entre como operador",
-        "Abra o arquivo Entrar.html desta execução. A sessão termina ao reiniciar ou após oito horas.",
+        "Abra o arquivo Entrar.html desta execução. Após reiniciar, use o novo arquivo. Se a sessão de oito horas expirou, encerre e reabra a aplicação.",
       );
   } else if (unavailable) {
     main.innerHTML =
@@ -337,6 +340,9 @@ document.addEventListener("click", (e) => {
     return render();
   }
   if (integrated && (sending || e.detail > 1)) return;
+  // A double tap can hit a different action after the first DOM replacement.
+  if (integrated && button.closest(".control") && e.detail && performance.now() - lastControl < 450)
+    return;
   if (action === "demo") return openDialog(false);
   if (action === "close") return dialog.close();
   if (action === "release") return openDialog(true);
@@ -388,6 +394,7 @@ async function submit(action) {
   const command = { action, operation: crypto.randomUUID().replaceAll("-", "") };
   if (action === "customer") command.admission = snapshot.admission;
   else {
+    if (!current) return;
     command.id = current.id;
     command.review = action === "release" ? reviewedRevision : current.review;
     command.confirmed = action === "release";
@@ -405,6 +412,7 @@ async function submit(action) {
   try {
     const result = await api.request(command);
     adopt(result);
+    if (action === "take" || action === "resolve") lastControl = performance.now();
     if (command.text) drafts[action] = "";
     document.getElementById("notice").textContent = {
       customer: "Mensagem registrada no teste.",
@@ -428,7 +436,13 @@ async function submit(action) {
     sending = false;
     render();
     if (warning) main.querySelector(".alert")?.scrollIntoView();
-    else if (route === location.hash)
+    else if (route === location.hash && action === "take" && document.getElementById("manual")) {
+      const manual = document.getElementById("manual");
+      manual.focus({ preventScroll: true });
+      manual.scrollIntoView({ block: "center" });
+    } else if (route === location.hash && action === "manual") {
+      main.querySelector(".control button")?.focus();
+    } else if (route === location.hash)
       (document.getElementById(action) || main.querySelector(".control button") || main).focus({
         preventScroll: true,
       });
@@ -455,7 +469,7 @@ async function refresh() {
         dialog.close();
         warning = "A conversa mudou. Revise o histórico antes de devolver.";
       }
-      adopt({observedAt, ...next});
+      adopt({ observedAt, ...next });
       mode = "normal";
       render();
     } else {

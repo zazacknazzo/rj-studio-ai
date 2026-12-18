@@ -96,3 +96,20 @@ decoder. Caso negativo retestado no Mac. Outra rodada anterior ainda em
 curso em d02ebd1, com a mesma falha observada. Repetir Linux isolado no
 commit corrigido. UI e lançador em WIP local. Próximo comando
 `.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_local.py -k audio`.
+
+## CP3 · navegador e operação
+
+Correção do teste confirmada em c571642bfa2354bb64096184c78f4f411fcf0505.
+Executado `node checks/livia/integrated.js work/screens` com destino temporário
+fora do checkout. Chrome 158 no Mac em 1366, 390 e 320 passou com reinício,
+duplo clique, duas abas e confirmação perdida. A primeira versão da prova
+em duas abas usou contexto Playwright de página única. Corrigido o teste para
+criar contexto explícito. Axe sem violações selecionadas. Nova revisão de
+UX em móvel e segurança sem bloqueadores locais. Prévia S1 passou novamente
+nas três larguras. Comandos de início repetido e parada verificados. O modo
+inicial de background não sobreviveu ao fim do shell automatizado. Corrigido
+com sessão separada e validado em novo shell. 18 capturas selecionadas.
+Linux integral corrigido em curso em quatro grupos sem rede. Pendente
+consolidar resultados e fechar relatório após validação final.
+Próximo comando após conferir origin e com a porta 4183 livre
+`node checks/livia/integrated.js work/screens`.
