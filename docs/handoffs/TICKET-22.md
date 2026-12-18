@@ -32,3 +32,14 @@ falhou nos arquivos exportados. Passou em checkout real. No Mac não há
 prlimit. Validar em Linux isolado. AUD-01 permanece aberto e AR-02 limitado.
 Próximo comando
 `.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_ycloud_batching.py tests/test_independent_review_regressions.py tests/test_waha_intake_supersession.py`.
+
+## CP2 · S1
+
+CP1 conferido no origin em 5a356b2736265d609dbee21f919dd64e732f3348.
+Implementadas seis telas estáticas em preview/livia. Dois testes de modelo
+e três percursos Chrome passaram. Axe sem violações no recorte executado.
+Navegação sobrepunha o botão de simulação. Corrigida e testada novamente.
+Evidências sintéticas e limites em docs/operations/livia-s0-s1.md.
+Aguardando conclusão dos testes integrais de S0 e avaliação do proprietário.
+Próximo comando para abrir a prévia na raiz
+`python3 -m http.server 4182 --bind 127.0.0.1 --directory preview/livia`.

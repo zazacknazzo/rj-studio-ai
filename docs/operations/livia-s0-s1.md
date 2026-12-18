@@ -83,3 +83,59 @@ memória e deduplicação. Antes de S3 faltam escopo autenticado e verificação
 do destino no ingresso e na saída, segregação de bancos, busca, credenciais,
 filas, anexos, caches, auditoria e orçamento, com testes de isolamento e
 restauração. Não há registro de módulos, seletor ou backend multiempresa.
+
+## S1 · como avaliar
+
+Na raiz do checkout, com Python 3 instalado, execute o comando abaixo e abra
+[Início](http://localhost:4182/). O servidor escuta somente na interface local.
+Use Ctrl+C para encerrá-lo.
+
+```sh
+python3 -m http.server 4182 --bind 127.0.0.1 --directory preview/livia
+```
+
+A prévia é estática e não requer login, instalação de pacotes ou acesso à API.
+Há cinco conversas fictícias. Abra Pendências e escolha Ana. Confira motivo,
+espera e histórico. Ao assumir, fica “Com você”. Resolver reduz a fila de
+três para duas e mantém três conversas com IA pausada. Cancele a devolução
+com Escape. Confirme em seguida e confira no Início três conversas com
+Lívia e duas pausadas. Nenhuma mensagem foi acrescentada. Para experimentar
+uma pausa manual, assuma Davi em Conversas. Em telas pequenas, Mais dá
+acesso às três prévias de leitura. “Dados fictícios” permite testar estados
+ou reiniciar. Recarregar perde as alterações locais.
+
+O relógio de espera começa ao abrir a prévia com intervalos fictícios.
+Não representa tempo de resposta medido. A tela não envia mensagens, não
+edita dados reais e não indica a disponibilidade do serviço instalado.
+Não há integração com o núcleo nesta etapa.
+
+### Verificação da interface
+
+Chrome 158.0.8127.108 no Mac via Playwright. Larguras de 1366, 390 e
+320 px, com toque e emulação móvel nas duas menores. Testes de teclado
+com Enter, Tab, Espaço e Escape, resolução, cancelamento e confirmação da
+devolução, conservação do histórico, contadores e estados de erro, vazio,
+carregamento e desconexão. Uma sobreposição da navegação sobre o seletor
+de estados foi encontrada e corrigida. Os três percursos passaram sem
+rolagem horizontal, erros JavaScript ou requisições externas da página.
+Axe não reportou violações nos critérios automáticos WCAG 2.0/2.1 A e AA
+selecionados a 1366 e 390 px. Não houve certificação de acessibilidade,
+leitor de tela ou aparelho físico.
+
+Com o servidor acima ativo, execute em outro terminal, na raiz do checkout,
+com Node 26 e Google Chrome instalados.
+
+```sh
+npm ci --prefix checks/livia --no-fund --no-audit
+npm test --prefix checks/livia
+node checks/livia/browser.js work/screens
+```
+
+[Início no desktop](../evidence/livia-s1/1366-inicio.png) ·
+[Conversa](../evidence/livia-s1/1366-conversa.png) ·
+[Início no celular](../evidence/livia-s1/390-inicio.png) ·
+[Fila](../evidence/livia-s1/390-pendencias.png) ·
+[Resolução](../evidence/livia-s1/390-resolvida.png) ·
+[Devolução](../evidence/livia-s1/390-devolvida.png) ·
+[Desconexão](../evidence/livia-s1/390-offline.png) ·
+[Tela de 320 px](../evidence/livia-s1/320-conversa.png)

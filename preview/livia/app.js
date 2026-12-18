@@ -1,0 +1,302 @@
+import { example, change, nextAction, pending, queue } from "./model.js";
+
+const paths = {
+  inicio: "M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z",
+  conversas:
+    "M4 17a8 8 0 0 1-1-4V10a7 7 0 0 1 7-7h4a7 7 0 0 1 7 7v3a7 7 0 0 1-7 7H9l-6 2Z M8 10h8M8 14h5",
+  pendencias:
+    "M9 5H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-4M9 3h6v4H9zM8 14l3 3 5-6",
+  conhecimento: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14",
+  personalidade: "M3 8h4m4 0h10M3 16h10m4 0h4M7 5h4v6H7zM13 13h4v6h-4z",
+  conexoes:
+    "M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2",
+  mais: "M4 12h1m6 0h1m6 0h1",
+  right: "M9 5l7 7-7 7",
+  back: "M15 5l-7 7 7 7",
+  time: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2",
+  check: "M5 12l4 4L19 6",
+  close: "M6 6l12 12M6 18 18 6",
+};
+function icon(name) {
+  return `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`;
+}
+const pages = {
+  inicio: "Início",
+  conversas: "Conversas",
+  pendencias: "Pendências",
+  conhecimento: "Conhecimento",
+  personalidade: "Personalidade",
+  conexoes: "Conexões",
+  mais: "Mais",
+};
+const secondary = ["conhecimento", "personalidade", "conexoes"];
+const main = document.querySelector("main");
+const nav = document.querySelector("nav");
+const dialog = document.querySelector("dialog");
+let chats = example();
+let updated = Date.now();
+let mode = "normal";
+let current;
+const clock = (at) =>
+  new Date(at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const active = () => chats.filter((c) => c.control === "auto").length;
+const count = (n) => `<span class="count">${n}</span>`;
+const link = (
+  key,
+  selected,
+) => `<a href="#${key}" class="${secondary.includes(key) ? "secondary" : key}"
+  ${selected ? 'aria-current="page"' : ""}>${icon(key)}${pages[key]}${key === "pendencias" ? count(queue(chats).length) : ""}</a>`;
+
+function wait(at) {
+  const min = Math.floor((Date.now() - at) / 60000);
+  return `<span class="wait" data-since="${at}">${icon("time")}${min < 60 ? min + " min" : Math.floor(min / 60) + " h " + (min % 60) + " min"}</span>`;
+}
+function avatar(chat) {
+  const initials = chat.name
+    .split(" ")
+    .map((word) => word[0])
+    .join("");
+  return `<span class="avatar ${chat.id}" aria-hidden="true">${initials}</span>`;
+}
+function label(chat) {
+  return { auto: "Com Lívia", waiting: "Aguardando", human: "Com você" }[chat.control];
+}
+function row(chat, inQueue = false) {
+  const last = chat.messages.at(-1);
+  return `<a class="row" href="#${inQueue ? "pendencias" : "conversas"}/${chat.id}">
+    ${avatar(chat)}
+    <span class="summary"><strong>${chat.name}</strong>
+      <span class="excerpt">${inQueue ? chat.issue.reason : last.text}</span>
+    </span>
+    <span class="end">${inQueue ? wait(chat.issue.since) : `<time>${clock(last.at)}</time><small class="${chat.control}">${label(chat)}</small>`}</span>
+    ${icon("right")}
+  </a>`;
+}
+function empty(title, text) {
+  return `<div class="empty">${icon("check")}<h2>${title}</h2><p>${text}</p></div>`;
+}
+function list(inQueue, short = false) {
+  let items = inQueue
+    ? queue(chats)
+    : [...chats].sort((a, b) => b.messages.at(-1).at - a.messages.at(-1).at);
+  if (!items.length)
+    return inQueue
+      ? empty(
+          "Tudo em dia",
+          "Nenhuma pendência aberta. Confira em Conversas se há atendimentos pausados.",
+        )
+      : empty("Sem conversas", "Quando houver mensagens, elas aparecerão aqui.");
+  if (short) items = items.slice(0, 3);
+  return items.map((c) => row(c, inQueue)).join("");
+}
+function section(inQueue) {
+  const key = inQueue ? "pendencias" : "conversas";
+  return `<section><div class="section-title"><h2>${inQueue ? "Precisam de você" : "Conversas recentes"}</h2>
+    <a href="#${key}">Ver todas ${icon("right")}</a></div>
+    <div class="panel">${list(inQueue, true)}</div></section>`;
+}
+
+function status() {
+  const paused = chats.length - active();
+  return `<aside class="status">
+    <div class="voice">${Array.from(
+      { length: 12 },
+      (_, i) =>
+        `<svg viewBox="0 0 300 72" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M-1 ${55 - i * 2} C80 ${60 - i * 6} 94 ${-45 + i * 7} 160 ${34 + i * 2} S246 ${75 - i * 7} 301 ${19 + i * 2}"/></svg>`,
+    ).join("")}</div>
+    <h2><i></i>${mode === "offline" ? "Sem conexão" : "Lívia ativa"}</h2>
+    <p>${mode === "offline" ? "Exibindo o último estado conhecido." : "Atendimento automático no WhatsApp simulado."}</p>
+    <dl><div><dt>Com a Lívia</dt><dd>${active()}</dd></div>
+    <div><dt>IA pausada</dt><dd>${paused}</dd></div></dl>
+    <a href="#conexoes">Ver conexão ${icon("right")}</a>
+  </aside>`;
+}
+
+const reviews = {
+  conhecimento: [
+    ["Horário de atendimento", "De segunda a sexta, das 9h às 18h."],
+    ["Exceções", "Em feriados ou horários especiais, confirmar com a equipe."],
+    ["Canais", "A conversa pode continuar pelo WhatsApp."],
+  ],
+  personalidade: [
+    ["Tom de voz", "Cordial, direto e acolhedor."],
+    [
+      "Como responder",
+      "Use frases curtas e faça uma pergunta por vez. Se faltar uma confirmação, peça ajuda à equipe.",
+    ],
+    [
+      "Exemplo de resposta",
+      "Posso verificar isso com a equipe. Qual horário seria melhor para você?",
+    ],
+  ],
+  conexoes: [
+    ["WhatsApp", "Canal simulado. Nenhuma conta vinculada."],
+    [
+      "Automação",
+      "As ações desta prévia só mudam o estado na tela. Nenhuma mensagem será enviada.",
+    ],
+    [
+      "Se perder a conexão",
+      "Verifique sua rede e tente novamente. Confira as conversas pausadas antes de retomar o atendimento.",
+    ],
+  ],
+};
+function review(key) {
+  return `<p class="intro">Prévia de leitura · ${key === "conexoes" ? "Conexão real indisponível" : "Edição e publicação indisponíveis"}</p>
+    <section class="panel review">${reviews[key].map(([title, text]) => `<div><h2>${title}</h2><p>${text}</p></div>`).join("")}</section>`;
+}
+
+const actions = {
+  take: "Assumir conversa",
+  resolve: "Resolver pendência",
+  release: "Devolver à Lívia",
+};
+function thread(chat, from) {
+  const step = nextAction(chat);
+  const paused = chat.control !== "auto";
+  const issue = chat.issue;
+  return `<a class="back" href="#${from}">${icon("back")}${pages[from]}</a>
+    <div class="person">${avatar(chat)}<div><h1>${chat.name}</h1>
+      <small class="${chat.control}">${label(chat)} · ${paused ? "IA pausada" : "IA ativa"}</small></div></div>
+    <div class="split">
+      <section class="panel control">
+        ${
+          issue
+            ? `<div class="reason"><small>${pending(chat) ? "Pendência aberta" : "Pendência resolvida"}</small>
+          <h2>${issue.reason}</h2>${pending(chat) ? `<p>Desde ${clock(issue.since)} · ${wait(issue.since)}</p>` : ""}</div>`
+            : ""
+        }
+        <h3>Próxima ação</h3>
+        <p>${
+          step === "take"
+            ? paused
+              ? "Assuma para cuidar desta pendência."
+              : "Ao assumir, você pausa a Lívia nesta conversa."
+            : step === "resolve"
+              ? issue.next + " Resolver mantém a IA pausada."
+              : "A IA continua pausada. Ao devolver, a Lívia só atenderá novas mensagens."
+        }</p>
+        <button class="primary" data-action="${step}" ${mode === "offline" ? "disabled" : ""}>${actions[step]}</button>
+      </section>
+      <section class="panel history"><h2>Histórico</h2>${chat.messages
+        .map(
+          (m) =>
+            `<div class="bubble ${m.author === "Lívia" ? "reply" : ""}"><strong>${m.author}</strong><p>${m.text}</p><time>${clock(m.at)}</time></div>`,
+        )
+        .join("")}
+        <small>Somente leitura · envio indisponível</small></section>
+    </div>`;
+}
+
+function page(key) {
+  if (key === "inicio")
+    return `<div class="split">${status()}<div class="feed">${section(true)}${section(false)}</div></div>`;
+  if (key === "mais")
+    return `<div class="panel more">${secondary.map((k) => link(k, false)).join("")}</div>`;
+  if (reviews[key]) return review(key);
+  const isQueue = key === "pendencias";
+  return `<p class="intro">${
+    isQueue
+      ? "Mais antigas primeiro · a Lívia está pausada nestas conversas."
+      : "Mais recentes primeiro · abra uma conversa para ver o histórico."
+  }</p>
+    <section class="panel">${list(isQueue)}</section>`;
+}
+function render() {
+  const [route, id] = location.hash.slice(1).split("/");
+  const key = Object.hasOwn(pages, route) ? route : "inicio";
+  current = ["pendencias", "conversas"].includes(key) && chats.find((c) => c.id === id);
+  const unavailable = ["error", "loading"].includes(mode);
+  nav.innerHTML = Object.keys(pages)
+    .map((k) => link(k, k === key || (k === "mais" && secondary.includes(key))))
+    .join("");
+  if (unavailable) nav.querySelector(".count").remove();
+  document.title = (current?.name || pages[key]) + " · Lívia · Simulação";
+  const intro = `<div class="heading"><h1>${pages[key]}</h1>
+    ${key === "inicio" && !unavailable ? `<small>Atualizado às ${clock(updated)}</small>` : ""}</div>`;
+  const offline =
+    mode === "offline"
+      ? `<div class="alert" role="alert">Sem conexão · ações pausadas
+    <button data-action="normal">Reconectar</button></div>`
+      : "";
+  if (unavailable) {
+    main.innerHTML =
+      intro +
+      `<div class="panel empty" role="status"><h2>${
+        mode === "error" ? "Não foi possível carregar os dados" : "Carregando conversas…"
+      }</h2>
+      <button data-action="normal">${mode === "error" ? "Tentar novamente" : "Concluir simulação"}</button></div>`;
+  } else {
+    main.innerHTML = offline + (current ? thread(current, key) : intro + page(key));
+  }
+}
+function openDialog(release) {
+  dialog.innerHTML = `<div class="section-title"><h2 id="dialog-title">${release ? "Devolver à Lívia?" : "Simulação local"}</h2>
+    <button aria-label="Fechar" data-action="close">${icon("close")}</button></div>
+    ${
+      release
+        ? `<p>Somente novas mensagens de ${current.name} serão atendidas. O histórico não será reprocessado.</p>
+      <button class="primary" data-action="confirm">Confirmar devolução</button>
+      <button data-action="close">Manter pausada</button>`
+        : `<p>Todos os dados são fictícios. Recarregar a página reinicia o exemplo.</p>
+      ${Object.entries({
+        normal: "Estado normal",
+        loading: "Carregamento",
+        empty: "Sem conversas",
+        error: "Erro de leitura",
+        offline: "Sem conexão",
+        reset: "Reiniciar exemplo",
+      })
+        .map(
+          ([action, text]) =>
+            `<button data-action="${action}">${text} ${action === mode ? icon("check") : ""}</button>`,
+        )
+        .join("")}`
+    }`;
+  dialog.showModal();
+}
+
+document.addEventListener("click", (e) => {
+  const button = e.target.closest("button");
+  if (!button) return;
+  const action = button.dataset.action;
+  if (action === "skip") return main.focus();
+  if (action === "demo") return openDialog(false);
+  if (action === "close") return dialog.close();
+  if (action === "release") return openDialog(true);
+  const confirmed = action === "confirm" && dialog.open;
+  if (dialog.open) dialog.close();
+  if (["take", "resolve"].includes(action) || confirmed) {
+    if (mode !== "normal" || !current) return;
+    const next = change(current, confirmed ? "release" : action);
+    chats = chats.map((c) => (c === current ? next : c));
+    document.querySelector("#notice").textContent = {
+      take: "Você assumiu. IA pausada.",
+      resolve: "Pendência resolvida. IA continua pausada.",
+      confirm: "Devolvida à Lívia para novas mensagens.",
+    }[action];
+  } else {
+    if (action === "reset" || mode === "empty") chats = example();
+    if (action === "empty") chats = [];
+    mode = action === "reset" ? "normal" : action;
+    if (action === "reset") location.hash = "inicio";
+    if (action === "empty") location.hash = "conversas";
+  }
+  if (mode === "normal") updated = Date.now();
+  render();
+  (main.querySelector(".control button") || main).focus({ preventScroll: true });
+});
+window.addEventListener("hashchange", () => {
+  dialog.close();
+  render();
+  main.focus();
+  window.scrollTo(0, 0);
+});
+setInterval(() => {
+  if (mode !== "offline")
+    document.querySelectorAll("[data-since]").forEach((node) => {
+      node.outerHTML = wait(Number(node.dataset.since));
+    });
+}, 30000);
+render();

@@ -1,0 +1,13 @@
+{
+  "name": "livia-preview-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test model.test.js",
+    "browser": "node browser.js"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright": "1.66.1"
+  }
+}
