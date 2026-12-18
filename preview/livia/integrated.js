@@ -4,11 +4,16 @@ if (location.hash.startsWith("#operador=")) {
   sessionStorage.setItem(key, location.hash.slice(10));
   history.replaceState(null, "", "#inicio");
 }
-export async function request(command) {
-  const response = await fetch(command ? "/api/action" : "/api/state", {
+const ticket = sessionStorage.getItem(key);
+function verify() {
+  if (!ticket || sessionStorage.getItem(key) !== ticket) throw new Error("401");
+}
+export async function request(command, endpoint) {
+  verify();
+  const response = await fetch(endpoint || (command ? "/api/action" : "/api/state"), {
     method: command ? "POST" : "GET",
     headers: {
-      Authorization: "Bearer " + (sessionStorage.getItem(key) || ""),
+      Authorization: "Bearer " + ticket,
       "Content-Type": "application/json",
     },
     body: command ? JSON.stringify(command) : undefined,
@@ -16,7 +21,9 @@ export async function request(command) {
     redirect: "error",
   });
   if (!response.ok) throw new Error(String(response.status));
-  return response.json();
+  const data = await response.json();
+  verify();
+  return data;
 }
 
 export function escapeText(value) {

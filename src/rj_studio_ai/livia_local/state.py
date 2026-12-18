@@ -68,6 +68,9 @@ def millis(iso):
 
 
 class LocalStore(MessageBatchingMixin, SqliteConversationStore):
+    marker = b"LVS2"
+    channel = "local-only"
+    operator = "local-operator"
     batching_provider = "synthetic"
 
     def __init__(self, directory):
@@ -76,12 +79,12 @@ class LocalStore(MessageBatchingMixin, SqliteConversationStore):
         # Refuse unrelated databases before Alembic or recovery touches them.
         if path.exists():
             with path.open("rb") as stream:
-                if stream.read(72)[68:] != b"LVS2":
-                    raise ValueError("Banco sem identidade S2")
+                if stream.read(72)[68:] != self.marker:
+                    raise ValueError("Banco sem identidade local")
         else:
             path.touch(mode=0o600, exist_ok=False)
             with closing(sqlite3.connect(path)) as db:
-                db.execute("PRAGMA application_id=0x4c565332")
+                db.execute(f"PRAGMA application_id={int.from_bytes(self.marker, 'big')}")
         super().__init__(path)
         self.journal = SimpleNamespace(lock=RLock())
         self.profile = Profile()
@@ -106,6 +109,12 @@ class LocalStore(MessageBatchingMixin, SqliteConversationStore):
                 "USING(conversation_id)"
             ).fetchone()
             return sha256(canonical([row, self.available()]).encode()).hexdigest()
+
+    def customer(self, opaque):
+        return "test-customer"
+
+    def delivery_enabled(self):
+        return self.available()
 
     def available(self):
         return self.running and not self.pause_file.exists()

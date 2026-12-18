@@ -165,11 +165,21 @@ const reviews = {
     ],
   ],
 };
+function companyTools() {
+  if (!snapshot?.company) return "";
+  if (!snapshot.writable) return '<p class="intro">Acesso somente para leitura.</p>';
+  return `<section class="panel compose">
+    <h2>Atendimento automático</h2>
+    <p>Ao pausar, a Lívia deixa de responder nesta empresa. Ao retomar, apenas novas mensagens serão atendidas. Conversas assumidas continuam com você.</p>
+    <button class="primary" data-action="automation">${snapshot.paused ? "Retomar atendimento" : "Pausar atendimento"}</button>
+    ${snapshot.summary ? '<button data-action="summary">Ver resumo de mensagens</button>' : ""}
+  </section>`;
+}
 function review(key) {
   if (integrated && key === "conexoes" && mode === "offline")
     return empty("Estado indisponível", "Aguardando reconexão local. WhatsApp real indisponível.");
   return `<p class="intro">Prévia de leitura · ${key === "conexoes" ? "Conexão real indisponível" : "Edição e publicação indisponíveis"}</p>
-    <section class="panel review">${(integrated ? snapshot.reviews : reviews)[key].map(([title, text]) => `<div><h2>${safe(title)}</h2><p>${safe(text)}</p></div>`).join("")}</section>`;
+    <section class="panel review">${(integrated ? snapshot.reviews : reviews)[key].map(([title, text]) => `<div><h2>${safe(title)}</h2><p>${safe(text)}</p></div>`).join("")}</section>${key === "conexoes" ? companyTools() : ""}`;
 }
 
 const actions = {
@@ -181,14 +191,14 @@ function composer(action) {
   if (snapshot?.writable === false) return "";
   const customer = action === "customer";
   return `<div class="compose">
-    <label for="${action}">${customer ? "Cliente de teste" : "Sua resposta manual"}</label>
-    <textarea rows="2" maxlength="1000" id="${action}" placeholder="${customer ? "Ex. Qual o horário de atendimento?" : "Escreva como operador…"}">${safe(drafts[action])}</textarea>
+    <label for="${action}">${customer ? (snapshot.company && !current ? "Novo cliente de teste" : "Cliente de teste") : "Sua resposta manual"}</label>
+    <textarea autocomplete="off" rows="2" maxlength="1000" id="${action}" placeholder="${customer ? "Ex. Qual o horário de atendimento?" : "Escreva como operador…"}">${safe(drafts[action])}</textarea>
     <div><small>Somente local · use dados fictícios</small>
       <button class="primary" data-action="${action}">${customer ? "Simular mensagem" : "Responder"}</button></div>
   </div>`;
 }
 function starter() {
-  return integrated && !chats.length
+  return integrated && snapshot.writable !== false && (!chats.length || (snapshot.canStart && location.hash === "#conversas"))
     ? `<section class="panel">${composer("customer")}</section>`
     : "";
 }
@@ -367,7 +377,7 @@ document.addEventListener("click", (e) => {
   }
   if (integrated && (sending || e.detail > 1)) return;
   // A double tap can hit a different action after the first DOM replacement.
-  if (integrated && button.closest(".control") && e.detail && performance.now() - lastControl < 450)
+  if (integrated && (button.closest(".control") || action === "automation") && e.detail && performance.now() - lastControl < 450)
     return;
   if (action === "demo") return openDialog(false);
   if (action === "close") return dialog.close();
@@ -398,7 +408,10 @@ document.addEventListener("click", (e) => {
 window.addEventListener("hashchange", () => {
   if (integrated && location.hash.startsWith("#operador=")) { clearSession(); render(); return location.reload(); }
   dialog.close();
-  if (integrated) document.activeElement.blur();
+  if (integrated) {
+    drafts.customer = drafts.manual = warning = "";
+    document.activeElement.blur();
+  }
   render();
   main.focus();
   window.scrollTo(0, 0);
@@ -418,7 +431,14 @@ document.addEventListener("input", (event) => {
 async function submit(action) {
   if (mode !== "normal" || sending) return;
   const command = { action, operation: crypto.randomUUID().replaceAll("-", "") };
-  if (action === "customer") command.admission = snapshot.admission;
+  const tool = action === "automation" || action === "summary";
+  if (action === "customer") {
+    command.admission = snapshot.admission;
+    if (snapshot.company && current) command.id = current.id;
+  }
+  else if (tool) {
+    if (!snapshot.writable || (action === "summary" && !snapshot.summary)) return;
+  }
   else {
     if (!current) return;
     command.id = current.id;
@@ -436,12 +456,22 @@ async function submit(action) {
   warning = "";
   render();
   try {
-    const result = await api.request(command);
+    if (action === "summary") {
+      const data = await api.request(null, "/api/summary");
+      if (generation === sequence && location.hash === route)
+        warning = `Recebidas de clientes · ${data.received}. Respostas capturadas da Lívia · ${data.captured}.`;
+      return;
+    }
+    const result = action === "automation"
+      ? await api.request({ paused: !snapshot.paused, admission: snapshot.admission }, "/api/automation")
+      : await api.request(command);
     if (sequence !== generation) return;
+    const created = result.chats.find((chat) => !chats.some((old) => old.id === chat.id));
     adopt(result);
-    if (action === "take" || action === "resolve") lastControl = performance.now();
-    if (command.text) drafts[action] = "";
+    if (["take","resolve","automation"].includes(action)) lastControl = performance.now();
+    if (command.text && location.hash === route) drafts[action] = "";
     document.getElementById("notice").textContent = {
+      automation: snapshot.paused ? "Atendimento pausado." : "Atendimento retomado.",
       customer: "Mensagem registrada no teste.",
       manual: "Resposta manual capturada.",
       take: "Você assumiu. IA pausada.",
@@ -449,7 +479,7 @@ async function submit(action) {
       release: "Devolvida à Lívia para novas mensagens.",
     }[action];
     if (route === location.hash && !current && action === "customer")
-      location.hash = "conversas/" + chats[0].id;
+      location.hash = "conversas/" + (created || chats[0]).id;
   } catch (error) {
     if (sequence !== generation) return;
     if (error.message === "401") mode = "login";
@@ -458,7 +488,7 @@ async function submit(action) {
     else {
       warning =
         "Sem confirmação. Confira o histórico antes de repetir. Nada será reenviado automaticamente.";
-      if (command.text) drafts[action] = "";
+      if (command.text && location.hash === route) drafts[action] = "";
     }
   } finally {
     if (sequence !== generation) return;
@@ -494,7 +524,7 @@ async function refresh() {
     if (generation !== sequence) return;
     updated = observedAt;
     if (mode !== "normal" || JSON.stringify(next) !== JSON.stringify(snapshot)) {
-      if (dialog.open) {
+      if (dialog.open && next.chats.find((chat) => chat.id === current?.id)?.review !== reviewedRevision) {
         dialog.close();
         warning = "A conversa mudou. Revise o histórico antes de devolver.";
       }

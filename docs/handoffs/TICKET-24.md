@@ -44,3 +44,14 @@ Ruff corrigido após SIM102. Revisão independente de arquitetura recomenda
 vincular admissão e captura, preservar pausas e contar cada tentativa.
 Próximo comando para CP2 e regressão de S2
 `.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_companies.py tests/test_livia_local.py`.
+
+## CP2
+
+CP1 verificado em eecb2b0a93fb038d29591620aa268361eef2b0eb. Canal, operador,
+perfil, admissão, telefone fictício, consumo por tentativa, pausa, controle e
+captura isolados. Resumo de mensagens opcional em Conexões. Mac 15 testes
+em 25,24 s, 2 de modelo, Ruff e sintaxe OK. Revisores apontaram troca de
+sessionStorage e toque duplo. Corrigidos após essa rodada, navegador pendente.
+Inicializador S3 em WIP. Ainda sem defesa de restore, usar somente bases
+temporárias. Próximo comando para CP3 após conferência
+`.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_companies.py`.

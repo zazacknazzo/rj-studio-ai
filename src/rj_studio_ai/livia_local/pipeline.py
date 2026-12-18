@@ -92,11 +92,11 @@ class Capture:
 
 
 class Pump:
-    def __init__(self, store):
+    def __init__(self, store, *, model=None, sender=None):
         self.store = store
         self.stop = Event()
         self.thread = Thread(target=self.run, name="livia-local")
-        self.model = ResponsesDouble()
+        self.model = model or ResponsesDouble()
         context = VersionedContext(
             store=store,
             salon_knowledge=store.profile,
@@ -111,7 +111,10 @@ class Pump:
         )
         self.processing = ProcessingRunner(store=store, responder=responder)
         self.delivery = OutboundDeliveryRunner(
-            store=store, sender=Capture(), timeout_seconds=2, provider=store.batching_provider
+            store=store,
+            sender=sender or Capture(),
+            timeout_seconds=2,
+            provider=store.batching_provider,
         )
 
     def run(self):
@@ -122,7 +125,7 @@ class Pump:
                 if self.store.available():
                     self.processing.run_once()
                 with self.store.journal.lock:
-                    if self.store.available():
+                    if self.store.delivery_enabled():
                         self.delivery.run_once()
         finally:
             self.store.running = False
@@ -178,8 +181,8 @@ def control(store, command, source):
         event = HumanMessageObserved(
             store.batching_provider,
             command.operation,
-            CHANNEL,
-            CUSTOMER,
+            store.channel,
+            store.customer(command.id),
             metadata,
             body=command.text,
         )
@@ -204,7 +207,7 @@ def control(store, command, source):
         "pause" if command.action == "take" else "resume",
         command.operation,
         state["revision"],
-        "local-operator",
+        store.operator,
     )
 
 
@@ -213,8 +216,8 @@ def receive(store, command, source):
     event = InboundMessageReceived(
         store.batching_provider,
         command.operation,
-        CUSTOMER,
-        CHANNEL,
+        store.customer(command.id),
+        store.channel,
         command.text,
         metadata=ProviderEventMetadata(
             command.operation, EventOrigin.CUSTOMER, now, message_occurred_at=source

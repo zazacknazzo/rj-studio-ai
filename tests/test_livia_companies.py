@@ -1,8 +1,12 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
 from rj_studio_ai.livia_local.companies import ORIGIN, create_companies
+from rj_studio_ai.livia_local.company_store import CONTACTS, configuration
 
 
 def headers(app, account):
@@ -35,3 +39,131 @@ def test_membership_and_expiry(tmp_path):
         accounts.members["A-operator"] = member
         accounts.expires = 0
         assert client.get("/api/state", headers=auth).status_code == 401
+
+
+def api(client, key, path="state", body=None, status=200, role="operator"):
+    r = client.request(
+        "GET" if body is None else "POST",
+        "/api/" + path,
+        headers=headers(client.app, f"{key}-{role}"),
+        json=body,
+    )
+    assert r.status_code == status, r.text
+    if status == 200:
+        return r.json()
+
+
+def incoming(client, key, marker, operation=None, **fields):
+    return dict(
+        action="customer",
+        text=marker,
+        operation=operation or uuid4().hex,
+        admission=api(client, key)["admission"],
+        **fields,
+    )
+
+
+def wait_for(client, key, size, index=0):
+    end = time.monotonic() + 9
+    while time.monotonic() < end:
+        chat = api(client, key)["chats"][index]
+        if len(chat["messages"]) >= size:
+            return chat
+        time.sleep(0.08)
+    raise AssertionError(chat)
+
+
+def switch(client, key, paused):
+    return api(
+        client, key, "automation", dict(paused=paused, admission=api(client, key)["admission"])
+    )
+
+
+def test_shared_phone_repeated_operation_and_private_destinations(tmp_path):
+    app = create_companies(tmp_path / "demo")
+    with TestClient(app, base_url=ORIGIN) as client:
+        op = uuid4().hex
+        cmds = {k: incoming(client, k, f"marca-{k} Qual o horário?", op) for k in "ABC"}
+        api(client, "B", "action", cmds["A"], 409)
+        api(client, "A", "action", dict(cmds["A"], tenant="B"), 422)
+        api(client, "A", "action", cmds["A"], 403, "reader")
+        with ThreadPoolExecutor(3) as pool:
+            list(pool.map(lambda k: api(client, k, "action", cmds[k]), "ABC"))
+        chats = {k: wait_for(client, k, 2) for k in "ABC"}
+        for k, chat in chats.items():
+            api(client, k, "action", cmds[k], 409)
+            other = "A" if k != "A" else "B"
+            foreign = chats[other]
+            api(client, k, "action", incoming(client, k, "intruso", id=foreign["id"]), 409)
+            api(
+                client,
+                k,
+                "action",
+                dict(
+                    action="take", operation=uuid4().hex, id=foreign["id"], review=foreign["review"]
+                ),
+                409,
+            )
+            assert chat["messages"][0]["text"] == cmds[k]["text"]
+            assert chat["messages"][1]["text"].endswith("17h." if k == "B" else "18h.")
+            store = app.state.stores[k]
+            assert store.customer(chat["id"]) == CONTACTS[0]
+            with store._connect() as db:
+                row = db.execute(
+                    "SELECT provider_channel_id,provider_message_id FROM outbound_deliveries"
+                ).fetchone()
+                assert row[0] == f"simulation-{k}" and row[1].startswith(f"capture-simulation-{k}-")
+            api(client, k, "action", incoming(client, k, "Obrigado", id=chat["id"]))
+        for k in "ABC":
+            wait_for(client, k, 4)
+            request = app.state.pumps[k].model.last_request
+            for other in "ABC":
+                assert (f"marca-{other}" in str(request["input"])) == (k == other)
+            assert ("direto" in request["instructions"]) == (k == "A")
+            api(client, k, "summary", status=403, role="reader")
+        assert api(client, "A", "summary") == dict(received=2, captured=2)
+        for k in "BC":
+            api(client, k, "summary", status=403)
+        api(client, "A", "action", incoming(client, "A", "Segundo contato"))
+        second = wait_for(client, "A", 2, 1)
+        assert second["id"] != chats["A"]["id"]
+        assert "marca-A" not in str(app.state.pumps["A"].model.last_request["input"])
+
+
+def test_config_change_reversal_pause_quota_and_restart(tmp_path):
+    root = tmp_path / "demo"
+    settings = configuration()
+    settings["A"].update(limit=1, tone="acolhedor")
+    settings["B"]["closing"] = 18
+    with TestClient(create_companies(root, settings), base_url=ORIGIN) as client:
+        initial = {k: api(client, k)["reviews"] for k in "ABC"}
+        switch(client, "A", True)
+        for k in "ABC":
+            api(client, k, "action", incoming(client, k, "teste-" + k))
+        for k in "BC":
+            wait_for(client, k, 2)
+        assert len(api(client, "A")["chats"][0]["messages"]) == 1
+    settings["A"]["tone"] = "direto"
+    settings["B"]["closing"] = 17
+    with TestClient(create_companies(root, settings), base_url=ORIGIN) as client:
+        for k in "ABC":
+            after = api(client, k)["reviews"]
+            assert (initial[k]["personalidade"] != after["personalidade"]) == (k == "A")
+            assert (initial[k]["conhecimento"] != after["conhecimento"]) == (k == "B")
+        assert api(client, "A")["paused"]
+        switch(client, "A", False)
+        chat = api(client, "A")["chats"][0]
+        api(client, "A", "action", incoming(client, "A", "Qual horário?", id=chat["id"]))
+        wait_for(client, "A", 3)
+        assert not api(client, "A")["ready"]
+        for k in "ABC":
+            api(client, k, "action", incoming(client, k, "novo"))
+        for k in "BC":
+            wait_for(client, k, 2, 1)
+        assert len(api(client, "A")["chats"][1]["messages"]) == 1
+    settings["A"].update(tone="acolhedor", summary=False)
+    with TestClient(create_companies(root, settings), base_url=ORIGIN) as client:
+        restored = api(client, "A")
+        assert not restored["ready"] and len(restored["chats"]) == 2
+        assert restored["reviews"]["personalidade"] == initial["A"]["personalidade"]
+        api(client, "A", "summary", status=403)

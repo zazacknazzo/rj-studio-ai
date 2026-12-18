@@ -7,14 +7,17 @@ import sqlite3
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
 
 from rj_studio_ai.persistence import PersistenceUnavailable
 
 from . import surface
-from .state import LocalStore
+from .company_store import CompanyCapture, CompanyStore, MeteredModel, Settings, configuration
+from .pipeline import Command, Pump, execute
 
 ORIGIN = "http://127.0.0.1:4184"
 CHANNELS = {key: f"simulation-{key}" for key in "ABC"}
@@ -87,10 +90,18 @@ def private(directory: Path):
             raise ValueError("Arquivo local inválido")
 
 
-def create_companies(directory: Path):
+class Switch(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    admission: str = Field(pattern="^[a-f0-9]{64}$")
+    paused: bool
+
+
+def create_companies(directory: Path, settings=None):
     private(directory)
     lease = (directory / "operator.lock").open("a")
     stores = {}
+    pumps = {}
+    config = configuration() if settings is None else settings
     accounts = Accounts()
     try:
         fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -98,7 +109,11 @@ def create_companies(directory: Path):
             folder = directory / key
             try:
                 private(folder)
-                stores[key] = LocalStore(folder)
+                store = CompanyStore(
+                    folder, key, CHANNELS[key], Settings.model_validate(config.get(key))
+                )
+                pumps[key] = Pump(store, model=MeteredModel(store), sender=CompanyCapture(store))
+                stores[key] = store
             except (OSError, sqlite3.Error, ValueError, PersistenceUnavailable):
                 continue  # Quarantine only this company.
     except Exception:
@@ -108,9 +123,18 @@ def create_companies(directory: Path):
     @asynccontextmanager
     async def lifespan(app):
         with lease:
-            yield
+            for pump in pumps.values():
+                pump.thread.start()
+            try:
+                yield
+            finally:
+                for pump in pumps.values():
+                    pump.stop.set()
+                for pump in pumps.values():
+                    pump.thread.join()
 
     app = surface(lifespan, ORIGIN, accounts.authorize)
+    app.state.pumps = pumps
     app.state.accounts = accounts
     app.state.stores = stores
 
@@ -119,7 +143,7 @@ def create_companies(directory: Path):
         if write and member.role != "operator":
             raise HTTPException(403)
         store = stores.get(member.company)
-        if not store:
+        if not store or store.channel != member.channel:
             raise HTTPException(503)
         return store
 
@@ -128,7 +152,46 @@ def create_companies(directory: Path):
         store = scope(request)
         member = request.state.member
         return dict(
-            store.view(), company="Empresa " + member.company, writable=member.role == "operator"
+            store.view(),
+            summary=store.settings.summary and member.role == "operator",
+            company="Empresa " + member.company,
+            writable=member.role == "operator",
         )
+
+    @app.post("/api/action")
+    def action(request: Request, command: Command):
+        store = scope(request, True)
+        try:
+            with store.journal.lock:
+                if command.action == "customer" and (command.review or command.confirmed):
+                    raise ValueError()
+                execute(store, command, datetime.now(UTC))
+                return state(request)
+        except ValueError:
+            raise HTTPException(409, "review_required") from None
+
+    @app.post("/api/automation")
+    def automation(request: Request, command: Switch):
+        store = scope(request, True)
+        try:
+            store.pause(command.paused, command.admission)
+            return state(request)
+        except ValueError:
+            raise HTTPException(409, "review_required") from None
+
+    @app.get("/api/summary")
+    def summary(request: Request):
+        store = scope(request, True)
+        if not store.settings.summary:
+            raise HTTPException(403)
+        data = store.view()
+        return {
+            "received": sum(
+                m["author"] == "Cliente" for chat in data["chats"] for m in chat["messages"]
+            ),
+            "captured": sum(
+                m["author"] == "Lívia" for chat in data["chats"] for m in chat["messages"]
+            ),
+        }
 
     return app
