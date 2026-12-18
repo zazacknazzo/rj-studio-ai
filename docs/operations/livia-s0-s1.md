@@ -139,3 +139,120 @@ node checks/livia/browser.js work/screens
 [Devolução](../evidence/livia-s1/390-devolvida.png) ·
 [Desconexão](../evidence/livia-s1/390-offline.png) ·
 [Tela de 320 px](../evidence/livia-s1/320-conversa.png)
+
+## Reproduzir S0
+
+Use um checkout Git limpo, sem variáveis de serviço, credenciais ou arquivo
+.env. Não execute o backend nem conecte um canal. Comece na raiz, em um
+ambiente novo. Os testes Python usam um processo sem credenciais com bloqueio
+de sockets IP. A suíte de ponte usa também um processo Node com loopback local.
+
+```sh
+python3 -m venv .venv
+p=.venv/bin/python
+"$p" -m pip install --no-deps -r requirements/ci.lock
+"$p" -m pip install --no-build-isolation --no-deps -e .
+"$p" -m pip check
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+"$p" -m compileall -q src tests scripts
+git diff --check f78977f..HEAD
+"$p" scripts/check_telnyx_offline.py --python "$p" -- -o addopts= -q tests --ignore=tests/test_waha_cloudflare_integration.py
+npm ci --prefix infra/waha-authority --no-audit --no-fund
+npm test --prefix infra/waha-authority
+"$p" scripts/check_telnyx_offline.py --python "$p" -- -o addopts= -q tests/test_waha_cloudflare_integration.py
+```
+
+No macOS, espere a limitação do teste de decodificação. Não remova os limites
+nem instale um substituto de prlimit. Para repetir a suíte completa com o
+decoder em Linux no próprio Mac, use Docker Desktop em modo Linux e o bloco
+abaixo em uma branch com as mudanças já commitadas. A preparação da imagem
+baixa dependências públicas. O diretório temporário recebe um clone raso
+local, sem .env, sem origem remota e sem copiar dados ignorados.
+
+```sh
+set -eu
+temp=$(mktemp -d)
+mkdir "$temp/build"
+cp requirements/ci.lock "$temp/build/"
+cat > "$temp/build/Dockerfile" <<'DOCKER'
+FROM python:3.12-slim
+RUN apt-get update -qq && apt-get install -y --no-install-recommends ffmpeg util-linux git iproute2
+COPY ci.lock /tmp/ci.lock
+RUN python -m pip install --no-cache-dir --no-deps -r /tmp/ci.lock
+DOCKER
+docker build -t livia-22-check "$temp/build"
+git clone --no-local --depth=1 --single-branch --no-tags . "$temp/code"
+git -C "$temp/code" remote remove origin
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$temp/code" -cf - . | docker run --rm --network none -i --user 1000:1000 --tmpfs /tmp:exec,mode=1777,size=2500m -w /tmp livia-22-check sh -ec '
+mkdir code
+cd code
+tar -xf -
+export HOME=/tmp
+git rev-parse HEAD
+git status --short
+ip -br link
+test -z "$(ip route)"
+test -z "$(ip -6 route)"
+test "$(ip -br link show up | wc -l)" -eq 1
+ip link show up dev lo | grep LOOPBACK
+python -m pip check
+python -m compileall -q src tests scripts
+ruff check .
+ruff format --check .
+git diff --check
+python scripts/check_telnyx_offline.py --python /usr/local/bin/python -- -o addopts= -q tests --ignore=tests/test_waha_cloudflare_integration.py'
+```
+
+O Docker Desktop deste Mac lista também interfaces de túnel inativas. A
+asserção Linux de CI que exige somente a existência de lo falhou nesse
+ambiente e permanece inalterada. Na execução local foi conferido que somente
+lo estava ativa, sem rotas IPv4 ou IPv6, além de --network none e do bloqueio
+em Python. Não é atestado de CI remoto. O workflow telnyx-offline não inclui
+esta branch no gatilho de push.
+
+## Resultados e limites de 18/12/2026
+
+- Base f78977f no Mac, árvore exportada. 2.871 passaram e 2 falharam em
+  783,42 s. O dry-run chama git rev-parse HEAD e falhou sem .git. O teste de
+  áudio sinalizou audio_decoder_unavailable sem prlimit. A instalação no
+  checkout passou em pip check, lint e formatação antes da correção.
+- Após a correção, exportação do núcleo em Linux. 2.877 passaram e 1 falhou
+  em 570,08 s. O decoder com limites passou. Persistiu somente o dry-run sem Git.
+- Worktree no Mac em 6233930. 116 passaram em 65,37 s na seleção abaixo.
+  Inclui as oito regressões da revisão independente, a ordenação com efeitos
+  já persistidos, o dry-run, o risco do store legado e a composição estrita.
+- Testes separados no Mac. 29 passaram no Worker e 20 na ponte local.
+  Os conjuntos têm sobreposição de comportamentos. Não somar as repetições.
+- Ruff, formatação, compileall, pip check, git diff --check, pip-audit e npm
+  audit passaram nas verificações locais. Gitleaks 8.30.1 detectou somente os
+  três falsos positivos já catalogados no repositório, verificados por
+  scripts/check_gitleaks_report.py. Nenhum achado novo na faixa da branch.
+
+```sh
+p=.venv/bin/python
+"$p" scripts/check_telnyx_offline.py --python "$p" -- -o addopts= -q \
+  tests/test_ycloud_batching.py tests/test_independent_review_regressions.py \
+  tests/test_waha_intake_supersession.py tests/test_waha_operational_intelligence.py \
+  tests/test_eval_cli.py tests/test_g0_staging_smoke.py tests/test_ycloud_live.py
+.venv/bin/pip-audit
+npm audit --prefix infra/waha-authority --audit-level=low
+npm audit --prefix checks/livia --audit-level=low
+gitleaks git --redact --log-opts=f78977f..HEAD .
+```
+
+## Parecer
+
+**S0 · apta para avaliação local com ressalvas.** No checkout Git do núcleo
+5a356b2736265d609dbee21f919dd64e732f3348, a suíte offline em Linux local
+com Python 3.12, FFmpeg e prlimit passou integralmente, 2.878 testes em
+899,44 s reportados pelo pytest, sem a ponte executada à parte. Não houve
+alteração posterior em src, tests ou scripts. Nenhuma falha nova observada.
+O teste positivo de decodificação exige Linux. Permanecem a lacuna de
+restauração, o limite de AR-02, a equivalência desconhecida de f409755
+e a necessidade de validar disponibilidade e isolamento em etapas próprias.
+
+**S1 · pronta para avaliação do proprietário.** Prévia 6233930 com dados
+genéricos, controle humano simulado e restrições de leitura visíveis.
+Sem integração, envio, implantação ou aceite operacional. O próximo passo é
+a avaliação do proprietário. Não avançar para S2 sem aprovação.

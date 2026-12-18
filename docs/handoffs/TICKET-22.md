@@ -43,3 +43,26 @@ Evidências sintéticas e limites em docs/operations/livia-s0-s1.md.
 Aguardando conclusão dos testes integrais de S0 e avaliação do proprietário.
 Próximo comando para abrir a prévia na raiz
 `python3 -m http.server 4182 --bind 127.0.0.1 --directory preview/livia`.
+
+## CP3 · verificação e entrega
+
+CP2 remoto verificado em 62339305ea80ee9935c7a0fe2268da6776cdb082.
+Escopo da issue 22 relido e inalterado. A suíte de 2.878 testes passou
+no checkout Linux de CP1. Conferido diff vazio em src, tests e scripts
+desde CP1. No Mac, 116 testes focados passaram em CP2. Sem falha nova.
+Falhas das exportações sem Git e limitação nativa de prlimit registradas.
+Docker com rede desativada, somente lo ativa e nenhuma rota. A asserção
+exata de interfaces da CI rejeita túneis inativos do Docker Desktop.
+Sem CI remoto nesta branch. Pareceres, comandos e evidências em
+[relatório S0 e S1](../operations/livia-s0-s1.md). AUD-01 aberto,
+AR-02 restrito, isolamento e canal real fora deste aceite.
+
+Aguardar proprietário. Na retomada, conferir a SHA atual no origin e obter
+exclusividade humana antes de escrever. Próximo comando na raiz
+
+```sh
+git fetch origin codex/livia-piloto-s0-s1 && git status -sb && git rev-list --left-right --count HEAD...FETCH_HEAD && git rev-parse HEAD FETCH_HEAD
+```
+
+Com divergência zero, reler este handoff e reproduzir o teste focado de
+CP1. Não integrar, ativar canal ou avançar para S2 sem aprovação.
