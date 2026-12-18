@@ -16,6 +16,7 @@ from rj_studio_ai.factual_surface import (
     render_price_wording,
     select_price_variant,
 )
+from rj_studio_ai.inbound_events import validated_event_time
 from rj_studio_ai.knowledge_versions import Personality, SnapshotKnowledge
 from rj_studio_ai.llm_decision import FactReplyPart, uses_agentic_surface
 
@@ -219,6 +220,40 @@ class MessageBatchingMixin(OperationalControlsMixin):
     # boundary. Message IDs and the explicit provider predicate isolate batches.
     batching_provider: str
 
+    def _suppressed_after_turn(self, connection, leader_id, candidate_id):
+        """Insertion order alone cannot date a suppressed correction."""
+        rows = connection.execute(
+            """
+            SELECT m.id, r.message_occurred_at, r.occurred_at, r.received_at
+            FROM messages m JOIN conversations v ON v.id=m.conversation_id
+            LEFT JOIN inbound_event_receipts r
+                ON r.provider=m.provider AND r.provider_message_id=m.provider_message_id
+                AND r.channel_id=m.recipient_address AND r.customer_address=v.customer_address
+            WHERE m.id IN (?,?) OR m.id IN (
+                SELECT member_id FROM waha_message_batches WHERE leader_id=?
+            )
+            """,
+            (candidate_id, leader_id, leader_id),
+        )
+        times = {}
+        for message_id, source, event, receipt in rows:
+            if not (source and event and receipt):
+                return False
+            source_at = datetime.fromisoformat(source)
+            if (
+                validated_event_time(
+                    source_at,
+                    datetime.fromisoformat(event),
+                    datetime.fromisoformat(receipt),
+                    envelope_clock_skew=self.inbound_event_clock_skew,
+                )
+                is None
+            ):
+                return False
+            times[message_id] = source_at
+        candidate = times.pop(candidate_id, None)
+        return candidate is not None and leader_id in times and candidate > max(times.values())
+
     def _cancel_stale_unsent(self):
         """Cancel only ordinary replies overtaken by a new eligible Customer turn.
 
@@ -233,9 +268,11 @@ class MessageBatchingMixin(OperationalControlsMixin):
         with self._connect() as c:
             c.execute("BEGIN IMMEDIATE")
             rows = c.execute(
-                "SELECT d.id FROM outbound_deliveries d "
+                "SELECT d.id,i.id,n.id,p.state FROM outbound_deliveries d "
                 "JOIN messages o ON o.id=d.outbound_message_id "
                 "JOIN messages i ON i.id=o.in_reply_to_message_id "
+                "JOIN messages n ON n.conversation_id=i.conversation_id "
+                "JOIN message_processing p ON p.inbound_message_id=n.id "
                 "WHERE d.provider=? AND d.handoff_token IS NULL "
                 "AND d.first_submission_at IS NULL AND d.submission_started_at IS NULL "
                 "AND d.provider_message_id IS NULL AND d.accepted_at IS NULL "
@@ -243,17 +280,20 @@ class MessageBatchingMixin(OperationalControlsMixin):
                 "OR (d.state='sending' AND d.lease_expires_at>?)) "
                 "AND NOT EXISTS(SELECT 1 FROM delivery_attempts a "
                 "WHERE a.outbound_delivery_id=d.id AND a.submission_started_at IS NOT NULL) "
-                "AND EXISTS(SELECT 1 FROM messages n JOIN message_processing p "
-                "ON p.inbound_message_id=n.id WHERE n.conversation_id=i.conversation_id "
                 "AND n.provider=i.provider AND n.direction='inbound' "
                 "AND p.state IN ('retryable','suppressed') AND p.attempt_count=0 "
                 "AND (p.state='suppressed' OR NOT EXISTS(SELECT 1 FROM appointment_intakes ai "
                 "WHERE ai.last_inbound_message_id=i.id)) "
                 "AND n.id>COALESCE((SELECT MAX(b.member_id) FROM waha_message_batches b "
-                "WHERE b.leader_id=i.id),i.id))",
+                "WHERE b.leader_id=i.id),i.id)",
                 (self.batching_provider, now),
             ).fetchall()
-            for (delivery_id,) in rows:
+            stale = {
+                delivery_id
+                for delivery_id, leader, candidate, state in rows
+                if state == "retryable" or self._suppressed_after_turn(c, leader, candidate)
+            }
+            for delivery_id in stale:
                 c.execute(
                     "UPDATE delivery_attempts SET outcome='failed', "
                     "safe_error_code='superseded_before_submission',completed_at=? "

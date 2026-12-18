@@ -18,3 +18,17 @@ Conferidos git rev-list --left-right --count, merge-base e diff --stat.
 Base remota verificada acima. Instalação e comparação de testes em andamento.
 Próximo comando na raiz após instalação limpa
 ` .venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests --ignore=tests/test_waha_cloudflare_integration.py `.
+
+## CP1 · S0
+
+CP0 conferido no origin em 976f95091cb1fd0a987c562fa2111b67cf4855a1.
+Instalação limpa com requirements/ci.lock e editable sem dependências.
+Comparação em docs/operations/livia-s0-s1.md. Corrigida a regressão de
+ordenação. Passaram 21 testes focados e o caso adicional de proveniência,
+29 testes Worker e 20 da ponte local. Ruff, formatação, compileall, pip check,
+pip-audit e npm audit passaram. A primeira comparação iniciou antes de pip
+terminar e foi repetida após a instalação. Sem Git, o dry-run do avaliador
+falhou nos arquivos exportados. Passou em checkout real. No Mac não há
+prlimit. Validar em Linux isolado. AUD-01 permanece aberto e AR-02 limitado.
+Próximo comando
+`.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_ycloud_batching.py tests/test_independent_review_regressions.py tests/test_waha_intake_supersession.py`.

@@ -273,3 +273,63 @@ def test_same_canonical_fragments_have_provider_parity_in_shared_component(runti
         assert bodies == ["\n".join(FRAGMENTS)] * 2
     finally:
         parts[1].close()
+
+
+@pytest.mark.parametrize("position", ["old", "inside", "equal", "later"])
+def test_suppressed_event_needs_proof_it_follows_the_entire_turn(runtime, position):
+    from test_ycloud_live import post
+
+    _, app, generator, api = runtime
+    client = TestClient(app)
+    first = event(identity="question", text={"body": "Pode me ajudar?"})
+    post(client, first).raise_for_status()
+    last = first
+    if position != "old":
+        last = event(identity="detail", text={"body": "Tenho outra dúvida."})
+        post(client, last).raise_for_status()
+    assert process_ready(app) is not None
+    delayed = event(identity="delayed", text={"body": "Uma correção."})
+    if position == "old":
+        # A current signature on a message older than the admission cutoff.
+        source = datetime.fromisoformat(first["createTime"]) - timedelta(minutes=10)
+        delayed["createTime"] = source.isoformat()
+    else:
+        client.post("/ops/pause", headers=AUTH).raise_for_status()
+        source = datetime.fromisoformat(last["createTime"])
+        if position == "inside":
+            source -= timedelta(microseconds=1)
+        if position == "later":
+            source = datetime.fromisoformat(delayed["createTime"])
+    delayed["whatsappInboundMessage"]["sendTime"] = source.isoformat()
+    for _ in range(2):
+        post(client, delayed).raise_for_status()
+    with app.state.store._connect() as db:
+        assert db.execute(
+            "SELECT p.state FROM message_processing p JOIN messages m "
+            "ON m.id=p.inbound_message_id WHERE m.provider_message_id='wamid.delayed'"
+        ).fetchall() == [("suppressed",)]
+        expected = "cancelled" if position == "later" else "pending"
+        assert db.execute(
+            "SELECT state,attempt_count,first_submission_at FROM outbound_deliveries"
+        ).fetchall() == [(expected, 0, None)]
+        assert db.execute("SELECT count(*) FROM waha_message_batches").fetchone() == (
+            1 if position == "old" else 2,
+        )
+    assert len(generator.contexts) == 1 and not api.sent
+
+
+def test_unproven_or_unrelated_suppressed_messages_cannot_cancel(runtime):
+    _, app, _, api = runtime
+    store = app.state.store
+    first = receive(app, "Posso perguntar?", "current")
+    generated = finish(app, first)
+    TestClient(app).post("/ops/pause", headers=AUTH).raise_for_status()
+    raw = event(identity="missing-source")
+    message = adapter().receive(wire(raw)).events[0]
+    missing = replace(message, metadata=replace(message.metadata, message_occurred_at=None))
+    store.record_webhook_events((missing,), require_message_provenance=True)
+    receive(app, "Outro assunto", "different", customer="+15550001000")
+    assert (
+        store.get_delivery_for_inbound(generated.inbound_message_id).state is DeliveryState.PENDING
+    )
+    assert not api.sent
