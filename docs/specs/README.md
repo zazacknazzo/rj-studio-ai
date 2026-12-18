@@ -1,5 +1,6 @@
 # Version Specifications
 
+- [Lívia · S2](LIVIA-S2.md) · integração local da issue 23.
 - [Lívia · S0 e S1](LIVIA-S0-S1.md) · preparação local e prévia comum da issue 22.
 - [V1 inbound audio](V1-inbound-audio.md): owner authorized on2026-12-07;
   bounded transcription, shared BRL50 budget, physical acceptance pending.

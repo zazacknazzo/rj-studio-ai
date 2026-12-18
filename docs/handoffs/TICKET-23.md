@@ -1,0 +1,24 @@
+# Handoff · issue 23 · S2
+
+Origin https://github.com/zazacknazzo/rj-studio-ai.git
+Base aprovada codex/livia-piloto-s0-s1 em 42a147b679ce337a88f90cc582b0bb0ef2f335dc.
+Escritor exclusivo nesta sessão em codex/livia-piloto-s2-integracao, confirmado
+pelo proprietário. Reconfirmar na troca de conta. Não descartar WIP ou forçar push.
+Somente produto comum, Mac e tráfego sintético. Sem Acer, produção, APIs
+comerciais, WhatsApp real, deploy, merge ou S3. AUD-01 aberto, AR-02 restrito,
+f409755 sem equivalência provada.
+
+## CP0 · contrato antes do código
+
+18/12, Mac arm64 Python 3.14.7. Origin, worktrees, status limpo e fetch
+conferidos, 0/0 na base acima e sem S2 identificada. Lidos #23, AGENTS,
+handoff e relatório 22 e guia 21 em fb17f4e. Mapa e critérios em
+[spec](../specs/LIVIA-S2.md). Instalação limpa ci.lock e editable sem deps.
+pip check passou. Reproduzidos 22 testes em 13,15 s com o comando abaixo.
+Próximo passo após verificar origin e repetir o teste é iniciar a sessão isolada.
+
+```sh
+git fetch origin && git status -sb && git rev-list --left-right --count HEAD...origin/codex/livia-piloto-s2-integracao && git rev-parse HEAD origin/codex/livia-piloto-s2-integracao
+p=.venv/bin/python
+"$p" scripts/check_telnyx_offline.py --python "$p" -- tests/test_ycloud_batching.py tests/test_independent_review_regressions.py tests/test_waha_intake_supersession.py
+```
