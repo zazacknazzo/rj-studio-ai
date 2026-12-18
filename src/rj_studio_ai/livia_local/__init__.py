@@ -2,13 +2,18 @@
 
 import fcntl
 import secrets
+import sqlite3
 import time
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
+from rj_studio_ai.persistence import PersistenceUnavailable
+
+from .pipeline import Command, Pump, execute
 from .state import LocalStore
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -28,12 +33,20 @@ def create_app(directory: Path):
         raise
     store = LocalStore(directory)
 
+    pump = Pump(store)
+
     @asynccontextmanager
     async def lifespan(app):
         with lease:
-            yield
+            pump.thread.start()
+            try:
+                yield
+            finally:
+                pump.stop.set()
+                pump.thread.join()
 
     app = FastAPI(lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
+    app.state.model = pump.model
     app.state.ticket = secrets.token_urlsafe(32)
     expires = time.monotonic() + 8 * 3600
 
@@ -49,7 +62,10 @@ def create_app(directory: Path):
                 auth, ("Bearer " + app.state.ticket).encode()
             ):
                 return Response(status_code=401)
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except (sqlite3.Error, PersistenceUnavailable):
+            return Response(status_code=503)
         response.headers.update(
             {
                 "Cache-Control": "no-store",
@@ -78,5 +94,13 @@ def create_app(directory: Path):
     @app.get("/api/state")
     def state():
         return store.view()
+
+    @app.post("/api/action")
+    def action(command: Command):
+        source = datetime.now(UTC)
+        try:
+            return execute(store, command, source)
+        except ValueError:
+            raise HTTPException(409, "review_required") from None
 
     return app

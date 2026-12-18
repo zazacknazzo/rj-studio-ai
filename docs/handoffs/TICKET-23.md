@@ -44,3 +44,16 @@ esperado antes de CP2. Dois testes de modelo S1 passaram. Porta 4182 ocupada,
 prévia conferida separadamente em 4282. Escrita, jornada e falhas pendentes.
 Próximo comando após conferir divergência
 `.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_local.py`.
+
+## CP2 · processamento e comandos
+
+CP1 verificado em 7a9ac16c8205c8abb7515289271913eee865d9c7.
+Ingressos sintéticos, agrupamento, contexto, adaptador Responses com transporte
+em memória, outbox capturada e comandos humanos. Primeiro teste revelou que
+o plano legado acrescentava convite de agendamento. Usado plano agentic
+suportado pelo núcleo, mantendo validação e composição de fatos. Oito testes
+locais passaram em 10,40 s, incluindo escrita falha, corrida, atraso e áudio
+sem prlimit. Linux isolado em 7499fb6 passou 2.878 testes em 289,71 s.
+Interface de escrita e revisão ainda pendentes. Próximo comando após conferir
+a branch remota
+`.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_local.py`.
