@@ -44,3 +44,4 @@ Add an ADR only for a hard-to-reverse choice that would be surprising without it
 - [0028 — Usage confirmado e wire nativo compacto](0028-ycloud-confirmed-usage-and-native-wire.md): crédito idempotente da sobra e eficiência sem cortar contexto aprovado.
 
 - [0030 — Relógio do envelope YCloud](0030-ycloud-bounded-envelope-clock-skew.md): tolerância limitada somente no envelope; fonte original, retomada e janela preservadas.
+- [0033 · Isolamento local S3](0033-livia-local-isolation.md)
