@@ -178,6 +178,7 @@ const actions = {
   release: "Devolver à Lívia",
 };
 function composer(action) {
+  if (snapshot?.writable === false) return "";
   const customer = action === "customer";
   return `<div class="compose">
     <label for="${action}">${customer ? "Cliente de teste" : "Sua resposta manual"}</label>
@@ -192,7 +193,7 @@ function starter() {
     : "";
 }
 function thread(chat, from) {
-  const step = integrated ? chat.action : demo.nextAction(chat);
+  const step = snapshot?.writable === false ? null : integrated ? chat.action : demo.nextAction(chat);
   const paused = chat.control !== "auto";
   const issue = chat.issue;
   return `<a class="back" href="#${from}">${icon("back")}${pages[from]}</a>
@@ -208,7 +209,7 @@ function thread(chat, from) {
         }
         <h3>Próxima ação</h3>
         <p>${
-          !step
+          snapshot?.writable === false ? "Acesso somente para leitura." : !step
             ? "Ação bloqueada. Confira a conexão e o estado da conversa."
             : step === "take"
               ? paused
@@ -251,7 +252,31 @@ function page(key) {
   }</p>
     ${isQueue ? "" : starter()}<section class="panel">${list(isQueue)}</section>`;
 }
+function clearSession() {
+  sequence++;
+  sessionStorage.removeItem("livia.operator");
+  snapshot = current = reviewedRevision = undefined;
+  chats = [];
+  warning = drafts.customer = drafts.manual = "";
+  sending = false;
+  dialog.close();
+  dialog.replaceChildren();
+  document.getElementById("notice").textContent = "";
+  mode = "login";
+}
+function leave() {
+  clearSession();
+  history.replaceState(null, "", "#inicio");
+  render();
+}
 function render() {
+  if (integrated) {
+    if (mode === "login") clearSession();
+    const badge = document.querySelector(".demo");
+    if (snapshot?.company)
+      badge.outerHTML = `<button class="demo local" data-action="logout">${safe(snapshot.company)} · Sair</button>`;
+    else badge.outerHTML = '<span class="demo local">Teste local · IA simulada</span>';
+  }
   const focus = document.activeElement;
   const editing = focus instanceof HTMLTextAreaElement;
   const [route, id] = location.hash.slice(1).split("/");
@@ -276,7 +301,7 @@ function render() {
       intro +
       empty(
         "Entre como operador",
-        "Abra o arquivo Entrar.html desta execução. Após reiniciar, use o novo arquivo. Se a sessão de oito horas expirou, encerre e reabra a aplicação.",
+        "Abra o arquivo privado de entrada desta execução. Após reiniciar, use o novo arquivo. Se a sessão de oito horas expirou, encerre e reabra a aplicação.",
       );
   } else if (unavailable) {
     main.innerHTML =
@@ -333,6 +358,7 @@ document.addEventListener("click", (e) => {
   const button = e.target.closest("button");
   if (!button) return;
   const action = button.dataset.action;
+  if (integrated && action === "logout") return leave();
   if (action === "skip") return main.focus();
   if (integrated && action === "normal") return refresh();
   if (integrated && action === "dismiss") {
@@ -370,7 +396,7 @@ document.addEventListener("click", (e) => {
   (main.querySelector(".control button") || main).focus({ preventScroll: true });
 });
 window.addEventListener("hashchange", () => {
-  if (integrated && location.hash.startsWith("#operador=")) return location.reload();
+  if (integrated && location.hash.startsWith("#operador=")) { clearSession(); render(); return location.reload(); }
   dialog.close();
   if (integrated) document.activeElement.blur();
   render();
@@ -406,11 +432,12 @@ async function submit(action) {
   }
   const route = location.hash;
   sending = true;
-  sequence++;
+  const generation = ++sequence;
   warning = "";
   render();
   try {
     const result = await api.request(command);
+    if (sequence !== generation) return;
     adopt(result);
     if (action === "take" || action === "resolve") lastControl = performance.now();
     if (command.text) drafts[action] = "";
@@ -424,6 +451,7 @@ async function submit(action) {
     if (route === location.hash && !current && action === "customer")
       location.hash = "conversas/" + chats[0].id;
   } catch (error) {
+    if (sequence !== generation) return;
     if (error.message === "401") mode = "login";
     else if (error.message === "409")
       warning = "A conversa mudou. Revise o histórico antes de agir.";
@@ -433,6 +461,7 @@ async function submit(action) {
       if (command.text) drafts[action] = "";
     }
   } finally {
+    if (sequence !== generation) return;
     sending = false;
     render();
     if (warning) main.querySelector(".alert")?.scrollIntoView();
@@ -489,6 +518,18 @@ async function refresh() {
   }
 }
 if (integrated) {
+  window.addEventListener("pagehide", () => {
+    sequence++;
+    main.replaceChildren();
+    nav.replaceChildren();
+    dialog.replaceChildren();
+    document.getElementById("notice").textContent = "";
+    document.querySelector(".demo").textContent = "";
+    document.title = "Lívia";
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) location.reload();
+  });
   refresh();
   setInterval(refresh, 1200);
 }

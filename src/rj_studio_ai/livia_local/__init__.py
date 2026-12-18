@@ -49,10 +49,34 @@ def create_app(directory: Path):
                 pump.stop.set()
                 pump.thread.join()
 
-    app = FastAPI(lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
+    def authorize(request):
+        auth = request.headers.get("authorization", "").encode()
+        return time.monotonic() < expires and secrets.compare_digest(
+            auth, ("Bearer " + app.state.ticket).encode()
+        )
+
+    app = surface(lifespan, ORIGIN, authorize)
     app.state.model = pump.model
     app.state.ticket = secrets.token_urlsafe(32)
     expires = time.monotonic() + 8 * 3600
+
+    @app.get("/api/state")
+    def state():
+        return store.view()
+
+    @app.post("/api/action")
+    def action(command: Command):
+        source = datetime.now(UTC)
+        try:
+            return execute(store, command, source)
+        except ValueError:
+            raise HTTPException(409, "review_required") from None
+
+    return app
+
+
+def surface(lifespan, origin, authorize):
+    app = FastAPI(lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -61,16 +85,12 @@ def create_app(directory: Path):
             for k in ("host", "origin", "authorization", "content-length", "content-type")
         ):
             return Response(status_code=400)
-        if "http://" + request.headers.get("host", "") != ORIGIN:
+        if "http://" + request.headers.get("host", "") != origin:
             return Response(status_code=403)
-        if request.method != "GET" and request.headers.get("origin") != ORIGIN:
+        if request.method != "GET" and request.headers.get("origin") != origin:
             return Response(status_code=403)
-        if request.url.path.startswith("/api/"):
-            auth = request.headers.get("authorization", "").encode()
-            if time.monotonic() >= expires or not secrets.compare_digest(
-                auth, ("Bearer " + app.state.ticket).encode()
-            ):
-                return Response(status_code=401)
+        if request.url.path.startswith("/api/") and not authorize(request):
+            return Response(status_code=401)
         if request.method == "POST":
             size = request.headers.get("content-length", "")
             if not size.isdecimal() or len(size) > 5 or int(size) > 8192:
@@ -103,17 +123,5 @@ def create_app(directory: Path):
         if asset not in {"app.js", "style.css", "integrated.js"}:
             return Response(status_code=404)
         return FileResponse(ASSETS / asset)
-
-    @app.get("/api/state")
-    def state():
-        return store.view()
-
-    @app.post("/api/action")
-    def action(command: Command):
-        source = datetime.now(UTC)
-        try:
-            return execute(store, command, source)
-        except ValueError:
-            raise HTTPException(409, "review_required") from None
 
     return app

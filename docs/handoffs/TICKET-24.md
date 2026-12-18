@@ -32,3 +32,15 @@ Guia fb17f4e, mapa na spec e ADR 0033. Git HTTPS local sem login de escrita,
 publicação pelo conector GitHub com pré-condição de SHA e verificação da árvore.
 Implementação pendente. Próximo comando após conferência e reprodução acima
 `cat src/rj_studio_ai/livia_local/__init__.py preview/livia/integrated.js` para CP1.
+
+## CP1
+
+CP0 confirmado em e98a5d484e06dbe8e36e7ef42e513ec60411e624.
+Seis credenciais efêmeras, verificação de vínculo, canal, validade, leitura,
+limpeza da interface e defesa contra respostas antigas. Composição ainda
+sem escrita, execução ou inicialização de entrega. Não usar bancos deste
+checkpoint para o CP2. Mac, 13 testes passaram em 14,96 s. Sintaxe JS OK,
+Ruff corrigido após SIM102. Revisão independente de arquitetura recomenda
+vincular admissão e captura, preservar pausas e contar cada tentativa.
+Próximo comando para CP2 e regressão de S2
+`.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_companies.py tests/test_livia_local.py`.
