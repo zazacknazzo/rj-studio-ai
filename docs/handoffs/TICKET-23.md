@@ -22,3 +22,13 @@ git fetch origin && git status -sb && git rev-list --left-right --count HEAD...o
 p=.venv/bin/python
 "$p" scripts/check_telnyx_offline.py --python "$p" -- tests/test_ycloud_batching.py tests/test_independent_review_regressions.py tests/test_waha_intake_supersession.py
 ```
+
+## CP0 · composição
+
+Contrato conferido no origin em 7499fb6d0173d870d776921887eb084cfb00ecf2.
+Servidor dedicado em 127.0.0.1:4183, diretório privado, processo único,
+credencial aleatória por execução e validade de oito horas. Teste de
+isolamento e autenticação passou após falhar por módulo ainda ausente.
+A suíte Linux da base iniciou em Docker sem rede. Interface ainda em WIP,
+não operar até CP2. Próximo comando após conferir divergência
+`.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_local.py`.
