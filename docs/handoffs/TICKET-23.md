@@ -32,3 +32,15 @@ isolamento e autenticação passou após falhar por módulo ainda ausente.
 A suíte Linux da base iniciou em Docker sem rede. Interface ainda em WIP,
 não operar até CP2. Próximo comando após conferir divergência
 `.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_local.py`.
+
+## CP1 · leitura integrada
+
+CP0 servidor verificado em 5b61710134ec8fefee0f4d2673c356cd7121f978.
+Seis telas compartilham estado SQLite e configuração sintética validada.
+Prévia carrega model.js apenas no modo estático. Duas verificações offline
+passaram após a falha inicial de contadores ausentes. Chrome 158 no Mac
+abriu a sessão integrada com lista vazia e executor indisponível, como
+esperado antes de CP2. Dois testes de modelo S1 passaram. Porta 4182 ocupada,
+prévia conferida separadamente em 4282. Escrita, jornada e falhas pendentes.
+Próximo comando após conferir divergência
+`.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_local.py`.

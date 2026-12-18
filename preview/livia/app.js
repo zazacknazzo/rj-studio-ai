@@ -1,4 +1,16 @@
-import { example, change, nextAction, pending, queue } from "./model.js";
+const integrated = document.body.hasAttribute("data-integrated");
+const api = integrated ? await import("./integrated.js") : null;
+const demo = integrated ? null : await import("./model.js");
+const pending = integrated ? (chat) => chat.pending : demo.pending;
+const queue = integrated
+  ? (list) => list.filter(pending).sort((a, b) => a.issue.since - b.issue.since)
+  : demo.queue;
+const safe = integrated ? api.escapeText : (text) => text;
+let snapshot;
+if (integrated) {
+  const badge = document.querySelector(".demo");
+  badge.outerHTML = '<span class="demo local">Teste local · IA simulada</span>';
+}
 
 const paths = {
   inicio: "M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z",
@@ -33,19 +45,19 @@ const secondary = ["conhecimento", "personalidade", "conexoes"];
 const main = document.querySelector("main");
 const nav = document.querySelector("nav");
 const dialog = document.querySelector("dialog");
-let chats = example();
+let chats = integrated ? [] : demo.example();
 let updated = Date.now();
-let mode = "normal";
+let mode = integrated ? "loading" : "normal";
 let current;
 const clock = (at) =>
   new Date(at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-const active = () => chats.filter((c) => c.control === "auto").length;
+const active = () => integrated ? snapshot.counts.active : chats.filter((c) => c.control === "auto").length;
 const count = (n) => `<span class="count">${n}</span>`;
 const link = (
   key,
   selected,
 ) => `<a href="#${key}" class="${secondary.includes(key) ? "secondary" : key}"
-  ${selected ? 'aria-current="page"' : ""}>${icon(key)}${pages[key]}${key === "pendencias" ? count(queue(chats).length) : ""}</a>`;
+  ${selected ? 'aria-current="page"' : ""}>${icon(key)}${pages[key]}${key === "pendencias" ? count(snapshot?.counts.pending ?? queue(chats).length) : ""}</a>`;
 
 function wait(at) {
   const min = Math.floor((Date.now() - at) / 60000);
@@ -59,14 +71,14 @@ function avatar(chat) {
   return `<span class="avatar ${chat.id}" aria-hidden="true">${initials}</span>`;
 }
 function label(chat) {
-  return { auto: "Com Lívia", waiting: "Aguardando", human: "Com você" }[chat.control];
+  return { auto: "Com Lívia", waiting: "Aguardando", human: "Com você", blocked: "Bloqueada" }[chat.control];
 }
 function row(chat, inQueue = false) {
   const last = chat.messages.at(-1);
   return `<a class="row" href="#${inQueue ? "pendencias" : "conversas"}/${chat.id}">
     ${avatar(chat)}
     <span class="summary"><strong>${chat.name}</strong>
-      <span class="excerpt">${inQueue ? chat.issue.reason : last.text}</span>
+      <span class="excerpt">${inQueue ? safe(chat.issue.reason) : safe(last.text)}</span>
     </span>
     <span class="end">${inQueue ? wait(chat.issue.since) : `<time>${clock(last.at)}</time><small class="${chat.control}">${label(chat)}</small>`}</span>
     ${icon("right")}
@@ -97,7 +109,7 @@ function section(inQueue) {
 }
 
 function status() {
-  const paused = chats.length - active();
+  const paused = snapshot?.counts.paused ?? chats.length - active();
   return `<aside class="status">
     <div class="voice">${Array.from(
       { length: 12 },
@@ -105,8 +117,8 @@ function status() {
         `<svg viewBox="0 0 300 72" preserveAspectRatio="none" aria-hidden="true">
         <path d="M-1 ${55 - i * 2} C80 ${60 - i * 6} 94 ${-45 + i * 7} 160 ${34 + i * 2} S246 ${75 - i * 7} 301 ${19 + i * 2}"/></svg>`,
     ).join("")}</div>
-    <h2><i></i>${mode === "offline" ? "Sem conexão" : "Lívia ativa"}</h2>
-    <p>${mode === "offline" ? "Exibindo o último estado conhecido." : "Atendimento automático no WhatsApp simulado."}</p>
+    <h2><i></i>${mode === "offline" ? "Sem conexão" : snapshot?.status ?? "Lívia ativa"}</h2>
+    <p>${mode === "offline" ? "Exibindo o último estado conhecido." : integrated ? "Modelo simulado · sem WhatsApp real." : "Atendimento automático no WhatsApp simulado."}</p>
     <dl><div><dt>Com a Lívia</dt><dd>${active()}</dd></div>
     <div><dt>IA pausada</dt><dd>${paused}</dd></div></dl>
     <a href="#conexoes">Ver conexão ${icon("right")}</a>
@@ -144,7 +156,7 @@ const reviews = {
 };
 function review(key) {
   return `<p class="intro">Prévia de leitura · ${key === "conexoes" ? "Conexão real indisponível" : "Edição e publicação indisponíveis"}</p>
-    <section class="panel review">${reviews[key].map(([title, text]) => `<div><h2>${title}</h2><p>${text}</p></div>`).join("")}</section>`;
+    <section class="panel review">${(integrated ? snapshot.reviews : reviews)[key].map(([title, text]) => `<div><h2>${safe(title)}</h2><p>${safe(text)}</p></div>`).join("")}</section>`;
 }
 
 const actions = {
@@ -153,7 +165,7 @@ const actions = {
   release: "Devolver à Lívia",
 };
 function thread(chat, from) {
-  const step = nextAction(chat);
+  const step = integrated ? chat.action : demo.nextAction(chat);
   const paused = chat.control !== "auto";
   const issue = chat.issue;
   return `<a class="back" href="#${from}">${icon("back")}${pages[from]}</a>
@@ -164,12 +176,12 @@ function thread(chat, from) {
         ${
           issue
             ? `<div class="reason"><small>${pending(chat) ? "Pendência aberta" : "Pendência resolvida"}</small>
-          <h2>${issue.reason}</h2>${pending(chat) ? `<p>Desde ${clock(issue.since)} · ${wait(issue.since)}</p>` : ""}</div>`
+          <h2>${safe(issue.reason)}</h2>${pending(chat) ? `<p>Desde ${clock(issue.since)} · ${wait(issue.since)}</p>` : ""}</div>`
             : ""
         }
         <h3>Próxima ação</h3>
         <p>${
-          step === "take"
+          !step ? "Ação bloqueada. Confira a conexão e o estado da conversa." : step === "take"
             ? paused
               ? "Assuma para cuidar desta pendência."
               : "Ao assumir, você pausa a Lívia nesta conversa."
@@ -177,12 +189,12 @@ function thread(chat, from) {
               ? issue.next + " Resolver mantém a IA pausada."
               : "A IA continua pausada. Ao devolver, a Lívia só atenderá novas mensagens."
         }</p>
-        <button class="primary" data-action="${step}" ${mode === "offline" ? "disabled" : ""}>${actions[step]}</button>
+        ${step ? `<button class="primary" data-action="${step}" ${mode === "offline" ? "disabled" : ""}>${actions[step]}</button>` : ""}
       </section>
       <section class="panel history"><h2>Histórico</h2>${chat.messages
         .map(
           (m) =>
-            `<div class="bubble ${m.author === "Lívia" ? "reply" : ""}"><strong>${m.author}</strong><p>${m.text}</p><time>${clock(m.at)}</time></div>`,
+            `<div class="bubble ${m.author === "Lívia" ? "reply" : ""}"><strong>${m.author}</strong><p>${safe(m.text)}</p><time>${clock(m.at)}</time></div>`,
         )
         .join("")}
         <small>Somente leitura · envio indisponível</small></section>
@@ -207,7 +219,7 @@ function render() {
   const [route, id] = location.hash.slice(1).split("/");
   const key = Object.hasOwn(pages, route) ? route : "inicio";
   current = ["pendencias", "conversas"].includes(key) && chats.find((c) => c.id === id);
-  const unavailable = ["error", "loading"].includes(mode);
+  const unavailable = ["error", "loading", "login"].includes(mode);
   nav.innerHTML = Object.keys(pages)
     .map((k) => link(k, k === key || (k === "mais" && secondary.includes(key))))
     .join("");
@@ -220,13 +232,15 @@ function render() {
       ? `<div class="alert" role="alert">Sem conexão · ações pausadas
     <button data-action="normal">Reconectar</button></div>`
       : "";
-  if (unavailable) {
+  if (mode === "login") {
+    main.innerHTML = intro + empty("Entre como operador", "Abra o arquivo Entrar.html desta execução. A sessão termina ao reiniciar ou após oito horas.");
+  } else if (unavailable) {
     main.innerHTML =
       intro +
       `<div class="panel empty" role="status"><h2>${
         mode === "error" ? "Não foi possível carregar os dados" : "Carregando conversas…"
       }</h2>
-      <button data-action="normal">${mode === "error" ? "Tentar novamente" : "Concluir simulação"}</button></div>`;
+      ${integrated && mode === "loading" ? "" : `<button data-action="normal">${mode === "error" ? "Tentar novamente" : "Concluir simulação"}</button>`}</div>`;
   } else {
     main.innerHTML = offline + (current ? thread(current, key) : intro + page(key));
   }
@@ -262,14 +276,16 @@ document.addEventListener("click", (e) => {
   if (!button) return;
   const action = button.dataset.action;
   if (action === "skip") return main.focus();
+  if (integrated && action === "normal") return refresh();
   if (action === "demo") return openDialog(false);
   if (action === "close") return dialog.close();
   if (action === "release") return openDialog(true);
   const confirmed = action === "confirm" && dialog.open;
   if (dialog.open) dialog.close();
+  if (integrated) return;
   if (["take", "resolve"].includes(action) || confirmed) {
     if (mode !== "normal" || !current) return;
-    const next = change(current, confirmed ? "release" : action);
+    const next = demo.change(current, confirmed ? "release" : action);
     chats = chats.map((c) => (c === current ? next : c));
     document.querySelector("#notice").textContent = {
       take: "Você assumiu. IA pausada.",
@@ -277,7 +293,7 @@ document.addEventListener("click", (e) => {
       confirm: "Devolvida à Lívia para novas mensagens.",
     }[action];
   } else {
-    if (action === "reset" || mode === "empty") chats = example();
+    if (action === "reset" || mode === "empty") chats = demo.example();
     if (action === "empty") chats = [];
     mode = action === "reset" ? "normal" : action;
     if (action === "reset") location.hash = "inicio";
@@ -300,3 +316,35 @@ setInterval(() => {
     });
 }, 30000);
 render();
+
+let fetching = false;
+async function refresh() {
+  if (fetching || mode === "login") return;
+  fetching = true;
+  try {
+    const next = await api.request();
+    updated = Date.now();
+    if (mode !== "normal" || JSON.stringify(next) !== JSON.stringify(snapshot)) {
+      snapshot = next;
+      chats = next.chats;
+      mode = "normal";
+      render();
+    } else {
+      const stamp = main.querySelector(".heading small");
+      if (stamp) stamp.textContent = "Atualizado às " + clock(updated);
+    }
+  } catch (error) {
+    const next = error.message === "401" ? "login" : snapshot ? "offline" : "error";
+    if (mode !== next) {
+      mode = next;
+      dialog.close();
+      render();
+    }
+  } finally {
+    fetching = false;
+  }
+}
+if (integrated) {
+  refresh();
+  setInterval(refresh, 1200);
+}

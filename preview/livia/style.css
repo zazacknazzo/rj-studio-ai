@@ -775,3 +775,13 @@ html {
     scroll-padding-bottom: 12px;
   }
 }
+
+.local {
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+.bubble p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

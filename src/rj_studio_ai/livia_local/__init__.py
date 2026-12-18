@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from rj_studio_ai.persistence import SqliteConversationStore
+from .state import LocalStore
 
 ROOT = Path(__file__).resolve().parents[3]
 ASSETS = ROOT / "preview/livia"
@@ -26,8 +26,7 @@ def create_app(directory: Path):
     except OSError:
         lease.close()
         raise
-    store = SqliteConversationStore(directory / "synthetic.sqlite")
-    store.initialize()
+    store = LocalStore(directory)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -72,17 +71,12 @@ def create_app(directory: Path):
 
     @app.get("/{asset}")
     def static(asset: str):
-        if asset not in {"app.js", "style.css", "model.js"}:
+        if asset not in {"app.js", "style.css", "integrated.js"}:
             return Response(status_code=404)
         return FileResponse(ASSETS / asset)
 
     @app.get("/api/state")
     def state():
-        with store._connect() as db:
-            return {
-                "chats": [
-                    row[0] for row in db.execute("SELECT opaque_id FROM conversation_operation_ids")
-                ]
-            }
+        return store.view()
 
     return app

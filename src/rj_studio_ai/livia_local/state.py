@@ -1,0 +1,157 @@
+"""Read model shared by the six screens, under the local writer lock."""
+
+from datetime import datetime
+from hashlib import sha256
+from pathlib import Path
+from threading import RLock
+from types import SimpleNamespace
+
+from rj_studio_ai.knowledge_versions import KnowledgeDocument, canonical
+from rj_studio_ai.operational_intelligence import MessageBatchingMixin
+from rj_studio_ai.persistence import SqliteConversationStore
+
+REASONS = {
+    "explicit_human_request": "Pediu atendimento humano",
+    "relevant_complaint": "Reclamação",
+    "payment_problem": "Problema com pagamento",
+    "generation_unavailable": "Falha ao gerar resposta",
+    "unavailable_knowledge": "Informação sem confirmação",
+    "unsupported_critical_claim": "Informação sem confirmação",
+    "legal_threat": "Revisão jurídica necessária",
+}
+
+
+class Profile:
+    def __init__(self):
+        self.document = KnowledgeDocument.model_validate_json(
+            Path(__file__).with_name("profile.json").read_bytes()
+        )
+
+    def snapshot(self):
+        return {"id": 1, "document": self.document.model_dump(mode="json")}
+
+    def reviews(self, status):
+        tone = self.document.personality
+        return {
+            "conhecimento": [
+                [f.topic, f.statement] for f in self.document.facts if f.status == "approved"
+            ]
+            or [["Conhecimento", "Sem fatos aprovados."]],
+            "personalidade": [
+                ["Tom de voz", tone.tone.capitalize()],
+                ["Como responder", tone.strategy or "Sem orientação adicional."],
+                ["Extensão", tone.length.capitalize()],
+                ["Emojis", tone.emojis.capitalize()],
+                [
+                    "Exemplos",
+                    "Sem exemplos cadastrados."
+                    if not tone.examples
+                    else " ".join(e.response for e in tone.examples),
+                ],
+            ],
+            "conexoes": [
+                ["WhatsApp", "Canal real indisponível. Nenhuma conta vinculada."],
+                ["Simulação local", status],
+                ["Modelo simulado", "OpenAI Responses · determinístico e sem acesso externo."],
+            ],
+        }
+
+
+def millis(iso):
+    return int(datetime.fromisoformat(iso).timestamp() * 1000)
+
+
+class LocalStore(MessageBatchingMixin, SqliteConversationStore):
+    batching_provider = "synthetic"
+
+    def __init__(self, directory):
+        super().__init__(directory / "synthetic.sqlite")
+        self.journal = SimpleNamespace(lock=RLock())
+        self.profile = Profile()
+        self.pause_file = directory / "PAUSA"
+        self.running = False
+        self.initialize()
+
+    def available(self):
+        return self.running and not self.pause_file.exists()
+
+    def view(self):
+        with self.journal.lock, self._connect() as db:
+            ready = self.available()
+            status = (
+                "Simulação ativa"
+                if ready
+                else "Simulação pausada"
+                if self.pause_file.exists()
+                else "Executor indisponível"
+            )
+            chats = [
+                self._chat(db, number, opaque, ready)
+                for number, opaque in db.execute(
+                    "SELECT conversation_id,opaque_id FROM conversation_operation_ids"
+                )
+            ]
+            active = sum(c["control"] == "auto" for c in chats)
+            counts = dict(
+                active=active, paused=len(chats) - active, pending=sum(c["pending"] for c in chats)
+            )
+            return dict(
+                chats=chats,
+                counts=counts,
+                ready=ready,
+                status=status,
+                reviews=self.profile.reviews(status),
+            )
+
+    def _chat(self, db, number, opaque, ready):
+        control = self.get_automation_state(opaque)
+        paused = control["paused"]
+        blocked = control["unresolved_delivery"] or control["in_flight_possible"]
+        pending = control["handoff_active"]
+        issue = None
+        row = db.execute(
+            "SELECT reason_code,activated_at FROM conversation_handoffs WHERE conversation_id=?",
+            (number,),
+        ).fetchone()
+        if row and (paused or pending):
+            issue = dict(
+                reason=REASONS.get(row[0], "Revisão pela equipe · " + row[0]),
+                since=millis(row[1]),
+                resolved=not pending,
+                next="Confira o histórico antes de resolver.",
+            )
+        history = db.execute(
+            """
+            SELECT m.created_at, CASE m.direction WHEN 'inbound' THEN 'Cliente'
+                ELSE 'Lívia' END, m.body, m.provider_message_id
+            FROM messages m LEFT JOIN outbound_deliveries d ON d.outbound_message_id=m.id
+            WHERE m.conversation_id=? AND (m.direction='inbound' OR d.state='accepted')
+            UNION ALL SELECT received_at,'Você',body,provider_message_id
+            FROM human_message_context WHERE conversation_id=? ORDER BY 1
+        """,
+            (number, number),
+        ).fetchall()
+        messages = [
+            dict(at=millis(at), author=author, text=text) for at, author, text, _ in history
+        ]
+        revision = sha256(canonical([control, history, ready, row]).encode()).hexdigest()
+        action = "take" if not paused else "resolve" if pending else "release"
+        if paused and (blocked or (not pending and not ready)):
+            action = None
+        return dict(
+            id=opaque,
+            name="Cliente de teste",
+            messages=messages,
+            issue=issue,
+            pending=pending,
+            action=action,
+            review=revision,
+            manual=paused and not blocked,
+            control="human"
+            if paused
+            else "waiting"
+            if pending
+            else "blocked"
+            if blocked or not ready
+            else "auto",
+        )
