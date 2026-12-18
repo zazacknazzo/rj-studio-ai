@@ -106,3 +106,20 @@ Capturas sintéticas selecionadas em docs/evidence/livia-s3. Roteiro em
 docs/operations/livia-s3-teste.md. Sem tokens. Linux final e carga de 12
 contatos por empresa em curso. Próximo comando após liberar 4184
 `./scripts/livia-s3.command iniciar`. Verificar seis entradas e parada.
+
+## CP4 · entrega para auditoria
+
+Evidência visual conferida em c7eefcd30d16b601868c61406d6179e40ecabbcd.
+Código final ef14a0eb8e5cb84adfaf1bec7d1e8e32af2599a4, Linux 2.901
+aprovações nos quatro grupos, áudio protegido. Carga de 144 capturas em
+26,55 s sem erro. Aplicação 4184 iniciada, segunda inicialização reutilizada,
+parada e reinício testados. Seis acessos verificados em Chrome e seis
+anteriores recusados. A entrega usa bases vazias. [Relatório e comandos](../operations/livia-s3.md)
+e [roteiro](../operations/livia-s3-teste.md). Nenhum WIP de código.
+Sem autorização de ativação, S4 ou merge. AUD-01 aberto e AR-02 restrito.
+O último commit registra documentação e métricas. Obtenha a SHA do origin.
+
+Próxima ação após confirmação humana, conferência do topo deste arquivo e
+reprodução do teste da S2 em clone preparado
+`.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_companies.py`.
+Registrar a própria execução. Aguardar avaliação do orquestrador.
