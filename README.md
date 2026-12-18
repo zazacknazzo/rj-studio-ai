@@ -1,5 +1,7 @@
 # RJ Studio AI
 
+**Comece por aqui — [Lívia · visão, piloto e orientação para agentes](docs/piloto/README.md).** O conteúdo abaixo descreve a base histórica V0.1.
+
 V0.1 do atendimento de WhatsApp do RJ Studio:
 
 ```text
