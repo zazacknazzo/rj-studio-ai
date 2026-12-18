@@ -67,3 +67,19 @@ Ruff e formatação OK. Teste focado repetível no comando CP2. Ainda pendentes
 carga, Linux integral, Chrome e revisão final. Não importar arquivo do CP2.
 Próximo comando `docker image inspect livia-22-git:local` e rodar os quatro
 grupos conforme relatório S2 neste commit.
+
+## CP3 · carga e revisão
+
+Verificado 2499c217112c3af0fc180d03dfdaad547ae048a3. Linux local nessa revisão
+671 + 672 + 749 + 805 = 2.897 aprovações. Seleção do Mac 137 passaram, 1
+positivo de prlimit reservado ao Linux. Auditorias npm e pip sem alertas
+conhecidos, exceto pacote local fora do índice. Worker 29 e ponte 20 OK.
+Revisão de estabilidade identificou fila que sobreviveria ao aumento da
+quota e contenção de leitura. Suprimidos turnos ainda não iniciados sem saldo,
+reutilizada a conexão na leitura, tratada a parada do executor por falha
+de escrita, isolado link inválido. 21 testes em 47,09 s antes da verificação
+rápida de fila ociosa. Duas cargas HTTP sob concorrência de outras suítes
+com 54 aceites cada, 3,54 e 4,81/s, sem erro. JSON em docs/evidence/livia-s3.
+CP4 em andamento local. Chrome S3 passou a primeira rodada. S2 perdeu foco
+após toque duplo. Correção em validação. Repetir Linux, Mac e carga isolada.
+Próximo comando com porta 4184 livre `.venv/bin/python scripts/livia_s3_load.py`.

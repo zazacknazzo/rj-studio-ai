@@ -1,6 +1,7 @@
 """Wire-level doubles for the synthetic channel and Responses endpoint only."""
 
 import json
+import sqlite3
 from datetime import UTC, datetime
 from threading import Event, Thread
 from typing import Literal
@@ -21,7 +22,7 @@ from rj_studio_ai.domain import (
 from rj_studio_ai.livia_persona import institution
 from rj_studio_ai.llm_decision import LLMDecision
 from rj_studio_ai.operational_intelligence import VersionedContext
-from rj_studio_ai.persistence import DeliveryState
+from rj_studio_ai.persistence import DeliveryState, PersistenceUnavailable
 from rj_studio_ai.processing import ProcessingRunner
 from rj_studio_ai.providers.base import ProviderAcceptance
 from rj_studio_ai.providers.openai import OpenAIReplyGenerator
@@ -122,11 +123,16 @@ class Pump:
         self.store.running = True
         try:
             while not self.stop.wait(0.25):
+                if not self.store.delivery_enabled() or not self.store.has_work():
+                    continue
                 if self.store.available():
                     self.processing.run_once()
                 with self.store.journal.lock:
                     if self.store.delivery_enabled():
                         self.delivery.run_once()
+        except (sqlite3.Error, PersistenceUnavailable):
+            # Stop this executor. Never retry an ambiguous effect in a fresh loop.
+            self.store.permit = None
         finally:
             self.store.running = False
             institution.reset(token)

@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import RLock
 from types import SimpleNamespace
 
+from rj_studio_ai.automation_operations import automation_state
 from rj_studio_ai.knowledge_versions import KnowledgeDocument, canonical
 from rj_studio_ai.operational_intelligence import MessageBatchingMixin
 from rj_studio_ai.persistence import SqliteConversationStore
@@ -113,6 +114,17 @@ class LocalStore(MessageBatchingMixin, SqliteConversationStore):
     def customer(self, opaque):
         return "test-customer"
 
+    def has_work(self):
+        with self._connect() as db:
+            return (
+                db.execute(
+                    "SELECT 1 FROM message_processing WHERE state IN ('processing','retryable') "
+                    "UNION ALL SELECT 1 FROM outbound_deliveries "
+                    "WHERE state IN ('pending','sending','retryable') LIMIT 1"
+                ).fetchone()
+                is not None
+            )
+
     def delivery_enabled(self):
         return self.available()
 
@@ -158,13 +170,13 @@ class LocalStore(MessageBatchingMixin, SqliteConversationStore):
             )
 
     def _chat(self, db, number, opaque, ready):
-        control = self.get_automation_state(opaque)
+        control = automation_state(db, opaque)
         paused = control["paused"]
         blocked = control["unresolved_delivery"] or control["in_flight_possible"]
         pending = control["handoff_active"]
         issue = None
         row = db.execute(
-            "SELECT reason_code,activated_at FROM conversation_handoffs h "
+            "SELECT reason_code,activated_at,h.owner_token FROM conversation_handoffs h "
             "LEFT JOIN conversation_automation_controls c USING(conversation_id) "
             "WHERE conversation_id=? AND (h.active=1 OR c.resumed_at IS NULL "
             "OR h.released_at>c.resumed_at)",

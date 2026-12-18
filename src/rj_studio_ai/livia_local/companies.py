@@ -75,7 +75,17 @@ class Accounts:
         return False
 
 
-def private(directory: Path):
+def private_file(path):
+    if (
+        path.is_symlink()
+        or not path.is_file()
+        or path.stat().st_uid != os.getuid()
+        or path.stat().st_nlink != 1
+    ):
+        raise ValueError("Arquivo local inválido")
+
+
+def private(directory: Path, *, root=False):
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)
     if (
         directory.is_symlink()
@@ -84,13 +94,9 @@ def private(directory: Path):
     ):
         raise ValueError("Diretório privado obrigatório")
     for child in directory.iterdir():
-        if (
-            child.is_symlink()
-            or child.stat().st_uid != os.getuid()
-            or (not child.is_file() or child.stat().st_nlink != 1)
-            and not (child.is_dir() and child.name in CHANNELS)
-        ):
-            raise ValueError("Arquivo local inválido")
+        if root and (child.name in CHANNELS or child.name in {f"witness-{k}" for k in CHANNELS}):
+            continue
+        private_file(child)
 
 
 class Switch(BaseModel):
@@ -100,7 +106,7 @@ class Switch(BaseModel):
 
 
 def create_companies(directory: Path, settings=None):
-    private(directory)
+    private(directory, root=True)
     lease = (directory / "operator.lock").open("a")
     stores = {}
     pumps = {}
@@ -112,6 +118,9 @@ def create_companies(directory: Path, settings=None):
             folder = directory / key
             try:
                 private(folder)
+                witness = directory / f"witness-{key}"
+                if witness.exists() or witness.is_symlink():
+                    private_file(witness)
                 store = CompanyStore(
                     folder, key, CHANNELS[key], Settings.model_validate(config.get(key))
                 )

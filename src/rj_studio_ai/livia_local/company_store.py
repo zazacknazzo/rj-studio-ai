@@ -84,6 +84,19 @@ class CompanyStore(LocalStore):
                 "SELECT paused,revision,used FROM local_company"
             ).fetchone()
 
+        if self.used >= settings.limit:
+            with self._connect() as db:
+                self.suppress_waiting(db)
+
+    @staticmethod
+    def suppress_waiting(db):
+        # Never revive unstarted turns on a later increase of the local limit.
+        db.execute(
+            "UPDATE message_processing SET state='suppressed',updated_at=? "
+            "WHERE state='retryable' AND attempt_count=0",
+            (datetime.now(UTC).isoformat(),),
+        )
+
     def read_witness(self):
         try:
             value = self.witness.read_text()
@@ -148,6 +161,8 @@ class CompanyStore(LocalStore):
                     != 1
                 ):
                     raise httpx.ConnectError("Limite local")
+                if self.used + 1 == self.settings.limit:
+                    self.suppress_waiting(db)
             self.used += 1
 
     def admission(self):
@@ -181,7 +196,10 @@ class CompanyStore(LocalStore):
 
     def _chat(self, db, number, opaque, ready):
         result = super()._chat(db, number, opaque, ready)
-        result["name"] = "Cliente " + str(CONTACTS.index(self.customer(opaque)) + 1)
+        address = db.execute(
+            "SELECT customer_address FROM conversations WHERE id=?", (number,)
+        ).fetchone()[0]
+        result["name"] = "Cliente " + str(CONTACTS.index(address) + 1)
         result["review"] = sha256(
             canonical([self.channel, opaque, self.revision, result["review"]]).encode()
         ).hexdigest()

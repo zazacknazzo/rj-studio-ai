@@ -315,3 +315,45 @@ def test_failed_write_and_model_timeout_do_not_block_peers(tmp_path, monkeypatch
         assert wait_for(client, "A", 2)["pending"]
         assert 1 <= store.used <= 2
         assert api(client, "A", "summary") == dict(received=1, captured=1)
+
+
+def test_exhaustion_suppresses_waiting_turns_across_quota_increase(tmp_path):
+    root = tmp_path / "demo"
+    config = configuration()
+    config["A"]["limit"] = 1
+    with TestClient(create_companies(root, config), base_url=ORIGIN) as client:
+        for marker in ["primeira", "segunda"]:
+            api(client, "A", "action", incoming(client, "A", marker))
+        wait_for(client, "A", 2)
+        with client.app.state.stores["A"]._connect() as db:
+            assert db.execute(
+                "SELECT state FROM message_processing ORDER BY inbound_message_id DESC LIMIT 1"
+            ).fetchone() == ("suppressed",)
+    config["A"]["limit"] = 2
+    with TestClient(create_companies(root, config), base_url=ORIGIN) as client:
+        second = api(client, "A")["chats"][1]
+        api(client, "A", "action", incoming(client, "A", "atual", id=second["id"]))
+        chat = wait_for(client, "A", 3, 1)
+        assert [m["author"] for m in chat["messages"]] == ["Cliente", "Cliente", "Lívia"]
+
+
+def test_isolate_invalid_store_and_executor_write_failure(tmp_path, monkeypatch):
+    root = tmp_path / "demo"
+    root.mkdir(mode=0o700)
+    (root / "A").symlink_to(tmp_path)
+    app = create_companies(root)
+    store = app.state.stores["B"]
+
+    def fail(db):
+        raise OSError("write failure")
+
+    with TestClient(app, base_url=ORIGIN) as client:
+        api(client, "A", status=503)
+        api(client, "B", "action", incoming(client, "B", "fila"))
+        monkeypatch.setattr(store, "advance", fail)
+        api(client, "C", "action", incoming(client, "C", "ok"))
+        wait_for(client, "C", 2)
+        app.state.pumps["B"].thread.join(4)
+        assert api(client, "B")["status"] == "Executor indisponível"
+    with TestClient(create_companies(root), base_url=ORIGIN) as client:
+        wait_for(client, "B", 2)
