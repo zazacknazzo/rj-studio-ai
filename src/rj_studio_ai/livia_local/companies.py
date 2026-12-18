@@ -10,10 +10,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from alembic.util.exc import CommandError
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import SQLAlchemyError
 
 from rj_studio_ai.persistence import PersistenceUnavailable
+from rj_studio_ai.sqlite import SqliteDurabilityError
 
 from . import surface
 from .company_store import CompanyCapture, CompanyStore, MeteredModel, Settings, configuration
@@ -114,7 +117,15 @@ def create_companies(directory: Path, settings=None):
                 )
                 pumps[key] = Pump(store, model=MeteredModel(store), sender=CompanyCapture(store))
                 stores[key] = store
-            except (OSError, sqlite3.Error, ValueError, PersistenceUnavailable):
+            except (
+                OSError,
+                sqlite3.Error,
+                ValueError,
+                PersistenceUnavailable,
+                CommandError,
+                SQLAlchemyError,
+                SqliteDurabilityError,
+            ):
                 continue  # Quarantine only this company.
     except Exception:
         lease.close()
@@ -140,6 +151,8 @@ def create_companies(directory: Path, settings=None):
 
     def scope(request, write=False):
         member = request.state.member
+        if not accounts.authorize(request) or request.state.member != member:
+            raise HTTPException(401)
         if write and member.role != "operator":
             raise HTTPException(403)
         store = stores.get(member.company)
@@ -150,10 +163,14 @@ def create_companies(directory: Path, settings=None):
     @app.get("/api/state")
     def state(request: Request):
         store = scope(request)
+        return present(request, store.view())
+
+    def present(request, data):
+        scope(request)
         member = request.state.member
         return dict(
-            store.view(),
-            summary=store.settings.summary and member.role == "operator",
+            data,
+            summary=stores[member.company].settings.summary and member.role == "operator",
             company="Empresa " + member.company,
             writable=member.role == "operator",
         )
@@ -163,10 +180,10 @@ def create_companies(directory: Path, settings=None):
         store = scope(request, True)
         try:
             with store.journal.lock:
+                scope(request, True)
                 if command.action == "customer" and (command.review or command.confirmed):
                     raise ValueError()
-                execute(store, command, datetime.now(UTC))
-                return state(request)
+                return present(request, execute(store, command, datetime.now(UTC)))
         except ValueError:
             raise HTTPException(409, "review_required") from None
 
@@ -174,7 +191,9 @@ def create_companies(directory: Path, settings=None):
     def automation(request: Request, command: Switch):
         store = scope(request, True)
         try:
-            store.pause(command.paused, command.admission)
+            with store.journal.lock:
+                scope(request, True)
+                store.pause(command.paused, command.admission)
             return state(request)
         except ValueError:
             raise HTTPException(409, "review_required") from None
@@ -185,6 +204,7 @@ def create_companies(directory: Path, settings=None):
         if not store.settings.summary:
             raise HTTPException(403)
         data = store.view()
+        scope(request, True)
         return {
             "received": sum(
                 m["author"] == "Cliente" for chat in data["chats"] for m in chat["messages"]

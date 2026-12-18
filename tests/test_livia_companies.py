@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from rj_studio_ai.livia_local.companies import ORIGIN, create_companies
@@ -167,3 +168,150 @@ def test_config_change_reversal_pause_quota_and_restart(tmp_path):
         assert not restored["ready"] and len(restored["chats"]) == 2
         assert restored["reviews"]["personalidade"] == initial["A"]["personalidade"]
         api(client, "A", "summary", status=403)
+
+
+def test_queued_restart_replay_stale_restore_and_missing_witness(tmp_path):
+    import shutil
+
+    root = tmp_path / "demo"
+    with TestClient(create_companies(root), base_url=ORIGIN) as client:
+        first = incoming(client, "A", "fila")
+        api(client, "A", "action", first)
+        old = headers(client.app, "A-operator")
+    database = root / "A/synthetic.sqlite"
+    backup = tmp_path / "snapshot"
+    shutil.copyfile(database, backup)
+    with TestClient(create_companies(root), base_url=ORIGIN) as client:
+        assert client.get("/api/state", headers=old).status_code == 401
+        wait_for(client, "A", 2)
+        api(client, "A", "action", first, 409)
+        assert api(client, "A", "summary") == {"received": 1, "captured": 1}
+        switch(client, "A", True)
+    shutil.copyfile(backup, database)
+    (root / "B").joinpath("synthetic.sqlite").stat()
+    with TestClient(create_companies(root), base_url=ORIGIN) as client:
+        assert "A" not in client.app.state.pumps
+        api(client, "A", status=503)
+        api(client, "A", "action", first, 503)
+        for k in "BC":
+            api(client, k, "action", incoming(client, k, "continua"))
+        for k in "BC":
+            wait_for(client, k, 2)
+    (root / "witness-B").unlink()
+    with TestClient(create_companies(root), base_url=ORIGIN) as client:
+        api(client, "B", status=503)
+        assert api(client, "C")["ready"]
+
+
+def test_lost_confirmation_does_not_retry_unknown(tmp_path, monkeypatch):
+    from rj_studio_ai.providers.base import OutboundOutcomeUnknown
+
+    root = tmp_path / "demo"
+    app = create_companies(root)
+    calls = []
+    sender = app.state.pumps["A"].delivery.sender
+    send = sender.send
+
+    def lost(message, **kw):
+        calls.append(send(message, **kw))
+        with pytest.raises(OutboundOutcomeUnknown):
+            send(message, **kw)
+        raise OutboundOutcomeUnknown()
+
+    monkeypatch.setattr(sender, "send", lost)
+    with TestClient(app, base_url=ORIGIN) as client:
+        event = incoming(client, "A", "teste")
+        api(client, "A", "action", event)
+        for _ in range(100):
+            if api(client, "A")["chats"][0]["control"] == "blocked":
+                break
+            time.sleep(0.07)
+        assert len(calls) == 1
+    with TestClient(create_companies(root), base_url=ORIGIN) as client:
+        api(client, "A", "action", event, 409)
+        chat = api(client, "A")["chats"][0]
+        api(client, "A", "action", incoming(client, "A", "nova", id=chat["id"]))
+        api(client, "B", "action", incoming(client, "B", "normal"))
+        wait_for(client, "B", 2)
+        store = client.app.state.stores["A"]
+        with store._connect() as db:
+            assert db.execute("SELECT state,attempt_count FROM outbound_deliveries").fetchall() == [
+                ("unknown", 1)
+            ]
+        assert api(client, "A", "summary") == dict(received=2, captured=0)
+
+
+def test_pause_in_flight_concurrent_replay_and_late_admission(tmp_path, monkeypatch):
+    from threading import Event
+
+    app = create_companies(tmp_path / "demo")
+    model = app.state.pumps["A"].model
+    started, finish = Event(), Event()
+    exchange = model.exchange
+
+    def slow(request):
+        response = exchange(request)
+        started.set()
+        assert finish.wait(9)
+        return response
+
+    monkeypatch.setattr(model, "exchange", slow)
+    with TestClient(app, base_url=ORIGIN) as client:
+        event = incoming(client, "A", "teste")
+
+        def send(_):
+            return client.post(
+                "/api/action", json=event, headers=headers(app, "A-operator")
+            ).status_code
+
+        with ThreadPoolExecutor(5) as pool:
+            assert sorted(pool.map(send, range(5))) == [200, 409, 409, 409, 409]
+        assert started.wait(7)
+        late = incoming(client, "A", "antes")
+        try:
+            switch(client, "A", True)
+            for k in "BC":
+                api(client, k, "action", incoming(client, k, "normal"))
+            for k in "BC":
+                wait_for(client, k, 2)
+        finally:
+            finish.set()
+        switch(client, "A", False)
+        api(client, "A", "action", late, 409)
+        api(client, "A", "action", incoming(client, "A", "novo"))
+        wait_for(client, "A", 2, 1)
+        assert len(api(client, "A")["chats"][0]["messages"]) == 1
+
+
+def test_failed_write_and_model_timeout_do_not_block_peers(tmp_path, monkeypatch):
+    import httpx
+
+    from rj_studio_ai.livia_local.pipeline import ResponsesDouble
+
+    app = create_companies(tmp_path / "demo")
+    store = app.state.stores["A"]
+
+    def fail(*args):
+        raise OSError("synthetic")
+
+    def timeout(self, request):
+        if self.store is store:
+            raise httpx.ReadTimeout("local")
+        return original(self, request)
+
+    original = ResponsesDouble.exchange
+    monkeypatch.setattr(ResponsesDouble, "exchange", timeout)
+    with TestClient(app, base_url=ORIGIN) as client:
+        event = incoming(client, "A", "teste")
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "advance", fail)
+            api(client, "A", "action", event, 503)
+        assert api(client, "A")["chats"] == []
+        api(client, "A", "action", event)
+        for k in "BC":
+            api(client, k, "action", incoming(client, k, "teste"))
+        for k in "BC":
+            wait_for(client, k, 2)
+        assert wait_for(client, "A", 2)["pending"]
+        assert 1 <= store.used <= 2
+        assert api(client, "A", "summary") == dict(received=1, captured=1)

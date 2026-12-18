@@ -55,3 +55,15 @@ sessionStorage e toque duplo. Corrigidos após essa rodada, navegador pendente.
 Inicializador S3 em WIP. Ainda sem defesa de restore, usar somente bases
 temporárias. Próximo comando para CP3 após conferência
 `.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_companies.py`.
+
+## CP3 · falhas
+
+CP2 confirmado em a0c6cd637d28a4b919ab16fa4d94540379be48f5. ADR 0034.
+Revalidado vínculo após espera e isoladas falhas de migração. Testado no Mac
+o arquivo de empresas em duas seleções, 3 em 10,60 s e 4 em 13,98 s.
+Replay concorrente, pausa em voo, timeout, falha de escrita, unknown, fila
+válida após reinício, restauração obsoleta e testemunha ausente passaram.
+Ruff e formatação OK. Teste focado repetível no comando CP2. Ainda pendentes
+carga, Linux integral, Chrome e revisão final. Não importar arquivo do CP2.
+Próximo comando `docker image inspect livia-22-git:local` e rodar os quatro
+grupos conforme relatório S2 neste commit.

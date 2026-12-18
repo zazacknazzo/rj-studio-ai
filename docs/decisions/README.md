@@ -45,3 +45,4 @@ Add an ADR only for a hard-to-reverse choice that would be surprising without it
 
 - [0030 — Relógio do envelope YCloud](0030-ycloud-bounded-envelope-clock-skew.md): tolerância limitada somente no envelope; fonte original, retomada e janela preservadas.
 - [0033 · Isolamento local S3](0033-livia-local-isolation.md)
+- [0034 · Recuperação e consumo S3](0034-livia-local-recovery.md)

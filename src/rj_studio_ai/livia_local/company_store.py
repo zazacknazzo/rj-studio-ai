@@ -1,8 +1,10 @@
 """One durable namespace per authenticated synthetic channel."""
 
 import json
+import os
 import sqlite3
-from contextlib import closing
+import tempfile
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -14,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from rj_studio_ai.automation_operations import apply_operation, automation_state
 from rj_studio_ai.domain import OutboundMessage
 from rj_studio_ai.knowledge_versions import KnowledgeDocument, canonical
+from rj_studio_ai.persistence import PersistenceUnavailable
 from rj_studio_ai.providers.base import OutboundOutcomeUnknown, ProviderAcceptance
 
 from .pipeline import ResponsesDouble
@@ -57,10 +60,14 @@ class CompanyStore(LocalStore):
         self.settings = settings
         path = folder / "synthetic.sqlite"
         fresh = not path.exists()
+        self.witness = folder.parent / f"witness-{key}"
+        self.nonce = None
+        if fresh and self.witness.exists():
+            raise PersistenceUnavailable("Banco ausente")
         if not fresh:
             with closing(sqlite3.connect(path)) as db:
-                if db.execute("SELECT channel FROM local_company").fetchall() != [(channel,)]:
-                    raise ValueError("Escopo inconsistente")
+                self.nonce = self.read_witness()
+                self.verify(db)
         super().__init__(folder)
         self.profile = CompanyProfile(key, settings)
         with self._connect() as db:
@@ -68,13 +75,59 @@ class CompanyStore(LocalStore):
                 db.execute("BEGIN IMMEDIATE")
                 db.execute(
                     "CREATE TABLE local_company(channel TEXT PRIMARY KEY, paused INTEGER, "
-                    "revision INTEGER, used INTEGER)"
+                    "revision INTEGER, used INTEGER, nonce TEXT NOT NULL)"
                 )
-                db.execute("INSERT INTO local_company VALUES (?,0,0,0)", (channel,))
+                db.execute("INSERT INTO local_company VALUES (?,0,0,0,'')", (channel,))
                 db.execute("CREATE TABLE local_pauses(chat TEXT PRIMARY KEY, revision INTEGER)")
+                self.advance(db)
             self.paused, self.revision, self.used = db.execute(
                 "SELECT paused,revision,used FROM local_company"
             ).fetchone()
+
+    def read_witness(self):
+        try:
+            value = self.witness.read_text()
+        except (OSError, UnicodeError):
+            raise PersistenceUnavailable("Sem testemunha local") from None
+        if len(value) != 32:
+            raise PersistenceUnavailable("Testemunha inválida")
+        return value
+
+    def verify(self, db):
+        if self.read_witness() != self.nonce or db.execute(
+            "SELECT channel,nonce FROM local_company"
+        ).fetchall() != [(self.channel, self.nonce)]:
+            raise PersistenceUnavailable("Restauração ou escopo inconsistente")
+
+    def advance(self, db):
+        # Write ahead of commit. A crash in this gap quarantines this store.
+        nonce = uuid4().hex
+        db.execute("UPDATE local_company SET nonce=?", (nonce,))
+        with tempfile.NamedTemporaryFile(dir=self.witness.parent, delete=False) as temp:
+            temp.write(nonce.encode())
+            temp.flush()
+            os.fsync(temp.fileno())
+        os.replace(temp.name, self.witness)
+        parent = os.open(self.witness.parent, os.O_RDONLY)
+        try:
+            os.fsync(parent)
+        finally:
+            os.close(parent)
+        self.nonce = nonce
+
+    @contextmanager
+    def _connect(self, timeout_seconds=None):
+        with self.journal.lock, super()._connect(timeout_seconds) as db:
+            guarded = self.nonce is not None
+            if guarded:
+                self.verify(db)
+            yield db
+            if guarded and db.in_transaction and db.total_changes:
+                self.verify(db)
+                try:
+                    self.advance(db)
+                except OSError:
+                    raise PersistenceUnavailable("Falha de escrita local") from None
 
     def delivery_enabled(self):
         return super().available() and not self.paused
@@ -139,13 +192,11 @@ class CompanyStore(LocalStore):
             result = super().view()
             if self.running and self.used >= self.settings.limit and not self.paused:
                 result["status"] = "Limite de geração atingido"
-            result["reviews"]["conexoes"].extend(
-                [
-                    ["Simulação local", result["status"]],
-                    ["Gerações utilizadas", f"{self.used} de {self.settings.limit} tentativas"],
-                ]
+            connections = result["reviews"]["conexoes"]
+            connections[1][1] = result["status"]
+            connections.append(
+                ["Gerações utilizadas", f"{self.used} de {self.settings.limit} tentativas"]
             )
-            del result["reviews"]["conexoes"][1]
             result.update(canStart=len(result["chats"]) < len(CONTACTS), paused=bool(self.paused))
             return result
 
@@ -211,7 +262,7 @@ class CompanyStore(LocalStore):
                 return False
             if not super().authorize_delivery_submission(**kwargs):
                 return False
-            self.permit = message
+            self.permit = (message, self.nonce)
             return True
 
 
@@ -231,8 +282,18 @@ class CompanyCapture:
     def send(self, message, *, timeout_seconds):
         with self.store.journal.lock:
             permit, self.store.permit = self.store.permit, None
-            if permit is None or permit is not message or not self.store.delivery_enabled():
+            if (
+                permit is None
+                or permit[0] is not message
+                or permit[1] != self.store.nonce
+                or not self.store.delivery_enabled()
+            ):
                 raise OutboundOutcomeUnknown()
+            try:
+                with self.store._connect():
+                    pass
+            except (PersistenceUnavailable, sqlite3.Error):
+                raise OutboundOutcomeUnknown() from None
             return ProviderAcceptance(f"capture-{self.store.channel}-{uuid4().hex}")
 
 
