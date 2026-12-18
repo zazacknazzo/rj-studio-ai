@@ -4,6 +4,10 @@
 
 Read [the pilot guide](docs/piloto/README.md) for product direction, scope and handoff. For pilot work, apply [modularity and isolation](docs/piloto/modularidade.md). The guide is not a release spec or deployment approval.
 
+## Long-term engineering decisions
+
+Before recommending a consequential technical choice or deferral, follow [the decision guide](docs/piloto/decisoes.md). Show the owner viable alternatives, trade-offs, maintenance and exit costs, risks and references for study. State the recommendation and when to reconsider. Record structural decisions in ADRs and track temporary compromises.
+
 ## Agent skills
 
 - Local issue workflow: `docs/agents/issue-tracker.md`.
