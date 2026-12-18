@@ -96,3 +96,13 @@ segundo mousedown. S3 três abas, troca de sessão e reinício passaram antes
 da extensão do teste de revisão e controle humano. Repetição móvel, suíte
 Linux e entrega ainda pendentes. Próximo comando com 4184 livre
 `node checks/livia/companies.js work/screens3 --mobile`.
+
+## CP4 · evidência visual
+
+Código conferido em ef14a0eb8e5cb84adfaf1bec7d1e8e32af2599a4.
+Chrome 158 com abas no mesmo contexto e nova execução com emulação de toque
+móvel passaram, inclusive o percurso ampliado de B e axe nas telas verificadas.
+Capturas sintéticas selecionadas em docs/evidence/livia-s3. Roteiro em
+docs/operations/livia-s3-teste.md. Sem tokens. Linux final e carga de 12
+contatos por empresa em curso. Próximo comando após liberar 4184
+`./scripts/livia-s3.command iniciar`. Verificar seis entradas e parada.
