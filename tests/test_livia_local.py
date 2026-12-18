@@ -212,7 +212,11 @@ def test_audio_decoder_fails_closed_without_prlimit(tmp_path, monkeypatch):
 
     from rj_studio_ai.ycloud_audio import AudioUnavailable, decode_audio
 
-    monkeypatch.setenv("PATH", str(tmp_path))
+    def missing_executable(argv, **kwargs):
+        assert argv[0] == "prlimit"
+        raise FileNotFoundError("prlimit")
+
+    monkeypatch.setattr("subprocess.run", missing_executable)
     with pytest.raises(AudioUnavailable, match="audio_decoder_unavailable"):
         decode_audio(recording(), private_root=tmp_path)
     assert not list(tmp_path.iterdir())

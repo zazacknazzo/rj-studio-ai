@@ -84,3 +84,15 @@ primeira reentrada após restart ficou no login. Corrigida a troca do fragmento
 na mesma aba. Desktop completou o fluxo com sete POST. CP3 ainda em curso.
 Próximo comando após fetch e conferência de origem
 `.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_local.py`.
+
+## CP3 · compatibilidade de áudio
+
+Revisão de identidade confirmada em d02ebd1658eaff6e0d2851e51aa238234324df1a.
+No Mac 128 testes passaram em 67,08 s. Linux em 5c590dd teve 2.887
+aprovações e uma falha nova do teste negativo. O decoder usa PATH próprio
+e o teste não simulou a ausência de prlimit em Linux. Corrigida somente
+a injeção de FileNotFoundError na fronteira subprocess, sem modificar o
+decoder. Caso negativo retestado no Mac. Outra rodada anterior ainda em
+curso em d02ebd1, com a mesma falha observada. Repetir Linux isolado no
+commit corrigido. UI e lançador em WIP local. Próximo comando
+`.venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_livia_local.py -k audio`.
