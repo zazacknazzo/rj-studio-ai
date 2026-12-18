@@ -8,6 +8,8 @@ Este guia registra direção de produto. A presença de uma funcionalidade aqui 
 
 ## Por onde começar
 
+- **Antes de recomendar tecnologia ou arquitetura** — [comparar alternativas, custos futuros e reversibilidade](decisoes.md).
+
 - **Produto e interface** — leia a jornada abaixo e o [roteiro de entrega](entrega.md).
 - **Engenharia** — leia o [contrato de modularidade](modularidade.md) e o [AGENTS.md](../../AGENTS.md). Confirme a branch e a especificação aplicáveis antes de implementar.
 - **Histórico** — [produto](../PRODUCT.md), [roadmap](../ROADMAP.md), [vocabulário](../CONTEXT.md) e [arquitetura da V0.1](../ARCHITECTURE.md). Verifique o código da referência escolhida antes de atribuir um recurso à versão atual.
