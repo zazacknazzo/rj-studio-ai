@@ -74,5 +74,5 @@ The external system that carries WhatsApp Messages between RJ Studio AI and Cust
 _Avoid_: Gateway, vendor
 
 **Tenant**:
-A future independently configured business using the V7 SaaS platform. RJ Studio is the only business before V7.
+An independently configured business in the assisted pilot or a future SaaS platform. In the historical single-business line, the only business is RJ Studio.
 _Avoid_: Customer, account, workspace
