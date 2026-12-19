@@ -172,13 +172,17 @@ class ChannelResponder(MessageResponder):
     def process_persisted(self, message, **kwargs):
         # Recheck durable work before loading the profile or calling a model.
         settings = self._store.settings
-        if settings.ycloud_operation_mode == "private" and (
+        if (settings.ycloud_operation_mode == "private" or self._store.pg.gate.restricted) and (
             message.provider != "ycloud"
             or message.recipient_address != settings.ycloud_phone
             or settings.ycloud_participants != (message.customer_address,)
-            or not settings.ycloud_authorized_at
-            <= datetime.now(UTC)
-            < settings.ycloud_authorized_until
+            or (
+                settings.ycloud_operation_mode == "private"
+                and not settings.ycloud_authorized_at
+                <= datetime.now(UTC)
+                < settings.ycloud_authorized_until
+            )
+            or (settings.ycloud_operation_mode == "continuous" and not self._store.active())
         ):
             return None
         token = institution.set(self._store.pg.profile.name)

@@ -424,7 +424,9 @@ class WahaSafetyJournal:
                         + output_tokens * OUTPUT_MICROUSD_PER_TOKEN
                     )
                     amount = microbrl(microusd)
-                    if self.budget_months.get(month, 0) + amount > LIMIT_MICROBRL:
+                    if self.budget_months.get(month, 0) + amount > min(
+                        LIMIT_MICROBRL, getattr(self, "company_limit", LIMIT_MICROBRL)
+                    ):
                         raise MonthlyBudgetError("monthly_budget_exhausted")
                     extra = {
                         "budget_at": at,

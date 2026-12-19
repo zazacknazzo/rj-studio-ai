@@ -165,9 +165,12 @@ export function operate() {
       <div class="feed">
         <section class="panel services">
           <h2>Integrações externas</h2>
+          ${snapshot.budget ? `<h3>Orçamento mensal de IA</h3>
+            <p>${snapshot.budget.brl ? "R$ " + snapshot.budget.brl : "Não definido"} · mês de São Paulo. Definir um limite não autoriza gastos.</p>
+            ${snapshot.writable ? '<button data-action="budget">Definir limite</button>' : ""}` : ""}
           ${
             selection
-              ? `<p>Escolha os módulos para um futuro teste privado. A seleção fica salva só nesta empresa. Não conecta contas, autoriza chamadas ou envia mensagens.</p>
+              ? `<p>Escolha os módulos desta empresa. A seleção fica salva só nesta empresa. Não conecta contas, autoriza chamadas ou envia mensagens.</p>
           <div class="modules">${Object.entries(modules)
             .map(
               ([id, name]) =>
@@ -183,6 +186,12 @@ export function operate() {
           }
           ${details(rows.filter((row) => !local(row)))}
         </section>
+        ${snapshot.real ? `<section class="panel services"><h2>WhatsApp real · últimas 50 mensagens</h2>
+          <p>${snapshot.real.pending} pendências humanas · ${snapshot.real.uncertain} envios incertos</p>
+          ${snapshot.writable ? `<button data-action="real">${snapshot.real.paused ? "Retomar" : "Pausar"} WhatsApp real</button>` : ""}
+          ${details(snapshot.real.messages.map(([direction,body,at,status]) =>
+            [(direction === "inbound" ? "Recebida" : "Saída · " + (status || "sem confirmação")) + " · " + at, body]))}
+        </section>` : ""}
         <section class="panel services">
           <h2>Simulação e custos</h2>
           ${details(rows.filter(local))}
@@ -358,6 +367,8 @@ export function operate() {
         "summary",
         "integration",
         "recheck",
+        "real",
+        "budget",
       ].includes(action)
     )
       return;
@@ -410,7 +421,7 @@ export function operate() {
       action,
       operation: crypto.randomUUID().replaceAll("-", ""),
     };
-    const tool = ["automation", "summary", "integration"].includes(action);
+    const tool = ["automation", "summary", "integration", "real", "budget"].includes(action);
     if (
       action === "integration" &&
       (!snapshot.integrations || !Object.hasOwn(modules, moduleId))
@@ -445,6 +456,24 @@ export function operate() {
           warning = `Recebidas de clientes · ${data.received}. Respostas capturadas da Lívia · ${data.captured}.`;
         return;
       }
+      if (action === "budget") {
+        const value = prompt("Limite mensal em reais inteiros (1 a 50). Pause o canal real antes de alterar.", snapshot.budget.brl || "");
+        if (value === null) return;
+        if (!/^([1-9]|[1-4][0-9]|50)$/.test(value)) {
+          warning = "Informe um valor inteiro de 1 a 50.";
+          return;
+        }
+        const next = await request("budget", {revision: snapshot.budget.revision, brl: Number(value)});
+        if (sequence === generation && main.isConnected) adopt(next);
+        return;
+      }
+      if (action === "real") {
+        const op = snapshot.real.paused ? "resume" : "pause";
+        if (op === "resume" && !confirm("Retomar respostas reais ao contato autorizado?")) return;
+        const next = await request("real/" + op, {revision: snapshot.real.revision});
+        if (sequence === generation && main.isConnected) adopt(next);
+        return;
+      }
       const result =
         action === "integration"
           ? await request("integrations", {
@@ -470,7 +499,7 @@ export function operate() {
           automation: snapshot.paused
             ? "Atendimento pausado."
             : "Atendimento retomado.",
-          integration: "Seleção salva. Acesso externo desativado.",
+          integration: "Seleção salva. Confira o estado da conexão real.",
           customer: "Mensagem registrada no teste.",
           manual: "Resposta manual capturada.",
           take: "Você assumiu. IA pausada.",

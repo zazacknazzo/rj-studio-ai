@@ -54,11 +54,11 @@ function policy(at=Date.now()) {
     monthly_budget:{version:1,profile:'openai-sol-20261202-brl50-v1',limit_microbrl:50000000,
       configured_at:at,valid_until:Date.UTC(2027,0,2)}};
 }
-function fixture(deadline=Date.now()-60000) {
+function fixture(deadline=Date.now()-60000, bindings={}) {
   return new Miniflare(convertV4MiniflareOptions({workers:[{modules:true,
     scriptPath:new URL('../src/ycloud-witness.mjs',import.meta.url).pathname,
     compatibilityDate:'2026-11-20',bindings:{RUNTIME_KEY:runtime,OPERATOR_KEY:operator,
-      INGRESS_URL:'https://synthetic.trycloudflare.com/webhooks/ycloud',DEADLINE_MS:String(deadline)},
+      INGRESS_URL:'https://synthetic.trycloudflare.com/webhooks/ycloud',DEADLINE_MS:String(deadline),...bindings},
     durableObjects:{GATE:{className:'YCloudGate',useSQLite:true}}}]}));
 }
 const identity=i=>i.toString(16).padStart(64,'0');
@@ -366,4 +366,19 @@ test('commercial grant survives paused settlement without widening egress or res
     assert.equal((await send('model',{...reserve(222),...binding})).status,409);
     assert.equal((await send('activate',{policy_id:p.id},'operator')).status,409);
   } finally { await mf.dispose(); }
+});
+
+test('company ceiling narrows the monthly policy across concurrent requests',async()=>{
+  const mf=fixture(undefined,{COMPANY_BRL:'30'}), p=policy();
+  const send=(action,extra={},role='runtime')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  try {
+    assert.equal((await send('configure',{policy:p,expected_revision:0,
+      carry:{models:0,submissions:0,microbrl:0},retired:[]},'operator')).status,200);
+    assert.equal((await send('activate',{policy_id:p.id},'operator')).status,200);
+    const results=await Promise.all(Array.from({length:6},(_,i)=>send('model',reserve(i))));
+    assert.equal(results.filter(r=>r.status===200).length,3);
+    const state=await (await send('status')).json();
+    assert.equal(state.monthly_ai_budget.limit_microbrl,30000000);
+    assert.equal(state.monthly_ai_budget.reserved_microbrl,25989120);
+  } finally {await mf.dispose();}
 });

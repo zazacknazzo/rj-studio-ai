@@ -1,0 +1,53 @@
+"""Compare a paused boot with external evidence; never activate the witness."""
+
+import os
+from pathlib import Path
+
+
+def installation_matches(store):
+    journal = store.journal
+    policy = journal.persistent_policy
+    if not policy or not store.pg.gate.restricted or not store.pg.permitted():
+        return False
+    # This host-only approval is deliberately outside the transferable state.
+    path = Path("/run/livia-approvals") / journal.scope
+    try:
+        return (
+            not path.is_symlink()
+            and path.stat().st_uid == os.getuid()
+            and not path.stat().st_mode & 0o077
+            and path.read_text().strip() == f"{policy['id']}:{journal.company_limit}"
+        )
+    except OSError:
+        return False
+
+
+def reconciled(store, remote):
+    journal = store.journal
+    if not installation_matches(store):
+        return False
+    budget = journal.monthly_budget_status() or {}
+    external = remote.get("monthly_ai_budget") or {}
+    with store._connect() as db:
+        attempts, unsafe = db.execute(
+            "SELECT count(first_submission_at), count(*) FILTER "
+            "(WHERE state IN ('sending','pending','retryable','unknown','failed')) "
+            "FROM outbound_deliveries WHERE provider='ycloud'"
+        ).fetchone()
+    return bool(
+        not unsafe
+        and not journal.unresolved
+        and not journal.policy_revoked
+        and remote.get("active") is True
+        and remote.get("revoked") is False
+        and remote.get("policy") == journal.persistent_policy
+        and not remote.get("audience_authorization")
+        and not remote.get("audio_authorization")
+        and remote.get("models") == journal.calls
+        and remote.get("submissions") == attempts
+        and budget.get("available")
+        and external.get("period") == budget["period"]
+        and external.get("reserved_microbrl") == budget["reserved_microbrl"]
+        and 0 <= external.get("submissions", -1) < budget["monthly_submission_cap"]
+        and 0 <= external.get("models", -1) < budget["monthly_model_cap"]
+    )

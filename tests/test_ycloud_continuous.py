@@ -467,3 +467,21 @@ def test_console_uses_continuous_monthly_budget_without_legacy_twenty_call_block
     amount = summary["monthly_ai_budget"]["reserved_microbrl"]
     bridge.configure_monthly_budget(confirmed_scope=bridge.scope, operation_revision=0)
     assert bridge.summary()["monthly_ai_budget"]["reserved_microbrl"] == amount
+
+
+def test_lower_company_ceiling_blocks_before_reservation(continuous):
+    _, app, _, _, _, _ = continuous
+    journal = app.state.journal
+    journal.company_limit = 1_000_000
+    prior = {"calls": 1, "tokens": 10000, "microusd": 70000, "source_sha256": "d" * 64}
+    assert configure(app, prior_reservations=prior).status_code == 200
+    assert TestClient(app).post("/ops/activate", headers=AUTH).status_code == 200
+    status = journal.monthly_budget_status()
+    assert status["alert_percent"] == 80
+    before = journal.calls
+    with pytest.raises(GenerationFailure):
+        journal.reserve(input_tokens=10000, output_tokens=100, model=MODEL)
+    assert journal.calls == before
+    journal.company_limit = status["reserved_microbrl"]
+    status = journal.monthly_budget_status()
+    assert status["alert_percent"] == 100 and not status["available"]

@@ -20,15 +20,24 @@ from rj_studio_ai.persistence import PersistenceUnavailable
 
 from . import identity
 from .cluster import credentials, provision_db
+from .operation import overview, serve_gateway
 from .simulation import Simulator
 from .store import PgStore
-from .studio import Change, IntegrationSettings, Published, integrations, migrate_studio
+from .studio import (
+    Budget,
+    Change,
+    IntegrationSettings,
+    Published,
+    budget,
+    integrations,
+    migrate_studio,
+)
 
 ORIGIN = "http://127.0.0.1:4185"
 FAILURES = (psycopg.Error, PersistenceUnavailable, OSError, sqlite3.Error)
 
 
-def create_app(root: Path):
+def create_app(root: Path, *, channels=None):
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     if root.is_symlink() or root.stat().st_mode & 0o077:
         raise PermissionError()
@@ -118,7 +127,8 @@ def create_app(root: Path):
             for pump in pumps.values():
                 pump.thread.start()
             try:
-                yield
+                async with serve_gateway(channels, pumps):
+                    yield
             finally:
                 for pump in pumps.values():
                     pump.stop.set()
@@ -220,6 +230,13 @@ def create_app(root: Path):
             ]
         )
         channel = getattr(store, "external_channel", None)
+        if channel is None:
+            data["reviews"]["conexoes"].append(
+                [
+                    "WhatsApp real",
+                    "Desconectado · " + getattr(store, "gateway_status", "sem canal habilitado"),
+                ]
+            )
         if channel is not None:
             rows = data["reviews"]["conexoes"]
             rows[0][1] = "Configurado para teste privado."
@@ -234,6 +251,33 @@ def create_app(root: Path):
                     rows[-2][1] = (
                         "Janela privada ativa." if active else "Pausada ou fora da janela."
                     )
+                    if channel.state.store.settings.ycloud_operation_mode == "continuous":
+                        rows[0][1] = "WhatsApp real · texto restrito"
+                        rows[-3][1] = "Modelo configurado · áudio bloqueado"
+                        rows[-2][1] = "Ativa" if active else "Pausada ou bloqueada"
+                        data["real"] = overview(channel)
+                        monthly = journal.monthly_budget_status()
+                        if monthly:
+                            used = monthly["reserved_microbrl"] / 1e6
+                            limit = monthly["limit_microbrl"] / 1e6
+                            alert = monthly.get("alert_percent", 0)
+                            rows.append(
+                                [
+                                    "Orçamento real · " + monthly["period"],
+                                    f"R$ {used:.4f} reservados de R$ {limit:.2f} · "
+                                    f"{monthly['models_reserved']} reservas de IA · "
+                                    "mensageria restrita a serviço sem tarifa adicional",
+                                ]
+                            )
+                            if alert or not monthly["available"]:
+                                rows.append(
+                                    [
+                                        "Alerta de orçamento",
+                                        "Bloqueado"
+                                        if not monthly["available"]
+                                        else f"{alert}% atingido",
+                                    ]
+                                )
                     diag = channel.state.account_diagnostics
                     if diag["account"] and diag["checked_at"]:
                         rows[-1][1] = (
@@ -257,11 +301,57 @@ def create_app(root: Path):
             company=store.profile.name,
             configRevision=store.profile.revision,
             integrations=integrations(store),
+            budget=budget(store),
         )
 
     @app.get("/api/state")
     def state(request: Request):
         with access(request) as (store, member):
+            return present(store, member, store.view())
+
+    @app.post("/api/budget")
+    def change_budget(request: Request, form: Budget):
+        with access(request, True) as (store, member):
+            channel = getattr(store, "external_channel", None)
+            if channel:
+                j = channel.state.journal
+                if not j.lock.acquire(blocking=False):
+                    raise HTTPException(409)
+                try:
+                    j.refresh()
+                    if not j.paused or form.brl > channel.state.store.settings.monthly_brl:
+                        raise HTTPException(409)
+                    budget(store, form)
+                    j.company_limit = form.brl * 1_000_000
+                finally:
+                    j.lock.release()
+            else:
+                budget(store, form)
+            return present(store, member, store.view())
+
+    @app.post("/api/real/{action}")
+    def real_control(action: str, request: Request, form: dict):
+        if action not in ("pause", "resume"):
+            raise HTTPException(404)
+        with access(request, True) as (store, member):
+            channel = getattr(store, "external_channel", None)
+            if not channel or channel.state.store.settings.ycloud_operation_mode != "continuous":
+                raise HTTPException(409)
+            journal = channel.state.journal
+            if not journal.lock.acquire(blocking=False):
+                raise HTTPException(409)
+            try:
+                journal.refresh()
+                if (
+                    type(form.get("revision")) is not int
+                    or form["revision"] != journal.control_revision
+                    or not journal.persistent_policy
+                    or journal.policy_revoked
+                ):
+                    raise HTTPException(409)
+                channel.state.local_control(action)
+            finally:
+                journal.lock.release()
             return present(store, member, store.view())
 
     @app.post("/api/action")

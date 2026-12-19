@@ -83,6 +83,11 @@ class Change(Form):
 def migrate_studio(db):
     migrate(db)
     db.execute("""
+        CREATE TABLE IF NOT EXISTS company_budget (
+            singleton int PRIMARY KEY CHECK(singleton=1), revision bigint NOT NULL,
+            brl int CHECK(brl BETWEEN 1 AND 50)
+        );
+        INSERT INTO company_budget VALUES(1,1,NULL) ON CONFLICT DO NOTHING;
         CREATE TABLE IF NOT EXISTS integration_plan (
             singleton int PRIMARY KEY CHECK(singleton=1), revision bigint NOT NULL,
             model int NOT NULL, whatsapp int NOT NULL, audio int NOT NULL
@@ -213,3 +218,23 @@ def integrations(store, form=None):
         return dict(
             model=bool(model), whatsapp=bool(whatsapp), audio=bool(audio), revision=revision
         )
+
+
+class Budget(Form):
+    revision: int = Field(ge=1)
+    brl: int = Field(ge=1, le=50)
+
+
+def budget(store, form=None):
+    with store._connect() as db:
+        if (
+            form is not None
+            and db.execute(
+                "UPDATE company_budget SET brl=?,revision=revision+1 WHERE revision=?",
+                (form.brl, form.revision),
+            ).rowcount
+            != 1
+        ):
+            raise HTTPException(409)
+        brl, rev = db.execute("SELECT brl,revision FROM company_budget").fetchone()
+        return dict(brl=brl, revision=rev)

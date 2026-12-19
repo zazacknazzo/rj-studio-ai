@@ -496,6 +496,14 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
     def _continuous_budget_status_snapshot(self):
         status = super().monthly_budget_status()
         if status is not None:
+            if hasattr(self, "company_limit"):
+                limit = min(status["limit_microbrl"], self.company_limit)
+                status["limit_microbrl"] = limit
+                used = status["reserved_microbrl"]
+                status["remaining_microbrl"] = max(0, limit - used)
+                status["alert_percent"] = (
+                    100 if used >= limit else 80 if used * 5 >= limit * 4 else 0
+                )
             released = sum(
                 r["released_microbrl"]
                 for r in self.credits.values()

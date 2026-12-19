@@ -1,4 +1,4 @@
-"""Private homologation only. No listener, auto-activation or public operator routes."""
+"""Isolated channels. No public operator routes."""
 
 import json
 import os
@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx
 import psycopg
 from fastapi import FastAPI, Request, Response
+from pydantic import Field
 
 from rj_studio_ai.domain import InboundMessageReceived
 from rj_studio_ai.generation import GenerationFailure
@@ -26,11 +27,14 @@ from rj_studio_ai.ycloud_live import YCloudSettings, create_ycloud_app
 
 from .cluster import provision_db
 from .store import PgStore
-from .studio import Published, integrations
+from .studio import Published, budget, integrations
 from .ycloud import migrate_channel
 
 
 class ChannelSettings(YCloudSettings):
+    monthly_brl: int | None = Field(default=None, strict=True, ge=1, le=50)
+    free_service_verified: bool = Field(default=False, strict=True)
+
     @classmethod
     def settings_customise_sources(cls, settings_cls, init_settings, **kwargs):
         # The host environment and dotfiles can belong to a different company.
@@ -40,8 +44,9 @@ class ChannelSettings(YCloudSettings):
 class CompanyGate:
     """A pause or plan change invalidates the entire private authorization window."""
 
-    def __init__(self, store, key, *, private_test=False):
+    def __init__(self, store, key, *, private_test=False, restricted=False):
         self.private_test = private_test
+        self.restricted = restricted
         self.stopped = False
         if (
             not isinstance(store, PgStore)
@@ -133,7 +138,6 @@ def _settings(folder):
             _env_file=None,
             ycloud_state=folder / "state",
             ycloud_provider_root=folder / "provider",
-            ycloud_operation_mode="private",
             **values,
         )
         return s
@@ -142,6 +146,10 @@ def _settings(folder):
 
 
 def _valid(s):
+    if s.ycloud_operation_mode == "continuous" and (
+        s.monthly_brl is None or not s.free_service_verified
+    ):
+        return False
     if s.ycloud_authorized_at.utcoffset() is None or s.ycloud_authorized_until.utcoffset() is None:
         return False
     if (
@@ -168,6 +176,25 @@ def _valid(s):
             s.ycloud_witness_url.startswith("https://"),
         )
     )
+
+
+def admitted(state, sent):
+    now = datetime.now(UTC)
+    s = state.store.settings
+    if s.ycloud_operation_mode == "private":
+        return s.ycloud_authorized_at <= sent <= now < s.ycloud_authorized_until
+    with state.journal.lock:
+        state.journal.refresh()
+        cutoff = state.journal.admission_after
+        return bool(
+            cutoff
+            and cutoff < sent <= now
+            and now - sent <= timedelta(minutes=5)
+            and state.store.active()
+            and not state.journal.audience_authorization
+            and not state.journal.audio_authorization
+            and (state.journal.monthly_budget_status() or {}).get("available")
+        )
 
 
 def create_gateway(root: Path, stores: dict):
@@ -216,7 +243,17 @@ def create_gateway(root: Path, stores: dict):
                 status[key] = "invalid"
                 continue
             try:
-                gate = CompanyGate(store, key, private_test=True)
+                gate = CompanyGate(
+                    store,
+                    key,
+                    restricted=True,
+                    private_test=settings.ycloud_operation_mode == "private",
+                )
+                if not gate.private_test:
+                    configured = budget(store)["brl"]
+                    if configured is None or configured > settings.monthly_brl:
+                        raise ValueError("company_budget_requires_approval")
+                    settings.monthly_brl = configured
                 validator = YCloudAdapter(
                     secret=settings.ycloud_webhook_secret,
                     sender=settings.ycloud_phone,
@@ -288,10 +325,7 @@ def create_gateway(root: Path, stores: dict):
                     if (
                         s.ycloud_participants != (event.customer_address,)
                         or sent is None
-                        or not s.ycloud_authorized_at
-                        <= sent
-                        <= datetime.now(UTC)
-                        < s.ycloud_authorized_until
+                        or not admitted(channels[key].state, sent)
                     ):
                         continue
                 matches.append(key)

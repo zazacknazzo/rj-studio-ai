@@ -68,6 +68,9 @@ def test_product(tmp_path):
                 active=True,
             )
         login("aurora@local.test", password)
+        assert get()["budget"] == {"brl": None, "revision": 1}
+        assert post("budget", revision=1, brl=30)["budget"]["brl"] == 30
+        assert client.post("/api/budget", json=dict(revision=1, brl=45)).status_code == 409
         doc = get("config")["draft"]
         assert doc["items"] == []
         doc["personality"]["strategy"] = "Fale com calma"
@@ -98,6 +101,7 @@ def test_product(tmp_path):
         assert post("integrations", **modules)["integrations"]["audio"]
         assert client.post("/api/integrations", json=modules).status_code == 409
         login("biruta@local.test", password)
+        assert get()["budget"]["brl"] is None
         assert not get()["integrations"]["audio"]
         assert not get()["chats"] and not get("config")["draft"]["items"]
         assert "17h" not in chat("Qual o horário?", event)

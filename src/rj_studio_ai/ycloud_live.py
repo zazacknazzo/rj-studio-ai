@@ -385,6 +385,8 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
     def allows_customer(self, customer):
         with self.journal.lock:
             self.journal.refresh()
+            if self.pg is not None:
+                return self.settings.ycloud_participants == (customer,)
             return customer in self.settings.ycloud_participants or bool(
                 self.settings.ycloud_operation_mode == "continuous"
                 and self.journal.audience_authorization
@@ -643,6 +645,20 @@ def create_ycloud_app(
         continuous_required=continuous,
         budget_clock=budget_clock,
     )
+    if continuous and pg_dsn is not None and gate.restricted:
+        limit = getattr(s, "monthly_brl", None)
+        if (
+            type(limit) is not int
+            or not 1 <= limit <= 50
+            or not s.free_service_verified
+            or journal.audience_authorization
+            or journal.audio_authorization
+            or len(s.ycloud_participants) != 1
+        ):
+            journal.close()
+            lease.close()
+            raise ValueError("restricted_policy_required")
+        journal.company_limit = limit * 1_000_000
     if journal.persistent_policy is not None and not continuous:
         journal.close()
         lease.close()
@@ -790,8 +806,7 @@ def create_ycloud_app(
         processing.start()
         outbound.start()
         runtime["phase"] = "running"
-        if store.pg is None:
-            # Joint rollback remains unproven. Never auto-activate a PG pilot on restart.
+        if store.pg is None or (continuous and store.pg.gate.restricted):
             continuity.start()
         try:
             yield
@@ -969,6 +984,11 @@ def create_ycloud_app(
         return observed
 
     def resume_local_continuity():
+        if store.pg is not None:
+            from rj_studio_ai.livia_pg.recovery import reconciled
+
+            if not reconciled(store, witness.command("status")):
+                raise ValueError("reconciliation_required")
         store.suppress_unstarted_generations()
         journal.change("resume")
         processing.wake()
@@ -986,7 +1006,10 @@ def create_ycloud_app(
     @app.post("/ops/continuity")
     async def configure_continuity(request: Request):
         if store.pg is not None:
-            raise HTTPException(409, "automatic_recovery_unavailable_for_pilot")
+            from rj_studio_ai.livia_pg.recovery import installation_matches
+
+            if not continuous or not installation_matches(store):
+                raise HTTPException(409, "automatic_recovery_unavailable_for_pilot")
         body = await request.json()
         with journal.lock:
             if (
@@ -1327,6 +1350,9 @@ def create_ycloud_app(
             else:
                 raise HTTPException(404)
             return ready()
+
+    app.state.local_control = control
+    app.state.local_status = ready
 
     @app.post("/ops/reconciliation/{delivery_id}")
     async def reconcile(delivery_id: int, request: Request):

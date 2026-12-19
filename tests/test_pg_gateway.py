@@ -22,7 +22,7 @@ pytestmark = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="local
 
 
 @pytest.fixture
-def pair(tmp_path, monkeypatch):
+def pair(tmp_path, monkeypatch, request):
     from rj_studio_ai.livia_pg import gateway
     from rj_studio_ai.livia_pg.cluster import credentials, owner, provision_db
     from rj_studio_ai.livia_pg.store import PgStore
@@ -62,7 +62,15 @@ def pair(tmp_path, monkeypatch):
 
         api = YCloudAPI("synthetic", client=httpx.Client(transport=httpx.MockTransport(exchange)))
         api.sent = []
-        return build(settings, api=api, witness=live.Witness(), **kwargs)
+        return build(
+            settings,
+            api=api,
+            witness=policy.Witness()
+            if settings.ycloud_operation_mode == "continuous"
+            else live.Witness(),
+            budget_clock=lambda: int(time() * 1000),
+            **kwargs,
+        )
 
     monkeypatch.setattr(gateway, "create_ycloud_app", offline)
     monkeypatch.setattr(
@@ -91,6 +99,14 @@ def pair(tmp_path, monkeypatch):
                 "waha_operator_token": live.OPERATOR + key,
                 "waha_journal_key": "synthetic-journal-key-for-tests-only-" + key,
             }
+            if key == "A" and getattr(request, "param", None) == "continuous":
+                data.update(
+                    ycloud_operation_mode="continuous",
+                    monthly_brl=30,
+                    free_service_verified=True,
+                    ycloud_authorized_at=(now - timedelta(hours=2)).isoformat(),
+                    ycloud_authorized_until=(now - timedelta(minutes=95)).isoformat(),
+                )
             if key == "C":
                 data["openai_api_key"] = ""
             config = folder / "channel.json"
@@ -102,6 +118,10 @@ def pair(tmp_path, monkeypatch):
             )
             store.profile = Published(store, "Empresa " + key, True)
             store.running = True
+            if data.get("monthly_brl"):
+                from rj_studio_ai.livia_pg.studio import Budget, budget
+
+                budget(store, Budget(revision=1, brl=data["monthly_brl"]))
             integrations(
                 store, IntegrationSettings(model=True, whatsapp=True, audio=False, revision=1)
             )
@@ -268,3 +288,108 @@ def test_private_third_call_and_model_error_close_gate(pair):
                 guarded.generate(None)
         assert not gate.permitted()
         assert not model.calls
+
+
+@pytest.mark.parametrize("pair", ["continuous"], indirect=True)
+def test_restricted_continuous(pair, monkeypatch):
+    app, _, models = pair
+    child = app.state.channels["A"]
+    settings = child.state.store.settings
+    ops = TestClient(child, headers={"Authorization": "Bearer " + settings.waha_operator_token})
+    ready = ops.get("/ready").json()
+    assert ops.post("/ops/activate").status_code == 409
+    configured = ops.post(
+        "/ops/continuous-policy",
+        json=dict(
+            confirmed_scope=ready["scope"],
+            control_revision=ready["control_revision"],
+            monthly_limit_brl=50,
+            persistent_operation_authorized=True,
+            acknowledge_joint_rollback=True,
+        ),
+    )
+    assert configured.status_code == 200
+    assert configured.json()["monthly_ai_budget"]["limit_microbrl"] == 30000000
+    assert ops.post("/ops/activate").status_code == 200
+    client = TestClient(app)
+
+    def submit(i, **changes):
+        raw = live.event(
+            identity=str(i), to=settings.ycloud_phone, wabaId=settings.ycloud_waba_id, **changes
+        )
+        wire = json.dumps(raw).encode()
+        stamp = str(int(time()))
+        sig = hmac.new(
+            settings.ycloud_webhook_secret.encode(), stamp.encode() + b"." + wire, hashlib.sha256
+        )
+        return client.post(
+            "/webhooks/ycloud",
+            content=wire,
+            headers={
+                "content-type": "application/json",
+                "ycloud-signature": f"t={stamp},s={sig.hexdigest()}",
+            },
+        ).status_code
+
+    assert submit(4, **{"from": "+15559990000"}) == 403
+    assert submit(5, sendTime=(datetime.now(UTC) - timedelta(minutes=6)).isoformat()) == 403
+    for i in range(3):
+        assert submit(i) == 204
+        live.process_ready(child)
+        assert len(models[settings.ycloud_phone].calls) == i + 1
+        assert (
+            OutboundDeliveryRunner(child.state.store, child.state.sender, 1, provider="ycloud")
+            .run_once()
+            .state.value
+            == "accepted"
+        )
+    from rj_studio_ai.livia_pg.operation import overview
+
+    dashboard = overview(child)
+    assert len(dashboard["messages"]) == 6 and dashboard["active"]
+    assert dashboard["messages"][-1][-1] == "accepted"
+    from rj_studio_ai.livia_pg import recovery
+
+    state = child.state
+    j = state.journal
+    opt_in = dict(
+        confirmed_scope=j.scope,
+        control_revision=j.control_revision,
+        enabled=True,
+        automatic_recovery_authorized=True,
+    )
+    assert ops.post("/ops/continuity", json=opt_in).status_code == 409
+    monkeypatch.setattr(recovery, "installation_matches", lambda store: True)
+    assert ops.post("/ops/continuity", json=opt_in).status_code == 200
+    witness = state.store.witness
+    original = witness.command
+    budget = j.monthly_budget_status()
+    evidence = dict(
+        revoked=False,
+        models=j.calls,
+        submissions=2,
+        monthly_ai_budget=dict(
+            period=budget["period"],
+            reserved_microbrl=budget["reserved_microbrl"],
+            submissions=3,
+            models=3,
+        ),
+    )
+
+    def command(action, **kwargs):
+        response = original(action, **kwargs)
+        if action == "status":
+            response.update(evidence)
+        return response
+
+    monkeypatch.setattr(witness, "command", command)
+    j.change("boot")
+    state.continuity.tick()
+    assert j.paused
+    evidence["submissions"] = 3
+    state.continuity.tick()
+    assert not j.paused, state.continuity.last_error
+    assert ops.post("/ops/pause").status_code == 200
+    state.continuity.tick()
+    assert j.paused and not j.continuity_desired
+    assert submit(6) == 403

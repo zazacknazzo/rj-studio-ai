@@ -85,6 +85,10 @@ export class YCloudGate {
       await tx.put('nonce:'+c.nonce, now);
       if (now < state.highWater) return new Response('', {status:409});
       state.highWater=now;
+      // Optional deployment ceiling can only narrow the signed ADR 0027 policy.
+      const cap=this.env.COMPANY_BRL;
+      const ceiling=cap===undefined ? 50000000 :
+        (/^([1-9]|[1-4][0-9]|50)$/.test(cap) ? Number(cap)*1000000 : 0);
       const month=budgetPeriod(now);
       let budget=await tx.get('month:'+month) || {models:0,submissions:0,reserved_microbrl:0};
       let usageSettlement;
@@ -147,7 +151,7 @@ export class YCloudGate {
           return new Response('',{status:409});
         if (state.revoked || (state.policy
           ? now>=state.policy.monthly_budget.valid_until || c.policy_id!==state.policy.id ||
-            budget.reserved_microbrl>=50000000 || budget.models>=1000 || budget.submissions>=1000
+            budget.reserved_microbrl>=ceiling || budget.models>=1000 || budget.submissions>=1000
           : now >= Number(this.env.DEADLINE_MS) || state.models >= 20))
           return new Response('', {status:409});
         state.active=true; state.revision++;
@@ -198,7 +202,7 @@ export class YCloudGate {
                 !/^[a-f0-9]{64}$/.test(c.media_sha256) ||
                 !Number.isSafeInteger(c.duration_ms) || c.duration_ms<1 || c.duration_ms>180000 ||
                 !Number.isSafeInteger(c.media_bytes) || c.media_bytes<1 || c.media_bytes>16777216 ||
-                c.amount_microbrl!==162000 || budget.reserved_microbrl+162000>50000000)
+                c.amount_microbrl!==162000 || budget.reserved_microbrl+162000>ceiling)
               return new Response('',{status:409});
             budget.reserved_microbrl+=162000;
             budget.transcriptions=(budget.transcriptions||0)+1;
@@ -208,7 +212,7 @@ export class YCloudGate {
                 !Number.isInteger(c.output_tokens) || c.output_tokens<1 || c.output_tokens>8192)
               return new Response('',{status:409});
             const amount=(c.input_tokens*5+c.output_tokens*10)*12;
-            if (c.amount_microbrl!==amount || budget.reserved_microbrl+amount>50000000)
+            if (c.amount_microbrl!==amount || budget.reserved_microbrl+amount>ceiling)
               return new Response('',{status:409});
             budget.reserved_microbrl+=amount;
           } else if (!/^[a-f0-9]{64}$/.test(c.identity) || !await tx.get('model:'+c.identity)) {
@@ -232,7 +236,7 @@ export class YCloudGate {
         deadline:state.policy ? null : Number(this.env.DEADLINE_MS),
         monthly_ai_budget:state.policy ? {...budget,
           gross_reserved_microbrl:budget.reserved_microbrl+(budget.released_microbrl||0),
-          period:month,limit_microbrl:50000000} : null});
+          period:month,limit_microbrl:ceiling} : null});
     });
   }
 }
