@@ -1,0 +1,75 @@
+{
+  "caderno": "5d515b46d76812d8be247c7a78b978cdf9fabd0e95f149849f37af2a0ed6aaa0",
+  "pares": {
+    "P001": {
+      "caso": "retorno",
+      "A": "base",
+      "B": "candidate"
+    },
+    "P002": {
+      "caso": "audio",
+      "A": "candidate",
+      "B": "base"
+    },
+    "P003": {
+      "caso": "referencia",
+      "A": "base",
+      "B": "candidate"
+    },
+    "P004": {
+      "caso": "rajada",
+      "A": "candidate",
+      "B": "base"
+    },
+    "P005": {
+      "caso": "queixa",
+      "A": "base",
+      "B": "candidate"
+    },
+    "P006": {
+      "caso": "objecao",
+      "A": "candidate",
+      "B": "base"
+    },
+    "P007": {
+      "caso": "condicao",
+      "A": "base",
+      "B": "candidate"
+    },
+    "P008": {
+      "caso": "correcao",
+      "A": "candidate",
+      "B": "base"
+    },
+    "P009": {
+      "caso": "reacao",
+      "A": "base",
+      "B": "candidate"
+    },
+    "P010": {
+      "caso": "foto",
+      "A": "candidate",
+      "B": "base"
+    },
+    "P011": {
+      "caso": "endereco",
+      "A": "base",
+      "B": "candidate"
+    },
+    "P012": {
+      "caso": "risco",
+      "A": "candidate",
+      "B": "base"
+    },
+    "P013": {
+      "caso": "agenda",
+      "A": "base",
+      "B": "candidate"
+    },
+    "P014": {
+      "caso": "fim",
+      "A": "candidate",
+      "B": "base"
+    }
+  }
+}

@@ -74,10 +74,15 @@ def test_adaptive_batch_uses_durable_leader(runtime):  # noqa: F811
         return now + timedelta(seconds=t)
 
     burst = ("Oii", "queria saber", "quanto tá a progressiva", "cabelo bem grande")
-    for i, t in enumerate([0, 2.4, 5, 5.7]):
+    for i, t in enumerate([0, 2.4, 5, 5.95]):
         receive(app, burst[i], f"frag-{i}", at=at(t))
         assert not store.list_pending_generations(now=at(t + 0.2))
     assert not store.list_pending_generations(now=at(6.99))
     (pending,) = store.list_pending_generations(now=at(7))
     inbound = store.load_recoverable_inbound_message(inbound_message_id=pending.inbound_message_id)
     assert store.claim_generation(inbound).inbound_body == "\n".join(burst)
+
+
+def test_neutral_turn_uses_one_short_pause_without_splitting_a_slow_opening():
+    assert quiet_seconds("Quero conhecer os planos") == 1.15
+    assert quiet_seconds("Queria saber") > 4

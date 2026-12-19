@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import replace
 from math import isfinite
 from time import monotonic, sleep
@@ -212,11 +213,20 @@ class MessageResponder:
         ):
             raise RetryableWebhookError("Channel is unavailable for generation")
         try:
-            generated = self._generator.generate(
-                message,
-                context=context,
-                remaining_budget=deadline.work_budget(),
+            memory = getattr(self._store, "relationship_memory", None)
+            guard = (
+                memory.generation(claim.inbound_message_id, deadline.work_budget())
+                if memory is not None
+                else nullcontext(True)
             )
+            with guard as current:
+                if not current:
+                    return None
+                generated = self._generator.generate(
+                    message,
+                    context=context,
+                    remaining_budget=deadline.work_budget(),
+                )
             handoff_reason = None
             intake_update = None
             if generated.trusted_reply is not None:

@@ -323,3 +323,67 @@ def test_already_claimed_entry_forgotten_before_context_never_reaches_model(lab)
     assert pump.processing.responder.process_persisted(msg, preclaimed=claim) is None
     assert pump.model.calls == 0
     assert pump.delivery.run_once() is None
+
+
+def test_forget_between_build_and_inference_does_not_disclose_or_charge(lab, monkeypatch):
+    from test_commercial_turn import ClosingDouble, NativeProfile
+
+    from rj_studio_ai.livia_local.pipeline import Pump
+
+    store = lab()
+    store.profile = NativeProfile()
+    store.running = True
+    inbound = incoming(store, "Prefiro sexta")
+    msg = store.load_recoverable_inbound_message(inbound_message_id=inbound)
+    pump = Pump(store, model=ClosingDouble())
+    responder = pump.processing.responder
+    build = responder._build_context
+
+    def interrupt(*args):
+        ctx = build(*args)
+        store.pause(True, store.admission())
+        store.relationship_memory.forget(inbound)
+        store.pause(False, store.admission())
+        return ctx
+
+    monkeypatch.setattr(responder, "_build_context", interrupt)
+    assert responder.process_persisted(msg) is None
+    assert pump.model.calls == 0 and pump.delivery.run_once() is None
+
+
+def test_an_active_model_exchange_must_drain_before_forget(lab):
+    store = lab()
+    store.running = True
+    inbound = incoming(store, "Prefiro sexta")
+    with store.relationship_memory.generation(inbound, 1) as allowed:
+        assert allowed
+        store.pause(True, store.admission())
+        with pytest.raises(ValueError):
+            store.relationship_memory.forget(inbound)
+    store.relationship_memory.forget(inbound)
+
+
+def test_resume_days_later_uses_dated_clues_and_drops_temporary_correction(lab):
+    from rj_studio_ai.livia_pg.studio import Document
+
+    store = lab()
+    then = datetime.now(UTC)
+    facts = (
+        Document(items=[dict(category="service", topic="Montagem", statement="Fazemos montagem.")])
+        .compile(then.isoformat())
+        .facts
+    )
+    recall(store, "Quanto custa a montagem?", facts=facts)
+    recall(store, "Sábado", facts=facts)
+    recall(store, "sexta*", facts=facts)
+    recall(store, "Vou enviar as medidas", facts=facts)
+    store.close()
+    store = lab()
+    store.relationship_memory.clock = lambda: then + timedelta(days=4)
+    resume = recall(store, "Oii, consegui sim", facts=facts)
+    assert then.date().isoformat() in resume
+    assert "Montagem" in resume and "sexta" in resume and "sabado" not in resume
+    assert "possível envio de medidas" in resume
+    store.relationship_memory.clock = lambda: then + timedelta(days=8)
+    later = recall(store, "Oii, consegui sim", facts=facts)
+    assert "sexta" not in later and "sabado" not in later and "Montagem" in later

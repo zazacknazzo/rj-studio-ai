@@ -1,0 +1,104 @@
+{
+  "candidate": true,
+  "rows": [
+    {
+      "case": "rajada",
+      "accepted_s": [
+        1.655,
+        2.183
+      ],
+      "calls": 1
+    },
+    {
+      "case": "endereco",
+      "accepted_s": [
+        1.08
+      ],
+      "calls": 1
+    },
+    {
+      "case": "correcao",
+      "accepted_s": [
+        1.082
+      ],
+      "calls": 1
+    },
+    {
+      "case": "retorno",
+      "accepted_s": [
+        1.727
+      ],
+      "calls": 1
+    },
+    {
+      "case": "objecao",
+      "accepted_s": [
+        1.833,
+        2.348
+      ],
+      "calls": 1
+    },
+    {
+      "case": "agenda",
+      "accepted_s": [
+        1.819
+      ],
+      "calls": 1
+    },
+    {
+      "case": "referencia",
+      "accepted_s": [
+        1.064
+      ],
+      "calls": 1
+    },
+    {
+      "case": "fim",
+      "accepted_s": [
+        1.822
+      ],
+      "calls": 1
+    },
+    {
+      "case": "reacao",
+      "accepted_s": [],
+      "calls": 1
+    },
+    {
+      "case": "foto",
+      "accepted_s": [
+        1.836,
+        2.36
+      ],
+      "calls": 1
+    },
+    {
+      "case": "audio",
+      "accepted_s": [
+        1.056
+      ],
+      "calls": 1
+    },
+    {
+      "case": "queixa",
+      "accepted_s": [
+        1.833
+      ],
+      "calls": 1
+    },
+    {
+      "case": "condicao",
+      "accepted_s": [
+        1.052
+      ],
+      "calls": 1
+    },
+    {
+      "case": "risco",
+      "accepted_s": [
+        1.82
+      ],
+      "calls": 1
+    }
+  ]
+}

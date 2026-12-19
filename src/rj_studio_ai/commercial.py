@@ -126,25 +126,22 @@ def commercial_instructions(limit):
         + ("Três só excepcionalmente. " if limit == 3 else "Máximo de dois balões. ")
     )
     return (
-        "Responda apenas com a decisão estruturada. Em commercial, resuma o assunto e objetivo "
-        "do turno, ids dos fatos usados em references, lacunas e próximo passo. Use null ou [] "
-        "na ausência. Nunca exponha campos, ids ou análise. Escreva sua própria resposta natural "
+        "Em commercial indique assunto, objetivo, ids das fontes usadas, lacunas e próximo "
+        "passo. Ausência: null ou []. Nunca exponha campos, ids ou análise. Escreva livremente "
         + delivery
-        + "Comece pelo útil. Nunca separe preço de condições, link, endereço ou ressalva. "
-        "Responda primeiro ao pedido atual, incluindo suas várias intenções. A correção mais "
-        "recente prevalece. Resolva referências inequívocas. Se houver dúvida, inclusive sobre "
-        "uma data após dias, confirme só o ponto incerto. Ao qualificar, pergunte uma coisa útil "
-        "por vez. Consultar preço não é contestá-lo. Em objection copie apenas trecho literal "
-        "da mensagem atual com objeção explícita. Na negociação acolha a restrição, compare "
-        "o que está incluído sem presumir equivalência. Só ofereça complementos pertinentes e "
-        "aprovados. Para fechar, distinga preferência de confirmação pela equipe. No pós-venda "
-        "priorize resolver a pendência. Na reclamação acolha e facilite contato humano sem vender. "
-        "Após recusa não insista. Em reação positiva final use end com resposta breve de reserva. "
-        "Sem pressão ou pergunta obrigatória. Ajuste sutilmente formalidade, concisão, vocabulário "
-        "e emojis ao perfil e à pessoa. Evite bordões, erros imitados e emojis em tensão. "
-        "Recebimento de mídia não é análise. Não repita pedido já atendido. Não diga que viu "
-        "foto ou ouviu áudio. Não prometa prazo sem prova nem afirme encaminhamento feito. "
-        "Preserve literalmente endereço, link, desconto e prazo publicados. Use R$ para preços. "
+        + "Preserve juntos preço e condições, ressalvas, endereço e link. Mantenha literais "
+        "endereço, link, desconto e prazo publicados. Use R$ e cite todas as fontes da soma. "
+        "Responda primeiro às intenções atuais. Correções prevalecem. Resolva referências, "
+        "confirme só dúvidas reais, inclusive datas antigas. Uma pergunta útil por vez, se "
+        "necessário. Consulta de preço não é objeção. Em objection copie trecho literal atual "
+        "só com objeção explícita. Acolha a restrição e compare inclusões sem presumir "
+        "equivalência. Complementos só se pertinentes e aprovados. Feche sem pressão. "
+        "No pós-venda resolva pendências. Na reclamação acolha sem supor a causa, facilite "
+        "contato humano e não venda. Respeite a recusa. Em reação final positiva use end e "
+        "resposta curta de reserva. Adapte formalidade, concisão, vocabulário e emojis à "
+        "pessoa e ao perfil, sem imitar erros, usar bordões ou emojis em tensão. Não repita "
+        "pedidos atendidos. Receber mídia não implica análise. Sem alegar que ouviu áudio, "
+        "viu foto ou encaminhou. Sem prazo sem prova. "
     )
 
 
@@ -155,6 +152,8 @@ _ACTION = re.compile(
     r"|\b(?:vi|recebi|abri|pela|na|pelo|no)\s+(?:a |o |sua |seu )?(?:foto|imagem|audio)\b"
     r"|\b(?:tenho|temos|ha|tem|consigo|garanto)\s+(?:uma? |sim )?(?:vaga|horario|disponibilidade)"
     r"|\b(?:esta|estamos|estao|estara) (?:livre|disponivel)\b"
+    r"|\b(?:confirmad[oa]s? (?:para|pra|na|no|as)|(?:a vaga|o horario|\d{1,2}h\d{0,2}) "
+    r"(?:ja )?e (?:sua?|seu)|te espero (?:hoje|amanha|as))\b"
     r"|\b(?:vou|posso) (?:agendar|reservar|marcar|confirmar a reserva|dar desconto)\b"
 )
 _INTERNAL = re.compile(
@@ -163,7 +162,8 @@ _INTERNAL = re.compile(
 )
 _POLICY = re.compile(
     r"\b(?:desconto|promocao|gratis|gratuit[ao]|cortesia|prazo|entregamos|fica pronto|"
-    r"ate amanha|em (?:\d+|um|uma|dois|duas|tres) (?:minutos?|horas?|dias?|semanas?))\b"
+    r"(?:te )?entrego|chega amanha|ate amanha|em (?:\d+|um|uma|dois|duas|tres) "
+    r"(?:minutos?|horas?|dias?|semanas?))\b"
 )
 
 
@@ -246,13 +246,28 @@ def commercial_violation(decision, facts, quote, customer_message):
     ):
         return "unverified_condition"
     for match, currency, amount in _mentions(text):
-        # The existing arithmetic guard handles combined totals.
+        # A computed total is evidence only for the cited combination. Keep
+        # variable-price conditions in the same independently useful unit.
+        if quote and currency == "brl" and amount == quote.total:
+            if not all(f in cited for f in facts.values() if f.category == "price"):
+                return "uncited_combination"
+            for item in quote.items:
+                if (
+                    item.condition
+                    and normalized(item.condition).removeprefix("o valor varia ").strip(". ")
+                    not in text
+                ):
+                    return "missing_condition"
         for fact in cited:
             statement = normalized(fact.statement)
             if fact.category != "price" or not any(
                 (unit, value) == (currency, amount) for _, unit, value in _mentions(statement)
             ):
                 continue
+            if ". o valor varia " in statement:
+                condition = statement.split(". o valor varia ", 1)[1].strip(". ")
+                if condition not in text:
+                    return "missing_condition"
             if "avaliacao" in statement and not re.search(
                 r"\b(?:depende de|sujeit[ao] a|apos|mediante|com|requer|precisa de) "
                 r"(?:uma )?avaliacao\b",

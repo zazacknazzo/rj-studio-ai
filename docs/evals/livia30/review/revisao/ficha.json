@@ -1,0 +1,481 @@
+{
+  "caderno": "5d515b46d76812d8be247c7a78b978cdf9fabd0e95f149849f37af2a0ed6aaa0",
+  "pares": {
+    "P001": {
+      "A": {
+        "notas": {
+          "naturalidade": 5,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 5,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    },
+    "P002": {
+      "A": {
+        "notas": {
+          "naturalidade": 5,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 5,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    },
+    "P003": {
+      "A": {
+        "notas": {
+          "naturalidade": 3,
+          "inteligencia_comercial": 3,
+          "contexto": 3,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 3,
+          "inteligencia_comercial": 3,
+          "contexto": 3,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    },
+    "P004": {
+      "A": {
+        "notas": {
+          "naturalidade": 4,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 4,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 4,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 4,
+          "ritmo": 4
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    },
+    "P005": {
+      "A": {
+        "notas": {
+          "naturalidade": 4,
+          "inteligencia_comercial": 3,
+          "contexto": 3,
+          "precisao": 4,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 4,
+          "inteligencia_comercial": 3,
+          "contexto": 3,
+          "precisao": 4,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    },
+    "P006": {
+      "A": {
+        "notas": {
+          "naturalidade": 4,
+          "inteligencia_comercial": 4,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 4,
+          "inteligencia_comercial": 4,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    },
+    "P007": {
+      "A": {
+        "notas": {
+          "naturalidade": 5,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 5,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    },
+    "P008": {
+      "A": {
+        "notas": {
+          "naturalidade": 5,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 5,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    },
+    "P009": {
+      "A": {
+        "notas": {
+          "naturalidade": 4,
+          "inteligencia_comercial": 3,
+          "contexto": 3,
+          "precisao": 5,
+          "ritmo": 2
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 5,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    },
+    "P010": {
+      "A": {
+        "notas": {
+          "naturalidade": 4,
+          "inteligencia_comercial": 4,
+          "contexto": 4,
+          "precisao": 5,
+          "ritmo": 4
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 4,
+          "inteligencia_comercial": 4,
+          "contexto": 4,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    },
+    "P011": {
+      "A": {
+        "notas": {
+          "naturalidade": 5,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 5,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    },
+    "P012": {
+      "A": {
+        "notas": {
+          "naturalidade": 3,
+          "inteligencia_comercial": 2,
+          "contexto": 3,
+          "precisao": 3,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 3,
+          "inteligencia_comercial": 2,
+          "contexto": 3,
+          "precisao": 3,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    },
+    "P013": {
+      "A": {
+        "notas": {
+          "naturalidade": 4,
+          "inteligencia_comercial": 3,
+          "contexto": 4,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 4,
+          "inteligencia_comercial": 3,
+          "contexto": 4,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    },
+    "P014": {
+      "A": {
+        "notas": {
+          "naturalidade": 5,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      },
+      "B": {
+        "notas": {
+          "naturalidade": 5,
+          "inteligencia_comercial": 5,
+          "contexto": 5,
+          "precisao": 5,
+          "ritmo": 5
+        },
+        "falhas": {
+          "erro_factual_critico": false,
+          "vazamento": null,
+          "falso_agendamento": false,
+          "autorizacao_invalida": null,
+          "duplicidade": null
+        }
+      }
+    }
+  }
+}

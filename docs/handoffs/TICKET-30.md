@@ -102,3 +102,40 @@ integração financeira. Pendente avaliação e revisão de CP5. Próximo comand
 no mesmo cluster sintético após verificar a ponta
 
     ../pgtests tests/test_relationship_memory.py tests/test_pg_commercial.py
+
+## CP5 · parecer para auditoria
+
+CP4 conferido em 074dc2e6ee663de6588634b272c4277bb2aa0e8f. A ponta da
+Missão 2A continuava em a0bee62 na última leitura. Ver [avaliação e plano
+de integração](../evals/livia30/README.md), [14 pares](../evals/livia30/conversas.md)
+e [roteiro](../evals/livia30/roteiro.md). Nenhuma alteração na instalação.
+
+Segunda revisão independente confirmou os reparos do CP3 e indicou a janela
+entre leitura do contexto e início da inferência. Agora a memória confere a
+barreira ao adquirir o direito de gerar e exige esvaziar chamadas iniciadas
+antes de esquecer. Regressões de promessa de horário, prazo, fonte e condição
+de total. Calibração da janela neutra para 1,15 s. O primeiro teste do limite
+de 7 s ainda usava a janela anterior, corrigida a hora de chegada sintética
+para isolar esse limite. Ruff encontrou uma linha longa na guarda em preparação
+durante CP4, corrigida. Revisão cega por IA com propostas manuais, sem aprovação
+humana ou prova de ganho real. A ficha incompleta bloqueou o aceite.
+
+No Mac, 3027 testes passaram, 109 ignorados e uma falha na rodada geral offline
+durante CP5. O decodificador real exige prlimit ausente aqui. Reproduzido na
+base CP0. Não simular esse limite, repetir em Linux. Em separado, PostgreSQL
+isolado passou 110 em 136,55 s sem o cutover legado, que invoca contêiner
+da instalação pelo nome. 12 de memória passaram após acrescentar retomada
+em quatro e oito dias. Recorte de regressão após calibração passou 231
+e a seleção final com bloqueio de sockets IP passou 92 em 1,81 s.
+Contagens se sobrepõem. 31 testes locais da autoridade, Ruff e pip check
+passaram. Não foi feita validação externa, ativação, cobrança ou alteração
+de autorização. Preservar a extensão e o cursor de esquecimento na reversão.
+
+Próximo passo após obter posse exclusiva, seguir o roteiro em worktree
+descartável, conferir origin e registrar a reprodução própria
+
+    .venv/bin/python scripts/check_telnyx_offline.py --python .venv/bin/python -- tests/test_commercial.py tests/test_commercial_turn.py tests/test_rhythm.py tests/test_livia30_replay.py tests/test_livia_blind.py
+
+Aguardar auditoria do orquestrador. Pendentes avaliação humana, inferência
+real autorizada, validação de entrega e custos, revisão de contrato da
+testemunha para múltiplos balões. Sem replanejamento semântico.

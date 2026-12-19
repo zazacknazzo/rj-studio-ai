@@ -1,17 +1,18 @@
 """Offline replay of authored model proposals, never a quality score or provider trace."""
 
 import json
+from dataclasses import replace
 from math import ceil
 from time import perf_counter_ns
 
-import tiktoken
 from test_published_native import assistant, build, customer
 
+from rj_studio_ai.commercial import commercial_decision
 from rj_studio_ai.domain import InboundMessage
 from rj_studio_ai.grounding import finalize_reply
 from rj_studio_ai.handoff import handoff_confirmation, safe_handoff_reason
-from rj_studio_ai.llm_decision import validate_llm_decision
-from rj_studio_ai.providers.openai_contract import native_proposal, response_request
+from rj_studio_ai.providers.openai_contract import response_request
+from rj_studio_ai.rhythm import pause_seconds, quiet_seconds, validated_bubbles
 
 CATALOG = (
     dict(category="other", topic="endereço localização", statement="Rua do Sol, 20, Centro."),
@@ -126,6 +127,7 @@ def turn(case):
     history = tuple((assistant if i % 2 else customer)(v) for i, v in enumerate(prior))
     body = "\n".join(burst)
     ctx = build(message=body, history=history, extra=CATALOG)
+    ctx = replace(ctx, commercial=True, segment_limit=3)
     req = response_request(
         InboundMessage("synthetic", name, "a", "b", body),
         ctx,
@@ -140,18 +142,34 @@ def turn(case):
         handoff=False,
         handoff_reason=None,
         next_action="answer_only",
-        reply_text=" ".join(units),
+        reply_text=units[0] if len(units) == 1 else None,
+        segments=units if len(units) > 1 else [],
+        commercial=dict(
+            subject="progressiva" if "progressiva" in body else None,
+            objective=objective,
+            references=[f.id for f in ctx.knowledge]
+            if name in ("rajada", "endereco", "condicao")
+            else [],
+            objection="Achei caro" if name == "objecao" else None,
+            missing=["volume"] if name == "rajada" else [],
+            next_step=None,
+        ),
     )
-    decision = validate_llm_decision(
-        native_proposal(payload), allowed_knowledge_refs=set(), allow_unverified_prose=True
-    )
+    decision = commercial_decision(payload, context=ctx, message=body)
     result = finalize_reply(decision, customer_message=body, context=ctx)
     reply = (
         handoff_confirmation(safe_handoff_reason(result.handoff_reason or ""), body)
         if result.handoff
         else result.reply_text
     )
-    return req, payload, result, [reply], 1.2, 0
+    bubbles = (
+        [reply] if result.handoff else list(validated_bubbles(result, context=ctx, message=body))
+    )
+    delay = quiet_seconds(burst[-1])
+    pace = sum(
+        pause_seconds(elapsed=delay if i == 1 else 0, urgent=False) for i in range(1, len(bubbles))
+    )
+    return req, payload, result, bubbles, delay, pace
 
 
 def percentile(values, q):
@@ -159,6 +177,8 @@ def percentile(values, q):
 
 
 def replay():
+    import tiktoken
+
     encoding = tiktoken.get_encoding("o200k_base")
 
     def size(data):

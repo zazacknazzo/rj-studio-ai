@@ -212,3 +212,27 @@ def test_terminal_reaction_requires_explicit_context_and_cannot_hide_requests_or
     for text in ("👍 Quanto?", "😡", "👍 fui cobrada duas vezes", "Pode marcar então"):
         assert not getattr(finalize(payload, text, ctx), "silent", False)
     assert finalize(dict(payload, reply_text="Aproveite a oferta!"), "Vou pensar", ctx).handoff
+
+
+@pytest.mark.parametrize(
+    "text", ["Confirmado para sexta às 14h!", "Sexta às 14h é sua!", "Amanhã eu te entrego."]
+)
+def test_unproved_action_in_free_text(text):
+    payload = dict(PAYLOAD, intents=["appointment_interest"], segments=[text])
+    assert finalize(payload, "Pode marcar então").handoff
+
+
+def test_conditional_total_requires_its_sources_and_condition():
+    from test_native_quote import CTX as joint
+    from test_native_quote import QUERY
+
+    ctx = replace(joint, commercial=True, segment_limit=3)
+    statement = "Total a partir de R$ 50,15."
+    condition = "O valor varia conforme o tamanho."
+    for refs, parts, blocked in [
+        ([], [statement, condition], True),
+        (["delivery", "wrapping"], [statement], True),
+        (["delivery", "wrapping"], [statement, condition], False),
+    ]:
+        payload = dict(PAYLOAD, commercial=dict(PLAN, references=refs), segments=parts)
+        assert finalize(payload, QUERY, ctx).handoff is blocked

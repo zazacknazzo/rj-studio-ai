@@ -2,6 +2,7 @@
 
 import json
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files
@@ -141,6 +142,23 @@ class Memory:
     def __init__(self, store, *, clock=lambda: datetime.now(UTC)):
         self.store = store
         self.clock = clock
+        self._generating = set()
+
+    @contextmanager
+    def generation(self, inbound, timeout):
+        # One PG writer per lab. Serialize entry with forget(), release the lock
+        # before the model exchange, and refuse forgetting until that call drains.
+        with self.store.journal.lock, self.store._connect(timeout) as db:
+            contact = self._contact(db, inbound)
+            allowed = not self.forgotten(db, inbound) and contact not in self._generating
+            if allowed:
+                self._generating.add(contact)
+        try:
+            yield allowed
+        finally:
+            if allowed:
+                with self.store.journal.lock:
+                    self._generating.discard(contact)
 
     @staticmethod
     def _contact(db, inbound):
@@ -166,7 +184,8 @@ class Memory:
         # The existing pause triggers suppress claims and cancel all unsubmitted
         # core deliveries. A submission marker survives until reconciliation.
         if (
-            not self.store.paused
+            contact in self._generating
+            or not self.store.paused
             or not db.execute(
                 "SELECT 1 FROM local_company l JOIN conversation_automation_controls c "
                 "ON c.channel_id=l.channel WHERE l.paused=1 AND c.paused=1 AND c.conversation_id=?",

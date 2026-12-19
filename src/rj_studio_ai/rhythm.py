@@ -24,7 +24,7 @@ def quiet_seconds(body):
         return 4.5
     if value.endswith(("?", "*")) or re.match(r"^(?:qual|como|onde|quanto|quando)\b", value):
         return 1.0
-    return 1.6
+    return 1.15
 
 
 def pause_seconds(*, elapsed: float, urgent: bool) -> float:

@@ -1,0 +1,89 @@
+{
+  "mean_brl": 0.43324285714285715,
+  "rows": [
+    {
+      "case": "rajada",
+      "input_bound": 5260,
+      "output_bound": 1024,
+      "microbrl": 438480
+    },
+    {
+      "case": "endereco",
+      "input_bound": 5196,
+      "output_bound": 1024,
+      "microbrl": 434640
+    },
+    {
+      "case": "correcao",
+      "input_bound": 5163,
+      "output_bound": 1024,
+      "microbrl": 432660
+    },
+    {
+      "case": "retorno",
+      "input_bound": 5469,
+      "output_bound": 1024,
+      "microbrl": 451020
+    },
+    {
+      "case": "objecao",
+      "input_bound": 5368,
+      "output_bound": 1024,
+      "microbrl": 444960
+    },
+    {
+      "case": "agenda",
+      "input_bound": 5159,
+      "output_bound": 1024,
+      "microbrl": 432420
+    },
+    {
+      "case": "referencia",
+      "input_bound": 5180,
+      "output_bound": 1024,
+      "microbrl": 433680
+    },
+    {
+      "case": "fim",
+      "input_bound": 5039,
+      "output_bound": 1024,
+      "microbrl": 425220
+    },
+    {
+      "case": "reacao",
+      "input_bound": 5138,
+      "output_bound": 1024,
+      "microbrl": 431160
+    },
+    {
+      "case": "foto",
+      "input_bound": 5046,
+      "output_bound": 1024,
+      "microbrl": 425640
+    },
+    {
+      "case": "audio",
+      "input_bound": 5052,
+      "output_bound": 1024,
+      "microbrl": 426000
+    },
+    {
+      "case": "queixa",
+      "input_bound": 5076,
+      "output_bound": 1024,
+      "microbrl": 427440
+    },
+    {
+      "case": "condicao",
+      "input_bound": 5225,
+      "output_bound": 1024,
+      "microbrl": 436380
+    },
+    {
+      "case": "risco",
+      "input_bound": 5047,
+      "output_bound": 1024,
+      "microbrl": 425700
+    }
+  ]
+}
