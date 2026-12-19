@@ -350,7 +350,7 @@ class MessageResponder:
         result = self._complete_owned_reply(
             claim,
             reply_body,
-            segments=bubbles if len(bubbles) > 1 else (),
+            segments=bubbles,
             plan_version=context.knowledge_version,
             deadline=deadline,
             handoff_reason=handoff_reason,

@@ -3223,7 +3223,10 @@ class SqliteConversationStore:
                              THEN '[Áudio transcrito] ' || audio.transcript
                              ELSE candidate.body END, candidate.created_at,
                         CASE WHEN candidate.direction='inbound' THEN candidate.id
-                             ELSE candidate.in_reply_to_message_id END,
+                             ELSE COALESCE((
+                                 SELECT MAX(b.member_id) FROM waha_message_batches b
+                                 WHERE b.leader_id=candidate.in_reply_to_message_id AND ?=1
+                             ),candidate.in_reply_to_message_id) END AS turn_id,
                         CASE candidate.direction WHEN 'outbound' THEN 1 ELSE 0 END
                     FROM messages AS candidate
                     LEFT JOIN ycloud_audio_jobs AS audio ON audio.inbound_message_id=candidate.id
@@ -3246,15 +3249,12 @@ class SqliteConversationStore:
                                   )
                             )
                       )
-                    ORDER BY
-                        CASE
-                            WHEN candidate.direction = 'inbound' THEN candidate.id
-                            ELSE candidate.in_reply_to_message_id
-                        END DESC,
+                    ORDER BY turn_id DESC,
                         CASE candidate.direction WHEN 'outbound' THEN 1 ELSE 0 END DESC
                     LIMIT ?
                     """,
                     (
+                        int(getattr(self, "commercial", False) is True),
                         int(current[0]),
                         cutoff.isoformat(),
                         inbound_message_id,
@@ -3262,6 +3262,14 @@ class SqliteConversationStore:
                         maximum_messages + 1,
                     ),
                 ).fetchall()
+                if segments := getattr(self, "accepted_segments", None):
+                    rows.extend(
+                        ("outbound", body, at, inbound, 1)
+                        for at, body, _, inbound in segments(
+                            connection, int(current[0]), before=inbound_message_id,
+                            cutoff=cutoff.isoformat(), limit=maximum_messages + 1,
+                        )
+                    )
                 older_message_exists = connection.execute(
                     """
                     SELECT EXISTS(

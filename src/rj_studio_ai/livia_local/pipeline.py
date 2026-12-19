@@ -134,6 +134,8 @@ class Pump:
                 with self.store.journal.lock:
                     if self.store.delivery_enabled():
                         self.delivery.run_once()
+                        if capture := getattr(self.store, "capture_next_segment", None):
+                            capture()
         except (sqlite3.Error, PersistenceUnavailable):
             # Stop this executor. Never retry an ambiguous effect in a fresh loop.
             self.store.permit = None

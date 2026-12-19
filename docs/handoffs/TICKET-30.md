@@ -60,3 +60,28 @@ passaram em 11,11 s. Prefixos avaliados por heurísticas, sem garantia semântic
 Próximo passo após conferir origin, reproduzir e ligar captura em PG isolado
 
     .venv/bin/pytest tests/test_rhythm.py tests/test_ycloud_batching.py
+
+## CP3
+
+CP2 conferido em 096f42eda1318bef03d5343a7e42b5f867dac8a4. migrate_lab
+adiciona tabelas apenas ao simulador PG, sem tocar em schema001 nem canal
+selado. Usar banco descartável por empresa. Aplicar como owner via provision_db.
+Pilot() desligado. Pilot(True, 1) ou até 3 para replay explícito. Uma reserva
+simulada de inferência por troca, outra contagem para submissões possíveis
+(inclui canceladas). A primeira entrega normal ancora o diário, e cada sufixo
+exige novo marcador, permissão efêmera e recibo local. Consulta de histórico
+só projeta aceites. Perda de prova bloqueia, sem retry. Para reverter, pausar
+e reconciliar, manter tabelas para conservar histórico, limitar a um balão.
+Nenhuma ativação real, extensão externa ou autorização financeira.
+
+28 testes PG iniciais. Após revisão independente, proteção de recibo contra
+aceite inventado, expiração de lease no boot, revisão editorial de balão único
+e ordenação de lote antes de truncar histórico. 26 testes de integração PG e
+35 de histórico, reação e agrupamento passaram. Ruff passou. Próximo comando
+no ambiente isolado com cluster.LOCAL fixado em 127.0.0.1 porta 59330, via
+wrapper local fora da branch (receita a documentar no CP5)
+
+    ../pgtests tests/test_pg_segments.py tests/test_pg_commercial.py
+
+Pendente CP4, especialmente esquecer com captura parcial, e CP5 incluindo
+regressões de total condicionado, promessa de prazo e falso horário.

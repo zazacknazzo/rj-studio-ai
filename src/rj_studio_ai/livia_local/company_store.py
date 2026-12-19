@@ -320,7 +320,10 @@ class CompanyCapture:
                     pass
             except (PersistenceUnavailable, sqlite3.Error):
                 raise OutboundOutcomeUnknown() from None
-            return ProviderAcceptance(f"capture-{self.store.channel}-{uuid4().hex}")
+            receipt = f"capture-{self.store.channel}-{uuid4().hex}"
+            if len(permit) == 3 and permit[2] is not None:
+                self.store._capture_receipts[permit[2]] = receipt
+            return ProviderAcceptance(receipt)
 
 
 def configuration():

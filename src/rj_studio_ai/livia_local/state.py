@@ -200,6 +200,12 @@ class LocalStore(MessageBatchingMixin, SqliteConversationStore):
         """,
             (number, number),
         ).fetchall()
+        if segments := getattr(self, "accepted_segments", None):
+            history.extend(
+                (at, "Lívia", body, receipt)
+                for at, body, receipt, _ in segments(db, number)
+            )
+            history.sort(key=lambda entry: entry[0])
         messages = [
             dict(at=millis(at), author=author, text=text) for at, author, text, _ in history
         ]
