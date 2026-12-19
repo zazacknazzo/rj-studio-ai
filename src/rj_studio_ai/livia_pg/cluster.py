@@ -75,6 +75,8 @@ def provision_db(folder, key, migrate):
             local.execute(
                 sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(role)
             )
+            if local.execute("SELECT to_regclass('public.publications')").fetchone()[0]:
+                local.execute(sql.SQL("REVOKE UPDATE,DELETE ON publications FROM {}").format(role))
             for table in ("livia_schema", "alembic_version", "livia_import"):
                 if local.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0]:
                     local.execute(

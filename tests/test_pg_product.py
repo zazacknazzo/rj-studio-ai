@@ -1,0 +1,118 @@
+"""Full loopback API with real PostgreSQL and offline Responses boundary."""
+
+import os
+import secrets
+import time
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+psycopg = pytest.importorskip("psycopg")
+pytestmark = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="local PG only")
+
+
+def test_product(tmp_path):
+    from rj_studio_ai.livia_pg.app import ORIGIN, create_app
+    from rj_studio_ai.livia_pg.cluster import credentials, owner
+
+    root = tmp_path / "control"
+
+    def application():
+        return TestClient(create_app(root), base_url=ORIGIN, headers={"Origin": ORIGIN})
+
+    def post(path, **body):
+        result = client.post("/api/" + path, json=body)
+        assert result.status_code == 200, (path, result.status_code)
+        return result.json()
+
+    def get(path="state"):
+        response = client.get("/api/" + path)
+        assert response.status_code == 200
+        return response.json()
+
+    def login(email, password):
+        token = post("login", email=email, password=password)["token"]
+        client.headers["authorization"] = "Bearer " + token
+
+    def chat(text, operation):
+        post(
+            "action",
+            action="customer",
+            text=text,
+            operation=operation,
+            admission=get()["admission"],
+        )
+        for _ in range(70):
+            messages = get()["chats"][-1]["messages"]
+            if len(messages) == 2:
+                return messages[-1]["text"]
+            time.sleep(0.08)
+        raise AssertionError("Sem captura")
+
+    with application() as client:
+        admin = (root / "admin.txt").read_text().splitlines()
+        login(*admin)
+        assert client.get("/api/state").status_code == 403
+        password = secrets.token_urlsafe(18)
+        for name in ("Aurora", "Biruta"):
+            post("admin/company", name=name, limit=12, paused=False, summary=name == "Aurora")
+        a, b = get("admin")["companies"]
+        for company in (a, b):
+            post(
+                "admin/user",
+                email=company["name"] + "@local.test",
+                password=password,
+                company=company["key"],
+                role="operator",
+                active=True,
+            )
+        login("aurora@local.test", password)
+        doc = get("config")["draft"]
+        assert doc["items"] == []
+        doc["personality"]["strategy"] = "Fale com calma"
+        doc["items"] = [
+            dict(category="hours", topic="Horário", statement="Atendemos das 9h às 17h."),
+            dict(category="price", topic="Visita", statement="A visita custa R$ 50,00."),
+        ]
+        assert "17h" in post("config", action="preview", revision=1, document=doc)["preview"]
+        assert post("config", action="save", revision=1, document=doc)["active"] == 1
+        assert (
+            client.post(
+                "/api/config", json=dict(action="publish", revision=1, document=doc)
+            ).status_code
+            == 409
+        )
+        assert post("config", action="publish", revision=2, document=doc)["active"] == 2
+        event = uuid4().hex
+        assert "17h" in chat("Qual o horário?", event)
+        sent = client.app.state.pumps[a["key"]].model.last_request["instructions"]
+        assert "Fale com calma" in sent
+        assert "50" in chat("Quanto custa a visita?", uuid4().hex)
+        assert get("summary") == dict(received=2, captured=2)
+        modules = get()["integrations"]
+        modules["audio"] = True
+        assert post("integrations", **modules)["integrations"]["audio"]
+        assert client.post("/api/integrations", json=modules).status_code == 409
+        login("biruta@local.test", password)
+        assert not get()["integrations"]["audio"]
+        assert not get()["chats"] and not get("config")["draft"]["items"]
+        assert "17h" not in chat("Qual o horário?", event)
+        assert client.get("/api/summary").status_code == 403
+        login("aurora@local.test", password)
+        state = post("config", action="restore", version=1, revision=3)
+        assert state["active"] == 3 and not state["draft"]["items"]
+        assert "17h" not in chat("Qual o horário?", uuid4().hex)
+        assert get()["chats"][0]["messages"][-1]["text"].endswith("17h.")
+        stale = client.headers["authorization"]
+    with application() as client:
+        assert client.get("/api/state", headers={"authorization": stale}).status_code == 401
+        login("aurora@local.test", password)
+        assert get("config")["active"] == 3
+        assert len(get()["chats"]) == 3
+        assert get()["integrations"]["audio"]
+    with owner() as db:
+        for key in ("control", a["key"], b["key"]):
+            ident = psycopg.sql.Identifier(credentials(root, key)[0])
+            db.execute(psycopg.sql.SQL("DROP DATABASE {}").format(ident))
+            db.execute(psycopg.sql.SQL("DROP ROLE {}").format(ident))

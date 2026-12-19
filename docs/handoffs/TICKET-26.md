@@ -39,3 +39,20 @@ em quarentena. Regressão Linux em curso. Sem declarar homologação externa.
 Próximo comando após preparar o ambiente conforme procedimento e integrar
 a frente de identidade em CP2
 `LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_identity.py`.
+
+## CP2 · painel e produto no Mac
+CP1 remoto verificado 90d2223b7ac8d53444b1a96ff31bf6155e7e8374.
+Provisionar conforme [guia PG](../operations/livia-pg.md), depois
+`./scripts/livia.command iniciar` em Mac com Docker Desktop. Porta 4185.
+Credencial de bootstrap em .local/pilot/admin.txt, removida ao redefinir,
+códigos em .local/pilot/mail. Arquivos locais privados jamais no Git.
+Vínculo individual por e-mail, controle separado, plano de módulos de
+homologação sem ativação externa. Histórico e revisão por empresa, operador
+publica o conjunto, restauração cria versão nova.
+Teste de identidade 3 em 30,06 s. Jornada pela API PostgreSQL 1 em 32,62 s
+com rascunho, publicação, conflito, captura, preço, duas empresas, troca,
+restauração e restart no checkout integrado com alterações de driver do CP3.
+Chrome com mocks em 4 larguras, testes reais em curso. Linux histórico
+com hooks de CP1, 2901 passaram. Em andamento CP3, integração PG do transporte
+estrito, remoção de instruções de setor, browser real e regressões finais.
+Próximo comando `LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_product.py`.

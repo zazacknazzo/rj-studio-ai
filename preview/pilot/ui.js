@@ -1,0 +1,161 @@
+// Private, tab-scoped sessions. Never move the token into a URL or a cookie.
+const key = "livia.pilot";
+const ticket = sessionStorage.getItem(key);
+let ended = false;
+export const main = document.querySelector("main");
+export const nav = document.querySelector("nav");
+export const dialog = document.querySelector("dialog");
+export const signedIn = Boolean(ticket);
+dialog.addEventListener("close", () => {
+  // Forget any sensitive form fields in closed modals.
+  if (!dialog.open) dialog.replaceChildren();
+});
+export const safe = (value) =>
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (char) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        char
+      ],
+  );
+export const route = () => location.hash.slice(1).split("/")[0] || "inicio";
+
+export function startSession(token) {
+  if (!token || ended) return;
+  sessionStorage.setItem(key, token);
+  location.replace("/");
+}
+
+function scrub() {
+  ended = true;
+  dialog.close();
+  document.title = "Lívia";
+  document.body.replaceChildren();
+}
+window.addEventListener("pagehide", scrub);
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
+
+export async function leave(revoke = false) {
+  if (ended) return;
+  scrub();
+  sessionStorage.removeItem(key);
+  let result = "expired";
+  if (revoke && ticket) {
+    result = "uncertain";
+    try {
+      const response = await fetch("/api/logout", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + ticket,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+        cache: "no-store",
+        redirect: "error",
+        keepalive: true,
+        signal: AbortSignal.timeout(3500),
+      });
+      if (response.ok || response.status === 401) result = "";
+    } catch {
+      /* cleared locally even if the server is offline */
+    }
+  }
+  history.replaceState(null, "", "/" + (result ? "#" + result : ""));
+  location.reload();
+}
+
+function verify() {
+  if (ended || sessionStorage.getItem(key) !== ticket) {
+    leave();
+    throw new Error("401");
+  }
+}
+
+export async function request(path, body) {
+  verify();
+  const headers = { "Content-Type": "application/json" };
+  if (ticket) headers.Authorization = "Bearer " + ticket;
+  const response = await fetch("/api/" + path, {
+    method: body ? "POST" : "GET",
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(12000),
+  });
+  const data = await response.json().catch(() => null);
+  verify();
+  if (!response.ok) {
+    if (ticket && response.status === 401) leave();
+    const error = new Error(String(response.status));
+    if (typeof data?.detail === "string") error.detail = data.detail;
+    throw error;
+  }
+  return data;
+}
+
+export function explain(error) {
+  return (
+    {
+      401: "Confira seu e-mail e sua senha.",
+      403: "Você não tem permissão para esta ação.",
+      409: "Houve uma alteração. Confira a versão mais recente antes de salvar.",
+      413: "O conteúdo ficou muito extenso. Reduza o texto e tente de novo.",
+      422: "Revise os campos e tente novamente.",
+      429: "Muitas tentativas. Aguarde alguns minutos.",
+    }[error.message] ||
+    "Sem confirmação do servidor local. Confira os dados antes de repetir."
+  );
+}
+
+export function modal(title, content) {
+  dialog.innerHTML = `<div class="section-title"><h2 id="dialog-title">${safe(title)}</h2>
+    <button data-action="close" aria-label="Fechar">${icon("close")}</button></div>
+    ${content}<p class="error" role="alert"></p>`;
+  dialog.showModal();
+}
+
+export function feedback(message, target = main) {
+  const el = target.querySelector(".error");
+  if (!el) return;
+  el.textContent = message;
+  el.scrollIntoView({ block: "nearest" });
+}
+
+export function announce(message) {
+  const notice = document.getElementById("notice");
+  if (!notice) return;
+  notice.textContent = message;
+  clearTimeout(announce.timer);
+  announce.timer = setTimeout(() => {
+    notice.textContent = "";
+  }, 2700);
+}
+
+const paths = {
+  empresas: "M4 21V4h10v17M14 10h6v11H2M8 9h2m-2 4h2m-2 4h2",
+  usuarios:
+    "M4 21v-2a6 6 0 0 1 12 0v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M17 5a3 3 0 0 1 0 6M18 14q4 1 4 7",
+  add: "M12 4v16M4 12h16",
+  search: "M17 17l5 5M18 10a8 8 0 1 0-16 0 8 8 0 1 0 16 0",
+  inicio: "M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z",
+  conversas:
+    "M4 17a8 8 0 0 1-1-4V10a7 7 0 0 1 7-7h4a7 7 0 0 1 7 7v3a7 7 0 0 1-7 7H9l-6 2Z M8 10h8M8 14h5",
+  pendencias:
+    "M9 5H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-4M9 3h6v4H9zM8 14l3 3 5-6",
+  conhecimento: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14",
+  personalidade: "M3 8h4m4 0h10M3 16h10m4 0h4M7 5h4v6H7zM13 13h4v6h-4z",
+  conexoes:
+    "M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2",
+  mais: "M4 12h1m6 0h1m6 0h1",
+  right: "M9 5l7 7-7 7",
+  back: "M15 5l-7 7 7 7",
+  time: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2",
+  check: "M5 12l4 4L19 6",
+  close: "M6 6l12 12M6 18 18 6",
+};
+export function icon(name) {
+  return `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`;
+}
