@@ -175,11 +175,14 @@ class SalonKnowledgeRepository:
         return self._approved_facts
 
     def select(self, query: str, *, max_tokens: int) -> tuple[SalonKnowledgeFact, ...]:
+        return self._select_matching(query, max_tokens, _terms)
+
+    def _select_matching(self, query, max_tokens, terms):
         if self._approved_facts is None:
             raise SalonKnowledgeNotLoaded("Salon Knowledge has not loaded successfully")
         if max_tokens < 1:
             raise ValueError("Salon Knowledge selection budget must be positive")
-        query_terms = _terms(query)
+        query_terms = terms(query)
         if not query_terms:
             return ()
 
@@ -188,7 +191,7 @@ class SalonKnowledgeRepository:
         selected_ids: set[str] = set()
         remaining_tokens = max_tokens
         for fact in self._approved_facts:
-            if fact.id in selected_ids or not (_terms(fact.topic) & query_terms):
+            if fact.id in selected_ids or not (terms(fact.topic) & query_terms):
                 continue
             closure = (fact,) + tuple(
                 approved_by_id[policy_id]

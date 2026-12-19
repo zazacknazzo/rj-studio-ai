@@ -31,6 +31,25 @@ Eles não certificam que a IA relacionou corretamente cada preço ao serviço.
 Acompanhar os testes pelo histórico e pela pendência humana, sem reenviar
 mensagens antigas. A liberação humana vale apenas para mensagens futuras.
 
+## Continuidade de pedidos com vários serviços
+
+Na operação restrita com redação integral e busca por histórico habilitada,
+cada mensagem do cliente é consultada separadamente na mesma publicação.
+A mensagem atual tem prioridade. Em uma pergunta sem correspondência direta,
+a busca usa o pedido mais recente que encontrou nos turnos visíveis. O espaço
+restante pode trazer outros assuntos recentes, em ordem de recência, sem
+duplicar os fatos. O histórico continua sujeito aos limites de idade,
+quantidade e tamanho. As falas da equipe e da IA ajudam na leitura do diálogo,
+mas não fornecem chaves de busca nem aprovam condições comerciais.
+
+Para diagnosticar uma resposta, conferir a publicação no momento do envio,
+os fatos principais em `selected_facts` e as referências de continuidade em
+`recent_topic_ids`, quando presentes. Essas referências só dão contexto.
+Não ampliam os valores aceitos pelo veto numérico. Um recorte incompleto
+não demonstra que a informação anterior estava errada. Em pedidos com vários
+serviços, verificar se a Lívia usa a resposta curta para completar o pedido,
+respeita uma desistência e evita repetir perguntas ou preços já resolvidos.
+
 ## Instalação e diagnóstico
 
 Diretório independente Library/Application Support/Livia2A no HOME da conta

@@ -57,6 +57,8 @@ class ConversationContext:
     price_style: Literal["catalog", "conversational"] = "catalog"
     response_mode: Literal["constrained", "llm"] = "constrained"
     business_name: str | None = None
+    # For continuity only. Never authorize numerical claims with prior topics.
+    recent_knowledge: tuple[SalonKnowledgeFact, ...] = ()
 
 
 class ConversationContextBuilder:
@@ -79,6 +81,7 @@ class ConversationContextBuilder:
         inbound_message_id: int,
         current_body: str,
         lock_timeout: float | None = None,
+        separate_topics: bool = False,
     ) -> ConversationContext:
         intake = self._store.get_appointment_intake(
             inbound_message_id=inbound_message_id,
@@ -104,8 +107,9 @@ class ConversationContextBuilder:
             maximum_messages=self._limits.maximum_prior_messages,
             lock_timeout=lock_timeout,
         )
-        knowledge_query = current_body
-        if self._limits.use_history_for_knowledge:
+        separate_topics = separate_topics and self._limits.use_history_for_knowledge
+        knowledge_query = " ".join(current_body.splitlines()) if separate_topics else current_body
+        if self._limits.use_history_for_knowledge and not separate_topics:
             # Follow-up questions such as "E quanto fica?" need the same approved
             # service facts as preceding Customer turns. No extra memory store.
             knowledge_query += "\n" + "\n".join(
@@ -118,12 +122,45 @@ class ConversationContextBuilder:
             content_budget - current_cost - knowledge_cost,
         )
         history, history_was_trimmed = _trim_history(recent_history, history_budget)
+        recent = ()
+        if separate_topics:
+            remaining = (
+                content_budget - current_cost - knowledge_cost - sum(map(_turn_cost, history))
+            )
+            knowledge, recent = self._recent_topics(history, knowledge, remaining)
         return ConversationContext(
             history=history,
+            recent_knowledge=recent,
             knowledge=knowledge,
             history_may_be_incomplete=(recent_history.has_omitted_messages or history_was_trimmed),
             appointment_intake=intake,
         )
+
+    def _recent_topics(self, history, primary, budget):
+        # Query complete visible customer turns separately, newest first. Never
+        # use an assistant's previous claims as search keys or as evidence.
+        recent = ()
+        seen = {fact.id for fact in primary}
+        for turn in reversed(history):
+            if turn.role != "customer":
+                continue
+            if budget - _knowledge_cost(recent) <= _knowledge_header_cost():
+                break
+            query = " ".join(turn.body.splitlines())
+            group = self._select_knowledge(query, budget)
+            if not group:
+                continue
+            if not primary:
+                # An implicit follow-up inherits just the closest matched request.
+                primary = group
+                budget -= _knowledge_cost(primary)
+            else:
+                extra = tuple(f for f in group if f.id not in seen)
+                if _knowledge_cost(recent + extra) > budget:
+                    break
+                recent += extra
+            seen.update(f.id for f in group)
+        return primary, recent
 
     def _select_knowledge(
         self,

@@ -170,3 +170,66 @@ verificar a saída real da publicação 4. Ao retomar, comparar origin e rodar
     LIVIA_PG_TEST=1 .venv/bin/pytest -q tests/test_published_native.py tests/test_pg_gateway.py
 
 Conferir publicação, pendência e entregas antes de qualquer alteração.
+
+## A7 · Journal de 19/12/2026 · Continuidade comercial
+
+Base conferida em 41238f37686893220d9df718377405ff655f9c0e. O teste de A6
+foi realizado. O canal recebeu e entregou as respostas. A revisão mostrou
+uma retratação sem fundamento depois de uma resposta curta sobre um dos
+serviços de um pedido conjunto. Os valores informados constavam da publicação
+vigente. A alteração solicitada cobre a busca e a continuidade comercial.
+
+### Por que ocorreu
+
+O histórico ainda continha a conversa. A busca usava os termos anteriores
+apenas se a mensagem atual não tivesse correspondência no catálogo. Quando
+a pessoa escolheu uma opção, essa palavra bastou para excluir o outro serviço.
+A IA via as respostas anteriores sem as respectivas referências. As instruções
+também não distinguiam uma seleção parcial de uma divergência confirmada.
+Isso ajuda a explicar a retratação. O registro permite reproduzir o recorte
+de fatos, sem presumir conhecer o raciocínio do modelo.
+
+Exemplo fictício de regressão. A pessoa consulta encomendas, pede entrega
+e embalagem e escolhe a opção premium. A Lívia precisa completar a escolha
+da embalagem, preservar a entrega no pedido e evitar reabrir as encomendas.
+
+### Correção e limites
+
+Na redação integral do canal restrito, a mensagem atual tem prioridade.
+Quando a busca não encontra um assunto direto, ela consulta as mensagens
+visíveis do cliente da mais recente para a mais antiga. Recupera referências
+complementares da publicação atual dentro do espaço restante, separadas
+das evidências usadas pelo veto numérico. Assim um valor de encomendas não
+autoriza uma cotação de embalagem. A seleção também reconhece termos curtos
+acentuados e diferencia uma pergunta de preço de uma pergunta de localização.
+
+As instruções orientam a interpretar a última resposta no pedido completo,
+avançar no que ficou em aberto e só corrigir uma afirmação quando houver
+evidência contrária para a mesma opção. Ver [operação e diagnóstico](../operations/livia-2a.md#continuidade-de-pedidos-com-vários-serviços)
+e [regressões sintéticas](../../tests/test_published_native.py).
+
+O recorte evita carregar o catálogo inteiro ou criar memória paralela.
+Pode aumentar o consumo de entrada dentro dos limites vigentes. Sem chamada
+extra de IA por turno, alteração de cadastro, mudança de modelo, novo banco
+ou expansão de público. O veto numérico permanece limitado, sem certificação
+semântica. O recorte pode perder assuntos antigos ou interpretar mal uma
+referência ambígua. Em caso de regressão, pausar, reverter apenas o código
+desta alteração, conferir saldos, entregas e autorização antes de retomar.
+Preservar o banco atual, a publicação e os registros operacionais.
+
+### Verificação e próximo passo
+
+A reprodução local do pedido ao modelo passou de dois fatos principais para
+dois principais e cinco complementares. A pergunta anterior continuou visível.
+Sem chamada paga ou envio de teste. No Mac passaram 359 testes, com o caso do
+decodificador executado no Linux isolado entre os 22 testes de áudio aprovados.
+Ruff passou. Backup com restauração isolada conferida. Após a atualização,
+publicação 4, 40 itens, personalidade e saldo preservados. Canal restrito ativo,
+sonda externa aprovada, sem duplicatas, pendências ou entregas incertas.
+AR-02 preservado e AUD-01 aberto.
+
+Falta avaliar a redação produzida em uma nova conversa voluntária após A7.
+Conferir a escolha, a continuidade do pedido e a ausência de retratação sem
+fundamento. Não reproduzir eventos reais. Após comparar HEAD e origin, rodar
+
+    LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_published_native.py tests/test_conversation_context.py tests/test_pg_gateway.py

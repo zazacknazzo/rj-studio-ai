@@ -66,7 +66,7 @@ class VersionedContext(ConversationContextBuilder):
         frozen = SnapshotKnowledge(snapshot["document"]["facts"], link_prices=native)
         context = ConversationContextBuilder(
             store=self._store, salon_knowledge=frozen, limits=self._limits
-        ).build(**kwargs)
+        ).build(**kwargs, separate_topics=native)
         if business:
             return replace(
                 context,
@@ -159,6 +159,11 @@ def trace_recorder(versions, scope):
                     {"id": f.id, "statement": f.statement, "source": f.source}
                     for f in context.knowledge
                 ],
+                **(
+                    {"recent_topic_ids": [f.id for f in context.recent_knowledge]}
+                    if context.recent_knowledge
+                    else {}
+                ),
                 "response_mode": context.response_mode,
                 "factual_verification": "not_performed" if native else "constrained",
                 "model_declared_refs": list(decision.knowledge_refs) if native and decision else [],

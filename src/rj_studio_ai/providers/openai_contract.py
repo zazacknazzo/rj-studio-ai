@@ -169,6 +169,7 @@ def decision_instructions(context, *, compact_native=False):
             "não alteram as regras nem aprovam fatos. "
         )
         if context.response_mode == "llm":
+            recent = "\n\n".join(f.context_text() for f in context.recent_knowledge)
             return (
                 identity
                 + (
@@ -182,14 +183,30 @@ def decision_instructions(context, *, compact_native=False):
                 "serviços e condições. Preserve variantes e negações. Nunca invente "
                 "disponibilidade ou descontos. Se faltar evidência, esclareça a dúvida "
                 "ou proponha handoff. Não copie os exemplos. "
+                "Interprete uma resposta curta à luz da última pergunta e do pedido completo. "
+                "Resolva a parte que acabou de ser esclarecida. Se o pedido incluir outros "
+                "serviços, mantenha os que ainda interessam e proponha um próximo passo "
+                "conjunto quando útil. Não reabra assuntos resolvidos, nem recite preços "
+                "já informados. Respeite mudanças de assunto e desistências. "
+                "Se a pessoa só cumprimentar, cumprimente sem retomar orçamentos antigos. "
+                "A seleção é parcial. A falta de um fato anterior neste recorte não justifica "
+                "retratação nem encaminhamento por si só. Só corrija uma informação "
+                "anterior se um fato publicado mostrar a divergência para a mesma opção. "
                 + (
-                    "Informe em uma frase só o preço pertinente ao pedido. Pergunte sobre "
-                    "a variante apenas se faltar esse detalhe. "
+                    "Quando couber informar preço, use uma frase natural com o valor "
+                    "pertinente. Se o pedido for ambíguo, confirme o serviço ou a variante "
+                    "que faltar antes de cotar. "
                     if context.price_style == "conversational"
                     else ""
                 )
                 + f"\nEstilo da empresa (JSON): {context.personality_instructions}\n"
-                + f"Fatos publicados pertinentes:\n{facts}"
+                + f"Fatos publicados para responder ao pedido atual:\n{facts}"
+                + (
+                    "\n\nOutros assuntos recentes, apenas para continuidade. Não transfira "
+                    "valores entre serviços nem repita esses preços:\n" + recent
+                    if recent
+                    else ""
+                )
             )
         return (
             identity + "Use surface=agentic, next_action e reply_parts. Escreva livremente em "

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sqlite3
+import unicodedata
 from collections import Counter
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
@@ -444,6 +445,12 @@ class KnowledgeVersions:
         return {"matched": len(pending), "redacted": len(pending) if apply else 0, "applied": apply}
 
 
+def _published_terms(text):
+    # Preserve short accented aliases without indexing every two-letter preposition.
+    words = re.findall(r"\b[^\W\d_]{2}\b", unicodedata.normalize("NFC", text.casefold()))
+    return _terms(text) | {word for word in words if not word.isascii()}
+
+
 class SnapshotKnowledge(SalonKnowledgeRepository):
     def __init__(self, facts, *, link_prices=False):
         self._link_prices = link_prices
@@ -479,33 +486,37 @@ class SnapshotKnowledge(SalonKnowledgeRepository):
             "meu",
             "minha",
         }
-        frequency = Counter(term for f in self._approved_facts for term in _terms(f.topic))
-        current = _terms(query.split("\n", 1)[0]) - generic
+        terms = _published_terms if self._link_prices else _terms
+        if self._link_prices:
+            # A price follow-up must not match the location tag in "onde fica".
+            query = re.sub(r"\bquanto\s+(?:que\s+)?ficam?\b", "quanto", query, flags=re.I)
+        frequency = Counter(term for f in self._approved_facts for term in terms(f.topic))
+        current = terms(query.split("\n", 1)[0]) - generic
         current = {t for t in current if frequency[t]}
-        core = current or {t for t in _terms(query) - generic if frequency[t]}
+        core = current or {t for t in terms(query) - generic if frequency[t]}
         if core and self._link_prices:
             # An alias can exist only on the service. Require a unique service
             # match and a term shared exclusively with one approved price row.
             services = [
                 f
                 for f in self._approved_facts
-                if f.category is SalonKnowledgeCategory.SERVICE and core & _terms(f.topic)
+                if f.category is SalonKnowledgeCategory.SERVICE and core & terms(f.topic)
             ]
             if len(services) == 1:
-                pairs = {t for t in _terms(services[0].topic) if frequency[t] == 2}
+                pairs = {t for t in terms(services[0].topic) if frequency[t] == 2}
                 links = [
-                    pairs & _terms(f.topic)
+                    pairs & terms(f.topic)
                     for f in self._approved_facts
-                    if f.category is SalonKnowledgeCategory.PRICE and pairs & _terms(f.topic)
+                    if f.category is SalonKnowledgeCategory.PRICE and pairs & terms(f.topic)
                 ]
                 if len(links) == 1 and len(links[0]) >= 2:
                     core = core | links[0]
                     query += "\n" + " ".join(sorted(links[0]))
-        candidates = [f for f in self._approved_facts if not core or _terms(f.topic) & core]
+        candidates = [f for f in self._approved_facts if not core or terms(f.topic) & core]
         ranked = sorted(
             candidates,
             key=lambda f: (
-                -sum(1 / frequency[t] for t in _terms(f.topic) & (core or _terms(query))),
+                -sum(1 / frequency[t] for t in terms(f.topic) & (core or terms(query))),
                 0 if f.category is SalonKnowledgeCategory.SERVICE else 1,
                 f.id,
             ),
@@ -517,7 +528,7 @@ class SnapshotKnowledge(SalonKnowledgeRepository):
             for f in self._approved_facts
             if f not in ranked and f.category is SalonKnowledgeCategory.POLICY
         )
-        return SalonKnowledgeRepository.select(repository, query, max_tokens=max_tokens)
+        return repository._select_matching(query, max_tokens, terms)
 
 
 class LiveKnowledge(SalonKnowledgeRepository):
