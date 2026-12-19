@@ -66,7 +66,14 @@ export default {
       return new Response('', {status:403});
     if (!operator && !['consume','model','settle_model','transcribe','status'].includes(command.action))
       return new Response('', {status:403});
-    const id = env.GATE.idFromName('livia-ycloud-private-test-20261205');
+    // A dedicated deployment has a private namespace and one immutable scope.
+    // No command (including configure) chooses another object or resets a cycle.
+    const isolated = env.INGRESS_MODE === 'authority';
+    if (isolated && (!/^[a-f0-9]{32}$/.test(env.INSTALLATION_ID) ||
+        !/^[a-f0-9]{64}$/.test(env.INSTALLATION_SCOPE) || !env.COMPANY_BRL))
+      return new Response('',{status:503});
+    const id = env.GATE.idFromName(isolated ? 'installation:'+env.INSTALLATION_ID :
+      'livia-ycloud-private-test-20261205');
     return env.GATE.get(id).fetch('https://gate/command', {
       method:'POST', body:JSON.stringify({...command, operator}),
     });
@@ -91,6 +98,32 @@ export class YCloudGate {
         (/^([1-9]|[1-4][0-9]|50)$/.test(cap) ? Number(cap)*1000000 : 0);
       const month=budgetPeriod(now);
       let budget=await tx.get('month:'+month) || {models:0,submissions:0,reserved_microbrl:0};
+      const isolated=this.env.INGRESS_MODE==='authority';
+      if (isolated) {
+        const scope=this.env.INSTALLATION_SCOPE;
+        if (!ceiling || (state.policy && state.policy.scope!==scope) ||
+            (state.limit_microbrl!==undefined && state.limit_microbrl!==ceiling) ||
+            ['authorize_audio','authorize_audience','transcribe'].includes(c.action) ||
+            (c.action==='configure' && (c.policy?.scope!==scope || c.carry?.microbrl!==0 ||
+              c.policy?.prior_reservations?.calls!==0)) ||
+            (['activate','model','consume'].includes(c.action) && !state.policy))
+          return new Response('',{status:409});
+        state.limit_microbrl=ceiling;
+        // The provider allowance belongs to the number, even across installations.
+        // Register the verified prior usage once, separately from new AI reservations.
+        if (c.action==='bind_service_allowance' && c.operator) {
+          if (!state.policy || state.active || state.revoked || state.service ||
+              c.expected_revision!==state.revision || c.policy_id!==state.policy.id ||
+              c.period!==month || !Number.isSafeInteger(c.used) || c.used<0 || c.used>1000)
+            return new Response('',{status:409});
+          state.service={period:month,used:c.used};
+          state.revision++;
+          c.action='status';
+        }
+        if (['activate','model','consume'].includes(c.action) && (!state.service ||
+            budget.submissions+(state.service.period===month ? state.service.used : 0)>=1000))
+          return new Response('',{status:409});
+      }
       let usageSettlement;
       if (['pause','emergency'].includes(c.action) && c.operator) {
         state.active=false; state.revision++;

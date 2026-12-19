@@ -58,3 +58,18 @@ privado sem acessar o Acer e validar política, saldos, revogações, Knowledge,
 histórico e isolamento. Sem esse material não autorizar nem reinicializar
 testemunha. Pendente jornada real, intervenção humana integrada, monitoramento
 externo, backup fora do host e ensaio de corte. Não iniciar 2B ou #27.
+
+## A3 · Nova ordem do titular, prevalece sobre A1 e A2
+
+Base remota ad065a7e6dff06a4d80aa516a969cba551b2dda5, limpa e sincronizada.
+Adoção do ADR 0038. Evidência anterior preservada em cofre privado. Autoridade
+histórica revogada, chaves do Worker trocadas e recusadas, URL antiga desativada,
+webhook desabilitado. Túnel nomeado e DNS novos. Ciclo dedicado configurado e
+relido no Worker, saldo inicial integral, inativo. Não repetir provisionamento.
+Primeiro recorte falhou durante recuperação do PostgreSQL de laboratório e
+indisponibilidade do Docker. Após recuperação passaram 90 testes focados, Ruff
+e 12 testes do Worker. Sem inferência ou envio real. Falta provar a troca da
+chave da conta, franquia, canal local, webhook e jornada real. Não acessar o
+Acer nem exigir histórico antigo. Sem merge. Após conferir origin e posse
+
+    LIVIA_PG_TEST=1 .venv/bin/pytest -q tests/test_pg_gateway.py tests/test_pg_product.py

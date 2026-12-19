@@ -637,6 +637,12 @@ def create_ycloud_app(
         "authorized_at": s.ycloud_authorized_at.isoformat(),
         "authorized_until": s.ycloud_authorized_until.isoformat(),
     }
+    installation = getattr(s, "installation_id", None)
+    if installation:
+        if not continuous or pg_dsn is None or not gate.restricted:
+            lease.close()
+            raise ValueError("isolated_gateway_required")
+        scope.update(installation=installation, company=gate.binding[0])
     journal = YCloudJournal(
         s.ycloud_state / "control",
         s.ycloud_state / "witness/head.json",
@@ -1099,7 +1105,7 @@ def create_ycloud_app(
                     or type(data.get("control_revision")) is not int
                     or data["control_revision"] != journal.control_revision
                     or type(data.get("monthly_limit_brl")) is not int
-                    or data.get("monthly_limit_brl") != 50
+                    or data.get("monthly_limit_brl") != (s.monthly_brl if installation else 50)
                     or data.get("persistent_operation_authorized") is not True
                     or data.get("acknowledge_joint_rollback") is not True
                 ):
@@ -1334,6 +1340,11 @@ def create_ycloud_app(
                     ).fetchone()[0]
                 if unresolved or journal.unresolved:
                     raise HTTPException(409, "unknown_delivery_requires_reconciliation")
+                if installation:
+                    from rj_studio_ai.livia_pg.recovery import reconciled
+
+                    if not reconciled(store, witness.command("status"), activating=True):
+                        raise HTTPException(409, "installation_not_reconciled")
                 witness.command(
                     "activate",
                     operator=True,

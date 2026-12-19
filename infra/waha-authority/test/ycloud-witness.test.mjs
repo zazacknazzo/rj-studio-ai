@@ -382,3 +382,32 @@ test('company ceiling narrows the monthly policy across concurrent requests',asy
     assert.equal(state.monthly_ai_budget.reserved_microbrl,25989120);
   } finally {await mf.dispose();}
 });
+
+test('dedicated installation pins policy, new money and shared number allowance',async()=>{
+  const mf=fixture(Date.now()+60000,{INGRESS_MODE:'authority',INSTALLATION_ID:'1'.repeat(32),
+    INSTALLATION_SCOPE:'a'.repeat(64), COMPANY_BRL:'30'});
+  const send=(action,extra={},role='operator')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  try {
+    const p=policy(), grant={policy:p,expected_revision:0,carry:{models:0,submissions:0,microbrl:0},retired:[]};
+    assert.equal((await send('activate')).status,409);
+    assert.equal((await send('configure',{...grant,policy:{...p,scope:'b'.repeat(64)}})).status,409);
+    const result=await (await send('configure',grant)).json();
+    assert.equal(result.monthly_ai_budget.limit_microbrl,30000000);
+    assert.equal(result.monthly_ai_budget.reserved_microbrl,0);
+    const bind={policy_id:p.id,expected_revision:1,period:result.monthly_ai_budget.period,used:999};
+    assert.equal((await send('activate',bind)).status,409);
+    assert.equal((await send('authorize_audience')).status,409);
+    assert.equal((await send('bind_service_allowance',bind,'runtime')).status,403);
+    assert.equal((await send('bind_service_allowance',bind)).status,200);
+    assert.equal((await send('bind_service_allowance',{...bind,used:0,expected_revision:2})).status,409);
+    assert.equal((await send('activate',bind)).status,200);
+    assert.equal((await send('model',reserve(1),'runtime')).status,200);
+    assert.equal((await send('consume',reserve(1),'runtime')).status,200);
+    assert.equal((await send('model',reserve(2),'runtime')).status,409);
+    await send('pause');
+    assert.equal((await send('configure',{...grant,expected_revision:4,policy:policy()})).status,409);
+    const after=await (await send('status')).json();
+    assert.equal(after.submissions,1);
+    assert.ok(after.monthly_ai_budget.reserved_microbrl>0);
+  } finally {await mf.dispose();}
+});

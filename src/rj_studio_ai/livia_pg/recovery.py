@@ -22,7 +22,7 @@ def installation_matches(store):
         return False
 
 
-def reconciled(store, remote):
+def reconciled(store, remote, *, activating=False):
     journal = store.journal
     if not installation_matches(store):
         return False
@@ -34,11 +34,26 @@ def reconciled(store, remote):
             "(WHERE state IN ('sending','pending','retryable','unknown','failed')) "
             "FROM outbound_deliveries WHERE provider='ycloud'"
         ).fetchone()
+    if getattr(store.settings, "installation_id", None):
+        service = remote.get("service") or {}
+        used = service.get("used")
+        if (
+            type(used) is not int
+            or not 0 <= used <= 1000
+            or not service.get("period")
+            or external.get("limit_microbrl") != journal.company_limit
+            or external.get("models") != budget["models_reserved"]
+            or (
+                service["period"] == budget["period"]
+                and used + external.get("submissions", 1000) >= 1000
+            )
+        ):
+            return False
     return bool(
         not unsafe
         and not journal.unresolved
         and not journal.policy_revoked
-        and remote.get("active") is True
+        and remote.get("active") is (not activating)
         and remote.get("revoked") is False
         and remote.get("policy") == journal.persistent_policy
         and not remote.get("audience_authorization")

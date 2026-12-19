@@ -25,3 +25,14 @@ gerada pelo boot. Conferir nova leitura de status, escopo, política, totais,
 mês, selo, filas, conta, intenção, pausas e saúde dos executores. Divergência
 bloqueia. Um histórico conservador diferente precisa de conciliação específica,
 sem apagar o excesso. Não repetir unknown. AUD-01 permanece aberto.
+
+## #28 · Instalação independente autorizada
+
+A decisão posterior do titular dispensa transportar conversas, sessões, filas e
+memórias de teste. Preservar a auditoria anterior isolada. Usar identidade aleatória,
+empresa cadastrada, banco de canal vazio e autoridade dedicada. Aprovação adicional
+mensal de R$ 30 em dezembro e nos meses seguintes, America/Sao_Paulo, sem recriação
+no boot. Aplicar o menor teto entre o perfil financeiro, a empresa e a autoridade.
+Máximo de mil reservas e mil submissões mensais. Deduzir o consumo prévio da
+franquia de serviço do número, independente do novo orçamento de IA. Bloquear até
+verificação. Nenhuma autorização comercial ou de áudio. Ver ADR 0038.

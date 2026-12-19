@@ -239,6 +239,7 @@ def create_app(root: Path, *, channels=None):
             )
         if channel is not None:
             rows = data["reviews"]["conexoes"]
+            confirmation = rows[-1]
             rows[0][1] = "Configurado para teste privado."
             rows[-3][1] = "Modelo configurado · áudio bloqueado na janela privada."
             rows[-2][1] = "Sem confirmação de autorização."
@@ -280,7 +281,7 @@ def create_app(root: Path, *, channels=None):
                                 )
                     diag = channel.state.account_diagnostics
                     if diag["account"] and diag["checked_at"]:
-                        rows[-1][1] = (
+                        confirmation[1] = (
                             "Conta verificada em "
                             + diag["checked_at"]
                             + ". Entrega não confirmada."

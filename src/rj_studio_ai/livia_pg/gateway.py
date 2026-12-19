@@ -32,6 +32,7 @@ from .ycloud import migrate_channel
 
 
 class ChannelSettings(YCloudSettings):
+    installation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     monthly_brl: int | None = Field(default=None, strict=True, ge=1, le=50)
     free_service_verified: bool = Field(default=False, strict=True)
 
