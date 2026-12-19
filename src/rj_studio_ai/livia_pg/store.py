@@ -15,7 +15,7 @@ from rj_studio_ai.livia_local.companies import private, private_file
 from rj_studio_ai.livia_local.company_store import CompanyProfile, CompanyStore
 from rj_studio_ai.persistence import PersistenceUnavailable
 
-from .driver import Transaction, revisions
+from .driver import Transaction, current_schema, open_store_session
 
 
 class PgStore(CompanyStore):
@@ -39,14 +39,7 @@ class PgStore(CompanyStore):
         if self.witness.exists() or self.witness.is_symlink():
             private_file(self.witness)
             self.nonce = self.read_witness()
-        try:
-            self._db = psycopg.connect(
-                dsn,
-                autocommit=True,
-                options="-c search_path=public -c lock_timeout=5000 -c statement_timeout=10000",
-            )
-        except psycopg.Error:
-            raise PersistenceUnavailable("PostgreSQL indisponível") from None
+        self._db = open_store_session(dsn)
         try:
             self.initialize()
         except BaseException:
@@ -54,21 +47,6 @@ class PgStore(CompanyStore):
             raise
 
     def initialize(self):
-        with self._db.transaction():
-            self._initialize()
-
-    def _initialize(self):
-        scope = self._db.execute(
-            "SELECT current_user=current_database() AND current_user ~ '^lv_[a-f0-9]{24}$' "
-            "AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb) "
-            "AND NOT has_schema_privilege('public', 'CREATE') "
-            "AND NOT EXISTS (SELECT 1 FROM pg_class WHERE relnamespace='public'::regnamespace "
-            "AND relowner=pg_roles.oid) FROM pg_roles WHERE rolname=current_user"
-        ).fetchone()
-        if scope != (True,) or not self.migrations_are_current():
-            raise PersistenceUnavailable("Papel ou revisão incompatível")
-        if not self._db.execute("SELECT pg_try_advisory_lock(405261)").fetchone()[0]:
-            raise PersistenceUnavailable("Empresa em uso")
         with self._connect() as db:
             if self.nonce is None:
                 if db.execute(
@@ -87,8 +65,7 @@ class PgStore(CompanyStore):
                 self.suppress_waiting(db)
 
     def migrations_are_current(self):
-        applied = self._db.execute("SELECT version,digest FROM livia_schema ORDER BY version")
-        return applied.fetchall() == [item[:2] for item in revisions()]
+        return current_schema(self._db)
 
     def is_writable(self):
         try:

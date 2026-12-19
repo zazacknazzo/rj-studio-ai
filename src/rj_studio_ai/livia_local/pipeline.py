@@ -126,7 +126,11 @@ class Pump:
                 if not self.store.delivery_enabled() or not self.store.has_work():
                     continue
                 if self.store.available():
-                    self.processing.run_once()
+                    current = institution.set(self.store.profile.name)
+                    try:
+                        self.processing.run_once()
+                    finally:
+                        institution.reset(current)
                 with self.store.journal.lock:
                     if self.store.delivery_enabled():
                         self.delivery.run_once()

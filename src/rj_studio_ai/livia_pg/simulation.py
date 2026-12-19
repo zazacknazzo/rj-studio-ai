@@ -25,6 +25,11 @@ class Simulator(MeteredModel):
         ):
             specific = _terms(topic.split(" · ")[0]) & words
             relevant = _terms(topic) & words
+            if category == "price" and not (
+                specific
+                - {"valor", "preco", "quanto", "custa", "para", "por", "com", "uma", "dos", "das"}
+            ):
+                continue
             if not relevant:
                 continue
             price = category == "price" and bool(words & {"preco", "valor", "quanto", "custa"})

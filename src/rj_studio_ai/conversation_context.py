@@ -56,6 +56,7 @@ class ConversationContext:
     personality_instructions: str = ""
     price_style: Literal["catalog", "conversational"] = "catalog"
     response_mode: Literal["constrained", "llm"] = "constrained"
+    business_name: str | None = None
 
 
 class ConversationContextBuilder:

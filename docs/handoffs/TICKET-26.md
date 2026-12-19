@@ -56,3 +56,17 @@ Chrome com mocks em 4 larguras, testes reais em curso. Linux histórico
 com hooks de CP1, 2901 passaram. Em andamento CP3, integração PG do transporte
 estrito, remoção de instruções de setor, browser real e regressões finais.
 Próximo comando `LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_product.py`.
+
+## CP3 · núcleo e integração offline
+CP2 remoto confirmado a695001af2d20db5360e78d7b24897737d4f188e.
+[Decisão de canal](../decisions/0036-livia-channels.md). Perfil publicado,
+sem instruções setoriais na nova composição. Seleção de preço do simulador
+mais restrita. Cliente de modelo sem proxy ambiente, controles de ativação,
+interrupção de administração e isolamento de canal reforçados após revisão.
+Chrome real desktop e móvel passou com captura sintética. Agente de banco
+executou 49 testes de canal antes de exigir vínculo explícito em todos os
+casos e mais cinco focados após a guarda. Repetição integral em andamento.
+Nenhuma conta ou API real usada. Homologação de texto depende da configuração
+privada indicada pelo proprietário. Áudio real permanece bloqueado em modo
+privado. Próximo comando com PostgreSQL local
+`LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_gateway.py tests/test_pg_ycloud.py`.

@@ -1,0 +1,267 @@
+"""Private homologation only. No listener, auto-activation or public operator routes."""
+
+import json
+import os
+import re
+from collections import Counter
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager
+from pathlib import Path
+
+import httpx
+import psycopg
+from fastapi import FastAPI, Request, Response
+
+from rj_studio_ai.generation import GenerationFailure
+from rj_studio_ai.livia_local.companies import private_file
+from rj_studio_ai.persistence import PersistenceUnavailable
+from rj_studio_ai.providers.base import (
+    InvalidWebhookPayload,
+    InvalidWebhookSignature,
+    ProviderWebhookRequest,
+)
+from rj_studio_ai.providers.ycloud import YCloudAdapter
+from rj_studio_ai.ycloud_live import YCloudSettings, create_ycloud_app
+
+from .cluster import provision_db
+from .store import PgStore
+from .studio import Published, integrations
+from .ycloud import migrate_channel
+
+
+class ChannelSettings(YCloudSettings):
+    @classmethod
+    def settings_customise_sources(cls, settings_cls, init_settings, **kwargs):
+        # The host environment and dotfiles can belong to a different company.
+        return (init_settings,)
+
+
+class CompanyGate:
+    """A pause or plan change invalidates the entire private authorization window."""
+
+    def __init__(self, store, key):
+        if (
+            not isinstance(store, PgStore)
+            or not isinstance(store.profile, Published)
+            or store.profile.store is not store
+            or store.channel != "simulation-" + key
+        ):
+            raise ValueError("company_profile_mismatch")
+        self.store = store
+        self.lock = store.journal.lock
+        self.profile = store.profile
+        with self.lock:
+            self.revision = store.revision
+            self.plan = integrations(store)
+            self.binding = (key, store._db.info.dbname, self.revision, self.plan["revision"])
+            if not self.permitted():
+                raise ValueError("company_not_enabled")
+
+    def permitted(self, *, audio=False):
+        with self.lock:
+            return bool(
+                self.store.running
+                and self.store.profile is self.profile
+                and not self.store.paused
+                and not self.store.pause_file.exists()
+                and self.store.revision == self.revision
+                and self.store.channel == "simulation-" + self.binding[0]
+                and self.plan["model"]
+                and self.plan["whatsapp"]
+                and (not audio or self.plan["audio"])
+                and integrations(self.store) == self.plan
+            )
+
+    def guard_model(self, generator):
+        # Hold only the company lock at the final model I/O boundary. Budget and
+        # witness calls keep their own order and never run inside this lock.
+        class Guarded:
+            def is_configured(inner):
+                return generator.is_configured()
+
+            def generate(inner, *args, **kwargs):
+                with self.lock:
+                    if not self.permitted():
+                        raise GenerationFailure("channel_disabled")
+                    return generator.generate(*args, **kwargs)
+
+        return Guarded()
+
+
+def require_gate(profile, gate):
+    if (
+        type(gate) is not CompanyGate
+        or gate.profile is not profile
+        or profile.store is not gate.store
+        or not gate.permitted()
+    ):
+        raise ValueError("pilot_company_gate_required")
+
+
+def _settings(folder):
+    if folder.is_symlink() or folder.stat().st_mode & 0o077 or folder.stat().st_uid != os.getuid():
+        raise PermissionError("private_channel_directory_required")
+    path = folder / "channel.json"
+    private_file(path)
+    if path.stat().st_mode & 0o077:
+        raise PermissionError("private_channel_file_required")
+    try:
+        values = json.loads(path.read_bytes())
+        if not isinstance(values, dict) or any(
+            key.startswith("_") or key not in ChannelSettings.model_fields for key in values
+        ):
+            raise ValueError()
+        s = ChannelSettings(
+            _env_file=None,
+            ycloud_state=folder / "state",
+            ycloud_provider_root=folder / "provider",
+            ycloud_operation_mode="private",
+            **values,
+        )
+        return s
+    except (TypeError, ValueError, UnicodeError):
+        raise ValueError("invalid_private_channel") from None
+
+
+def _valid(s):
+    return all(
+        (
+            s.ycloud_api_key,
+            len(s.waha_operator_token) >= 32,
+            len(s.waha_journal_key) >= 32,
+            s.ycloud_webhook_secret,
+            s.ycloud_phone,
+            s.ycloud_waba_id,
+            s.ycloud_participants,
+            s.ycloud_authorized_at.utcoffset() is not None,
+            s.ycloud_authorized_until.utcoffset() is not None,
+            s.openai_api_key,
+            s.ycloud_witness_runtime_key,
+            s.ycloud_witness_operator_key,
+            s.ycloud_witness_url.startswith("https://"),
+        )
+    )
+
+
+def create_gateway(root: Path, stores: dict):
+    """Build after the local stores start. Only provision explicitly configured channels."""
+    if root.is_symlink() or root.stat().st_mode & 0o077 or root.stat().st_uid != os.getuid():
+        raise PermissionError("private_gateway_directory_required")
+    channels, validators, status = {}, {}, {}
+    candidates = {}
+    identities = Counter()
+    for key, store in stores.items():
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key):
+            raise ValueError("invalid_company")
+        folder = root / key
+        if not (folder / "channel.json").exists():
+            status[key] = "unconfigured"
+            continue
+        try:
+            settings = _settings(folder)
+        except (ValueError, OSError):
+            status[key] = "invalid"
+            continue
+        # Reject both sides of a collision, even if a peer has a broken model key.
+        scope = tuple(
+            (field, getattr(settings, field))
+            for field in (
+                "ycloud_phone",
+                "ycloud_webhook_secret",
+                "waha_journal_key",
+                "waha_operator_token",
+                "ycloud_witness_runtime_key",
+                "ycloud_witness_operator_key",
+                "ycloud_api_key",
+                "openai_api_key",
+            )
+            if getattr(settings, field)
+        )
+        identities.update(scope)
+        candidates[key] = (store, settings, scope)
+
+    with ExitStack() as cleanup:
+        for key, (store, settings, scope) in candidates.items():
+            if any(identities[item] != 1 for item in scope):
+                status[key] = "ambiguous"
+                continue
+            if not _valid(settings):
+                status[key] = "invalid"
+                continue
+            try:
+                gate = CompanyGate(store, key)
+                validator = YCloudAdapter(
+                    secret=settings.ycloud_webhook_secret,
+                    sender=settings.ycloud_phone,
+                    waba_id=settings.ycloud_waba_id,
+                    participants=settings.ycloud_participants,
+                    # No commercial audience or audio authorization in a private test.
+                    audio_enabled=lambda: False,
+                )
+                child = create_ycloud_app(
+                    settings,
+                    pg_dsn=provision_db(root / key, "channel", migrate_channel),
+                    profile=store.profile,
+                    gate=gate,
+                )
+            except (ValueError, OSError, PersistenceUnavailable, psycopg.Error):
+                status[key] = "unavailable"
+                continue
+            for resource in (child.state.lease, child.state.journal, child.state.store):
+                cleanup.callback(resource.close)
+            channels[key] = child
+            validators[key] = validator
+            status[key] = "ready"
+        resources = cleanup.pop_all()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        with resources:
+            async with AsyncExitStack() as stack:
+                for channel in channels.values():
+                    await stack.enter_async_context(channel.router.lifespan_context(channel))
+                yield
+
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
+    app.state.channels = channels
+    app.state.channel_status = status
+
+    @app.post("/webhooks/ycloud")
+    async def webhook(request: Request):
+        names = ("ycloud-signature", "content-type", "content-length")
+        if any(len(request.headers.getlist(name)) > 1 for name in names) or request.url.query:
+            return Response(status_code=400)
+        if request.headers.get("content-type", "").split(";")[0] != "application/json":
+            return Response(status_code=415)
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > 262144:
+                return Response(status_code=413)
+        headers = {name: request.headers.get(name, "") for name in names[:2]}
+        raw = ProviderWebhookRequest(
+            "POST", request.url.path, headers, b"", "application/json", bytes(body)
+        )
+        matches = []
+        for key, validator in validators.items():
+            try:
+                if validator.receive(raw).events:
+                    matches.append(key)
+            except InvalidWebhookSignature:
+                continue
+            except InvalidWebhookPayload:
+                return Response(status_code=422)
+        if len(matches) != 1:
+            return Response(status_code=403)
+        # Revalidate original bytes and all current provider gates inside the
+        # selected runtime. ASGITransport is in-process only.
+        transport = httpx.ASGITransport(app=channels[matches[0]], raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, trust_env=False) as client:
+            try:
+                result = await client.post(
+                    "http://gateway.invalid/webhooks/ycloud", content=raw.body, headers=headers
+                )
+            except PersistenceUnavailable:
+                return Response(status_code=503)
+        return Response(status_code=result.status_code)
+
+    return app

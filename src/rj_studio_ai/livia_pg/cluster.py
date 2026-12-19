@@ -53,8 +53,8 @@ def provision_db(folder, key, migrate):
     name, password = credentials(folder, key, True)
     role = sql.Identifier(name)
     with owner() as db:
-        db.execute("SELECT pg_advisory_lock(261725)")
         db.execute("SET lock_timeout='5s'")
+        db.execute("SELECT pg_advisory_lock(261725)")
         if not db.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (name,)).fetchone():
             db.execute(
                 sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(role, sql.Literal(password))

@@ -88,8 +88,11 @@ def test_product(tmp_path):
         assert "17h" in chat("Qual o horário?", event)
         sent = client.app.state.pumps[a["key"]].model.last_request["instructions"]
         assert "Fale com calma" in sent
+        assert "Aurora" in sent and "salão" not in sent and "RJ Studio" not in sent
+        assert "Não se apresente espontaneamente" in sent
         assert "50" in chat("Quanto custa a visita?", uuid4().hex)
         assert get("summary") == dict(received=2, captured=2)
+        assert "50" not in chat("Quanto custa o transporte?", uuid4().hex)
         modules = get()["integrations"]
         modules["audio"] = True
         assert post("integrations", **modules)["integrations"]["audio"]
@@ -109,8 +112,54 @@ def test_product(tmp_path):
         assert client.get("/api/state", headers={"authorization": stale}).status_code == 401
         login("aurora@local.test", password)
         assert get("config")["active"] == 3
-        assert len(get()["chats"]) == 3
+        assert len(get()["chats"]) == 4
         assert get()["integrations"]["audio"]
+    with owner() as db:
+        for key in ("control", a["key"], b["key"]):
+            ident = psycopg.sql.Identifier(credentials(root, key)[0])
+            db.execute(psycopg.sql.SQL("DROP DATABASE {}").format(ident))
+            db.execute(psycopg.sql.SQL("DROP ROLE {}").format(ident))
+
+
+def test_ambiguous_admin_change_blocks_only_one_company(tmp_path, monkeypatch):
+    from rj_studio_ai.livia_pg.app import ORIGIN, create_app
+    from rj_studio_ai.livia_pg.cluster import credentials, owner
+    from rj_studio_ai.livia_pg.identity import Identity
+
+    root = tmp_path / "pilot"
+    with TestClient(create_app(root), base_url=ORIGIN, headers={"Origin": ORIGIN}) as c:
+        email, password = (root / "admin.txt").read_text().splitlines()
+        bearer = c.post("/api/login", json=dict(email=email, password=password)).json()["token"]
+        c.headers["Authorization"] = "Bearer " + bearer
+        for name in ("Autumn", "Winter"):
+            assert (
+                c.post(
+                    "/api/admin/company",
+                    json=dict(name=name, limit=10, paused=False, summary=False),
+                ).status_code
+                == 200
+            )
+        a, b = c.get("/api/admin").json()["companies"]
+        original = Identity._connect
+
+        def broken(self):
+            connection = original(self)
+
+            def fail():
+                raise psycopg.OperationalError()
+
+            monkeypatch.setattr(connection, "commit", fail)
+            return connection
+
+        a.pop("used")
+        with monkeypatch.context() as patch:
+            patch.setattr(Identity, "_connect", broken)
+            assert c.post("/api/admin/company", json=dict(a, paused=True)).status_code == 503
+        assert (root / ("pending-" + a["key"])).exists()
+        unavailable, available = c.get("/api/admin").json()["companies"]
+        assert unavailable["used"] is None and available["used"] == 0
+    with TestClient(create_app(root), base_url=ORIGIN) as c:
+        assert set(c.app.state.pumps) == {b["key"]}
     with owner() as db:
         for key in ("control", a["key"], b["key"]):
             ident = psycopg.sql.Identifier(credentials(root, key)[0])

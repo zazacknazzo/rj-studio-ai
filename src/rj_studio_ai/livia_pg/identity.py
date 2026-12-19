@@ -367,7 +367,8 @@ class Identity:
                         "WHERE key=%s",
                         (*values, form.key),
                     )
-                self.provision(company, create=form.key is None)
+                with self.provision(company, create=form.key is None):
+                    db.commit()
         except psycopg.errors.UniqueViolation:
             raise HTTPException(409, "Já existe uma empresa com este nome.") from None
         return OK

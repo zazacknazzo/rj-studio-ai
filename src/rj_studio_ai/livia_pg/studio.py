@@ -55,8 +55,6 @@ class Document(Form):
             title = item.topic
             if category == "hours":
                 title += " · horário horários abre abrem atendem"
-            elif category == "price":
-                title += " · valor preço custa quanto"
             facts.append(
                 dict(
                     id=f"pilot-{category}-{ref}",

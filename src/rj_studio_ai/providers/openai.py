@@ -54,7 +54,7 @@ class OpenAIReplyGenerator:
         self.model = model
         self.reasoning_effort = reasoning_effort
         self.max_output_tokens = max_output_tokens
-        self._client_factory = client_factory or (lambda: httpx.AsyncClient())
+        self._client_factory = client_factory or (lambda: httpx.AsyncClient(trust_env=False))
         self._configuration = (
             f"effort={reasoning_effort};tier=default;max_output_tokens={max_output_tokens}"
         )

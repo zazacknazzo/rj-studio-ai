@@ -3,6 +3,7 @@
 import os
 import secrets
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 import pytest
 from fastapi import FastAPI, Request
@@ -21,6 +22,7 @@ def system(tmp_path):
     dsn = provision_db(tmp_path, "control", migrate)
     runtime = {}
 
+    @contextmanager
     def provision(company, *, create):
         key = company["key"]
         if create:
@@ -31,6 +33,8 @@ def system(tmp_path):
             assert state["paused"] == company["expected_paused"]
             assert state["revision"] == company["expected_pause_revision"]
             state.update(paused=company["paused"], revision=state["revision"] + 1)
+
+        yield
 
     identity = Identity(dsn, tmp_path, provision, runtime.get)
     identity.bootstrap()

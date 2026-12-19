@@ -45,14 +45,20 @@ def create_app(root: Path):
                 return None
             return dict(used=store.used, paused=bool(store.paused), revision=store.revision)
 
+    @contextmanager
     def provision(company, *, create=False, boot=False):
         key = company["key"]
         settings = Settings(
             tone="adaptavel", closing=18, limit=company["limit"], summary=company["summary"]
         )
+        marker = root / ("pending-" + key)
+        if marker.exists() or marker.is_symlink():
+            raise PersistenceUnavailable("Alteração pendente de reconciliação")
         if boot or create:
             if boot:
                 credentials(root, key)
+            else:
+                marker.touch(mode=0o600, exist_ok=False)
             dsn = provision_db(root, key, migrate_studio)
             store = PgStore(dsn, root / key, key, "simulation-" + key, settings)
             try:
@@ -60,6 +66,9 @@ def create_app(root: Path):
                 if create and company["paused"]:
                     store.pause(True, store.admission())
                 pump = Pump(store, model=Simulator(store), sender=CompanyCapture(store))
+                yield
+                if create:
+                    marker.unlink()
                 pumps[key] = pump
                 if not boot:
                     pump.thread.start()
@@ -74,13 +83,23 @@ def create_app(root: Path):
                     or bool(store.paused) != company["expected_paused"]
                 ):
                     raise HTTPException(409)
-                if settings.limit <= store.used:
-                    with store._connect() as db:
-                        store.suppress_waiting(db)
-                if store.paused != company["paused"]:
-                    store.pause(company["paused"], store.admission())
-                store.settings = settings
-                store.profile.name = company["name"]
+                # Keep the worker fenced until control commits. If confirmation is lost
+                # the marker also blocks a restart with inconsistent company settings.
+                marker.touch(mode=0o600, exist_ok=False)
+                try:
+                    if settings.limit <= store.used:
+                        with store._connect() as db:
+                            store.suppress_waiting(db)
+                    if store.paused != company["paused"]:
+                        store.pause(company["paused"], store.admission())
+                    yield
+                    store.settings = settings
+                    store.profile.name = company["name"]
+                    marker.unlink()
+                except BaseException:
+                    store.running = False
+                    pumps[key].stop.set()
+                    raise
 
     accounts = identity.Identity(
         provision_db(root, "control", identity.migrate), root, provision, usage
@@ -88,7 +107,8 @@ def create_app(root: Path):
     accounts.bootstrap()
     for company in accounts.companies():
         try:
-            provision(company, boot=True)
+            with provision(company, boot=True):
+                pass
         except (*FAILURES, ValueError, TypeError):
             continue
 
@@ -162,9 +182,16 @@ def create_app(root: Path):
         member = accounts.authorize(request, write)
         key = member["company"]
         pump = pumps.get(key)
-        if not pump or pump.store.channel != "simulation-" + key:
+        if (
+            not pump
+            or (root / ("pending-" + key)).exists()
+            or pump.store.channel != "simulation-" + key
+        ):
             raise HTTPException(503)
         with pump.store.journal.lock, accounts._connect() as db:
+            marker = root / ("pending-" + key)
+            if marker.exists() or marker.is_symlink():
+                raise HTTPException(503)
             # Keep both membership and session stable until this command has committed.
             pinned = db.execute(
                 "SELECT a.email,a.role,a.company FROM sessions s JOIN accounts a USING(email) "
@@ -177,10 +204,17 @@ def create_app(root: Path):
 
     def present(store, member, data):
         writable = member["role"] == "operator"
+        # This listener is the offline environment, never a credential or webhook API.
+        with store._connect() as db:
+            tokens_in, tokens_out = db.execute(
+                "SELECT COALESCE(sum(input_tokens),0), "
+                "COALESCE(sum(output_tokens),0) FROM generation_metrics"
+            ).fetchone()
         data["reviews"]["conexoes"].extend(
             [
                 ["Consumo local", "R$ 0,00 · respostas simuladas, sem cobrança."],
-                ["Modelo e áudio reais", "Sem credenciais vinculadas · conexão não testada."],
+                ["Consumo simulado", f"{tokens_in} tokens de entrada e {tokens_out} de saída."],
+                ["Modelo e áudio reais", "Fora do simulador · conexão não testada."],
                 ["Autorização externa", "Desativada · nenhum envio permitido."],
                 ["Última confirmação externa", "Sem evidência de operação real."],
             ]

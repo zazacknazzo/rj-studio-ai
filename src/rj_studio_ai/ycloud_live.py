@@ -6,7 +6,7 @@ import hmac
 import json
 import os
 import sqlite3
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import time
@@ -159,22 +159,42 @@ class YCloudWitness:
 
 
 class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
-    """Reuse sealed SQLite plus the same claim/CAS/handoff gates used by Telnyx."""
+    """The only store admitted at YCloud transport, with a sealed persistence backend."""
 
     batching_provider = "ycloud"
     inbound_event_clock_skew = timedelta(seconds=1)
 
-    def __init__(self, path, *, journal, settings, witness):
-        super().__init__(path, journal=journal)
+    def __init__(self, path, *, journal, settings, witness, pg_dsn=None, profile=None, gate=None):
+        self.pg = None
+        if pg_dsn is None:
+            super().__init__(path, journal=journal)
+        else:
+            from rj_studio_ai.livia_pg.ycloud import SealedChannel
+
+            self._telnyx_egress_quarantined = True
+            self._telnyx_request_signer = None
+            self.journal = journal
+            self.pg = SealedChannel(pg_dsn, journal, settings, profile, gate)
         self.settings, self.witness = settings, witness
         # Deliberately not persisted: restart never recreates permission to send.
         self._submission_permits = {}
 
     def initialize(self):
         self._submission_permits.clear()
-        result = super().initialize()
+        result = super().initialize() if self.pg is None else self.pg.initialize()
         self.suppress_unstarted_generations()
         return result
+
+    def _connect(self, timeout_seconds=None):
+        if self.pg is None:
+            return super()._connect(timeout_seconds)
+        return self.pg.connect(timeout_seconds)
+
+    def close(self):
+        with self.journal.lock:
+            self._submission_permits.clear()
+            if self.pg is not None:
+                self.pg.close()
 
     def suppress_unstarted_generations(self):
         """Pause/boot never revives old, unstarted Customer work on activation."""
@@ -189,11 +209,20 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
 
     def record_webhook_events(self, events, **kwargs):
         with self.journal.lock:
-            kwargs["suppress_generation"] = self.journal.paused
+            kwargs["suppress_generation"] = self.journal.paused or (
+                self.pg is not None and not self.pg.permitted()
+            )
             kwargs["generation_admission_after"] = self.journal.admission_after
             return super().record_webhook_events(events, **kwargs)
 
+    def audio_may_run(self, inbound_id):
+        return (self.pg is None or self.pg.permitted(audio=True)) and super().audio_may_run(
+            inbound_id
+        )
+
     def active(self):
+        if self.pg is not None and not self.pg.permitted():
+            return False
         if not getattr(self, "runtime_available", lambda: True)():
             return False
         if self.settings.ycloud_operation_mode == "continuous":
@@ -513,7 +542,7 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             else message.submission_key
         )
         self.witness.consume(identity, hashlib.sha256(wire).hexdigest())
-        with self.journal.lock:
+        with self.journal.lock, self.pg.fence() if self.pg is not None else nullcontext():
             check()
             yield
 
@@ -535,7 +564,25 @@ class WitnessedGenerator:
         return self.generator.generate(message, **kwargs)
 
 
-def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, budget_clock=None):
+def create_ycloud_app(
+    settings=None,
+    *,
+    witness=None,
+    generator=None,
+    api=None,
+    budget_clock=None,
+    pg_dsn=None,
+    profile=None,
+    gate=None,
+):
+    if pg_dsn is not None:
+        from rj_studio_ai.livia_pg.gateway import require_gate
+
+        require_gate(profile, gate)
+    elif gate is not None:
+        raise ValueError("pilot_pg_channel_required")
+    if (pg_dsn is None) != (profile is None):
+        raise ValueError("pg_channel_profile_required")
     if settings is None:
         path = Path(os.environ["YCLOUD_RUNTIME_CONFIG"])
         if path.stat().st_mode & 0o077:
@@ -568,7 +615,10 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         waba_id=s.ycloud_waba_id,
         participants=s.ycloud_participants,
         customer_allowed=lambda customer: store.allows_customer(customer),
-        audio_enabled=lambda: bool(journal.audio_authorization),
+        audio_enabled=lambda: (
+            bool(journal.audio_authorization)
+            and (store.pg is None or store.pg.permitted(audio=True))
+        ),
     )
     scope = {
         "provider": "ycloud",
@@ -597,14 +647,35 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         # A previous process may have confirmed usage before losing the remote
         # receipt. Reconcile while still paused, even if its net budget is full.
         YCloudModelReservation(witness).reconcile(journal)
-    store = YCloudStore(
-        s.ycloud_state / "conversations.db", journal=journal, settings=s, witness=witness
-    )
-    store.initialize()  # sealed store boots paused; it never resumes from restored SQLite.
-    if continuous:
-        store.recover_finished_unknown_model()
+    store = None
+    try:
+        store = YCloudStore(
+            s.ycloud_state / "conversations.db",
+            journal=journal,
+            settings=s,
+            witness=witness,
+            pg_dsn=pg_dsn,
+            profile=profile,
+            gate=gate,
+        )
+        store.initialize()  # Sealed store always boots paused.
+        if continuous:
+            store.recover_finished_unknown_model()
+    except BaseException:
+        if store is not None:
+            store.close()
+        journal.close()
+        lease.close()
+        raise
     api = api or YCloudAPI(s.ycloud_api_key)
-    versions = KnowledgeVersions(s.salon_knowledge_versions_path, s.salon_knowledge_path)
+    if store.pg is not None:
+        from rj_studio_ai.livia_pg.ycloud import ChannelResponder
+
+        responder_type = ChannelResponder
+        versions = store.pg
+    else:
+        responder_type = MessageResponder
+        versions = KnowledgeVersions(s.salon_knowledge_versions_path, s.salon_knowledge_path)
     knowledge = LiveKnowledge(versions)
     context = VersionedContext(
         store=store,
@@ -617,11 +688,11 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         ),
     )
     accounting = YCloudModelReservation(witness, defer_reconciliation=True) if continuous else None
-    generator = generator or (
-        BudgetedOpenAI(s, journal, reserve_external=accounting)
-        if continuous
-        else WitnessedGenerator(BudgetedOpenAI(s, journal), witness)
-    )
+    if generator is None:
+        budgeted = BudgetedOpenAI(s, journal, reserve_external=accounting)
+        if gate is not None:
+            budgeted.generator = gate.guard_model(budgeted.generator)
+        generator = budgeted if continuous else WitnessedGenerator(budgeted, witness)
     generator = ObservedGenerator(generator)
     diagnostics = {"account": None, "checked_at": None, "error": None}
 
@@ -635,7 +706,7 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         diagnostics.update(account=result, error=None)
         return result
 
-    responder = MessageResponder(
+    responder = responder_type(
         store=store,
         generator=generator,
         safe_failure_reply="Vou chamar a equipe para te ajudar.",
@@ -711,7 +782,9 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
         processing.start()
         outbound.start()
         runtime["phase"] = "running"
-        continuity.start()
+        if store.pg is None:
+            # Joint rollback remains unproven. Never auto-activate a PG pilot on restart.
+            continuity.start()
         try:
             yield
         finally:
@@ -720,6 +793,7 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
             journal.change("pause")
             processing.drain()
             outbound.stop()
+            store.close()
             journal.close()
             lease.close()
 
@@ -902,6 +976,8 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
 
     @app.post("/ops/continuity")
     async def configure_continuity(request: Request):
+        if store.pg is not None:
+            raise HTTPException(409, "automatic_recovery_unavailable_for_pilot")
         body = await request.json()
         with journal.lock:
             if (
@@ -1199,6 +1275,8 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
                 store.suppress_unstarted_generations()
                 witness.command("emergency" if action == "emergency" else "pause", operator=True)
             elif action in {"activate", "resume"}:
+                if store.pg is not None and not store.pg.permitted():
+                    raise HTTPException(409, "pilot_control_blocked")
                 if not runtime_available():
                     raise HTTPException(409, "executor_failure_requires_review_and_restart")
                 probe_account()
@@ -1210,6 +1288,14 @@ def create_ycloud_app(settings=None, *, witness=None, generator=None, api=None, 
                 ):
                     raise HTTPException(409, "ycloud_test_expired")
                 with store._connect() as c:
+                    if (
+                        store.pg is not None
+                        and c.execute(
+                            "SELECT 1 FROM outbound_deliveries WHERE provider='ycloud' "
+                            "AND state IN ('pending','retryable') LIMIT 1"
+                        ).fetchone()
+                    ):
+                        raise HTTPException(409, "pending_delivery_requires_review")
                     unresolved = c.execute(
                         "SELECT COUNT(*) FROM outbound_deliveries WHERE provider='ycloud' "
                         "AND state IN ('sending','unknown','failed')"

@@ -42,7 +42,11 @@ if ! operator_pid >/dev/null; then
   [[ -x .venv/bin/python ]] || { print -u2 'Prepare a .venv conforme o guia da Missão 1.'; exit 1; }
   [[ -f .local/pg-owner && ! -L .local/pg-owner ]] || { print -u2 'Falta a credencial local do banco.'; exit 1; }
   unset DOCKER_CONTEXT
-  export DOCKER_HOST="unix://$HOME/.docker/run/docker.sock"
+  socket="$HOME/.docker/run/docker.sock"
+  if [[ ! -S "$socket" ]]; then
+    socket="$(.venv/bin/python -I -c 'import os,pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')/.docker/run/docker.sock"
+  fi
+  export DOCKER_HOST="unix://$socket"
   if ! docker info >/dev/null 2>&1; then
     open -g -a Docker
     for i in {1..90}; do

@@ -64,6 +64,16 @@ class VersionedContext(ConversationContextBuilder):
         context = ConversationContextBuilder(
             store=self._store, salon_knowledge=frozen, limits=self._limits
         ).build(**kwargs)
+        if "business" in snapshot:
+            # Only the historical profile has service-specific variant conventions.
+            voice = Personality.model_validate(snapshot["document"]["personality"])
+            return replace(
+                context,
+                business_name=snapshot["business"],
+                knowledge_version=snapshot["id"],
+                personality_version=snapshot["id"],
+                personality_instructions=voice.model_dump_json(),
+            )
         query = kwargs["current_body"]
         if not any(label in normalized(query) for label in ("curto", "medio", "longo")):
             query = next(
