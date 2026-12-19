@@ -139,3 +139,18 @@ descartável, conferir origin e registrar a reprodução própria
 Aguardar auditoria do orquestrador. Pendentes avaliação humana, inferência
 real autorizada, validação de entrega e custos, revisão de contrato da
 testemunha para múltiplos balões. Sem replanejamento semântico.
+
+## Fechamento da verificação
+
+CP5 remoto confirmado em 1ce10d9a355614dff04017b5e37d6307f4db7625.
+Após a publicação, extração limpa com git archive desta SHA, repetição
+da seleção acima em 2,10 s, 92 aprovados, Ruff integral aprovado. Diff
+desde a0bee62 sem erros de espaço. JSON e links internos do relatório
+conferidos. O PostgreSQL 17.7 de laboratório foi parado e a branch 2A
+continuava em a0bee62. Este registro apenas documenta a verificação.
+Consultar origin para a ponta incluindo este registro. Próxima ação de
+auditoria em outra conta após comparar origin e reproduzir o recorte
+
+    git diff --stat a0bee62cc2914fe7447cef73a3601c335b361f23..HEAD
+
+Nenhuma integração autorizada. A aprovação segue pendente.
