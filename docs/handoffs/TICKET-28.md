@@ -117,3 +117,23 @@ Ver docs/operations/livia-2a.md. Na retomada confirmar exclusividade e executar
 
 No diretório da instalação conferir o Compose, a última sonda e o estado
 real em Conexões antes de qualquer modificação. Nunca executar setup de novo.
+
+## A5 · Acesso de operador pelo aplicativo local
+
+Base remota 6162ebaa9423c1147263f6ff4d77f8b1d8430430. O atalho anterior
+pedia ao Finder que abrisse o arquivo de acesso. O proprietário recebeu
+uma recusa de permissão. O aplicativo nativo lê o arquivo diretamente,
+oculta a senha e permite copiá-la ou exibi-la sob demanda. Nenhuma senha
+é incluída no pacote. A cópia fica na área de transferência local até a
+próxima substituição. Preservar os arquivos privados e a senha atual.
+
+As duas cópias entregues foram substituídas e verificadas. Login, papel
+de operador, estado autenticado e encerramento da sessão de teste passaram.
+Confirmados assinatura local e leitura com --check. Testes com dados fictícios
+rejeitaram arquivo aberto ao grupo e link simbólico. Falta confirmação visual
+do menu pelo usuário. Sem reinicialização dos serviços. Após comparar origin,
+para reconstruir em destino novo no Mac com Command Line Tools
+
+    infra/livia/build-access.sh "$INSTALACAO/.local" "$DESTINO/Livia RJ Studio.app"
+
+INSTALACAO e DESTINO são caminhos absolutos. Não versionar o pacote compilado.
