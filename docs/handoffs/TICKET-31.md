@@ -5,3 +5,28 @@ Escritor exclusivo desta sessão em codex/livia-ux-conversas-pendencias, worktre
 ## CP0
 Git fetch, status limpo, rev-parse e ls-remote coincidiram na criação. Inspeção estática de #28, #30, handoffs e LIVIA-S0-S1. Em preview/pilot/operations.js (164,291,296), realPanel repete o histórico sobre a simulação e o badge pode contar o real enquanto a fila lista exemplos. Em livia_pg/operation.py (47–107), endereço autorizado [0], 50 itens recentes com direção, corpo, hora e status. Saída não prova autor humano ou IA. Totais human_conversations e uncertain não identificam linhas. Há pausa, handoff, revisão, conversa, episódio e bloqueio de resolução/retorno sob entrega incerta ou em curso. Servidor resolve participante. Responder pelo celular na operação, painel sem envio manual.
 Faltam na projeção lista paginada, autoria inequívoca, leitura por operador, atribuição, motivo estruturado, notas, resumo e mídia. Não inferir pelo texto. Simular em memória com contador derivado. Próximo passo criar preview/ux31 e testar no navegador.
+
+## CP1 · parar para aprovação visual
+CP0 remoto 425255a94fbc4cf2e225fa7b45347d7546d9ec9b. CP1 código, testes e capturas 392cfb2b7bd0f52bcf1c3cc0a7b0db6086f77431 verificado por fetch e diff vazio. Push HTTPS sem autenticação, SSH sem host conhecido. Publicado por commits sequenciais do conector GitHub, sem force. SHA final na #31. Sem alterações de configuração de acesso.
+
+Na raiz, python3 -m http.server 59138 --bind 127.0.0.1 --directory preview/ux31 e open http://127.0.0.1:59138/ (trocar porta se ocupada). No Mac original outputs/Livia.command abre outra porta livre enquanto mantida a pasta work ao lado. Recarregar reinicia a memória. Capturas em docs/evidence/ux31/capturas.html, abrir localmente. Referências de layout consultadas em capturas de [WhatsApp Web](https://newsteknozone.blogspot.com/2015/01/tutorial-cara-menggunakan-whatsapp-web_21.html), [Intercom](https://community.intercom.com/inbox-9/im-looking-for-a-way-to-get-the-inbox-view-when-i-click-a-lead-user-1712), [Front](https://front.com/blog/how-a-shared-inbox-can-improve-your-sales-process) e [Linear](https://linear.app/now/how-we-redesigned-the-linear-ui). Lista contígua ao histórico, contexto lateral, responsável e hierarquia discreta. Marca, Avenir Next e verde do piloto. Fila ordenada pelo início fictício, relógio congelado em 14h36.
+
+### Roteiro de dois minutos
+- 0–30 s. Em Pendências alterne Clientes e Incidentes técnicos. Volte a Todas, abra Marina. Atender apenas abre. Veja transcrição e Detalhes, anote uma preferência.
+- 30–60 s. Assuma, digite sem enviar, volte à fila, abra Camila e retorne a Marina. Confira a nota e o rascunho.
+- 60–90 s. Envie o exemplo, resolva e confira a queda de oito para sete. Localize em Em atendimento humano e devolva à Lívia. Só mensagens futuras.
+- 90–120 s. Assuma outra conversa, digite e escolha Demonstração → Entrega incerta. Verifique o bloqueio, confira a entrega. Recarregue para repetir.
+
+### Validação
+Mac, Node e Playwright em work, node test.cjs http://127.0.0.1:59138 com Chromium headless 1259. Falha inicial de timeout na confirmação nativa, substituída por dialog. Passaram 1366×800, 390×780 e 320×780. Fila, abrir, voltar, rascunho, Enter, resolver, devolver, bloqueios, entrega única, conflito, leitura em histórico longo com chegada, carga, busca vazia e Tab. Larguras sem transbordamento. Contraste calculado texto secundário sobre menta 5,16, aviso 6,66, botão 8,57. Inspeção visual por capturas. Sem hardware móvel, teclado virtual físico, leitor de tela ou auditoria completa. Áudio representado por transcrição sem reprodução. Conflito, entrega e notas só em memória. Sem testes de servidor ou suíte operacional por escopo.
+
+### Proposta para decisão posterior
+Estimativas de engenharia para atualização após existir API paginada, um engenheiro, sem custos medidos de infraestrutura.
+- Manter snapshot, zero dias extras, baixo suporte, consulta repetida e lacunas após 50 itens. Inviável para fila multiempresa.
+- Preferir polling incremental por cursor estável a cada 5 s no piloto, 2–4 dias, cerca de 12 consultas/min por aba ativa, suporte simples, atraso de um intervalo mais rede. Recuo em falhas, reconciliação ao voltar. 
+- [SSE](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events), 4–8 dias, conexão por aba, menor latência, maior custo de suporte com proxy, reconexão e retomada por ID. Revisar se atraso ou carga medidos prejudicarem o expediente. Custos monetários desconhecidos. Ambos sem fornecedor obrigatório, saída barata mantendo API de leitura comum.
+
+CP2 exigirá escopo empresarial e autorização em cada consulta, paginação por conversa, autoria explícita, contador na mesma revisão, preservar âncora e rascunho local. CP3 só após aprovação, comandos com episódio, revisão e chave idempotente, reconciliação sem repetir em dúvida. Respostas reais continuam pelo celular. Suportar balões distintos da #30 em ordem, sem #29. Testar isolamento, duplicação, eventos perdidos e concorrência. Reversão por seletor de interface conservando histórico e revisões no servidor. Nenhum desses passos implementado.
+
+## Retomada
+Aguardar aprovação visual expressa. Na troca de conta confirmar exclusividade, git fetch origin codex/livia-ux-conversas-pendencias && git status -sb && git rev-list --left-right --count HEAD...FETCH_HEAD (esperado 0 0). Reler este arquivo e reproduzir com Playwright disponível e servidor isolado, na raiz, node docs/evidence/ux31/test.cjs http://127.0.0.1:59138 em cópia descartável (gera PNG no diretório corrente, CHROMIUM pode apontar ao executável local). Registrar resultado próprio. Sem aprovação continuar apenas revisão visual.
