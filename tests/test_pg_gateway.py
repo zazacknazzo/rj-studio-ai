@@ -99,7 +99,9 @@ def pair(tmp_path, monkeypatch, request):
                 "waha_operator_token": live.OPERATOR + key,
                 "waha_journal_key": "synthetic-journal-key-for-tests-only-" + key,
             }
-            if key == "A" and getattr(request, "param", None) == "continuous":
+            if key == "A" and getattr(request, "param", None) in ("continuous", "isolated"):
+                if request.param == "isolated":
+                    data["installation_id"] = "a" * 32
                 data.update(
                     ycloud_operation_mode="continuous",
                     monthly_brl=30,
@@ -393,3 +395,76 @@ def test_restricted_continuous(pair, monkeypatch):
     state.continuity.tick()
     assert j.paused and not j.continuity_desired
     assert submit(6) == 403
+    from rj_studio_ai.livia_pg.operation import intervene, participant_control
+
+    current = participant_control(state.store)
+    assert current and not current["paused"]
+    form = dict(current, operation="1" * 32)
+    with pytest.raises(ValueError):
+        intervene(state.store, "take", {**form, "conversation_id": "2" * 32}, "operator")
+    assert intervene(state.store, "take", form, "operator")["paused"]
+    with pytest.raises(ValueError):
+        intervene(state.store, "return", form, "operator")
+    updated = dict(participant_control(state.store), operation="3" * 32)
+    assert not intervene(state.store, "return", updated, "operator")["paused"]
+    assert j.paused
+
+
+@pytest.mark.parametrize("pair", ["isolated"], indirect=True)
+def test_isolated_approval_cannot_be_granted_by_panel(pair, monkeypatch):
+    from rj_studio_ai.livia_pg import recovery
+
+    child = pair[0].state.channels["A"]
+    state = child.state
+    s = state.store.settings
+    ops = TestClient(child, headers={"Authorization": "Bearer " + s.waha_operator_token})
+    ready = ops.get("/ready").json()
+    form = dict(
+        confirmed_scope=ready["scope"],
+        control_revision=ready["control_revision"],
+        monthly_limit_brl=30,
+        persistent_operation_authorized=True,
+        acknowledge_joint_rollback=True,
+    )
+    assert (
+        ops.post("/ops/continuous-policy", json={**form, "monthly_limit_brl": 50}).status_code
+        == 409
+    )
+    assert ops.post("/ops/continuous-policy", json=form).status_code == 200
+    assert ops.post("/ops/activate").status_code == 409
+    monkeypatch.setattr(recovery, "installation_matches", lambda store: True)
+    witness = state.store.witness
+    original = witness.command
+    budget = state.journal.monthly_budget_status()
+    evidence = dict(
+        revoked=False,
+        models=0,
+        submissions=0,
+        monthly_ai_budget=dict(
+            period=budget["period"],
+            limit_microbrl=30000000,
+            reserved_microbrl=0,
+            models=0,
+            submissions=0,
+        ),
+    )
+
+    def command(action, **kw):
+        result = original(action, **kw)
+        if action == "status":
+            result.update(evidence)
+        return result
+
+    monkeypatch.setattr(witness, "command", command)
+    assert ops.post("/ops/activate").status_code == 409
+    evidence["service"] = dict(period=budget["period"], used=1000)
+    assert ops.post("/ops/activate").status_code == 409
+    evidence["service"]["used"] = 27
+    s.free_service_verified = False
+    assert ops.post("/ops/activate").status_code == 409
+    s.free_service_verified = True
+    s.recover_authorized = True
+    assert ops.post("/ops/activate").status_code == 200
+    assert ops.post("/ops/pause").status_code == 200
+    assert not state.store.active()
+    assert state.journal.continuity_enabled and not state.journal.continuity_desired

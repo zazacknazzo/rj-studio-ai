@@ -35,6 +35,8 @@ def reconciled(store, remote, *, activating=False):
             "FROM outbound_deliveries WHERE provider='ycloud'"
         ).fetchone()
     if getattr(store.settings, "installation_id", None):
+        if not store.settings.free_service_verified:
+            return False
         service = remote.get("service") or {}
         used = service.get("used")
         if (

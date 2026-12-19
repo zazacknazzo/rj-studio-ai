@@ -4,6 +4,7 @@ import fcntl
 import sqlite3
 from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 
 import psycopg
@@ -20,7 +21,7 @@ from rj_studio_ai.persistence import PersistenceUnavailable
 
 from . import identity
 from .cluster import credentials, provision_db
-from .operation import overview, serve_gateway
+from .operation import intervene, overview, serve_gateway
 from .simulation import Simulator
 from .store import PgStore
 from .studio import (
@@ -257,6 +258,13 @@ def create_app(root: Path, *, channels=None):
                         rows[-3][1] = "Modelo configurado · áudio bloqueado"
                         rows[-2][1] = "Ativa" if active else "Pausada ou bloqueada"
                         data["real"] = overview(channel)
+                        if channel.state.store.settings.installation_id:
+                            from .recovery import installation_matches
+
+                            data["real"]["locked"] = not (
+                                channel.state.store.settings.free_service_verified
+                                and installation_matches(channel.state.store)
+                            )
                         monthly = journal.monthly_budget_status()
                         if monthly:
                             used = monthly["reserved_microbrl"] / 1e6
@@ -267,7 +275,11 @@ def create_app(root: Path, *, channels=None):
                                     "Orçamento real · " + monthly["period"],
                                     f"R$ {used:.4f} reservados de R$ {limit:.2f} · "
                                     f"{monthly['models_reserved']} reservas de IA · "
-                                    "mensageria restrita a serviço sem tarifa adicional",
+                                    + (
+                                        "serviço sem tarifa adicional"
+                                        if channel.state.store.settings.free_service_verified
+                                        else "franquia em verificação · saída bloqueada"
+                                    ),
                                 ]
                             )
                             if alert or not monthly["available"]:
@@ -332,7 +344,7 @@ def create_app(root: Path, *, channels=None):
 
     @app.post("/api/real/{action}")
     def real_control(action: str, request: Request, form: dict):
-        if action not in ("pause", "resume"):
+        if action not in ("pause", "resume", "take", "return", "resolve"):
             raise HTTPException(404)
         with access(request, True) as (store, member):
             channel = getattr(store, "external_channel", None)
@@ -343,6 +355,17 @@ def create_app(root: Path, *, channels=None):
                 raise HTTPException(409)
             try:
                 journal.refresh()
+                if action in {"take", "return", "resolve"}:
+                    try:
+                        intervene(
+                            channel.state.store,
+                            action,
+                            form,
+                            sha256(member["email"].encode()).hexdigest(),
+                        )
+                    except (ValueError, LookupError):
+                        raise HTTPException(409, "review_required") from None
+                    return present(store, member, store.view())
                 if (
                     type(form.get("revision")) is not int
                     or form["revision"] != journal.control_revision

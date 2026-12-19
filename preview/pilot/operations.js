@@ -49,7 +49,7 @@ export function operate() {
     key,
     selected,
   ) => `<a href="#${key}" class="${secondary.includes(key) ? "secondary" : key}"
-  ${selected ? 'aria-current="page"' : ""}>${icon(key)}${pages[key]}${key === "pendencias" ? count(snapshot?.counts.pending ?? queue(chats).length) : ""}</a>`;
+  ${selected ? 'aria-current="page"' : ""}>${icon(key)}${pages[key]}${key === "pendencias" ? count(snapshot?.real?.pending ?? snapshot?.counts.pending ?? queue(chats).length) : ""}</a>`;
 
   function wait(at) {
     const min = Math.max(0, Math.floor((updated - at) / 60000));
@@ -110,6 +110,17 @@ export function operate() {
   }
 
   function status() {
+    if (snapshot?.real && mode === "normal") {
+      const r = snapshot.real;
+      const human = r.participant?.paused || r.participant?.handoff_active;
+      const title = !r.active ? "WhatsApp pausado" : human ? "Atendimento humano" : "WhatsApp ativo";
+      return `<aside class="status ${!r.active || human ? "inactive" : ""}">
+        <h2><i></i>${title}</h2>
+        <p>Canal real · texto restrito ao contato autorizado</p>
+        <dl><div><dt>Pendências</dt><dd>${r.pending}</dd></div><div><dt>Envios incertos</dt><dd>${r.uncertain}</dd></div></dl>
+        <a href="#conexoes">Ver conexão ${icon("right")}</a>
+      </aside>`;
+    }
     const paused = snapshot?.counts.paused ?? chats.length - active();
     return `<aside class="status ${mode === "offline" || snapshot?.ready === false ? "inactive" : ""}">
     <div class="voice">${Array.from(
@@ -127,7 +138,7 @@ export function operate() {
   }
 
   function companyTools() {
-    if (!snapshot?.company) return "";
+    if (!snapshot?.company || snapshot.real) return "";
     if (!snapshot.writable)
       return '<p class="intro">Acesso somente para leitura.</p>';
     return `<section class="panel compose">
@@ -143,12 +154,6 @@ export function operate() {
     model: "Modelo de conversa",
     audio: "Transcrição de áudio",
   };
-  function connections() {
-    if (mode === "offline")
-      return empty("Estado indisponível", "Aguardando reconexão local.");
-    const rows = snapshot.reviews.conexoes;
-    const local = ([name]) =>
-      /^(Simulação|Modelo simulado|Gerações|Consumo|Custo)/.test(name);
     const details = (rows) =>
       rows
         .map(
@@ -156,6 +161,27 @@ export function operate() {
             `<div><h3>${safe(name)}</h3><p>${safe(description)}</p></div>`,
         )
         .join("");
+  function realPanel() {
+    if (mode !== "normal") return "";
+    return snapshot.real ? `<section class="panel services"><h2>WhatsApp real · últimas 50 mensagens</h2>
+          <p>Publicação ${safe(snapshot.real.publication)} · ${snapshot.real.facts} fatos · somente texto</p>
+          <p>${snapshot.real.pending} pendências humanas · ${snapshot.real.uncertain} envios incertos</p>
+          ${snapshot.real.locked ? "<p>Ativação bloqueada até a validação da instalação.</p>" : snapshot.writable ? `<button data-action="real">${snapshot.real.paused ? "Retomar" : "Pausar"} WhatsApp real</button>` : ""}
+          ${snapshot.real.participant && snapshot.writable ? `
+            <button data-action="participant" data-module="${snapshot.real.participant.paused ? "return" : "take"}">${snapshot.real.participant.paused ? "Devolver à Lívia" : "Assumir pelo celular"}</button>
+            ${snapshot.real.participant.handoff_active ? '<button data-action="participant" data-module="resolve">Resolver pendência humana</button>' : ""}` : ""}
+          ${!snapshot.real.messages.length ? "<p>Aguardando a primeira mensagem autorizada.</p>" : ""}
+          ${details(snapshot.real.messages.map(([direction,body,at,status]) =>
+            [(direction === "inbound" ? "Recebida" : "Saída · " + (status || "sem confirmação")) + " · " + at, body]))}
+        </section>` : "";
+  }
+
+  function connections() {
+    if (mode === "offline")
+      return empty("Estado indisponível", "Aguardando reconexão local.");
+    const rows = snapshot.reviews.conexoes;
+    const local = ([name]) =>
+      /^(Simulação|Modelo simulado|Gerações|Consumo|Custo)/.test(name);
     const selection = snapshot.integrations;
     return `<div class="section-title">
        <p>Dados locais às <time id="stamp">${clock(updated)}</time></p>
@@ -167,16 +193,16 @@ export function operate() {
           <h2>Integrações externas</h2>
           ${snapshot.budget ? `<h3>Orçamento mensal de IA</h3>
             <p>${snapshot.budget.brl ? "R$ " + snapshot.budget.brl : "Não definido"} · mês de São Paulo. Definir um limite não autoriza gastos.</p>
-            ${snapshot.writable ? '<button data-action="budget">Definir limite</button>' : ""}` : ""}
+            ${snapshot.writable && !snapshot.real ? '<button data-action="budget">Definir limite</button>' : ""}` : ""}
           ${
             selection
-              ? `<p>Escolha os módulos desta empresa. A seleção fica salva só nesta empresa. Não conecta contas, autoriza chamadas ou envia mensagens.</p>
+              ? `<p>${snapshot.real ? "Módulos publicados para esta empresa." : "Escolha os módulos desta empresa. A seleção por si só não autoriza envios."}</p>
           <div class="modules">${Object.entries(modules)
             .map(
               ([id, name]) =>
                 `<div><strong>${name}</strong>
             ${
-              snapshot.writable
+              snapshot.writable && !snapshot.real
                 ? `<button data-action="integration" data-module="${id}" aria-label="${selection[id] ? "Selecionado" : "Selecionar"} · ${name}" aria-pressed="${selection[id]}">${selection[id] ? icon("check") + "Selecionado" : "Selecionar"}</button>`
                 : `<small>${selection[id] ? "Selecionado" : "Desmarcado"}</small>`
             }</div>`,
@@ -186,12 +212,7 @@ export function operate() {
           }
           ${details(rows.filter((row) => !local(row)))}
         </section>
-        ${snapshot.real ? `<section class="panel services"><h2>WhatsApp real · últimas 50 mensagens</h2>
-          <p>${snapshot.real.pending} pendências humanas · ${snapshot.real.uncertain} envios incertos</p>
-          ${snapshot.writable ? `<button data-action="real">${snapshot.real.paused ? "Retomar" : "Pausar"} WhatsApp real</button>` : ""}
-          ${details(snapshot.real.messages.map(([direction,body,at,status]) =>
-            [(direction === "inbound" ? "Recebida" : "Saída · " + (status || "sem confirmação")) + " · " + at, body]))}
-        </section>` : ""}
+        ${realPanel()}
         <section class="panel services">
           <h2>Simulação e custos</h2>
           ${details(rows.filter(local))}
@@ -266,12 +287,12 @@ export function operate() {
 
   function page(key) {
     if (key === "inicio")
-      return `<div class="split">${status()}<div class="feed">${starter()}${section(true)}${section(false)}</div></div>`;
+      return `<div class="split">${status()}<div class="feed">${realPanel()}${snapshot.real ? "<h2>Simulação local</h2>" : ""}${starter()}${section(true)}${section(false)}</div></div>`;
     if (key === "mais")
       return `<div class="panel more">${secondary.map((k) => link(k, false)).join("")}</div>`;
     if (key === "conexoes") return connections();
     const isQueue = key === "pendencias";
-    return `<p class="intro">${
+    return `${snapshot.real ? realPanel() + "<h2>Simulação local</h2>" : ""}<p class="intro">${
       isQueue
         ? "Mais antigas primeiro · a Lívia está pausada nestas conversas."
         : "Mais recentes primeiro · abra uma conversa para ver o histórico."
@@ -368,6 +389,7 @@ export function operate() {
         "integration",
         "recheck",
         "real",
+        "participant",
         "budget",
       ].includes(action)
     )
@@ -421,7 +443,7 @@ export function operate() {
       action,
       operation: crypto.randomUUID().replaceAll("-", ""),
     };
-    const tool = ["automation", "summary", "integration", "real", "budget"].includes(action);
+    const tool = ["automation", "summary", "integration", "real", "participant", "budget"].includes(action);
     if (
       action === "integration" &&
       (!snapshot.integrations || !Object.hasOwn(modules, moduleId))
@@ -464,6 +486,17 @@ export function operate() {
           return;
         }
         const next = await request("budget", {revision: snapshot.budget.revision, brl: Number(value)});
+        if (sequence === generation && main.isConnected) adopt(next);
+        return;
+      }
+      if (action === "participant") {
+        const p = snapshot.real.participant;
+        if (!p || !["take", "return", "resolve"].includes(moduleId)) return;
+        if (moduleId !== "take" && !confirm("Revisou a conversa e deseja liberar apenas mensagens futuras?")) return;
+        const next = await request("real/" + moduleId, {
+          conversation_id:p.conversation_id, revision:p.revision, episode:p.handoff_episode,
+          confirmed:moduleId === "resolve", operation:command.operation
+        });
         if (sequence === generation && main.isConnected) adopt(next);
         return;
       }

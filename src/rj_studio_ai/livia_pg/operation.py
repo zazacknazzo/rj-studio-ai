@@ -47,7 +47,11 @@ def overview(channel):
             "WHERE c.provider='ycloud' AND c.customer_address=? ORDER BY m.id DESC LIMIT 50",
             (state.store.settings.ycloud_participants[0],),
         ).fetchall()
+    current = participant_control(state.store)
     return dict(
+        participant=current,
+        publication=report["knowledge_version"],
+        facts=len(state.store.pg.get()["document"]["facts"]),
         revision=report["control_revision"],
         paused=report["paused"],
         active=report["egress"],
@@ -55,3 +59,46 @@ def overview(channel):
         pending=report["human_conversations"],
         messages=list(reversed(rows)),
     )
+
+
+def participant_control(store):
+    with store._connect() as db:
+        rows = db.execute(
+            "SELECT ids.opaque_id FROM conversations c "
+            "JOIN conversation_operation_ids ids ON ids.conversation_id=c.id "
+            "WHERE c.provider='ycloud' AND c.customer_address=?",
+            (store.settings.ycloud_participants[0],),
+        ).fetchall()
+    return store.get_automation_state(rows[0][0]) if len(rows) == 1 else None
+
+
+def intervene(store, action, form, operator):
+    """Resolve the participant on the server. Never take a recipient from the browser."""
+    with store.journal.lock:
+        current = participant_control(store)
+        if (
+            not current
+            or type(form.get("revision")) is not int
+            or current["revision"] != form["revision"]
+            or current["conversation_id"] != form.get("conversation_id")
+            or (
+                action != "take"
+                and (current["unresolved_delivery"] or current["in_flight_possible"])
+            )
+        ):
+            raise ValueError("review_required")
+        if action == "resolve":
+            if form.get("confirmed") is not True:
+                raise ValueError("confirmation_required")
+            return store.release_operational_handoff(
+                current["conversation_id"], current["revision"], form.get("episode")
+            )
+        if action not in ("take", "return") or not isinstance(form.get("operation"), str):
+            raise ValueError("invalid_action")
+        return store.change_automation(
+            current["conversation_id"],
+            "pause" if action == "take" else "resume",
+            form["operation"],
+            current["revision"],
+            operator,
+        )

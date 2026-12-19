@@ -221,6 +221,11 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
         )
 
     def active(self):
+        if getattr(self.settings, "installation_id", None):
+            from rj_studio_ai.livia_pg.recovery import installation_matches
+
+            if not self.settings.free_service_verified or not installation_matches(self):
+                return False
         if self.pg is not None and not self.pg.permitted():
             return False
         if not getattr(self, "runtime_available", lambda: True)():
@@ -656,7 +661,7 @@ def create_ycloud_app(
         if (
             type(limit) is not int
             or not 1 <= limit <= 50
-            or not s.free_service_verified
+            or (not s.free_service_verified and not installation)
             or journal.audience_authorization
             or journal.audio_authorization
             or len(s.ycloud_participants) != 1
@@ -1351,7 +1356,9 @@ def create_ycloud_app(
                     **({"policy_id": witness.policy_id} if continuous else {}),
                 )
                 journal.change("resume")
-                if journal.continuity_enabled:
+                if journal.continuity_enabled or (
+                    installation and getattr(s, "recover_authorized", False)
+                ):
                     journal.set_continuity(enabled=True, desired=True)
             elif action == "test":
                 return {

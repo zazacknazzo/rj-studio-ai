@@ -73,3 +73,47 @@ chave da conta, franquia, canal local, webhook e jornada real. Não acessar o
 Acer nem exigir histórico antigo. Sem merge. Após conferir origin e posse
 
     LIVIA_PG_TEST=1 .venv/bin/pytest -q tests/test_pg_gateway.py tests/test_pg_product.py
+
+## A4 · Ativação no Mac e revisões de aceite
+
+A3 remoto b9be5ddc4bf39c75c3dee9fabed7363e7a10ca56. Mesmo branch, sem
+merge. A instalação fica fora do checkout. Não publicar dados da conta,
+topologia privada, saldos históricos, comprovantes brutos ou segredos.
+
+- Segurança. Credencial anterior recusada pelo provedor, substituta aceita,
+  coexistência preservada. Chaves anteriores recusadas pela autoridade,
+  histórico preservado, Worker antigo revogado e rota antiga fora de serviço.
+  Webhook único reconfigurado e segredo rotacionado. Rever posteriormente
+  credenciais trocadas por canal de conversa. AUD-01 aberto, AR-02 mantido.
+- Orçamento. Teto adicional verificado na autoridade e no painel com saldo
+  inicial integral. Franquia compartilhada vinculada pelo operador com base
+  no registro anterior e na informação do titular sobre exclusividade de uso.
+  Não recriar a política. Revisar o perfil de preços antes de 2027-01-02 UTC,
+  sem alterar saldos ou expiração por edição direta.
+- Isolamento. Canal PostgreSQL próprio sem histórico anterior. Publicação
+  comparada à fonte privada. Painel de operador e leitura testados por API.
+  A rota desconsidera notificações autênticas fora do escopo e dá 204 sem
+  persistência para evitar retentativas. Segredo antigo e assinatura ausente
+  deram 403, rotas privadas externas deram 404. Sem geração nem submissão
+  para evento sintético de terceiro e mensagem anterior ao corte.
+- Confiabilidade. Verificado ciclo ativo, pausa administrativa, boot pausado,
+  retomada no painel e reinício dos três serviços com recuperação automática.
+  A rota pública exigiu correção de DNS com configuração de túnel explícita.
+  Sonda após login identificou a parada e a recuperação. Duas restaurações
+  isoladas com dump lógico equivalente. Sem cópia externa, alerta remoto,
+  ensaio de VPS nem comprovação de disponibilidade em dias diferentes.
+- Testes. Ruff, sintaxe JS, 12 casos da autoridade e 2 de estado do painel
+  passaram. O macOS não possui prlimit para o teste de áudio real. Repetidos
+  190 testes de canal e produto no Mac sem esse caso e 22 de áudio no Linux
+  isolado com prlimit e ffmpeg, todos verdes e com sobreposição. Áudio
+  operacional continua desligado.
+
+Primeiro texto solicitado ao titular. Até esta verificação ainda sem
+confirmação de mensagem real. Não criar evento representando o proprietário
+e não repetir tentativas ambíguas. Atendimento geral e #27 seguem desligados.
+Ver docs/operations/livia-2a.md. Na retomada confirmar exclusividade e executar
+
+    git fetch origin && git rev-parse HEAD '@{u}' && git rev-list --left-right --count 'HEAD...@{u}'
+
+No diretório da instalação conferir o Compose, a última sonda e o estado
+real em Conexões antes de qualquer modificação. Nunca executar setup de novo.

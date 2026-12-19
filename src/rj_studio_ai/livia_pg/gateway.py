@@ -34,6 +34,7 @@ from .ycloud import migrate_channel
 class ChannelSettings(YCloudSettings):
     installation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     monthly_brl: int | None = Field(default=None, strict=True, ge=1, le=50)
+    recover_authorized: bool = Field(default=False, strict=True)
     free_service_verified: bool = Field(default=False, strict=True)
 
     @classmethod
@@ -148,7 +149,7 @@ def _settings(folder):
 
 def _valid(s):
     if s.ycloud_operation_mode == "continuous" and (
-        s.monthly_brl is None or not s.free_service_verified
+        s.monthly_brl is None or (not s.free_service_verified and not s.installation_id)
     ):
         return False
     if s.ycloud_authorized_at.utcoffset() is None or s.ycloud_authorized_until.utcoffset() is None:
@@ -314,10 +315,15 @@ def create_gateway(root: Path, stores: dict):
             "POST", request.url.path, headers, b"", "application/json", bytes(body)
         )
         matches = []
+        ignored = False
         for key, validator in validators.items():
             try:
                 events = validator.receive(raw).events
                 if len(events) != 1:
+                    # Authenticated but out-of-scope notifications must not cause
+                    # retries that can disable an otherwise healthy subscription.
+                    if not events and channels[key].state.store.settings.installation_id:
+                        ignored = True
                     continue
                 event = events[0]
                 if isinstance(event, InboundMessageReceived):
@@ -328,12 +334,16 @@ def create_gateway(root: Path, stores: dict):
                         or sent is None
                         or not admitted(channels[key].state, sent)
                     ):
+                        if s.installation_id:
+                            ignored = True
                         continue
                 matches.append(key)
             except InvalidWebhookSignature:
                 continue
             except InvalidWebhookPayload:
                 return Response(status_code=422)
+        if not matches and ignored:
+            return Response(status_code=204)
         if len(matches) != 1:
             return Response(status_code=403)
         # Revalidate original bytes and all current provider gates inside the
