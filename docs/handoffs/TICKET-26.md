@@ -83,3 +83,17 @@ bloqueado. CP5 em andamento. Uma falha em test_concurrent_recoveries_have_one_cu
 com várias suítes concorrentes no Mac, 42 testes de recuperação passaram
 na repetição em 10,54 s. Não alterar AUD-01. Próximo comando com porta livre
 `node checks/livia/pilot.js work/capturas`.
+
+## CP5 · evidência visual e acesso local
+CP4 confirmado em eed268056c26f96b3a4a225afc13da29e46ee461.
+Chrome 158 com PostgreSQL, 1366 e 390 px passou nas duas rodadas,
+incluindo administração, leitor, intervenção, permissões, recuperação,
+publicação, reversão, módulos e axe. Vinte capturas sintéticas, seleção
+em docs/evidence/livia-m1. Mac, porta 4185, iniciar duas vezes, parar,
+reiniciar, confirmar 401 e admin em navegador com zero empresas, sair.
+Wrapper de Mac compilado, assinatura local verificada, sem segredo embutido.
+Linux isolado em 3f57593 passou 671+676+749+805. Worker 29, ponte 20,
+modelo da prévia 2. Teste PG final conjunto em execução. Próximo comando
+`LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_*.py`, com DOCKER_HOST
+do Docker Desktop. Não parar a aplicação entregue para testes sem verificar
+uso. Sem homologação externa.
