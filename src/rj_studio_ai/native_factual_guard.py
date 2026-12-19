@@ -62,8 +62,7 @@ def _amount(value):
     return amount if amount.as_tuple().exponent >= -2 else None
 
 
-def _money(text):
-    values = set()
+def _mentions(text):
     for match in _MONEY.finditer(text):
         currency = match["currency"] or match["unit"] or "brl"
         currency = {
@@ -77,17 +76,55 @@ def _money(text):
             "£": "gbp",
         }.get(currency, currency)
         value = _amount(match["prefix"] or match["suffix"] or match["implicit"])
-        values.add((currency, value))
-    return values
+        yield match, currency, value
 
 
-def native_factual_violation(text, facts):
+def _money(text):
+    return {(currency, amount) for _, currency, amount in _mentions(text)}
+
+
+# Exact expressions for checking availability, never a general exception for
+# sentences containing a question or a negation.
+_PENDING_SLOT = re.compile(
+    r"\b(?:verificar|checar|consultar|confirmar) se (?:temos|ha) "
+    r"(?:horarios?|vagas?)(?: disponiveis| disponivel)?\b"
+    r"|\b(?:horario|agendamento) (?:ainda )?nao esta confirmado\b"
+)
+_TOTAL = re.compile(r"\b(?:total|juntos|juntas|somando|soma|os dois|as duas|combinados)\b")
+_FLOOR = re.compile(r"\b(?:a partir de|no minimo|desde)\s*$")
+
+
+def _quote_error(value, quote, approved_money):
+    for match, currency, amount in _mentions(value):
+        if currency != "brl":
+            continue
+        before = re.split(r"[.!?;\n]", value[: match.start()])[-1][-80:]
+        total = _TOTAL.search(before) is not None
+        if amount == quote.total and not total:
+            return "unlabeled_total"
+        if total and amount != quote.total:
+            return "incorrect_total"
+        if (
+            not total
+            and (currency, amount) in approved_money
+            and not any(i.amount == amount for i in quote.items)
+        ):
+            return "wrong_price_variant"
+        minimum = (
+            quote.minimum if total else any(i.minimum and amount == i.amount for i in quote.items)
+        )
+        if minimum and not _FLOOR.search(before):
+            return "missing_minimum_qualifier"
+    return None
+
+
+def native_factual_violation(text, facts, *, published=False, quote=None):
     """Return a finite veto reason, or None without certifying the remaining text."""
     value = normalized(text)
     # Negation is not generally understood: conservative false positives are
     # preferable to authorizing an invented executed operation. Normal next-step
     # wording such as 'a equipe vai confirmar a disponibilidade' remains free.
-    if _CONFIRMATION.search(value):
+    if _CONFIRMATION.search(_PENDING_SLOT.sub(" ", value) if published else value):
         return "unavailable_operational_confirmation"
     if _UNIVERSAL_SAFETY.search(value):
         return "unsafe_universal_technical_claim"
@@ -98,6 +135,10 @@ def native_factual_violation(text, facts):
         and f.category in {SalonKnowledgeCategory.PRICE, SalonKnowledgeCategory.POLICY}
     ]
     approved_money = {amount for statement in approved for amount in _money(statement)}
+    if published and quote is not None:
+        if issue := _quote_error(value, quote, approved_money):
+            return issue
+        approved_money.add(("brl", quote.total))
     proposed_money = _money(value)
     if not proposed_money <= approved_money or any(amount is None for _, amount in proposed_money):
         return "unsupported_monetary_amount"

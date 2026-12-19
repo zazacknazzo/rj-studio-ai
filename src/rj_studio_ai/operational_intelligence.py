@@ -164,6 +164,11 @@ def trace_recorder(versions, scope):
                     if context.recent_knowledge
                     else {}
                 ),
+                **(
+                    {"guard_code": decision.guard_code, "quote_rebuilt": not decision.handoff}
+                    if getattr(decision, "guard_code", None)
+                    else {}
+                ),
                 "response_mode": context.response_mode,
                 "factual_verification": "not_performed" if native else "constrained",
                 "model_declared_refs": list(decision.knowledge_refs) if native and decision else [],

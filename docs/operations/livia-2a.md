@@ -50,6 +50,30 @@ não demonstra que a informação anterior estava errada. Em pedidos com vários
 serviços, verificar se a Lívia usa a resposta curta para completar o pedido,
 respeita uma desistência e evita repetir perguntas ou preços já resolvidos.
 
+## Orçamento conjunto e agenda
+
+Para perguntas sobre vários serviços, a Lívia pode informar o total quando
+a busca identifica de dois a quatro registros de preço na publicação atual
+e o cliente pediu os itens juntos. As mensagens do cliente ajudam a escolher
+a variante. Valores do histórico, sugestões da IA e assuntos de contexto
+não entram na soma. O cálculo decimal considera uma unidade por registro.
+Se algum valor é inicial, o total também é inicial. Preços por unidade,
+tabelas complexas, alternativas sem escolha e combinações dentro de uma
+única tabela ficam fora desse cálculo. Nesses casos, a orientação é informar
+os preços individuais pertinentes ou perguntar o que falta.
+
+Quando o rascunho contém um erro de valor detectado e existe uma soma
+verificável para a pergunta explícita de preço, o sistema descarta o texto
+inteiro e confere uma resposta calculada localmente. Não há nova chamada de
+modelo nem novo envio. Uma consulta de disponibilidade continua sem garantir
+vaga. Uma confirmação de reserva detectada ainda exige revisão.
+
+Nos novos registros, `guard_code` identifica o motivo específico do veto
+factual. `quote_rebuilt` indica se o cálculo local substituiu o rascunho.
+A decisão final e o motivo da pendência continuam em `decision` e `reason`.
+O rascunho descartado não é arquivado. Códigos novos não podem ser inferidos
+para casos anteriores. Não liberar automaticamente pendências antigas.
+
 ## Instalação e diagnóstico
 
 Diretório independente Library/Application Support/Livia2A no HOME da conta

@@ -1,8 +1,12 @@
 """Compose approved facts with optional, bounded, equivalent price realization."""
 
+import re
+
+from pydantic import Field
+
 from rj_studio_ai.appointment_intake import AppointmentIntakeUpdate, appointment_change_requested
 from rj_studio_ai.conversation_context import ConversationContext
-from rj_studio_ai.conversational_surface import protected_assertion, question_fields
+from rj_studio_ai.conversational_surface import normalized, protected_assertion, question_fields
 from rj_studio_ai.factual_surface import (
     price_needs_length,
     render_conversational_price,
@@ -33,7 +37,14 @@ from rj_studio_ai.llm_decision import (
     validate_llm_decision,
 )
 from rj_studio_ai.native_factual_guard import native_factual_violation
+from rj_studio_ai.native_quote import combined_quote
 from rj_studio_ai.salon_knowledge import SalonKnowledgeCategory, SalonKnowledgeStatus
+
+
+class ReviewedDecision(LLMDecision):
+    """Local diagnostic only, never part of the provider schema or customer text."""
+
+    guard_code: str = Field(exclude=True)
 
 
 def finalize_reply(
@@ -54,8 +65,40 @@ def finalize_reply(
     if context.response_mode == "llm":
         # Preserve free prose while vetoing recognized unsupported numeric claims
         # and actions V1 cannot execute. This is not semantic fact certification.
-        if native_factual_violation(decision.reply_text, facts.values()) is not None:
-            return _clarify(decision, customer_message, "unsupported_critical_claim")
+        published = context.business_name is not None
+        quote = (
+            combined_quote(facts.values(), context.history, customer_message) if published else None
+        )
+        issue = native_factual_violation(
+            decision.reply_text, facts.values(), published=published, quote=quote
+        )
+        if issue:
+            decision = ReviewedDecision(**decision.model_dump(), guard_code=issue)
+            if (
+                quote is not None
+                and issue
+                in {
+                    "missing_minimum_qualifier",
+                    "incorrect_total",
+                    "unlabeled_total",
+                    "wrong_price_variant",
+                    "unsupported_monetary_amount",
+                }
+                and Intent.PRICE in decision.intents
+                and re.search(
+                    r"\b(?:quanto|preco|valor|total|custa|custam|orcamento)\b",
+                    normalized(customer_message),
+                )
+            ):
+                # Discard the *whole* unsafe draft. No second model call or retry.
+                safe = quote.text()
+                if Intent.APPOINTMENT_INTEREST in decision.intents:
+                    safe += " A equipe ainda precisa verificar a disponibilidade."
+                issue = native_factual_violation(safe, facts.values(), published=True, quote=quote)
+                if not issue:
+                    decision = decision.model_copy(update={"reply_text": safe})
+            if issue:
+                return _clarify(decision, customer_message, "unsupported_critical_claim")
         try:
             LiviaPersona().validate_agentic_reply(customer_message, decision.reply_text)
         except PersonaValidationError:

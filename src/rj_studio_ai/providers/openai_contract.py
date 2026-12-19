@@ -12,6 +12,7 @@ from rj_studio_ai.appointment_intake import (
 )
 from rj_studio_ai.livia_persona import LiviaPersona, reply_plan_instructions
 from rj_studio_ai.llm_decision import StructuredDecisionValidationError, decision_json_schema
+from rj_studio_ai.native_quote import combined_quote
 
 Count = Annotated[int, Field(strict=True, ge=0)]
 
@@ -149,7 +150,7 @@ def native_proposal(payload):
     }
 
 
-def decision_instructions(context, *, compact_native=False):
+def decision_instructions(context, *, compact_native=False, quote=None):
     """Same institutional instructions and context as the existing runtime adapter."""
     if context.business_name is not None:
         # Keep the identity and evidence scoped to the published company.
@@ -198,6 +199,17 @@ def decision_instructions(context, *, compact_native=False):
                     "que faltar antes de cotar. "
                     if context.price_style == "conversational"
                     else ""
+                )
+                + "Responda ao preço mesmo que a agenda dependa da equipe. Trate datas e "
+                "períodos como preferências. Nunca confirme vaga ou reserva. "
+                + (
+                    "Use o cálculo abaixo se o cliente quiser os serviços juntos. "
+                    "Diferencie cada preço do total. Se houver valor inicial, diga "
+                    "‘a partir de’ antes do valor e do total e explique a variação. "
+                    "Não atribua o total a um serviço isolado.\nCálculo conferido: " + quote.text()
+                    if quote
+                    else "Se houver vários serviços, informe os valores individuais sem somar. "
+                    "Pergunte só o que faltar para escolher a opção correta."
                 )
                 + f"\nEstilo da empresa (JSON): {context.personality_instructions}\n"
                 + f"Fatos publicados para responder ao pedido atual:\n{facts}"
@@ -292,9 +304,14 @@ def response_request(
     ):
         content = context.appointment_intake.context_text() + "\n\n" + content
     optimized = optimize_native and context.response_mode == "llm"
+    quote = (
+        combined_quote(context.knowledge, context.history, message.body)
+        if context.business_name is not None and context.response_mode == "llm"
+        else None
+    )
     request = {
         "model": model,
-        "instructions": decision_instructions(context),
+        "instructions": decision_instructions(context, quote=quote),
         "input": [
             {"role": "user" if turn.role == "customer" else "assistant", "content": turn.body}
             for turn in context.history
@@ -324,7 +341,9 @@ def response_request(
                     {
                         "type": "input_text",
                         "text": decision_instructions(
-                            replace(context, history_may_be_incomplete=False), compact_native=True
+                            replace(context, history_may_be_incomplete=False),
+                            compact_native=True,
+                            quote=quote,
                         ),
                         "prompt_cache_breakpoint": {"mode": "explicit"},
                     }

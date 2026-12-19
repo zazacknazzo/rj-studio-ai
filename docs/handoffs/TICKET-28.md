@@ -233,3 +233,43 @@ Conferir a escolha, a continuidade do pedido e a ausência de retratação sem
 fundamento. Não reproduzir eventos reais. Após comparar HEAD e origin, rodar
 
     LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_published_native.py tests/test_conversation_context.py tests/test_pg_gateway.py
+
+## A8 · Journal de 19/12/2026 · Soma de serviços e consulta de horários
+
+Base remota cb7d213f151c3478f3188e46dfbc85aac81b1a79 verificada. Na revisão
+de A7 o pedido conjunto permaneceu no contexto e o provedor concluiu a geração.
+O validador vetou uma afirmação crítica. O registro antigo não permite saber
+qual trecho foi recusado. Duas falhas foram reproduzidas separadamente.
+O validador só reconhecia valores literais do cadastro e podia interpretar
+uma consulta sobre disponibilidade como confirmação.
+
+Na redação integral do canal restrito, a IA pode usar o total calculado pelo
+sistema para itens pedidos juntos. As variantes precisam estar identificadas.
+A conta usa valores decimais da publicação ativa e preserva o preço inicial.
+Exemplo sintético nos testes de entrega e embalagem. O valor de uma opção
+não pode ser usado como o total dos serviços. Se o pedido é de preço e há
+cálculo conhecido, um erro monetário detectado permite reconstruir e conferir
+o orçamento sem aproveitar o texto recusado. Sem uma segunda chamada paga.
+Perguntar pela disponibilidade não concede autorização para confirmar uma vaga.
+
+A trace registra códigos locais de veto e recuperação sem copiar o rascunho.
+O procedimento, os limites de combinação e os campos constam no
+[guia de operação](../operations/livia-2a.md#orçamento-conjunto-e-agenda).
+A associação de serviços e a detecção de afirmações são limitadas. Não
+certificam toda a semântica da resposta. A revisão humana permanece para
+pedidos explícitos, riscos e confirmações operacionais indevidas.
+
+No Mac, 417 testes passaram. O caso de decodificação foi executado no Linux
+isolado entre 22 testes aprovados. A seleção adicional de conversa e orçamento
+passou em 131 casos com sobreposição. Ruff passou. Reprodução local do contexto
+com propostas sintéticas antes e após instalação, sem inferência paga.
+Backup e restauração isolada, canal e sonda externa conferidos. Publicação 5,
+40 itens e saldo preservados. Somente o episódio revisado foi encerrado pelo
+controle de operador, com conferência de revisão e identidade. Nenhum envio
+ou reprocessamento. Canal restrito ativo sem pendências nem envios incertos.
+
+Aguardar nova mensagem voluntária para observar a redação real. Sem ampliar
+público, áudio ou poderes de agenda. AUD-01 permanece aberto e AR-02 preservado.
+Comparar HEAD com origin e executar na retomada
+
+    .venv/bin/pytest tests/test_native_quote.py tests/test_native_factual_guard.py tests/test_published_native.py
