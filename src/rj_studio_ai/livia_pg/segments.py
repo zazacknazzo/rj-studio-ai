@@ -179,6 +179,10 @@ class CapturePlans:
             and _reserved(db) + extra <= limit
         )
 
+    def _forgotten(self, db, inbound):
+        memory = getattr(self, "relationship_memory", None)
+        return memory is not None and memory.forgotten(db, inbound)
+
     def _allows(self, count):
         return (
             self.commercial is True
@@ -192,7 +196,8 @@ class CapturePlans:
         with self._connect(kwargs.get("lock_timeout")) as db:
             inbound = kwargs["inbound_message_id"]
             veto = (
-                not self._funded(db, extra=1)
+                self._forgotten(db, inbound)
+                or not self._funded(db, extra=1)
                 or any(is_waha_opt_out(body) for body, _ in _batch(db, inbound))
                 or (segments and plan_version != self.profile.version)
             )
@@ -258,6 +263,7 @@ class CapturePlans:
         control = automation_state(db, turn[6])
         return (
             turn[7] == ("sending" if position == 1 else "accepted")
+            and not self._forgotten(db, turn[0])
             and turn[3] == self.channel
             and self._contact_number(turn[4])
             and turn[8] == bodies[0]

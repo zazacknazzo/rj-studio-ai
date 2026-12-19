@@ -342,6 +342,9 @@ def response_request(
         "service_tier": "default",
         "max_output_tokens": max_output_tokens,
     }
+    if commercial_enabled(context) and context.relationship_notes:
+        # Keep prior customer data outside instructions, history and quote authority.
+        request["input"].insert(0, {"role": "user", "content": context.relationship_notes})
     if optimized:
         request.pop("instructions")
         request["prompt_cache_options"] = {"mode": "explicit"}

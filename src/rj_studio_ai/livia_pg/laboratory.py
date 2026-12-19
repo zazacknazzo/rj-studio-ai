@@ -8,6 +8,7 @@ import httpx
 from rj_studio_ai.livia_local.company_store import CompanyCapture
 from rj_studio_ai.livia_local.pipeline import Pump, ResponsesDouble
 
+from .memory import install_memory
 from .segments import install_segments
 from .store import PgStore
 from .studio import Published, migrate_studio
@@ -17,6 +18,7 @@ def migrate_lab(db):
     with db.transaction():
         migrate_studio(db)
         install_segments(db)
+        install_memory(db)
 
 
 @dataclass(frozen=True)

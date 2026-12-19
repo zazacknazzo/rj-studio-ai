@@ -16,6 +16,7 @@ from rj_studio_ai.livia_local.company_store import CompanyProfile, CompanyStore
 from rj_studio_ai.persistence import PersistenceUnavailable
 
 from .driver import Transaction, current_schema, open_store_session
+from .memory import Memory
 from .segments import CapturePlans
 
 
@@ -63,6 +64,8 @@ class PgStore(CapturePlans, CompanyStore):
                 "SELECT paused,revision,used FROM local_company"
             ).fetchone()
             self.open_captures(db)
+            installed = db.execute("SELECT to_regclass('public.relationship_cursor')").fetchone()[0]
+            self.relationship_memory = Memory(self) if installed else None
             if self.used >= self.settings.limit:
                 self.suppress_waiting(db)
 

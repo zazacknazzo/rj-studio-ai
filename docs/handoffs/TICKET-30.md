@@ -85,3 +85,20 @@ wrapper local fora da branch (receita a documentar no CP5)
 
 Pendente CP4, especialmente esquecer com captura parcial, e CP5 incluindo
 regressões de total condicionado, promessa de prazo e falso horário.
+
+## CP4
+
+CP3 conferido em 87001c34d9c63535f24692cb3a6521415c84035b. Memória
+progressiva relacional no banco dedicado de laboratório. Origem e revisão
+por conversa, resumo datado com teto de 640 bytes, projeções de preferências,
+conflitos, etapa e pendências. Métricas apenas de comprovantes sintéticos
+protegidos. Ver [operação e reversão](../operations/livia-memory.md).
+A revisão apontou risco de esquecer durante entrega. Exigir pausa, impedir
+envio em trânsito e recusar planos anteriores à barreira de esquecimento,
+inclusive após reinício e com o perfil desativado. Auditoria preservada.
+31 testes de integração de memória e contexto, mais 35 do recorte PG de
+memória, captura e balões, com sobreposição. A extração é limitada e não há
+integração financeira. Pendente avaliação e revisão de CP5. Próximo comando
+no mesmo cluster sintético após verificar a ponta
+
+    ../pgtests tests/test_relationship_memory.py tests/test_pg_commercial.py

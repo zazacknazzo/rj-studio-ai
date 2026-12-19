@@ -16,6 +16,7 @@ from rj_studio_ai.conversation_context import (
     ConversationContext,
     ConversationContextBuilder,
     ConversationContextTooLarge,
+    ConversationForgotten,
 )
 from rj_studio_ai.deadline import ExecutionDeadline
 from rj_studio_ai.domain import AIReply, InboundMessage
@@ -201,6 +202,9 @@ class MessageResponder:
             raise RetryableWebhookError("No useful generation budget remains")
         try:
             context = self._build_context(claim, message, deadline)
+        except ConversationForgotten:
+            # The pause already suppressed the claim. Do not generate a fallback.
+            return None
         except ConversationContextTooLarge:
             return self._complete_failure(claim, message, deadline)
         if not self._store.generation_channel_is_available(

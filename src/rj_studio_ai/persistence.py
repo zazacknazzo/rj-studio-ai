@@ -3197,6 +3197,7 @@ class SqliteConversationStore:
         maximum_age: timedelta,
         maximum_messages: int,
         lock_timeout: float | None = None,
+        after_inbound: int = 0,
     ) -> RecentContextHistory:
         """Return bounded canonical prior turns in logical Conversation order."""
         if maximum_age <= timedelta():
@@ -3331,8 +3332,15 @@ class SqliteConversationStore:
                 "Conversation context persistence is unavailable"
             ) from error
         rows = sorted([*rows, *human_rows], key=lambda r: (r[3], r[4], r[2]), reverse=True)
+        # The ordering key binds replies, additional accepted segments and operator
+        # messages to the source inbound. Keep the journal separate from recall.
+        if after_inbound:
+            rows = [row for row in rows if row[3] > after_inbound]
         has_omitted_messages = (
-            len(rows) > maximum_messages or bool(older_message_exists[0]) or bool(human_older)
+            bool(after_inbound)
+            or len(rows) > maximum_messages
+            or bool(older_message_exists[0])
+            or bool(human_older)
         )
         history: list[MessageRecord] = []
         try:
