@@ -47,11 +47,14 @@ def overview(channel):
             "WHERE c.provider='ycloud' AND c.customer_address=? ORDER BY m.id DESC LIMIT 50",
             (state.store.settings.ycloud_participants[0],),
         ).fetchall()
+    profile = state.store.pg.get()
     current = participant_control(state.store)
     return dict(
         participant=current,
-        publication=report["knowledge_version"],
-        facts=len(state.store.pg.get()["document"]["facts"]),
+        publication=profile["id"],
+        facts=len(profile["document"]["facts"]),
+        response_mode=profile["document"]["personality"]["response_mode"],
+        price_style=profile["document"]["personality"]["price_style"],
         revision=report["control_revision"],
         paused=report["paused"],
         active=report["egress"],

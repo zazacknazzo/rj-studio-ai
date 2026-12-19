@@ -60,18 +60,21 @@ def narrow_price_fact(fact, query):
 class VersionedContext(ConversationContextBuilder):
     def build(self, **kwargs):
         snapshot = self._salon_knowledge.snapshot()
-        frozen = SnapshotKnowledge(snapshot["document"]["facts"])
+        business = "business" in snapshot
+        voice = Personality.model_validate(snapshot["document"]["personality"])
+        native = business and voice.response_mode == "llm"
+        frozen = SnapshotKnowledge(snapshot["document"]["facts"], link_prices=native)
         context = ConversationContextBuilder(
             store=self._store, salon_knowledge=frozen, limits=self._limits
         ).build(**kwargs)
-        if "business" in snapshot:
-            # Only the historical profile has service-specific variant conventions.
-            voice = Personality.model_validate(snapshot["document"]["personality"])
+        if business:
             return replace(
                 context,
                 business_name=snapshot["business"],
                 knowledge_version=snapshot["id"],
                 personality_version=snapshot["id"],
+                response_mode=voice.response_mode,
+                price_style=voice.price_style,
                 personality_instructions=voice.model_dump_json(),
             )
         query = kwargs["current_body"]
@@ -85,7 +88,7 @@ class VersionedContext(ConversationContextBuilder):
                 ),
                 query,
             )
-        personality = Personality.model_validate(snapshot["document"]["personality"])
+        personality = voice
         if personality.response_mode == "llm":
             return replace(
                 context,

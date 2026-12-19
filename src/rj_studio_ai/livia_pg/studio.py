@@ -19,6 +19,8 @@ class Form(BaseModel):
 
 
 class Voice(Form):
+    response_mode: Literal["constrained", "llm"] = "constrained"
+    price_style: Literal["catalog", "conversational"] = "catalog"
     tone: Literal["acolhedor", "elegante", "direto", "adaptavel"] = "adaptavel"
     length: Literal["curta", "adaptavel", "detalhada"] = "adaptavel"
     emojis: Literal["nenhum", "poucos", "adaptavel"] = "nenhum"
@@ -125,11 +127,13 @@ class Published(Profile):
         self.version = active["version"]
         self.revision = state["revision"]
 
-    def snapshot(self):
+    def snapshot(self, *, allow_native=False):
         with self.store.journal.lock:
-            return dict(
-                id=self.version, document=self.document.model_dump(mode="json"), business=self.name
-            )
+            document = self.document.model_dump(mode="json")
+            # Simulators and channels without private approval keep the plan renderer.
+            if not allow_native:
+                document["personality"].update(response_mode="constrained", price_style="catalog")
+            return dict(id=self.version, document=document, business=self.name)
 
     def read(self, db):
         rev, active, draft = db.execute("SELECT revision,active,draft FROM editorial").fetchone()

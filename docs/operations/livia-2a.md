@@ -13,6 +13,24 @@ Revisar o episódio antes de resolver uma pendência ou devolver o atendimento.
 A PWA no aparelho ainda precisa de homologação.
 A sessão de oito horas não governa a autorização do canal.
 
+## Personalidade e preço
+
+O bloco WhatsApp real mostra os modos efetivos da publicação. O canal
+restrito só usa redação integral quando a empresa tem autorização privada
+`allow_native_replies` no channel.json e a publicação tem
+`response_mode=llm`. O painel sozinho não concede essa autorização.
+Conferir também `price_style`. Na ausência de aprovação privada, o simulador
+e o canal mantêm a composição por blocos e catálogo. Versões antigas sem
+esses campos carregam os valores padrão. Comparar todos os campos com a
+fonte aprovada antes de publicar e preservar o rascunho se houver edição.
+
+No modo integral a decisão compacta segue ADR 0028. A busca pode incluir a
+tabela associada a um serviço por termos exclusivos do par, dentro do limite
+de contexto. Os vetos numéricos e de ações impossíveis continuam valendo.
+Eles não certificam que a IA relacionou corretamente cada preço ao serviço.
+Acompanhar os testes pelo histórico e pela pendência humana, sem reenviar
+mensagens antigas. A liberação humana vale apenas para mensagens futuras.
+
 ## Instalação e diagnóstico
 
 Diretório independente Library/Application Support/Livia2A no HOME da conta

@@ -32,6 +32,7 @@ from .ycloud import migrate_channel
 
 
 class ChannelSettings(YCloudSettings):
+    allow_native_replies: bool = Field(default=False, strict=True)
     installation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     monthly_brl: int | None = Field(default=None, strict=True, ge=1, le=50)
     recover_authorized: bool = Field(default=False, strict=True)

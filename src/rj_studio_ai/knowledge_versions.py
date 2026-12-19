@@ -445,7 +445,8 @@ class KnowledgeVersions:
 
 
 class SnapshotKnowledge(SalonKnowledgeRepository):
-    def __init__(self, facts):
+    def __init__(self, facts, *, link_prices=False):
+        self._link_prices = link_prices
         self._approved_facts = tuple(
             sorted(
                 (SalonKnowledgeFact.model_validate(f) for f in facts if f["status"] == "approved"),
@@ -482,6 +483,24 @@ class SnapshotKnowledge(SalonKnowledgeRepository):
         current = _terms(query.split("\n", 1)[0]) - generic
         current = {t for t in current if frequency[t]}
         core = current or {t for t in _terms(query) - generic if frequency[t]}
+        if core and self._link_prices:
+            # An alias can exist only on the service. Require a unique service
+            # match and a term shared exclusively with one approved price row.
+            services = [
+                f
+                for f in self._approved_facts
+                if f.category is SalonKnowledgeCategory.SERVICE and core & _terms(f.topic)
+            ]
+            if len(services) == 1:
+                pairs = {t for t in _terms(services[0].topic) if frequency[t] == 2}
+                links = [
+                    pairs & _terms(f.topic)
+                    for f in self._approved_facts
+                    if f.category is SalonKnowledgeCategory.PRICE and pairs & _terms(f.topic)
+                ]
+                if len(links) == 1 and len(links[0]) >= 2:
+                    core = core | links[0]
+                    query += "\n" + " ".join(sorted(links[0]))
         candidates = [f for f in self._approved_facts if not core or _terms(f.topic) & core]
         ranked = sorted(
             candidates,

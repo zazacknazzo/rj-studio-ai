@@ -165,6 +165,7 @@ export function operate() {
     if (mode !== "normal") return "";
     return snapshot.real ? `<section class="panel services"><h2>WhatsApp real · últimas 50 mensagens</h2>
           <p>Publicação ${safe(snapshot.real.publication)} · ${snapshot.real.facts} fatos · somente texto</p>
+          <p>${snapshot.real.response_mode === "llm" ? "Resposta redigida pela IA" : "Resposta por blocos"} · ${snapshot.real.price_style === "conversational" ? "Preço em conversa" : "Preço de catálogo"}</p>
           <p>${snapshot.real.pending} pendências humanas · ${snapshot.real.uncertain} envios incertos</p>
           ${snapshot.real.locked ? "<p>Ativação bloqueada até a validação da instalação.</p>" : snapshot.writable ? `<button data-action="real">${snapshot.real.paused ? "Retomar" : "Pausar"} WhatsApp real</button>` : ""}
           ${snapshot.real.participant && snapshot.writable ? `

@@ -109,6 +109,8 @@ def pair(tmp_path, monkeypatch, request):
                     ycloud_authorized_at=(now - timedelta(hours=2)).isoformat(),
                     ycloud_authorized_until=(now - timedelta(minutes=95)).isoformat(),
                 )
+            if key == "A" and getattr(request, "param", None) == "native":
+                data["allow_native_replies"] = True
             if key == "C":
                 data["openai_api_key"] = ""
             config = folder / "channel.json"
@@ -468,3 +470,20 @@ def test_isolated_approval_cannot_be_granted_by_panel(pair, monkeypatch):
     assert ops.post("/ops/pause").status_code == 200
     assert not state.store.active()
     assert state.journal.continuity_enabled and not state.journal.continuity_desired
+
+
+@pytest.mark.parametrize("pair", ["native"], indirect=True)
+def test_native_approval_is_private_and_company_scoped(pair):
+    from rj_studio_ai.livia_pg.studio import Change, Document, Voice
+
+    app, stores, _ = pair
+    doc = Document(personality=Voice(response_mode="llm", price_style="conversational"))
+    for key, child in app.state.channels.items():
+        profile = stores[key].profile
+        profile.change("operator", Change(action="publish", revision=1, document=doc))
+        assert profile.snapshot()["document"]["personality"]["response_mode"] == "constrained"
+        snapshot = child.state.store.pg.get()
+        assert snapshot["id"] == 2
+        voice = snapshot["document"]["personality"]
+        assert voice["response_mode"] == ("llm" if key == "A" else "constrained")
+        assert voice["price_style"] == ("conversational" if key == "A" else "catalog")

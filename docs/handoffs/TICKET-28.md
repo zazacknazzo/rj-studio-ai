@@ -137,3 +137,36 @@ para reconstruir em destino novo no Mac com Command Line Tools
     infra/livia/build-access.sh "$INSTALACAO/.local" "$DESTINO/Livia RJ Studio.app"
 
 INSTALACAO e DESTINO são caminhos absolutos. Não versionar o pacote compilado.
+
+## A6 · Personalidade publicada e primeira conversa restrita
+
+Base remota f8a9ffbac31012c5ccd2a2f9fd1e3368d8168ef7. Login confirmado.
+Três entregas com uma tentativa cada. Uma geração normal e duas recusas
+por invalid_structured_decision. A métrica não identifica o campo rejeitado.
+A comparação anterior usava uma projeção incompleta da personalidade.
+O formulário omitia response_mode e price_style. A busca por um termo do
+serviço também deixava de selecionar a tabela relacionada. Ambos os problemas
+foram reproduzidos localmente. Ver docs/operations/livia-2a.md.
+
+Publicação 4 verificada campo a campo com a personalidade aprovada e os 40
+itens. Redação integral sob autorização privada do canal restrito, conforme
+ADR 0028. Modo e preço efetivos visíveis no bloco real. Associação limitada
+a um serviço e uma tabela por pelo menos dois termos exclusivos do par.
+Um valor presente em outra linha da tabela ainda pode ser mal atribuído.
+O veto numérico não é garantia semântica. Sem alteração de público, áudio,
+AR-02 ou AUD-01. Não há autorização de atendimento geral.
+
+Testes de PostgreSQL, YCloud, contexto e decisão no Mac, 380 de 382 na
+primeira execução. O ensaio de cutover passou ao usar o contexto Docker do
+host e os 22 testes de áudio passaram em Linux offline com decodificador.
+Teste adicional de isolamento entre duas empresas passou com PostgreSQL.
+Ruff e oito verificações de renderização passaram. Canal pausado e autoridade
+externa inativa durante backup, restauração isolada conferida. Retomada com
+saldo e recibos preservados. A sonda avulsa sem CA falhou inicialmente.
+Repetição com a CA do monitor passou. Pendência humana mantida, sem replay.
+Aguardar revisão humana e nova mensagem voluntária do proprietário para
+verificar a saída real da publicação 4. Ao retomar, comparar origin e rodar
+
+    LIVIA_PG_TEST=1 .venv/bin/pytest -q tests/test_published_native.py tests/test_pg_gateway.py
+
+Conferir publicação, pendência e entregas antes de qualquer alteração.
