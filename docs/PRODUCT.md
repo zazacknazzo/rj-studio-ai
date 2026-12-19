@@ -1,5 +1,7 @@
 # Product
 
+> **Assisted pilot scope** — See the [Lívia pilot guide](piloto/README.md). The V7 timing and single-business limits below describe the historical salon track. The pilot brings forward minimal isolation and configuration for three businesses under separate specs.
+
 ## Purpose
 
 RJ Studio AI helps RJ Studio turn WhatsApp conversations into trusted customer service, appointments, completed services, and attributable revenue. It should sound natural, protect factual accuracy, improve commercial follow-through, and transfer control to a person when automation is uncertain or inappropriate.

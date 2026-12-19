@@ -1,5 +1,7 @@
 # Roadmap
 
+> **Assisted pilot scope** — See the [Lívia pilot guide](piloto/README.md). The V7 timing and single-business limits below describe the historical salon track. The pilot brings forward minimal isolation and configuration for three businesses under separate specs.
+
 ## Delivery constraint
 
 The planning clock starts on 2026-09-12, with V6 targeted no later than 2026-10-02. Protect that 20-day limit by keeping each version narrow, shipping complete vertical slices, and moving non-essential work to later versions. Acceptance criteria belong in the approved specification for each version.
