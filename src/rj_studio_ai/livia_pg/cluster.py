@@ -11,6 +11,8 @@ from psycopg.conninfo import make_conninfo
 
 ROOT = Path(__file__).resolve().parents[3] / ".local"
 LOCAL = dict(host="127.0.0.1", port=55432, connect_timeout=4, sslmode="disable")
+if os.getenv("LIVIA_COMPOSE") == "1":
+    LOCAL.update(host="postgres", port=5432)
 
 
 def owner(database="postgres"):

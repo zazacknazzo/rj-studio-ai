@@ -1,0 +1,41 @@
+name: livia-2a
+services:
+  postgres:
+    image: postgres:17.7-bookworm@sha256:86e0b703649d7a792bd9243ee28afc9d8f7c6b2b5638077c9d6882d4d472bbfd
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/owner
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets: [owner]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  panel:
+    image: livia-pg:a2
+    user: "${LOCAL_UID:?}:${LOCAL_GID:?}"
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    ports: ["127.0.0.1:4185:4185"]
+    volumes:
+      - ./src:/srv/src:ro
+      - ./preview:/srv/preview:ro
+      - ./health.py:/srv/health.py:ro
+      - ./.local:/srv/.local
+    healthcheck:
+      test: ["CMD","python","health.py"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+volumes:
+  pgdata:
+secrets:
+  owner:
+    file: ./.local/pg-owner

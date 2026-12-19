@@ -38,3 +38,23 @@ boot simulado, divergência e pausa. Sem prova de entrega real.
 Próximo comando após conferência de origin
 
     LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_gateway.py tests/test_pg_product.py
+
+## A2 · Base instalada, canal desligado
+
+A1 remoto d62ef45086a6338e096ccb254f5ca16ce30e1c23. Docker Desktop com
+início após login já habilitado. Compose próprio, painel em loopback 4185 e
+PostgreSQL privado saudáveis. Restauro temporário sem rede com comparação
+do dump lógico passou três vezes. Reinício do banco e recriação do painel
+preservaram pausa, configuração financeira, versão editorial e leitura.
+Validação offline da regra cloudflared passou com /api/state recusada.
+Acesso local via menu Lívia RJ Studio. Ver [operação](../operations/livia-2a.md).
+
+Próximo comando após confirmar exclusividade em outra conta
+
+    git fetch origin && git rev-parse HEAD '@{u}' && git rev-list --left-right --count 'HEAD...@{u}'
+
+Não operar com snapshot local anterior. Obter exportação atual por canal
+privado sem acessar o Acer e validar política, saldos, revogações, Knowledge,
+histórico e isolamento. Sem esse material não autorizar nem reinicializar
+testemunha. Pendente jornada real, intervenção humana integrada, monitoramento
+externo, backup fora do host e ensaio de corte. Não iniciar 2B ou #27.
