@@ -19,6 +19,7 @@ from rj_studio_ai.factual_surface import (
 from rj_studio_ai.inbound_events import validated_event_time
 from rj_studio_ai.knowledge_versions import Personality, SnapshotKnowledge
 from rj_studio_ai.llm_decision import FactReplyPart, uses_agentic_surface
+from rj_studio_ai.rhythm import MAX_WAIT, quiet_seconds
 
 
 def narrow_price_fact(fact, query):
@@ -416,14 +417,20 @@ class MessageBatchingMixin(OperationalControlsMixin):
                 candidates = list(items)
                 if candidates[0][4]:
                     continue
+                adaptive = self.commercial is True
                 group = [candidates[0]]
+                start = datetime.fromisoformat(group[0][3])
                 for row in candidates[1:8]:
                     gap = (
                         datetime.fromisoformat(row[3]) - datetime.fromisoformat(group[-1][3])
                     ).total_seconds()
                     if (
                         row[4]
-                        or gap > 1.8
+                        or gap > (quiet_seconds(group[-1][2]) if adaptive else 1.8)
+                        or (
+                            adaptive
+                            and (datetime.fromisoformat(row[3]) - start).total_seconds() > MAX_WAIT
+                        )
                         or len("\n".join(x[2] for x in (*group, row)).encode()) > 4096
                     ):
                         break
@@ -438,7 +445,13 @@ class MessageBatchingMixin(OperationalControlsMixin):
                     if last_body.endswith(("?", "!", "."))
                     else 1.0
                 )
-                if last_age < quiet and first_age < 3.0 and len(group) < 8:
+                if adaptive:
+                    quiet = quiet_seconds(last_body)
+                if (
+                    last_age < quiet
+                    and first_age < (MAX_WAIT if adaptive else 3.0)
+                    and len(group) < 8
+                ):
                     waiting.update(r[0] for r in group)
                     continue
                 leader = group[0][0]

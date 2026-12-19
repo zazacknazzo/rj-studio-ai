@@ -45,3 +45,18 @@ sentidos. Preparação de captura e memória em arquivos separados, ainda fora
 deste commit. Próxima verificação antes de ligar as fronteiras de CP2
 
     .venv/bin/pytest tests/test_commercial.py tests/test_commercial_turn.py
+
+## CP2
+
+CP1 conferido em f0b843000eefc978b387f7dd81951c093d80f83e. Modo comercial
+preserva líder, limite de oito entradas e 4096 bytes. Janela 1 s para pergunta,
+4,5 s para trecho aberto, 1,6 s neutra, até 7 s no total. Controles continuam
+no ingresso. Avaliar latência de rajadas reais antes de promover. Não separam
+frases por pontuação. Primeiro balão imediato após validação, pausa residual
+de até 950 ms ou 500 ms urgente, sem sleep. Somente captura sintética com
+extensão instalada recebe segmentos. Resposta integral segura nas demais.
+Após corrigir chamada com argumento posicional fora de ordem, 106 testes
+passaram em 11,11 s. Prefixos avaliados por heurísticas, sem garantia semântica.
+Próximo passo após conferir origin, reproduzir e ligar captura em PG isolado
+
+    .venv/bin/pytest tests/test_rhythm.py tests/test_ycloud_batching.py

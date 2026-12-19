@@ -41,6 +41,7 @@ from rj_studio_ai.persistence import (
     GenerationState,
     SqliteConversationStore,
 )
+from rj_studio_ai.rhythm import validated_bubbles
 
 
 class RetryableWebhookError(RuntimeError):
@@ -336,10 +337,22 @@ class MessageResponder:
                 self._on_finalized(claim.inbound_message_id, context, finalized, None)
             return None
 
+        bubbles = ()
+        if (
+            context.commercial
+            and generated.trusted_reply is None
+            and handoff_reason is None
+            and intake_update is None
+            and getattr(self._store, "batching_provider", None) == "synthetic"
+            and getattr(self._store, "_plans_installed", False)
+        ):
+            bubbles = validated_bubbles(finalized, context=context, message=message.body)
         result = self._complete_owned_reply(
             claim,
             reply_body,
-            deadline,
+            segments=bubbles if len(bubbles) > 1 else (),
+            plan_version=context.knowledge_version,
+            deadline=deadline,
             handoff_reason=handoff_reason,
             appointment_intake=intake_update,
         )
@@ -501,6 +514,8 @@ class MessageResponder:
         *,
         handoff_reason: HandoffReason | None = None,
         appointment_intake: AppointmentIntakeUpdate | None = None,
+        segments: tuple[str, ...] = (),
+        plan_version: int | None = None,
     ) -> AIReply:
         if claim.owner_token is None:
             raise RetryableWebhookError("Generation claim owner is unavailable")
@@ -511,6 +526,7 @@ class MessageResponder:
             handoff_reason=handoff_reason,
             appointment_intake=appointment_intake,
             delivery_state=self._completion_delivery_state,
+            **({"segments": segments, "plan_version": plan_version} if segments else {}),
             lock_timeout=deadline.remaining_budget(),
         )
         if not completed:
