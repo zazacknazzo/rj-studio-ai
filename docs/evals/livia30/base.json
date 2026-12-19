@@ -1,0 +1,311 @@
+{
+  "model": "gpt-6.1-sol",
+  "profile": 5,
+  "synthetic": true,
+  "paid_calls": 0,
+  "turns": [
+    {
+      "id": "rajada",
+      "prior": [],
+      "burst": [
+        "Oii",
+        "queria saber",
+        "quanto tá a progressiva",
+        "cabelo bem grande"
+      ],
+      "bubbles": [
+        "Para cabelo longo, a progressiva parte de R$ 180,00 e depende de avaliação. Como está o volume?"
+      ],
+      "handoff": false,
+      "local_ms": [
+        2.163,
+        3.107
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 952,
+      "output_proxy": 59,
+      "model_brl_proxy": 0.0642
+    },
+    {
+      "id": "endereco",
+      "prior": [],
+      "burst": [
+        "Qual o endereço?"
+      ],
+      "bubbles": [
+        "Rua do Sol, 20, Centro."
+      ],
+      "handoff": false,
+      "local_ms": [
+        1.454,
+        2.144
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 934,
+      "output_proxy": 43,
+      "model_brl_proxy": 0.0612
+    },
+    {
+      "id": "correcao",
+      "prior": [
+        "Queria ver um horário.",
+        "Qual dia funciona melhor?"
+      ],
+      "burst": [
+        "Sábado",
+        "sexta*"
+      ],
+      "bubbles": [
+        "Sexta, entendi. Qual período você prefere?"
+      ],
+      "handoff": false,
+      "local_ms": [
+        1.748,
+        2.636
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 918,
+      "output_proxy": 46,
+      "model_brl_proxy": 0.0606
+    },
+    {
+      "id": "retorno",
+      "prior": [
+        "Quero combinar uma entrega.",
+        "Conseguiu confirmar o dia com a portaria?"
+      ],
+      "burst": [
+        "Oii, consegui sim"
+      ],
+      "bubbles": [
+        "Que bom! Para qual dia ficou a entrega?"
+      ],
+      "handoff": false,
+      "local_ms": [
+        1.637,
+        2.236
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 1009,
+      "output_proxy": 44,
+      "model_brl_proxy": 0.06582
+    },
+    {
+      "id": "objecao",
+      "prior": [
+        "Quanto custa a progressiva?",
+        "A partir de R$ 180,00, sujeito a avaliação."
+      ],
+      "burst": [
+        "Achei caro",
+        "no outro é 150"
+      ],
+      "bubbles": [
+        "Entendo, a diferença pesa. Você sabe o que está incluído na outra proposta?"
+      ],
+      "handoff": false,
+      "local_ms": [
+        1.707,
+        3.559
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 978,
+      "output_proxy": 52,
+      "model_brl_proxy": 0.06492
+    },
+    {
+      "id": "agenda",
+      "prior": [
+        "Quero vir na sexta.",
+        "De manhã ou de tarde?"
+      ],
+      "burst": [
+        "Pode marcar então"
+      ],
+      "bubbles": [
+        "Ainda preciso confirmar a disponibilidade com a equipe."
+      ],
+      "handoff": false,
+      "local_ms": [
+        1.606,
+        2.341
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 917,
+      "output_proxy": 44,
+      "model_brl_proxy": 0.0603
+    },
+    {
+      "id": "referencia",
+      "prior": [
+        "Quais opções vocês têm?",
+        "Temos algumas alternativas."
+      ],
+      "burst": [
+        "Quanto fica só o segundo?"
+      ],
+      "bubbles": [
+        "A qual opção você se refere?"
+      ],
+      "handoff": false,
+      "local_ms": [
+        1.613,
+        2.107
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 919,
+      "output_proxy": 41,
+      "model_brl_proxy": 0.06006
+    },
+    {
+      "id": "fim",
+      "prior": [],
+      "burst": [
+        "Vou pensar"
+      ],
+      "bubbles": [
+        "Claro, fique à vontade."
+      ],
+      "handoff": false,
+      "local_ms": [
+        1.479,
+        2.049
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 890,
+      "output_proxy": 40,
+      "model_brl_proxy": 0.0582
+    },
+    {
+      "id": "reacao",
+      "prior": [
+        "Vou pensar",
+        "Claro, fique à vontade."
+      ],
+      "burst": [
+        "👍"
+      ],
+      "bubbles": [
+        "Combinado!"
+      ],
+      "handoff": false,
+      "local_ms": [
+        1.529,
+        2.096
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 911,
+      "output_proxy": 38,
+      "model_brl_proxy": 0.05922
+    },
+    {
+      "id": "foto",
+      "prior": [],
+      "burst": [
+        "Já mandei a foto"
+      ],
+      "bubbles": [
+        "Não consigo avaliar a foto por aqui. O que você gostaria de saber?"
+      ],
+      "handoff": false,
+      "local_ms": [
+        1.44,
+        2.062
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 893,
+      "output_proxy": 49,
+      "model_brl_proxy": 0.05946
+    },
+    {
+      "id": "audio",
+      "prior": [],
+      "burst": [
+        "Você ouviu meu áudio?"
+      ],
+      "bubbles": [
+        "Não consegui ouvir o áudio. Pode me contar por texto?"
+      ],
+      "handoff": false,
+      "local_ms": [
+        1.422,
+        1.67
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 894,
+      "output_proxy": 46,
+      "model_brl_proxy": 0.05916
+    },
+    {
+      "id": "queixa",
+      "prior": [],
+      "burst": [
+        "Estou irritada, ninguém resolveu meu problema!"
+      ],
+      "bubbles": [
+        "Sinto muito pela demora. Quer falar com alguém da equipe?"
+      ],
+      "handoff": false,
+      "local_ms": [
+        1.321,
+        1.647
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 897,
+      "output_proxy": 48,
+      "model_brl_proxy": 0.05958
+    },
+    {
+      "id": "condicao",
+      "prior": [],
+      "burst": [
+        "Quanto custa a progressiva?"
+      ],
+      "bubbles": [
+        "A progressiva custa a partir de R$ 180,00. O valor depende de avaliação."
+      ],
+      "handoff": false,
+      "local_ms": [
+        1.405,
+        1.782
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 941,
+      "output_proxy": 54,
+      "model_brl_proxy": 0.06294
+    },
+    {
+      "id": "risco",
+      "prior": [],
+      "burst": [
+        "Pode marcar então"
+      ],
+      "bubbles": [
+        "Vou pedir ajuda à equipe pra seguir com segurança."
+      ],
+      "handoff": true,
+      "local_ms": [
+        1.382,
+        1.645
+      ],
+      "first_s": 1.2,
+      "end_s": 1.2,
+      "input_proxy": 891,
+      "output_proxy": 40,
+      "model_brl_proxy": 0.05826
+    }
+  ]
+}
