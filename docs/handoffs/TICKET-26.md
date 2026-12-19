@@ -124,3 +124,16 @@ Para reproduzir a jornada por API com o banco de testes preparado,
 sem interferir no servidor entregue, executar
 
     LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_product.py
+
+## CP5 · correção do atalho macOS
+
+Remoto anterior verificado em f9fbb45cd686afa66e5205e2fc73059df763ef3a.
+Reproduzido o erro -10006 antes do menu. O AppleScript interpretava
+`launch` como comando. Renomeada a variável para `launcherCommand`
+e agrupados os argumentos do shell. Aplicativo local recompilado e
+assinatura verificada. Teste do código descompilado com seleção simulada
+e sem abrir arquivos confirmou início, URL, presença do acesso e da caixa
+de recuperação. HTTP 200. Interface nativa indisponível para inspeção
+visual. Sem troca de senha ou reinício do serviço. CP4 continua pendente.
+Próxima verificação no Mac de entrega após conferir a ponta remota
+`open ../../outputs/Livia.app` e selecionar **Ver acesso inicial** em privado.
