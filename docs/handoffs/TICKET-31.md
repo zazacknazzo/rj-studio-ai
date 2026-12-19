@@ -23,7 +23,7 @@ Mac, Node e Playwright em work, node test.cjs http://127.0.0.1:59138 com Chromiu
 ### Proposta para decisão posterior
 Estimativas de engenharia para atualização após existir API paginada, um engenheiro, sem custos medidos de infraestrutura.
 - Manter snapshot, zero dias extras, baixo suporte, consulta repetida e lacunas após 50 itens. Inviável para fila multiempresa.
-- Preferir polling incremental por cursor estável a cada 5 s no piloto, 2–4 dias, cerca de 12 consultas/min por aba ativa, suporte simples, atraso de um intervalo mais rede. Recuo em falhas, reconciliação ao voltar. 
+- Preferir polling incremental por cursor estável a cada 5 s no piloto, 2–4 dias, cerca de 12 consultas/min por aba ativa, suporte simples, atraso de um intervalo mais rede. Recuo em falhas, reconciliação ao voltar.
 - [SSE](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events), 4–8 dias, conexão por aba, menor latência, maior custo de suporte com proxy, reconexão e retomada por ID. Revisar se atraso ou carga medidos prejudicarem o expediente. Custos monetários desconhecidos. Ambos sem fornecedor obrigatório, saída barata mantendo API de leitura comum.
 
 CP2 exigirá escopo empresarial e autorização em cada consulta, paginação por conversa, autoria explícita, contador na mesma revisão, preservar âncora e rascunho local. CP3 só após aprovação, comandos com episódio, revisão e chave idempotente, reconciliação sem repetir em dúvida. Respostas reais continuam pelo celular. Suportar balões distintos da #30 em ordem, sem #29. Testar isolamento, duplicação, eventos perdidos e concorrência. Reversão por seletor de interface conservando histórico e revisões no servidor. Nenhum desses passos implementado.
