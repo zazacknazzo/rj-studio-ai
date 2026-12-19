@@ -105,7 +105,7 @@ class Switch(BaseModel):
     paused: bool
 
 
-def create_companies(directory: Path, settings=None):
+def create_companies(directory: Path, settings=None, *, store_factory=CompanyStore):
     private(directory, root=True)
     lease = (directory / "operator.lock").open("a")
     stores = {}
@@ -121,7 +121,7 @@ def create_companies(directory: Path, settings=None):
                 witness = directory / f"witness-{key}"
                 if witness.exists() or witness.is_symlink():
                     private_file(witness)
-                store = CompanyStore(
+                store = store_factory(
                     folder, key, CHANNELS[key], Settings.model_validate(config.get(key))
                 )
                 pumps[key] = Pump(store, model=MeteredModel(store), sender=CompanyCapture(store))
@@ -152,6 +152,8 @@ def create_companies(directory: Path, settings=None):
                     pump.stop.set()
                 for pump in pumps.values():
                     pump.thread.join()
+                    if hasattr(pump.store, "close"):
+                        pump.store.close()
 
     app = surface(lifespan, ORIGIN, accounts.authorize)
     app.state.pumps = pumps

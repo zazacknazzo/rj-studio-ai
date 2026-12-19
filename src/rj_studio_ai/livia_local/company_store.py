@@ -176,13 +176,21 @@ class CompanyStore(LocalStore):
                 canonical([self.channel, self.revision, rows, self.available()]).encode()
             ).hexdigest()
 
+    def _contact_number(self, address):
+        return CONTACTS.index(address) + 1 if address in CONTACTS else None
+
+    def _can_start(self, count):
+        return count < len(CONTACTS)
+
+    def _new_contact(self, known):
+        return next((address for address in CONTACTS if address not in known), None)
+
     def customer(self, opaque):
         with self._connect() as db:
             if opaque is None:
                 known = {r[0] for r in db.execute("SELECT customer_address FROM conversations")}
-                for address in CONTACTS:
-                    if address not in known:
-                        return address
+                if address := self._new_contact(known):
+                    return address
             else:
                 row = db.execute(
                     "SELECT customer_address FROM conversations c "
@@ -190,7 +198,7 @@ class CompanyStore(LocalStore):
                     "WHERE opaque_id=?",
                     (opaque,),
                 ).fetchone()
-                if row and row[0] in CONTACTS:
+                if row and self._contact_number(row[0]):
                     return row[0]
         raise ValueError("Conversa inválida")
 
@@ -199,7 +207,7 @@ class CompanyStore(LocalStore):
         address = db.execute(
             "SELECT customer_address FROM conversations WHERE id=?", (number,)
         ).fetchone()[0]
-        result["name"] = "Cliente " + str(CONTACTS.index(address) + 1)
+        result["name"] = "Cliente " + str(self._contact_number(address))
         result["review"] = sha256(
             canonical([self.channel, opaque, self.revision, result["review"]]).encode()
         ).hexdigest()
@@ -215,7 +223,7 @@ class CompanyStore(LocalStore):
             connections.append(
                 ["Gerações utilizadas", f"{self.used} de {self.settings.limit} tentativas"]
             )
-            result.update(canStart=len(result["chats"]) < len(CONTACTS), paused=bool(self.paused))
+            result.update(canStart=self._can_start(len(result["chats"])), paused=bool(self.paused))
             return result
 
     def pause(self, paused, admission):
@@ -271,7 +279,7 @@ class CompanyStore(LocalStore):
                 or not row
                 or row.provider != self.batching_provider
                 or row.provider_channel_id != self.channel
-                or row.recipient_address not in CONTACTS
+                or not self._contact_number(row.recipient_address)
                 or message
                 != OutboundMessage(
                     self.channel, row.recipient_address, row.body, submission_key=row.submission_key

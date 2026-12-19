@@ -1,0 +1,20 @@
+name: livia-m1
+services:
+  postgres:
+    image: postgres:17.7-bookworm@sha256:86e0b703649d7a792bd9243ee28afc9d8f7c6b2b5638077c9d6882d4d472bbfd
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/owner
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets: [owner]
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  pgdata:
+secrets:
+  owner:
+    file: ./.local/pg-owner

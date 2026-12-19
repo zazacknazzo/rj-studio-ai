@@ -27,3 +27,15 @@ Mac arm64 Python 3.14.7 ci.lock, pip check, testes S2 e S3 23 passaram em
 de UI e identidade em paralelo. Próximo comando para verificar serviço local
 após criar segredo privado e subir Compose dedicado
 `docker-compose -f compose.pilot.yaml ps`. Obter SHA atual de origin.
+
+## CP1 · 19/12/2026 · aceite técnico da migração sintética
+CP0 remoto conferido em 9baa95e2ae1cb7011e50c938a384403fcba294bb.
+[Procedimento, evidências e limites](../operations/livia-pg.md). PG 17.7
+em Docker Desktop loopback. Agente PostgreSQL executou 12 testes em 41,40 s.
+Integrador executou importação e restore, 1 em 17,15 s e 1 em 10,44 s
+após reforço do escopo apontado pela revisão. Carga 144/144. Revisão de
+privilégios independente recusou seis conexões cruzadas. Restauração
+em quarentena. Regressão Linux em curso. Sem declarar homologação externa.
+Próximo comando após preparar o ambiente conforme procedimento e integrar
+a frente de identidade em CP2
+`LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_identity.py`.

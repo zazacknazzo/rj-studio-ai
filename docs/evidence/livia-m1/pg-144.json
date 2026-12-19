@@ -1,0 +1,58 @@
+{
+  "contacts_per_company": 12,
+  "waves": 4,
+  "concurrent_clients": 3,
+  "accepted": 144,
+  "errors": [],
+  "gets": 195,
+  "posts": 144,
+  "accepted_per_second": 5.539,
+  "idle": {
+    "seconds": 5.005,
+    "cpu_pct_one_core": 0.9,
+    "peak_rss_mib": 109.61
+  },
+  "load": {
+    "seconds": 25.996,
+    "cpu_pct_one_core": 23.38,
+    "peak_rss_mib": 109.61
+  },
+  "get_ms": {
+    "p50": 41.4,
+    "p95": 350.4,
+    "p100": 959.5
+  },
+  "post_ms": {
+    "p50": 67.4,
+    "p95": 216.9,
+    "p100": 476.6
+  },
+  "inbound_to_capture_ms": {
+    "p50": 2946.6,
+    "p95": 6476.8,
+    "p100": 8272.1
+  },
+  "company_ms": {
+    "A": {
+      "p50": 2980.4,
+      "p95": 6102.4,
+      "p100": 6860.9
+    },
+    "B": {
+      "p50": 2902.6,
+      "p95": 6545.2,
+      "p100": 8272.1
+    },
+    "C": {
+      "p50": 2946.6,
+      "p95": 6535.2,
+      "p100": 7537.9
+    }
+  },
+  "postgres": {
+    "samples": 59,
+    "peak_cgroup_mib": 379.48,
+    "cpu_pct_one_core": 57.67,
+    "peak_lock_waiters": 0
+  }
+}
