@@ -97,3 +97,30 @@ modelo da prévia 2. Teste PG final conjunto em execução. Próximo comando
 `LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_*.py`, com DOCKER_HOST
 do Docker Desktop. Não parar a aplicação entregue para testes sem verificar
 uso. Sem homologação externa.
+
+## CP5 · entrega local para auditoria em 19/12/2026
+
+Ponta remota conferida antes deste relatório em
+7691e43cc019890db2a3642ee3ea9837264c67d5. Consultar origin para obter o
+SHA do relatório. [Resultados, limitações e roteiro](../operations/livia-m1.md).
+Na rodada final, 71 testes PG passaram em 101,55 s e 175 da seleção Mac
+em 64,65 s. O teste de limites do decodificador foi executado no Linux.
+A falha intermitente de recuperação não voltou a ocorrer na repetição.
+Investigar concorrência em ambiente isolado. P95 de captura passou de
+5,46 s para 6,48 s. AUD-01 aberto. Aplicação local vazia em 127.0.0.1:4185.
+Aguardar auditoria do orquestrador. Não iniciar #27.
+
+CP4 permanece pendente. A autorização de texto depende dos recursos
+privados indicados pelo proprietário. Até esta entrega faltou o caminho
+da configuração. Janela não iniciada, sem exposição ou uso de APIs pagas.
+Não buscar segredos. Seguir [limites do canal](../operations/livia-m1-canal.md).
+Áudio real bloqueado. Sem aprovação de operação comercial.
+
+Para conferir a entrega, executar no clone exclusivo e esperar 0 e 0.
+
+    git fetch origin && git rev-parse HEAD '@{u}' && git rev-list --left-right --count 'HEAD...@{u}'
+
+Para reproduzir a jornada por API com o banco de testes preparado,
+sem interferir no servidor entregue, executar
+
+    LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_product.py
