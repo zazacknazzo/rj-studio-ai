@@ -69,3 +69,10 @@ command in the handoff, commit normally, push only the authorized branch and ver
 remote SHA. Obtain the current SHA from origin; never predict a commit's own hash.
 Use `docs/handoffs/TEMPLATE.md`. A new account must reproduce a focused test and record
 what it actually executed; prior reports are evidence to inspect, not its own test run.
+
+## Exceção autorizada para Lívia (#26)
+Somente a linha do piloto antecipa isolamento e configuração multiempresa.
+Antes de decisões estruturais, seguir o [guia permanente de decisões](https://github.com/zazacknazzo/rj-studio-ai/blob/docs/livia-piloto-modular/docs/piloto/decisoes.md)
+e registrar alternativas, custos, fontes, saída e riscos em português.
+A [ordem #26](https://github.com/zazacknazzo/rj-studio-ai/issues/26) rege os
+checkpoints. Ler docs/handoffs/TICKET-26.md. AUD-01 aberto, AR-02 restrito.
