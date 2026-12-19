@@ -10,6 +10,11 @@ from rj_studio_ai.appointment_intake import (
     APPOINTMENT_EXTRACTION_INSTRUCTIONS,
     appointment_constraints,
 )
+from rj_studio_ai.commercial import (
+    CommercialProposal,
+    commercial_enabled,
+    commercial_instructions,
+)
 from rj_studio_ai.livia_persona import LiviaPersona, reply_plan_instructions
 from rj_studio_ai.llm_decision import StructuredDecisionValidationError, decision_json_schema
 from rj_studio_ai.native_quote import combined_quote
@@ -112,7 +117,7 @@ class Usage(BaseModel):
 NATIVE_FIELDS = {"intents", "reply_text", "uncertainty", "handoff", "handoff_reason", "next_action"}
 
 
-def native_schema():
+def native_schema(*, commercial=False):
     """Native prose has no factual rendering plan or appointment extraction."""
     full = decision_json_schema()
     schema = {
@@ -134,7 +139,7 @@ def native_schema():
             return [compact(v) for v in value]
         return value
 
-    return compact(schema)
+    return compact(CommercialProposal.model_json_schema() if commercial else schema)
 
 
 def native_proposal(payload):
@@ -179,8 +184,13 @@ def decision_instructions(context, *, compact_native=False, quote=None):
                     if not compact_native
                     else ""
                 )
-                + "Responda apenas com a decisão estruturada. Escreva em reply_text a "
-                "resposta completa. Use apenas os fatos publicados para informar valores, "
+                + (
+                    commercial_instructions(context.segment_limit)
+                    if compact_native and commercial_enabled(context)
+                    else "Responda apenas com a decisão estruturada. Escreva em reply_text a "
+                    "resposta completa. "
+                )
+                + "Use apenas os fatos publicados para informar valores, "
                 "serviços e condições. Preserve variantes e negações. Nunca invente "
                 "disponibilidade ou descontos. Se faltar evidência, esclareça a dúvida "
                 "ou proponha handoff. Não copie os exemplos. "
@@ -323,7 +333,9 @@ def response_request(
                 "type": "json_schema",
                 "name": "rj_decision",
                 "strict": True,
-                "schema": native_schema() if optimized else decision_json_schema(),
+                "schema": native_schema(commercial=commercial_enabled(context))
+                if optimized
+                else decision_json_schema(),
             }
         },
         "store": False,
@@ -384,9 +396,18 @@ def incomplete_reason(data):
     )
 
 
-def response_decision_proposal(data):
+def response_decision_proposal(data, *, strict_message=False):
     if response_status(data) != "completed":
         raise ValueError("incomplete_output")
+    if strict_message:
+        messages = [item for item in data["output"] if item["type"] != "reasoning"]
+        if (
+            len(messages) != 1
+            or messages[0]["type"] != "message"
+            or messages[0].get("status", "completed") != "completed"
+            or len(messages[0]["content"]) != 1
+        ):
+            raise ValueError("invalid_message")
     texts = [
         part["text"]
         for item in data["output"]

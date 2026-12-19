@@ -57,6 +57,8 @@ class ConversationContext:
     price_style: Literal["catalog", "conversational"] = "catalog"
     response_mode: Literal["constrained", "llm"] = "constrained"
     business_name: str | None = None
+    commercial: bool = False
+    segment_limit: int = 1
     # For continuity only. Never authorize numerical claims with prior topics.
     recent_knowledge: tuple[SalonKnowledgeFact, ...] = ()
 

@@ -71,6 +71,8 @@ class VersionedContext(ConversationContextBuilder):
             return replace(
                 context,
                 business_name=snapshot["business"],
+                commercial=native and getattr(self._store, "commercial", False) is True,
+                segment_limit=getattr(self._store, "segment_limit", 1),
                 knowledge_version=snapshot["id"],
                 personality_version=snapshot["id"],
                 response_mode=voice.response_mode,
@@ -180,7 +182,11 @@ def trace_recorder(versions, scope):
                     for f in context.knowledge
                     if f.id in refs
                 ],
-                "decision": "human_handoff" if handoff else "reply_prepared",
+                "decision": "human_handoff"
+                if handoff
+                else (
+                    "terminal_reaction" if getattr(decision, "silent", False) else "reply_prepared"
+                ),
                 "reason": handoff.value if handoff else None,
             },
         )
@@ -242,6 +248,38 @@ class MessageBatchingMixin(OperationalControlsMixin):
     # Keep the existing FK-backed table: its historic name is not a provider
     # boundary. Message IDs and the explicit provider predicate isolate batches.
     batching_provider: str
+    commercial = False
+    segment_limit = 1
+
+    def finish_reaction(self, inbound_id, owner, timeout):
+        """Consume only an owned terminal turn. No outbound or visible assistant row."""
+        if self.commercial is not True:
+            return False
+        with self.journal.lock, self._connect(timeout) as db:
+            db.execute("BEGIN IMMEDIATE")
+            now = datetime.now(UTC).isoformat()
+            return (
+                db.execute(
+                    """
+                UPDATE message_processing SET state='suppressed', owner_token=NULL,
+                    lease_expires_at=NULL, updated_at=?
+                WHERE inbound_message_id=? AND state='processing' AND owner_token=?
+                  AND lease_expires_at>? AND EXISTS (
+                    SELECT 1 FROM messages m
+                    LEFT JOIN conversation_automation_controls a
+                      ON a.conversation_id=m.conversation_id
+                    WHERE m.id=message_processing.inbound_message_id AND m.provider=?
+                      AND COALESCE(a.revision,0)=message_processing.automation_revision
+                      AND COALESCE(a.paused,0)=0 AND NOT EXISTS (
+                        SELECT 1 FROM conversation_handoffs h
+                        WHERE h.conversation_id=m.conversation_id AND h.active=1
+                      )
+                  )
+                """,
+                    (now, inbound_id, owner, now, self.batching_provider),
+                ).rowcount
+                == 1
+            )
 
     def _suppressed_after_turn(self, connection, leader_id, candidate_id):
         """Insertion order alone cannot date a suppressed correction."""

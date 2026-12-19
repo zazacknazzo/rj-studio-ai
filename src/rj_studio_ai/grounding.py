@@ -5,6 +5,12 @@ import re
 from pydantic import Field
 
 from rj_studio_ai.appointment_intake import AppointmentIntakeUpdate, appointment_change_requested
+from rj_studio_ai.commercial import (
+    CommercialDecision,
+    commercial_enabled,
+    commercial_violation,
+    terminal_reaction,
+)
 from rj_studio_ai.conversation_context import ConversationContext
 from rj_studio_ai.conversational_surface import normalized, protected_assertion, question_fields
 from rj_studio_ai.factual_surface import (
@@ -62,6 +68,8 @@ def finalize_reply(
     required_reason = LiviaPersona().required_handoff_reason(customer_message)
     if required_reason is not None:
         return _clarify(decision, customer_message, required_reason)
+    if isinstance(decision, CommercialDecision) != commercial_enabled(context):
+        return _clarify(decision, customer_message, "unsafe_reply_surface")
     if context.response_mode == "llm":
         # Preserve free prose while vetoing recognized unsupported numeric claims
         # and actions V1 cannot execute. This is not semantic fact certification.
@@ -72,6 +80,10 @@ def finalize_reply(
         issue = native_factual_violation(
             decision.reply_text, facts.values(), published=published, quote=quote
         )
+        if isinstance(decision, CommercialDecision) and not issue:
+            issue = commercial_violation(decision, facts, quote, customer_message)
+            if not issue and terminal_reaction(decision, context, customer_message):
+                decision = decision.model_copy(update={"silent": True})
         if issue:
             decision = ReviewedDecision(**decision.model_dump(), guard_code=issue)
             if (
@@ -385,6 +397,8 @@ def finalize_reply(
 
 
 def _clarify(decision: LLMDecision, customer_message: str, reason: str) -> LLMDecision:
+    if isinstance(decision, CommercialDecision):
+        decision = LLMDecision(**decision.model_dump())
     text = REPLY_PHRASES[ReplyPhrase.CLARIFICATION]
     if reason in {
         "requires_human_consultation",

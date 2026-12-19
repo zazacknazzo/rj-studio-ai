@@ -31,3 +31,17 @@ Próximo passo para reproduzir em CP0 após instalar dev, requirements/pilot.txt
 tiktoken e disponibilizar o vocabulário público em cache
 
     .venv/bin/python tests/replay_livia30.py
+
+## CP1
+
+CP0 conferido em 300febecf56f2f7c6af12f9a0306115ce73edd84. Proposta comercial
+tipada no adaptador existente, ativação no store por empresa somente com
+perfil nativo. Sem alteração de configuração ativa. Resposta integral e
+segmentos mutuamente exclusivos. Referências só restringem evidência.
+Silêncio conserva métrica e consome a posse do turno sem gerar entrega.
+189 testes de contexto, voz, steering, orçamento e adaptador, mais 44 focados
+com sobreposição. Ruff do recorte passou. Veto lexical pode falhar nos dois
+sentidos. Preparação de captura e memória em arquivos separados, ainda fora
+deste commit. Próxima verificação antes de ligar as fronteiras de CP2
+
+    .venv/bin/pytest tests/test_commercial.py tests/test_commercial_turn.py

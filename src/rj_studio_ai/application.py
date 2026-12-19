@@ -184,7 +184,7 @@ class MessageResponder:
         claim: GenerationClaimResult,
         deadline: ExecutionDeadline,
         safe_permanent_failure: bool = False,
-    ) -> AIReply:
+    ) -> AIReply | None:
         if claim.owner_token is None:
             raise RetryableWebhookError("Generation claim owner is unavailable")
         if deadline.work_budget() < self._minimum_generation_budget_seconds:
@@ -320,6 +320,21 @@ class MessageResponder:
                 return self._complete_failure(claim, message, deadline)
             self._release_for_retryable_failure(claim, deadline)
             raise RetryableWebhookError("Generation provider is unavailable") from error
+
+        if (
+            context.commercial
+            and generated.trusted_reply is None
+            and handoff_reason is None
+            and intake_update is None
+            and getattr(finalized, "silent", False)
+        ):
+            if not self._store.finish_reaction(
+                claim.inbound_message_id, claim.owner_token, deadline.remaining_budget()
+            ):
+                raise RetryableWebhookError("Reaction completion lost ownership")
+            if self._on_finalized is not None:
+                self._on_finalized(claim.inbound_message_id, context, finalized, None)
+            return None
 
         result = self._complete_owned_reply(
             claim,

@@ -6,6 +6,7 @@ from time import monotonic
 
 import httpx
 
+from rj_studio_ai.commercial import commercial_decision, commercial_enabled
 from rj_studio_ai.conversation_context import ConversationContext
 from rj_studio_ai.domain import InboundMessage
 from rj_studio_ai.generation import (
@@ -98,6 +99,12 @@ class OpenAIReplyGenerator:
                     error_code = "invalid_provider_response"
                 elif response_status(data) != "completed":
                     error_code = "provider_incomplete"
+                elif commercial_enabled(context):
+                    decision = commercial_decision(
+                        response_decision_proposal(data, strict_message=True),
+                        context=context,
+                        message=message.body,
+                    )
                 else:
                     proposal = response_decision_proposal(data)
                     if context.response_mode == "llm":
