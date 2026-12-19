@@ -172,6 +172,20 @@ def test_two_channels_same_participant_and_replay(pair):
             )
             == 403
         )
+        for changes in (
+            {"from": "+15559990000"},
+            {"sendTime": (settings.ycloud_authorized_at - timedelta(seconds=1)).isoformat()},
+        ):
+            rejected = live.event(
+                identity="excluded",
+                to=settings.ycloud_phone,
+                wabaId=settings.ycloud_waba_id,
+                **changes,
+            )
+            assert signed(key, rejected) == 403
+        live.process_ready(child)
+        assert not models[settings.ycloud_phone].calls
+        assert not child.state.sender.api.sent
         assert signed(key, raw) == signed(key, raw) == 204
         live.process_ready(child)
         assert models[settings.ycloud_phone].calls == ["wamid.one"]

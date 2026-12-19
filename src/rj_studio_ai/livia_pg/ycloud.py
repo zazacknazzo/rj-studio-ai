@@ -169,9 +169,20 @@ class SealedChannel:
 
 
 class ChannelResponder(MessageResponder):
-    def process_persisted(self, *args, **kwargs):
+    def process_persisted(self, message, **kwargs):
+        # Recheck durable work before loading the profile or calling a model.
+        settings = self._store.settings
+        if settings.ycloud_operation_mode == "private" and (
+            message.provider != "ycloud"
+            or message.recipient_address != settings.ycloud_phone
+            or settings.ycloud_participants != (message.customer_address,)
+            or not settings.ycloud_authorized_at
+            <= datetime.now(UTC)
+            < settings.ycloud_authorized_until
+        ):
+            return None
         token = institution.set(self._store.pg.profile.name)
         try:
-            return super().process_persisted(*args, **kwargs)
+            return super().process_persisted(message, **kwargs)
         finally:
             institution.reset(token)

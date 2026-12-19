@@ -12,6 +12,7 @@ import httpx
 import psycopg
 from fastapi import FastAPI, Request, Response
 
+from rj_studio_ai.domain import InboundMessageReceived
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.livia_local.companies import private_file
 from rj_studio_ai.persistence import PersistenceUnavailable
@@ -277,8 +278,23 @@ def create_gateway(root: Path, stores: dict):
         matches = []
         for key, validator in validators.items():
             try:
-                if validator.receive(raw).events:
-                    matches.append(key)
+                events = validator.receive(raw).events
+                if len(events) != 1:
+                    continue
+                event = events[0]
+                if isinstance(event, InboundMessageReceived):
+                    s = channels[key].state.store.settings
+                    sent = event.metadata.message_occurred_at if event.metadata else None
+                    if (
+                        s.ycloud_participants != (event.customer_address,)
+                        or sent is None
+                        or not s.ycloud_authorized_at
+                        <= sent
+                        <= datetime.now(UTC)
+                        < s.ycloud_authorized_until
+                    ):
+                        continue
+                matches.append(key)
             except InvalidWebhookSignature:
                 continue
             except InvalidWebhookPayload:
