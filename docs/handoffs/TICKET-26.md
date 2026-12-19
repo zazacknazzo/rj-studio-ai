@@ -70,3 +70,16 @@ Nenhuma conta ou API real usada. Homologação de texto depende da configuraçã
 privada indicada pelo proprietário. Áudio real permanece bloqueado em modo
 privado. Próximo comando com PostgreSQL local
 `LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_gateway.py tests/test_pg_ycloud.py`.
+
+## CP4 · fronteiras simuladas aprovadas, teste externo pendente
+CP3 confirmado 3f575939b95224c21d751eda6d9009f7ba5dc736.
+51 testes de canal incluindo exigência de vínculo e negativa de backlog
+em 131,98 s. Em seguida reforçados limites da janela privada, parada
+do modelo, chamadas e tentativas e visibilidade da reserva. 4 testes
+de gateway passaram em 35,56 s. [Roteiro e limites](../operations/livia-m1-canal.md).
+Autorização condicional recebida para texto. Sem caminho privado fornecido
+até este ponto. Não houve conexão externa ou pagamento. Áudio privado
+bloqueado. CP5 em andamento. Uma falha em test_concurrent_recoveries_have_one_current_session
+com várias suítes concorrentes no Mac, 42 testes de recuperação passaram
+na repetição em 10,54 s. Não alterar AUD-01. Próximo comando com porta livre
+`node checks/livia/pilot.js work/capturas`.

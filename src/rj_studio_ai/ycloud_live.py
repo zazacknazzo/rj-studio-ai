@@ -485,6 +485,14 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
                 return False
             with self._connect() as c:
                 c.execute("BEGIN IMMEDIATE")
+                if self.pg is not None and self.pg.gate.private_test:
+                    # Count durable starts, including ambiguous attempts and earlier boots.
+                    attempts, failures = c.execute(
+                        "SELECT count(first_submission_at), count(*) FILTER "
+                        "(WHERE state IN ('failed','unknown')) FROM outbound_deliveries"
+                    ).fetchone()
+                    if attempts >= 2 or failures:
+                        return False
                 if not self._current_submission(
                     c, delivery_id, owner_token, message, started=False
                 ):
@@ -691,7 +699,7 @@ def create_ycloud_app(
     if generator is None:
         budgeted = BudgetedOpenAI(s, journal, reserve_external=accounting)
         if gate is not None:
-            budgeted.generator = gate.guard_model(budgeted.generator)
+            budgeted.generator = gate.guard_model(budgeted.generator, journal, s)
         generator = budgeted if continuous else WitnessedGenerator(budgeted, witness)
     generator = ObservedGenerator(generator)
     diagnostics = {"account": None, "checked_at": None, "error": None}
@@ -799,6 +807,7 @@ def create_ycloud_app(
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store, app.state.journal = store, journal
+    app.state.account_diagnostics = diagnostics
     app.state.processing, app.state.outbound = processing, outbound
     app.state.sender, app.state.lease = sender, lease
 

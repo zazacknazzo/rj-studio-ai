@@ -219,6 +219,37 @@ def create_app(root: Path):
                 ["Última confirmação externa", "Sem evidência de operação real."],
             ]
         )
+        channel = getattr(store, "external_channel", None)
+        if channel is not None:
+            rows = data["reviews"]["conexoes"]
+            rows[0][1] = "Configurado para teste privado."
+            rows[-3][1] = "Modelo configurado · áudio bloqueado na janela privada."
+            rows[-2][1] = "Sem confirmação de autorização."
+            journal = channel.state.journal
+            # Never wait on the channel journal while holding the company lock.
+            if journal.lock.acquire(blocking=False):
+                try:
+                    journal.refresh()
+                    active = channel.state.store.active()
+                    rows[-2][1] = (
+                        "Janela privada ativa." if active else "Pausada ou fora da janela."
+                    )
+                    diag = channel.state.account_diagnostics
+                    if diag["account"] and diag["checked_at"]:
+                        rows[-1][1] = (
+                            "Conta verificada em "
+                            + diag["checked_at"]
+                            + ". Entrega não confirmada."
+                        )
+                    rows.append(
+                        [
+                            "Reserva externa",
+                            f"US$ {journal.reserved_microusd / 1e6:.4f} · "
+                            f"{journal.calls} tentativas. Estimativa, sujeita à conciliação.",
+                        ]
+                    )
+                finally:
+                    journal.lock.release()
         return dict(
             data,
             summary=writable and store.settings.summary,

@@ -58,7 +58,7 @@ def pair(tmp_path, monkeypatch):
                     },
                 )
             api.sent.append(json.loads(request.content))
-            return httpx.Response(200, json={"id": "receipt", "status": "sent"})
+            return httpx.Response(200, json={"id": f"receipt-{len(api.sent)}", "status": "sent"})
 
         api = YCloudAPI("synthetic", client=httpx.Client(transport=httpx.MockTransport(exchange)))
         api.sent = []
@@ -87,7 +87,7 @@ def pair(tmp_path, monkeypatch):
                 "ycloud_witness_runtime_key": "synthetic-runtime-" + key,
                 "ycloud_witness_operator_key": "synthetic-operator-" + key,
                 "ycloud_authorized_at": (now - timedelta(seconds=1)).isoformat(),
-                "ycloud_authorized_until": (now + timedelta(minutes=59)).isoformat(),
+                "ycloud_authorized_until": (now + timedelta(minutes=29)).isoformat(),
                 "waha_operator_token": live.OPERATOR + key,
                 "waha_journal_key": "synthetic-journal-key-for-tests-only-" + key,
             }
@@ -211,3 +211,46 @@ def test_ambiguous_binding_rejects_both_sides(tmp_path, pair):
     blocked = create_gateway(root, {k: stores[k] for k in "AC"})
     assert blocked.state.channel_status == {"A": "ambiguous", "C": "ambiguous"}
     assert not blocked.state.channels
+
+
+def test_private_window_and_destination(pair):
+    from rj_studio_ai.livia_pg.gateway import _valid
+
+    app, _, _ = pair
+    s = app.state.channels["A"].state.store.settings
+    assert _valid(s)
+    assert not _valid(s.model_copy(update={"ycloud_participants": (live.CUSTOMER, live.SENDER)}))
+    assert not _valid(
+        s.model_copy(
+            update={"ycloud_authorized_until": s.ycloud_authorized_at + timedelta(minutes=31)}
+        )
+    )
+
+
+def test_private_third_call_and_model_error_close_gate(pair):
+    from types import SimpleNamespace
+
+    from rj_studio_ai.generation import GenerationFailure
+
+    app, _, models = pair
+    for key, child in app.state.channels.items():
+        store = child.state.store
+        gate = store.pg.gate
+        assert gate.permitted()
+        model = models[store.settings.ycloud_phone]
+        if key == "A":
+            journal = SimpleNamespace(calls=3, reserved_microusd=1)
+            guarded = gate.guard_model(model, journal, store.settings)
+            with pytest.raises(GenerationFailure):
+                guarded.generate(None)
+        else:
+            journal = SimpleNamespace(calls=1, reserved_microusd=1)
+
+            def fail(*args):
+                raise TimeoutError
+
+            guarded = gate.guard_model(SimpleNamespace(generate=fail), journal, store.settings)
+            with pytest.raises(TimeoutError):
+                guarded.generate(None)
+        assert not gate.permitted()
+        assert not model.calls

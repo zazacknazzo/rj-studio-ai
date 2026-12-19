@@ -5,6 +5,7 @@ import os
 import re
 from collections import Counter
 from contextlib import AsyncExitStack, ExitStack, asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -38,7 +39,9 @@ class ChannelSettings(YCloudSettings):
 class CompanyGate:
     """A pause or plan change invalidates the entire private authorization window."""
 
-    def __init__(self, store, key):
+    def __init__(self, store, key, *, private_test=False):
+        self.private_test = private_test
+        self.stopped = False
         if (
             not isinstance(store, PgStore)
             or not isinstance(store.profile, Published)
@@ -59,7 +62,8 @@ class CompanyGate:
     def permitted(self, *, audio=False):
         with self.lock:
             return bool(
-                self.store.running
+                not self.stopped
+                and self.store.running
                 and self.store.profile is self.profile
                 and not self.store.paused
                 and not self.store.pause_file.exists()
@@ -71,7 +75,7 @@ class CompanyGate:
                 and integrations(self.store) == self.plan
             )
 
-    def guard_model(self, generator):
+    def guard_model(self, generator, journal, settings):
         # Hold only the company lock at the final model I/O boundary. Budget and
         # witness calls keep their own order and never run inside this lock.
         class Guarded:
@@ -82,7 +86,21 @@ class CompanyGate:
                 with self.lock:
                     if not self.permitted():
                         raise GenerationFailure("channel_disabled")
-                    return generator.generate(*args, **kwargs)
+                    if self.private_test and (
+                        journal.calls > 2
+                        or journal.reserved_microusd > 500000
+                        or not settings.ycloud_authorized_at
+                        <= datetime.now(UTC)
+                        < settings.ycloud_authorized_until
+                    ):
+                        self.stopped = True
+                        raise GenerationFailure("private_test_budget")
+                    try:
+                        return generator.generate(*args, **kwargs)
+                    except Exception:
+                        if self.private_test:
+                            self.stopped = True
+                        raise
 
         return Guarded()
 
@@ -123,6 +141,14 @@ def _settings(folder):
 
 
 def _valid(s):
+    if s.ycloud_authorized_at.utcoffset() is None or s.ycloud_authorized_until.utcoffset() is None:
+        return False
+    if (
+        not timedelta(0)
+        < s.ycloud_authorized_until - s.ycloud_authorized_at
+        <= timedelta(minutes=30)
+    ):
+        return False
     return all(
         (
             s.ycloud_api_key,
@@ -131,7 +157,8 @@ def _valid(s):
             s.ycloud_webhook_secret,
             s.ycloud_phone,
             s.ycloud_waba_id,
-            s.ycloud_participants,
+            len(s.ycloud_participants) == 1,
+            s.ycloud_phone not in s.ycloud_participants,
             s.ycloud_authorized_at.utcoffset() is not None,
             s.ycloud_authorized_until.utcoffset() is not None,
             s.openai_api_key,
@@ -188,7 +215,7 @@ def create_gateway(root: Path, stores: dict):
                 status[key] = "invalid"
                 continue
             try:
-                gate = CompanyGate(store, key)
+                gate = CompanyGate(store, key, private_test=True)
                 validator = YCloudAdapter(
                     secret=settings.ycloud_webhook_secret,
                     sender=settings.ycloud_phone,
@@ -219,7 +246,13 @@ def create_gateway(root: Path, stores: dict):
             async with AsyncExitStack() as stack:
                 for channel in channels.values():
                     await stack.enter_async_context(channel.router.lifespan_context(channel))
-                yield
+                try:
+                    for key, channel in channels.items():
+                        stores[key].external_channel = channel
+                    yield
+                finally:
+                    for key in channels:
+                        stores[key].external_channel = None
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.channels = channels
