@@ -9,6 +9,7 @@ from fastapi import HTTPException
 
 from . import inbox
 from .gateway import create_gateway
+from .recovery import manual_blocked
 
 
 @asynccontextmanager
@@ -77,7 +78,13 @@ def participant_control(store):
             "WHERE c.provider='ycloud' AND c.customer_address=?",
             (store.settings.ycloud_participants[0],),
         ).fetchall()
-    return store.get_automation_state(rows[0][0]) if len(rows) == 1 else None
+        unsafe = manual_blocked(db, store.journal)
+    if len(rows) != 1:
+        return None
+    current = store.get_automation_state(rows[0][0])
+    if unsafe:
+        current["unresolved_delivery"] = True
+    return current
 
 
 def reviewed_intervention(company, member, form, expired):

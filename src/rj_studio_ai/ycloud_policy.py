@@ -131,6 +131,8 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
         super().__init__(*args, **kwargs)
 
     def _state(self):
+        self.manual_attempts = {}
+        self.manual_accepted = {}
         self.model_reservations, self.confirmations, self.credits = {}, {}, {}
         self.known_models, self._last_model_identity = set(), None
         self.finished_unknown_models, self.retired_unknown_models = set(), set()
@@ -143,7 +145,33 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
 
     def _after_entry(self, entry):
         kind = entry["kind"]
-        if kind == "ycloud_continuity":
+        if kind in ("manual_start", "manual_accepted"):
+            key = entry.get("key", "")
+            if not re.fullmatch("[a-f0-9]{64}", key) or self.persistent_policy is None:
+                raise WahaSafetyError("invalid_manual_key")
+            if kind == "manual_start":
+                if (
+                    self.paused
+                    or self.policy_revoked
+                    or key in self.manual_attempts
+                    or not all(
+                        re.fullmatch("[a-f0-9]{64}", entry.get(field, ""))
+                        for field in ("actor", "digest", "cursor")
+                    )
+                ):
+                    raise WahaSafetyError("invalid_manual_start")
+                self.manual_attempts[key] = entry
+            else:
+                receipt = entry.get("receipt", "")
+                if (
+                    key not in self.manual_attempts
+                    or key in self.manual_accepted
+                    or not re.fullmatch("[a-f0-9]{64}", receipt)
+                    or receipt in self.manual_accepted.values()
+                ):
+                    raise WahaSafetyError("invalid_manual_receipt")
+                self.manual_accepted[key] = receipt
+        elif kind == "ycloud_continuity":
             if (
                 self.persistent_policy is None
                 or type(entry.get("enabled")) is not bool

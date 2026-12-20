@@ -765,3 +765,17 @@ footer {
     font-size: 13px;
   }
 }
+
+.reply-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 38dvh;
+  overflow: auto;
+  padding: 14px;
+  border-radius: 12px;
+  background: #e6edf8;
+  color: #203954;
+}
+dialog .line {
+  flex-wrap: wrap;
+}

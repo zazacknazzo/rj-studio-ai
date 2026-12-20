@@ -9,7 +9,10 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from rj_studio_ai.automation_operations import automation_state
+from rj_studio_ai.domain import OutboundMessage
 from rj_studio_ai.livia_local.state import REASONS
+
+from .recovery import manual_blocked
 
 LABELS = {
     **REASONS,
@@ -96,8 +99,13 @@ WITH scope AS (
     WHERE m.provider='ycloud' AND ((m.direction='inbound' AND m.recipient_address=?)
         OR (m.direction='outbound' AND d.provider='ycloud' AND d.provider_channel_id=?))
     UNION ALL
-    SELECT s.id, t.received_at::timestamptz, 'h'||t.id, t.id, false, t.body, NULL, false, NULL
+    SELECT s.id, t.received_at::timestamptz, 'h'||t.id, t.id, false, t.body,
+      CASE WHEN encode(sha256(convert_to(t.provider_message_id,'UTF8')),'hex')=ANY(?::text[])
+           THEN coalesce(p.status,'accepted') END,
+      coalesce(p.status='failed',false), p.updated_at::timestamptz
     FROM scope s JOIN human_message_context t ON t.conversation_id=s.id
+    LEFT JOIN pending_delivery_statuses p ON p.provider=t.provider
+        AND p.provider_message_id=t.provider_message_id
     WHERE t.provider='ycloud' AND t.channel_id=?
     AND NOT EXISTS (SELECT 1 FROM outbound_deliveries d WHERE d.provider=t.provider
         AND d.recipient_address=s.customer_address AND d.provider_channel_id=t.channel_id
@@ -268,17 +276,41 @@ class Intervention(BaseModel):
     confirmed: bool
 
 
-def live_review(db, data, ref):
+def live_review(db, data, ref, member, manual, uncertain, window):
     # One configured participant. Resolve an episode only after taking the chat.
     state = automation_state(db, ref)
     blocked = state["unresolved_delivery"] or state["in_flight_possible"]
+    blocked = blocked or uncertain
+    owner = None
+    if manual and state["paused"]:
+        owner = db.execute(
+            "SELECT r.operator_id FROM automation_operation_receipts r "
+            "JOIN conversation_operation_ids i USING(conversation_id) "
+            "WHERE i.opaque_id=? AND r.expected_revision=? AND r.action='pause'",
+            (ref, state["revision"] - 1),
+        ).fetchone()
+    mine = bool(owner and owner[0] == sha256(member["email"].encode()).hexdigest())
     action = None
-    if not state["paused"]:
+    if not state["paused"] or (manual and not owner and not blocked):
         action = "take"
     elif not blocked:
         action = "resolve" if state["handoff_active"] else "return"
     data.update(
         live_control=True,
+        can_reply=bool(manual and mine and window and not blocked),
+        reply_mode=(
+            "blocked"
+            if blocked
+            else "take"
+            if action == "take"
+            else "other"
+            if not mine
+            else "ready"
+            if window
+            else "window"
+        )
+        if manual
+        else None,
         control=dict(last=data["latest"], revision=state["revision"]),
         action=action,
         blocked=blocked,
@@ -314,11 +346,24 @@ def read(company, member, query, *, reviewer=None, live=False):
             and all(journal.permits_generation(p) for p in participants)
         )
         profile = store.pg.get()["id"]
+        manual = bool(
+            live
+            and len(participants) == 1
+            and getattr(store.pg.gate, "restricted", False)
+            and getattr(store.settings, "installation_id", None)
+            and store.settings.free_service_verified
+        )
+        accepted = list(getattr(journal, "manual_accepted", {}).values())
+        window = manual and active and store.eligible(OutboundMessage(sender, participants[0], ""))
         # Recheck the seal even for an unchanged page. No cache bypasses the witness.
         with store._connect() as db:
+            uncertain = manual_blocked(db, journal)
             revision = digest(
                 member["company"],
                 journal.db_digest,
+                len(accepted),
+                uncertain,
+                window,
                 journal.control_revision,
                 profile,
                 active,
@@ -337,6 +382,7 @@ def read(company, member, query, *, reviewer=None, live=False):
                 query.conversation,
                 sender,
                 sender,
+                accepted,
                 sender,
             )
             data = (
@@ -354,7 +400,7 @@ def read(company, member, query, *, reviewer=None, live=False):
                 and getattr(store.pg.gate, "restricted", False)
                 and data["latest"]
             ):
-                live_review(db, data, query.conversation)
+                live_review(db, data, query.conversation, member, manual, uncertain, window)
             return dict(
                 info, **data, active=active, connected=True, cursor=cursor, snapshot=revision
             )

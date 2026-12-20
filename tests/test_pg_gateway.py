@@ -548,3 +548,218 @@ def test_native_approval_is_private_and_company_scoped(pair):
         voice = snapshot["document"]["personality"]
         assert voice["response_mode"] == ("llm" if key == "A" else "constrained")
         assert voice["price_style"] == ("conversational" if key == "A" else "catalog")
+
+
+@pytest.mark.parametrize("pair", ["isolated"], indirect=True)
+def test_manual_reply(pair, monkeypatch):
+    from uuid import uuid4
+
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+
+    from rj_studio_ai.livia_pg import inbox, manual, recovery
+    from rj_studio_ai.livia_pg.operation import participant_control, reviewed_intervention
+
+    app, companies, models = pair
+    child = app.state.channels["A"]
+    state = child.state
+    company = companies["A"]
+    company.external_channel = child
+    s = state.store.settings
+    ops = TestClient(child, headers={"Authorization": "Bearer " + s.waha_operator_token})
+    ready = ops.get("/ready").json()
+    assert (
+        ops.post(
+            "/ops/continuous-policy",
+            json=dict(
+                confirmed_scope=ready["scope"],
+                control_revision=ready["control_revision"],
+                monthly_limit_brl=30,
+                persistent_operation_authorized=True,
+                acknowledge_joint_rollback=True,
+            ),
+        ).status_code
+        == 200
+    )
+    monkeypatch.setattr(recovery, "installation_matches", lambda store: True)
+    witness = state.store.witness
+    orig = witness.command
+    journal = state.journal
+    grants = []
+
+    def command(action, **k):
+        res = orig(action, **k)
+        if action == "manual":
+            assert (
+                k["operator"]
+                and k["scope"] == journal.scope
+                and k["expected_submissions"] == len(grants)
+            )
+            assert k["identity"] not in grants
+            grants.append(k["identity"])
+        budget = journal.monthly_budget_status()
+        res.update(
+            manual_version=1,
+            revoked=False,
+            models=journal.calls,
+            submissions=len(grants),
+            service=dict(period=budget["period"], used=27),
+            monthly_ai_budget=dict(
+                period=budget["period"],
+                models=journal.calls,
+                submissions=len(grants),
+                limit_microbrl=30000000,
+                reserved_microbrl=budget["reserved_microbrl"],
+            ),
+        )
+        return res
+
+    monkeypatch.setattr(witness, "command", command)
+    assert ops.post("/ops/activate").status_code == 200
+    client = TestClient(app)
+
+    def post(raw):
+        body = json.dumps(raw).encode()
+        stamp = str(int(time()))
+        sig = hmac.new(
+            s.ycloud_webhook_secret.encode(), stamp.encode() + b"." + body, hashlib.sha256
+        ).hexdigest()
+        assert (
+            client.post(
+                "/webhooks/ycloud",
+                content=body,
+                headers={
+                    "content-type": "application/json",
+                    "ycloud-signature": f"t={stamp},s={sig}",
+                },
+            ).status_code
+            == 204
+        )
+
+    post(live.event(to=s.ycloud_phone, wabaId=s.ycloud_waba_id))
+    actor = dict(email="ana@local.test", role="operator", company="A")
+    ref = inbox.read(company, actor, inbox.Query(), live=True)["items"][0]["id"]
+
+    def read(who=actor):
+        return inbox.read(company, who, inbox.Query(conversation=ref), live=True)
+
+    view = read()
+    assert not view["can_reply"] and view["action"] == "take"
+    take = inbox.Intervention(
+        conversation=ref,
+        action="take",
+        confirmed=True,
+        operation=uuid4().hex,
+        cursor=view["cursor"],
+    )
+    reviewed_intervention(company, actor, take, lambda: False)
+    view = read()
+    assert view["can_reply"], view.get("reply_mode")
+    assert not read(dict(actor, email="bia@local.test"))["can_reply"]
+    assert "can_reply" not in read(dict(actor, role="reader"))
+    form = manual.Reply(
+        conversation=ref,
+        cursor=view["cursor"],
+        operation=uuid4().hex,
+        confirmed=True,
+        text="Olá, tudo bem?",
+    )
+    for extra in (
+        dict(recipient="+15551110000"),
+        dict(text="  "),
+        dict(text="x" * 4001),
+        dict(text="\x00"),
+    ):
+        with pytest.raises(ValidationError):
+            manual.Reply(**(form.model_dump() | extra))
+    for who, changes, expired in (
+        (dict(actor, role="reader"), {}, False),
+        (dict(actor, company="B"), {}, False),
+        (dict(actor, email="bia@local.test"), {}, False),
+        (actor, {}, True),
+        (actor, dict(confirmed=False), False),
+        (actor, dict(cursor="0" * 64), False),
+        (actor, dict(conversation="0" * 32), False),
+    ):
+        with pytest.raises(HTTPException):
+            manual.send(company, who, form.model_copy(update=changes), lambda value=expired: value)
+    assert not grants and not state.sender.api.sent
+    with monkeypatch.context() as ctx:
+        ctx.setattr(state.store, "eligible", lambda message: False)
+        with pytest.raises(HTTPException):
+            manual.send(company, actor, form, lambda: False)
+    assert not grants
+    result = manual.send(company, actor, form, lambda: False)
+    assert manual.send(company, actor, form, lambda: False) == result
+    assert len(grants) == len(state.sender.api.sent) == 1
+    assert state.sender.api.sent[0]["to"] == live.CUSTOMER
+    assert state.sender.api.sent[0]["text"]["body"] == form.text
+    for changes in (dict(text="Outra"), dict(operation=uuid4().hex)):
+        with pytest.raises(HTTPException):
+            manual.send(company, actor, form.model_copy(update=changes), lambda: False)
+    first = read()["items"][0]
+    assert (
+        first["author"] == "Equipe"
+        and first["delivery"] == "accepted"
+        and first["text"] == form.text
+    )
+    post(
+        live.event(
+            "whatsapp.message.updated",
+            identity="receipt-1",
+            wabaId=s.ycloud_waba_id,
+            **{"from": s.ycloud_phone},
+        )
+    )
+    assert read()["items"][0]["delivery"] == "delivered"
+    post(
+        live.event(
+            "whatsapp.smb.message.echoes",
+            identity="receipt-1",
+            text={"body": form.text},
+            wabaId=s.ycloud_waba_id,
+            **{"from": s.ycloud_phone},
+        )
+    )
+    assert len([m for m in read()["items"] if m["author"] == "Equipe"]) == 1
+    assert read()["can_reply"]
+    assert recovery.reconciled(state.store, command("status"))
+    assert participant_control(state.store)["paused"]
+    assert not journal.calls and not witness.models
+    assert form.text not in journal.path.read_text()
+    follow = form.model_copy(
+        update=dict(cursor=read()["cursor"], operation=uuid4().hex, text="Segunda resposta")
+    )
+
+    def timeout(*args, **kw):
+        raise httpx.ReadTimeout("synthetic")
+
+    monkeypatch.setattr(state.sender.api, "_exchange", timeout)
+    with pytest.raises(HTTPException) as failure:
+        manual.send(company, actor, follow, lambda: False)
+    assert failure.value.status_code == 503
+    journal.refresh()
+    assert not recovery.reconciled(state.store, command("status"))
+    assert read()["blocked"] and not read()["can_reply"] and not read()["action"]
+    assert participant_control(state.store)["unresolved_delivery"]
+    with pytest.raises(HTTPException):
+        manual.send(company, actor, follow, lambda: False)
+    assert len(grants) == 2 and not journal.calls
+
+    for identifier, text in (("unrelated", "changed"), ("receipt-2", follow.text)):
+        post(
+            live.event(
+                "whatsapp.message.updated",
+                identity=identifier,
+                externalId=grants[-1],
+                wabaId=s.ycloud_waba_id,
+                text={"body": text},
+                **{"from": s.ycloud_phone},
+            )
+        )
+        assert read()["blocked"] == (text != follow.text)
+    assert read()["items"][0]["text"] == follow.text
+    assert read()["items"][0]["delivery"] == "delivered"
+    assert recovery.reconciled(state.store, command("status"))
+    assert manual.send(company, actor, follow, lambda: False)["applied"]
+    assert len(grants) == 2 and not journal.calls

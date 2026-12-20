@@ -22,7 +22,7 @@ from rj_studio_ai.application import MessageResponder
 from rj_studio_ai.automation_operations import OperationConflict
 from rj_studio_ai.conversation_context import ConversationContextLimits
 from rj_studio_ai.delivery import OutboundDeliveryExecutor
-from rj_studio_ai.domain import InboundMessageReceived
+from rj_studio_ai.domain import DeliveryStatusReceived, HumanMessageObserved, InboundMessageReceived
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.inbound_events import validated_event_time
 from rj_studio_ai.knowledge_versions import KnowledgeVersions, LiveKnowledge
@@ -177,10 +177,12 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             self.pg = SealedChannel(pg_dsn, journal, settings, profile, gate)
         self.settings, self.witness = settings, witness
         # Deliberately not persisted: restart never recreates permission to send.
+        self._manual_permits = {}
         self._submission_permits = {}
 
     def initialize(self):
         self._submission_permits.clear()
+        self._manual_permits.clear()
         result = super().initialize() if self.pg is None else self.pg.initialize()
         self.suppress_unstarted_generations()
         return result
@@ -193,6 +195,7 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
     def close(self):
         with self.journal.lock:
             self._submission_permits.clear()
+            self._manual_permits.clear()
             if self.pg is not None:
                 self.pg.close()
 
@@ -209,6 +212,22 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
 
     def record_webhook_events(self, events, **kwargs):
         with self.journal.lock:
+            if self.pg is not None:
+                self.journal.refresh()
+                receipts = self.journal.manual_accepted.values()
+                # A signed echo of our own panel message is not a new takeover.
+                events = tuple(
+                    event
+                    for event in events
+                    if not (
+                        isinstance(event, HumanMessageObserved)
+                        and event.provider == "ycloud"
+                        and event.channel_id == self.settings.ycloud_phone
+                        and self.settings.ycloud_participants == (event.customer_address,)
+                        and hashlib.sha256(event.provider_message_id.encode()).hexdigest()
+                        in receipts
+                    )
+                )
             kwargs["suppress_generation"] = self.journal.paused or (
                 self.pg is not None and not self.pg.permitted()
             )
@@ -530,6 +549,14 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
         # Serializes policy changes with the final checks and the HTTP boundary.
         # No database transaction remains open during witness/provider I/O.
         with self.journal.lock:
+            manual = self._manual_permits.pop(message.submission_key, None)
+            if manual is not None:
+                from .livia_pg.manual import authorize_wire
+
+                with self.pg.fence():
+                    authorize_wire(self, manual, message, wire)
+                    yield
+                return
             permit = self._submission_permits.pop(message.submission_key, None)
             if permit is None or permit[2] != message or wire != encode_message(message):
                 raise OutboundPermanentError("ycloud_submission_permit_required")
@@ -1068,6 +1095,14 @@ def create_ycloud_app(
                             journal.change("revoke", participant=event.customer_address)
                     store.record_webhook_events(batch.events, require_message_provenance=True)
                     for event in batch.events:
+                        if (
+                            installation
+                            and isinstance(event, DeliveryStatusReceived)
+                            and len(journal.manual_attempts) != len(journal.manual_accepted)
+                        ):
+                            from .livia_pg.manual import recover_signed_update
+
+                            recover_signed_update(store, event, json.loads(body)["whatsappMessage"])
                         if isinstance(event, InboundMessageReceived) and is_waha_opt_out(
                             event.body
                         ):

@@ -6,9 +6,15 @@ Após login no Mac, Docker Desktop deve iniciar. Manter máquina ligada, acordad
 e com rede. O painel abre em http://127.0.0.1:4185/ e o menu local Lívia RJ
 Studio fornece o acesso inicial. Troque a senha pela recuperação local.
 Conexões distingue o simulador e o WhatsApp. Não confundir módulos selecionados
-com autorização. Para intervir, pausar WhatsApp real e usar o celular.
+com autorização. Para intervir em uma conversa, abra Conversas e escolha Assumir.
 O painel mostra a publicação efetiva, até 50 mensagens recentes e as pendências
-do contato permitido. Assumir pausa a conversa, responder é pelo celular.
+do contato permitido. Assumir pausa a Lívia só nessa conversa.
+Na instalação com autoridade de envio manual, o operador que assumiu pode
+escrever, usar Enter ou a seta para revisar e confirmar em Enviar agora.
+O contato deve ter enviado uma mensagem válida nas últimas 24 horas.
+A resposta aparece como Equipe. Verifique o status antes de agir de novo.
+Em caso de dúvida, não reenvie. Consulte a seção de resposta manual do
+[handoff da recepção](../handoffs/TICKET-31.md).
 Revisar o episódio antes de resolver uma pendência ou devolver o atendimento.
 A PWA no aparelho ainda precisa de homologação.
 A sessão de oito horas não governa a autorização do canal.

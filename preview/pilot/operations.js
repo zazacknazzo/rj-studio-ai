@@ -172,7 +172,7 @@ export function operate() {
           <p>${snapshot.real.pending} conversas sob controle humano · ${snapshot.real.uncertain} envios incertos</p>
           ${snapshot.real.locked ? "<p>Ativação bloqueada até a validação da instalação.</p>" : snapshot.writable ? `<button data-action="real">${snapshot.real.paused ? "Retomar" : "Pausar"} WhatsApp real</button>` : ""}
           ${snapshot.real.participant && snapshot.writable ? `
-            <button data-action="participant" data-module="${snapshot.real.participant.paused ? "return" : "take"}">${snapshot.real.participant.paused ? "Devolver à Lívia" : "Assumir pelo celular"}</button>
+            <button data-action="participant" data-module="${snapshot.real.participant.paused ? "return" : "take"}">${snapshot.real.participant.paused ? "Devolver à Lívia" : "Assumir atendimento"}</button>
             ${snapshot.real.participant.handoff_active ? '<button data-action="participant" data-module="resolve">Resolver pendência humana</button>' : ""}` : ""}
         </section>` : "";
   }
@@ -291,7 +291,7 @@ export function operate() {
       return `<div class="split">${status()}<div class="panel services"><h2>Recepção</h2>
         <a href="/inbox.html#conversas">Abrir conversas</a>
         <a href="/inbox.html#pendencias">Abrir pendências</a>
-        <p>Responda pelo celular. Os controles do canal ficam em Conexões.</p></div></div>`;
+        <p>Abra Conversas e assuma o atendimento para responder.</p></div></div>`;
     if (key === "inicio")
       return `<div class="split">${status()}<div class="feed">${realPanel()}${snapshot.real ? "<h2>Simulação local</h2>" : ""}${starter()}${section(true)}${section(false)}</div></div>`;
     if (key === "mais")

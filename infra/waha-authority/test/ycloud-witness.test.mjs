@@ -411,3 +411,36 @@ test('dedicated installation pins policy, new money and shared number allowance'
     assert.ok(after.monthly_ai_budget.reserved_microbrl>0);
   } finally {await mf.dispose();}
 });
+
+test('human replies need operator signature, current scope, active grant and available service',async()=>{
+  const mf=fixture(Date.now()+60000,{INGRESS_MODE:'authority',INSTALLATION_ID:'1'.repeat(32),
+    INSTALLATION_SCOPE:'a'.repeat(64), COMPANY_BRL:'30'});
+  const send=(action,extra={},role='operator')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  try {
+    const p=policy();
+    const setup=await (await send('configure',{policy:p,expected_revision:0,
+      carry:{models:0,submissions:0,microbrl:0},retired:[]})).json();
+    const bind={policy_id:p.id,expected_revision:1,period:setup.monthly_ai_budget.period,used:998};
+    assert.equal((await send('bind_service_allowance',bind)).status,200);
+    const grant={policy_id:p.id,scope:p.scope,expected_revision:2,expected_submissions:0,actor:identity(7)};
+    assert.equal((await send('manual',grant)).status,409);
+    const active=await (await send('activate',bind)).json();
+    grant.expected_revision=active.revision;
+    assert.equal(active.manual_version,1);
+    assert.equal((await send('manual',grant,'runtime')).status,403);
+    for (const change of [{scope:identity(2)},{actor:''},{expected_revision:0},{expected_submissions:1}])
+      assert.equal((await send('manual',{...grant,...change})).status,409);
+    assert.deepEqual((await Promise.all([send('manual',grant),send('manual',grant)])).map(r=>r.status).sort(),[200,409]);
+    grant.expected_submissions=1;
+    assert.equal((await send('manual',grant)).status,409);
+    assert.equal((await send('consume',grant)).status,409);
+    assert.equal((await send('manual',{...grant,identity:identity(2)})).status,200);
+    assert.equal((await send('manual',{...grant,expected_submissions:2,identity:identity(3)})).status,409);
+    assert.equal((await send('model',reserve(3),'runtime')).status,409);
+    const after=await (await send('status')).json();
+    assert.equal(after.submissions,2);
+    assert.equal(after.monthly_ai_budget.submissions,2);
+    assert.equal(after.models,0);
+    assert.equal(after.monthly_ai_budget.reserved_microbrl,0);
+  } finally {await mf.dispose();}
+});

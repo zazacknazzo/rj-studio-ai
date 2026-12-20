@@ -106,7 +106,7 @@ export class YCloudGate {
             ['authorize_audio','authorize_audience','transcribe'].includes(c.action) ||
             (c.action==='configure' && (c.policy?.scope!==scope || c.carry?.microbrl!==0 ||
               c.policy?.prior_reservations?.calls!==0)) ||
-            (['activate','model','consume'].includes(c.action) && !state.policy))
+            (['activate','model','consume','manual'].includes(c.action) && !state.policy))
           return new Response('',{status:409});
         state.limit_microbrl=ceiling;
         // The provider allowance belongs to the number, even across installations.
@@ -120,7 +120,7 @@ export class YCloudGate {
           state.revision++;
           c.action='status';
         }
-        if (['activate','model','consume'].includes(c.action) && (!state.service ||
+        if (['activate','model','consume','manual'].includes(c.action) && (!state.service ||
             budget.submissions+(state.service.period===month ? state.service.used : 0)>=1000))
           return new Response('',{status:409});
       }
@@ -213,6 +213,19 @@ export class YCloudGate {
           else await tx.put('month:'+item.period,original);
           await tx.put('model:'+c.identity,{...item,usage:c.usage});
         }
+      } else if (c.action==='manual') {
+        // A separate operator-signed one-shot grant. Never create a model reservation
+        // or a consume key. Share the verified number allowance with all sends.
+        if (!isolated || !c.operator || !state.active || state.revoked ||
+            state.audience_authorization || state.audio_authorization ||
+            c.scope!==state.policy.scope || c.policy_id!==state.policy.id ||
+            c.expected_revision!==state.revision || c.expected_submissions!==state.submissions ||
+            now>=state.policy.monthly_budget.valid_until || budget.reserved_microbrl>=ceiling ||
+            ![c.identity,c.digest,c.actor].every(v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)) ||
+            await tx.get('manual:'+c.identity)) return new Response('',{status:409});
+        await tx.put('manual:'+c.identity,{digest:c.digest,actor:c.actor,consumedAt:now});
+        state.submissions++;
+        budget.submissions++;
       } else if (['model','consume','transcribe'].includes(c.action)) {
         if (state.audio_authorization && c.audio_authorization_id!==state.audio_authorization.id)
           return new Response('',{status:409});
@@ -262,6 +275,7 @@ export class YCloudGate {
       if (state.policy) await tx.put('month:'+month,budget);
       await tx.put('state', state);
       return Response.json({...state,
+        ...(isolated ? {manual_version:1} : {}),
         usage_settlement_profile:'openai-sol-20261202-confirmed-v1',
         ...(usageSettlement ? {usage_settlement:usageSettlement} : {}),
         active:state.active && !state.revoked && (state.policy

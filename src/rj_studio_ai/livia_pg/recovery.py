@@ -22,6 +22,21 @@ def installation_matches(store):
         return False
 
 
+def manual_blocked(db, journal):
+    receipts = list(getattr(journal, "manual_accepted", {}).values())
+    if len(getattr(journal, "manual_attempts", {})) != len(receipts):
+        return True
+    return bool(
+        receipts
+        and db.execute(
+            "SELECT 1 FROM pending_delivery_statuses WHERE provider='ycloud' "
+            "AND status='failed' AND encode(sha256(convert_to(provider_message_id,'UTF8')),'hex')"
+            "=ANY(?::text[]) LIMIT 1",
+            (receipts,),
+        ).fetchone()
+    )
+
+
 def reconciled(store, remote, *, activating=False):
     journal = store.journal
     if not installation_matches(store):
@@ -29,12 +44,15 @@ def reconciled(store, remote, *, activating=False):
     budget = journal.monthly_budget_status() or {}
     external = remote.get("monthly_ai_budget") or {}
     with store._connect() as db:
+        if manual_blocked(db, journal):
+            return False
         attempts, unsafe = db.execute(
             "SELECT count(first_submission_at), count(*) FILTER "
             "(WHERE state IN ('sending','pending','retryable','unknown','failed')) "
             "FROM outbound_deliveries WHERE provider='ycloud'"
         ).fetchone()
     if getattr(store.settings, "installation_id", None):
+        attempts += len(journal.manual_attempts)
         if not store.settings.free_service_verified:
             return False
         service = remote.get("service") or {}
