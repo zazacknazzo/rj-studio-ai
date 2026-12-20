@@ -279,7 +279,7 @@ function controls() {
   const data = thread,
     action = data?.action;
   $("#controls").hidden = !(
-    lab &&
+    (lab || data?.live_control) &&
     data?.operator &&
     data?.control &&
     !find.value
@@ -315,7 +315,7 @@ async function change(data) {
     !reviewed() ||
     sending ||
     !connected ||
-    !lab ||
+    (!lab && !data?.live_control) ||
     !data?.action ||
     data.cursor !== thread?.cursor ||
     find.value ||
@@ -329,6 +329,46 @@ async function change(data) {
     conversation: data.chat.id,
     operation: crypto.randomUUID().replaceAll("-", ""),
   };
+  if (!lab) {
+    // Never retry a real mutation to find out whether the first request arrived.
+    changing = true;
+    compose();
+    try {
+      const result = await request("real/inbox/action", {
+        action: form.action,
+        cursor: data.cursor,
+        confirmed: true,
+        conversation: form.conversation,
+        operation: form.operation,
+      });
+      if (!verifyReceipt(result, form)) throw new Error("409");
+      announce(
+        {
+          take: "Atendimento assumido. A Lívia está pausada.",
+          resolve: "Pendência resolvida. A conversa permanece pausada.",
+          return: "Conversa devolvida para novas mensagens.",
+        }[form.action],
+      );
+    } catch (e) {
+      if (main.isConnected)
+        announce(
+          e.message === "409"
+            ? "A conversa mudou. Confira o histórico."
+            : "Sem confirmação. Confira o estado antes de agir novamente.",
+        );
+    } finally {
+      changing = false;
+      connected = false;
+      cooldown = true;
+      setTimeout(() => {
+        cooldown = false;
+        controls();
+      }, 900);
+      compose();
+      schedule();
+    }
+    return;
+  }
   const key = receiptKey(data.scope);
   try {
     sessionStorage.setItem(key, JSON.stringify(form));
@@ -384,12 +424,36 @@ $("#act").onclick = (e) => {
     return;
   }
   const data = thread;
-  if (data?.action !== "return") return change(data);
+  if (!data?.action) return;
+  if (lab && data.action !== "return") return change(data);
   const modal = $("dialog");
+  const [title, description, label] = {
+    take: [
+      "Assumir atendimento?",
+      "A Lívia ficará pausada nesta conversa até a devolução.",
+      "Assumir",
+    ],
+    resolve: [
+      "Resolver pendência?",
+      "A pendência será encerrada. A conversa continuará pausada.",
+      "Resolver",
+    ],
+    return: [
+      "Devolver à Lívia?",
+      "A Lívia atenderá apenas mensagens novas. As anteriores não serão reenviadas.",
+      "Devolver",
+    ],
+  }[data.action];
   modal.innerHTML =
-    "<h2 id='return-title'>Devolver à Lívia?</h2><p>" +
+    "<h2 id='return-title'>" +
+    title +
+    "</h2><p>" +
     safe(data.chat.name) +
-    ' · A Lívia atenderá apenas mensagens novas. As anteriores não serão reenviadas.</p><div class="line"><button autofocus>Cancelar</button><button class="primary">Devolver</button></div>';
+    " · " +
+    description +
+    '</p><div class="line"><button autofocus>Cancelar</button><button class="primary">' +
+    label +
+    "</button></div>";
   modal.querySelector("button").onclick = () => modal.close();
   modal.querySelector(".primary").onclick = () => {
     modal.close();
@@ -412,6 +476,7 @@ function offered() {
 function canSend() {
   return (
     connected &&
+    (lab || (thread?.live_control && thread.can_reply)) &&
     !sending &&
     !changing &&
     !pending &&
@@ -438,7 +503,29 @@ function compose() {
   const title = editing ? "Descartar edição" : "Dispensar sugestão";
   $("#dismiss").title = title;
   $("#dismiss").setAttribute("aria-label", title);
-  draft.placeholder = s?.text || (lab ? "Mensagem" : "Escrever rascunho…");
+  draft.placeholder =
+    s?.text ||
+    (lab
+      ? "Mensagem"
+      : data?.can_reply
+        ? "Escreva uma resposta…"
+        : "Escrever rascunho…");
+  if (!lab && !find.value) draft.readOnly = sending;
+  if (!lab && op) {
+    $("#channel").textContent = sending
+      ? "Enviando pelo WhatsApp…"
+      : !data.active && data.reply_mode
+        ? "Canal indisponível para envio"
+        : {
+            take: "Assuma a conversa para responder por aqui.",
+            other: "Outro operador assumiu esta conversa.",
+            blocked: "Entrega em revisão. Não reenvie a mensagem.",
+            window:
+              "Janela de 24 h fechada. Aguarde uma nova mensagem do cliente.",
+            ready:
+              "WhatsApp real · Enter para revisar · Shift + Enter para nova linha",
+          }[data.reply_mode] || "Rascunho local nesta aba";
+  }
   check.hidden = !data?.chat.pending;
   if (data?.chat.pending) {
     const detail =
@@ -456,9 +543,14 @@ function compose() {
     check.textContent =
       "Sugestão desatualizada. Use × para descartar a edição e começar de novo.";
   }
-  $("#send").hidden = !(lab && op && data.example_assigned);
+  $("#send").hidden = !(op && (lab ? data.example_assigned : data?.can_reply));
   $("#send").disabled = !reviewed() || !canSend();
-  $("#send").title = s ? "Enviar sugestão na simulação" : "Enviar na simulação";
+  $("#send").title = !lab
+    ? "Revisar e enviar pelo WhatsApp"
+    : s
+      ? "Enviar sugestão na simulação"
+      : "Enviar na simulação";
+  $("#send").setAttribute("aria-label", $("#send").title);
   if (!CSS.supports("field-sizing", "content")) {
     draft.style.height = "auto";
     draft.style.height = draft.scrollHeight + "px";
@@ -467,7 +559,7 @@ function compose() {
 function showThread(position) {
   const c = thread.chat;
   $("#name").textContent = c.name;
-  const mine = lab && thread.operator && c.mine;
+  const mine = thread.operator && (lab ? c.mine : thread.can_reply);
   $("#state").textContent = mine ? "Com você · Lívia pausada" : state(c);
   $("#channel").textContent =
     (lab ? "Homologação · dados sintéticos · " : "") +
@@ -476,7 +568,7 @@ function showThread(position) {
         ? thread.example_assigned
           ? "Envio simulado nesta aba"
           : "Rascunho local"
-        : "Responda pelo celular · rascunho só nesta aba"
+        : "Rascunho local nesta aba"
       : "Somente leitura");
   draft.hidden = !thread.operator;
   draft.readOnly = false;
@@ -491,7 +583,7 @@ function showThread(position) {
  <strong>Última atividade</strong><p>${day(c.at)} às ${time(c.at)}</p>
  <strong>Motivo da pausa</strong><p>${safe(c.reason || (c.paused ? "Controle manual" : "Sem pendência registrada"))}</p>
  ${c.since ? `<strong>Em espera</strong><p id="waiting">${wait(c.since)}</p>` : ""}
- <strong>Responsável</strong><p>${c.owner ? safe(c.owner) + (mine ? " (você)" : "") : c.automatic ? "Lívia" : "Sem atribuição individual registrada"}</p>`;
+ <strong>Responsável</strong><p>${c.owner ? safe(c.owner) + (mine ? " (você)" : "") : mine ? "Você" : c.automatic ? "Lívia" : "Sem atribuição individual registrada"}</p>`;
   let date = "";
   feed.innerHTML =
     (thread.next ? '<button class="more">Mensagens anteriores</button>' : "") +
@@ -839,7 +931,85 @@ draft.onkeydown = (e) => {
     if (draft.value.trim()) $("#send").click();
   }
 };
+function confirmReply() {
+  if (!thread?.operator || !reviewed() || !canSend() || document.hidden) return;
+  const modal = $("dialog");
+  if (modal.open) return;
+  const form = {
+    conversation: selected,
+    cursor: thread.cursor,
+    text: draft.value,
+    confirmed: true,
+    operation: crypto.randomUUID().replaceAll("-", ""),
+  };
+  if (
+    new TextEncoder().encode(form.text).length > 6500 ||
+    new TextEncoder().encode(JSON.stringify(form)).length > 8192
+  )
+    return announce("Texto muito extenso. Reduza a mensagem.");
+  modal.innerHTML = `<h2 id="return-title">Enviar pelo WhatsApp?</h2>
+    <p>Para <strong>${safe(thread.chat.name)}</strong> · ${safe(thread.company)}</p>
+    <div class="reply-preview" tabindex="0" dir="auto"></div>
+    <p>A Lívia continuará pausada nesta conversa.</p>
+    <div class="line"><button autofocus>Cancelar</button><button class="primary">Enviar agora</button></div>`;
+  modal.querySelector(".reply-preview").textContent = form.text;
+  modal.querySelector("button").onclick = () => modal.close();
+  modal.querySelector(".primary").onclick = async () => {
+    modal.close();
+    if (
+      !main.isConnected ||
+      lab ||
+      document.hidden ||
+      !reviewed() ||
+      !canSend() ||
+      form.conversation !== selected ||
+      form.cursor !== thread?.cursor ||
+      form.text !== draft.value
+    )
+      return announce("A conversa mudou. Confira o histórico.");
+    sending = true;
+    compose();
+    try {
+      const result = await request("real/inbox/reply", form);
+      if (!verifyReceipt(result, form)) throw new Error("unknown");
+      if (selected === form.conversation && draft.value === form.text) {
+        clearEditor();
+        draft.oninput();
+      } else if (drafts.get(form.conversation)?.text === form.text) {
+        drafts.delete(form.conversation);
+        if (sessionKey)
+          sessionStorage.setItem(
+            "livia.drafts",
+            JSON.stringify({ sessionKey, items: [...drafts] }),
+          );
+      }
+      announce(
+        "Resposta aceita pelo provedor. Acompanhe a entrega no histórico.",
+      );
+    } catch (e) {
+      if (main.isConnected)
+        announce(
+          e.detail === "authority_unavailable"
+            ? "Envio indisponível. Confira a conexão e os limites do canal."
+            : e.message === "409"
+              ? "A conversa mudou. Revise o histórico antes de enviar."
+              : e.message === "422"
+                ? "Revise o texto da mensagem."
+                : "Sem confirmação. Confira o histórico antes de enviar novamente.",
+        );
+    } finally {
+      sending = false;
+      connected = false;
+      if (main.isConnected) {
+        compose();
+        schedule();
+      }
+    }
+  };
+  modal.showModal();
+}
 $("#send").onclick = async () => {
+  if (!lab) return confirmReply();
   const s = offered(),
     id = selected,
     original = draft.value,

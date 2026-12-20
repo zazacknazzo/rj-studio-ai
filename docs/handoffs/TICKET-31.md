@@ -149,3 +149,42 @@ Para identificar a ponta efetivamente publicada e seus pais, verificar o coment�
     git merge-base --is-ancestor 141cb34a961dac3cbc83e7f3c4388025a536643a origin/main
 
 Sem autorização de implantação. Preservar AUD-01, AR-02 e os sete commits isolados da #30.
+
+## Integração local do painel restrito
+
+A partir de 2c06d073d3d8413ef4c8e8fa166dbe7a66afa9e3, o proprietário autorizou instalar a recepção no painel existente para testar usabilidade. A mudança acrescenta controles na conversa do único participante do canal restrito. A aplicação com gateway usa POST /api/real/inbox/action, exige operador autenticado e compara o cursor do histórico completo antes de delegar ao mesmo controle de Conexões. A confirmação é obrigatória. Resolver requer pausa prévia. O servidor confere episódio, revisão e situação da entrega. Uma resposta perdida exige conferir o estado na tela. Nenhum comando é repetido automaticamente. Os recibos de laboratório não são instalados. Sem envio manual, modelo adicional, ampliação de público ou alteração de schema.
+
+Teste focado em PostgreSQL descartável, com provedor simulado, cobriu a sequência assumir, resolver e devolver, inclusive duplicação, conta diferente, leitura, confirmação ausente, expiração e cursor antigo. Chromium com respostas sintéticas verificou a confirmação, cancelamento e atualização nas larguras 1366, 390 e 320. No celular, retornar à lista para encontrar o link Painel.
+
+Reprodução após conferir a base, usando exclusivamente o PostgreSQL de testes da seção CP4
+
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -c 'from rj_studio_ai.livia_pg import cluster; cluster.LOCAL.update(host="127.0.0.1",port=59544); import pytest; raise SystemExit(pytest.main())' tests/test_pg_gateway.py::test_restricted_continuous tests/test_pg_inbox.py tests/test_pg_inbox_controls.py
+
+Para desfazer a atualização de código, pausar o canal, confirmar a autoridade inativa e interromper túnel e painel. Recuperar os arquivos de interface e servidor do backup verificado anterior, mantendo dados, diário, aprovações, configurações, volumes e recibos atuais. Reconciliar antes de retomar pelo controle existente. AUD-01 aberto e AR-02 restrito.
+
+## Resposta manual pelo painel original · 20/12/2026
+
+O proprietário autorizou a resposta manual como recurso do RJ Studio, a publicação limitada na autoridade da instalação e a documentação no GitHub. Esta decisão substitui a orientação anterior de responder apenas pelo celular no painel atualizado. O ensaio CP4 continua simulado. Nenhuma autorização para ampliar o público, chamar IA para redigir ou disparar mensagens de teste.
+
+No canal dedicado, o operador abre Conversas, assume o atendimento, revisa a mensagem mais recente e escreve. Enter ou a seta abre a revisão do destinatário e do texto. Somente Enviar agora solicita envio. A conversa permanece pausada até devolução explícita. A janela de atendimento exige mensagem autenticada do cliente nas últimas 24 horas. O operador pode cancelar mantendo o rascunho. Uma confirmação de aceite não prova entrega.
+
+A rota POST /api/real/inbox/reply pertence ao painel autenticado e usa o mesmo provedor protegido. Não aceita endereço ou empresa no corpo. Confere empresa, sessão, conexão, publicação, perfil restrito, autorização do proprietário, recibo de pausa do operador, histórico completo e elegibilidade. A operação manual assinada consome a franquia compartilhada do número uma única vez. Não cria reserva de modelo. A autoridade recusa a chave de execução no comando manual. Mantidos os limites de serviço e financeiros, AUD-01 aberto e AR-02 restrito.
+
+O diário autenticado mantém hashes de tentativa e aceite. O texto aceito integra human_message_context e aparece como Equipe. O estado de entrega vem dos eventos autenticados. O eco do mesmo identificador não duplica a resposta. Uma incerteza impede reenviar, devolver e retomar o canal após reinício. A recuperação automática exige evento autenticado com número, conta, destinatário, externalId, texto e hash da mensagem iguais e estado enviado, entregue ou lido. Sem prova correspondente, manter a pausa e investigar. Nunca apagar o diário, reinicializar a autoridade ou forçar reconciliação.
+
+Validação em dados sintéticos. 77 testes PostgreSQL, mais 9 de gateway e recepção repetidos após incluir a recuperação por evento. 32 testes do Worker e 244 de canal e automação no Linux sem rede. No macOS faltou prlimit para o teste de áudio, executado com sucesso no Linux. A primeira montagem de teste Linux omitiu a pasta knowledge e foi corrigida. Chromium em 1366, 390 e 320 px com envio interceptado. Reproduzir com o PostgreSQL isolado da seção CP4 e tests/test_pg_gateway.py::test_manual_reply. Para a interface, iniciar checks/livia/inbox_server.py em base sintética e executar node checks/livia/manual.cjs com Playwright instalado.
+
+Reversão. Pausar pelo controle original e confirmar autoridade inativa. Antes do primeiro envio manual, restaurar o código anterior do painel e a versão anterior da autoridade conservando todos os dados, segredos, escopo, identificador e namespace. Depois de uma tentativa manual, conservar a leitura do diário e a contagem das tentativas no servidor. Desabilitar a rota de envio e voltar somente a interface, mantendo o servidor compatível com o histórico. Reconciliar antes de retomar. Nunca restaurar um saldo anterior. Próxima verificação operacional após publicar a autoridade e atualizar o painel é consultar status e verificar a sessão de operador e a de leitura sem enviar.
+
+## Continuidade na main · respostas humanas
+
+O proprietário autorizou a inclusão permanente do código no GitHub e na main em 20/12/2026. Esta autorização substitui a limitação de publicar somente a explicação. A base é 2c06d073d3d8413ef4c8e8fa166dbe7a66afa9e3. Os commits a0b52eb e 5a397a5 incluem os controles na conversa e o envio manual com confirmação, o Worker, a recuperação, os testes e as instruções de operação. Não há migração de banco. A instalação do RJ Studio já foi verificada após a retomada, com as sessões de operador e de leitura, a versão da autoridade, o histórico e os contadores preservados. Não houve mensagem de teste a clientes.
+
+Nas próximas atualizações, conferir a presença dos dois commits na main. Manter o suporte a manual_version=1 na autoridade dedicada e preservar diário, namespace, cotas e recibos. A integração Git não requer uma nova ativação do canal. O ensaio abaixo deve usar apenas PostgreSQL descartável configurado como na seção CP4 e o provedor simulado.
+
+    git fetch origin
+    git merge-base --is-ancestor 5a397a5c9e75d7ae177f9edb2459554f694934ac origin/main
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -c 'from rj_studio_ai.livia_pg import cluster; cluster.LOCAL.update(host="127.0.0.1",port=59544); import pytest; raise SystemExit(pytest.main())' tests/test_pg_gateway.py::test_manual_reply
+    (cd infra/waha-authority && npm test)
+
+Conferir a SHA do merge e as evidências finais na [issue #31](https://github.com/zazacknazzo/rj-studio-ai/issues/31). A orientação de reversão da seção anterior permanece válida para a instalação que já tiver registrado envios manuais.
