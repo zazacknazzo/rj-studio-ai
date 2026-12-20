@@ -531,7 +531,10 @@ aside p {
 }
 #notice:not(:empty) {
   position: fixed;
-  bottom: 18px;
+  top: 12px;
+  pointer-events: none;
+  width: max-content;
+  max-width: 92vw;
   left: 50%;
   transform: translateX(-50%);
   background: #135647;

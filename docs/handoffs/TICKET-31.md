@@ -96,3 +96,15 @@ LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python checks/livia/inbox_server.
 # Em outra janela com Playwright e CHROMIUM
 node docs/evidence/ux31/controls.cjs
 ```
+
+## CP3b · disputa, recibos e sessão
+
+CP3a remoto confirmado db627fc42835ca4ecd12eef92f39feae27c2e727. Acesso fixado na transação de identidade, nova conferência após espera, recibo e ação na mesma transação do canal sintético. A consulta por chave sem recibo grava decisão negativa impeditiva para atrasos. Recibo sem conteúdo de mensagem. Rascunho vinculado à sessão da aba, removido na expiração. A chave de reconciliação é individual e sobrevive à troca na mesma aba. Fechar a aba pode perder a chave local. Banco de laboratório criado no CP3a deve ser preservado separado, pois não contém a aprovação inicial persistida do CP3b.
+
+Ruff passou. PostgreSQL test_pg_inbox_controls passou em 74,63 s com duas empresas e disputa real de sessões, pausa do celular simulada, duplicação, confirmação perdida, expiração, reinício da aplicação e duas mensagens suprimidas, uma nova elegível. Chromium, controls.cjs e recovery.cjs passaram. Primeira reprodução do encerramento encontrou atualização sobre DOM limpo, corrigida e repetida com o contato 0106 no lugar do já assumido 0107. Nova revisão de UX apontou digitação durante busca, aviso sobre a resposta e desfazer da edição. Bloqueada edição apenas durante a busca e movido aviso. CP3c inclui descarte e regressão. Colocar cada execução completa em base sintética nova.
+
+Próximo comando após conferir origin, exclusividade e divergência 0/0
+```sh
+LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -c 'from rj_studio_ai.livia_pg import cluster; cluster.LOCAL.update(host="127.0.0.1",port=59533); import pytest; raise SystemExit(pytest.main())' tests/test_pg_inbox_controls.py
+```
+Em seguida medir polling, conferir bloqueios, larguras, evidências e revisão final de CP3. Escopo e restrições do CP3a mantidos.

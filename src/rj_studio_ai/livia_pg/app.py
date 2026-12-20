@@ -213,6 +213,15 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
             ).fetchone()
             if pinned != member:
                 raise HTTPException(401)
+            if rehearsal and write:
+
+                def expired():
+                    return not db.execute(
+                        "SELECT 1 FROM sessions WHERE token_hash=%s AND expires>clock_timestamp()",
+                        (identity._token(request),),
+                    ).fetchone()
+
+                request.state.inbox_expired = expired
             yield pump.store, member
 
     def present(store, member, data):

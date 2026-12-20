@@ -102,6 +102,15 @@ def seed(db, company):
             )
 
 
+def migrate_fixture(db):
+    migrate_channel(db)
+    db.execute("""CREATE TABLE IF NOT EXISTS lab_receipts (
+        operation text PRIMARY KEY, actor text NOT NULL, request_digest text NOT NULL,
+        applied boolean NOT NULL, recorded_at timestamptz DEFAULT now())""")
+    db.execute("""CREATE TABLE IF NOT EXISTS lab_review (
+        conversation text PRIMARY KEY, review_key text NOT NULL)""")
+
+
 class FixtureChannel:
     def __init__(self, root, company):
         self.settings = SimpleNamespace(
@@ -115,7 +124,8 @@ class FixtureChannel:
             monthly_budget_status=lambda: None,
             permits_generation=lambda p: True,
         )
-        self.db = open_store_session(provision_db(root, company, migrate_channel), ycloud=True)
+        self.db = open_store_session(provision_db(root, company, migrate_fixture), ycloud=True)
+        self.tx = None
         self._query = seal_query(self.db)
         with self._connect() as db:
             if not db.execute("SELECT 1 FROM conversations").fetchone():
@@ -127,9 +137,18 @@ class FixtureChannel:
 
     @contextmanager
     def _connect(self):
-        with self.journal.lock, self.db.transaction():
-            self.journal.db_digest, _ = SealedChannel._seal(self)
-            yield Transaction(self.db)
+        with self.journal.lock:
+            if self.tx is not None:
+                yield self.tx
+                return
+            with self.db.transaction():
+                self.db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+                self.journal.db_digest, _ = SealedChannel._seal(self)
+                self.tx = Transaction(self.db)
+                try:
+                    yield self.tx
+                finally:
+                    self.tx = None
 
     def incoming(self, index, body):
         with self._connect() as db:

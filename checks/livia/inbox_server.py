@@ -60,6 +60,7 @@ async def guard(req, call_next):
         "/lab.js",
         "/api/inbox",
         "/api/inbox/control",
+        "/api/inbox/receipt",
         "/inbox.html",
         "/inbox.css",
         "/inbox.js",
@@ -93,6 +94,12 @@ def index():
 def js():
     return Response(
         """(async()=>{
+    if(!["","#bia","#reader"].includes(location.hash)){
+      document.querySelector("p").innerHTML='Sessão encerrada. Abra a homologação como '+
+        '<a href="/">Ana</a>, <a href="/#bia">Bia</a> ou <a href="/#reader">leitor</a>.';
+      window.onhashchange=()=>location.reload();
+      return;
+    }
     const mode=location.hash==='#reader'?'reader':location.hash==='#bia'?'bia':'operator';
     const r=await fetch("/lab",{method:"POST",
         headers:{"Content-Type":"application/json"},body:JSON.stringify({mode})});

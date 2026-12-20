@@ -5,6 +5,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
 from inbox_lab import FixtureChannel
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -63,8 +64,6 @@ def decorate(db, rows, member, company):
 
 
 class Rehearsal:
-    approved = None
-
     def prepare(self, channel):
         # One initial assignment, with the same operation receipt as a manual takeover.
         with channel._connect() as db:
@@ -73,7 +72,6 @@ class Rehearsal:
                 "conversation_operation_ids ON conversation_id=c.id "
                 "WHERE customer_address='test-0101'"
             ).fetchone()
-            self.example = ref
             member = dict(
                 email="operator@aurora.test",
                 role="operator",
@@ -89,12 +87,14 @@ class Rehearsal:
                 apply_operation(
                     db, ref, "pause", uuid4().hex, 0, actor(member), datetime.now(UTC).isoformat()
                 )
-        result = self.read(channel.pg.gate.store, member, inbox.Query(conversation=ref))
-        if (
-            result["chat"]["mine"]
-            and result["chat"]["preview"] == "E se fosse sábado de manhã, daria certo?"
-        ):
-            self.approved = result["review_key"]
+                result = self.project(
+                    channel.pg.gate.store, member, inbox.Query(conversation=ref), db
+                )
+                if result["chat"]["preview"] == "E se fosse sábado de manhã, daria certo?":
+                    db.execute(
+                        "INSERT INTO lab_review VALUES (?,?) ON CONFLICT DO NOTHING",
+                        (ref, result["review_key"]),
+                    )
 
     def read(self, company, member, query):
         channel = channel_for(company)
@@ -104,6 +104,7 @@ class Rehearsal:
     def project(self, company, member, query, db):
         result = inbox.read(company, member, query)
         result["lab"] = True
+        result["scope"] = actor(member)
         if not result.get("connected"):
             return result
         chat = result.get("chat")
@@ -136,9 +137,30 @@ class Rehearsal:
             blocked=blocked,
             example_assigned=chat["mine"] and not blocked,
         )
-        key = inbox.digest(review, ref)
+        # Only the suggestion is local to this turn. Cursors and mutations retain
+        # the global seal and therefore still reject cross-contact stale writes.
+        channel = company.external_channel
+        key = inbox.digest(
+            ref,
+            actor(member),
+            review["revision"],
+            review["episode"],
+            last,
+            result["fingerprint"],
+            channel.pg.get()["id"],
+            channel.journal.control_revision,
+            result["active"],
+            channel.settings.ycloud_phone,
+            row[1] if row else None,
+        )
         result["review_key"] = key
-        if key == self.approved and row and chat["mine"]:
+        if (
+            row
+            and chat["mine"]
+            and db.execute(
+                "SELECT 1 FROM lab_review WHERE conversation=? AND review_key=?", (ref, key)
+            ).fetchone()
+        ):
             result["suggestion"] = inbox.suggestion(
                 inbox.ReviewedSuggestion(
                     key,
@@ -156,42 +178,86 @@ class Rehearsal:
     def install(self, app, access):
         @app.post("/api/inbox/control")
         def control(request: Request, form: Command):
-            with access(request, True) as (company, member):
-                channel = channel_for(company)
-                with channel._connect() as db:
-                    data = self.project(
-                        company, member, inbox.Query(conversation=form.conversation), db
-                    )
-                    if (
-                        form.action != data.get("action")
-                        or form.model_dump(include=set(data["control"])) != data["control"]
-                        or form.confirmed != (form.action == "return")
-                    ):
+            return self.dispatch(access, request, form, False)
+
+        @app.post("/api/inbox/receipt")
+        def receipt(request: Request, form: Command):
+            return self.dispatch(access, request, form, True)
+
+    def dispatch(self, access, request, form, reconcile):
+        with access(request, True) as (company, member):
+            channel = channel_for(company)
+            with channel._connect() as db:
+                # Pin membership through commit and check expiry again after waiting.
+                if request.state.inbox_expired():
+                    raise HTTPException(401)
+                who = actor(member)
+                signature = inbox.digest(who, form.model_dump())
+                data = self.project(
+                    company, member, inbox.Query(conversation=form.conversation), db
+                )
+                if "control" not in data:
+                    raise HTTPException(503)
+                old = db.execute(
+                    "SELECT actor,request_digest,applied FROM lab_receipts WHERE operation=?",
+                    (form.operation,),
+                ).fetchone()
+                if old:
+                    if old[:2] != (who, signature):
                         raise HTTPException(409)
-                    now = datetime.now(UTC).isoformat()
-                    if form.action == "resolve":
-                        cid, token = db.execute(
-                            "UPDATE conversation_handoffs SET active=0,released_at=? "
-                            "WHERE active=1 AND conversation_id=(SELECT conversation_id "
-                            "FROM conversation_operation_ids WHERE opaque_id=?) "
-                            "RETURNING conversation_id,owner_token",
-                            (now, form.conversation),
-                        ).fetchone()
-                        db.execute(
-                            "UPDATE appointment_intakes SET state='released', updated_at=? "
-                            "WHERE conversation_id=? AND state='handoff' AND handoff_token=?",
-                            (now, cid, token),
-                        )
-                        SqliteConversationStore._cancel_unsent_deliveries(db, cid, now)
-                        db.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now, cid))
-                    else:
-                        apply_operation(
-                            db,
-                            form.conversation,
-                            "pause" if form.action == "take" else "resume",
-                            form.operation,
-                            form.revision,
-                            actor(member),
-                            now,
-                        )
-                    return dict(applied=True)
+                    applied = old[2]
+                else:
+                    # A missing receipt is fenced before a delayed request can arrive.
+                    # Never repeat a mutation to discover its outcome.
+                    applied = (
+                        not reconcile
+                        and form.action == data["action"]
+                        and form.model_dump(include=set(data["control"])) == data["control"]
+                        and form.confirmed == (form.action == "return")
+                    )
+                    if applied:
+                        self.apply(db, form, who)
+                    db.execute(
+                        "INSERT INTO lab_receipts(operation,actor,request_digest,applied) "
+                        "VALUES (?,?,?,?::int::boolean)",
+                        (form.operation, who, signature, applied),
+                    )
+                if not applied and not reconcile:
+                    return JSONResponse({"detail": "review_required"}, 409)
+                return dict(operation=form.operation, applied=applied)
+
+    @staticmethod
+    def apply(db, form, who):
+        now = datetime.now(UTC).isoformat()
+        if form.action != "resolve":
+            apply_operation(
+                db,
+                form.conversation,
+                "pause" if form.action == "take" else "resume",
+                form.operation,
+                form.revision,
+                who,
+                now,
+            )
+            return
+        row = db.execute(
+            "SELECT conversation_id,owner_token FROM conversation_handoffs "
+            "JOIN conversation_operation_ids USING(conversation_id) "
+            "WHERE active=1 AND opaque_id=? FOR UPDATE",
+            (form.conversation,),
+        ).fetchone()
+        if not row or inbox.digest(row[1]) != form.episode:
+            raise HTTPException(409)
+        cid, token = row
+        db.execute(
+            "UPDATE conversation_handoffs SET active=0,released_at=? "
+            "WHERE active=1 AND conversation_id=? AND owner_token=?",
+            (now, cid, token),
+        )
+        db.execute(
+            "UPDATE appointment_intakes SET state='released', updated_at=? "
+            "WHERE conversation_id=? AND state='handoff' AND handoff_token=?",
+            (now, cid, token),
+        )
+        SqliteConversationStore._cancel_unsent_deliveries(db, cid, now)
+        db.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now, cid))

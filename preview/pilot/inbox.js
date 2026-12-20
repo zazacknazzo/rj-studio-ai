@@ -196,6 +196,36 @@ function startThread(id) {
 const examples = new Map();
 let sending = false,
   changing = false;
+let pending = null,
+  cooldown = false,
+  sessionKey;
+const receiptKey = (scope) => "livia.control." + scope;
+const atBottom = () =>
+  feed.scrollHeight - feed.scrollTop - feed.clientHeight < 18;
+function verifyReceipt(receipt, form) {
+  if (
+    receipt?.operation !== form.operation ||
+    typeof receipt.applied !== "boolean"
+  )
+    throw new Error("unknown");
+  return receipt.applied;
+}
+async function reconcile(list) {
+  if (changing || !list.lab || !list.operator || !list.scope) return false;
+  const key = receiptKey(list.scope);
+  pending = JSON.parse(sessionStorage.getItem(key) || "null");
+  if (!pending) return false;
+  const form = pending;
+  const applied = verifyReceipt(await request("inbox/receipt", form), form);
+  sessionStorage.removeItem(key);
+  pending = null;
+  announce(
+    applied
+      ? "Ação confirmada. Histórico atualizado."
+      : "Ação não aplicada. Revise a conversa.",
+  );
+  return true;
+}
 const labels = {
   take: "Assumir",
   resolve: "Resolver",
@@ -207,6 +237,7 @@ const guidance = {
   return: "Atendimento pausado. Só novas mensagens serão atendidas.",
 };
 function controls() {
+  if (!main.isConnected) return;
   const data = thread,
     action = data?.action;
   $("#controls").hidden = !(
@@ -216,16 +247,33 @@ function controls() {
     !find.value
   );
   $("#act").hidden = !action;
+  if (action && !atBottom()) {
+    $("#act").textContent = "Ver última";
+    $("#act").disabled = changing || sending;
+    $("#guidance").textContent =
+      "Confira a mensagem mais recente antes de agir.";
+    return;
+  }
   $("#act").textContent = changing ? "Aguarde…" : labels[action] || "";
-  $("#act").disabled = !connected || changing || sending;
-  $("#guidance").textContent = data?.blocked
-    ? "Revisão técnica necessária. Resolução e devolução bloqueadas."
-    : guidance[action] ||
-      "Atendimento com " + (data?.chat.owner || "a equipe") + ".";
+  $("#act").disabled =
+    !connected || changing || sending || !!pending || cooldown;
+  $("#guidance").textContent = pending
+    ? "Conferindo o recibo da ação…"
+    : data?.blocked
+      ? "Revisão técnica necessária. Resolução e devolução bloqueadas."
+      : guidance[action] ||
+        "Atendimento com " + (data?.chat.owner || "a equipe") + ".";
 }
+feed.addEventListener("scroll", () => {
+  controls();
+  if (thread) $("#send").disabled = !atBottom() || !canSend();
+});
 async function change(data) {
   if (
     changing ||
+    pending ||
+    cooldown ||
+    !atBottom() ||
     sending ||
     !connected ||
     !lab ||
@@ -242,10 +290,20 @@ async function change(data) {
     conversation: data.chat.id,
     operation: crypto.randomUUID().replaceAll("-", ""),
   };
+  const key = receiptKey(data.scope);
+  try {
+    sessionStorage.setItem(key, JSON.stringify(form));
+  } catch {
+    return announce("Não foi possível guardar a chave. Ação cancelada.");
+  }
+  pending = form;
   changing = true;
   compose();
   try {
-    await request("inbox/control", form);
+    if (!verifyReceipt(await request("inbox/control", form), form))
+      throw new Error("409");
+    sessionStorage.removeItem(key);
+    pending = null;
     announce(
       {
         take: "Você assumiu a conversa.",
@@ -254,19 +312,34 @@ async function change(data) {
       }[form.action],
     );
   } catch (e) {
+    if (!main.isConnected) return;
+    if (["409", "422", "404"].includes(e.message)) {
+      pending = null;
+      sessionStorage.removeItem(key);
+    }
     announce(
       e.message === "409"
         ? "A conversa mudou. Confira o histórico."
-        : "Sem confirmação. Confira o estado antes de agir.",
+        : "Sem confirmação. Conferindo o recibo…",
     );
   } finally {
     connected = false;
     changing = false;
+    cooldown = true;
+    setTimeout(() => {
+      cooldown = false;
+      controls();
+    }, 750);
     compose();
     schedule();
   }
 }
-$("#act").onclick = () => {
+$("#act").onclick = (e) => {
+  if (e.detail > 1) return;
+  if (!atBottom()) {
+    feed.scrollTop = feed.scrollHeight;
+    return;
+  }
   const data = thread;
   if (data?.action !== "return") return change(data);
   const modal = $("dialog");
@@ -289,7 +362,20 @@ function offered() {
     ? s
     : null;
 }
+function canSend() {
+  return (
+    connected &&
+    !sending &&
+    !changing &&
+    !pending &&
+    !find.value &&
+    (!draft.dataset.review ||
+      draft.dataset.review === thread?.suggestion?.revision) &&
+    (offered() || draft.value.trim())
+  );
+}
 function compose() {
+  if (!main.isConnected) return;
   controls();
   const data = thread;
   const op = !!data?.operator;
@@ -316,16 +402,7 @@ function compose() {
       "Sugestão desatualizada. Apague o rascunho para começar outra resposta.";
   }
   $("#send").hidden = !(lab && op && data.example_assigned);
-  $("#send").disabled =
-    !connected ||
-    sending ||
-    changing ||
-    !!find.value ||
-    !!(
-      draft.dataset.review &&
-      draft.dataset.review !== data?.suggestion?.revision
-    ) ||
-    !(s || draft.value.trim());
+  $("#send").disabled = !atBottom() || !canSend();
   $("#send").title = s ? "Enviar sugestão na simulação" : "Enviar na simulação";
   if (!CSS.supports("field-sizing", "content")) {
     draft.style.height = "auto";
@@ -347,6 +424,7 @@ function showThread(position) {
         : "Responda pelo celular · rascunho só nesta aba"
       : "Somente leitura");
   draft.hidden = !thread.operator;
+  draft.readOnly = false;
   if (thread.operator && draft.dataset.id !== selected) {
     draft.dataset.id = selected;
     const saved = drafts.get(selected);
@@ -447,6 +525,7 @@ async function page(query, old, more, run) {
   return data;
 }
 function schedule(delay = 0, more = "") {
+  if (!main.isConnected) return;
   const run = ++epoch;
   clearTimeout(timer);
   if (!document.hidden) timer = setTimeout(() => sync(run, more), delay);
@@ -460,7 +539,12 @@ async function sync(run, more) {
       more === "list",
       run,
     );
-    if (run !== epoch) return;
+    if (run !== epoch || !main.isConnected) return;
+    if (await reconcile(list)) {
+      if (run === epoch) schedule();
+      return;
+    }
+    if (run !== epoch || !main.isConnected) return;
     if (!list.connected) {
       purge();
       p.list = list;
@@ -480,7 +564,7 @@ async function sync(run, more) {
           run,
         )
       : null;
-    if (run !== epoch) return;
+    if (run !== epoch || !main.isConnected) return;
     if (result && !result.connected) {
       purge();
       banner("Canal indisponível");
@@ -512,7 +596,7 @@ async function sync(run, more) {
       $("#waiting").textContent = wait(result.chat.since);
     if (result) compose();
   } catch (e) {
-    if (run !== epoch) return;
+    if (run !== epoch || !main.isConnected) return;
     connected = false;
     controls();
     $("#send").disabled = true;
@@ -531,9 +615,13 @@ async function sync(run, more) {
       return;
     }
     failures++;
-    banner("Sem conexão · últimos dados conhecidos");
+    banner(
+      pending
+        ? "Sem confirmação. Atualize para consultar o recibo."
+        : "Sem conexão · últimos dados conhecidos",
+    );
   } finally {
-    if (run === epoch)
+    if (run === epoch && main.isConnected)
       schedule(Math.min(30000, 5000 * 2 ** Math.min(3, failures)));
   }
 }
@@ -605,6 +693,7 @@ $("#lookup").onclick = () => {
   else find.oninput();
 };
 find.oninput = () => {
+  draft.readOnly = true;
   thread = null;
   $("#controls").hidden = true;
   $("#send").disabled = true;
@@ -618,10 +707,13 @@ draft.oninput = () => {
   const follow = anchor(feed).end;
   compose();
   if (follow) feed.scrollTop = feed.scrollHeight;
-  if (selected) {
+  if (selected && thread?.operator && sessionKey) {
     drafts.set(selected, { text: draft.value, review: draft.dataset.review });
     try {
-      sessionStorage.setItem("livia.drafts", JSON.stringify([...drafts]));
+      sessionStorage.setItem(
+        "livia.drafts",
+        JSON.stringify({ sessionKey, items: [...drafts] }),
+      );
     } catch {
       announce("Rascunho mantido na memória desta página.");
     }
@@ -665,6 +757,8 @@ $("#send").onclick = async () => {
   if (
     !lab ||
     !thread?.example_assigned ||
+    !atBottom() ||
+    !canSend() ||
     !connected ||
     !thread?.operator ||
     sending ||
@@ -707,7 +801,7 @@ $("#send").onclick = async () => {
     showThread(null);
     draft.focus();
   } catch {
-    announce("Sem confirmação. Revise a conversa.");
+    if (main.isConnected) announce("Sem confirmação. Revise a conversa.");
   } finally {
     sending = false;
     compose();
@@ -743,15 +837,22 @@ document.addEventListener("keydown", (e) => {
   else if (!find.hidden) $("#lookup").click();
   else if (opened && (small.matches || queue)) $("#back").click();
 });
-if (!signedIn) location.replace("/");
-else {
+async function initialize() {
+  const token = sessionStorage.getItem("livia.pilot");
+  if (!signedIn || !token) return location.replace("/");
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(token),
+  );
+  sessionKey = Array.from(new Uint8Array(hash)).join("-");
   try {
-    for (const [id, text] of JSON.parse(
-      sessionStorage.getItem("livia.drafts") || "[]",
-    ))
-      drafts.set(id, text);
+    const saved = JSON.parse(sessionStorage.getItem("livia.drafts") || "null");
+    if (saved?.sessionKey === sessionKey) {
+      for (const [id, text] of saved.items) drafts.set(id, text);
+    } else sessionStorage.removeItem("livia.drafts");
   } catch {
     sessionStorage.removeItem("livia.drafts");
   }
   navigate();
 }
+initialize();
