@@ -8,6 +8,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from rj_studio_ai.automation_operations import automation_state
 from rj_studio_ai.livia_local.state import REASONS
 
 LABELS = {
@@ -258,7 +259,33 @@ def history(db, query, params, active, revision, operator, reviewer):
     )
 
 
-def read(company, member, query, *, reviewer=None):
+class Intervention(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    conversation: str = Field(pattern="^[a-f0-9]{32}$")
+    cursor: str = Field(pattern="^[a-f0-9]{64}$")
+    operation: str = Field(pattern="^[a-f0-9]{32}$")
+    action: Literal["take", "resolve", "return"]
+    confirmed: bool
+
+
+def live_review(db, data, ref):
+    # One configured participant. Resolve an episode only after taking the chat.
+    state = automation_state(db, ref)
+    blocked = state["unresolved_delivery"] or state["in_flight_possible"]
+    action = None
+    if not state["paused"]:
+        action = "take"
+    elif not blocked:
+        action = "resolve" if state["handoff_active"] else "return"
+    data.update(
+        live_control=True,
+        control=dict(last=data["latest"], revision=state["revision"]),
+        action=action,
+        blocked=blocked,
+    )
+
+
+def read(company, member, query, *, reviewer=None, live=False):
     channel = getattr(company, "external_channel", None)
     operator = member["role"] == "operator"
     info = dict(company=company.profile.name, operator=operator)
@@ -317,6 +344,17 @@ def read(company, member, query, *, reviewer=None):
                 if query.conversation
                 else listing(db, query, params, active)
             )
+            if (
+                live
+                and operator
+                and query.conversation
+                and not query.search
+                and not query.after
+                and len(participants) == 1
+                and getattr(store.pg.gate, "restricted", False)
+                and data["latest"]
+            ):
+                live_review(db, data, query.conversation)
             return dict(
                 info, **data, active=active, connected=True, cursor=cursor, snapshot=revision
             )

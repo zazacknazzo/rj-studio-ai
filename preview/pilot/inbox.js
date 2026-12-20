@@ -279,7 +279,7 @@ function controls() {
   const data = thread,
     action = data?.action;
   $("#controls").hidden = !(
-    lab &&
+    (lab || data?.live_control) &&
     data?.operator &&
     data?.control &&
     !find.value
@@ -315,7 +315,7 @@ async function change(data) {
     !reviewed() ||
     sending ||
     !connected ||
-    !lab ||
+    (!lab && !data?.live_control) ||
     !data?.action ||
     data.cursor !== thread?.cursor ||
     find.value ||
@@ -329,6 +329,46 @@ async function change(data) {
     conversation: data.chat.id,
     operation: crypto.randomUUID().replaceAll("-", ""),
   };
+  if (!lab) {
+    // Never retry a real mutation to find out whether the first request arrived.
+    changing = true;
+    compose();
+    try {
+      const result = await request("real/inbox/action", {
+        action: form.action,
+        cursor: data.cursor,
+        confirmed: true,
+        conversation: form.conversation,
+        operation: form.operation,
+      });
+      if (!verifyReceipt(result, form)) throw new Error("409");
+      announce(
+        {
+          take: "Atendimento assumido. Responda pelo celular.",
+          resolve: "Pendência resolvida. A conversa permanece pausada.",
+          return: "Conversa devolvida para novas mensagens.",
+        }[form.action],
+      );
+    } catch (e) {
+      if (main.isConnected)
+        announce(
+          e.message === "409"
+            ? "A conversa mudou. Confira o histórico."
+            : "Sem confirmação. Confira o estado antes de agir novamente.",
+        );
+    } finally {
+      changing = false;
+      connected = false;
+      cooldown = true;
+      setTimeout(() => {
+        cooldown = false;
+        controls();
+      }, 900);
+      compose();
+      schedule();
+    }
+    return;
+  }
   const key = receiptKey(data.scope);
   try {
     sessionStorage.setItem(key, JSON.stringify(form));
@@ -384,12 +424,36 @@ $("#act").onclick = (e) => {
     return;
   }
   const data = thread;
-  if (data?.action !== "return") return change(data);
+  if (!data?.action) return;
+  if (lab && data.action !== "return") return change(data);
   const modal = $("dialog");
+  const [title, description, label] = {
+    take: [
+      "Assumir atendimento?",
+      "A Lívia ficará pausada nesta conversa. Responda pelo celular.",
+      "Assumir",
+    ],
+    resolve: [
+      "Resolver pendência?",
+      "A pendência será encerrada. A conversa continuará pausada.",
+      "Resolver",
+    ],
+    return: [
+      "Devolver à Lívia?",
+      "A Lívia atenderá apenas mensagens novas. As anteriores não serão reenviadas.",
+      "Devolver",
+    ],
+  }[data.action];
   modal.innerHTML =
-    "<h2 id='return-title'>Devolver à Lívia?</h2><p>" +
+    "<h2 id='return-title'>" +
+    title +
+    "</h2><p>" +
     safe(data.chat.name) +
-    ' · A Lívia atenderá apenas mensagens novas. As anteriores não serão reenviadas.</p><div class="line"><button autofocus>Cancelar</button><button class="primary">Devolver</button></div>';
+    " · " +
+    description +
+    '</p><div class="line"><button autofocus>Cancelar</button><button class="primary">' +
+    label +
+    "</button></div>";
   modal.querySelector("button").onclick = () => modal.close();
   modal.querySelector(".primary").onclick = () => {
     modal.close();

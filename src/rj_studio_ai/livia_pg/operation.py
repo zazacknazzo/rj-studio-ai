@@ -1,10 +1,13 @@
 """Only company members receive real messages. Never serialize provider diagnostics wholesale."""
 
 from contextlib import asynccontextmanager
+from hashlib import sha256
 from threading import Thread
 
 import uvicorn
+from fastapi import HTTPException
 
+from . import inbox
 from .gateway import create_gateway
 
 
@@ -75,6 +78,50 @@ def participant_control(store):
             (store.settings.ycloud_participants[0],),
         ).fetchall()
     return store.get_automation_state(rows[0][0]) if len(rows) == 1 else None
+
+
+def reviewed_intervention(company, member, form, expired):
+    """Recheck the operator-bound full snapshot under the existing channel fence."""
+    if member["role"] != "operator":
+        raise HTTPException(403)
+    channel = getattr(company, "external_channel", None)
+    if not channel or not form.confirmed:
+        raise HTTPException(409)
+    store = channel.state.store
+    if not store.journal.lock.acquire(blocking=False):
+        raise HTTPException(503)
+    try:
+        fresh = inbox.read(company, member, inbox.Query(conversation=form.conversation), live=True)
+        if (
+            not fresh.get("live_control")
+            or fresh["action"] != form.action
+            or fresh["cursor"] != form.cursor
+        ):
+            raise HTTPException(409, "review_required")
+        current = participant_control(store)
+        if (
+            not current
+            or current["conversation_id"] != form.conversation
+            or current["revision"] != fresh["control"]["revision"]
+        ):
+            raise HTTPException(409, "review_required")
+        if expired():
+            raise HTTPException(401)
+        # Existing provider controls own the receipt, episode and future-only cutoff.
+        args = dict(
+            conversation_id=form.conversation,
+            revision=current["revision"],
+            operation=form.operation,
+            confirmed=True,
+            episode=current["handoff_episode"],
+        )
+        try:
+            intervene(store, form.action, args, sha256(member["email"].encode()).hexdigest())
+        except (LookupError, ValueError):
+            raise HTTPException(409, "review_required") from None
+        return dict(operation=form.operation, applied=True)
+    finally:
+        store.journal.lock.release()
 
 
 def intervene(store, action, form, operator):

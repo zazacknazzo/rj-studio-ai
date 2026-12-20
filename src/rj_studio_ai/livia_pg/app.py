@@ -21,7 +21,7 @@ from rj_studio_ai.persistence import PersistenceUnavailable
 
 from . import identity, inbox
 from .cluster import credentials, provision_db
-from .operation import intervene, overview, serve_gateway
+from .operation import intervene, overview, reviewed_intervention, serve_gateway
 from .simulation import Simulator
 from .store import PgStore
 from .studio import (
@@ -213,7 +213,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
             ).fetchone()
             if pinned != member:
                 raise HTTPException(401)
-            if rehearsal and write:
+            if write and (rehearsal or channels is not None):
 
                 def expired():
                     return not db.execute(
@@ -345,7 +345,16 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
     @app.post("/api/inbox")
     def reception(request: Request, form: inbox.Query):
         with access(request) as (store, member):
-            return (rehearsal or inbox).read(store, member, form)
+            if rehearsal:
+                return rehearsal.read(store, member, form)
+            return inbox.read(store, member, form, live=channels is not None)
+
+    if channels is not None:
+
+        @app.post("/api/real/inbox/action")
+        def reception_action(request: Request, form: inbox.Intervention):
+            with access(request, True) as (store, member):
+                return reviewed_intervention(store, member, form, request.state.inbox_expired)
 
     @app.post("/api/budget")
     def change_budget(request: Request, form: Budget):

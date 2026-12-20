@@ -149,3 +149,15 @@ Para identificar a ponta efetivamente publicada e seus pais, verificar o coment�
     git merge-base --is-ancestor 141cb34a961dac3cbc83e7f3c4388025a536643a origin/main
 
 Sem autorização de implantação. Preservar AUD-01, AR-02 e os sete commits isolados da #30.
+
+## Integração local do painel restrito
+
+A partir de 2c06d073d3d8413ef4c8e8fa166dbe7a66afa9e3, o proprietário autorizou instalar a recepção no painel existente para testar usabilidade. A mudança acrescenta controles na conversa do único participante do canal restrito. A aplicação com gateway usa POST /api/real/inbox/action, exige operador autenticado e compara o cursor do histórico completo antes de delegar ao mesmo controle de Conexões. A confirmação é obrigatória. Resolver requer pausa prévia. O servidor confere episódio, revisão e situação da entrega. Uma resposta perdida exige conferir o estado na tela. Nenhum comando é repetido automaticamente. Os recibos de laboratório não são instalados. Sem envio manual, modelo adicional, ampliação de público ou alteração de schema.
+
+Teste focado em PostgreSQL descartável, com provedor simulado, cobriu a sequência assumir, resolver e devolver, inclusive duplicação, conta diferente, leitura, confirmação ausente, expiração e cursor antigo. Chromium com respostas sintéticas verificou a confirmação, cancelamento e atualização nas larguras 1366, 390 e 320. No celular, retornar à lista para encontrar o link Painel.
+
+Reprodução após conferir a base, usando exclusivamente o PostgreSQL de testes da seção CP4
+
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -c 'from rj_studio_ai.livia_pg import cluster; cluster.LOCAL.update(host="127.0.0.1",port=59544); import pytest; raise SystemExit(pytest.main())' tests/test_pg_gateway.py::test_restricted_continuous tests/test_pg_inbox.py tests/test_pg_inbox_controls.py
+
+Para desfazer a atualização de código, pausar o canal, confirmar a autoridade inativa e interromper túnel e painel. Recuperar os arquivos de interface e servidor do backup verificado anterior, mantendo dados, diário, aprovações, configurações, volumes e recibos atuais. Reconciliar antes de retomar pelo controle existente. AUD-01 aberto e AR-02 restrito.

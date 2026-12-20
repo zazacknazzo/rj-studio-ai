@@ -420,6 +420,58 @@ def test_restricted_continuous(pair, monkeypatch):
     assert not intervene(state.store, "return", updated, "operator")["paused"]
     assert j.paused
 
+    # Test the operator route against the sealed PostgreSQL fixture, without transport.
+    from uuid import uuid4
+
+    from fastapi import HTTPException
+
+    from rj_studio_ai.livia_pg.operation import reviewed_intervention
+
+    with state.store._connect() as db:
+        db.execute(
+            "INSERT INTO conversation_handoffs VALUES (?,1,?,?,?,NULL)",
+            (
+                db.execute("SELECT id FROM conversations").fetchone()[0],
+                uuid4().hex,
+                "explicit_human_request",
+                datetime.now(UTC).isoformat(),
+            ),
+        )
+    actor = dict(member, role="operator", email="ana@local.test")
+    query = inbox.Query(conversation=current["conversation_id"])
+    assert "control" not in inbox.read(company, member, query, live=True)
+    for expected in ("take", "resolve", "return"):
+        view = inbox.read(company, actor, query, live=True)
+        assert view["live_control"] and view["action"] == expected
+        form = inbox.Intervention(
+            conversation=query.conversation,
+            operation=uuid4().hex,
+            action=expected,
+            confirmed=True,
+            cursor=view["cursor"],
+        )
+        for who, change, expired, code in (
+            (member, {}, False, 403),
+            (actor, {"confirmed": False}, False, 409),
+            (dict(actor, email="bia@local.test"), {}, False, 409),
+            (actor, {}, True, 401),
+            (actor, {"cursor": "0" * 64}, False, 409),
+        ):
+            with pytest.raises(HTTPException) as caught:
+                reviewed_intervention(
+                    company, who, form.model_copy(update=change), lambda value=expired: value
+                )
+            assert caught.value.status_code == code
+        assert reviewed_intervention(company, actor, form, lambda: False)["applied"]
+        with pytest.raises(HTTPException) as duplicate:
+            reviewed_intervention(company, actor, form, lambda: False)
+        assert duplicate.value.status_code == 409
+        after = participant_control(state.store)
+        assert after["paused"] == (expected != "return")
+        assert after["handoff_active"] == (expected == "take")
+    assert len(models[settings.ycloud_phone].calls) == 3
+    assert j.paused
+
 
 @pytest.mark.parametrize("pair", ["isolated"], indirect=True)
 def test_isolated_approval_cannot_be_granted_by_panel(pair, monkeypatch):
