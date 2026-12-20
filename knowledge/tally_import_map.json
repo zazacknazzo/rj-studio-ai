@@ -1,0 +1,36 @@
+{
+  "form_id": "8NQPEk",
+  "note": "Propostas pendentes. Confirmação da pergunta é fonte nova de disponibilidade; preço anterior isolado nunca é fonte de disponibilidade.",
+  "service_confirmations": {
+    "Cortes e escovas": [
+      {"id":"servico-corte-feminino","name":"corte feminino","topic":"corte feminino mulher cortar","price_fact_ids":["precos-cortes"]},
+      {"id":"servico-corte-masculino","name":"corte masculino","topic":"corte masculino homem cortar","price_fact_ids":["precos-cortes"]},
+      {"id":"servico-escova","name":"escova","topic":"escova cabelo curto médio longo","price_fact_ids":["precos-escova"]}
+    ],
+    "Progressiva, botox e alisamentos": [
+      {"id":"servico-progressiva","name":"escova progressiva","topic":"progressiva alisar alisamento cabelo liso","price_fact_ids":["precos-progressiva"]},
+      {"id":"servico-botox-capilar","name":"botox capilar","topic":"botox capilar cabelo","price_fact_ids":["preco-botox-capilar"]}
+    ],
+    "Coloração, tonalização e tratamentos": [
+      {"id":"servico-coloracao","name":"coloração","topic":"coloração coloracao raiz completa aplicar aplicação","price_fact_ids":["precos-coloracao"]},
+      {"id":"servico-tonalizacao","name":"tonalização","topic":"tonalização tonalizar","price_fact_ids":["preco-tonalizacao"]},
+      {"id":"servico-gloss-express","name":"Gloss Express","topic":"gloss express","price_fact_ids":["preco-gloss-express"]},
+      {"id":"servico-reconstrucao","name":"reconstrução capilar","topic":"reconstrução capilar","price_fact_ids":["preco-reconstrucao-capilar"]},
+      {"id":"servico-cauterizacao","name":"cauterização","topic":"cauterização","price_fact_ids":["preco-cauterizacao"]},
+      {"id":"servico-limpeza-cor","name":"limpeza de cor","topic":"limpeza cor","price_fact_ids":["preco-limpeza-cor"]}
+    ],
+    "Mechas, luzes e mudanças de cor": [
+      {"id":"servico-mechas","name":"mechas e reflexo","topic":"mechas reflexo luzes orçamento","price_fact_ids":["preco-mechas-reflexo"]}
+    ],
+    "Mega hair": [{"id":"servico-mega-hair","name":"mega hair","topic":"mega hair alongamento orçamento","price_fact_ids":[]}],
+    "Unhas e sobrancelhas": [
+      {"id":"servico-unhas","name":"serviços de unhas","topic":"unhas manicure pedicure pé mão","price_fact_ids":[]},
+      {"id":"servico-sobrancelhas","name":"serviços de sobrancelhas","topic":"sobrancelhas design henna","price_fact_ids":[]}
+    ],
+    "Penteados, maquiagem e depilação": [
+      {"id":"servico-penteado","name":"penteado","topic":"penteado penteados social noiva","price_fact_ids":[]},
+      {"id":"servico-maquiagem","name":"maquiagem","topic":"maquiagem social noiva","price_fact_ids":[]},
+      {"id":"servico-depilacao","name":"depilação","topic":"depilação virilha buço axila perna","price_fact_ids":[]}
+    ]
+  }
+}

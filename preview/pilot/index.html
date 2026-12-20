@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f8f5" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
+    />
+    <title>Lívia</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/s1/style.css" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body data-integrated class="welcome">
+    <button class="skip" data-action="skip">Ir ao conteúdo</button>
+    <header>
+      <a href="#inicio" class="brand" aria-label="Lívia, início">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="14" />
+          <path d="M8 27C20 22 27 7 20 7C14 7 11 31 19 31C24 31 27 24 29 20" />
+          <circle cx="31" cy="13" r="2.5" /></svg
+        >Lívia
+      </a>
+      <button class="demo local" data-action="logout" hidden>Sair</button>
+    </header>
+    <nav aria-label="Principal"></nav>
+    <main id="main" tabindex="-1"><p role="status">Carregando…</p></main>
+    <dialog aria-labelledby="dialog-title"></dialog>
+    <div role="status" class="sr" id="notice"></div>
+    <noscript>Ative o JavaScript para navegar pela simulação local.</noscript>
+  </body>
+</html>

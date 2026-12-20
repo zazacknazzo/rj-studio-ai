@@ -1,0 +1,5 @@
+{
+  "A": {"tone": "direto", "closing": 18, "limit": 100, "summary": true},
+  "B": {"tone": "acolhedor", "closing": 17, "limit": 100},
+  "C": {"tone": "acolhedor", "closing": 18, "limit": 100}
+}

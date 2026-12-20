@@ -1,0 +1,5 @@
+# Preserve package bytes and Windows line endings; keep readable diffs.
+*.ps1 -text diff whitespace=cr-at-eol
+*.cmd -text diff whitespace=cr-at-eol
+*.txt -text diff whitespace=cr-at-eol
+*.sh text eol=lf

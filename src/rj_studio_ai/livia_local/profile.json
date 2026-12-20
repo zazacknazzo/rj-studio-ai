@@ -1,0 +1,21 @@
+{
+  "personality": {
+    "tone": "acolhedor",
+    "length": "curta",
+    "emojis": "nenhum",
+    "strategy": "Faça uma pergunta por vez. Quando faltar confirmação, peça ajuda à equipe."
+  },
+  "facts": [
+    {
+      "id": "local-hours",
+      "category": "hours",
+      "topic": "Horário de atendimento",
+      "status": "approved",
+      "fact_type": "operational_commercial",
+      "statement": "Atendemos de segunda a sexta, das 9h às 18h.",
+      "source": "Exemplo sintético S2",
+      "reviewed_at": "2026-12-18",
+      "approved_by": "Operador fictício"
+    }
+  ]
+}

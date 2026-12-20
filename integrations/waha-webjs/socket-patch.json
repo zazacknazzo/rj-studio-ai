@@ -1,0 +1,12 @@
+{
+  "upstream": "WAHA-2026.11.1-released-2026-12-02",
+  "hunks": [
+    {
+      "before": "            if (isLogout) {\n                this.emit(Events.DISCONNECTED, 'LOGOUT');\n                await this.authStrategy.logout();\n                await this.authStrategy.beforeBrowserInitialized();\n                await this.authStrategy.afterBrowserInitialized();\n                this.lastLoggedOut = false;\n            }\n",
+      "after": "            if (isLogout) {\n                this.lastLoggedOut = false;\n                // Honor the disconnect and stop the channel. Navigation signals\n                // alone must not delete a possibly valid LocalAuth profile.\n                // Recovery still requires explicit restart and identity checks.\n                this.emit(Events.DISCONNECTED, 'LOGOUT');\n                return;\n            }\n"
+    }
+  ],
+  "source_sha256": "2e025f9679b4bec680522499d122807b0fc465240d7cbeca4c82a14949b5e2d1",
+  "result_sha256": "6147960b8524081fce895b98a70cbda2dfe78e1bd25265c5aa0527017b507956",
+  "local_logout_policy": "LOGOUT still stops the channel; navigation does not delete LocalAuth. Explicit restart and identity revalidation required."
+}

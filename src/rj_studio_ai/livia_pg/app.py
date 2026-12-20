@@ -1,0 +1,455 @@
+"""Local composition for the pilot. The browser cannot select any database or gateway."""
+
+import fcntl
+import sqlite3
+from contextlib import asynccontextmanager, contextmanager
+from datetime import UTC, datetime
+from hashlib import sha256
+from pathlib import Path
+
+import psycopg
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from rj_studio_ai.livia_local import ASSETS
+from rj_studio_ai.livia_local.companies import Switch
+from rj_studio_ai.livia_local.company_store import CompanyCapture, Settings
+from rj_studio_ai.livia_local.pipeline import Command, Pump, execute
+from rj_studio_ai.persistence import PersistenceUnavailable
+
+from . import identity, inbox
+from .cluster import credentials, provision_db
+from .operation import intervene, overview, serve_gateway
+from .simulation import Simulator
+from .store import PgStore
+from .studio import (
+    Budget,
+    Change,
+    IntegrationSettings,
+    Published,
+    budget,
+    integrations,
+    migrate_studio,
+)
+
+ORIGIN = "http://127.0.0.1:4185"
+FAILURES = (psycopg.Error, PersistenceUnavailable, OSError, sqlite3.Error)
+
+
+def create_app(root: Path, *, channels=None, rehearsal=None):
+    if rehearsal and channels is not None:
+        raise ValueError("Laboratório incompatível com gateway")
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if root.is_symlink() or root.stat().st_mode & 0o077:
+        raise PermissionError()
+    lease = (root / "operator.lock").open("a")
+    fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    pumps = {}
+
+    def usage(key):
+        if key not in pumps:
+            return None
+        store = pumps[key].store
+        with store.journal.lock:
+            if not store.running:
+                return None
+            return dict(used=store.used, paused=bool(store.paused), revision=store.revision)
+
+    @contextmanager
+    def provision(company, *, create=False, boot=False):
+        key = company["key"]
+        settings = Settings(
+            tone="adaptavel", closing=18, limit=company["limit"], summary=company["summary"]
+        )
+        marker = root / ("pending-" + key)
+        if marker.exists() or marker.is_symlink():
+            raise PersistenceUnavailable("Alteração pendente de reconciliação")
+        if boot or create:
+            if boot:
+                credentials(root, key)
+            else:
+                marker.touch(mode=0o600, exist_ok=False)
+            dsn = provision_db(root, key, migrate_studio)
+            store = PgStore(dsn, root / key, key, "simulation-" + key, settings)
+            try:
+                store.profile = Published(store, company["name"], create)
+                if create and company["paused"]:
+                    store.pause(True, store.admission())
+                pump = Pump(store, model=Simulator(store), sender=CompanyCapture(store))
+                yield
+                if create:
+                    marker.unlink()
+                pumps[key] = pump
+                if not boot:
+                    pump.thread.start()
+            except BaseException:
+                store.close()
+                raise
+        else:
+            store = pumps[key].store
+            with store.journal.lock:
+                if (
+                    store.revision != company["expected_pause_revision"]
+                    or bool(store.paused) != company["expected_paused"]
+                ):
+                    raise HTTPException(409)
+                # Keep the worker fenced until control commits. If confirmation is lost
+                # the marker also blocks a restart with inconsistent company settings.
+                marker.touch(mode=0o600, exist_ok=False)
+                try:
+                    if settings.limit <= store.used:
+                        with store._connect() as db:
+                            store.suppress_waiting(db)
+                    if store.paused != company["paused"]:
+                        store.pause(company["paused"], store.admission())
+                    yield
+                    store.settings = settings
+                    store.profile.name = company["name"]
+                    marker.unlink()
+                except BaseException:
+                    store.running = False
+                    pumps[key].stop.set()
+                    raise
+
+    accounts = identity.Identity(
+        provision_db(root, "control", identity.migrate), root, provision, usage
+    )
+    accounts.bootstrap()
+    for company in accounts.companies():
+        try:
+            with provision(company, boot=True):
+                pass
+        except (*FAILURES, ValueError, TypeError):
+            continue
+
+    @asynccontextmanager
+    async def lifespan(app):
+        with lease:
+            for pump in pumps.values():
+                pump.thread.start()
+            try:
+                async with serve_gateway(channels, pumps):
+                    yield
+            finally:
+                for pump in pumps.values():
+                    pump.stop.set()
+                for pump in pumps.values():
+                    pump.thread.join()
+                    pump.store.close()
+
+    app = FastAPI(lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
+    app.state.pumps = pumps
+    app.include_router(accounts.router)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request, exc):
+        return JSONResponse({"detail": "Revise os campos e os limites de tamanho."}, 422)
+
+    @app.middleware("http")
+    async def guard(request, call_next):
+        h = request.headers
+        if (
+            any(
+                len(h.getlist(k)) > 1
+                for k in ("host", "authorization", "content-length", "content-type", "origin")
+            )
+            or "http://" + h.get("host", "") != ORIGIN
+            or request.url.query
+            or request.method not in ("GET", "POST")
+            or h.get("origin", ORIGIN) != ORIGIN
+        ):
+            return Response(status_code=403)
+        if request.method == "POST":
+            if (
+                h.get("origin") != ORIGIN
+                or h.get("content-type", "").split(";")[0] != "application/json"
+            ):
+                return Response(status_code=403)
+            size = h.get("content-length", "")
+            limit = 512000 if request.url.path == "/api/config" else 8192
+            if (
+                "transfer-encoding" in h
+                or not size.isdecimal()
+                or len(size) > 6
+                or int(size) > limit
+            ):
+                return Response(status_code=413)
+        try:
+            response = await call_next(request)
+        except FAILURES:
+            response = Response(status_code=503)
+        response.headers.update(
+            {
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer",
+                "Content-Security-Policy": "frame-ancestors 'none'",
+            }
+        )
+        return response
+
+    @contextmanager
+    def access(request, write=False):
+        member = accounts.authorize(request, write)
+        key = member["company"]
+        pump = pumps.get(key)
+        if (
+            not pump
+            or (root / ("pending-" + key)).exists()
+            or pump.store.channel != "simulation-" + key
+        ):
+            raise HTTPException(503)
+        with pump.store.journal.lock, accounts._connect() as db:
+            marker = root / ("pending-" + key)
+            if marker.exists() or marker.is_symlink():
+                raise HTTPException(503)
+            # Keep both membership and session stable until this command has committed.
+            pinned = db.execute(
+                "SELECT a.email,a.role,a.company FROM sessions s JOIN accounts a USING(email) "
+                "WHERE token_hash=%s AND boot=%s AND expires>now() AND active FOR SHARE",
+                (identity._token(request), accounts.boot),
+            ).fetchone()
+            if pinned != member:
+                raise HTTPException(401)
+            if rehearsal and write:
+
+                def expired():
+                    return not db.execute(
+                        "SELECT 1 FROM sessions WHERE token_hash=%s AND expires>clock_timestamp()",
+                        (identity._token(request),),
+                    ).fetchone()
+
+                request.state.inbox_expired = expired
+            yield pump.store, member
+
+    def present(store, member, data):
+        writable = member["role"] == "operator"
+        # This listener is the offline environment, never a credential or webhook API.
+        with store._connect() as db:
+            tokens_in, tokens_out = db.execute(
+                "SELECT COALESCE(sum(input_tokens),0), "
+                "COALESCE(sum(output_tokens),0) FROM generation_metrics"
+            ).fetchone()
+        data["reviews"]["conexoes"].extend(
+            [
+                ["Consumo local", "R$ 0,00 · respostas simuladas, sem cobrança."],
+                ["Consumo simulado", f"{tokens_in} tokens de entrada e {tokens_out} de saída."],
+                ["Modelo e áudio reais", "Fora do simulador · conexão não testada."],
+                ["Autorização externa", "Desativada · nenhum envio permitido."],
+                ["Última confirmação externa", "Sem evidência de operação real."],
+            ]
+        )
+        channel = getattr(store, "external_channel", None)
+        if channel is None:
+            data["reviews"]["conexoes"].append(
+                [
+                    "WhatsApp real",
+                    "Desconectado · " + getattr(store, "gateway_status", "sem canal habilitado"),
+                ]
+            )
+        if channel is not None:
+            rows = data["reviews"]["conexoes"]
+            confirmation = rows[-1]
+            rows[0][1] = "Configurado para teste privado."
+            rows[-3][1] = "Modelo configurado · áudio bloqueado na janela privada."
+            rows[-2][1] = "Sem confirmação de autorização."
+            journal = channel.state.journal
+            # Never wait on the channel journal while holding the company lock.
+            if journal.lock.acquire(blocking=False):
+                try:
+                    journal.refresh()
+                    active = channel.state.store.active()
+                    rows[-2][1] = (
+                        "Janela privada ativa." if active else "Pausada ou fora da janela."
+                    )
+                    if channel.state.store.settings.ycloud_operation_mode == "continuous":
+                        rows[0][1] = "WhatsApp real · texto restrito"
+                        rows[-3][1] = "Modelo configurado · áudio bloqueado"
+                        rows[-2][1] = "Ativa" if active else "Pausada ou bloqueada"
+                        data["real"] = overview(channel, include_messages=False)
+                        if channel.state.store.settings.installation_id:
+                            from .recovery import installation_matches
+
+                            data["real"]["locked"] = not (
+                                channel.state.store.settings.free_service_verified
+                                and installation_matches(channel.state.store)
+                            )
+                        monthly = journal.monthly_budget_status()
+                        if monthly:
+                            used = monthly["reserved_microbrl"] / 1e6
+                            limit = monthly["limit_microbrl"] / 1e6
+                            alert = monthly.get("alert_percent", 0)
+                            rows.append(
+                                [
+                                    "Orçamento real · " + monthly["period"],
+                                    f"R$ {used:.4f} reservados de R$ {limit:.2f} · "
+                                    f"{monthly['models_reserved']} reservas de IA · "
+                                    + (
+                                        "serviço sem tarifa adicional"
+                                        if channel.state.store.settings.free_service_verified
+                                        else "franquia em verificação · saída bloqueada"
+                                    ),
+                                ]
+                            )
+                            if alert or not monthly["available"]:
+                                rows.append(
+                                    [
+                                        "Alerta de orçamento",
+                                        "Bloqueado"
+                                        if not monthly["available"]
+                                        else f"{alert}% atingido",
+                                    ]
+                                )
+                    diag = channel.state.account_diagnostics
+                    if diag["account"] and diag["checked_at"]:
+                        confirmation[1] = (
+                            "Conta verificada em "
+                            + diag["checked_at"]
+                            + ". Entrega não confirmada."
+                        )
+                    rows.append(
+                        [
+                            "Reserva externa",
+                            f"US$ {journal.reserved_microusd / 1e6:.4f} · "
+                            f"{journal.calls} tentativas. Estimativa, sujeita à conciliação.",
+                        ]
+                    )
+                finally:
+                    journal.lock.release()
+        if channels is not None:
+            # Never put simulated conversations underneath a live/disconnected inbox.
+            data.update(chats=[], counts=dict(active=0, paused=0, pending=0), canStart=False)
+            if "real" in data:
+                data["real"].pop("messages", None)
+        return dict(
+            data,
+            operational=channels is not None,
+            summary=writable and store.settings.summary,
+            writable=writable,
+            company=store.profile.name,
+            configRevision=store.profile.revision,
+            integrations=integrations(store),
+            budget=budget(store),
+        )
+
+    @app.get("/api/state")
+    def state(request: Request):
+        with access(request) as (store, member):
+            return present(store, member, store.view())
+
+    if rehearsal:
+        rehearsal.install(app, access)
+
+    @app.post("/api/inbox")
+    def reception(request: Request, form: inbox.Query):
+        with access(request) as (store, member):
+            return (rehearsal or inbox).read(store, member, form)
+
+    @app.post("/api/budget")
+    def change_budget(request: Request, form: Budget):
+        with access(request, True) as (store, member):
+            channel = getattr(store, "external_channel", None)
+            if channel:
+                j = channel.state.journal
+                if not j.lock.acquire(blocking=False):
+                    raise HTTPException(409)
+                try:
+                    j.refresh()
+                    if not j.paused or form.brl > channel.state.store.settings.monthly_brl:
+                        raise HTTPException(409)
+                    budget(store, form)
+                    j.company_limit = form.brl * 1_000_000
+                finally:
+                    j.lock.release()
+            else:
+                budget(store, form)
+            return present(store, member, store.view())
+
+    @app.post("/api/real/{action}")
+    def real_control(action: str, request: Request, form: dict):
+        if action not in ("pause", "resume", "take", "return", "resolve"):
+            raise HTTPException(404)
+        with access(request, True) as (store, member):
+            channel = getattr(store, "external_channel", None)
+            if not channel or channel.state.store.settings.ycloud_operation_mode != "continuous":
+                raise HTTPException(409)
+            journal = channel.state.journal
+            if not journal.lock.acquire(blocking=False):
+                raise HTTPException(409)
+            try:
+                journal.refresh()
+                if action in {"take", "return", "resolve"}:
+                    try:
+                        intervene(
+                            channel.state.store,
+                            action,
+                            form,
+                            sha256(member["email"].encode()).hexdigest(),
+                        )
+                    except (ValueError, LookupError):
+                        raise HTTPException(409, "review_required") from None
+                    return present(store, member, store.view())
+                if (
+                    type(form.get("revision")) is not int
+                    or form["revision"] != journal.control_revision
+                    or not journal.persistent_policy
+                    or journal.policy_revoked
+                ):
+                    raise HTTPException(409)
+                channel.state.local_control(action)
+            finally:
+                journal.lock.release()
+            return present(store, member, store.view())
+
+    @app.post("/api/action")
+    def action(request: Request, command: Command):
+        now = datetime.now(UTC)
+        with access(request, True) as (store, member):
+            if command.action == "customer" and (command.review or command.confirmed):
+                raise HTTPException(409)
+            try:
+                return present(store, member, execute(store, command, now))
+            except ValueError:
+                raise HTTPException(409) from None
+
+    @app.post("/api/automation")
+    def automation(request: Request, command: Switch):
+        with access(request, True) as (store, member):
+            try:
+                store.pause(command.paused, command.admission)
+            except ValueError:
+                raise HTTPException(409) from None
+            return present(store, member, store.view())
+
+    @app.get("/api/summary")
+    def summary(request: Request):
+        with access(request, True) as (store, _):
+            if not store.settings.summary:
+                raise HTTPException(403)
+            authors = [m["author"] for c in store.view()["chats"] for m in c["messages"]]
+            return dict(received=authors.count("Cliente"), captured=authors.count("Lívia"))
+
+    @app.post("/api/integrations")
+    def update_integrations(request: Request, form: IntegrationSettings):
+        with access(request, True) as (store, member):
+            integrations(store, form)
+            return present(store, member, store.view())
+
+    @app.get("/api/config")
+    def config(request: Request):
+        with access(request) as (store, _), store._connect() as db:
+            return store.profile.read(db)
+
+    @app.post("/api/config")
+    def update(request: Request, form: Change):
+        with access(request, True) as (store, member):
+            return store.profile.change(member["email"], form)
+
+    @app.get("/s1/style.css")
+    def style():
+        return FileResponse(ASSETS / "style.css")
+
+    app.mount("/", StaticFiles(directory=ASSETS.parent / "pilot", html=True))
+    return app

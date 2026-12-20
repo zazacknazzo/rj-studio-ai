@@ -1,0 +1,22 @@
+[Unit]
+Description=Livia YCloud backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=livia
+Group=livia
+WorkingDirectory=/home/livia/rj-studio-ai
+Environment=YCLOUD_RUNTIME_CONFIG=/home/livia/.local/share/rj-studio/private/runtime.json
+ExecStart=/home/livia/rj-studio-ai/.venv/bin/python -m uvicorn rj_studio_ai.ycloud_live:create_ycloud_app --factory --host 127.0.0.1 --port 8002 --no-access-log --no-proxy-headers
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+StandardOutput=append:/home/livia/.local/share/rj-studio/private/acer-backend.log
+StandardError=append:/home/livia/.local/share/rj-studio/private/acer-backend.log
+
+[Install]
+WantedBy=multi-user.target

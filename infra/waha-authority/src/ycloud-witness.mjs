@@ -1,0 +1,333 @@
+// YCloud one-shot authority: legacy test or explicit continuous monthly policy.
+// Only hashes reach this witness. No messages, phones, API credentials or resets.
+const encode = new TextEncoder();
+async function valid(request, body, key, maximum=2048) {
+  if (!key || body.byteLength > maximum) return false;
+  const supplied = request.headers.get('X-Livia-Signature') || '';
+  if (!/^[a-f0-9]{64}$/.test(supplied)) return false;
+  const hmac = await crypto.subtle.importKey('raw', encode.encode(key),
+    {name:'HMAC', hash:'SHA-256'}, false, ['verify']);
+  return crypto.subtle.verify('HMAC', hmac,
+    Uint8Array.from(supplied.match(/../g), x => parseInt(x, 16)), body);
+}
+export default {
+  async fetch(request, env) {
+    if (new URL(request.url).pathname === '/webhooks/ycloud' && request.method === 'POST') {
+      // Stable public ingress; only this path is forwarded to the private backend.
+      // Preserve bytes/signature and never forward administrative credentials.
+      let target, transport;
+      if (env.INGRESS_MODE === 'vpc') {
+        if (!env.YCLOUD_INGRESS || typeof env.YCLOUD_INGRESS.fetch !== 'function')
+          return new Response('', {status:503});
+        target = new URL('http://127.0.0.1:8002/webhooks/ycloud');
+        transport = env.YCLOUD_INGRESS;
+      } else {
+        if (env.INGRESS_MODE && env.INGRESS_MODE !== 'quick')
+          return new Response('', {status:503});
+        try { target = new URL(env.INGRESS_URL); }
+        catch { return new Response('', {status:503}); }
+        if (target.protocol!=='https:' || !target.hostname.endsWith('.trycloudflare.com') ||
+            target.pathname!=='/webhooks/ycloud') return new Response('',{status:503});
+        transport = env.INGRESS_TRANSPORT;
+      }
+      const reader=request.body?.getReader(), chunks=[];
+      let length=0;
+      if (!reader) return new Response('',{status:400});
+      while (true) {
+        const {done,value}=await reader.read(); if (done) break;
+        length+=value.length;
+        if (length>262144) {
+          reader.cancel().catch(()=>{});
+          return new Response('',{status:413});
+        }
+        chunks.push(value);
+      }
+      const body=new Uint8Array(length); let offset=0;
+      for (const chunk of chunks) { body.set(chunk,offset); offset+=chunk.length; }
+      const forwarded=new Request(target,{method:'POST',body,redirect:'manual',
+        signal:AbortSignal.timeout(5000),headers:{'Content-Type':request.headers.get('Content-Type')||'',
+        'YCloud-Signature':request.headers.get('YCloud-Signature')||''}});
+      try {
+        const response=await (transport ? transport.fetch(forwarded) : fetch(forwarded));
+        return new Response(null,{status:response.status});
+      } catch { return new Response('',{status:503}); }
+    }
+    if (new URL(request.url).pathname !== '/command' || request.method !== 'POST')
+      return new Response('', {status:404});
+    const body = await request.arrayBuffer();
+    const operator = request.headers.get('X-Livia-Role') === 'operator';
+    if (!await valid(request, body, operator ? env.OPERATOR_KEY : env.RUNTIME_KEY,operator?16384:2048))
+      return new Response('', {status:403});
+    let command;
+    try { command = JSON.parse(new TextDecoder().decode(body)); }
+    catch { return new Response('', {status:400}); }
+    if (!Number.isInteger(command.time) || Math.abs(Date.now()/1000-command.time) > 60 ||
+        !/^[a-f0-9]{32}$/.test(command.nonce))
+      return new Response('', {status:403});
+    if (!operator && !['consume','model','settle_model','transcribe','status'].includes(command.action))
+      return new Response('', {status:403});
+    // A dedicated deployment has a private namespace and one immutable scope.
+    // No command (including configure) chooses another object or resets a cycle.
+    const isolated = env.INGRESS_MODE === 'authority';
+    if (isolated && (!/^[a-f0-9]{32}$/.test(env.INSTALLATION_ID) ||
+        !/^[a-f0-9]{64}$/.test(env.INSTALLATION_SCOPE) || !env.COMPANY_BRL))
+      return new Response('',{status:503});
+    const id = env.GATE.idFromName(isolated ? 'installation:'+env.INSTALLATION_ID :
+      'livia-ycloud-private-test-20261205');
+    return env.GATE.get(id).fetch('https://gate/command', {
+      method:'POST', body:JSON.stringify({...command, operator}),
+    });
+  }
+};
+export class YCloudGate {
+  constructor(ctx, env) { this.ctx=ctx; this.env=env; this.now=()=>Date.now(); }
+  async fetch(request) {
+    const c=await request.json();
+    const now=this.now();
+    return this.ctx.storage.transaction(async tx => {
+      let state=await tx.get('state') || {active:false, models:0, submissions:0, highWater:0};
+      state.revision ??= 0;
+      state.revoked ??= false;
+      if (await tx.get('nonce:'+c.nonce)) return new Response('', {status:409});
+      await tx.put('nonce:'+c.nonce, now);
+      if (now < state.highWater) return new Response('', {status:409});
+      state.highWater=now;
+      // Optional deployment ceiling can only narrow the signed ADR 0027 policy.
+      const cap=this.env.COMPANY_BRL;
+      const ceiling=cap===undefined ? 50000000 :
+        (/^([1-9]|[1-4][0-9]|50)$/.test(cap) ? Number(cap)*1000000 : 0);
+      const month=budgetPeriod(now);
+      let budget=await tx.get('month:'+month) || {models:0,submissions:0,reserved_microbrl:0};
+      const isolated=this.env.INGRESS_MODE==='authority';
+      if (isolated) {
+        const scope=this.env.INSTALLATION_SCOPE;
+        if (!ceiling || (state.policy && state.policy.scope!==scope) ||
+            (state.limit_microbrl!==undefined && state.limit_microbrl!==ceiling) ||
+            ['authorize_audio','authorize_audience','transcribe'].includes(c.action) ||
+            (c.action==='configure' && (c.policy?.scope!==scope || c.carry?.microbrl!==0 ||
+              c.policy?.prior_reservations?.calls!==0)) ||
+            (['activate','model','consume'].includes(c.action) && !state.policy))
+          return new Response('',{status:409});
+        state.limit_microbrl=ceiling;
+        // The provider allowance belongs to the number, even across installations.
+        // Register the verified prior usage once, separately from new AI reservations.
+        if (c.action==='bind_service_allowance' && c.operator) {
+          if (!state.policy || state.active || state.revoked || state.service ||
+              c.expected_revision!==state.revision || c.policy_id!==state.policy.id ||
+              c.period!==month || !Number.isSafeInteger(c.used) || c.used<0 || c.used>1000)
+            return new Response('',{status:409});
+          state.service={period:month,used:c.used};
+          state.revision++;
+          c.action='status';
+        }
+        if (['activate','model','consume'].includes(c.action) && (!state.service ||
+            budget.submissions+(state.service.period===month ? state.service.used : 0)>=1000))
+          return new Response('',{status:409});
+      }
+      let usageSettlement;
+      if (['pause','emergency'].includes(c.action) && c.operator) {
+        state.active=false; state.revision++;
+        if (c.action==='emergency') state.revoked=true;
+      } else if (c.action==='configure' && c.operator) {
+        if (state.active || state.revoked || c.expected_revision!==state.revision ||
+            !validPolicy(c.policy,now)) return new Response('',{status:409});
+        if (state.policy) {
+          if (!/^[a-f0-9]{64}$/.test(c.identity)) return new Response('',{status:409});
+          if (canonical(state.policy)!==canonical(c.policy)) return new Response('',{status:409});
+        } else {
+          const carry=c.carry;
+          if (!carry || carry.models!==state.models || carry.submissions!==state.submissions ||
+              !Number.isSafeInteger(carry.microbrl) || carry.microbrl<0 || carry.microbrl>50000000 ||
+              (state.models>0 && carry.microbrl===0) || !Array.isArray(c.retired) ||
+              carry.microbrl<c.policy.prior_reservations.microusd*12 ||
+              (state.models>0 && carry.microbrl===c.policy.prior_reservations.microusd*12) ||
+              c.retired.length!==state.submissions || c.retired.length>20)
+            return new Response('',{status:409});
+          const identities=new Set(), submissions=new Set();
+          for (const intent of c.retired) {
+            if (!/^[a-f0-9]{64}$/.test(intent.identity) ||
+                !/^[a-f0-9-]{32,64}$/.test(intent.submission_key) ||
+                identities.has(intent.identity) || submissions.has(intent.submission_key) ||
+                !await tx.get('model:'+intent.identity) ||
+                !await tx.get('consume:'+intent.submission_key)) return new Response('',{status:409});
+            identities.add(intent.identity); submissions.add(intent.submission_key);
+          }
+          for (const intent of c.retired) {
+            await tx.put('consume:'+intent.identity,await tx.get('consume:'+intent.submission_key));
+          }
+          budget={models:state.models,submissions:state.submissions,reserved_microbrl:carry.microbrl};
+          state.policy=c.policy; state.revision++;
+        }
+      }
+      else if (c.action==='authorize_audience' && c.operator) {
+        if (state.active || state.revoked || !state.policy ||
+            c.expected_revision!==state.revision || !validAudience(c.authorization,state.policy,now))
+          return new Response('',{status:409});
+        if (state.audience_authorization && canonical(state.audience_authorization)!==canonical(c.authorization))
+          return new Response('',{status:409});
+        if (!state.audience_authorization) {
+          state.audience_authorization=c.authorization; state.revision++;
+        }
+      }
+      else if (c.action==='authorize_audio' && c.operator) {
+        if (state.active || state.revoked || c.expected_revision!==state.revision ||
+            !validAudio(c.authorization,state.policy,state.audience_authorization,now))
+          return new Response('',{status:409});
+        if (state.audio_authorization && canonical(state.audio_authorization)!==canonical(c.authorization))
+          return new Response('',{status:409});
+        if (!state.audio_authorization) { state.audio_authorization=c.authorization; state.revision++; }
+      }
+      else if (c.action==='activate' && c.operator) {
+        if (state.audio_authorization && c.audio_authorization_id!==state.audio_authorization.id)
+          return new Response('',{status:409});
+        if (state.audience_authorization && c.audience_authorization_id!==state.audience_authorization.id)
+          return new Response('',{status:409});
+        if (state.revoked || (state.policy
+          ? now>=state.policy.monthly_budget.valid_until || c.policy_id!==state.policy.id ||
+            budget.reserved_microbrl>=ceiling || budget.models>=1000 || budget.submissions>=1000
+          : now >= Number(this.env.DEADLINE_MS) || state.models >= 20))
+          return new Response('', {status:409});
+        state.active=true; state.revision++;
+      } else if (c.action==='settle_model') {
+        // Financial settlement is allowed while paused/revoked/expired. It never
+        // changes activation, policy, model counters or one-shot tombstones.
+        const item=await tx.get('model:'+c.identity);
+        const actual=item && confirmedCost(c.usage,item);
+        if (!state.policy || c.policy_id!==state.policy.id || !item ||
+            !item.reservation || item.digest!==c.digest || item.policy_id!==c.policy_id ||
+            c.profile!=='openai-sol-20261202-confirmed-v1' || actual===null ||
+            actual>item.reservation.amount_microbrl)
+          return new Response('',{status:409});
+        usageSettlement={identity:c.identity,digest:item.digest,profile:c.profile,period:item.period,
+          actual_microbrl:actual,released_microbrl:item.reservation.amount_microbrl-actual};
+        if (item.usage) {
+          if (canonical(item.usage)!==canonical(c.usage)) return new Response('',{status:409});
+        } else {
+          let original=item.period===month ? budget : await tx.get('month:'+item.period);
+          if (!original || original.reserved_microbrl<usageSettlement.released_microbrl)
+            return new Response('',{status:409});
+          original.reserved_microbrl-=usageSettlement.released_microbrl;
+          original.released_microbrl=(original.released_microbrl||0)+usageSettlement.released_microbrl;
+          original.confirmed_estimated_microbrl=(original.confirmed_estimated_microbrl||0)+actual;
+          if (item.period===month) budget=original;
+          else await tx.put('month:'+item.period,original);
+          await tx.put('model:'+c.identity,{...item,usage:c.usage});
+        }
+      } else if (['model','consume','transcribe'].includes(c.action)) {
+        if (state.audio_authorization && c.audio_authorization_id!==state.audio_authorization.id)
+          return new Response('',{status:409});
+        if (state.audience_authorization && c.audience_authorization_id!==state.audience_authorization.id)
+          return new Response('',{status:409});
+        if (!state.active || state.revoked ||
+            (state.policy ? c.policy_id!==state.policy.id || now>=state.policy.monthly_budget.valid_until
+                          : now>=Number(this.env.DEADLINE_MS) || c.policy_id) ||
+            !/^[a-f0-9-]{32,64}$/.test(c.identity) || !/^[a-f0-9]{64}$/.test(c.digest))
+          return new Response('', {status:409});
+        // Never clear these records, including after pause/restart/activation.
+        const key=c.action+':'+c.identity;
+        const counter=c.action==='consume'?'submissions':'models';
+        if (await tx.get(key) || (state.policy ? budget[counter]>=1000 : state[counter]>=20))
+          return new Response('', {status:409});
+        if (state.policy) {
+          if (c.action==='transcribe') {
+            if (!state.audio_authorization || now>=state.audio_authorization.valid_until ||
+                !/^[a-f0-9]{64}$/.test(c.identity) || c.model!=='gpt-transcribe' ||
+                !/^[a-f0-9]{64}$/.test(c.media_sha256) ||
+                !Number.isSafeInteger(c.duration_ms) || c.duration_ms<1 || c.duration_ms>180000 ||
+                !Number.isSafeInteger(c.media_bytes) || c.media_bytes<1 || c.media_bytes>16777216 ||
+                c.amount_microbrl!==162000 || budget.reserved_microbrl+162000>ceiling)
+              return new Response('',{status:409});
+            budget.reserved_microbrl+=162000;
+            budget.transcriptions=(budget.transcriptions||0)+1;
+            state.transcriptions=(state.transcriptions||0)+1;
+          } else if (c.action==='model') {
+            if (!Number.isInteger(c.input_tokens) || c.input_tokens<0 || c.input_tokens>128000 ||
+                !Number.isInteger(c.output_tokens) || c.output_tokens<1 || c.output_tokens>8192)
+              return new Response('',{status:409});
+            const amount=(c.input_tokens*5+c.output_tokens*10)*12;
+            if (c.amount_microbrl!==amount || budget.reserved_microbrl+amount>ceiling)
+              return new Response('',{status:409});
+            budget.reserved_microbrl+=amount;
+          } else if (!/^[a-f0-9]{64}$/.test(c.identity) || !await tx.get('model:'+c.identity)) {
+            return new Response('',{status:409});
+          }
+          budget[counter]++;
+        } else if (c.action==='transcribe') return new Response('',{status:409});
+        await tx.put(key, {digest:c.digest, consumedAt:now,
+          ...(state.policy && c.action==='model' ? {policy_id:c.policy_id,period:month,
+            reservation:{input_tokens:c.input_tokens,output_tokens:c.output_tokens,
+                         amount_microbrl:c.amount_microbrl}} : {})});
+        state[counter]++;
+      } else if (c.action!=='status') return new Response('', {status:400});
+      if (state.policy) await tx.put('month:'+month,budget);
+      await tx.put('state', state);
+      return Response.json({...state,
+        usage_settlement_profile:'openai-sol-20261202-confirmed-v1',
+        ...(usageSettlement ? {usage_settlement:usageSettlement} : {}),
+        active:state.active && !state.revoked && (state.policy
+          ? now<state.policy.monthly_budget.valid_until : now<Number(this.env.DEADLINE_MS)),
+        deadline:state.policy ? null : Number(this.env.DEADLINE_MS),
+        monthly_ai_budget:state.policy ? {...budget,
+          gross_reserved_microbrl:budget.reserved_microbrl+(budget.released_microbrl||0),
+          period:month,limit_microbrl:ceiling} : null});
+    });
+  }
+}
+
+export function budgetPeriod(at) {
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'})
+    .formatToParts(new Date(at));
+  return parts.find(p=>p.type==='year').value+'-'+parts.find(p=>p.type==='month').value;
+}
+function canonical(value) {
+  if (value===null || typeof value!=='object') return JSON.stringify(value);
+  return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}';
+}
+function confirmedCost(usage,item) {
+  const keys=['input_tokens','output_tokens','total_tokens','cached_input_tokens',
+              'cache_write_tokens','reasoning_tokens'];
+  if (!usage || !item.reservation || Object.keys(usage).sort().join(',')!==keys.sort().join(',') ||
+      !keys.every(k=>Number.isSafeInteger(usage[k]) && usage[k]>=0) ||
+      usage.input_tokens>item.reservation.input_tokens || usage.output_tokens>item.reservation.output_tokens ||
+      usage.total_tokens!==usage.input_tokens+usage.output_tokens ||
+      usage.cached_input_tokens+usage.cache_write_tokens>usage.input_tokens ||
+      usage.reasoning_tokens>usage.output_tokens) return null;
+  const uncached=usage.input_tokens-usage.cached_input_tokens-usage.cache_write_tokens;
+  return Math.ceil((uncached*20+usage.cached_input_tokens+usage.cache_write_tokens*50+
+                    usage.output_tokens*100)/10)*12;
+}
+function validPolicy(p,now) {
+  if (!p || !/^[a-f0-9]{32}$/.test(p.id) || !/^[a-f0-9]{64}$/.test(p.scope) ||
+      !Number.isSafeInteger(p.approved_at) || Math.abs(now-p.approved_at)>60000 ||
+      budgetPeriod(now)!==budgetPeriod(p.approved_at)) return false;
+  const prior=p.prior_reservations;
+  if (!prior || Object.keys(prior).sort().join(',')!=='calls,microusd,source_sha256,tokens' ||
+      !['calls','tokens','microusd'].every(k=>Number.isSafeInteger(prior[k]) && prior[k]>=0) ||
+      !/^[a-f0-9]{64}$/.test(prior.source_sha256) ||
+      Boolean(prior.calls)!==Boolean(prior.tokens) || Boolean(prior.calls)!==Boolean(prior.microusd) ||
+      Boolean(prior.calls)!==(prior.source_sha256!=='0'.repeat(64))) return false;
+  const expected={version:1,id:p.id,scope:p.scope,operation_mode:'continuous',audience:'allowlist',
+    approved_at:p.approved_at,joint_rollback_accepted:true,monthly_model_cap:1000,monthly_submission_cap:1000,
+    prior_reservations:prior,monthly_budget:{version:1,profile:'openai-sol-20261202-brl50-v1',limit_microbrl:50000000,
+                    configured_at:p.approved_at,valid_until:Date.UTC(2027,0,2)}};
+  return p.approved_at>=Date.UTC(2026,11,2) && now<Date.UTC(2027,0,2) && canonical(p)===canonical(expected);
+}
+
+function validAudience(a,p,now) {
+  if (!a || !/^[a-f0-9]{32}$/.test(a.id) || !/^[a-f0-9]{64}$/.test(a.approval_sha256) ||
+      !Number.isSafeInteger(a.approved_at) || Math.abs(now-a.approved_at)>60000 ||
+      a.approved_at<p.approved_at || now>=p.monthly_budget.valid_until) return false;
+  return canonical(a)===canonical({version:1,id:a.id,policy_id:p.id,scope:p.scope,
+    audience:'customer_initiated',approved_at:a.approved_at,approval_sha256:a.approval_sha256});
+}
+
+function validAudio(a,p,audience,now) {
+  if (!p || !audience || !a || !/^[a-f0-9]{32}$/.test(a.id) ||
+      !/^[a-f0-9]{64}$/.test(a.approval_sha256) || !Number.isSafeInteger(a.approved_at) ||
+      Math.abs(now-a.approved_at)>60000 || a.approved_at<p.approved_at || now>=p.monthly_budget.valid_until)
+    return false;
+  return canonical(a)===canonical({version:1,id:a.id,policy_id:p.id,scope:p.scope,
+    audience_authorization_id:audience.id,approved_at:a.approved_at,approval_sha256:a.approval_sha256,
+    model:'gpt-transcribe',maximum_seconds:180,maximum_bytes:16777216,
+    reservation_microusd:13500,reservation_microbrl:162000,valid_until:p.monthly_budget.valid_until});
+}

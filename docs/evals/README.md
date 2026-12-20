@@ -5,7 +5,7 @@ V0 is deterministic and is verified by automated tests. Starting with V1, each p
 | Version | Status |
 | --- | --- |
 | V0 | Not applicable; deterministic tests only |
-| V1 | Not created; waits for the approved V1 spec |
+| V1 | Intelligence validated enough; surface frozen / LOW approved; no further intelligence eval rounds; production promotion/integration/latency gates pending; historical Phase B incomplete |
 
 Each eval case should contain:
 
@@ -23,4 +23,10 @@ Rules:
 - Keep prompts and implementation out of the expected answer so evals survive refactors.
 - Evals complement deterministic tests; they do not replace webhook, persistence, adapter, or failure-path tests.
 
-Create the first suite with the approved V1 spec. No V1 eval cases exist yet.
+The synthetic V1 seeds and dated live results are indexed under `V1/README.md`;
+passing a partial live gate does not approve V1 or production operation.
+
+Use [V1 harness operations](V1/harness.md) for offline commands, records,
+pricing, metric definitions, privacy and the future Phase 2 checklist.
+
+For Agentic Surface Phase 1, load the [53-case classification](V1/agentic-classification-2026-10-04.md) and [new smoke record](V1/agentic-surface-smoke-2026-10-04.md) only when evaluating that surface. Historical Phase B populations remain unchanged.

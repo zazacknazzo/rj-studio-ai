@@ -1,0 +1,31 @@
+{
+  "package": "Livia Acer Windows10 - preparacao da base",
+  "format_version": 1,
+  "windows_preserved": true,
+  "target_ram_usable_gb": 3.9,
+  "activates_whatsapp": false,
+  "migrates_state": false,
+  "monthly_budget_configured": false,
+  "real_acer_execution": {
+    "windows_feature_stage_reported": "restart_required",
+    "linux_and_docker_base": "not_proven",
+    "application_migration": "not_executed"
+  },
+  "validation": {
+    "powershell_parse": true,
+    "hardware_and_ownership_cases": 12,
+    "wsl_argument_preservation": true,
+    "bash_syntax": true,
+    "rejects_non_wsl_before_install": true,
+    "negative_hardware_cases_use_scenario_arguments": true
+  },
+  "files": {
+    "Habilitar-WSL.ps1": "68b32e9b0a561e28c6fa19ae84a188adcae77d3d93d0bbda0a04ac4c096288f5",
+    "Preparar-Acer.cmd": "468fb4ad3e855c8038efed0d140d729311dfceffe03c2fe6a8589a1882d05d95",
+    "Check-Package.ps1": "aba2806f8a55c3cd9258f923eead1ad5a921687021730d1cd33dd289e0259f71",
+    "LEIA-PRIMEIRO.txt": "4b6fd59c50af33f8b3f1f7ec8fb6951d24343e24054e712edf5fde73adf1b058",
+    "Preparar-Acer.ps1": "33befee56bed3e7f5ff912951ec9ec9c6ce5e97a613a48add294bc2cb087dd8f",
+    "preparar-linux.sh": "0c45fc666ab175d725a644ad526275bc8136bb19c11f153ef4c085692fbd0c9c"
+  },
+  "ubuntu_archive_url": "https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz"
+}
