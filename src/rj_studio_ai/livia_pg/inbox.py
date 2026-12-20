@@ -1,0 +1,312 @@
+"""Read-only inbox. All identifiers are resolved inside the member's sealed channel."""
+
+import json
+from dataclasses import dataclass
+from hashlib import sha256
+from typing import Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from rj_studio_ai.livia_local.state import REASONS
+
+LABELS = {
+    **REASONS,
+    "appointment_interest_collected": "Agendamento",
+    "appointment_change_requested": "Alteração de agendamento",
+    "appointment_intake_limit": "Revisão de agendamento",
+    "human_review_required": "Revisão humana",
+    "personalized_technical_risk": "Avaliação profissional",
+    "alleged_damage": "Relato de dano",
+    "requires_human_consultation": "Consulta à equipe",
+    "approved_handoff_condition": "Regra da empresa",
+    "unavailable_mandatory_policy": "Política sem confirmação",
+    "missing_reply_plan": "Resposta indisponível",
+    "missing_critical_fact": "Dado sem confirmação",
+    "unsafe_reply_surface": "Resposta bloqueada por segurança",
+    "model_requested_handoff": "Revisão solicitada pela Lívia",
+}
+
+
+class Query(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    view: Literal["all", "auto", "pending", "paused", "queue", "clients", "technical"] = "all"
+    search: str = Field(default="", max_length=120, pattern=r"^[^\x00]*$")
+    conversation: str | None = Field(default=None, pattern="^[a-f0-9]{32}$")
+    after: str | None = Field(default=None, pattern="^([a-f0-9]{32}|[mh][0-9]{1,19})$")
+    head: str | None = Field(default=None, pattern="^[mh][0-9]{1,19}$")
+    fingerprint: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    cursor: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+
+
+@dataclass(frozen=True)
+class ReviewedSuggestion:
+    """Separate customer-facing output from a trusted review, never a rejected answer."""
+
+    revision: str
+    disposition: Literal["approved", "factual_veto", "security_veto", "unsupported"]
+    verify: str
+    customer_text: str
+
+
+def suggestion(review, revision, reason, technical):
+    if (
+        reason not in {"appointment_interest_collected", "appointment_change_requested"}
+        or technical
+        or not isinstance(review, ReviewedSuggestion)
+        or review.revision != revision
+        or review.disposition != "approved"
+        or not review.verify.strip()
+        or not review.customer_text.strip()
+    ):
+        return None
+    return dict(revision=revision, verify=review.verify, text=review.customer_text)
+
+
+def digest(*parts):
+    return sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+
+
+# Restrict to the configured participant(s) AND sender. Never use browser-supplied addresses.
+# The production gateway independently enforces its one-contact policy.
+EVENTS = """
+WITH scope AS (
+    SELECT c.id, c.customer_address, ids.opaque_id AS ref, right(c.customer_address,4) AS suffix,
+           a.paused=1 AS paused, h.reason_code AS reason, h.activated_at::timestamptz AS since
+    FROM conversations c JOIN conversation_operation_ids ids ON ids.conversation_id=c.id
+    LEFT JOIN conversation_automation_controls a ON a.conversation_id=c.id
+    LEFT JOIN conversation_handoffs h ON h.conversation_id=c.id AND h.active=1
+    WHERE c.provider='ycloud' AND c.customer_address=ANY(?::text[])
+    AND (a.channel_id IS NULL OR a.channel_id=?)
+    AND (?::text IS NULL OR ids.opaque_id=?)
+), events AS (
+    SELECT s.id AS cid, m.created_at::timestamptz AS at, 'm'||m.id AS uid, m.id AS seq,
+        m.direction='inbound' AS incoming, m.body AS body, d.state AS delivery,
+        (d.state IN ('failed','unknown') OR d.status_conflict=1) AS incident,
+        d.updated_at::timestamptz AS changed
+    FROM scope s JOIN messages m ON m.conversation_id=s.id
+    LEFT JOIN outbound_deliveries d ON d.outbound_message_id=m.id
+    WHERE m.provider='ycloud' AND ((m.direction='inbound' AND m.recipient_address=?)
+        OR (m.direction='outbound' AND d.provider='ycloud' AND d.provider_channel_id=?))
+    UNION ALL
+    SELECT s.id, t.received_at::timestamptz, 'h'||t.id, t.id, false, t.body, NULL, false, NULL
+    FROM scope s JOIN human_message_context t ON t.conversation_id=s.id
+    WHERE t.provider='ycloud' AND t.channel_id=?
+    AND NOT EXISTS (SELECT 1 FROM outbound_deliveries d WHERE d.provider=t.provider
+        AND d.recipient_address=s.customer_address AND d.provider_channel_id=t.channel_id
+        AND d.provider_message_id=t.provider_message_id)
+)
+"""
+
+SUMMARY = """
+, stats AS (
+    SELECT cid, min(changed) FILTER (WHERE incident) AS failure,
+        bool_or(strpos(lower(body),lower(?))>0) AS matches
+    FROM events GROUP BY cid
+), latest AS (
+    SELECT DISTINCT ON (cid) cid, at, left(body,180) AS preview, delivery
+    FROM events ORDER BY cid, at DESC, seq DESC, uid DESC
+), summary AS (
+    SELECT ref, 'Contato · '||suffix AS name, coalesce(paused,false) AS paused,
+        reason, least(since,failure) AS waiting, failure IS NOT NULL OR
+        coalesce(reason IN ('generation_unavailable','missing_reply_plan'),false) AS tech,
+        at, preview, delivery, matches, failure IS NOT NULL AS failed
+    FROM scope JOIN stats ON cid=id JOIN latest USING(cid)
+)
+"""
+
+
+def describe(row, active):
+    ref, name, paused, reason, since, tech, at, preview, delivery, _, failed = row
+    label = LABELS.get(reason, "Motivo desconhecido") if reason else ""
+    if failed:
+        label = (label + " · " if label else "") + "Verificar entrega"
+    return dict(
+        id=ref,
+        name=name,
+        paused=paused,
+        pending=since is not None,
+        technical=tech,
+        reason=label,
+        since=since,
+        at=at,
+        preview=preview,
+        delivery=delivery,
+        automatic=active and not (paused or since),
+    )
+
+
+def listing(db, query, params, active):
+    queue = query.view in ("queue", "clients", "technical")
+    where = {
+        "all": "true",
+        "paused": "paused",
+        "auto": "NOT paused AND waiting IS NULL" if active else "false",
+        "pending": "waiting IS NOT NULL",
+        "queue": "waiting IS NOT NULL",
+        "clients": "waiting IS NOT NULL AND NOT tech",
+        "technical": "tech",
+    }[query.view]
+    order = "waiting, ref" if queue else "at DESC, ref"
+    result = db.execute(
+        EVENTS
+        + SUMMARY
+        + f"""
+        , filtered AS (
+            SELECT *, row_number() OVER (ORDER BY {order}) AS n FROM summary
+            WHERE {where} AND (matches OR strpos(lower(name),lower(?))>0)
+        )
+        SELECT ref,name,paused,reason,waiting,tech,at,preview,delivery,matches,failed,
+            (SELECT count(*) FROM summary WHERE waiting IS NOT NULL),
+            (SELECT count(*) FROM filtered)
+        FROM (SELECT 1) seed LEFT JOIN LATERAL (
+            SELECT * FROM filtered WHERE ?::text IS NULL OR
+                n>(SELECT n FROM filtered WHERE ref=?) ORDER BY n LIMIT 31
+        ) page ON true ORDER BY n
+        """,
+        (*params, query.search, query.search, query.after, query.after),
+    ).fetchall()
+    items = [describe(row[:-2], active) for row in result[:30] if row[0]]
+    if query.after and not items:
+        raise HTTPException(409)
+    return dict(
+        items=items,
+        pending=result[0][-2],
+        total=result[0][-1],
+        next=items[-1]["id"] if len(result) > 30 else None,
+    )
+
+
+def history(db, query, params, active, revision, operator, reviewer):
+    row = db.execute(EVENTS + SUMMARY + "SELECT * FROM summary", (*params, "")).fetchone()
+    if not row:
+        raise HTTPException(404)
+    chat = describe(row, active)
+    # Only prepend when every earlier event (including delivery state) still matches.
+    # Late arrivals, retention and corrections fall back to anchored reconciliation.
+    delta = False
+    fingerprint = None
+    if not query.after and not query.search:
+        whole, prefix = db.execute(
+            EVENTS
+            + """
+            , signatures AS (
+              SELECT e.*, encode(sha256(convert_to(row_to_json(e)::text,'UTF8')),'hex') AS sig
+              FROM events e
+            ), mark AS (SELECT at,seq,uid FROM events WHERE uid=?)
+            SELECT encode(sha256(convert_to(string_agg(sig,'' ORDER BY at,seq,uid),'UTF8')),'hex'),
+                   encode(sha256(convert_to(string_agg(sig,'' ORDER BY at,seq,uid)
+                   FILTER (WHERE (at,seq,uid)<=(SELECT * FROM mark)),'UTF8')),'hex')
+            FROM signatures
+        """,
+            (*params, query.head),
+        ).fetchone()
+        fingerprint = digest(query.conversation, whole)
+        delta = bool(
+            query.head and prefix and query.fingerprint == digest(query.conversation, prefix)
+        )
+    rows = db.execute(
+        EVENTS
+        + """
+        SELECT uid,at,incoming,body,delivery,incident FROM events
+        WHERE strpos(lower(body),lower(?))>0 AND (?::text IS NULL OR
+            (at,seq,uid)<(SELECT at,seq,uid FROM events WHERE uid=?))
+        ORDER BY at DESC,seq DESC,uid DESC LIMIT 41
+        """,
+        (*params, query.search, query.after, query.after),
+    ).fetchall()
+    if query.after and not rows:
+        raise HTTPException(409)
+    items = [
+        dict(
+            id=uid,
+            at=at,
+            text=body,
+            delivery=delivery,
+            incident=bool(incident),
+            author="Cliente" if incoming else "Equipe" if uid.startswith("h") else "Lívia",
+        )
+        for uid, at, incoming, body, delivery, incident in rows[:40]
+    ]
+    if delta:
+        boundary = next((i for i, item in enumerate(items) if item["id"] == query.head), None)
+        if boundary is None:
+            delta = False
+        else:
+            items = items[:boundary]
+    approved = None
+    if operator and reviewer and chat["pending"]:
+        key = digest(revision, chat["id"])
+        approved = suggestion(reviewer(key), key, row[3], chat["technical"])
+    return dict(
+        chat=chat,
+        delta=delta,
+        fingerprint=fingerprint,
+        items=items,
+        next=items[-1]["id"] if not delta and len(rows) > 40 else None,
+        suggestion=approved,
+    )
+
+
+def read(company, member, query, *, reviewer=None):
+    channel = getattr(company, "external_channel", None)
+    operator = member["role"] == "operator"
+    info = dict(company=company.profile.name, operator=operator)
+    if channel is None or channel.state.store.settings.ycloud_operation_mode != "continuous":
+        return dict(info, connected=False)
+    store = channel.state.store
+    if (
+        not store.pg
+        or store.pg.gate.store is not company
+        or store.pg.profile is not company.profile
+    ):
+        raise HTTPException(503)
+    journal = store.journal
+    if not journal.lock.acquire(blocking=False):
+        raise HTTPException(503)
+    try:
+        journal.refresh()
+        sender = store.settings.ycloud_phone
+        participants = list(store.settings.ycloud_participants)
+        if not sender or not participants:
+            raise HTTPException(503)
+        monthly = journal.monthly_budget_status()
+        active = (
+            store.active()
+            and (monthly is None or bool(monthly.get("available")))
+            and all(journal.permits_generation(p) for p in participants)
+        )
+        profile = store.pg.get()["id"]
+        # Recheck the seal even for an unchanged page. No cache bypasses the witness.
+        with store._connect() as db:
+            revision = digest(
+                member["company"],
+                journal.db_digest,
+                journal.control_revision,
+                profile,
+                active,
+                participants,
+                sender,
+            )
+            cursor = digest(revision, member, info, query.conversation, query.search, query.view)
+            if query.after and cursor != query.cursor:
+                raise HTTPException(409)
+            if not query.after and cursor == query.cursor and not reviewer:
+                return dict(unchanged=True, cursor=cursor)
+            params = (
+                participants,
+                sender,
+                query.conversation,
+                query.conversation,
+                sender,
+                sender,
+                sender,
+            )
+            data = (
+                history(db, query, params, active, revision, operator, reviewer)
+                if query.conversation
+                else listing(db, query, params, active)
+            )
+            return dict(info, **data, active=active, connected=True, cursor=cursor)
+    finally:
+        journal.lock.release()

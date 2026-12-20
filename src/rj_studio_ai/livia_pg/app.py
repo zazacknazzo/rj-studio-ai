@@ -19,7 +19,7 @@ from rj_studio_ai.livia_local.company_store import CompanyCapture, Settings
 from rj_studio_ai.livia_local.pipeline import Command, Pump, execute
 from rj_studio_ai.persistence import PersistenceUnavailable
 
-from . import identity
+from . import identity, inbox
 from .cluster import credentials, provision_db
 from .operation import intervene, overview, serve_gateway
 from .simulation import Simulator
@@ -321,6 +321,11 @@ def create_app(root: Path, *, channels=None):
     def state(request: Request):
         with access(request) as (store, member):
             return present(store, member, store.view())
+
+    @app.post("/api/inbox")
+    def reception(request: Request, form: inbox.Query):
+        with access(request) as (store, member):
+            return inbox.read(store, member, form)
 
     @app.post("/api/budget")
     def change_budget(request: Request, form: Budget):

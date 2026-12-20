@@ -43,3 +43,18 @@ Sem login Git local para push. Usar GitHub Git Data API em fast-forward
 com pai e SHA esperada, conferir fetch, árvore e ponta. Próximo passo
 `git fetch origin && git diff --stat origin/codex/livia-s35-postgres-aud01`
 e implementar consulta PostgreSQL exclusivamente pelo acesso autorizado.
+
+## CP2a · leitura PostgreSQL
+
+CP1 revisto em 121ec3c961544e7826b18161cd6cdeeebcf49c49 confirmado. #28 sem avanço.
+POST de consulta /api/inbox, sem mutação. Empresa e papel fixados por access.
+Escopo de participante e remetente, histórico 40 e lista 30, busca literal,
+fila por início e incidente por conversa. Canal de homologação só nos testes.
+A seleção inicial test_pg_inbox.py passou com PostgreSQL 17.7 isolado após
+remover tentativa duplicada de criar ID já gerado pelo trigger. Repetição
+ampliada em curso. Revisão de arquitetura pediu delta com reconciliação,
+orçamento e data de recebimento. Segurança pediu conferir vínculo do canal,
+incluído com teste de troca antes de repetir. Próximo passo na raiz,
+com PostgreSQL descartável provisionado conforme docs/operations/livia-pg.md,
+`LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_inbox.py`, depois conectar a UI.
+Sem provedor real de sugestões, sem controles novos, AUD-01 aberto e AR-02 restrito.
