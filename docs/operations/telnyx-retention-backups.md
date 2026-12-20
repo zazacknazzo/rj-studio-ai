@@ -76,10 +76,9 @@ correlacionável e não autoriza afirmar anonimização.
   ensaiadas com fixtures e log saneado. Consentimento/apagamento pendente não revivem
   silenciosamente por uma cópia antiga. Evidência de deploy e análise jurídica pendentes.
 
-Testes existentes reproduzíveis: test_telnyx_messages.py (purge/replay), 
+Testes existentes reproduzíveis: test_telnyx_messages.py (purge/replay),
 test_telnyx_submission.py (unknown/terminal purge/newlogicalkey),
 test_telnyx_sender_adversarial.py (MAC/keyreuse depois purge),
 test_telnyx_submission_migration.py e test_migrations.py (histórico/restore/FK).
 Os testes T13 recovery acrescentam snapshots anteriores aos fatos e inventário externo.
 Não somar contagens sobrepostas; resultados atuais no relatório A–P. CX01 continua aberto.
-

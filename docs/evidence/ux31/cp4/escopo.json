@@ -1,0 +1,31 @@
+{
+  "main": "af1c9eb862a4180ca6b9e537349e4f8abaa2bb29",
+  "base_integrada": "141cb34a961dac3cbc83e7f3c4388025a536643a",
+  "tree": "0024353bae00543a0a272619cd39dbbd8c3e1e3a",
+  "diff_sha256": "a31425a137bd33894c92dd661bc08be9c2070748704f07d5bb0f226ff5cb948d",
+  "commits": 305,
+  "arquivos": 798,
+  "areas": {
+    "raiz": 13,
+    ".github": 1,
+    ".scratch": 37,
+    "checks": 9,
+    "docs": 340,
+    "infra": 18,
+    "integrations": 8,
+    "knowledge": 3,
+    "preview": 19,
+    "requirements": 2,
+    "scripts": 40,
+    "src": 153,
+    "tests": 155
+  },
+  "contagem": {
+    "adições": 134644,
+    "remoções": 235,
+    "Python": 313,
+    "binários": 78,
+    "executáveis": 11
+  },
+  "patch_bytes": 13369363
+}

@@ -26,4 +26,3 @@ if ($LASTEXITCODE -ne 0 -or $consoleUrl.Count -ne 1 -or
     throw 'O painel nao respondeu. Os registros privados permanecem no Linux.'
 }
 Start-Process -FilePath $consoleUrl[0].Trim()
-

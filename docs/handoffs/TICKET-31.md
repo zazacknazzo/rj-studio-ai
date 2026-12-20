@@ -137,3 +137,15 @@ Antes de retomar, conferir as pontas e o registro na issue #31 para não repetir
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -c 'from rj_studio_ai.livia_pg import cluster; cluster.LOCAL.update(host="127.0.0.1",port=59544); import pytest; raise SystemExit(pytest.main())' tests/test_pg_inbox.py tests/test_pg_inbox_controls.py
 
 Na publicação deste checkpoint, resta verificar origin, integrar com dois pais, repetir as suítes, auditar a diferença integral e registrar as SHAs verificadas na [issue #31](https://github.com/zazacknazzo/rj-studio-ai/issues/31). O histórico remoto e o registro final indicam o que já foi concluído. Não alterar a instalação do proprietário.
+
+### Integração e auditoria da consolidação
+
+CP4 remoto a6b5e9ad65bd1b620525ec6e6e29beba23bfff9c. Merge da #31 na base da Lívia publicado em 141cb34a961dac3cbc83e7f3c4388025a536643a, pais a0bee62 e a6b5e9a. Conferido no GitHub em 0/0. [Testes repetidos](../evidence/ux31/cp4/integrada.json) e reversão do merge em clone descartável, com árvore idêntica à do primeiro pai. [Auditoria da consolidação](../evidence/ux31/Integracao.md).
+
+Para identificar a ponta efetivamente publicada e seus pais, verificar o comentário final da #31 e executar
+
+    git fetch origin && git ls-remote origin refs/heads/main refs/heads/codex/livia-s35-postgres-aud01 refs/heads/codex/livia-ux-conversas-pendencias
+    git show -s --format='%H %P %T' origin/main
+    git merge-base --is-ancestor 141cb34a961dac3cbc83e7f3c4388025a536643a origin/main
+
+Sem autorização de implantação. Preservar AUD-01, AR-02 e os sete commits isolados da #30.

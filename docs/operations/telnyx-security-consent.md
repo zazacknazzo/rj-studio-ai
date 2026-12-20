@@ -88,4 +88,3 @@ Fontes oficiais:
 [Meta Business Messaging Policy](https://whatsappbusiness.com/policy/),
 [Telnyx Coexistence](https://developers.telnyx.com/docs/messaging/whatsapp/coexistence),
 [Coexistence webhooks](https://developers.telnyx.com/docs/messaging/whatsapp/coexistence/webhooks).
-

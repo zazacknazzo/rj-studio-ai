@@ -82,4 +82,3 @@ não pode ser detectado por software que recebeu somente o estado antigo. Exige 
 não revertida, armazenamento/serviço independente com controles verificáveis ou suspensão
 operacional. Não ocultar essa impossibilidade com HMAC, schema, número maior no snapshot
 ou mais tabelas locais. Nenhuma dessas propriedades operacionais foi provada neste ticket.
-

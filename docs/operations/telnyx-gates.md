@@ -74,4 +74,3 @@ Telnyx e não autoriza por si só novos destinatários ou atendimento contínuo.
 3. Piloto e produção: NO-GO. Plano, CI e simulation_ready não autorizam execução.
 4. AUD01 só pode ser proposto para encerramento no ambiente correspondente depois
    de testar autoridade/witness/ledger/integração reais, inclusive falhas e rollback.
-

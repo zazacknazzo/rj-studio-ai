@@ -66,4 +66,3 @@ de outra conta. Registrar falhas/interrupções e comparar SHAs com origin sem f
 
 Sucesso do pipeline não concede autorização externa nem encerra AUD01/CX19 sozinho.
 RelatórioT13 e issue11 registram runs/SHAs/resultados observados e limites atuais.
-
