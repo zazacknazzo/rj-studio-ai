@@ -14,13 +14,67 @@ import {
 } from "./ui.js";
 
 function passwordField(title, fresh, optional = false) {
-  return `<label>${title}
-    <input type="password" name="password" id="password" ${optional ? "" : "required"}
-    ${fresh ? 'minlength="12" autocomplete="new-password"' : 'autocomplete="current-password"'} maxlength="128">
-    ${fresh ? "<small>Use de 12 a 128 caracteres.</small>" : ""}</label>`;
+  return `<div class="password-field">
+    <label for="password">${title}</label>
+    <div>
+      <input type="password" name="password" id="password" ${optional ? "" : "required"}
+        autocomplete="${fresh ? "new-password" : "current-password"}" maxlength="128"
+        ${fresh ? 'minlength="12" aria-describedby="password-help"' : ""}>
+      <button type="button" data-password aria-controls="password" aria-label="Mostrar senha">Mostrar</button>
+    </div>
+    ${fresh ? '<small id="password-help">Use de 12 a 128 caracteres.</small>' : ""}
+  </div>`;
 }
 
-export function login() {
+function prepareForm(form) {
+  const toggle = form.querySelector("[data-password]");
+  if (toggle) {
+    const password = form.elements.password;
+    toggle.onclick = () => {
+      const hidden = password.type === "password";
+      password.type = hidden ? "text" : "password";
+      toggle.textContent = hidden ? "Ocultar" : "Mostrar";
+      toggle.setAttribute("aria-label", toggle.textContent + " senha");
+    };
+    form.addEventListener("submit", () => {
+      if (password.type === "text") toggle.click();
+    });
+  }
+  form.addEventListener("input", ({ target }) => target.setCustomValidity(""));
+  form.addEventListener(
+    "invalid",
+    ({ target }) => {
+      const field = target.name;
+      const hint = {
+        email: "Informe um e-mail válido, como nome@empresa.com.",
+        name: "Informe o nome da empresa.",
+        password:
+          target.minLength === 12
+            ? "Use de 12 a 128 caracteres."
+            : "Digite sua senha.",
+        code: "Digite o código de recuperação.",
+        company: "Selecione a empresa desta pessoa.",
+        limit: "Informe um número inteiro entre 1 e 10.000.",
+      }[field];
+      if (hint) target.setCustomValidity(hint);
+    },
+    true,
+  );
+}
+
+export function login(context = "unknown") {
+  const access =
+    context === "demo"
+      ? [
+          "Demonstração",
+          "Use apenas dados fictícios. Nenhuma mensagem será enviada pelo WhatsApp.",
+        ]
+      : context === "live"
+        ? [
+            "Atendimento da empresa",
+            "Use sua própria conta e saia ao terminar para proteger os dados dos clientes.",
+          ]
+        : ["Acesso da equipe", "Use sua própria conta e saia ao terminar."];
   let email = "";
   let busy = false;
   function show(mode, message = "") {
@@ -35,23 +89,24 @@ export function login() {
     document.title = submit + " · Lívia";
     main.innerHTML = `<form class="stack" id="auth" method="post">
       <div>
-        <h1>${signIn ? "Acesse sua conta" : "Recuperar acesso"}</h1>
+        <h1>${signIn ? "Acesse sua conta" : reset ? "Crie uma nova senha" : "Recupere seu acesso"}</h1>
         <p>${
           signIn
-            ? "Entre para acompanhar o atendimento."
+            ? "Entre com o e-mail cadastrado pela sua equipe."
             : forgot
-              ? "Informe o e-mail da sua conta para receber o código de acesso."
-              : "Se a conta existir, consulte a pasta privada mail neste Mac. O código expira em 15 minutos."
+              ? "Informe o e-mail da sua conta. Depois, peça o código a quem administra o acesso."
+              : "Use o código fornecido por quem administra o acesso. Ele vale por 15 minutos."
         }</p>
       </div>
       ${message ? `<p class="hint" role="status">${safe(message)}</p>` : ""}
-      <label>E-mail<input name="email" id="email" type="email" value="${safe(email)}" maxlength="200" autocomplete="username" required></label>
-      ${reset ? '<label>Código de recuperação<input id="code" name="code" required autocomplete="one-time-code"></label>' : ""}
+      <label>E-mail<input name="email" id="email" type="email" value="${safe(email)}" maxlength="200" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      ${reset ? '<label>Código de recuperação<input id="code" name="code" maxlength="128" required autocomplete="one-time-code" autocapitalize="none" spellcheck="false"></label>' : ""}
       ${forgot ? "" : passwordField(reset ? "Nova senha" : "Senha", reset)}
       <p role="alert" class="error"></p>
-      <button class="primary">${submit}</button>
-      <button type="button" data-step="${signIn ? "forgot" : "login"}">${signIn ? "Esqueci minha senha" : "Voltar para entrar"}</button>
+      <button type="submit" class="primary">${submit}</button>
       ${forgot ? '<button type="button" data-step="reset">Já tenho um código</button>' : ""}
+      ${reset ? '<button type="button" data-step="forgot">Solicitar outro código</button>' : ""}
+      <button type="button" data-step="${signIn ? "forgot" : "login"}">${signIn ? "Esqueci minha senha" : "Voltar para entrar"}</button>
     </form>
     <aside class="access-art status">
       <div class="voice">${Array.from(
@@ -60,15 +115,21 @@ export function login() {
           `<svg viewBox="0 0 300 130" preserveAspectRatio="none" aria-hidden="true">
         <path d="M-1 ${100 - i * 3} C80 ${120 - i * 7} 94 ${-65 + i * 9} 160 ${57 + i * 3} S246 ${138 - i * 8} 301 ${22 + i * 4}"/></svg>`,
       ).join("")}</div>
-      <h2>Ambiente local</h2><p>Use apenas informações fictícias. As mensagens de teste ficam neste Mac.</p>
+      <h2>${access[0]}</h2><p>${access[1]}</p>
     </aside>`;
     const form = main.querySelector("form");
+    prepareForm(form);
+    const action = form.querySelector(".primary");
+    const focusStep = () => {
+      const title = form.querySelector("h1");
+      title.tabIndex = -1;
+      title.focus();
+    };
     form.querySelectorAll("[data-step]").forEach((button) => {
       button.onclick = () => {
         if (busy) return;
         email = form.elements.email.value;
         show(button.dataset.step);
-        main.focus();
       };
     });
     form.onsubmit = async (event) => {
@@ -77,30 +138,63 @@ export function login() {
       const data = Object.fromEntries(new FormData(form));
       email = data.email.trim();
       if (reset) data.code = data.code.trim();
+      if (reset && !data.code) {
+        form.elements.code.focus();
+        return feedback("Digite o código de recuperação.");
+      }
+      action.textContent = signIn
+        ? "Entrando…"
+        : forgot
+          ? "Solicitando código…"
+          : "Alterando senha…";
       busy = true;
       form.inert = true;
       try {
         const result = await request(mode, data);
-        if (signIn) return startSession(result.token);
+        if (signIn) {
+          if (!result?.token) throw new Error();
+          return startSession(result.token);
+        }
+        if (!result?.ok) throw new Error();
         if (forgot) show("reset");
         else show("login", "Senha alterada. Entre com a nova senha.");
       } catch (error) {
-        feedback(
-          reset && ["400", "401", "403", "422"].includes(error.message)
-            ? "Confira o código e a nova senha. Solicite outro código se ele expirou."
-            : explain(error),
-        );
+        const invalid = ["400", "401", "422"].includes(error.message);
+        const message =
+          error.message === "429"
+            ? "Muitas tentativas. Aguarde um minuto e tente novamente."
+            : invalid && reset
+              ? "Confira o e-mail, o código e a nova senha. Se o código expirou, solicite outro."
+              : invalid && signIn
+                ? "Confira o e-mail e a senha e tente novamente."
+                : invalid
+                  ? "Confira o e-mail da sua conta e tente novamente."
+                  : reset
+                    ? "Não conseguimos confirmar a alteração. Tente entrar com a nova senha."
+                    : "Não foi possível continuar. Confira sua conexão e tente novamente.";
+        form.inert = false;
+        if (invalid)
+          (reset
+            ? form.elements.code
+            : signIn
+              ? form.elements.password
+              : form.elements.email
+          ).focus();
+        else action.focus();
+        feedback(message);
       } finally {
         busy = false;
         form.inert = false;
+        action.textContent = submit;
       }
     };
+    if (!signIn || message) focusStep();
   }
   const message =
     route() === "expired"
       ? "Sua sessão terminou. Entre novamente."
       : route() === "uncertain"
-        ? "Você saiu deste navegador. O servidor não confirmou a revogação da sessão."
+        ? "Você saiu deste navegador. Não conseguimos confirmar o encerramento do acesso. Avise quem administra sua conta."
         : "";
   history.replaceState(null, "", "/");
   show("login", message);
@@ -108,7 +202,6 @@ export function login() {
 
 export function admin() {
   const tabs = { empresas: "Empresas", usuarios: "Usuários" };
-  document.querySelector(".demo").textContent = "Administração · Sair";
   document.querySelector(".brand").href = "#empresas";
   let data;
   let busy = false;
@@ -133,9 +226,9 @@ export function admin() {
       <p class="intro">${
         people
           ? names.size
-            ? "Cada pessoa tem acesso a uma empresa. Mudanças de acesso encerram a sessão atual."
+            ? "Cada pessoa acessa uma empresa. Ao editar uma conta, você encerra as sessões dessa pessoa."
             : 'Antes de criar usuários, <a href="#empresas">cadastre uma empresa</a>.'
-          : "O limite conta as tentativas de geração da simulação, inclusive as que falharam. Sem cobrança."
+          : "A pausa e o limite desta tela valem apenas para as simulações. O atendimento pelo WhatsApp é gerenciado em Conexões."
       }</p>
       <div class="section-title"><h2>${rows.length} ${rows.length === 1 ? (people ? "conta" : "empresa") : people ? "contas" : "empresas"}</h2>
         <button data-action="refresh">Atualizar</button></div>
@@ -146,6 +239,8 @@ export function admin() {
               const label = people ? item.email : item.name;
               const inactive = people ? !item.active : item.paused;
               const unavailable = !people && item.used == null;
+              const limited =
+                !people && !unavailable && item.used >= item.limit;
               const badge = unavailable
                 ? "Indisponível"
                 : people
@@ -154,17 +249,21 @@ export function admin() {
                     : "Ativo"
                   : inactive
                     ? "Pausada"
-                    : "Ativa";
+                    : limited
+                      ? "Limite atingido"
+                      : "Ativa";
               const detail = people
                 ? item.role === "admin"
                   ? "Administrador da plataforma"
-                  : `${item.role === "reader" ? "Leitura" : "Operação"} · ${safe(names.get(item.company))}`
-                : `${item.used ?? "—"} de ${item.limit} tentativas${item.summary ? " · Com resumo" : ""}`;
+                  : `${item.role === "reader" ? "Somente leitura" : "Operação"} · ${safe(names.get(item.company))}`
+                : unavailable
+                  ? "Atualize a lista para consultar o uso."
+                  : `${item.used} de ${item.limit} ${item.limit === 1 ? "tentativa" : "tentativas"}${item.summary ? " · Com resumo" : ""}`;
               return `<div class="admin-row">
               <div><strong>${safe(label)}</strong>
               <p>${detail}</p>
               ${!people && item.used != null ? `<progress max="${item.limit}" value="${item.used}" aria-label="Uso de ${safe(label)}"></progress>` : ""}</div>
-              <span class="tag ${inactive ? "caution" : ""}">${badge}</span>
+              <span class="tag ${inactive || limited || unavailable ? "caution" : ""}">${badge}</span>
               ${!unavailable && item.role !== "admin" ? `<button data-edit="${i}" aria-label="Editar ${safe(label)}">Editar</button>` : ""}
             </div>`;
             })
@@ -173,7 +272,7 @@ export function admin() {
           <p>${people ? "Aqui aparecerão as contas da sua equipe." : "Comece cadastrando uma empresa para criar os acessos da equipe."}</p></div>`
         }
       </div><p role="alert" class="error"></p>`;
-    main.querySelector('[data-action="refresh"]').onclick = refresh;
+    main.querySelector('[data-action="refresh"]').onclick = () => refresh(true);
     main.querySelector('[data-action$="-new"]').onclick = () => edit(people);
     main.querySelectorAll("[data-edit]").forEach((button) => {
       button.onclick = () => edit(people, rows[button.dataset.edit]);
@@ -181,6 +280,7 @@ export function admin() {
   }
 
   function edit(people, item) {
+    if (busy) return;
     const type = people ? "user" : "company";
     const title = people
       ? item
@@ -191,69 +291,170 @@ export function admin() {
         : "Criar empresa";
     modal(
       title,
-      `<form class="stack" id="${type}" method="post">
+      `<form class="stack account-form" id="${type}" method="post">
       ${
         people
           ? `
-        <label>E-mail<input type="email" name="email" value="${safe(item?.email)}" autocomplete="off" maxlength="200" required ${item ? "readonly" : ""}></label>
+        <label>E-mail<input type="email" name="email" value="${safe(item?.email)}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" required ${item ? "readonly" : ""}></label>
         <label>Empresa<select name="company" required>
+            <option value="">Selecione a empresa</option>
             ${data.companies.map((c) => `<option value="${safe(c.key)}" ${item?.company === c.key ? "selected" : ""}>${safe(c.name)}</option>`).join("")}
         </select></label>
-        <label>Permissão<select name="role">
-          <option value="reader">Leitura</option>
+        <label>Permissão<select name="role" aria-describedby="role-help">
+          <option value="reader">Somente leitura</option>
           <option value="operator" ${item?.role === "operator" ? "selected" : ""}>Operação</option>
-        </select><small>Operadores podem responder, alterar e publicar conteúdo.</small></label>
+        </select><small id="role-help">Quem tem acesso de operação pode responder a clientes, editar e publicar conteúdo.</small></label>
         ${passwordField(item ? "Nova senha (opcional)" : "Senha inicial", true, Boolean(item))}
-        <label class="check"><input type="checkbox" name="active" ${item?.active === false ? "" : "checked"}>Acesso ativo</label>
-        <small>Desmarque para revogar o acesso.</small>`
+        <label class="check"><input type="checkbox" name="active" ${item?.active === false ? "" : "checked"}>Permitir acesso à conta</label>`
           : `
         <label>Nome da empresa<input name="name" value="${safe(item?.name)}" maxlength="80" required></label>
-        <label>Limite de tentativas<input type="number" name="limit" min="1" max="10000" value="${item?.limit ?? 100}" required></label>
-        <label class="check"><input type="checkbox" name="summary" ${item?.summary ? "checked" : ""}>Resumo de mensagens</label>
-        <label class="check"><input type="checkbox" name="paused" ${item?.paused ? "checked" : ""}>Pausar automação</label>
-        <small>Ao retomar, a Lívia atende apenas novas mensagens.</small>`
+        <label>Limite de respostas simuladas<input type="number" inputmode="numeric" name="limit" min="1" max="10000" value="${item?.limit ?? 100}" aria-describedby="limit-help" required>
+          <small id="limit-help">Cada tentativa conta, mesmo quando a Lívia não consegue responder. Não há cobrança.</small></label>
+        <label class="check"><input type="checkbox" name="summary" ${item?.summary ? "checked" : ""}>Mostrar resumo das mensagens</label>
+        <div><label class="check"><input type="checkbox" name="paused" ${item?.paused ? "checked" : ""}>Pausar a simulação</label>
+          <small>Ao retomar, a Lívia só responde a novas mensagens.</small></div>`
       }
-      <button class="primary">${item ? "Salvar alterações" : title}</button>
-    </form>`,
+      <button type="submit" class="primary">${item ? "Revisar alterações" : title}</button>
+      <button type="button" data-action="close">Cancelar</button>
+    </form>
+    <section hidden class="account-review" aria-label="Revisão das alterações"></section>`,
     );
     const form = dialog.querySelector("form");
-    form.onsubmit = async (event) => {
+    const review = dialog.querySelector(".account-review");
+    const heading = dialog.querySelector("#dialog-title");
+    const submit = form.querySelector(".primary");
+    prepareForm(form);
+    function back() {
+      review.hidden = true;
+      form.hidden = false;
+      heading.textContent = title;
+      submit.focus();
+    }
+    function confirmEdit(body) {
+      const changes = [];
+      if (people) {
+        if (item.company !== body.company)
+          changes.push(
+            "Empresa alterada para " +
+              form.elements.company.selectedOptions[0].text +
+              ".",
+          );
+        if (item.role !== body.role)
+          changes.push(
+            body.role === "reader"
+              ? "Acesso limitado à leitura."
+              : "Permissão para responder, editar e publicar.",
+          );
+        if (body.password) changes.push("A senha atual será substituída.");
+        if (item.active !== body.active)
+          changes.push(
+            body.active ? "Acesso reativado." : "A pessoa perderá o acesso.",
+          );
+      } else {
+        if (item.name !== body.name)
+          changes.push("Novo nome da empresa — " + body.name);
+        if (item.summary !== body.summary)
+          changes.push(
+            body.summary
+              ? "Exibir o resumo das mensagens."
+              : "Ocultar o resumo das mensagens.",
+          );
+        if (item.limit !== body.limit)
+          changes.push(
+            `Limite de tentativas na simulação de ${item.limit} para ${body.limit}.`,
+          );
+        if (item.paused !== body.paused)
+          changes.push(
+            body.paused
+              ? "A Lívia deixará de responder na simulação."
+              : "A Lívia poderá responder a novas mensagens na simulação.",
+          );
+        if (body.limit <= item.used && changes.length)
+          changes.push(
+            "O limite já foi atingido. A simulação ficará sem novas respostas.",
+          );
+      }
+      if (!changes.length)
+        return feedback("Não houve alterações para salvar.", dialog);
+      heading.textContent = "Confirmar alterações?";
+      review.innerHTML = `<strong>${safe(people ? item.email : item.name)}</strong>
+        <ul>${changes.map((line) => `<li>${safe(line)}</li>`).join("")}</ul>
+        <p>${people ? "As sessões desta pessoa serão encerradas." : "A pausa e o limite da simulação não alteram o WhatsApp."}</p>
+        <button type="button" class="primary">Salvar alterações</button>
+        <button type="button" data-back>Voltar à edição</button>`;
+      const apply = review.querySelector(".primary");
+      apply.onclick = () => save(body, apply);
+      const cancel = review.querySelector("[data-back]");
+      cancel.onclick = back;
+      form.hidden = true;
+      review.hidden = false;
+      dialog.scrollTop = 0;
+      cancel.focus();
+    }
+    form.onsubmit = (event) => {
       event.preventDefault();
       if (busy) return;
+      dialog.querySelector(".error").textContent = "";
       const body = Object.fromEntries(new FormData(form));
       if (item) body.revision = item.revision;
       if (people) {
         body.active = form.elements.active.checked;
         if (!body.password) delete body.password;
       } else {
+        body.name = body.name.trim();
+        if (!body.name) {
+          form.elements.name.focus();
+          return feedback("Informe o nome da empresa.", dialog);
+        }
         if (item) body.key = item.key;
         body.limit = Number(body.limit);
         body.paused = form.elements.paused.checked;
         body.summary = form.elements.summary.checked;
       }
+      if (item) confirmEdit(body);
+      else save(body, submit);
+    };
+    async function save(body, button) {
+      if (busy || !dialog.open || !form.isConnected) return;
       busy = true;
-      form.inert = true;
+      const original = button.textContent;
+      button.textContent = "Salvando…";
+      button.parentElement.inert = true;
       try {
-        await request("admin/" + type, body);
-        dialog.close();
+        const result = await request("admin/" + type, body);
+        if (!result?.ok) throw new Error();
+        if (form.isConnected) dialog.close();
         announce(people ? "Acesso salvo." : "Empresa salva.");
-        await refresh();
+        await refresh(true);
       } catch (error) {
+        if (!form.isConnected || !dialog.open) return;
+        button.parentElement.inert = false;
+        if (item) back();
+        const duplicate = people
+          ? "Este e-mail já pode estar em uso. Confira a lista de usuários."
+          : "Confira se já existe uma empresa com esse nome.";
         feedback(
           error.message === "409"
-            ? "Registro existente ou alterado. Feche a janela e use Atualizar para revisar."
+            ? item
+              ? "Não foi possível salvar. Feche esta janela e atualize a lista para conferir os dados."
+              : duplicate
             : explain(error),
           dialog,
         );
+        if (!item) form.elements[people ? "email" : "name"].focus();
       } finally {
         busy = false;
-        form.inert = false;
+        button.textContent = original;
+        if (button.isConnected) button.parentElement.inert = false;
       }
-    };
+    }
   }
-  async function refresh() {
+  async function refresh(restoreFocus = false) {
     const id = ++seq;
     main.inert = true;
+    main.setAttribute("aria-busy", "true");
+    const action = main.querySelector('[data-action="refresh"]');
+    if (action) action.textContent = "Atualizando…";
     try {
       const next = await request("admin");
       if (id !== seq) return;
@@ -264,11 +465,21 @@ export function admin() {
       if (!data) {
         main.innerHTML =
           '<h1>Administração</h1><p class="error" role="alert"></p><button>Atualizar</button>';
-        main.querySelector("button").onclick = refresh;
+        main.querySelector("button").onclick = () => refresh(true);
       }
-      feedback(explain(error));
+      feedback(
+        data
+          ? "Não foi possível atualizar. Você está vendo os últimos dados disponíveis. Confira sua conexão e atualize a lista."
+          : explain(error),
+      );
     } finally {
-      if (id === seq) main.inert = false;
+      if (id === seq) {
+        if (action) action.textContent = "Atualizar";
+        main.inert = false;
+        main.removeAttribute("aria-busy");
+        if (restoreFocus && !dialog.open)
+          (main.querySelector('[data-action="refresh"]') || main).focus();
+      }
     }
   }
   window.addEventListener("hashchange", () => {

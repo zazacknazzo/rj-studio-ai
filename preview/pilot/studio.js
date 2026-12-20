@@ -56,6 +56,8 @@ const active = () =>
 const different = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
 const dirty = () => state && different(draft, state.draft);
 
+export const hasChanges = () => Boolean(dirty() || busy);
+
 export async function studio(key, allowed, revision) {
   // Conversation polling and hash navigation must not replace an editor in use.
   if (main.querySelector(".studio")?.id === key) {

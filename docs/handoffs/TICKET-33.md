@@ -12,3 +12,7 @@ Após conferir a ponta, reproduzir em clone sem credenciais com cluster descart�
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -c 'from rj_studio_ai.livia_pg import cluster; cluster.LOCAL.update(host="127.0.0.1",port=59433); import pytest; raise SystemExit(pytest.main())' -o addopts= -q tests/test_pg_gateway.py::test_manual_reply
 
 Parar em divergência ou alterações de outra conta. Conferir árvore e SHA após cada publicação normal. Obter SHA atual em origin e na issue.
+
+## CP1
+
+CP0 remoto conferido em ef78b977d706d1f759b2409203685a181e2b89be. Variáveis compartilhadas, foco, movimento reduzido, acesso por contexto, perfil, saída e revisão administrativa. O modo público do acesso é informativo. A autorização continua no servidor. Resumo mensal estruturado dos mesmos valores já disponíveis no painel autenticado. Adaptador da #31 separado da operação. Chromium em 1366 e 320 com entrada, recuperação, conta, administração e cadastros, sem rolagem horizontal. Corrigido o empilhamento dos dados no perfil estreito. Sintaxe JS e Ruff verificados. CP2 em andamento, incluindo integração do CSS na caixa, formulários, textos, filas e revisão conjunta. Na retomada conferir divergência e repetir o teste de resposta humana acima. Reexecutar a suíte PG após estabilizar o adaptador.

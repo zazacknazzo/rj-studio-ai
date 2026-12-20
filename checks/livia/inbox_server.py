@@ -63,6 +63,7 @@ async def guard(req, call_next):
         "/api/inbox/receipt",
         "/inbox.html",
         "/inbox.css",
+        "/design.css",
         "/inbox.js",
         "/ui.js",
         "/livia.svg",

@@ -1,21 +1,56 @@
-import { main, dialog, signedIn, leave, request, explain, safe } from "./ui.js";
+import {
+  main,
+  dialog,
+  signedIn,
+  leave,
+  request,
+  explain,
+  safe,
+  modal,
+  icon,
+} from "./ui.js";
 import { login, admin } from "./account.js";
 import { operate } from "./operations.js";
+import { hasChanges } from "./studio.js";
 
+const account = document.querySelector("[data-action=profile]");
+const roles = {
+  admin: "Administração",
+  operator: "Operação",
+  reader: "Somente leitura",
+};
+let identity;
 document.addEventListener("click", (event) => {
   const action = event.target.closest("button")?.dataset.action;
+  if (action === "profile" && identity) {
+    modal(
+      "Minha conta",
+      `
+      <dl class="profile">
+        <div><dt>E-mail</dt><dd>${safe(identity.email)}</dd></div>
+        <div><dt>Acesso</dt><dd>${roles[identity.role]}</dd></div>
+        ${identity.role !== "admin" ? `<div><dt>Empresa</dt><dd>${safe(account.querySelector("b").textContent)}</dd></div>` : ""}
+      </dl>
+      ${hasChanges() ? '<p class="error">Ao sair, você perderá as alterações que ainda não salvou.</p>' : ""}
+      <div class="decision"><button data-action="close" autofocus>Voltar</button>
+      <button class="primary" data-action="logout">Sair da conta</button></div>`,
+    );
+  }
   if (action === "logout") leave(true);
   if (action === "skip") main.focus();
   if (action === "close") dialog.close();
 });
 
 async function init() {
-  if (!signedIn) return login();
-  const button = document.querySelector(".demo");
-  button.hidden = false;
+  if (!signedIn) {
+    const context = await request("context").catch(() => null);
+    return login(context?.mode);
+  }
   try {
-    const identity = await request("me");
+    identity = await request("me");
     document.body.classList.remove("welcome");
+    account.hidden = false;
+    account.innerHTML = `<b>${identity.role === "admin" ? "Minha conta" : roles[identity.role]}</b>${icon("usuarios")}`;
     if (identity.role === "admin") admin();
     else operate();
   } catch (error) {

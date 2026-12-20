@@ -224,6 +224,13 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
                 request.state.inbox_expired = expired
             yield pump.store, member
 
+    @app.get("/api/context")
+    def context():
+        # Only identifies the sign-in screen. Never use this to authorize actions.
+        return {"mode": "live" if channels is not None else "demo"}
+
+    panel = bool(getattr(rehearsal, "panel", False))
+
     def present(store, member, data):
         writable = member["role"] == "operator"
         # This listener is the offline environment, never a credential or webhook API.
@@ -241,7 +248,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
                 ["Última confirmação externa", "Sem evidência de operação real."],
             ]
         )
-        channel = getattr(store, "external_channel", None)
+        channel = None if rehearsal else getattr(store, "external_channel", None)
         if channel is None:
             data["reviews"]["conexoes"].append(
                 [
@@ -281,6 +288,13 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
                             used = monthly["reserved_microbrl"] / 1e6
                             limit = monthly["limit_microbrl"] / 1e6
                             alert = monthly.get("alert_percent", 0)
+                            data["real"]["monthly"] = {
+                                "period": monthly["period"],
+                                "reserved": used,
+                                "limit": limit,
+                                "available": bool(monthly["available"]),
+                                "alert": alert,
+                            }
                             rows.append(
                                 [
                                     "Orçamento real · " + monthly["period"],
@@ -326,6 +340,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
         return dict(
             data,
             operational=channels is not None,
+            rehearsal=panel,
             summary=writable and store.settings.summary,
             writable=writable,
             company=store.profile.name,
@@ -346,7 +361,10 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
     def reception(request: Request, form: inbox.Query):
         with access(request) as (store, member):
             if rehearsal:
-                return rehearsal.read(store, member, form)
+                result = rehearsal.read(store, member, form)
+                if panel:
+                    result["panel"] = True
+                return result
             return inbox.read(store, member, form, live=channels is not None)
 
     if channels is not None:
@@ -364,7 +382,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
     @app.post("/api/budget")
     def change_budget(request: Request, form: Budget):
         with access(request, True) as (store, member):
-            channel = getattr(store, "external_channel", None)
+            channel = None if rehearsal else getattr(store, "external_channel", None)
             if channel:
                 j = channel.state.journal
                 if not j.lock.acquire(blocking=False):
@@ -386,7 +404,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
         if action not in ("pause", "resume", "take", "return", "resolve"):
             raise HTTPException(404)
         with access(request, True) as (store, member):
-            channel = getattr(store, "external_channel", None)
+            channel = None if rehearsal else getattr(store, "external_channel", None)
             if not channel or channel.state.store.settings.ycloud_operation_mode != "continuous":
                 raise HTTPException(409)
             journal = channel.state.journal

@@ -22,6 +22,7 @@ export const route = () => location.hash.slice(1).split("/")[0] || "inicio";
 
 export function startSession(token) {
   if (!token || ended) return;
+  sessionStorage.removeItem("livia.open");
   sessionStorage.removeItem("livia.drafts");
   sessionStorage.setItem(key, token);
   location.replace("/");
@@ -41,6 +42,7 @@ window.addEventListener("pageshow", (e) => {
 export async function leave(revoke = false) {
   if (ended) return;
   scrub();
+  sessionStorage.removeItem("livia.open");
   sessionStorage.removeItem("livia.drafts");
   sessionStorage.removeItem(key);
   let result = "expired";
@@ -108,7 +110,7 @@ export function explain(error) {
       422: "Revise os campos e tente novamente.",
       429: "Muitas tentativas. Aguarde alguns minutos.",
     }[error.message] ||
-    "Sem confirmação do servidor local. Confira os dados antes de repetir."
+    "Não foi possível confirmar a ação. Verifique sua conexão e confira os dados antes de tentar de novo."
   );
 }
 
@@ -116,7 +118,9 @@ export function modal(title, content) {
   dialog.innerHTML = `<div class="section-title"><h2 id="dialog-title">${safe(title)}</h2>
     <button data-action="close" aria-label="Fechar">${icon("close")}</button></div>
     ${content}<p class="error" role="alert"></p>`;
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  dialog.querySelector("[autofocus]")?.focus();
 }
 
 export function feedback(message, target = main) {

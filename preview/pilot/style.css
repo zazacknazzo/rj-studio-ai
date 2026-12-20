@@ -5,7 +5,6 @@
 }
 :root {
   --accent: #105042;
-  --stroke: #8b9d95;
 }
 body {
   overflow-wrap: anywhere;
@@ -106,7 +105,7 @@ h2 + p {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-  max-width: 75%;
+  max-width: 100%;
   font-weight: 600;
 }
 #notice:not(:empty) {
@@ -594,4 +593,240 @@ summary {
 .modules button[aria-pressed="true"]:hover {
   color: var(--pine);
   background: #cfe7d8;
+}
+
+:root {
+  font-family: var(--font);
+}
+body:not(.welcome) .demo {
+  max-width: min(56%, 240px);
+  gap: 10px;
+  color: var(--pine);
+}
+.demo svg {
+  width: 20px;
+  height: 20px;
+}
+h1 {
+  font-family: var(--display);
+  letter-spacing: -0.037em;
+}
+h2 {
+  letter-spacing: -0.023em;
+}
+.heading {
+  align-items: center;
+}
+.stack,
+.split,
+.feed {
+  gap: 16px;
+}
+.panel {
+  box-shadow: none;
+}
+input:not([type="checkbox"]),
+select,
+.stack textarea {
+  font-family: var(--font);
+  background: white;
+  border-radius: 10px;
+}
+input::placeholder,
+textarea::placeholder {
+  font-weight: 400;
+}
+button,
+a[role="button"] {
+  border-radius: 10px;
+}
+button[aria-label="Fechar"] {
+  min-width: 44px;
+  justify-content: center;
+}
+dialog {
+  max-height: 90vh;
+  max-height: 90dvh;
+}
+dialog .section-title {
+  flex-wrap: nowrap;
+}
+dialog .section-title h2 {
+  font-size: 21px;
+}
+dialog button:not(.primary, .danger) {
+  color: var(--pine);
+}
+dialog .decision {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 24px;
+}
+dialog .decision button {
+  width: auto;
+  margin: 0;
+  padding-inline: 16px;
+}
+.profile {
+  display: grid;
+  gap: 0;
+  color: var(--ink);
+  border: none;
+  padding: 0;
+}
+.profile div {
+  align-items: baseline;
+  gap: 8px;
+  border-bottom: 1px solid var(--rule);
+  padding: 12px 0;
+}
+.profile dd {
+  font-size: 15px;
+  text-align: end;
+}
+.profile dt {
+  flex: none;
+  color: var(--muted);
+}
+nav .count {
+  font-size: 12px;
+}
+nav a,
+.more a {
+  min-height: 46px;
+}
+nav a svg {
+  width: 20px;
+  height: 20px;
+}
+@media (min-width: 760px) {
+  body {
+    --rail: 198px;
+  }
+  header {
+    padding: 24px;
+  }
+  nav {
+    top: 83px;
+    gap: 4px;
+    padding-top: 12px;
+  }
+  nav a,
+  nav .secondary {
+    padding: 12px;
+  }
+  nav a:nth-child(4) {
+    margin-top: 18px;
+  }
+  body:not(.welcome) .demo {
+    bottom: 20px;
+    left: 16px;
+    width: calc(var(--rail) - 32px);
+  }
+  .heading {
+    margin-bottom: 24px;
+  }
+  main {
+    padding-top: 36px;
+  }
+}
+@media (min-width: 1050px) {
+  body {
+    --rail: 220px;
+  }
+  .split {
+    gap: 24px;
+  }
+}
+@media (max-width: 759px) {
+  html {
+    scroll-padding-block: 16px calc(88px + var(--safe));
+  }
+  body:not(.welcome) header {
+    padding-block: 10px;
+  }
+  body:not(.welcome) .demo {
+    font-size: 14px;
+  }
+  nav a {
+    font-size: 12px;
+  }
+  nav a .count {
+    right: max(0px, calc(50% - 32px));
+  }
+}
+@media (max-width: 360px) {
+  nav a {
+    font-size: 11px;
+  }
+  .brand {
+    font-size: 25px;
+  }
+}
+
+/* Acesso e administração */
+.password-field,
+.account-form .check + small {
+  display: grid;
+  gap: 6px;
+}
+.password-field > div {
+  position: relative;
+}
+.password-field input#password {
+  padding-right: 5.5rem;
+}
+.password-field [data-password] {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--pine);
+  padding-inline: 10px;
+  font-size: 14px;
+}
+#auth [data-step] + [data-step] {
+  margin-top: -14px;
+}
+.account-form.stack {
+  gap: 12px;
+}
+.account-form label.check {
+  display: flex;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.account-form input[type="checkbox"] {
+  flex: none;
+}
+.account-form input[readonly] {
+  color: var(--muted);
+  border-color: var(--rule);
+}
+.account-review ul {
+  padding-inline-start: 20px;
+  margin-block: 12px;
+}
+.account-review li + li {
+  margin-top: 6px;
+}
+.account-review button {
+  width: 100%;
+  justify-content: center;
+}
+.account-form[hidden] {
+  display: none;
+}
+@media (max-width: 440px) {
+  .profile div {
+    display: grid;
+    gap: 4px;
+  }
+  .profile dd {
+    text-align: start;
+  }
 }

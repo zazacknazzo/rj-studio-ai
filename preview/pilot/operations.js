@@ -332,7 +332,7 @@ export function operate() {
       return;
     }
     document.querySelector(".demo").innerHTML =
-      `<b>${safe(snapshot.company)}</b> · Sair`;
+      `<b>${safe(snapshot.company)}</b>${icon("usuarios")}`;
     document.title =
       (current?.name || pages[key]) + " · Lívia · " + snapshot.company;
     const intro = `<div class="heading"><h1>${pages[key]}</h1>

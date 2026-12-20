@@ -1,0 +1,89 @@
+/* Shared primitives. Layout and type density belong to each surface. */
+:root {
+  --paper: #f7f8f5;
+  --card: #fff;
+  --ink: #192e29;
+  --muted: #50655e;
+  --rule: #dfe6e0;
+  --pine: #135647;
+  --mint: #e0efe6;
+  --wait: #804310;
+  --sand: #fbefd8;
+  --danger: #922e22;
+  --stroke: #788c84;
+  --focus: #137361;
+  --font: "Avenir Next", "Segoe UI", sans-serif;
+  --display: Georgia, serif;
+  --radius: 16px;
+  --press: 90ms;
+  --reveal: 180ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --safe: env(safe-area-inset-bottom, 0px);
+  -webkit-font-smoothing: antialiased;
+}
+time,
+dd,
+progress,
+.count,
+.wait,
+.amount,
+#count,
+#stamp {
+  font-variant-numeric: tabular-nums;
+}
+button,
+a,
+summary,
+select {
+  touch-action: manipulation;
+  transition:
+    background-color var(--press),
+    color var(--press),
+    filter var(--press);
+}
+button:active:not(:disabled),
+a:active {
+  transform: none;
+  filter: brightness(0.92);
+}
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px white;
+}
+dialog {
+  overscroll-behavior: contain;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: rgb(12 41 33 / 38%);
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] {
+    animation: reveal var(--reveal) var(--ease);
+  }
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
