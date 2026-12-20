@@ -175,3 +175,16 @@ O diário autenticado mantém hashes de tentativa e aceite. O texto aceito integ
 Validação em dados sintéticos. 77 testes PostgreSQL, mais 9 de gateway e recepção repetidos após incluir a recuperação por evento. 32 testes do Worker e 244 de canal e automação no Linux sem rede. No macOS faltou prlimit para o teste de áudio, executado com sucesso no Linux. A primeira montagem de teste Linux omitiu a pasta knowledge e foi corrigida. Chromium em 1366, 390 e 320 px com envio interceptado. Reproduzir com o PostgreSQL isolado da seção CP4 e tests/test_pg_gateway.py::test_manual_reply. Para a interface, iniciar checks/livia/inbox_server.py em base sintética e executar node checks/livia/manual.cjs com Playwright instalado.
 
 Reversão. Pausar pelo controle original e confirmar autoridade inativa. Antes do primeiro envio manual, restaurar o código anterior do painel e a versão anterior da autoridade conservando todos os dados, segredos, escopo, identificador e namespace. Depois de uma tentativa manual, conservar a leitura do diário e a contagem das tentativas no servidor. Desabilitar a rota de envio e voltar somente a interface, mantendo o servidor compatível com o histórico. Reconciliar antes de retomar. Nunca restaurar um saldo anterior. Próxima verificação operacional após publicar a autoridade e atualizar o painel é consultar status e verificar a sessão de operador e a de leitura sem enviar.
+
+## Continuidade na main · respostas humanas
+
+O proprietário autorizou a inclusão permanente do código no GitHub e na main em 20/12/2026. Esta autorização substitui a limitação de publicar somente a explicação. A base é 2c06d073d3d8413ef4c8e8fa166dbe7a66afa9e3. Os commits a0b52eb e 5a397a5 incluem os controles na conversa e o envio manual com confirmação, o Worker, a recuperação, os testes e as instruções de operação. Não há migração de banco. A instalação do RJ Studio já foi verificada após a retomada, com as sessões de operador e de leitura, a versão da autoridade, o histórico e os contadores preservados. Não houve mensagem de teste a clientes.
+
+Nas próximas atualizações, conferir a presença dos dois commits na main. Manter o suporte a manual_version=1 na autoridade dedicada e preservar diário, namespace, cotas e recibos. A integração Git não requer uma nova ativação do canal. O ensaio abaixo deve usar apenas PostgreSQL descartável configurado como na seção CP4 e o provedor simulado.
+
+    git fetch origin
+    git merge-base --is-ancestor 5a397a5c9e75d7ae177f9edb2459554f694934ac origin/main
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -c 'from rj_studio_ai.livia_pg import cluster; cluster.LOCAL.update(host="127.0.0.1",port=59544); import pytest; raise SystemExit(pytest.main())' tests/test_pg_gateway.py::test_manual_reply
+    (cd infra/waha-authority && npm test)
+
+Conferir a SHA do merge e as evidências finais na [issue #31](https://github.com/zazacknazzo/rj-studio-ai/issues/31). A orientação de reversão da seção anterior permanece válida para a instalação que já tiver registrado envios manuais.
