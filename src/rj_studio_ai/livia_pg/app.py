@@ -19,7 +19,7 @@ from rj_studio_ai.livia_local.company_store import CompanyCapture, Settings
 from rj_studio_ai.livia_local.pipeline import Command, Pump, execute
 from rj_studio_ai.persistence import PersistenceUnavailable
 
-from . import identity
+from . import identity, inbox
 from .cluster import credentials, provision_db
 from .operation import intervene, overview, serve_gateway
 from .simulation import Simulator
@@ -38,7 +38,9 @@ ORIGIN = "http://127.0.0.1:4185"
 FAILURES = (psycopg.Error, PersistenceUnavailable, OSError, sqlite3.Error)
 
 
-def create_app(root: Path, *, channels=None):
+def create_app(root: Path, *, channels=None, rehearsal=None):
+    if rehearsal and channels is not None:
+        raise ValueError("Laboratório incompatível com gateway")
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     if root.is_symlink() or root.stat().st_mode & 0o077:
         raise PermissionError()
@@ -211,6 +213,15 @@ def create_app(root: Path, *, channels=None):
             ).fetchone()
             if pinned != member:
                 raise HTTPException(401)
+            if rehearsal and write:
+
+                def expired():
+                    return not db.execute(
+                        "SELECT 1 FROM sessions WHERE token_hash=%s AND expires>clock_timestamp()",
+                        (identity._token(request),),
+                    ).fetchone()
+
+                request.state.inbox_expired = expired
             yield pump.store, member
 
     def present(store, member, data):
@@ -257,7 +268,7 @@ def create_app(root: Path, *, channels=None):
                         rows[0][1] = "WhatsApp real · texto restrito"
                         rows[-3][1] = "Modelo configurado · áudio bloqueado"
                         rows[-2][1] = "Ativa" if active else "Pausada ou bloqueada"
-                        data["real"] = overview(channel)
+                        data["real"] = overview(channel, include_messages=False)
                         if channel.state.store.settings.installation_id:
                             from .recovery import installation_matches
 
@@ -307,8 +318,14 @@ def create_app(root: Path, *, channels=None):
                     )
                 finally:
                     journal.lock.release()
+        if channels is not None:
+            # Never put simulated conversations underneath a live/disconnected inbox.
+            data.update(chats=[], counts=dict(active=0, paused=0, pending=0), canStart=False)
+            if "real" in data:
+                data["real"].pop("messages", None)
         return dict(
             data,
+            operational=channels is not None,
             summary=writable and store.settings.summary,
             writable=writable,
             company=store.profile.name,
@@ -321,6 +338,14 @@ def create_app(root: Path, *, channels=None):
     def state(request: Request):
         with access(request) as (store, member):
             return present(store, member, store.view())
+
+    if rehearsal:
+        rehearsal.install(app, access)
+
+    @app.post("/api/inbox")
+    def reception(request: Request, form: inbox.Query):
+        with access(request) as (store, member):
+            return (rehearsal or inbox).read(store, member, form)
 
     @app.post("/api/budget")
     def change_budget(request: Request, form: Budget):

@@ -1,0 +1,1103 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,interactive-widget=resizes-content"
+  /><meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'none'"
+  /><title>Lívia · Recepção de demonstração</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      min-width: 0;
+    }
+    body {
+      margin: 0;
+      background: #f7f8f5;
+      color: #192e29;
+      font:
+        14px/1.45 "Avenir Next",
+        "Segoe UI",
+        sans-serif;
+    }
+    main,
+    header,
+    footer,
+    .line,
+    button,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    main {
+      height: 100dvh;
+      align-items: stretch;
+      gap: 0;
+    }
+    nav,
+    section,
+    article,
+    aside {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid #dfe6e0;
+    }
+    nav {
+      width: 186px;
+      padding: 26px 14px;
+      gap: 6px;
+    }
+    section {
+      width: 326px;
+      background: white;
+    }
+    article,
+    .grow {
+      flex: 1;
+    }
+    aside {
+      width: 272px;
+      background: white;
+      padding: 21px;
+      overflow: auto;
+      border-left: 1px solid #dfe6e0;
+    }
+    h1,
+    h2,
+    h3 {
+      font: normal 30px Georgia;
+      margin: 0;
+      letter-spacing: -1px;
+    }
+    h2 {
+      font-size: 24px;
+    }
+    h3 {
+      font: bold 25px Georgia;
+      color: #135647;
+      margin-bottom: 26px;
+    }
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+      color: inherit;
+      padding: 10px 12px;
+      border: 1px solid #dfe6e0;
+      border-radius: 10px;
+      background: white;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button {
+      font-weight: 600;
+      justify-content: center;
+      min-height: 42px;
+    }
+    button:hover,
+    .row:hover {
+      background: #edf5ef;
+    }
+    button:disabled,
+    textarea:disabled {
+      opacity: 0.65;
+      cursor: default;
+    }
+    button.on,
+    .row.on {
+      background: #e0efe6;
+      color: #105042;
+    }
+    .primary,
+    button.primary:hover,
+    em {
+      background: #135647;
+      color: white;
+      border: none;
+    }
+    button.primary:hover {
+      background: #0b4034;
+    }
+    nav button,
+    .row,
+    .plain {
+      border: none;
+      background: transparent;
+      justify-content: flex-start;
+    }
+    em {
+      font: 600 12px sans-serif;
+      border-radius: 20px;
+      padding: 4px 7px;
+      margin-left: auto;
+    }
+    small,
+    time,
+    .hint {
+      color: #52665f;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    svg {
+      width: 19px;
+      height: 19px;
+      flex: none;
+    }
+    header,
+    footer,
+    .pad {
+      padding: 18px;
+      background: white;
+    }
+    header,
+    .row {
+      border-bottom: 1px solid #e5ebe5;
+    }
+    footer {
+      border-top: 1px solid #dfe6e0;
+      flex-wrap: wrap;
+      padding: 13px 18px;
+    }
+    .scroll,
+    #feed {
+      overflow: auto;
+      flex: 1;
+      min-height: 0;
+      overscroll-behavior: contain;
+    }
+    .row {
+      width: 100%;
+      text-align: left;
+      border-radius: 0;
+      padding: 15px;
+      gap: 12px;
+    }
+    .row.on {
+      box-shadow: inset 3px 0 #135647;
+    }
+    .clip {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 400;
+      color: #435950;
+      margin: 3px 0;
+    }
+    .avatar {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      flex: none;
+      background: #dfeee6;
+      color: #245145;
+      border-radius: 50%;
+      font-weight: 600;
+    }
+    .v1 {
+      background: #eee7f6;
+      color: #644879;
+    }
+    .v2 {
+      background: #f8e6dc;
+      color: #814828;
+    }
+    .v3 {
+      background: #e2ecfa;
+      color: #365175;
+    }
+    .tag {
+      width: fit-content;
+      display: inline-block;
+      background: #fbefd8;
+      color: #814410;
+      border-radius: 7px;
+      padding: 3px 7px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .dot {
+      display: inline-block;
+      background: #13735b;
+      border-radius: 50%;
+      width: 8px;
+      height: 8px;
+      margin-left: 6px;
+    }
+    input,
+    select,
+    textarea {
+      width: 100%;
+    }
+    input,
+    select {
+      margin-top: 10px;
+    }
+    textarea {
+      resize: vertical;
+      min-height: 48px;
+    }
+    .day {
+      text-align: center;
+      color: #52665f;
+      font-size: 12px;
+      margin: 16px;
+    }
+    #feed {
+      padding: 0 5% 14px;
+    }
+    .bubble {
+      width: fit-content;
+      max-width: 82%;
+      border: 1px solid #dfe6e0;
+      background: white;
+      border-radius: 4px 16px 16px 16px;
+      padding: 10px 14px;
+      margin: 10px 0;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .out {
+      margin-left: auto;
+      background: #e0efe6;
+      border-radius: 16px 4px 16px 16px;
+    }
+    .bubble b {
+      display: block;
+      color: #105042;
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+    .bubble time {
+      float: right;
+      margin: 5px 0 0 14px;
+      font-size: 11px;
+    }
+    .bubble:after {
+      content: "";
+      display: block;
+      clear: both;
+    }
+    aside p {
+      margin: 6px 0 20px;
+      overflow-wrap: anywhere;
+    }
+    aside strong {
+      font-size: 13px;
+      color: #135647;
+    }
+    .queue {
+      width: auto;
+      flex: 1;
+      margin: 28px;
+      border: 1px solid #dfe6e0;
+      border-radius: 18px;
+      overflow: hidden;
+    }
+    .queue .row {
+      padding: 18px 24px;
+    }
+    .queue .tag {
+      width: 195px;
+    }
+    .queue time {
+      width: 90px;
+    }
+    .queue .pad {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .queue input {
+      max-width: 260px;
+      margin: 0;
+    }
+    .queue select {
+      width: auto;
+      margin: 0;
+    }
+    .mobile {
+      display: none;
+    }
+    .warning {
+      background: #fbefd8;
+      padding: 10px;
+      color: #723e11;
+    }
+    dialog {
+      max-width: min(400px, 94vw);
+      border: none;
+      border-radius: 18px;
+      padding: 24px;
+      color: inherit;
+    }
+    dialog::backdrop {
+      background: #132e2955;
+    }
+    summary {
+      cursor: pointer;
+      color: #135647;
+    }
+    button:focus-visible,
+    :focus-visible {
+      outline: 3px solid #2870a0;
+      outline-offset: -3px;
+    }
+    @media (max-width: 1150px) {
+      aside {
+        position: absolute;
+        right: 0;
+        height: 100%;
+        box-shadow: -8px 0 30px #17392e15;
+        width: min(340px, 100%);
+      }
+      nav {
+        width: 160px;
+        padding: 15px 6px;
+      }
+      section {
+        width: 290px;
+      }
+    }
+    @media (max-width: 850px) {
+      main {
+        flex-direction: column;
+      }
+      nav {
+        width: 100%;
+        flex-direction: row;
+        align-items: center;
+        padding: 6px;
+        gap: 2px;
+      }
+      nav h3 {
+        margin: 0 4px;
+        font-size: 0;
+      }
+      nav button {
+        padding: 5px;
+        font-size: 13px;
+        gap: 5px;
+      }
+      nav svg,
+      nav small,
+      .desktop,
+      .open nav,
+      .open section {
+        display: none;
+      }
+      .mobile {
+        display: flex;
+      }
+      section,
+      .queue {
+        width: 100%;
+        margin: 0;
+        flex: 1;
+        border-radius: 0;
+      }
+      .queue .row {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        padding: 14px;
+        gap: 6px;
+      }
+      .queue .tag,
+      .queue time {
+        width: auto;
+      }
+      .queue .pad {
+        gap: 6px;
+      }
+      .queue input {
+        max-width: none;
+      }
+      .queue select {
+        width: 100%;
+      }
+      .pad,
+      header,
+      footer {
+        padding: 12px;
+      }
+      article {
+        min-height: 0;
+      }
+      header,
+      footer {
+        gap: 6px;
+      }
+      header button,
+      footer button {
+        padding: 8px;
+        font-size: 13px;
+      }
+      input,
+      textarea,
+      select {
+        font-size: 16px;
+      }
+      .bubble {
+        max-width: 91%;
+      }
+      #feed {
+        padding: 0 12px 8px;
+      }
+      .open aside {
+        width: 100%;
+      }
+      h1 {
+        font-size: 26px;
+      }
+      header .avatar {
+        display: none;
+      }
+    }
+    .composer {
+      display: flex;
+      gap: 9px;
+      align-items: flex-end;
+      width: 100%;
+    }
+    .composer .box {
+      flex: 1;
+      border-radius: 18px;
+      border: 1px solid #cbdad1;
+      background: #fbfcfa;
+      overflow: hidden;
+    }
+    .composer .box:focus-within {
+      border-color: #38836b;
+      box-shadow: 0 0 0 1px #38836b;
+    }
+    .composer .box textarea {
+      display: block;
+      width: 100%;
+      resize: none;
+      background: transparent;
+      border: none;
+      outline: none;
+      padding: 9px 13px;
+      line-height: 1.42;
+      min-height: 44px;
+      max-height: 26dvh;
+      field-sizing: content;
+    }
+    .composer .box textarea::placeholder {
+      color: #4b665c;
+      opacity: 1;
+    }
+    .composer .box:has(.hintbar:not([hidden])) {
+      background: #f1f8f3;
+    }
+    .hintbar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 5px 0 12px;
+      color: #105543;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .hintbar[hidden],
+    .composer[hidden],
+    .composer button[hidden] {
+      display: none;
+    }
+    .hintbar button {
+      min-height: 32px;
+      padding: 3px 6px;
+      color: #105543;
+      background: transparent;
+      border: none;
+      font-size: 12px;
+    }
+    .hintbar button:last-child {
+      font-size: 19px;
+      width: 30px;
+    }
+    .hintbar button:hover {
+      background: #dfede4;
+    }
+    .composer .go {
+      width: 44px;
+      height: 44px;
+      flex: none;
+      padding: 0;
+      border-radius: 50%;
+    }
+    .composer .go svg {
+      width: 22px;
+      height: 22px;
+    }
+    .composer .go:disabled {
+      background: #dce7e0;
+      color: #557366;
+    }
+    .hintbar + textarea:placeholder-shown {
+      padding-top: 0;
+    }
+    .hintbar[hidden] + textarea:placeholder-shown {
+      padding-top: 9px;
+    }
+    @media (max-width: 365px) {
+      .hintbar {
+        gap: 0;
+        padding-left: 9px;
+        font-size: 11px;
+      }
+      .hintbar button {
+        padding: 3px 5px;
+      }
+      .composer .box textarea {
+        padding-left: 10px;
+        padding-right: 10px;
+      }
+      .composer {
+        gap: 6px;
+      }
+    }
+
+    @media (max-height: 500px) {
+      footer {
+        max-height: 45dvh;
+        overflow: auto;
+      }
+    }
+  </style>
+  <main></main>
+  <dialog></dialog>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      main = $("main"),
+      dlg = $("dialog"),
+      mobile = () => innerWidth <= 850;
+    const data = [
+      [
+        "Marina Costa",
+        "Agenda",
+        "Consigo trocar para sábado de manhã?",
+        "Corte e escova",
+        "Verifique a disponibilidade com a equipe antes de confirmar.",
+      ],
+      ["Beatriz Lima", "", "Qual o valor da hidratação?", "Hidratação"],
+      [
+        "Camila Rocha",
+        "Solicitação humana",
+        "Posso falar com a recepção?",
+        "Pacote de noiva",
+        "Pergunte como a equipe pode ajudar.",
+      ],
+      [
+        "Laura Alves",
+        "Negociação",
+        "Tem desconto se formos em três?",
+        "Penteado",
+        "Consulte a condição para grupos.",
+      ],
+      [
+        "Sofia Ramos",
+        "Avaliação",
+        "Preciso fazer teste de mecha?",
+        "Mechas",
+        "Encaminhe para avaliação profissional.",
+      ],
+      [
+        "Isabela Dias",
+        "Insatisfação",
+        "A cor ficou diferente do combinado.",
+        "Coloração",
+        "Acolha o relato e combine uma revisão.",
+      ],
+      [
+        "Luiza Reis",
+        "Conhecimento insuficiente",
+        "Vocês usam a linha sem perfume?",
+        "Tratamento",
+        "Confira a composição com a equipe.",
+      ],
+      [
+        "Nina Lopes",
+        "Falha operacional",
+        "Não recebi a confirmação.",
+        "Reserva",
+        "Confira o registro antes de repetir a ação.",
+      ],
+      ["Alice Prado", "Motivo desconhecido", "Pode conferir pra mim?"],
+      ["Julia Torres", "", "Obrigada, até amanhã!", "Escova"],
+    ];
+    const filters = [
+      "Todas",
+      "Com a Lívia",
+      "Precisam de atenção",
+      "Em atendimento humano",
+      "Encerradas",
+    ];
+    const clock = (n) =>
+      new Date(Date.UTC(2020, 0, 1, 14, 36 - n)).toISOString().slice(11, 16);
+    const chats = Array.from({ length: 75 }, (_, i) => {
+      let [name, reason, last, interest, next] = data[i] || [
+        ["Ana", "Rita", "Rosa", "Lara", "Vera"][i % 5] +
+          " " +
+          [
+            "Lins",
+            "Pires",
+            "Campos",
+            "Sales",
+            "Freitas",
+            "Nunes",
+            "Luz",
+            "Pinto",
+            "Pereira",
+            "Silva",
+            "Melo",
+            "Almeida",
+            "Sousa",
+          ][Math.floor((i - 10) / 5)],
+        "",
+        [
+          "Tem vaga na sexta?",
+          "Queria saber sobre o corte.",
+          "Quanto tempo dura a escova?",
+        ][i % 3],
+      ];
+      let wait = [18, 2, 47, 33, 26, 12, 8, 6, 4, 1][i] || i + 40;
+      let messages = i
+        ? [[name, last, clock(wait)]]
+        : [
+            [name, "Oi! Queria marcar um corte com escova.", "17:42"],
+            [
+              "Lívia",
+              "Olá, Marina! Qual dia funciona melhor para você?",
+              "17:43",
+            ],
+            [name, "Sexta depois das 16h seria ótimo.", "17:45"],
+            [name, "Trouxe uma referência do comprimento.", "14:16", "image"],
+            [name, last, "14:18", "audio"],
+          ];
+      return {
+        name,
+        reason,
+        interest,
+        next,
+        wait,
+        activity: Date.UTC(2020, 0, 1, 14, 36 - wait),
+        // Synthetic reviewed output for this turn alone.
+        review:
+          i === 0
+            ? {
+                text: "Vou conferir a disponibilidade de sábado de manhã pra você. Tem algum horário que seria melhor?",
+                version: 0,
+              }
+            : null,
+        version: 0,
+        messages,
+        i,
+        pending: !!reason,
+        owner:
+          i === 3
+            ? "Você"
+            : i === 9
+              ? "Encerrada"
+              : reason
+                ? "Equipe"
+                : "Lívia",
+        unread: i > 0 && i < 9 && i !== 3,
+        draft: "",
+        note: "",
+      };
+    });
+    let queue = false,
+      current = chats[0],
+      detail = innerWidth > 1150,
+      opened = false,
+      mode = "Normal",
+      search = ["", ""],
+      filter = [0, 0],
+      pos = [0, 0],
+      selection = [chats[0], chats[0]],
+      historySearch = null;
+    const esc = (v) =>
+      String(v)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll('"', "&quot;");
+    const icon = (d) =>
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="' +
+      d +
+      '"/></svg>';
+    const avatar = (c) =>
+      '<span class="avatar v' +
+      (c.i % 4) +
+      '">' +
+      c.name
+        .split(" ")
+        .map((x) => x[0])
+        .join("") +
+      "</span>";
+    const count = () => chats.filter((c) => c.pending).length;
+    const owners = (c) =>
+      c.owner === "Equipe" ? "Aguardando equipe" : c.owner;
+    const last = (c) => c.messages.at(-1);
+    const blocked = () => mode !== "Normal" || current.uncertain;
+    const showing = () => opened || (!mobile() && !queue);
+    function rows() {
+      let k = +queue,
+        f = filter[k],
+        s = search[k].toLowerCase();
+      let list = chats.filter(
+        (c) =>
+          (
+            c.name +
+            " " +
+            c.messages.map((m) => m[1]).join(" ") +
+            " " +
+            c.reason
+          )
+            .toLowerCase()
+            .includes(s) &&
+          (queue
+            ? c.pending && (!f || (f === 2) === (c.i === 7))
+            : [
+                true,
+                c.owner === "Lívia",
+                c.pending,
+                ["Você", "Paula"].includes(c.owner),
+                c.owner === "Encerrada",
+              ][f]),
+      );
+      list.sort(
+        (a, b) =>
+          (queue ? b.wait - a.wait : b.activity - a.activity) || a.i - b.i,
+      );
+      $("#rows").innerHTML =
+        list
+          .map(
+            (c) =>
+              `<button class="row ${showing() && current === c ? "on" : ""}" onclick="choose(${c.i})">${queue ? "" : avatar(c)}<span class=grow><span class=line><span class=grow>${c.name}${c.unread ? '<span class=dot aria-label="Não lida"></span>' : ""}</span>${queue ? "" : "<time>" + last(c)[2] + "</time>"}</span><span class=clip>${esc(last(c)[1])}</span><small>${owners(c)}${!queue && c.pending ? " · " + c.reason : ""}</small></span>${queue ? `<time>${c.wait} min</time><span class=tag>${c.i === 7 ? "Incidente técnico" : c.reason}</span><span style="color:#135647">Abrir ›</span>` : ""}</button>`,
+          )
+          .join("") ||
+        "<p class=pad>Nenhum resultado. Revise a busca e os filtros.</p>";
+    }
+    let tick = Date.UTC(2020, 0, 1, 14, 36);
+    function invalidate(c, message = false) {
+      c.version++;
+      c.review = null;
+      if (message) c.activity = ++tick;
+    }
+    function take() {
+      if (blocked() || !["Equipe", "Lívia"].includes(current.owner)) return;
+      const reviewed = current.review;
+      invalidate(current);
+      current.owner = "Você";
+      // Simulate a new review of the unchanged synthetic turn on first takeover.
+      if (reviewed?.version === 0 && current.version === 1 && current.pending)
+        current.review = { ...reviewed, version: 1 };
+      render();
+      $("article textarea").focus();
+    }
+    function composer(c, lock) {
+      const offer = !blocked() && c.pending && c.review;
+      const bar = offer
+        ? `<div class=hintbar ${c.draft ? "hidden" : ""}><span class=grow>✧ Sugestão da Lívia</span>
+        <button id=edit onclick="assist(${c.i},${c.version},'edit')">Editar</button>
+        <button id=dismiss aria-label="Dispensar sugestão" onclick="assist(${c.i},${c.version},'dismiss')">×</button></div>`
+        : "";
+      return `<div class=composer><div class=box>${bar}
+      <textarea rows=1 ${lock} placeholder="${esc(offer?.text || "Mensagem")}" aria-label="Escrever uma resposta"
+        oninput="typing(this)" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(this.value.trim())submitDraft(${c.i},${c.version})}">${mode === "Somente leitura" ? "" : esc(c.draft)}</textarea>
+      </div><button class="primary go" id=send ${lock} aria-label="Enviar na simulação" onclick="submitDraft(${c.i},${c.version})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3 22 12 3 21 5 13 15 12 5 11Z" fill="currentColor" stroke="none"/></svg></button></div>`;
+    }
+    function typing(input) {
+      const follow =
+        $("#feed").scrollHeight -
+          $("#feed").clientHeight -
+          $("#feed").scrollTop <
+        15;
+      current.draft = input.value;
+      if (!input.value) current.draftVersion = null;
+      if ($(".hintbar")) $(".hintbar").hidden = !!input.value;
+      if (follow) $("#feed").scrollTop = $("#feed").scrollHeight;
+    }
+    function submitDraft(id, version) {
+      if (id !== current.i || version !== current.version || blocked()) return;
+      if (current.draft) return send();
+      assist(id, version, "send");
+    }
+    function assist(id, version, op, unknown = false) {
+      const c = current;
+      if (
+        blocked() ||
+        c.i !== id ||
+        !c.pending ||
+        !c.review ||
+        c.version !== version ||
+        c.review.version !== version
+      )
+        return;
+      if (op === "dismiss") {
+        invalidate(c);
+        render();
+        return;
+      }
+      if (c.owner !== "Você") return;
+      if (
+        c.draft &&
+        !confirm(
+          "Substituir seu rascunho pela sugestão" +
+            (op === "send" ? " e enviar na simulação?" : "?"),
+        )
+      )
+        return;
+      c.draft = c.review.text;
+      c.draftVersion = version;
+      if (op === "send") return send(unknown);
+      render();
+      $("article textarea").focus();
+    }
+    function remember() {
+      const el = $("#feed");
+      if (el && !$("#find") && el.dataset.id === String(current.i))
+        current.top =
+          el.scrollHeight - el.clientHeight - el.scrollTop < 15
+            ? null
+            : el.scrollTop;
+    }
+    function choose(i) {
+      remember();
+      pos[+queue] = $("#rows").scrollTop;
+      current = selection[+queue] = chats[i];
+      current.unread = false;
+      opened = true;
+      detail = innerWidth > 1150;
+      historySearch = null;
+      render();
+      $("header button:last-child").focus();
+    }
+    function go(q) {
+      remember();
+      if ($("#rows")?.clientHeight) pos[+queue] = $("#rows").scrollTop;
+      queue = q;
+      current = selection[+queue];
+      opened = false;
+      historySearch = null;
+      render();
+      $("#search").focus();
+    }
+    function render() {
+      remember();
+      if ($("#rows")?.clientHeight)
+        pos[$(".queue") ? 1 : 0] = $("#rows").scrollTop;
+      let k = +queue,
+        c = current,
+        show = showing(),
+        mine = c.owner === "Você",
+        lock = blocked() ? "disabled" : "";
+      main.className = show ? "open" : "";
+      main.innerHTML = `<nav><h3 class=line><img width=33 src="livia.svg" alt="">Lívia</h3><small class=pad style="background:none">RJ Studio</small><button class="${!queue ? "on" : ""}" onclick="go(false)">${icon("M4 4h16v13H9l-5 4z M8 9h8 M8 13h5")}Conversas</button><button class="${queue ? "on" : ""}" onclick="go(true)">${icon("M6 4h12v17H6z M9 3h6v3H9z M9 13l2 2 4-5")}Pendências <em>${count()}</em></button><button style="margin-top:auto" onclick="lab()" aria-label="Simulador">${icon("M3 7h18M3 17h18M8 4v6M16 14v6")}<span class=desktop>Demonstração</span><span class=mobile>•••</span></button></nav>
+${queue && opened ? "" : `<section class="${queue ? "queue" : ""}"><div class=pad><h1 class=grow>${queue ? "Pendências" : "Conversas"}</h1><small>${queue ? "Maior espera primeiro" : "RJ Studio · Demonstração"}</small><input type=search id=search placeholder="Buscar nome ou mensagem" value="${esc(search[k])}" oninput="search[+queue]=this.value;rows()"><select aria-label="Filtrar" onchange="filter[+queue]=this.selectedIndex;rows()">${(queue ? ["Todas", "Clientes", "Incidentes técnicos"] : filters).map((x, i) => "<option " + (i === filter[k] ? "selected" : "") + ">" + x + "</option>").join("")}</select></div><div id=rows class=scroll></div></section>`}
+${
+  show
+    ? `<article><header><button class="${queue ? "plain" : "mobile plain"}" id=back aria-label="Voltar" onclick="go(queue)">←${queue ? "<span class=desktop>Fila</span>" : ""}</button>${avatar(c)}<div class=grow><b>${c.name}</b><br><small>${owners(c)}${c.pending || mine ? " · Lívia pausada" : ""}</small></div><button aria-label="Buscar no histórico" onclick="remember();historySearch=historySearch===null?'':null;render();$('#find')?.focus()">${icon("M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6")}</button><button onclick="detail=!detail;render();$('#close')?.focus()">Detalhes</button></header>
+${historySearch !== null ? '<input id=find type=search placeholder="Buscar no histórico" value="' + esc(historySearch) + '" oninput="historySearch=this.value;feed()">' : ""}
+${mode === "Normal" ? "" : "<div class=warning>" + mode + " · alterações bloqueadas <button onclick=\"mode='Normal';render()\">Atualizar</button></div>"}
+<div id=feed data-id="${c.i}" tabindex=0 aria-label="Histórico"></div>
+<footer>${c.uncertain ? '<div class=warning>Confirmação incerta. Não reenvie.<button onclick="current.uncertain=false;render()">Conferir entrega simulada</button></div>' : ""}
+${c.pending ? '<span class="tag" style="margin-right:auto">' + c.reason + " · " + c.wait + " min</span>" : "<small class=grow>" + (mine ? "Pausa mantida" : c.owner === "Lívia" ? "Assumir pausa só esta conversa." : "Somente leitura") + "</small>"}
+${mine ? `<button ${lock} onclick="finish()">${c.pending ? "Resolver" : "Devolver à Lívia"}</button>${c.pending && !blocked() ? `<small style="width:100%">${esc(c.next || "Confira a solicitação com a equipe.")}</small>` : ""}${composer(c, lock)}` : ["Lívia", "Equipe"].includes(c.owner) ? `<button class=primary ${lock} onclick="take()">Assumir conversa</button>` : ""}<button class="mobile plain" onclick="lab()" style="font-size:12px;min-height:26px;padding:2px">Demonstração · sem envio real ›</button></footer></article>
+${detail ? `<aside><div class=line><h2 class=grow>Detalhes</h2><button id=close aria-label="Fechar detalhes" onclick="detail=false;render();$('header button:last-child').focus()">×</button></div><hr><strong>Resumo</strong><p>${c.i === 0 ? "Marina pediu corte e escova na sexta e quer mudar para sábado." : "Última fala de " + c.name.split(" ")[0] + ": " + esc(c.messages.filter((m) => m[0] === c.name).at(-1)[1])}</p><strong>Motivo da pausa</strong><p>${c.pending ? c.reason : mine ? "Controle manual" : "Sem pausa"}</p><strong>Próximo passo</strong><p>${c.pending ? c.next || "Sem evidência suficiente. Peça contexto." : mine ? "Devolva quando terminar." : "Sem sugestão"}</p><strong>Interesse</strong><p>${c.interest || "Sem evidência"}</p><strong>Notas internas</strong><small>Visíveis só para a equipe</small><textarea style="background:#fff9ea;margin-top:10px" rows=4 placeholder="Adicionar nota local…" ${lock || c.owner === "Encerrada" || c.owner === "Paula" ? "disabled" : ""} oninput="current.note=this.value">${esc(c.note)}</textarea></aside>` : ""}`
+    : ""
+}`;
+      if ($("#rows")) {
+        rows();
+        $("#rows").scrollTop = pos[k];
+      }
+      if (show) {
+        feed();
+        $("#feed").scrollTop = c.top ?? 1e7;
+      }
+    }
+    function feed() {
+      let day = "";
+      $("#feed").innerHTML =
+        current.messages
+          .map(([a, t, h, type], i) => {
+            if (
+              historySearch &&
+              !t.toLowerCase().includes(historySearch.toLowerCase())
+            )
+              return "";
+            let d = !current.i && i < 3 ? "Ontem" : "Hoje",
+              sep = d === day ? "" : "<div class=day>" + d + "</div>";
+            day = d;
+            return (
+              sep +
+              `<div class="bubble ${a === current.name ? "" : "out"}"><b>${a.split(" ")[0]}</b>${type === "image" ? '<svg style="width:140px;height:78px;display:block" viewBox="0 0 140 78" role="img" aria-label="Ilustração de corte médio"><rect width="140" height="78" rx="9" fill="#ecd8c5"/><path fill="#936851" d="M20 78Q70 30 120 78"/><path fill="#553529" d="M43 63Q34 5 70 5T97 63Q70 71 43 63"/><path stroke="#bc8661" fill="none" d="M55 17Q45 39 54 61M78 11Q94 31 86 60M64 16Q58 26 65 62"/></svg>' : ""}${type === "audio" ? "<details open><summary>Áudio · 0:04 · Transcrição</summary>" + esc(t) + "</details>" : esc(t)}<time>${h}</time></div>`
+            );
+          })
+          .join("") || "<p>Nenhuma mensagem encontrada.</p>";
+    }
+    function send(unknown = false) {
+      let c = current;
+      if (blocked() || c.owner !== "Você" || !c.draft.trim()) return;
+      if (
+        c.draftVersion != null &&
+        c.draftVersion !== c.version &&
+        !confirm(
+          "A conversa mudou desde a sugestão. Revisou o rascunho e deseja enviá-lo na simulação?",
+        )
+      )
+        return;
+      c.draftVersion = null;
+      invalidate(c, true);
+      c.messages.push(["Você", c.draft, "14:36"]);
+      c.draft = "";
+      c.uncertain = unknown;
+      historySearch = null;
+      render();
+      $("article textarea").focus();
+    }
+    function finish() {
+      if (blocked() || current.owner !== "Você") return;
+      dlg.innerHTML =
+        "<h2>Confirmar ação</h2><p>" +
+        (current.pending
+          ? "Resolver a pendência e manter a Lívia pausada?"
+          : "Devolver à Lívia? Só novas mensagens serão atendidas.") +
+        '</p><div class=line><button onclick="dlg.close()">Cancelar</button><button class=primary id=ok>Confirmar</button></div>';
+      $("#ok").onclick = () => {
+        dlg.close();
+        invalidate(current);
+        if (current.pending) current.pending = false;
+        else current.owner = "Lívia";
+        render();
+      };
+      dlg.showModal();
+    }
+    function lab() {
+      dlg.innerHTML =
+        "<h2>Simulador local</h2><p>Sem conexão com o WhatsApp. Recarregar reinicia os exemplos.</p>" +
+        [
+          "Normal",
+          "Somente leitura",
+          "Sem conexão",
+          "Atualização concorrente",
+          "Entrega incerta",
+          "Nova mensagem",
+          "Histórico longo",
+          "Carregamento",
+          "Resposta pelo celular",
+          "Revisão do Knowledge",
+          "Sugestão com entrega incerta",
+          "Alteração da pendência",
+          "Veto factual",
+          "Veto de segurança",
+        ]
+          .map(
+            (x, i) =>
+              '<button style="width:100%;margin-top:5px" onclick="simulate(' +
+              i +
+              ',this.innerText)">' +
+              x +
+              "</button>",
+          )
+          .join("") +
+        '<button class=plain onclick="dlg.close()">Fechar</button>';
+      dlg.showModal();
+    }
+    function simulate(i, label) {
+      dlg.close();
+      if (i <= 3) {
+        mode = label;
+        if (i === 3) {
+          invalidate(current);
+          current.owner = "Paula";
+        }
+        opened = true;
+        render();
+        return;
+      }
+      if (i === 7) {
+        main.innerHTML = "<p class=pad role=status>Carregando conversas…</p>";
+        setTimeout(render, 1200);
+        return;
+      }
+      if (!showing()) {
+        opened = true;
+        render();
+      }
+      if (i === 10) return assist(current.i, current.version, "send", true);
+      if (i === 12 || i === 13) {
+        invalidate(current);
+        current.reason =
+          i === 12 ? "Dado sem confirmação" : "Revisão de segurança";
+        current.next =
+          i === 12
+            ? "Confira o dado na fonte aprovada."
+            : "Peça uma avaliação da equipe antes de responder.";
+        if (current.draftVersion != null) {
+          current.draft = "";
+          current.draftVersion = null;
+        }
+        render();
+        return;
+      }
+      if (i === 9 || i === 11) {
+        invalidate(current);
+        if (i === 11) current.reason = "Revisão da equipe";
+        render();
+        return;
+      }
+      if (i === 4) {
+        if (!current.draft.trim() || current.owner !== "Você" || blocked())
+          return alert(
+            "Assuma e escreva um rascunho em modo Normal para simular o envio incerto.",
+          );
+        send(true);
+        return;
+      }
+      let el = $("#feed"),
+        top = el.scrollTop,
+        end = el.scrollHeight - el.clientHeight - top < 15;
+      invalidate(current, true);
+      for (let j = 0; j < (i === 6 ? 60 : 1); j++)
+        current.messages.push([
+          i === 8 ? "Equipe · celular" : current.name,
+          i === 8
+            ? "Já estou conferindo."
+            : i === 6
+              ? "Queria confirmar os detalhes. ".repeat(15)
+              : "Também pode ser no início da tarde.",
+          "14:36",
+        ]);
+      render();
+      $("#feed").scrollTop = end ? 1e7 : top;
+      if ($("#rows")) rows();
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !dlg.open) {
+        if (detail && showing()) {
+          detail = false;
+          render();
+        } else go(queue);
+      }
+    });
+    let mq = matchMedia("(max-width:850px)");
+    mq.onchange = () => {
+      detail = false;
+      render();
+    };
+    window.visualViewport?.addEventListener(
+      "resize",
+      () => (main.style.height = visualViewport.height + "px"),
+    );
+    render();
+  </script>
+</html>

@@ -36,17 +36,19 @@ async def serve_gateway(folder, pumps):
             thread.join()
 
 
-def overview(channel):
+def overview(channel, *, include_messages=True):
     state = channel.state
     report = state.local_status()
-    with state.store._connect() as db:
-        rows = db.execute(
-            "SELECT m.direction,m.body,m.created_at,d.state FROM messages m "
-            "JOIN conversations c ON c.id=m.conversation_id "
-            "LEFT JOIN outbound_deliveries d ON d.outbound_message_id=m.id "
-            "WHERE c.provider='ycloud' AND c.customer_address=? ORDER BY m.id DESC LIMIT 50",
-            (state.store.settings.ycloud_participants[0],),
-        ).fetchall()
+    rows = []
+    if include_messages:
+        with state.store._connect() as db:
+            rows = db.execute(
+                "SELECT m.direction,m.body,m.created_at,d.state FROM messages m "
+                "JOIN conversations c ON c.id=m.conversation_id "
+                "LEFT JOIN outbound_deliveries d ON d.outbound_message_id=m.id "
+                "WHERE c.provider='ycloud' AND c.customer_address=? ORDER BY m.id DESC LIMIT 50",
+                (state.store.settings.ycloud_participants[0],),
+            ).fetchall()
     profile = state.store.pg.get()
     current = participant_control(state.store)
     return dict(

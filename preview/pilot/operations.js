@@ -45,11 +45,12 @@ export function operate() {
     });
   const active = () => snapshot.counts.active;
   const count = (n) => `<span class="count">${n}</span>`;
+  const destination = key => (snapshot?.operational && ["conversas","pendencias"].includes(key) ? "/inbox.html" : "") + "#" + key;
   const link = (
     key,
     selected,
-  ) => `<a href="#${key}" class="${secondary.includes(key) ? "secondary" : key}"
-  ${selected ? 'aria-current="page"' : ""}>${icon(key)}${pages[key]}${key === "pendencias" ? count(snapshot?.real?.pending ?? snapshot?.counts.pending ?? queue(chats).length) : ""}</a>`;
+  ) => `<a href="${destination(key)}" class="${secondary.includes(key) ? "secondary" : key}"
+  ${selected ? 'aria-current="page"' : ""}>${icon(key)}${pages[key]}${key === "pendencias" && !snapshot?.operational ? count( snapshot?.counts.pending ?? queue(chats).length) : ""}</a>`;
 
   function wait(at) {
     const min = Math.max(0, Math.floor((updated - at) / 60000));
@@ -110,6 +111,8 @@ export function operate() {
   }
 
   function status() {
+    if(snapshot?.operational && (!snapshot.real || mode!=="normal"))
+      return '<aside class="status inactive"><h2>Canal indisponível</h2><p>Confira a conexão do WhatsApp.</p></aside>';
     if (snapshot?.real && mode === "normal") {
       const r = snapshot.real;
       const human = r.participant?.paused || r.participant?.handoff_active;
@@ -117,7 +120,7 @@ export function operate() {
       return `<aside class="status ${!r.active || human ? "inactive" : ""}">
         <h2><i></i>${title}</h2>
         <p>Canal real · texto restrito ao contato autorizado</p>
-        <dl><div><dt>Pendências</dt><dd>${r.pending}</dd></div><div><dt>Envios incertos</dt><dd>${r.uncertain}</dd></div></dl>
+        <dl><div><dt>Sob controle humano</dt><dd>${r.pending}</dd></div><div><dt>Envios incertos</dt><dd>${r.uncertain}</dd></div></dl>
         <a href="#conexoes">Ver conexão ${icon("right")}</a>
       </aside>`;
     }
@@ -138,7 +141,7 @@ export function operate() {
   }
 
   function companyTools() {
-    if (!snapshot?.company || snapshot.real) return "";
+    if (!snapshot?.company || snapshot.operational || snapshot.real) return "";
     if (!snapshot.writable)
       return '<p class="intro">Acesso somente para leitura.</p>';
     return `<section class="panel compose">
@@ -163,17 +166,14 @@ export function operate() {
         .join("");
   function realPanel() {
     if (mode !== "normal") return "";
-    return snapshot.real ? `<section class="panel services"><h2>WhatsApp real · últimas 50 mensagens</h2>
+    return snapshot.real ? `<section class="panel services"><h2>WhatsApp real · controles</h2>
           <p>Publicação ${safe(snapshot.real.publication)} · ${snapshot.real.facts} fatos · somente texto</p>
           <p>${snapshot.real.response_mode === "llm" ? "Resposta redigida pela IA" : "Resposta por blocos"} · ${snapshot.real.price_style === "conversational" ? "Preço em conversa" : "Preço de catálogo"}</p>
-          <p>${snapshot.real.pending} pendências humanas · ${snapshot.real.uncertain} envios incertos</p>
+          <p>${snapshot.real.pending} conversas sob controle humano · ${snapshot.real.uncertain} envios incertos</p>
           ${snapshot.real.locked ? "<p>Ativação bloqueada até a validação da instalação.</p>" : snapshot.writable ? `<button data-action="real">${snapshot.real.paused ? "Retomar" : "Pausar"} WhatsApp real</button>` : ""}
           ${snapshot.real.participant && snapshot.writable ? `
             <button data-action="participant" data-module="${snapshot.real.participant.paused ? "return" : "take"}">${snapshot.real.participant.paused ? "Devolver à Lívia" : "Assumir pelo celular"}</button>
             ${snapshot.real.participant.handoff_active ? '<button data-action="participant" data-module="resolve">Resolver pendência humana</button>' : ""}` : ""}
-          ${!snapshot.real.messages.length ? "<p>Aguardando a primeira mensagem autorizada.</p>" : ""}
-          ${details(snapshot.real.messages.map(([direction,body,at,status]) =>
-            [(direction === "inbound" ? "Recebida" : "Saída · " + (status || "sem confirmação")) + " · " + at, body]))}
         </section>` : "";
   }
 
@@ -194,7 +194,7 @@ export function operate() {
           <h2>Integrações externas</h2>
           ${snapshot.budget ? `<h3>Orçamento mensal de IA</h3>
             <p>${snapshot.budget.brl ? "R$ " + snapshot.budget.brl : "Não definido"} · mês de São Paulo. Definir um limite não autoriza gastos.</p>
-            ${snapshot.writable && !snapshot.real ? '<button data-action="budget">Definir limite</button>' : ""}` : ""}
+            ${snapshot.writable && !snapshot.operational && !snapshot.real ? '<button data-action="budget">Definir limite</button>' : ""}` : ""}
           ${
             selection
               ? `<p>${snapshot.real ? "Módulos publicados para esta empresa." : "Escolha os módulos desta empresa. A seleção por si só não autoriza envios."}</p>
@@ -203,7 +203,7 @@ export function operate() {
               ([id, name]) =>
                 `<div><strong>${name}</strong>
             ${
-              snapshot.writable && !snapshot.real
+              snapshot.writable && !snapshot.operational && !snapshot.real
                 ? `<button data-action="integration" data-module="${id}" aria-label="${selection[id] ? "Selecionado" : "Selecionar"} · ${name}" aria-pressed="${selection[id]}">${selection[id] ? icon("check") + "Selecionado" : "Selecionar"}</button>`
                 : `<small>${selection[id] ? "Selecionado" : "Desmarcado"}</small>`
             }</div>`,
@@ -287,6 +287,11 @@ export function operate() {
   }
 
   function page(key) {
+    if (key==="inicio" && snapshot.operational)
+      return `<div class="split">${status()}<div class="panel services"><h2>Recepção</h2>
+        <a href="/inbox.html#conversas">Abrir conversas</a>
+        <a href="/inbox.html#pendencias">Abrir pendências</a>
+        <p>Responda pelo celular. Os controles do canal ficam em Conexões.</p></div></div>`;
     if (key === "inicio")
       return `<div class="split">${status()}<div class="feed">${realPanel()}${snapshot.real ? "<h2>Simulação local</h2>" : ""}${starter()}${section(true)}${section(false)}</div></div>`;
     if (key === "mais")
@@ -307,6 +312,10 @@ export function operate() {
     const editing = focus instanceof HTMLTextAreaElement;
     const [path, id] = location.hash.slice(1).split("/");
     const key = Object.hasOwn(pages, path) ? path : "inicio";
+    if(snapshot?.operational && ["conversas","pendencias"].includes(key)){
+      location.replace(destination(key));
+      return;
+    }
     current =
       ["pendencias", "conversas"].includes(key) &&
       chats.find((c) => c.id === id);
