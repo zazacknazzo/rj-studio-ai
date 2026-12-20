@@ -1,0 +1,202 @@
+[
+  {
+    "tabs": 1,
+    "reads_per_cycle": 2,
+    "lock_total_ms": 0.01,
+    "request": {
+      "n": 10,
+      "median_ms": 244.24,
+      "p95_ms": 633.13,
+      "max_ms": 633.13
+    },
+    "lock": {
+      "n": 10,
+      "median_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    },
+    "seal": {
+      "n": 10,
+      "median_ms": 148.19,
+      "p95_ms": 499.02,
+      "max_ms": 499.02
+    },
+    "bytes_per_cycle": 360,
+    "burst_seconds": 2.739
+  },
+  {
+    "tabs": 1,
+    "reads_per_cycle": 1,
+    "lock_total_ms": 0.01,
+    "request": {
+      "n": 5,
+      "median_ms": 231.9,
+      "p95_ms": 271.64,
+      "max_ms": 271.64
+    },
+    "lock": {
+      "n": 5,
+      "median_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    },
+    "seal": {
+      "n": 5,
+      "median_ms": 141.23,
+      "p95_ms": 173.87,
+      "max_ms": 173.87
+    },
+    "bytes_per_cycle": 180,
+    "burst_seconds": 1.185
+  },
+  {
+    "tabs": 1,
+    "reads_per_cycle": 1,
+    "lock_total_ms": 0.01,
+    "request": {
+      "n": 5,
+      "median_ms": 279.84,
+      "p95_ms": 319.46,
+      "max_ms": 319.46
+    },
+    "lock": {
+      "n": 5,
+      "median_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    },
+    "seal": {
+      "n": 5,
+      "median_ms": 159.46,
+      "p95_ms": 237.4,
+      "max_ms": 237.4
+    },
+    "bytes_per_cycle": 180,
+    "burst_seconds": 1.317
+  },
+  {
+    "tabs": 1,
+    "reads_per_cycle": 2,
+    "lock_total_ms": 0.02,
+    "request": {
+      "n": 10,
+      "median_ms": 200.18,
+      "p95_ms": 351.66,
+      "max_ms": 351.66
+    },
+    "lock": {
+      "n": 10,
+      "median_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    },
+    "seal": {
+      "n": 10,
+      "median_ms": 129.91,
+      "p95_ms": 252.17,
+      "max_ms": 252.17
+    },
+    "bytes_per_cycle": 360,
+    "burst_seconds": 2.381
+  },
+  {
+    "tabs": 4,
+    "reads_per_cycle": 2,
+    "lock_total_ms": 16138.15,
+    "request": {
+      "n": 40,
+      "median_ms": 634.14,
+      "p95_ms": 1381.49,
+      "max_ms": 1688.62
+    },
+    "lock": {
+      "n": 40,
+      "median_ms": 397.69,
+      "p95_ms": 979.49,
+      "max_ms": 1201.06
+    },
+    "seal": {
+      "n": 40,
+      "median_ms": 121.64,
+      "p95_ms": 354.53,
+      "max_ms": 611.88
+    },
+    "bytes_per_cycle": 360,
+    "burst_seconds": 8.265
+  },
+  {
+    "tabs": 4,
+    "reads_per_cycle": 1,
+    "lock_total_ms": 6971.96,
+    "request": {
+      "n": 20,
+      "median_ms": 701.14,
+      "p95_ms": 1297.43,
+      "max_ms": 1545.26
+    },
+    "lock": {
+      "n": 20,
+      "median_ms": 274.01,
+      "p95_ms": 728.18,
+      "max_ms": 1225.89
+    },
+    "seal": {
+      "n": 20,
+      "median_ms": 160.52,
+      "p95_ms": 427.25,
+      "max_ms": 521.78
+    },
+    "bytes_per_cycle": 180,
+    "burst_seconds": 5.05
+  },
+  {
+    "tabs": 4,
+    "reads_per_cycle": 1,
+    "lock_total_ms": 5994.57,
+    "request": {
+      "n": 20,
+      "median_ms": 562.86,
+      "p95_ms": 948.45,
+      "max_ms": 1030.94
+    },
+    "lock": {
+      "n": 20,
+      "median_ms": 242.75,
+      "p95_ms": 712.38,
+      "max_ms": 827.55
+    },
+    "seal": {
+      "n": 20,
+      "median_ms": 150.67,
+      "p95_ms": 333.21,
+      "max_ms": 363.32
+    },
+    "bytes_per_cycle": 180,
+    "burst_seconds": 4.407
+  },
+  {
+    "tabs": 4,
+    "reads_per_cycle": 2,
+    "lock_total_ms": 24983.78,
+    "request": {
+      "n": 40,
+      "median_ms": 891.8,
+      "p95_ms": 1756.7,
+      "max_ms": 1947.82
+    },
+    "lock": {
+      "n": 40,
+      "median_ms": 617.17,
+      "p95_ms": 1215.73,
+      "max_ms": 1523.92
+    },
+    "seal": {
+      "n": 40,
+      "median_ms": 202.45,
+      "p95_ms": 443.08,
+      "max_ms": 639.24
+    },
+    "bytes_per_cycle": 360,
+    "burst_seconds": 11.536
+  }
+]

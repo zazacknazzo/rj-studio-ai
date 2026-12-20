@@ -29,7 +29,7 @@ def stats(values):
     )
 
 
-def run(client, channel, tabs):
+def run(client, channel, tabs, paired):
     times, locks, seals, sizes = [], [], [], []
 
     def read(form):
@@ -53,6 +53,9 @@ def run(client, channel, tabs):
             fingerprint=chat["fingerprint"],
         ),
     ]
+    assert listing["snapshot"] == chat["snapshot"]
+    if not paired:
+        forms = forms[:1]
     times.clear()
     sizes.clear()
     seal = ycloud.SealedChannel._seal
@@ -94,9 +97,11 @@ def run(client, channel, tabs):
         start = perf_counter()
         list(pool.map(poll, range(tabs)))
         elapsed = perf_counter() - start
-    assert len(times) == len(seals) == 10 * tabs
+    assert len(times) == len(seals) == 5 * tabs * len(forms)
     return dict(
         tabs=tabs,
+        reads_per_cycle=len(forms),
+        lock_total_ms=round(sum(locks) * 1000, 2),
         request=stats(times),
         lock=stats(locks),
         seal=stats(seals),
@@ -132,7 +137,8 @@ def main():
                         "WHERE customer_address='test-0101'"
                     )
                 for tabs in (1, 4):
-                    print(json.dumps(run(client, channel, tabs)), flush=True)
+                    for paired in (True, False, False, True):
+                        print(json.dumps(run(client, channel, tabs, paired)), flush=True)
         with cluster.owner() as db:
             for directory in (root, folder):
                 for entry in directory.glob("db-*"):

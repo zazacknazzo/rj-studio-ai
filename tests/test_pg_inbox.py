@@ -43,6 +43,16 @@ def test_inbox(tmp_path, monkeypatch):
         setup(client, root, password)
         read(403)
         login(client, "operator@aurora.test", password)
+        # The normal gateway build must not install the synthetic command surface.
+        for endpoint in ("control", "receipt"):
+            route = "/api/inbox/" + endpoint
+            assert all(getattr(r, "path", None) != route for r in client.app.routes)
+            assert client.post(route, json={}).status_code == 405
+        assert client.post("/api/inbox?q=private", json={}).status_code == 403
+        cross = client.post("/api/inbox", json={}, headers={"origin": "https://other.test"})
+        assert cross.status_code == 403
+        invalid = client.post("/api/inbox", json={"search": "private" * 20})
+        assert invalid.status_code == 422 and "private" not in invalid.text
         assert not read()["connected"]
         state = client.get("/api/state").json()
         assert state["operational"] and not state["chats"] and not state["canStart"]

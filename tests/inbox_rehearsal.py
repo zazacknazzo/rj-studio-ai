@@ -204,6 +204,9 @@ class Rehearsal:
                 data = self.project(
                     company, member, inbox.Query(conversation=form.conversation), db
                 )
+                # The full seal and history projection can outlast a short session.
+                if request.state.inbox_expired():
+                    raise HTTPException(401)
                 if "control" not in data:
                     raise HTTPException(503)
                 old = db.execute(

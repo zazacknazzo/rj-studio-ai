@@ -185,7 +185,8 @@ const url = "http://127.0.0.1:59633/";
         await p.route("**/api/inbox", async (route) => {
           const form = route.request().postDataJSON();
           const res = await route.fetch({
-              postData: form.head ? { ...form, cursor: null } : form,
+              // Force a changed list too, as a real arrival invalidates both cursors.
+              postData: { ...form, cursor: null },
             }),
             json = await res.json();
           if (!delivered && json.chat && json.delta) {

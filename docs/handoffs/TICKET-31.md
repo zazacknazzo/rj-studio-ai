@@ -124,3 +124,16 @@ git fetch origin && git remote -v && git status -sb && git worktree list
 git rev-parse HEAD '@{u}' origin/codex/livia-s35-postgres-aud01 && git rev-list --left-right --count 'HEAD...@{u}'
 LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -c 'from rj_studio_ai.livia_pg import cluster; cluster.LOCAL.update(host="127.0.0.1",port=59533); import pytest; raise SystemExit(pytest.main())' tests/test_pg_inbox_controls.py
 ```
+
+## CP4 · auditoria independente e integração autorizada
+
+Última ponta remota verificada antes do CP4 9ccb27026364f4a2c398e1bdb0951c5c21d22e75, base a0bee62cc2914fe7447cef73a3601c335b361f23, main af1c9eb862a4180ca6b9e537349e4f8abaa2bb29. Clone exclusivo, sem WIP herdado, um integrador. Proprietário autorizou CP4 da #31, merge na #28 e consolidação na main após os testes e auditoria integral. Sem autorização de deploy, canal externo, uso pago ou tickets paralelos.
+
+[Relatório, falhas, riscos e rollback](../evidence/ux31/CP4.md) · [Execuções](../evidence/ux31/cp4/results.json) · [Contenção](../evidence/ux31/cp4/poll.json). Reproduzidos os controles do CP3 antes de editar. Preservados selo integral, AUD-01 aberto e AR-02 restrito. Corrigidos leitura repetida, expiração após projeção, título móvel e eventos tardios. Verificações no Linux isolado, Mac com PostgreSQL descartável, Worker local e Chromium. O módulo sem psycopg no Linux foi executado no Mac. Sem validação física ou operacional.
+
+Antes de retomar, conferir as pontas e o registro na issue #31 para não repetir integrações. No clone exclusivo com o laboratório descartável do relatório, executar
+
+    git fetch origin && git status -sb && git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -c 'from rj_studio_ai.livia_pg import cluster; cluster.LOCAL.update(host="127.0.0.1",port=59544); import pytest; raise SystemExit(pytest.main())' tests/test_pg_inbox.py tests/test_pg_inbox_controls.py
+
+Na publicação deste checkpoint, resta verificar origin, integrar com dois pais, repetir as suítes, auditar a diferença integral e registrar as SHAs verificadas na [issue #31](https://github.com/zazacknazzo/rj-studio-ai/issues/31). O histórico remoto e o registro final indicam o que já foi concluído. Não alterar a instalação do proprietário.

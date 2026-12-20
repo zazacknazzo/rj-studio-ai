@@ -119,11 +119,13 @@ function remember() {
     anchors.set(selected, anchor(feed));
 }
 function layout() {
+  if (!main.isConnected) return;
   const show = !!selected && opened;
   main.classList.toggle("open", show);
   main.classList.toggle("fromQueue", queue);
   $("article").hidden = !show;
   $("section").hidden = show && queue;
+  $("#name").setAttribute("aria-level", queue || small.matches ? "1" : "2");
   $("aside").hidden = !show || !details;
   $("article").inert = show && details && narrow.matches;
   $("#all").classList.toggle("on", !queue);
@@ -385,7 +387,7 @@ $("#act").onclick = (e) => {
   if (data?.action !== "return") return change(data);
   const modal = $("dialog");
   modal.innerHTML =
-    "<h2>Devolver à Lívia?</h2><p>" +
+    "<h2 id='return-title'>Devolver à Lívia?</h2><p>" +
     safe(data.chat.name) +
     ' · A Lívia atenderá apenas mensagens novas. As anteriores não serão reenviadas.</p><div class="line"><button autofocus>Cancelar</button><button class="primary">Devolver</button></div>';
   modal.querySelector("button").onclick = () => modal.close();
@@ -610,14 +612,30 @@ async function sync(run, more) {
       p.selected = list.items[0].id;
       startThread(p.selected);
     }
-    const result = opened
-      ? await page(
-          { conversation: selected, search: find.value },
-          thread,
-          more === "feed",
-          run,
-        )
-      : null;
+    // An unchanged list cursor certifies the full company seal and membership.
+    // Only reuse the matching, already displayed history on an idle refresh.
+    const reuse =
+      connected &&
+      !changing &&
+      !pending &&
+      !sending &&
+      !more &&
+      !find.value &&
+      list === p.list &&
+      list.snapshot &&
+      thread?.cursor &&
+      thread.chat.id === selected &&
+      thread.snapshot === list.snapshot;
+    const result = reuse
+      ? thread
+      : opened
+        ? await page(
+            { conversation: selected, search: find.value },
+            thread,
+            more === "feed",
+            run,
+          )
+        : null;
     if (run !== epoch || !main.isConnected) return;
     if (result && !result.connected) {
       purge();
@@ -679,10 +697,15 @@ async function sync(run, more) {
     );
   } finally {
     if (run === epoch && main.isConnected)
-      schedule(Math.min(30000, 5000 * 2 ** Math.min(3, failures)));
+      schedule(
+        failures
+          ? Math.min(30000, 5000 * 2 ** failures)
+          : 5000 + Math.random() * 1000,
+      );
   }
 }
 function navigate() {
+  if (!main.isConnected) return;
   remember();
   queue = location.hash === "#pendencias";
   const p = panelNow();
@@ -886,6 +909,7 @@ $("#send").onclick = async () => {
   }
 };
 document.addEventListener("visibilitychange", () => {
+  if (!main.isConnected) return;
   connected = false;
   controls();
   $("#send").disabled = true;
@@ -909,6 +933,7 @@ small.onchange = () => {
   schedule();
 };
 document.addEventListener("keydown", (e) => {
+  if (!main.isConnected) return;
   if ($("dialog").open || e.key !== "Escape") return;
   if (details && opened) $("#close").click();
   else if (!find.hidden) $("#lookup").click();

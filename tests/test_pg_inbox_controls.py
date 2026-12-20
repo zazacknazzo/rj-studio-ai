@@ -12,7 +12,7 @@ pytest.importorskip("psycopg")
 pytestmark = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="local PG only")
 
 
-def test_controls(tmp_path):
+def test_controls(tmp_path, monkeypatch):
     from inbox_lab import attach, setup
     from inbox_rehearsal import Rehearsal
     from psycopg import sql
@@ -76,6 +76,19 @@ def test_controls(tmp_path):
             assert not chat(a, paused)["chat"]["owner"]
             form = command(a, ref)
             assert form["action"] == "take" and chat(a, ref)["control"]["revision"] == 0
+            # Roll back a failure after the state change but before its receipt.
+            from fastapi import HTTPException
+
+            def fail_after_write(*args):
+                Rehearsal.apply(*args)
+                raise HTTPException(503)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(lab, "apply", fail_after_write)
+                post(a, form, status=503)
+            assert command(a, ref)["revision"] == 0
+            assert not post(a, form, "receipt")["applied"]
+            post(a, form, status=409)
             post(reader, form, status=403)
             post(north, form, status=404)
             post(a, dict(form, company="Aurora"), status=422)
