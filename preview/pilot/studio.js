@@ -213,6 +213,25 @@ function render() {
   }
 }
 
+// Tab can leave a field partially under the sticky review bar or a dialog edge.
+function keepFieldVisible(field) {
+  requestAnimationFrame(() => {
+    if (!field.isConnected || field !== document.activeElement) return;
+    const rect = field.getBoundingClientRect();
+    const frame = field.closest("dialog")?.getBoundingClientRect();
+    const bar = main.querySelector(".publish-bar:not([hidden])");
+    const bottom =
+      frame?.bottom ??
+      Math.min(innerHeight, bar?.getBoundingClientRect().top ?? innerHeight);
+    if (rect.bottom > bottom - 8 || rect.top < (frame?.top ?? 0) + 8)
+      field.scrollIntoView({ block: "center" });
+  });
+}
+document.addEventListener("focusin", ({ target }) => {
+  if (visible() && target.matches("textarea, input, select"))
+    keepFieldVisible(target);
+});
+
 function sync() {
   const status = main.querySelector("#draft-status");
   if (!status) return;
@@ -232,16 +251,8 @@ function sync() {
   bar.hidden = !(unpublished || unsaved);
   main.querySelector("[data-action=current]").hidden = !unpublished;
   const focused = document.activeElement;
-  if (wasHidden && !bar.hidden && focused?.closest(".studio")) {
-    requestAnimationFrame(() => {
-      if (
-        focused.isConnected &&
-        focused.getBoundingClientRect().bottom >
-          bar.getBoundingClientRect().top - 8
-      )
-        focused.scrollIntoView({ block: "center" });
-    });
-  }
+  if (wasHidden && !bar.hidden && focused?.closest(".studio"))
+    keepFieldVisible(focused);
   bar.querySelector("#changed-areas").textContent =
     changedVoice && changedItems
       ? "Mudanças nas duas áreas"
@@ -305,7 +316,7 @@ function knowledge() {
     </div>
     ${draft.items.length >= 100 ? "<p>Limite de 100 informações. Edite ou remova uma para incluir outra.</p>" : ""}
     <div class="filters">
-      <label class="search">${icon("search")}<input id="search" type="search" placeholder="Buscar serviço, preço ou assunto" aria-label="Buscar no conhecimento" value="${safe(search)}"></label>
+      <label class="search">${icon("search")}<input id="search" type="search" placeholder="Buscar assunto ou preço" aria-label="Buscar no conhecimento" value="${safe(search)}"></label>
       <select id="filter" aria-label="Categoria"><option value="">Todas as categorias</option>${options(categories, group)}</select>
     </div>
     <div id="records"></div>
@@ -471,7 +482,7 @@ function editRecord(example, index) {
         )}`
       }
       <small>Esta alteração fica no rascunho. Salve ou publique ao terminar.</small>
-      <button class="primary">${record ? (example ? "Aplicar ao rascunho" : "Aplicar ao rascunho") : "Adicionar"}</button>
+      <button class="primary">${record ? "Aplicar ao rascunho" : "Adicionar"}</button>
       ${record ? '<button type="button" class="danger" data-action="remove">Remover do rascunho</button>' : ""}
     </form>`,
   );

@@ -137,6 +137,8 @@ function latest() {
   newMessages(0);
   markVisible();
   compose();
+  // Showing the action for the latest message can resize the footer.
+  feed.scrollTop = feed.scrollHeight;
 }
 $("#latest").onclick = () => {
   latest();
@@ -417,10 +419,7 @@ function controls() {
 }
 feed.addEventListener("scroll", () => {
   atEnd = nearEnd();
-  if (arrivals && atEnd) {
-    newMessages(0);
-    controls();
-  }
+  if (arrivals && atEnd) return latest();
   if (reviewed() || !thread?.control) return;
   markVisible();
   if (!reviewed()) return;
@@ -749,7 +748,7 @@ function showThread(position, added = 0) {
         ? "Lívia"
         : thread.reply_mode === "other"
           ? "Outra pessoa da equipe"
-          : "Sem responsável definido";
+          : "Responsável não informado";
   $("#context").innerHTML = `
     <strong>Responsável</strong><p>${safe(owner)}</p>
     <strong>Última atividade</strong><p>${day(c.at)} às ${time(c.at)}</p>

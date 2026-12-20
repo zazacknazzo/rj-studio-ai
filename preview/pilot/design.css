@@ -21,6 +21,9 @@
   --safe: env(safe-area-inset-bottom, 0px);
   -webkit-font-smoothing: antialiased;
 }
+a.brand {
+  min-height: 44px;
+}
 time,
 dd,
 progress,

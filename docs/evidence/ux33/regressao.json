@@ -1,0 +1,84 @@
+{
+  "ambiente": "macOS, Python 3.14.7, psycopg 3.3.2, pytest 9.2.0, Node 26.10.0",
+  "limites": [
+    "Execuções independentes em momentos diferentes do desenvolvimento. Não contar repetições.",
+    "A suíte PG rodou no cluster de testes isolado em 127.0.0.1:59433. As empresas e papéis de cada teste nasceram em pastas privadas temporárias. Sem cutover e sem Docker.",
+    "A rodada indicada em PG refere-se à repetição após b6ed950, com modo de acesso, orçamento mensal e separação do adaptador da demonstração. JUnit por módulo sem duplicar cenários.",
+    "Bloqueio de rede IP/DNS no processo Python nos grupos offline e bridge. Sem isolamento de kernel. Miniflare local, provedores e mensagens simulados.",
+    "Primeira chamada do npm de checks/livia consultou a versão do próprio npm por GET. Repetições com o notificador desligado, sem consulta de pacote nos logs. Não houve envio de mensagens externas ou uso de modelo pago."
+  ],
+  "ruff": [
+    "All checks passed!",
+    "599 files already formatted",
+    "No broken requirements found."
+  ],
+  "pg": {
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "tests": "77",
+    "time": "194.743",
+    "modules": {
+      "tests.test_pg_gateway": 8,
+      "tests.test_pg_identity": 3,
+      "tests.test_pg_inbox": 1,
+      "tests.test_pg_inbox_controls": 2,
+      "tests.test_pg_product": 2,
+      "tests.test_pg_store": 12,
+      "tests.test_pg_ycloud": 49
+    },
+    "app_sha256": "70bec51c560caa4fd25622df63fbaf390b76a25c7eee1141fea0ee495bc60ba2"
+  },
+  "offline": {
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "tests": "397",
+    "time": "79.106",
+    "modules": {
+      "tests.test_livia_companies": 11,
+      "tests.test_livia_local": 12,
+      "tests.test_livia_persona": 11,
+      "tests.test_automation_operations": 61,
+      "tests.test_knowledge_versions": 15,
+      "tests.test_salon_knowledge": 20,
+      "tests.test_whatsapp_policy": 159,
+      "tests.test_ycloud_live": 55,
+      "tests.test_ycloud_continuous": 18,
+      "tests.test_waha_monthly_budget": 13,
+      "tests.test_waha_persistent_policy": 22
+    }
+  },
+  "bridge": {
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "tests": "20",
+    "time": "21.291",
+    "modules": {
+      "tests.test_waha_cloudflare_integration": 20
+    }
+  },
+  "worker": {
+    "pass": 32,
+    "fail": 0,
+    "skipped": 0
+  },
+  "model": {
+    "pass": 2,
+    "fail": 0,
+    "skipped": 0
+  },
+  "panel": {
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "tests": "2",
+    "time": "30.711",
+    "modules": {
+      "tests.test_pg_panel": 2
+    },
+    "app_sha256": "70bec51c560caa4fd25622df63fbaf390b76a25c7eee1141fea0ee495bc60ba2",
+    "test_sha256": "fef8283b57197d3f7da6b012ceba12a9ae71fa646089dd95b34f1f7b52dd9c8e"
+  }
+}

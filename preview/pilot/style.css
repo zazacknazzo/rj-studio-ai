@@ -1211,3 +1211,18 @@ dialog:has(.changes) {
     position: static;
   }
 }
+.library [data-action="item-new"] {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+@media (max-width: 366px) {
+  .library .section-title h2 {
+    font-size: 16px;
+  }
+  .library [data-action="item-new"] svg {
+    display: none;
+  }
+  .filters .search svg {
+    width: 18px;
+  }
+}

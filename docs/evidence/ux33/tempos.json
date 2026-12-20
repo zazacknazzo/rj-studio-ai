@@ -1,0 +1,123 @@
+{
+  "polling": {
+    "engine": "160.0.8195.19",
+    "external": 0,
+    "task": {
+      "before": [
+        63,
+        54,
+        28
+      ],
+      "after": [
+        45,
+        30,
+        27
+      ]
+    },
+    "typing": 0.10000000149011612,
+    "editorLong": [],
+    "filter": 286,
+    "switchTimes": [
+      113,
+      116,
+      99,
+      98,
+      99,
+      100
+    ],
+    "poll": {
+      "elapsed": 124003,
+      "requests": 22,
+      "before": {
+        "bytes": 2595900,
+        "documents": 2,
+        "nodes": 1224,
+        "jsEventListeners": 56
+      },
+      "after": {
+        "bytes": 2600576,
+        "documents": 2,
+        "nodes": 1224,
+        "jsEventListeners": 56
+      }
+    },
+    "longInbox": [],
+    "reconnect": true,
+    "keyboard": {
+      "height": 448,
+      "top": 399,
+      "bottom": 443
+    }
+  },
+  "chegada": {
+    "chromium-aviso": {
+      "distanciaDoFimPx": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "avisoMs": [
+        19.79,
+        18.7,
+        18.86,
+        25.66,
+        34.98
+      ],
+      "balaoMs": [
+        15.98,
+        19.04,
+        15.6,
+        23.47,
+        16.38
+      ]
+    },
+    "chromium-rolagem": {
+      "distanciaDoFimPx": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "avisoMs": [
+        28.82,
+        23.29,
+        27.98,
+        30.29,
+        37.18
+      ],
+      "balaoMs": [
+        23.2,
+        23.08,
+        13.81,
+        20.91,
+        21.59
+      ]
+    },
+    "webkit-aviso": {
+      "distanciaDoFimPx": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "avisoMs": [
+        35.09,
+        22.4,
+        20.7,
+        33.23,
+        34.4
+      ],
+      "balaoMs": [
+        32.66,
+        20.39,
+        30.59,
+        32.48,
+        23.75
+      ]
+    }
+  }
+}

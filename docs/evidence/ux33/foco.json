@@ -1,0 +1,271 @@
+{
+  "scope": "Ensaio técnico do painel integrado na demonstração local com dados fictícios da Aurora. O script só permite requisições à origem de homologação, GET, autenticação e consulta ao histórico. Alvo de pausa geral ausente por desenho da homologação (companyTools).",
+  "tools": [
+    "chromium 160.0.8195.19 / axe 4.14.1",
+    "webkit 27.2 / axe 4.14.1"
+  ],
+  "size": [
+    "320 × 690",
+    "683 × 418 (meia janela)"
+  ],
+  "limits": "A largura e altura em CSS de 1366 × 836 e 820 × 1024 foram divididas por dois. É ensaio de redistribuição do conteúdo equivalente à geometria do zoom de 200%. Não reproduz zoom nativo, ampliação por gesto, teclado de tela, leitor de tela ou dispositivo físico. Teclado por Tab em amostras, Enter e Escape. axe com regras WCAG 2.0, 2.1 e 2.2 A/AA. Alertas incompletos exigem inspeção e não são violações confirmadas.",
+  "totals": {
+    "journeys": 4,
+    "states": 100,
+    "keyPressTab": 280,
+    "keyboardFocusSampled": 182,
+    "keyboardFocusPartiallyVisible": 0,
+    "reducedMotion": 100,
+    "halfViewport": 50,
+    "axeStates": 100,
+    "passedRules": 2041,
+    "contrastNodes": 2743,
+    "contrastManual": 485,
+    "violatedRules": 0,
+    "flags": 0
+  },
+  "states": {
+    "inicio": 4,
+    "perfil": 4,
+    "mais": 4,
+    "conexoes": 4,
+    "orcamento": 4,
+    "conversas": 4,
+    "conversa-sem-resultado": 4,
+    "mensagem": 4,
+    "detalhes": 4,
+    "busca-historico": 4,
+    "pendencias": 4,
+    "pendencia-aberta": 4,
+    "personalidade": 4,
+    "historico": 4,
+    "comparar-tons": 4,
+    "novo-exemplo": 4,
+    "conhecimento": 4,
+    "editar-preco": 4,
+    "remover-preco": 4,
+    "nova-informacao": 4,
+    "busca-vazia": 4,
+    "busca-servico": 4,
+    "alteracao-local": 4,
+    "em-uso": 4,
+    "publicacao": 4
+  },
+  "issues": [],
+  "manual": [
+    [
+      "chromium-320-operator",
+      "conversas",
+      "color-contrast",
+      105
+    ],
+    [
+      "chromium-320-operator",
+      "mensagem",
+      "color-contrast",
+      2
+    ],
+    [
+      "chromium-320-operator",
+      "busca-historico",
+      "color-contrast",
+      2
+    ],
+    [
+      "chromium-320-operator",
+      "alteracao-local",
+      "color-contrast",
+      4
+    ],
+    [
+      "chromium-320-operator",
+      "em-uso",
+      "color-contrast",
+      20
+    ],
+    [
+      "chromium-683-operator",
+      "conversas",
+      "color-contrast",
+      114
+    ],
+    [
+      "chromium-683-operator",
+      "mensagem",
+      "color-contrast",
+      2
+    ],
+    [
+      "chromium-683-operator",
+      "busca-historico",
+      "color-contrast",
+      2
+    ],
+    [
+      "webkit-320-operator",
+      "conversas",
+      "color-contrast",
+      105
+    ],
+    [
+      "webkit-320-operator",
+      "mensagem",
+      "color-contrast",
+      2
+    ],
+    [
+      "webkit-320-operator",
+      "busca-historico",
+      "color-contrast",
+      2
+    ],
+    [
+      "webkit-320-operator",
+      "alteracao-local",
+      "color-contrast",
+      4
+    ],
+    [
+      "webkit-683-operator",
+      "conversas",
+      "color-contrast",
+      114
+    ],
+    [
+      "webkit-683-operator",
+      "mensagem",
+      "color-contrast",
+      2
+    ],
+    [
+      "webkit-683-operator",
+      "busca-historico",
+      "color-contrast",
+      2
+    ],
+    [
+      "webkit-683-operator",
+      "publicacao",
+      "color-contrast",
+      3
+    ]
+  ],
+  "under44": {
+    "a.": [
+      [
+        102,
+        20
+      ]
+    ]
+  },
+  "journeys": {
+    "chromium-320-operator": [
+      "inicio",
+      "perfil",
+      "mais",
+      "conexoes",
+      "orcamento",
+      "conversas",
+      "conversa-sem-resultado",
+      "mensagem",
+      "detalhes",
+      "busca-historico",
+      "pendencias",
+      "pendencia-aberta",
+      "personalidade",
+      "historico",
+      "comparar-tons",
+      "novo-exemplo",
+      "conhecimento",
+      "editar-preco",
+      "remover-preco",
+      "nova-informacao",
+      "busca-vazia",
+      "busca-servico",
+      "alteracao-local",
+      "em-uso",
+      "publicacao"
+    ],
+    "chromium-683-operator": [
+      "inicio",
+      "perfil",
+      "mais",
+      "conexoes",
+      "orcamento",
+      "conversas",
+      "conversa-sem-resultado",
+      "mensagem",
+      "detalhes",
+      "busca-historico",
+      "pendencias",
+      "pendencia-aberta",
+      "personalidade",
+      "historico",
+      "comparar-tons",
+      "novo-exemplo",
+      "conhecimento",
+      "editar-preco",
+      "remover-preco",
+      "nova-informacao",
+      "busca-vazia",
+      "busca-servico",
+      "alteracao-local",
+      "em-uso",
+      "publicacao"
+    ],
+    "webkit-320-operator": [
+      "inicio",
+      "perfil",
+      "mais",
+      "conexoes",
+      "orcamento",
+      "conversas",
+      "conversa-sem-resultado",
+      "mensagem",
+      "detalhes",
+      "busca-historico",
+      "pendencias",
+      "pendencia-aberta",
+      "personalidade",
+      "historico",
+      "comparar-tons",
+      "novo-exemplo",
+      "conhecimento",
+      "editar-preco",
+      "remover-preco",
+      "nova-informacao",
+      "busca-vazia",
+      "busca-servico",
+      "alteracao-local",
+      "em-uso",
+      "publicacao"
+    ],
+    "webkit-683-operator": [
+      "inicio",
+      "perfil",
+      "mais",
+      "conexoes",
+      "orcamento",
+      "conversas",
+      "conversa-sem-resultado",
+      "mensagem",
+      "detalhes",
+      "busca-historico",
+      "pendencias",
+      "pendencia-aberta",
+      "personalidade",
+      "historico",
+      "comparar-tons",
+      "novo-exemplo",
+      "conhecimento",
+      "editar-preco",
+      "remover-preco",
+      "nova-informacao",
+      "busca-vazia",
+      "busca-servico",
+      "alteracao-local",
+      "em-uso",
+      "publicacao"
+    ]
+  }
+}

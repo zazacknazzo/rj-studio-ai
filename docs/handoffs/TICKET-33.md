@@ -29,3 +29,21 @@ Após conferência inicial, com a porta 59433 exclusiva e cluster descartável n
     node checks/livia/product.cjs
 
 Uma segunda execução com STUDIO_ONLY=1 repete apenas o trecho editorial sem resolver outra pendência. Em ambiente de revisão usar o modo review e não automatizar mutações.
+
+## CP3
+
+CP2 remoto conferido em dd79323c383adae3d4541fca33777d5ecc33d08f. CP0, CP1, CP2 e CP3 implementados na branch isolada. Para o SHA do CP3, consultar origin e o comentário de entrega da [#33](https://github.com/zazacknazzo/rj-studio-ai/issues/33). [Evidências, decisões, referências, verificações, roteiro de cinco minutos e reversão](../evidence/ux33/README.md). Sem mudança de main, operação do Mac ou Acer. Aguardando auditoria independente do orquestrador e aceite visual. Sem autorização para merge ou implantação.
+
+O ensaio integrado final passou com nova massa, revisão, cancelamento, simulação, resolução e devolução em Chromium. Tom e preço juntos, 503, 409, sessão expirada e foco em quatro larguras nos dois motores. Controles de empresa com API interceptada. A falha de um ensaio de foco, a quebra de texto em largura mínima, o deslocamento após três mensagens, um carregamento sob pressão e a regra de bloqueio de confirmação perdida estão registrados nas evidências. Nova rodada de 430 estados com axe e 100 após correções de foco. Sem violações detectadas. Ensaio com dados fictícios, sem dispositivo físico, VoiceOver ou participante real. Nenhum disparo de WhatsApp ou modelo pago. Consulta de versão do npm documentada. Não transformar este aceite técnico em alegação de prontidão operacional.
+
+No Mac de origem, demonstração em 127.0.0.1 porta 59656 e PostgreSQL de testes exclusivo na porta 59433. O atalho da entrega abre sessão separada e depende dos recursos locais do trabalho e do navegador disponível no Mac. Uma variável reservada do AppleScript foi corrigida antes da verificação da abertura. Não copiar atalhos, dados, processos, segredos ou sessões entre contas. A reprodução em outro ambiente usa os ensaios versionados, com seu próprio cluster de testes vazio e credenciais descartáveis.
+
+**Próximo passo da auditoria.** Depois da confirmação de exclusividade e leitura de AGENTS.md, no clone da branch autorizada, conferir origem, base, ponta, ambos os lados e alterações. Se houver divergência ou alterações alheias, parar para conciliar sem forçar a referência.
+
+    git remote get-url origin && git fetch origin && git status -sb && git rev-parse HEAD '@{u}' origin/main && git rev-list --left-right --count 'HEAD...@{u}' && git diff --check 40025304d478bce94c3d2620663c48c39428d876...HEAD
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -c 'from rj_studio_ai.livia_pg import cluster; cluster.LOCAL.update(host="127.0.0.1",port=59433); import pytest; raise SystemExit(pytest.main())' -o addopts= -q tests/test_pg_panel.py tests/test_pg_gateway.py::test_manual_reply
+
+Com cluster de testes exclusivo nas condições de CP0, executar o trecho de CP2 uma vez em massa vazia. Para as proteções de empresa, abrir o modo review em outro terminal de teste e executar o roteiro abaixo no mesmo clone, sem serviço operacional. O navegador precisa estar no cache do Playwright ou apontado por CHROMIUM e WEBKIT. Conferir as capturas e registrar a execução própria na retomada.
+
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python checks/livia/product_server.py review
+    node checks/livia/guarded-controls.cjs

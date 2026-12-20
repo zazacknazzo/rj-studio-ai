@@ -1,0 +1,69 @@
+{
+  "mode": "Synthetic operational display only. No live service or credentials.",
+  "tests": [
+    "Início restrito, fila vazia confirmada, dados recentes",
+    "Conexões distingue limite, reserva, gasto, período e alerta",
+    "Escape cancela pausa, nenhum comando",
+    "Mudança concorrente durante a revisão cancela a ação antiga sem inverter comando",
+    "Cancelar retomada não faz pedido",
+    "Pausa e retomada confirmadas uma vez, só com revisão esperada",
+    "Bloqueio de ativação sem comando",
+    "Entrega incerta exige conferir o WhatsApp, sem reenvio",
+    "Sem saldo e indisponibilidade de orçamento são distintos",
+    "Dependência indisponível, leitura falha e retomada",
+    "Pausa individual, abertura da fila mais antiga e troca de recência ao voltar",
+    "Leitor não controla empresa ou orçamento",
+    "Conexões de leitura sem transbordamento a 320 px"
+  ],
+  "mocked": {
+    "/api/me": 2,
+    "/api/state": 17,
+    "/api/inbox": 19,
+    "/api/real/resume": 2,
+    "/api/real/pause": 1
+  },
+  "commands": [
+    {
+      "route": "/api/real/resume",
+      "body": {
+        "revision": 11
+      }
+    },
+    {
+      "route": "/api/real/pause",
+      "body": {
+        "revision": 12
+      }
+    },
+    {
+      "route": "/api/real/resume",
+      "body": {
+        "revision": 13
+      }
+    }
+  ],
+  "forwarded": [
+    "GET /",
+    "GET /s1/style.css",
+    "GET /design.css",
+    "GET /style.css",
+    "GET /app.js",
+    "GET /ui.js",
+    "GET /account.js",
+    "GET /operations.js",
+    "GET /studio.js",
+    "GET /",
+    "GET /s1/style.css",
+    "GET /design.css",
+    "GET /style.css",
+    "GET /app.js",
+    "GET /ui.js",
+    "GET /account.js",
+    "GET /operations.js",
+    "GET /studio.js"
+  ],
+  "rejected": [],
+  "errors": [],
+  "chromium": "160.0.8195.19",
+  "ok": true
+}

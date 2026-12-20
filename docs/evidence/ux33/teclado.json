@@ -1,0 +1,132 @@
+[
+  {
+    "width": 390,
+    "typed": true,
+    "initial": {
+      "hit": true,
+      "x": 36.5,
+      "y": 218.28125,
+      "width": 317,
+      "height": 114.75,
+      "viewport": [
+        390,
+        448
+      ],
+      "fits": true
+    },
+    "input": {
+      "hit": true,
+      "x": 36.5,
+      "y": 218.28125,
+      "width": 317,
+      "height": 114.75,
+      "viewport": [
+        390,
+        448
+      ],
+      "fits": true
+    },
+    "save": {
+      "hit": true,
+      "x": 28.5,
+      "y": 284.421875,
+      "width": 154.453125,
+      "height": 44,
+      "viewport": [
+        390,
+        448
+      ],
+      "fits": true
+    },
+    "review": {
+      "hit": true,
+      "x": 188.953125,
+      "y": 284.421875,
+      "width": 172.546875,
+      "height": 44,
+      "viewport": [
+        390,
+        448
+      ],
+      "fits": true
+    },
+    "apply": {
+      "hit": true,
+      "x": 180.5625,
+      "y": 358.65625,
+      "width": 171.4375,
+      "height": 48,
+      "viewport": [
+        390,
+        448
+      ],
+      "fits": true
+    },
+    "blocked": []
+  },
+  {
+    "width": 320,
+    "typed": true,
+    "initial": {
+      "hit": true,
+      "x": 28.203125,
+      "y": 218.28125,
+      "width": 263.59375,
+      "height": 114.75,
+      "viewport": [
+        320,
+        448
+      ],
+      "fits": true
+    },
+    "input": {
+      "hit": true,
+      "x": 28.203125,
+      "y": 218.28125,
+      "width": 263.59375,
+      "height": 114.75,
+      "viewport": [
+        320,
+        448
+      ],
+      "fits": true
+    },
+    "save": {
+      "hit": true,
+      "x": 20.203125,
+      "y": 283.8125,
+      "width": 128.4375,
+      "height": 44,
+      "viewport": [
+        320,
+        448
+      ],
+      "fits": true
+    },
+    "review": {
+      "hit": true,
+      "x": 154.640625,
+      "y": 283.8125,
+      "width": 145.15625,
+      "height": 44,
+      "viewport": [
+        320,
+        448
+      ],
+      "fits": true
+    },
+    "apply": {
+      "hit": true,
+      "x": 110.5625,
+      "y": 358.703125,
+      "width": 171.4375,
+      "height": 48,
+      "viewport": [
+        320,
+        448
+      ],
+      "fits": true
+    },
+    "blocked": []
+  }
+]
