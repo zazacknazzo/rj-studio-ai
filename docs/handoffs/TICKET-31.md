@@ -30,3 +30,16 @@ CP2 exigirá escopo empresarial e autorização em cada consulta, paginação po
 
 ## Retomada
 Aguardar aprovação visual expressa. Na troca de conta confirmar exclusividade, git fetch origin codex/livia-ux-conversas-pendencias && git status -sb && git rev-list --left-right --count HEAD...FETCH_HEAD (esperado 0 0). Reler este arquivo e reproduzir com Playwright disponível e servidor isolado, na raiz, node docs/evidence/ux31/test.cjs http://127.0.0.1:59138 em cópia descartável (gera PNG no diretório corrente, CHROMIUM pode apontar ao executável local). Registrar resultado próprio. Sem aprovação continuar apenas revisão visual.
+
+## CP1 revisado · autorização recebida para leitura CP2
+
+Retomada em 8482b289, clone dedicado limpo, 0/0. #28 ainda em a0bee62c.
+Reproduzi o teste original e a extensão em Chromium 1366, 390 e 320.
+Ordem por instante e índice, fila por espera, consulta de escova, Abrir,
+sugestão fictícia vinculada ao turno de Marina. Assumir simula nova revisão.
+Edição, envio único, perda de confirmação, leitura, intervenção, mudança de
+Knowledge, episódio e mensagem testados. Nenhum texto derivado de veto.
+Sem login Git local para push. Usar GitHub Git Data API em fast-forward
+com pai e SHA esperada, conferir fetch, árvore e ponta. Próximo passo
+`git fetch origin && git diff --stat origin/codex/livia-s35-postgres-aud01`
+e implementar consulta PostgreSQL exclusivamente pelo acesso autorizado.

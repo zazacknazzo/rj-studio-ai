@@ -27,7 +27,7 @@ const { chromium } = require("playwright"),
       await p.goto(process.argv[2]);
       if (width < 850) {
         await snap("lista");
-        await click(".row");
+        await click('.row:has-text("Marina")');
       }
       await snap("conversas");
       await click("header button:last-child");
@@ -56,7 +56,7 @@ const { chromium } = require("playwright"),
       await click("#ok");
       assert.equal(await p.evaluate(() => current.owner), "Lívia");
       await p.reload();
-      if (width < 850) await click(".row");
+      if (width < 850) await click('.row:has-text("Marina")');
       await click("footer .primary");
       await p.fill("article textarea", "Teste");
       let sim = async (i) => {
@@ -93,6 +93,34 @@ const { chromium } = require("playwright"),
       assert(
         await p.evaluate(() => document.activeElement.tagName === "SELECT"),
       );
+      await p.fill("#search", "escova");
+      await click('.row:has-text("Marina")');
+      await p.reload();
+      if (width < 850) await click('.row:has-text("Marina")');
+      await click("footer .primary");
+      await snap("sugestao");
+      await click(".suggestion button:has-text('editar')");
+      assert.match(await p.inputValue("article textarea"), /sábado/);
+      await p.fill("article textarea", "Própria");
+      await sim(5);
+      assert.equal(await p.locator(".suggestion button").count(), 0);
+      assert.equal(await p.inputValue("article textarea"), "Própria");
+      if (width < 850) await click("#back");
+      assert.match(await p.locator(".row").first().innerText(), /Marina/);
+      for (const i of [1, 3, 8, 9, 11, 10, 0]) {
+        await p.reload();
+        if (width < 850) await click('.row:has-text("Marina")');
+        await click("footer .primary");
+        if (i) await sim(i);
+        else await click(".suggestion button.primary");
+        await p.evaluate(() => assist(0, 1, "send"));
+        assert.equal(
+          await p.evaluate(() => current.messages.length),
+          [8, 10, 0].includes(i) ? 6 : 5,
+        );
+        assert.equal(await p.evaluate(() => current.pending), true);
+        assert.equal(await p.locator(".suggestion button").count(), 0);
+      }
       await p.close();
     }
   } finally {
