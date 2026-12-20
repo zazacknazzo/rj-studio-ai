@@ -42,3 +42,13 @@ node "$REPO/docs/evidence/ux31/test.cjs" http://127.0.0.1:59731
 ## Limites
 
 Não houve validação no WhatsApp ativo, dispositivo móvel físico, teclado físico de celular ou validação de inferência paga. A homologação usa autenticação real do piloto em contas de teste, acesso automático local e bases de canal sintéticas com adaptador próprio. O teste de gateway cobre à parte a sessão selada da #28. A troca do piloto operacional não foi executada. O laboratório não expõe comandos de operação. O texto digitado fica na sessão da aba e o envio de exemplo existe só na página. Não introduzir dados de clientes. A suíte completa de todas as versões não foi executada.
+
+## Capturas sintéticas finais
+
+| Largura | Conversas | Pendências |
+| --- | --- | --- |
+| 1366 px | [Histórico e campo](cp2/1366-conversas.png) | [Fila](cp2/1366-pendencias.png) |
+| 390 px | [Histórico e campo](cp2/390-conversas.png) | [Fila](cp2/390-pendencias.png) |
+| 320 px | [Histórico e campo](cp2/320-conversas.png) | [Fila](cp2/320-pendencias.png) |
+
+[Prévia independente do CP1 após assumir](cp2/390-sugestao.png). A imagem da fila usa o relógio da homologação no momento da captura.

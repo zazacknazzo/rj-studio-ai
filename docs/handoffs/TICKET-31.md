@@ -66,3 +66,19 @@ CP2a remoto 7f91b032a72f67cac47c7b39675ffdfd8ce6d55c confirmado. #28 verificada 
 Abas operacionais passam pela API PostgreSQL do canal e autorização fixada por consulta. Busca literal por final do contato e histórico, páginas de 30/40, revisão comum, delta por prefixo e reconciliação. Indicadores de falha ou entrega incerta separados de status confirmado. A composição do laboratório usa somente fixtures e login sintético, sem saída. CP1 revisto outra vez. Validação de 74 testes PG, 94 offline, Ruff e duas jornadas Chromium em três larguras. Corrigidos foco, âncoras, vínculo do canal, motivo, revisão do texto e cabeçalho a 390 px. O primeiro atalho perdia o processo ao fechar a sessão, corrigido iniciando em sessão própria e testado após desligar apenas o laboratório. Falha inicial na preparação da pausa sintética resolvida completando o turno de teste com entrega já registrada antes da pausa.
 
 Próxima ação antes de fechar o CP2, confirmar a ponta com `git fetch origin && git rev-list --left-right --count HEAD...@{u}`, publicar seleção de capturas sintéticas e pedir auditoria na #31. Sem CP3 nesta autorização. AUD-01 aberto, AR-02 restrito.
+
+## Fechamento CP2 · aguardar auditoria do orquestrador
+
+Código remoto confirmado em 40af09affe0b80529f1c7b2008ee1bc89cae0f05, árvore local igual, 0/0. Este checkpoint agrega [capturas](../evidence/ux31/CP2.md#capturas-sintéticas-finais). Consultar a SHA final na issue e em origin. A autorização de CP2 substitui a espera do CP1. #29, #30 e #32 fora do diff. Não realizar merge, deploy, ativação ou alterações de operação. Uma pessoa por branch, sem transferir pastas locais ou material privado.
+
+Na retomada conferir exclusividade, AGENTS e comentários recentes. Próximo comando
+`git fetch origin && git status -sb && git rev-parse HEAD '@{u}' origin/codex/livia-s35-postgres-aud01 && git rev-list --left-right --count HEAD...@{u}`.
+Reproduzir o teste focado do relatório em PostgreSQL descartável. O atalho local da entrega depende do clone isolado e de work ao lado de outputs. Só os testes de laboratório usam login automático de exemplo. Nenhum dado operacional foi consultado. O plano abaixo exige autorização posterior.
+
+### Plano CP3
+
+1. Rever a ponta da #28 e o parecer da auditoria. Definir contrato de comando por empresa autenticada, papel, conversa opaca, episódio, revisão do controle, última mensagem revisada e chave idempotente. Não aceitar destino pelo navegador.
+2. Ligar Assumir, Resolver e Devolver individualmente. Abrir continua leitura. Resolver mantém a pausa. Devolver exige confirmação e só libera novas mensagens. Testar corrida com o celular, mudança de responsável, ausência de atribuição e perda de sessão.
+3. Persistir recibo e reconciliar por chave. Em conflito recarregar o histórico mantendo rascunho. Em dúvida bloquear repetição. Testar resposta perdida, concorrência, restart, restauração e ordenação de múltiplos balões sem incorporar a branch #30.
+4. Avaliar, offline, saída interna separada na inferência principal conforme ADR 0039. Rejeitar alegações sem prova, vetos e revisões antigas. Envio real manual continua no celular até autorização específica e suporte de entrega, custo e reconciliação. Sem mudar AUD-01 ou AR-02.
+5. Validar permissões servidor e UI, métricas de contenção, reversão sem perda de histórico e revisão independente. Parar para nova auditoria antes de implantação.
