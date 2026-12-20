@@ -242,6 +242,7 @@ def history(db, query, params, active, revision, operator, reviewer):
         approved = suggestion(reviewer(key), key, row[3], chat["technical"])
     return dict(
         chat=chat,
+        latest=rows[0][0] if rows and not query.after and not query.search else None,
         delta=delta,
         fingerprint=fingerprint,
         items=items,

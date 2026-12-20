@@ -37,8 +37,10 @@ const wait = (at) => {
   return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min";
 };
 const state = (c) =>
-  c.example_assigned
-    ? "Com você"
+  c.owner
+    ? c.mine
+      ? "Com você"
+      : "Com " + c.owner
     : c.technical
       ? "Revisão técnica"
       : c.paused
@@ -153,7 +155,7 @@ function listView() {
  <span class="grow"><span class="line"><b class="grow">${safe(c.name)}</b>
  ${queue ? "" : `<time>${day(c.at) === day(Date.now()) ? time(c.at) : day(c.at).slice(0, 5)}</time>`}</span>
  <span class="clip">${c.delivery ? safe(statuses[c.delivery] || "Saída") + " · " : ""}${safe(c.preview)}</span>
- <small>${state(c)}${!queue && c.reason ? " · " + safe(c.reason) : ""}</small></span>
+ <small>${safe(state(c))}${!queue && c.reason ? " · " + safe(c.reason) : ""}</small></span>
  ${queue ? `<time>${wait(c.since)}</time><span class="tag">${safe(c.reason)}</span><span>Abrir ›</span>` : ""}</button>`,
       )
       .join("") ||
@@ -173,6 +175,7 @@ function startThread(id) {
   selected = id;
   opened = !!id;
   thread = null;
+  $("#controls").hidden = true;
   find.hidden = true;
   find.value = "";
   details = !narrow.matches;
@@ -191,7 +194,95 @@ function startThread(id) {
 }
 // Lab replies are visibly marked and stay in this tab. There is no transport command.
 const examples = new Map();
-let sending = false;
+let sending = false,
+  changing = false;
+const labels = {
+  take: "Assumir",
+  resolve: "Resolver",
+  return: "Devolver à Lívia",
+};
+const guidance = {
+  take: "Pausa a Lívia só nesta conversa.",
+  resolve: "Encerra a pendência e mantém a pausa.",
+  return: "Atendimento pausado. Só novas mensagens serão atendidas.",
+};
+function controls() {
+  const data = thread,
+    action = data?.action;
+  $("#controls").hidden = !(
+    lab &&
+    data?.operator &&
+    data?.control &&
+    !find.value
+  );
+  $("#act").hidden = !action;
+  $("#act").textContent = changing ? "Aguarde…" : labels[action] || "";
+  $("#act").disabled = !connected || changing || sending;
+  $("#guidance").textContent = data?.blocked
+    ? "Revisão técnica necessária. Resolução e devolução bloqueadas."
+    : guidance[action] ||
+      "Atendimento com " + (data?.chat.owner || "a equipe") + ".";
+}
+async function change(data) {
+  if (
+    changing ||
+    sending ||
+    !connected ||
+    !lab ||
+    !data?.action ||
+    data.cursor !== thread?.cursor ||
+    find.value ||
+    document.hidden
+  )
+    return;
+  const form = {
+    ...data.control,
+    action: data.action,
+    confirmed: data.action === "return",
+    conversation: data.chat.id,
+    operation: crypto.randomUUID().replaceAll("-", ""),
+  };
+  changing = true;
+  compose();
+  try {
+    await request("inbox/control", form);
+    announce(
+      {
+        take: "Você assumiu a conversa.",
+        resolve: "Pendência resolvida. A Lívia continua pausada.",
+        return: "Lívia liberada para novas mensagens.",
+      }[form.action],
+    );
+  } catch (e) {
+    announce(
+      e.message === "409"
+        ? "A conversa mudou. Confira o histórico."
+        : "Sem confirmação. Confira o estado antes de agir.",
+    );
+  } finally {
+    connected = false;
+    changing = false;
+    compose();
+    schedule();
+  }
+}
+$("#act").onclick = () => {
+  const data = thread;
+  if (data?.action !== "return") return change(data);
+  const modal = $("dialog");
+  modal.innerHTML =
+    "<h2>Devolver à Lívia?</h2><p>" +
+    safe(data.chat.name) +
+    ' · A Lívia atenderá apenas mensagens novas. As anteriores não serão reenviadas.</p><div class="line"><button autofocus>Cancelar</button><button class="primary">Devolver</button></div>';
+  modal.querySelector("button").onclick = () => modal.close();
+  modal.querySelector(".primary").onclick = () => {
+    modal.close();
+    if (data.cursor !== thread?.cursor)
+      return announce("A conversa mudou. Confira o histórico.");
+    change(data);
+  };
+  modal.showModal();
+};
 function offered() {
   const s = thread?.suggestion;
   return thread?.operator && s && !draft.value && !dismissed.has(s.revision)
@@ -199,6 +290,7 @@ function offered() {
     : null;
 }
 function compose() {
+  controls();
   const data = thread;
   const op = !!data?.operator;
   const s = offered();
@@ -227,6 +319,7 @@ function compose() {
   $("#send").disabled =
     !connected ||
     sending ||
+    changing ||
     !!find.value ||
     !!(
       draft.dataset.review &&
@@ -242,13 +335,13 @@ function compose() {
 function showThread(position) {
   const c = thread.chat;
   $("#name").textContent = c.name;
-  const mine = lab && thread.operator && thread.example_assigned;
+  const mine = lab && thread.operator && c.mine;
   $("#state").textContent = mine ? "Com você · Lívia pausada" : state(c);
   $("#channel").textContent =
     (lab ? "Homologação · dados sintéticos · " : "") +
     (thread.operator
       ? lab
-        ? mine
+        ? thread.example_assigned
           ? "Envio simulado nesta aba"
           : "Rascunho local"
         : "Responda pelo celular · rascunho só nesta aba"
@@ -261,11 +354,11 @@ function showThread(position) {
     draft.dataset.review = saved?.review || "";
   }
   compose();
-  $("#context").innerHTML = `<strong>Automação</strong><p>${state(c)}</p>
+  $("#context").innerHTML = `<strong>Automação</strong><p>${safe(state(c))}</p>
  <strong>Última atividade</strong><p>${day(c.at)} às ${time(c.at)}</p>
  <strong>Motivo da pausa</strong><p>${safe(c.reason || (c.paused ? "Controle manual" : "Sem pendência registrada"))}</p>
  ${c.since ? `<strong>Em espera</strong><p id="waiting">${wait(c.since)}</p>` : ""}
- <strong>Responsável</strong><p>${mine ? "Você · simulação" : c.automatic ? "Lívia" : "Sem atribuição individual registrada"}</p>`;
+ <strong>Responsável</strong><p>${c.owner ? safe(c.owner) + (mine ? " (você)" : "") : c.automatic ? "Lívia" : "Sem atribuição individual registrada"}</p>`;
   let date = "";
   feed.innerHTML =
     (thread.next ? '<button class="more">Mensagens anteriores</button>' : "") +
@@ -421,6 +514,7 @@ async function sync(run, more) {
   } catch (e) {
     if (run !== epoch) return;
     connected = false;
+    controls();
     $("#send").disabled = true;
     if (["401", "403"].includes(e.message)) {
       purge(true);
@@ -512,6 +606,7 @@ $("#lookup").onclick = () => {
 };
 find.oninput = () => {
   thread = null;
+  $("#controls").hidden = true;
   $("#send").disabled = true;
   $(".hintbar").hidden = true;
   draft.placeholder = "Mensagem";
@@ -573,6 +668,7 @@ $("#send").onclick = async () => {
     !connected ||
     !thread?.operator ||
     sending ||
+    changing ||
     find.value
   )
     return;
@@ -620,6 +716,7 @@ $("#send").onclick = async () => {
 };
 document.addEventListener("visibilitychange", () => {
   connected = false;
+  controls();
   $("#send").disabled = true;
   schedule();
 });
@@ -641,7 +738,7 @@ small.onchange = () => {
   schedule();
 };
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
+  if ($("dialog").open || e.key !== "Escape") return;
   if (details && opened) $("#close").click();
   else if (!find.hidden) $("#lookup").click();
   else if (opened && (small.matches || queue)) $("#back").click();

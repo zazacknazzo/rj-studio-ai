@@ -8,10 +8,10 @@ from uuid import uuid4
 
 from rj_studio_ai.livia_pg.cluster import provision_db
 from rj_studio_ai.livia_pg.driver import Transaction, open_store_session
-from rj_studio_ai.livia_pg.ycloud import migrate_channel
+from rj_studio_ai.livia_pg.ycloud import SealedChannel, migrate_channel, seal_query
 
 SENDER = "test-sender"
-ADDRESSES = tuple(f"test-{n:04}" for n in range(101, 137))
+ADDRESSES = tuple(f"test-{n:04}" for n in range(101, 136)) + ("other-0102",)
 
 
 def seed(db, company):
@@ -116,6 +116,7 @@ class FixtureChannel:
             permits_generation=lambda p: True,
         )
         self.db = open_store_session(provision_db(root, company, migrate_channel), ycloud=True)
+        self._query = seal_query(self.db)
         with self._connect() as db:
             if not db.execute("SELECT 1 FROM conversations").fetchone():
                 seed(db, company)
@@ -127,9 +128,7 @@ class FixtureChannel:
     @contextmanager
     def _connect(self):
         with self.journal.lock, self.db.transaction():
-            self.journal.db_digest = self.db.execute(
-                "SELECT max(id),count(*) FROM messages"
-            ).fetchone()
+            self.journal.db_digest, _ = SealedChannel._seal(self)
             yield Transaction(self.db)
 
     def incoming(self, index, body):
@@ -158,13 +157,17 @@ def setup(client, root, password):
                 == 200
             )
         for c in client.get("/api/admin").json()["companies"]:
-            for role in ("operator", "reader"):
+            for role in ("operator", "reader", "bia"):
                 email = role + "@" + c["name"].lower() + ".test"
                 assert (
                     client.post(
                         "/api/admin/user",
                         json=dict(
-                            email=email, company=c["key"], role=role, active=True, password=password
+                            email=email,
+                            company=c["key"],
+                            role="operator" if role == "bia" else role,
+                            active=True,
+                            password=password,
                         ),
                     ).status_code
                     == 200

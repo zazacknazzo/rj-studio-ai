@@ -744,3 +744,21 @@ footer {
     max-height: 28dvh;
   }
 }
+
+#controls {
+  background: white;
+  padding: 8px 16px;
+  border-top: 1px solid #dfe6e0;
+}
+#act {
+  flex-shrink: 0;
+}
+@media (max-width: 600px) {
+  #controls {
+    padding: 6px 10px;
+  }
+  #act {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+}

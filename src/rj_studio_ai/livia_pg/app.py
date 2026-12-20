@@ -38,7 +38,9 @@ ORIGIN = "http://127.0.0.1:4185"
 FAILURES = (psycopg.Error, PersistenceUnavailable, OSError, sqlite3.Error)
 
 
-def create_app(root: Path, *, channels=None):
+def create_app(root: Path, *, channels=None, rehearsal=None):
+    if rehearsal and channels is not None:
+        raise ValueError("Laboratório incompatível com gateway")
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     if root.is_symlink() or root.stat().st_mode & 0o077:
         raise PermissionError()
@@ -328,10 +330,13 @@ def create_app(root: Path, *, channels=None):
         with access(request) as (store, member):
             return present(store, member, store.view())
 
+    if rehearsal:
+        rehearsal.install(app, access)
+
     @app.post("/api/inbox")
     def reception(request: Request, form: inbox.Query):
         with access(request) as (store, member):
-            return inbox.read(store, member, form)
+            return (rehearsal or inbox).read(store, member, form)
 
     @app.post("/api/budget")
     def change_budget(request: Request, form: Budget):

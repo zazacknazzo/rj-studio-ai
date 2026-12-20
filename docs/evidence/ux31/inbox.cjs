@@ -1,7 +1,7 @@
 // Run only against checks/livia/inbox_server.py. No WhatsApp, credentials or live accounts.
 const { chromium } = require("playwright"),
   assert = require("node:assert/strict");
-const url = "http://127.0.0.1:59631/";
+const url = "http://127.0.0.1:59633/";
 (async () => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM,

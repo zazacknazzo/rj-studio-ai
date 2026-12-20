@@ -82,3 +82,17 @@ Reproduzir o teste focado do relatório em PostgreSQL descartável. O atalho loc
 3. Persistir recibo e reconciliar por chave. Em conflito recarregar o histórico mantendo rascunho. Em dúvida bloquear repetição. Testar resposta perdida, concorrência, restart, restauração e ordenação de múltiplos balões sem incorporar a branch #30.
 4. Avaliar, offline, saída interna separada na inferência principal conforme ADR 0039. Rejeitar alegações sem prova, vetos e revisões antigas. Envio real manual continua no celular até autorização específica e suporte de entrega, custo e reconciliação. Sem mudar AUD-01 ou AR-02.
 5. Validar permissões servidor e UI, métricas de contenção, reversão sem perda de histórico e revisão independente. Parar para nova auditoria antes de implantação.
+
+## CP3a · controles em homologação
+
+Ordem #31 comentário 7886587558 e auditoria 7879798686. Integrador exclusivo no clone novo rj. CP2 remoto e local 43d89191734abf3c0378f644e1565ec9905a1fe5, 0/0, #28 a0bee62c. Reproduzi test_pg_inbox em 39,64 s após concluir instalação que faltava na primeira tentativa. PostgreSQL descartável 17.7 porta 59533, Python 3.14, conta de teste, sem gateway. Repetição com selo completo 1 passou em 67,92 s. Ruff passou. Corrigida colisão de nome no arranque do laboratório. Chromium 1259, controls.cjs passou a 1366 px para finais 0102 iguais, consulta, assumir, resolver, cancelar, devolver, rascunho. Usar uma pasta descartável nova por execução de aceitação, pois resolve uma pendência.
+
+Abertura consulta. Recibo de pausa na revisão atual comprova responsável. Somente a composição de teste injeta controles. Sem permissão nova na operação. Homologação usa as portas 59533 e 59633 em lugar das de CP2. Em andamento CP3b, recibo de resolução, reconciliação, disputa, expiração, rascunhos, revisão e clique duplo. Revisão de segurança pediu eliminar acesso automático ao expirar, vincular sugestão no reinício, conferir visibilidade da última mensagem e medir selo sem duplicação. CP3c pendente. AUD-01 aberto, AR-02 restrito. Nenhum envio, merge ou deploy.
+
+Após conferir exclusividade e 0/0, em clone isolado com requisitos do CP2 e PostgreSQL próprio na porta 59533, reproduzir
+```sh
+LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -c 'from rj_studio_ai.livia_pg import cluster; cluster.LOCAL.update(host="127.0.0.1",port=59533); import pytest; raise SystemExit(pytest.main())' tests/test_pg_inbox.py
+LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python checks/livia/inbox_server.py
+# Em outra janela com Playwright e CHROMIUM
+node docs/evidence/ux31/controls.cjs
+```
