@@ -33,3 +33,19 @@ O adaptador de leitura só admite `ReviewedSuggestion` com revisão coincidente,
 ## Aceite e reversão
 
 Reproduzir a [validação](../evidence/ux31/CP2.md). Na homologação, encerrar o processo do laboratório e voltar à versão anterior da interface e da API em conjunto. Nenhuma migração reversa ou restauração da base operacional. Manter o histórico que foi gravado após a troca. AUD-01 continua aberto e AR-02 restrito. Mudança na instalação do proprietário depende de decisão separada.
+
+## CP3 · ensaio reversível dos controles
+
+A [ordem do CP3](https://github.com/zazacknazzo/rj-studio-ai/issues/31#issuecomment-7886587558) permite controles isolados. A composição normal não instala o adaptador de teste. O laboratório usa apenas FixtureChannel, sem gateway, em bancos PostgreSQL próprios. A empresa e o operador vêm de access. O código de cinco letras deriva do identificador opaco e é pesquisável. É uma pista visual, sujeita a colisão, nunca uma chave de comando. A atribuição deriva do recibo de pausa que corresponde exatamente à revisão corrente. Uma intervenção externa que incrementa a revisão rompe essa associação.
+
+| Opção | Implantação e suporte | Risco, recorrência e saída |
+| --- | --- | --- |
+| Estado da página do CP1 | Sem custo adicional. Pouca manutenção. | Perde atribuições no reinício. Inadequado para disputar entre pessoas. Saída imediata. |
+| Controle e recibo na mesma transação, adotado para o ensaio | Tabelas exclusivas do laboratório. Esforço de promoção desconhecido. Sem fornecedor ou cobrança nova. | Uma linha por chave e mais trabalho para o selo. Falha no banco bloqueia a ação. Conservar banco e recibos ao voltar à interface anterior. |
+| Registro em outro serviço | Novo protocolo de coordenação, operação e recuperação. Tempo e preço desconhecidos. | Falha parcial entre dois sistemas. Saída exige conciliar ambos. Só reavaliar com requisitos de auditoria externa e domínio de falha independente. |
+
+Assumir usa apply_operation e incrementa a revisão. Resolver encerra apenas o episódio conferido, atualiza a ficha associada, cancela saídas ainda não submetidas e conserva a pausa. Devolver exige confirmação e usa o corte de retomada existente. A fila técnica e as entregas em dúvida ou em curso impedem concluir e devolver. A [transação repetível](https://www.postgresql.org/docs/17/transaction-iso.html) e o escritor único do laboratório serializam revisão e recibo. A API confere a sessão após a espera pelo canal, compara empresa, operador, seleção, revisão, episódio, última mensagem e selo. Um POST de reconciliação sem recibo grava uma negativa definitiva para impedir que uma requisição atrasada seja aplicada. Reutilizar a mesma chave com outro conteúdo gera conflito. A chave permanece na sessão da aba, sem corpo de mensagem.
+
+A sugestão de exemplo tem aprovação persistida somente ao semear o turno. Usa par fixo de verificação e texto, assunto permitido, perfil, operador, revisão, episódio e impressão do histórico daquele contato. Atividade em outro contato muda o selo global e obriga releitura para o comando, sem apagar a sugestão válida. Nenhum modelo novo. A seta só produz balão local identificado. Editar mantém vínculo até descarte ou envio simulado. O rascunho pessoal sobrevive a conflito e recarga da mesma sessão. Expiração encerra a tela e limpa rascunhos.
+
+Prazo de revisão da engenharia antes de qualquer promoção. Dimensionar retenção e contenção, tratar colisões de rótulo e afastamento do responsável, e definir recuperação quando a aba se perde. Sem alteração do esquema operacional, testemunha, orçamento ou permissões. Em caso de falha interromper apenas o laboratório e preservar banco, recibos e arquivos de controle juntos, sem retroceder estado nem reenviar entregas. AUD-01 continua aberto. AR-02 preservado. [Resultados e limites](../evidence/ux31/CP3.md).

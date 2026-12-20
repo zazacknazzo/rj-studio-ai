@@ -74,8 +74,18 @@ const anchors = new Map(),
 const panelNow = () => panels[+queue];
 const feed = $("#feed"),
   rows = $("#rows"),
-  draft = $("#draft"),
   find = $("#find");
+let draft = $("#draft");
+function clearEditor() {
+  // A fresh editing context cannot undo into a different contact or discarded hint.
+  const node = draft.cloneNode(false);
+  node.value = "";
+  delete node.dataset.review;
+  node.oninput = draft.oninput;
+  node.onkeydown = draft.onkeydown;
+  draft.replaceWith(node);
+  draft = node;
+}
 function anchor(el) {
   const y = el.getBoundingClientRect().top;
   const first = [...el.querySelectorAll("[data-id]")].find(
@@ -172,6 +182,8 @@ function listView() {
       ?.focus({ preventScroll: true });
 }
 function startThread(id) {
+  if ($("dialog").open) $("dialog").close();
+  seenLatest = null;
   selected = id;
   opened = !!id;
   thread = null;
@@ -181,9 +193,8 @@ function startThread(id) {
   details = !narrow.matches;
   $(".composer").hidden = true;
   $("#check").hidden = true;
-  draft.value = "";
+  clearEditor();
   delete draft.dataset.id;
-  delete draft.dataset.review;
   $("#name").textContent = "Carregando…";
   $("#state").textContent =
     $("#channel").textContent =
@@ -200,8 +211,26 @@ let pending = null,
   cooldown = false,
   sessionKey;
 const receiptKey = (scope) => "livia.control." + scope;
-const atBottom = () =>
-  feed.scrollHeight - feed.scrollTop - feed.clientHeight < 18;
+let seenLatest = null;
+const reviewed = () => !!thread?.control && seenLatest === thread.control.last;
+function markVisible() {
+  if (
+    !thread?.control ||
+    document.hidden ||
+    !feed.clientHeight ||
+    $("article").inert
+  )
+    return;
+  const last = [...feed.querySelectorAll("[data-id]")].at(-1);
+  if (
+    last?.dataset.id === thread.control.last &&
+    last.getBoundingClientRect().bottom > feed.getBoundingClientRect().top &&
+    last.getBoundingClientRect().bottom <=
+      feed.getBoundingClientRect().bottom + 1
+  ) {
+    seenLatest = thread.control.last;
+  }
+}
 function verifyReceipt(receipt, form) {
   if (
     receipt?.operation !== form.operation ||
@@ -217,6 +246,13 @@ async function reconcile(list) {
   if (!pending) return false;
   const form = pending;
   const applied = verifyReceipt(await request("inbox/receipt", form), form);
+  // A previous sync can finish after navigation and a newer operation.
+  if (
+    pending?.operation !== form.operation ||
+    JSON.parse(sessionStorage.getItem(key) || "null")?.operation !==
+      form.operation
+  )
+    return true;
   sessionStorage.removeItem(key);
   pending = null;
   announce(
@@ -247,7 +283,7 @@ function controls() {
     !find.value
   );
   $("#act").hidden = !action;
-  if (action && !atBottom()) {
+  if ((action || data?.example_assigned) && !reviewed()) {
     $("#act").textContent = "Ver última";
     $("#act").disabled = changing || sending;
     $("#guidance").textContent =
@@ -265,15 +301,16 @@ function controls() {
         "Atendimento com " + (data?.chat.owner || "a equipe") + ".";
 }
 feed.addEventListener("scroll", () => {
+  markVisible();
   controls();
-  if (thread) $("#send").disabled = !atBottom() || !canSend();
+  if (thread) $("#send").disabled = !reviewed() || !canSend();
 });
 async function change(data) {
   if (
     changing ||
     pending ||
     cooldown ||
-    !atBottom() ||
+    !reviewed() ||
     sending ||
     !connected ||
     !lab ||
@@ -336,8 +373,12 @@ async function change(data) {
 }
 $("#act").onclick = (e) => {
   if (e.detail > 1) return;
-  if (!atBottom()) {
-    feed.scrollTop = feed.scrollHeight;
+  if (!reviewed()) {
+    [...feed.querySelectorAll("[data-id]")]
+      .at(-1)
+      ?.scrollIntoView({ block: "end" });
+    markVisible();
+    compose();
     return;
   }
   const data = thread;
@@ -358,7 +399,11 @@ $("#act").onclick = (e) => {
 };
 function offered() {
   const s = thread?.suggestion;
-  return thread?.operator && s && !draft.value && !dismissed.has(s.revision)
+  return thread?.operator &&
+    !draft.dataset.review &&
+    s &&
+    !draft.value &&
+    !dismissed.has(s.revision)
     ? s
     : null;
 }
@@ -382,7 +427,15 @@ function compose() {
   const s = offered();
   const check = $("#check");
   $(".composer").hidden = !op;
-  $(".hintbar").hidden = !s;
+  const editing = !!draft.dataset.review;
+  $(".hintbar").hidden = !s && !editing;
+  $(".hintbar span").textContent = editing
+    ? "Editando sugestão"
+    : "✧ Sugestão da Lívia";
+  $("#edit").hidden = editing;
+  const title = editing ? "Descartar edição" : "Dispensar sugestão";
+  $("#dismiss").title = title;
+  $("#dismiss").setAttribute("aria-label", title);
   draft.placeholder = s?.text || (lab ? "Mensagem" : "Escrever rascunho…");
   check.hidden = !data?.chat.pending;
   if (data?.chat.pending) {
@@ -399,10 +452,10 @@ function compose() {
   ) {
     check.hidden = false;
     check.textContent =
-      "Sugestão desatualizada. Apague o rascunho para começar outra resposta.";
+      "Sugestão desatualizada. Use × para descartar a edição e começar de novo.";
   }
   $("#send").hidden = !(lab && op && data.example_assigned);
-  $("#send").disabled = !atBottom() || !canSend();
+  $("#send").disabled = !reviewed() || !canSend();
   $("#send").title = s ? "Enviar sugestão na simulação" : "Enviar na simulação";
   if (!CSS.supports("field-sizing", "content")) {
     draft.style.height = "auto";
@@ -468,6 +521,7 @@ function showThread(position) {
           .join("")
       : "");
   restore(feed, position, true);
+  markVisible();
 }
 function banner(text = "") {
   $("#alert").hidden = !text;
@@ -594,7 +648,10 @@ async function sync(run, more) {
     if (result && changed) showThread(position);
     if (result && !changed && result.chat.since && $("#waiting"))
       $("#waiting").textContent = wait(result.chat.since);
-    if (result) compose();
+    if (result) {
+      markVisible();
+      compose();
+    }
   } catch (e) {
     if (run !== epoch || !main.isConnected) return;
     connected = false;
@@ -683,6 +740,8 @@ $("#details").onclick = () => {
 $("#close").onclick = () => {
   details = false;
   layout();
+  markVisible();
+  compose();
   $("#details").focus();
 };
 $("#lookup").onclick = () => {
@@ -703,8 +762,12 @@ find.oninput = () => {
   schedule(180);
 };
 draft.oninput = () => {
-  if (!draft.value) delete draft.dataset.review;
-  const follow = anchor(feed).end;
+  // Keep provenance even when clearing with the keyboard. Undo must not
+  // promote an expired suggestion to an independent draft.
+  const follow =
+    anchor(feed).end ||
+    (reviewed() &&
+      feed.scrollHeight - feed.scrollTop - feed.clientHeight < 100);
   compose();
   if (follow) feed.scrollTop = feed.scrollHeight;
   if (selected && thread?.operator && sessionKey) {
@@ -733,8 +796,12 @@ $("#edit").onclick = () => {
 };
 $("#dismiss").onclick = () => {
   const s = offered();
-  if (!s) return;
-  dismissed.add(s.revision);
+  if (draft.dataset.review) {
+    dismissed.add(draft.dataset.review);
+    clearEditor();
+    draft.oninput();
+  } else if (s) dismissed.add(s.revision);
+  else return;
   compose();
   draft.focus();
 };
@@ -757,7 +824,7 @@ $("#send").onclick = async () => {
   if (
     !lab ||
     !thread?.example_assigned ||
-    !atBottom() ||
+    !reviewed() ||
     !canSend() ||
     !connected ||
     !thread?.operator ||
@@ -774,6 +841,7 @@ $("#send").onclick = async () => {
     const fresh = await read({ conversation: id });
     if (
       selected !== id ||
+      !reviewed() ||
       (draft.dataset.review &&
         draft.dataset.review !== fresh.suggestion?.revision) ||
       !fresh.operator ||
@@ -790,13 +858,22 @@ $("#send").onclick = async () => {
           s.verify !== fresh.suggestion?.verify ||
           s.revision !== offered()?.revision))
     ) {
+      if (thread?.chat.id === id) {
+        thread = {
+          ...thread,
+          cursor: undefined,
+          suggestion: null,
+          example_assigned: false,
+        };
+        connected = false;
+      }
       announce("A conversa mudou. Confira o histórico.");
       return;
     }
     if (thread.suggestion) dismissed.add(thread.suggestion.revision);
     if (!examples.has(id)) examples.set(id, []);
     examples.get(id).push({ at: Date.now(), body });
-    draft.value = "";
+    clearEditor();
     draft.oninput();
     showThread(null);
     draft.focus();

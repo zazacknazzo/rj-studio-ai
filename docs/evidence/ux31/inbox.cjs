@@ -183,7 +183,10 @@ const url = "http://127.0.0.1:59633/";
         // Feed a synthetic delta into the rendered tab while the operator is editing.
         let delivered = false;
         await p.route("**/api/inbox", async (route) => {
-          const res = await route.fetch(),
+          const form = route.request().postDataJSON();
+          const res = await route.fetch({
+              postData: form.head ? { ...form, cursor: null } : form,
+            }),
             json = await res.json();
           if (!delivered && json.chat && json.delta) {
             delivered = true;
@@ -225,9 +228,17 @@ const url = "http://127.0.0.1:59633/";
         assert.equal(await p.inputValue("#draft"), "Texto próprio " + width);
         await p.fill("#draft", "");
         await visible(".hintbar");
+        await p.evaluate(() => {
+          const el = document.querySelector("#feed");
+          el.scrollTop = el.scrollHeight;
+        });
+        await visible("#send:enabled");
         // Simulate a concurrent withdrawal between display and click.
         await p.route("**/api/inbox", async (route) => {
-          const res = await route.fetch(),
+          const form = route.request().postDataJSON();
+          const res = await route.fetch({
+              postData: form.head ? { ...form, cursor: null } : form,
+            }),
             json = await res.json();
           if (json.chat) json.suggestion = null;
           await route.fulfill({ response: res, json });
@@ -253,6 +264,7 @@ const url = "http://127.0.0.1:59633/";
         );
       }
       assert.deepEqual(errors, []);
+      await p.unrouteAll({ behavior: "wait" });
       await p.close();
     }
     const reader = await browser.newPage();

@@ -60,7 +60,24 @@ def decorate(db, rows, member, company):
         owner = owners.get(item["id"])
         item["owner"] = names.get(owner, "Equipe" if owner else None)
         item["mine"] = owner == actor(member)
-        item["name"] = item["name"].replace("Contato ·", "Contato " + item["id"][:5].upper() + " ·")
+
+
+VERIFY = "Confira se há horário disponível no sábado de manhã."
+REPLY = (
+    "Vou conferir a disponibilidade de sábado de manhã pra você. "
+    "Tem algum horário que seria melhor?"
+)
+
+
+def offline_review(record, expected, reason, blocked):
+    # The fixture has one reviewed pair. Free-form model output, promises and
+    # instructions never inherit this approval even with a matching revision.
+    if not isinstance(record, inbox.ReviewedSuggestion) or (
+        record.verify,
+        record.customer_text,
+    ) != (VERIFY, REPLY):
+        return None
+    return inbox.suggestion(record, expected, reason, blocked)
 
 
 class Rehearsal:
@@ -161,17 +178,8 @@ class Rehearsal:
                 "SELECT 1 FROM lab_review WHERE conversation=? AND review_key=?", (ref, key)
             ).fetchone()
         ):
-            result["suggestion"] = inbox.suggestion(
-                inbox.ReviewedSuggestion(
-                    key,
-                    "approved",
-                    "Confira se há horário disponível no sábado de manhã.",
-                    "Vou conferir a disponibilidade de sábado de manhã pra você. "
-                    "Tem algum horário que seria melhor?",
-                ),
-                key,
-                row[1],
-                blocked,
+            result["suggestion"] = offline_review(
+                inbox.ReviewedSuggestion(key, "approved", VERIFY, REPLY), key, row[1], blocked
             )
         return result
 

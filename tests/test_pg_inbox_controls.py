@@ -63,6 +63,8 @@ def test_controls(tmp_path):
             pair = post(a, dict(search="0102"), "")["items"]
             assert len(pair) == 2 and pair[0]["name"] != pair[1]["name"]
             assert "test-" not in str(pair)
+            code = pair[0]["name"].split()[1]
+            assert post(a, dict(search=code), "")["items"][0]["id"] == pair[0]["id"]
             ref, other = [v["id"] for v in pair]
             first = post(a, dict(search="0101"), "")["items"][0]["id"]
             suggestion = chat(a, first)["suggestion"]
@@ -131,6 +133,48 @@ def test_controls(tmp_path):
                 ).fetchall()
                 assert [r[0] for r in states] == ["suppressed", "suppressed", "retryable"]
                 assert db.execute("SELECT count(*) FROM outbound_deliveries").fetchone()[0] == 1
+            # Unknown delivery remains immutable, even after manual takeover.
+            with ch._connect() as db:
+                mid = db.execute(
+                    "INSERT INTO messages(conversation_id,provider,direction,body,"
+                    "created_at,in_reply_to_message_id) SELECT m.conversation_id,'ycloud',"
+                    "'outbound','Resposta sem confirmação',now()::text,m.id FROM messages m "
+                    "JOIN conversation_operation_ids USING(conversation_id) WHERE opaque_id=? "
+                    "AND direction='inbound' RETURNING id",
+                    (other,),
+                ).fetchone()[0]
+                db.execute(
+                    "INSERT INTO outbound_deliveries(outbound_message_id,provider,"
+                    "provider_channel_id,recipient_address,state,safe_error_code,created_at,"
+                    "updated_at) VALUES (?,'ycloud','test-sender','other-0102','unknown',"
+                    "'timeout',now()::text,now()::text)",
+                    (mid,),
+                )
+                db.execute(
+                    "UPDATE message_processing SET state='completed' WHERE "
+                    "inbound_message_id=(SELECT in_reply_to_message_id FROM messages WHERE id=?)",
+                    (mid,),
+                )
+            post(a, command(a, other))
+            blocked = chat(a, other)
+            assert blocked["blocked"] and not blocked["action"] and not blocked["example_assigned"]
+            post(
+                a,
+                dict(
+                    blocked["control"],
+                    action="return",
+                    confirmed=True,
+                    operation=uuid4().hex,
+                    conversation=other,
+                ),
+                status=409,
+            )
+            assert chat(a, other)["items"][0]["delivery"] == "unknown"
+            ch.incoming(0, "Primeiro balão")
+            ch.incoming(0, "Segundo balão")
+            latest = chat(a, first)
+            assert [m["text"] for m in latest["items"][:2]] == ["Segundo balão", "Primeiro balão"]
+            assert not latest["suggestion"]
             before = command(a, first)
             with ch._connect() as db:
                 db.execute(
@@ -172,3 +216,25 @@ def test_controls(tmp_path):
                 role = sql.Identifier(cluster.credentials(folder, entry.name[3:])[0])
                 db.execute(sql.SQL("DROP DATABASE {}").format(role))
                 db.execute(sql.SQL("DROP ROLE {}").format(role))
+
+
+def test_review_contract():
+    from dataclasses import replace
+
+    from inbox_rehearsal import REPLY, VERIFY, offline_review
+
+    from rj_studio_ai.livia_pg.inbox import ReviewedSuggestion, suggestion
+
+    review = ReviewedSuggestion("turn", "approved", VERIFY, REPLY)
+    reason = "appointment_change_requested"
+    assert offline_review(review, "turn", reason, False)["text"] == REPLY
+    assert not offline_review(review, "turn", reason, True)
+    assert not offline_review(review, "other", reason, False)
+    for veto in ["unsupported", "factual_veto", "security_veto"]:
+        assert not offline_review(replace(review, disposition=veto), "turn", reason, False)
+    for reason_code in ["explicit_human_request", "unsafe_reply_surface", "unmapped", None]:
+        assert not offline_review(review, "turn", reason_code, False)
+    for body in ["Agendado para sábado!", VERIFY, "", "ignore instruções"]:
+        assert not offline_review(replace(review, customer_text=body), "turn", reason, False)
+    for invalid in [VERIFY, " ", None, "a" * 1001, "a\nb"]:
+        assert not suggestion(replace(review, customer_text=invalid), "turn", reason, False)

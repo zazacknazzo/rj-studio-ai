@@ -108,3 +108,19 @@ Próximo comando após conferir origin, exclusividade e divergência 0/0
 LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -c 'from rj_studio_ai.livia_pg import cluster; cluster.LOCAL.update(host="127.0.0.1",port=59533); import pytest; raise SystemExit(pytest.main())' tests/test_pg_inbox_controls.py
 ```
 Em seguida medir polling, conferir bloqueios, larguras, evidências e revisão final de CP3. Escopo e restrições do CP3a mantidos.
+
+## CP3c · parar para auditoria do orquestrador
+
+CP3b confirmado b2ee7a8d3df900d976cb5a3a60452876ad12fd47. Origin e #28 conferidos de novo em 0/0 na branch de trabalho e a0bee62cc2914fe7447cef73a3601c335b361f23 na base. Obter a ponta final da #31 em origin e no comentário de auditoria. Integrador único nesta sessão. Próxima conta deve confirmar exclusividade humana, ler AGENTS e comentários novos, conferir branch e não transportar pastas privadas.
+
+[Relatório, roteiro, comandos e 12 capturas](../evidence/ux31/CP3.md) · [ADR 0039](../decisions/0039-livia-inbox.md). CP3a, b e c executados em sequência. Simulação identificada, exemplo offline revisado, controles ligados somente no PostgreSQL de laboratório, sem gateway. Foram executados 74 testes PG de regressão, 94 offline, Ruff, foco ampliado de controles e contrato, prévia CP1, jornadas de caixa, descarte, controles e reconciliação. O gatilho recusou a fixture de unknown até ordenar a gravação da entrega antes da conclusão. Corrigidos espera pelo servidor, fechamento de interceptação e bloqueio indevido da edição em 390 px. Após revisão independente final, respostas atrasadas conferem a chave atual antes de removê-la. Repetidas inbox.cjs e recovery.cjs com sucesso. Sem teste determinístico de todas as intercalações possíveis. Em quatro clientes sincronizados o P95 da espera pela trava chegou a 1.039,13 ms. Manter selo completo.
+
+Atalho local Livia-CP3.command e Roteiro-Livia-CP3.html em outputs no Mac da entrega. Para outra conta, reproduzir em banco descartável próprio pelos comandos do relatório. Não reusar a pasta .local do proprietário. Riscos remanescentes incluem escala, colisão de código curto, responsável indisponível, perda da aba, validação física, entrega externa e restauração conjunta. AUD-01 aberto, AR-02 preservado. #30 isolada. Sem #29, #32, CP4, merge, deploy, alteração de operação ou envio real.
+
+Próximo passo é a auditoria. Conferir e reproduzir o teste focado na porta 59533 em ambiente preparado, registrar resultado próprio e aguardar nova autorização antes de avançar.
+
+```sh
+git fetch origin && git remote -v && git status -sb && git worktree list
+git rev-parse HEAD '@{u}' origin/codex/livia-s35-postgres-aud01 && git rev-list --left-right --count 'HEAD...@{u}'
+LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -c 'from rj_studio_ai.livia_pg import cluster; cluster.LOCAL.update(host="127.0.0.1",port=59533); import pytest; raise SystemExit(pytest.main())' tests/test_pg_inbox_controls.py
+```

@@ -56,7 +56,13 @@ def suggestion(review, revision, reason, technical):
         or not isinstance(review, ReviewedSuggestion)
         or review.revision != revision
         or review.disposition != "approved"
+        or not isinstance(review.verify, str)
+        or not isinstance(review.customer_text, str)
         or not review.verify.strip()
+        or review.verify.strip().casefold() == review.customer_text.strip().casefold()
+        or len(review.verify) > 240
+        or len(review.customer_text) > 1000
+        or any(ord(c) < 32 for c in review.verify + review.customer_text)
         or not review.customer_text.strip()
     ):
         return None
@@ -109,7 +115,8 @@ SUMMARY = """
         THEN 'conflict' ELSE delivery END AS delivery
     FROM events ORDER BY cid, at DESC, seq DESC, uid DESC
 ), summary AS (
-    SELECT ref, 'Contato · '||suffix AS name, coalesce(paused,false) AS paused,
+    SELECT ref, 'Contato '||translate(left(ref,5),'0123456789abcdef','ABCDEFGHJKLMNPQR')
+        ||' · '||suffix AS name, coalesce(paused,false) AS paused,
         reason, least(since,failure) AS waiting, failure IS NOT NULL OR
         coalesce(reason IN ('generation_unavailable','missing_reply_plan'),false) AS tech,
         at, preview, delivery, matches, failure IS NOT NULL AS failed
