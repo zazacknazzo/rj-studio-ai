@@ -37,7 +37,7 @@ export function operate() {
   let chats = [];
   let mode = "loading";
   let updated = Date.now();
-  let current;
+  let current, lastMenu;
   const clock = (at) =>
     new Date(at).toLocaleTimeString("pt-BR", {
       hour: "2-digit",
@@ -45,12 +45,17 @@ export function operate() {
     });
   const active = () => snapshot.counts.active;
   const count = (n) => `<span class="count">${n}</span>`;
-  const destination = key => (snapshot?.operational && ["conversas","pendencias"].includes(key) ? "/inbox.html" : "") + "#" + key;
+  const destination = (key) =>
+    (integrated() && ["conversas", "pendencias"].includes(key)
+      ? "/inbox.html"
+      : "") +
+    "#" +
+    key;
   const link = (
     key,
     selected,
   ) => `<a href="${destination(key)}" class="${secondary.includes(key) ? "secondary" : key}"
-  ${selected ? 'aria-current="page"' : ""}>${icon(key)}${pages[key]}${key === "pendencias" && !snapshot?.operational ? count( snapshot?.counts.pending ?? queue(chats).length) : ""}</a>`;
+  ${selected ? 'aria-current="page"' : ""}>${icon(key)}${pages[key]}${key === "pendencias" && snapshot ? (integrated() ? (known() ? count(priority.pending) : "") : count(snapshot.counts.pending)) : ""}</a>`;
 
   function wait(at) {
     const min = Math.max(0, Math.floor((updated - at) / 60000));
@@ -110,118 +115,218 @@ export function operate() {
     <div class="panel">${list(inQueue, true)}</div></section>`;
   }
 
+  const integrated = () =>
+    snapshot?.operational === true || snapshot?.rehearsal === true;
+  let priority,
+    recent,
+    pendingRead = false;
+  const known = () => mode === "normal" && priority?.connected;
+  const brl = (n) =>
+    n.toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+      maximumFractionDigits: 4,
+    });
+  const reason = (item) =>
+    item.reason
+      .replace("Motivo desconhecido", "Confira a conversa")
+      .replace("Falha ao gerar resposta", "A Lívia não conseguiu responder");
+
+  function availability() {
+    const r = snapshot.real;
+    if (snapshot.rehearsal)
+      return [
+        "Demonstração",
+        "Conversas fictícias. Nenhuma resposta sai deste ambiente.",
+      ];
+    if (mode !== "normal")
+      return ["Dados desatualizados", "Confira sua conexão e tente atualizar."];
+    if (!r)
+      return [
+        "Canal indisponível",
+        "Não foi possível verificar o WhatsApp. Confira a conexão antes de responder.",
+      ];
+    if (r.uncertain || r.participant?.unresolved_delivery)
+      return [
+        "Entrega incerta",
+        "Confira a conversa no WhatsApp antes de responder novamente.",
+      ];
+    if (r.locked)
+      return [
+        "Envio bloqueado",
+        "Peça à pessoa responsável pela conta que confira a ativação do canal.",
+      ];
+    if (r.monthly && !r.monthly.available)
+      return [
+        r.monthly.reserved >= r.monthly.limit
+          ? "Limite mensal atingido"
+          : "Orçamento indisponível",
+        "As respostas automáticas estão bloqueadas. Confira o limite mensal.",
+      ];
+    if (r.paused)
+      return [
+        "Lívia pausada",
+        "A resposta automática está pausada em toda a empresa.",
+      ];
+    if (!known())
+      return ["Atendimento não confirmado", "Atualize a fila antes de agir."];
+    if (!r.active || !priority.active)
+      return [
+        "Atendimento limitado",
+        "Não foi possível confirmar a disponibilidade da Lívia. Confira o canal e os limites.",
+      ];
+    if (r.participant?.paused || r.participant?.handoff_active)
+      return [
+        "Com a equipe",
+        "A Lívia está pausada nesta conversa. A equipe pode acompanhar pelo painel.",
+      ];
+    return [
+      "Lívia disponível",
+      "Respostas automáticas por texto para o contato autorizado.",
+    ];
+  }
+  function channelStatus() {
+    const [title, description] = availability();
+    return `<aside class="status summary-state ${title === "Lívia disponível" ? "" : "inactive"}">
+      <h2><i></i>${title}</h2><p>${description}</p>
+      ${!snapshot.rehearsal && snapshot.real ? `<small>WhatsApp · somente texto · acesso restrito</small>` : ""}
+      ${route() !== "conexoes" ? `<a href="#conexoes">Ver conexão ${icon("right")}</a>` : ""}
+    </aside>`;
+  }
   function status() {
-    if(snapshot?.operational && (!snapshot.real || mode!=="normal"))
-      return '<aside class="status inactive"><h2>Canal indisponível</h2><p>Confira a conexão do WhatsApp.</p></aside>';
-    if (snapshot?.real && mode === "normal") {
-      const r = snapshot.real;
-      const human = r.participant?.paused || r.participant?.handoff_active;
-      const title = !r.active ? "WhatsApp pausado" : human ? "Atendimento humano" : "WhatsApp ativo";
-      return `<aside class="status ${!r.active || human ? "inactive" : ""}">
-        <h2><i></i>${title}</h2>
-        <p>Canal real · texto restrito ao contato autorizado</p>
-        <dl><div><dt>Sob controle humano</dt><dd>${r.pending}</dd></div><div><dt>Envios incertos</dt><dd>${r.uncertain}</dd></div></dl>
-        <a href="#conexoes">Ver conexão ${icon("right")}</a>
-      </aside>`;
-    }
-    const paused = snapshot?.counts.paused ?? chats.length - active();
-    return `<aside class="status ${mode === "offline" || snapshot?.ready === false ? "inactive" : ""}">
-    <div class="voice">${Array.from(
-      { length: 12 },
-      (_, i) =>
-        `<svg viewBox="0 0 300 72" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M-1 ${55 - i * 2} C80 ${60 - i * 6} 94 ${-45 + i * 7} 160 ${34 + i * 2} S246 ${75 - i * 7} 301 ${19 + i * 2}"/></svg>`,
-    ).join("")}</div>
-    <h2><i></i>${mode === "offline" ? "Sem conexão" : safe(snapshot?.status ?? "Lívia ativa")}</h2>
-    <p>${mode === "offline" ? "Exibindo o último estado conhecido." : "Modelo simulado · sem WhatsApp real."}</p>
+    if (integrated()) return channelStatus();
+    const paused = snapshot.counts.paused;
+    return `<aside class="status summary-state ${mode === "offline" || !snapshot.ready ? "inactive" : ""}">
+    <h2><i></i>${mode === "offline" ? "Sem conexão" : snapshot.paused ? "Simulação pausada" : "Demonstração"}</h2>
+    <p>Mensagens fictícias, sem envio pelo WhatsApp.</p>
     <dl><div><dt>Com a Lívia</dt><dd>${active()}</dd></div>
-    <div><dt>IA pausada</dt><dd>${paused}</dd></div></dl>
-    <a href="#conexoes">Ver conexão ${icon("right")}</a>
-  </aside>`;
+    <div><dt>Pausadas</dt><dd>${paused}</dd></div></dl>
+    <a href="#conexoes">Ver conexão ${icon("right")}</a></aside>`;
+  }
+  function home() {
+    const first = known() && priority.items[0];
+    const top = first
+      ? `<a class="first-task" href="/inbox.html#mais-antiga">
+      <span class="task-label">Maior espera ${wait(Date.parse(first.since))}</span>
+      <strong>${safe(first.name)}</strong>
+      <span>${safe(first.reason === "Motivo desconhecido" ? first.preview : reason(first))}</span>
+      <span class="cta">Abrir pendência ${icon("right")}</span>
+      </a>`
+      : known()
+        ? empty(
+            "Tudo em dia",
+            "Não há pendências abertas. Conversas assumidas podem continuar pausadas.",
+          )
+        : pendingRead
+          ? '<p class="blank" role="status">Consultando pendências…</p>'
+          : '<div class="blank" role="alert">Não foi possível atualizar a fila. <button data-action="recheck">Tentar novamente</button></div>';
+    const rows =
+      known() && recent?.connected
+        ? recent.items
+            .slice(0, 4)
+            .map(
+              (item, i) =>
+                `<a class="row" data-recent="${i}" href="/inbox.html#abrir">
+        <span class="avatar" aria-hidden="true">${safe(item.name.slice(-2))}</span>
+        <span class="summary"><strong>${safe(item.name)}</strong>
+        <span class="excerpt">${safe(item.preview)}</span></span>
+        <time>${clock(item.at)}</time>${icon("right")}
+      </a>`,
+            )
+            .join("") || empty("Sem conversas", "As mensagens aparecerão aqui.")
+        : `<p class="blank">${pendingRead ? "Buscando conversas…" : "Abra Conversas para consultar o histórico."}</p>`;
+    return `<div class="split home">${status()}<div class="feed">
+      <section><div class="section-title"><h2>Pendências${known() ? ` · ${priority.pending}` : ""}</h2>
+        <a href="/inbox.html#pendencias">Ver todas ${icon("right")}</a></div><div class="panel">${top}</div></section>
+      <section><div class="section-title"><h2>Conversas recentes</h2>
+        <a href="/inbox.html#conversas">Ver todas ${icon("right")}</a></div>
+        <div class="panel">${rows}</div></section>
+      </div></div>`;
   }
 
   function companyTools() {
-    if (!snapshot?.company || snapshot.operational || snapshot.real) return "";
     if (!snapshot.writable)
       return '<p class="intro">Acesso somente para leitura.</p>';
-    return `<section class="panel compose">
-    <h2>Atendimento automático</h2>
-    <p>Ao pausar, a Lívia deixa de responder nesta empresa. Ao retomar, apenas novas mensagens serão atendidas. Conversas assumidas continuam com você.</p>
-    <button class="primary" data-action="automation">${snapshot.paused ? "Retomar atendimento" : "Pausar atendimento"}</button>
-    ${snapshot.summary ? '<button data-action="summary">Ver resumo de mensagens</button>' : ""}
-  </section>`;
+    const real = snapshot.real;
+    if (snapshot.rehearsal || (snapshot.operational && (!real || real.locked)))
+      return "";
+    const paused = real ? real.paused : snapshot.paused;
+    return `<section class="panel services"><h2>${real ? "Atendimento da empresa" : "Simulação da empresa"}</h2>
+      <p>${paused ? "Ao retomar, a Lívia só responde a mensagens novas. As conversas assumidas continuam pausadas." : "A pausa interrompe as respostas automáticas em toda a empresa."}</p>
+      <button class="tint" data-action="${real ? "real" : "automation"}">${paused ? "Retomar" : "Pausar"} ${real ? "na empresa" : "simulação"}</button>
+      ${snapshot.summary && !real ? '<button data-action="summary">Ver resumo de mensagens</button>' : ""}
+    </section>`;
   }
 
   const modules = {
     whatsapp: "WhatsApp",
-    model: "Modelo de conversa",
+    model: "Respostas automáticas",
     audio: "Transcrição de áudio",
   };
-    const details = (rows) =>
-      rows
-        .map(
-          ([name, description]) =>
-            `<div><h3>${safe(name)}</h3><p>${safe(description)}</p></div>`,
-        )
-        .join("");
-  function realPanel() {
-    if (mode !== "normal") return "";
-    return snapshot.real ? `<section class="panel services"><h2>WhatsApp real · controles</h2>
-          <p>Publicação ${safe(snapshot.real.publication)} · ${snapshot.real.facts} fatos · somente texto</p>
-          <p>${snapshot.real.response_mode === "llm" ? "Resposta redigida pela IA" : "Resposta por blocos"} · ${snapshot.real.price_style === "conversational" ? "Preço em conversa" : "Preço de catálogo"}</p>
-          <p>${snapshot.real.pending} conversas sob controle humano · ${snapshot.real.uncertain} envios incertos</p>
-          ${snapshot.real.locked ? "<p>Ativação bloqueada até a validação da instalação.</p>" : snapshot.writable ? `<button data-action="real">${snapshot.real.paused ? "Retomar" : "Pausar"} WhatsApp real</button>` : ""}
-          ${snapshot.real.participant && snapshot.writable ? `
-            <button data-action="participant" data-module="${snapshot.real.participant.paused ? "return" : "take"}">${snapshot.real.participant.paused ? "Devolver à Lívia" : "Assumir atendimento"}</button>
-            ${snapshot.real.participant.handoff_active ? '<button data-action="participant" data-module="resolve">Resolver pendência humana</button>' : ""}` : ""}
-        </section>` : "";
-  }
-
   function connections() {
-    if (mode === "offline")
-      return empty("Estado indisponível", "Aguardando reconexão local.");
-    const rows = snapshot.reviews.conexoes;
-    const local = ([name]) =>
-      /^(Simulação|Modelo simulado|Gerações|Consumo|Custo)/.test(name);
-    const selection = snapshot.integrations;
+    if (mode !== "normal") return "";
+    const { budget, integrations: selection, real } = snapshot;
+    const month = real?.monthly;
+    const limit = month?.limit ?? budget?.brl;
+    const period = month?.period?.replace(/^(\d{4})-(\d\d)$/, "$2/$1");
     return `<div class="section-title">
-       <p>Dados locais às <time id="stamp">${clock(updated)}</time></p>
+       <p>Atualizado às <time id="stamp">${clock(updated)}</time></p>
        <button data-action="recheck">Atualizar estado</button>
     </div>
-    <div class="split">
+    <div class="split connections">${status()}
       <div class="feed">
         <section class="panel services">
-          <h2>Integrações externas</h2>
-          ${snapshot.budget ? `<h3>Orçamento mensal de IA</h3>
-            <p>${snapshot.budget.brl ? "R$ " + snapshot.budget.brl : "Não definido"} · mês de São Paulo. Definir um limite não autoriza gastos.</p>
-            ${snapshot.writable && !snapshot.operational && !snapshot.real ? '<button data-action="budget">Definir limite</button>' : ""}` : ""}
+          <h2>WhatsApp</h2>
           ${
-            selection
-              ? `<p>${snapshot.real ? "Módulos publicados para esta empresa." : "Escolha os módulos desta empresa. A seleção por si só não autoriza envios."}</p>
+            snapshot.operational
+              ? `<p>${real ? "O atendimento é restrito ao contato autorizado. Mensagens de áudio não são atendidas." : "Não conseguimos confirmar o canal. Atualize o estado ou peça ajuda à pessoa responsável."}</p>
+          ${
+            real
+              ? `<div><strong>Com a equipe · ${real.pending}</strong><p>Inclui conversas pausadas mesmo após a resolução.</p></div>
+          <div><strong>Entregas sem confirmação · ${real.uncertain}</strong><p>${real.uncertain ? "Confira o WhatsApp antes de responder novamente." : "Veja o estado de cada mensagem na conversa."}</p></div>`
+              : ""
+          }`
+              : "<p>Desconectado nesta demonstração.</p>"
+          }
+          <a class="back" href="${destination("conversas")}">Abrir conversas ${icon("right")}</a>
+        </section>
+        ${companyTools()}
+        ${
+          budget || month
+            ? `<section class="panel services">
+          <h2>Orçamento mensal</h2>
+          <p>${period ? safe(period) + " · " : ""}Horário de São Paulo</p>
+          <div class="amount"><strong>${limit ? brl(limit) + " de limite" : "Limite não definido"}</strong>
+          ${
+            month
+              ? `<p>${brl(month.reserved)} em reservas. O valor reservado pode ser diferente do gasto final.</p>
+          ${month.alert || !month.available ? `<p class="error">${!month.available ? "Orçamento bloqueado. Confira o limite e as reservas." : safe(month.alert) + "% do limite reservado."}</p>` : ""}`
+              : `<p>${snapshot.operational ? "Reservas e gastos ainda não confirmados." : "Sem cobrança nesta demonstração. Definir um limite não autoriza gastos."}</p>`
+          }
+          ${snapshot.writable && !snapshot.operational ? '<button class="tint" data-action="budget">Definir limite</button>' : ""}</div>
+        </section>`
+            : ""
+        }
+        ${
+          selection
+            ? `<section class="panel services"><h2>Recursos da empresa</h2>
+          <p>Selecionar um recurso não ativa a conexão nem autoriza envios.</p>
           <div class="modules">${Object.entries(modules)
             .map(
-              ([id, name]) =>
-                `<div><strong>${name}</strong>
-            ${
-              snapshot.writable && !snapshot.operational && !snapshot.real
-                ? `<button data-action="integration" data-module="${id}" aria-label="${selection[id] ? "Selecionado" : "Selecionar"} · ${name}" aria-pressed="${selection[id]}">${selection[id] ? icon("check") + "Selecionado" : "Selecionar"}</button>`
-                : `<small>${selection[id] ? "Selecionado" : "Desmarcado"}</small>`
-            }</div>`,
+              ([id, name]) => `<div><strong>${name}</strong>
+          ${
+            snapshot.writable && !snapshot.operational
+              ? `<button data-action="integration" data-module="${id}" aria-label="${selection[id] ? "Selecionado" : "Selecionar"} · ${name}" aria-pressed="${selection[id]}">${selection[id] ? icon("check") + "Selecionado" : "Selecionar"}</button>`
+              : `<small>${selection[id] ? "Selecionado" : "Desmarcado"}</small>`
+          }</div>`,
             )
-            .join("")}</div>`
-              : ""
-          }
-          ${details(rows.filter((row) => !local(row)))}
-        </section>
-        ${realPanel()}
-        <section class="panel services">
-          <h2>Simulação e custos</h2>
-          ${details(rows.filter(local))}
-        </section>
+            .join("")}</div></section>`
+            : ""
+        }
       </div>
-      ${companyTools()}
     </div>`;
   }
+
   const actions = {
     take: "Assumir conversa",
     resolve: "Resolver pendência",
@@ -232,8 +337,8 @@ export function operate() {
     const customer = action === "customer";
     return `<div class="compose">
     <label for="${action}">${customer ? (snapshot.company && !current ? "Novo cliente de teste" : "Cliente de teste") : "Sua resposta manual"}</label>
-    <textarea autocomplete="off" rows="2" maxlength="1000" id="${action}" placeholder="${customer ? "Ex. Qual o horário de atendimento?" : "Escreva como operador…"}">${safe(drafts[action])}</textarea>
-    <div><small>Somente local · use dados fictícios</small>
+    <textarea autocomplete="off" rows="2" maxlength="1000" id="${action}" placeholder="${customer ? "Ex. Qual o horário de atendimento?" : "Escreva sua resposta…"}">${safe(drafts[action])}</textarea>
+    <div><small>Demonstração · sem envio pelo WhatsApp</small>
       <button class="primary" data-action="${action}">${customer ? "Simular mensagem" : "Responder"}</button></div>
   </div>`;
   }
@@ -249,7 +354,7 @@ export function operate() {
     const issue = chat.issue;
     return `<a class="back" href="#${from}">${icon("back")}${pages[from]}</a>
     <div class="person">${avatar(chat)}<div><h1>${safe(chat.name)}</h1>
-      <small class="${chat.control}">${mode === "offline" ? "Estado indisponível" : label(chat) + " · " + (paused ? "IA pausada" : "IA ativa")}</small></div></div>
+      <small class="${chat.control}">${mode === "offline" ? "Estado indisponível" : label(chat) + " · " + (paused ? "Lívia pausada" : "Lívia disponível")}</small></div></div>
     <div class="split">
       <section class="panel control">
         ${
@@ -269,8 +374,8 @@ export function operate() {
                   ? "Assuma para cuidar desta pendência."
                   : "Ao assumir, você pausa a Lívia nesta conversa."
                 : step === "resolve"
-                  ? safe(issue.next) + " Resolver mantém a IA pausada."
-                  : "A IA continua pausada. Ao devolver, a Lívia só atenderá novas mensagens."
+                  ? safe(issue.next) + " Resolver mantém a Lívia pausada."
+                  : "A Lívia continua pausada. Ao devolver, a Lívia só atenderá novas mensagens."
         }</p>
         ${step ? `<button class="primary" data-action="${step}" ${mode === "offline" ? "disabled" : ""}>${actions[step]}</button>` : ""}
       </section>
@@ -287,18 +392,14 @@ export function operate() {
   }
 
   function page(key) {
-    if (key==="inicio" && snapshot.operational)
-      return `<div class="split">${status()}<div class="panel services"><h2>Recepção</h2>
-        <a href="/inbox.html#conversas">Abrir conversas</a>
-        <a href="/inbox.html#pendencias">Abrir pendências</a>
-        <p>Abra Conversas e assuma o atendimento para responder.</p></div></div>`;
+    if (key === "inicio" && integrated()) return home();
     if (key === "inicio")
-      return `<div class="split">${status()}<div class="feed">${realPanel()}${snapshot.real ? "<h2>Simulação local</h2>" : ""}${starter()}${section(true)}${section(false)}</div></div>`;
+      return `<div class="split">${status()}<div class="feed">${starter()}${section(true)}${section(false)}</div></div>`;
     if (key === "mais")
       return `<div class="panel more">${secondary.map((k) => link(k, false)).join("")}</div>`;
     if (key === "conexoes") return connections();
     const isQueue = key === "pendencias";
-    return `${snapshot.real ? realPanel() + "<h2>Simulação local</h2>" : ""}<p class="intro">${
+    return `<p class="intro">${
       isQueue
         ? "Mais antigas primeiro · a Lívia está pausada nestas conversas."
         : "Mais recentes primeiro · abra uma conversa para ver o histórico."
@@ -312,29 +413,41 @@ export function operate() {
     const editing = focus instanceof HTMLTextAreaElement;
     const [path, id] = location.hash.slice(1).split("/");
     const key = Object.hasOwn(pages, path) ? path : "inicio";
-    if(snapshot?.operational && ["conversas","pendencias"].includes(key)){
+    if (integrated() && ["conversas", "pendencias"].includes(key)) {
       location.replace(destination(key));
       return;
     }
     current =
       ["pendencias", "conversas"].includes(key) &&
       chats.find((c) => c.id === id);
-    nav.innerHTML = Object.keys(pages)
+    const menu = Object.keys(pages)
       .map((k) =>
         link(k, k === key || (k === "mais" && secondary.includes(key))),
       )
       .join("");
+    if (menu !== lastMenu) {
+      nav.innerHTML = menu;
+      lastMenu = menu;
+    }
     if (!snapshot) {
       main.innerHTML =
         mode === "loading"
-          ? '<p role="status">Carregando conversas…</p>'
+          ? '<p role="status">Carregando o atendimento…</p>'
           : '<div role="alert">Não foi possível carregar os dados. <button data-action="normal">Tentar novamente</button></div>';
       return;
     }
+    document
+      .querySelector(".demo")
+      .setAttribute("aria-label", "Minha conta · " + snapshot.company);
+    document.querySelector(".demo").dataset.company = snapshot.company;
     document.querySelector(".demo").innerHTML =
       `<b>${safe(snapshot.company)}</b>${icon("usuarios")}`;
     document.title =
       (current?.name || pages[key]) + " · Lívia · " + snapshot.company;
+    if (route() === "conta") {
+      history.replaceState(null, "", "/#inicio");
+      document.querySelector(".demo").click();
+    }
     const intro = `<div class="heading"><h1>${pages[key]}</h1>
     ${key === "inicio" ? `<small>Atualizado às ${clock(updated)}</small>` : ""}</div>`;
     if (key === "conhecimento" || key === "personalidade") {
@@ -364,6 +477,53 @@ export function operate() {
       input.setSelectionRange(focus.selectionStart, focus.selectionEnd);
     }
   }
+  function confirmChange(action) {
+    const budget = action === "budget";
+    const real = action === "real";
+    const paused = real ? snapshot.real?.paused : snapshot.paused;
+    const title = budget
+      ? "Limite mensal"
+      : (paused ? "Retomar" : "Pausar") +
+        (real ? " o atendimento?" : " a simulação?");
+    const captured = real
+      ? snapshot.real.revision
+      : budget
+        ? snapshot.budget.revision
+        : snapshot.admission;
+    const detail = budget
+      ? "Defina um valor de R$ 1 a R$ 50. Não haverá cobrança nesta demonstração."
+      : paused
+        ? "A Lívia só responderá a novas mensagens. As conversas assumidas continuam pausadas."
+        : "A Lívia deixará de responder automaticamente em toda a empresa. As conversas assumidas continuam com a equipe.";
+    modal(
+      title,
+      `<p><strong>${safe(snapshot.company)}</strong> · ${real ? "WhatsApp restrito" : "Demonstração"}</p>
+      <p>${detail}</p>
+      ${budget ? `<label>Valor em reais<input id="limit" type="number" min="1" max="50" step="1" required inputmode="numeric" value="${snapshot.budget.brl ?? ""}" autofocus></label>` : ""}
+      <div class="decision"><button data-action="close" ${budget ? "" : "autofocus"}>Cancelar</button>
+      <button class="primary" id="proceed">${budget ? "Salvar limite" : paused ? "Confirmar retomada" : "Confirmar pausa"}</button></div>`,
+    );
+    dialog.querySelector("#proceed").onclick = () => {
+      const input = dialog.querySelector("#limit");
+      if (input && !input.reportValidity()) return;
+      dialog.close();
+      const fresh = real
+        ? snapshot.real?.revision
+        : budget
+          ? snapshot.budget?.revision
+          : snapshot.admission;
+      if (
+        mode !== "normal" ||
+        captured !== fresh ||
+        (real && snapshot.real.locked)
+      ) {
+        warning =
+          "O estado mudou. Atualize a página e confira antes de confirmar.";
+        return render();
+      }
+      submit(action, input?.value);
+    };
+  }
   let lastPress;
   document.addEventListener("mousedown", (e) => {
     if (
@@ -380,6 +540,12 @@ export function operate() {
   });
 
   document.addEventListener("click", (e) => {
+    const selected = e.target.closest("[data-recent]");
+    if (selected && recent?.items[selected.dataset.recent])
+      sessionStorage.setItem(
+        "livia.open",
+        recent.items[selected.dataset.recent].id,
+      );
     const button = e.target.closest("button");
     if (!button) return;
     const action = button.dataset.action;
@@ -399,7 +565,6 @@ export function operate() {
         "integration",
         "recheck",
         "real",
-        "participant",
         "budget",
       ].includes(action)
     )
@@ -421,11 +586,13 @@ export function operate() {
     )
       return;
 
+    if (["real", "automation", "budget"].includes(action))
+      return confirmChange(action);
     if (action === "release") {
       reviewedRevision = current.review;
       modal(
         "Devolver à Lívia?",
-        `<p>Somente novas mensagens de ${safe(current.name)} serão atendidas. O histórico não será reprocessado.</p>
+        `<p>A Lívia só responderá às próximas mensagens de ${safe(current.name)}.</p>
       <button class="primary" data-action="confirm">Confirmar devolução</button>
       <button data-action="close">Manter pausada</button>`,
       );
@@ -439,9 +606,10 @@ export function operate() {
     dialog.close();
     drafts.customer = drafts.manual = warning = "";
     document.activeElement.blur();
-    render();
     main.focus();
     window.scrollTo(0, 0);
+    render();
+    if (integrated() && ["inicio", "conexoes"].includes(route())) refresh();
   });
   window.addEventListener("input", (event) => {
     if (Object.hasOwn(drafts, event.target.id))
@@ -453,7 +621,13 @@ export function operate() {
       action,
       operation: crypto.randomUUID().replaceAll("-", ""),
     };
-    const tool = ["automation", "summary", "integration", "real", "participant", "budget"].includes(action);
+    const tool = [
+      "automation",
+      "summary",
+      "integration",
+      "real",
+      "budget",
+    ].includes(action);
     if (
       action === "integration" &&
       (!snapshot.integrations || !Object.hasOwn(modules, moduleId))
@@ -489,32 +663,38 @@ export function operate() {
         return;
       }
       if (action === "budget") {
-        const value = prompt("Limite mensal em reais inteiros (1 a 50). Pause o canal real antes de alterar.", snapshot.budget.brl || "");
-        if (value === null) return;
-        if (!/^([1-9]|[1-4][0-9]|50)$/.test(value)) {
-          warning = "Informe um valor inteiro de 1 a 50.";
-          return;
-        }
-        const next = await request("budget", {revision: snapshot.budget.revision, brl: Number(value)});
-        if (sequence === generation && main.isConnected) adopt(next);
-        return;
-      }
-      if (action === "participant") {
-        const p = snapshot.real.participant;
-        if (!p || !["take", "return", "resolve"].includes(moduleId)) return;
-        if (moduleId !== "take" && !confirm("Revisou a conversa e deseja liberar apenas mensagens futuras?")) return;
-        const next = await request("real/" + moduleId, {
-          conversation_id:p.conversation_id, revision:p.revision, episode:p.handoff_episode,
-          confirmed:moduleId === "resolve", operation:command.operation
+        const value = moduleId;
+        const next = await request("budget", {
+          revision: snapshot.budget.revision,
+          brl: Number(value),
         });
-        if (sequence === generation && main.isConnected) adopt(next);
+        if (sequence === generation && main.isConnected) {
+          adopt(next);
+          announce(
+            action === "budget"
+              ? "Limite salvo."
+              : next.real?.paused
+                ? "Atendimento pausado na empresa."
+                : "Confira o estado atualizado do atendimento.",
+          );
+        }
         return;
       }
       if (action === "real") {
         const op = snapshot.real.paused ? "resume" : "pause";
-        if (op === "resume" && !confirm("Retomar respostas reais ao contato autorizado?")) return;
-        const next = await request("real/" + op, {revision: snapshot.real.revision});
-        if (sequence === generation && main.isConnected) adopt(next);
+        const next = await request("real/" + op, {
+          revision: snapshot.real.revision,
+        });
+        if (sequence === generation && main.isConnected) {
+          adopt(next);
+          announce(
+            action === "budget"
+              ? "Limite salvo."
+              : next.real?.paused
+                ? "Atendimento pausado na empresa."
+                : "Confira o estado atualizado do atendimento.",
+          );
+        }
         return;
       }
       const result =
@@ -542,11 +722,11 @@ export function operate() {
           automation: snapshot.paused
             ? "Atendimento pausado."
             : "Atendimento retomado.",
-          integration: "Seleção salva. Confira o estado da conexão real.",
+          integration: "Preferência salva. A conexão não mudou.",
           customer: "Mensagem registrada no teste.",
           manual: "Resposta manual capturada.",
-          take: "Você assumiu. IA pausada.",
-          resolve: "Pendência resolvida. IA continua pausada.",
+          take: "Você assumiu. Lívia pausada.",
+          resolve: "Pendência resolvida. A Lívia continua pausada.",
           release: "Devolvida à Lívia para novas mensagens.",
         }[action],
       );
@@ -562,12 +742,14 @@ export function operate() {
       else {
         warning =
           "Sem confirmação. Confira o histórico antes de repetir. Nada será reenviado automaticamente.";
-        if (command.text && location.hash === route) drafts[action] = "";
+        if (command.text && location.hash === route)
+          drafts[action] = command.text;
       }
     } finally {
       if (sequence !== generation || !main.isConnected) return;
       sending = false;
       render();
+      if (action === "real") refresh();
       if (warning) main.querySelector(".alert")?.scrollIntoView();
       else if (
         route === location.hash &&
@@ -599,6 +781,40 @@ export function operate() {
     snapshot = data;
     chats = data.chats;
   }
+  async function loadQueue(next, generation) {
+    if (
+      !(next.operational || next.rehearsal) ||
+      !["inicio", "conexoes"].includes(route())
+    )
+      return false;
+    const previous = priority;
+    pendingRead = true;
+    try {
+      const result = await request("inbox", {
+        view: "queue",
+        cursor: priority?.cursor ?? null,
+      });
+      if (generation !== sequence || !main.isConnected) return false;
+      const queue = result.unchanged ? previous : result;
+      let all =
+        queue?.connected && recent?.snapshot === queue.snapshot ? recent : null;
+      if (route() === "inicio" && queue?.connected && !all) {
+        const response = await request("inbox", { view: "all" });
+        if (generation !== sequence || !main.isConnected) return false;
+        if (response.snapshot === queue.snapshot) all = response;
+      }
+      const changed = previous !== queue || all !== recent;
+      priority = queue;
+      recent = all;
+      return changed;
+    } catch {
+      if (generation !== sequence) return false;
+      priority = recent = null;
+      return previous !== priority;
+    } finally {
+      pendingRead = false;
+    }
+  }
   let fetching = false;
   async function refresh(manual = false) {
     if (sending || fetching || !main.isConnected) return;
@@ -607,13 +823,17 @@ export function operate() {
     try {
       const { observedAt, ...next } = await request("state");
       if (generation !== sequence || !main.isConnected) return;
+      const changed = await loadQueue(next, generation);
+      if (generation !== sequence || !main.isConnected) return;
       updated = observedAt;
       if (
+        changed ||
         mode !== "normal" ||
         JSON.stringify(next) !== JSON.stringify(snapshot)
       ) {
         if (
           dialog.open &&
+          dialog.querySelector('[data-action="confirm"]') &&
           current &&
           next.chats.find((chat) => chat.id === current?.id)?.review !==
             reviewedRevision
@@ -633,8 +853,7 @@ export function operate() {
         if (checked) checked.textContent = clock(updated);
         if (stamp) stamp.textContent = "Atualizado às " + clock(updated);
       }
-      if (manual && route() === "conexoes")
-        announce("Estado local atualizado.");
+      if (manual && route() === "conexoes") announce("Estado atualizado.");
     } catch (error) {
       if (
         !main.isConnected ||
@@ -653,10 +872,11 @@ export function operate() {
     }
   }
 
+  render();
   refresh();
   setInterval(() => {
     if (!document.hidden) refresh();
-  }, 1200);
+  }, 5500);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) refresh();
   });

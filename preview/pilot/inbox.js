@@ -1,8 +1,30 @@
-import { main, request, safe, leave, signedIn, announce } from "./ui.js";
+import { main, request, safe, leave, signedIn, announce, icon } from "./ui.js";
 
 const $ = (s) => document.querySelector(s);
 const small = matchMedia("(max-width:850px)");
 const narrow = matchMedia("(max-width:1150px)");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+function reveal(node, duration, offset = 0) {
+  if (reduced.matches || !node.animate) return;
+  node.getAnimations().forEach((a) => a.cancel());
+  node.animate(
+    [
+      { opacity: 0.4, transform: "translateX(" + offset + "px)" },
+      { opacity: 1, transform: "none" },
+    ],
+    { duration, easing: "ease-out" },
+  );
+}
+for (const node of document.querySelectorAll("[data-icon]"))
+  node.insertAdjacentHTML("afterbegin", icon(node.dataset.icon));
+function write(el, value) {
+  if (el.textContent !== value) el.textContent = value;
+}
+function reason(c) {
+  return (c.reason || "")
+    .replace("Motivo desconhecido", "Confira a conversa")
+    .replace("Falha ao gerar resposta", "A Lívia não conseguiu responder");
+}
 const filters = {
   all: "Todas",
   auto: "Com a Lívia",
@@ -10,12 +32,12 @@ const filters = {
   paused: "Pausadas pela equipe",
   queue: "Todas",
   clients: "Clientes",
-  technical: "Incidentes técnicos",
+  technical: "Problemas no atendimento",
 };
 const statuses = {
   conflict: "Entrega em revisão",
-  accepted: "Aceita pelo provedor",
-  accepted_legacy: "Aceita pelo provedor",
+  accepted: "Aceita para envio",
+  accepted_legacy: "Aceita para envio",
   sent: "Enviada",
   delivered: "Entregue",
   read: "Lida",
@@ -26,12 +48,13 @@ const statuses = {
   sending: "Em envio",
   retryable: "Aguardando nova tentativa",
 };
-const time = (at) =>
-  new Date(at).toLocaleTimeString("pt-BR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-const day = (at) => new Date(at).toLocaleDateString("pt-BR");
+const clock = new Intl.DateTimeFormat("pt-BR", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const calendar = new Intl.DateTimeFormat("pt-BR");
+const time = (at) => clock.format(new Date(at));
+const day = (at) => calendar.format(new Date(at));
 const wait = (at) => {
   const m = Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60000));
   return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min";
@@ -42,14 +65,14 @@ const state = (c) =>
       ? "Com você"
       : "Com " + c.owner
     : c.technical
-      ? "Revisão técnica"
+      ? "Precisa de revisão"
       : c.paused
         ? "Pausada pela equipe"
         : c.pending
           ? "Aguardando equipe"
           : c.automatic
             ? "Com a Lívia"
-            : "Automação indisponível";
+            : "Lívia indisponível";
 const panel = () => ({
   search: "",
   view: "all",
@@ -58,7 +81,12 @@ const panel = () => ({
   anchor: null,
 });
 const panels = [panel(), { ...panel(), view: "queue" }];
-let queue = location.hash === "#pendencias",
+let entry = location.hash,
+  autoSelect = true;
+const requested =
+  entry === "#abrir" ? sessionStorage.getItem("livia.open") : null;
+sessionStorage.removeItem("livia.open");
+let queue = false,
   opened = false,
   details = !narrow.matches;
 let thread = null,
@@ -76,6 +104,45 @@ const feed = $("#feed"),
   rows = $("#rows"),
   find = $("#find");
 let draft = $("#draft");
+let newest = null,
+  arrivals = 0,
+  suggestionShown = null,
+  atEnd = true;
+const nearEnd = () =>
+  feed.scrollHeight - feed.scrollTop - feed.clientHeight < 18;
+// Keep a conversation pinned to the end across keyboard, panel and viewport
+// changes, except when the operator deliberately scrolls back to read.
+new ResizeObserver(() => {
+  if (thread && atEnd && feed.clientHeight && !arrivals && !find.value)
+    feed.scrollTop = feed.scrollHeight;
+}).observe(feed);
+function newMessages(count) {
+  if (count === arrivals) return;
+  arrivals = count;
+  const button = $("#latest");
+  button.hidden = count === 0;
+  write(
+    button,
+    count === 1 ? "1 nova mensagem" : count ? count + " novas mensagens" : "",
+  );
+}
+function problem(message = "") {
+  const el = $("#problem");
+  el.hidden = !message;
+  write(el, message);
+}
+function latest() {
+  atEnd = true;
+  feed.scrollTop = feed.scrollHeight;
+  newMessages(0);
+  markVisible();
+  compose();
+}
+$("#latest").onclick = () => {
+  latest();
+  feed.focus({ preventScroll: true });
+};
+
 function clearEditor() {
   // A fresh editing context cannot undo into a different contact or discarded hint.
   const node = draft.cloneNode(false);
@@ -127,51 +194,89 @@ function layout() {
   $("section").hidden = show && queue;
   $("#name").setAttribute("aria-level", queue || small.matches ? "1" : "2");
   $("aside").hidden = !show || !details;
-  $("article").inert = show && details && narrow.matches;
+  const overlay = show && details && narrow.matches;
+  $("article").inert = overlay;
+  $("section").inert = overlay;
+  $("nav").inert = overlay;
+  $("#details").setAttribute("aria-expanded", String(show && details));
+  $("#lookup").setAttribute("aria-expanded", String(!find.hidden));
+  $("#back").setAttribute(
+    "aria-label",
+    queue ? "Voltar às pendências" : "Voltar às conversas",
+  );
+  $(queue ? "#all" : "#queue").removeAttribute("aria-current");
+  $(queue ? "#queue" : "#all").setAttribute("aria-current", "page");
   $("#all").classList.toggle("on", !queue);
   $("#queue").classList.toggle("on", queue);
   $("section").classList.toggle("queue", queue);
-  $("h1").textContent = queue ? "Pendências" : "Conversas";
+  write($("h1"), queue ? "Pendências" : "Conversas");
+  document.title = $("h1").textContent + " · Lívia";
 }
 function listView() {
   const p = panelNow(),
     data = p.list;
   layout();
   if (!data) {
-    rows.innerHTML = '<p class="pad">Carregando…</p>';
+    rows.innerHTML = '<p class="pad" role="status">Carregando…</p>';
     return;
   }
-  lab = !!data.lab;
-  $("#company").textContent = data.company;
-  $("#home").hidden = lab;
-  $("#count").textContent = data.pending ?? "–";
-  $("#source").textContent =
-    (lab ? "Homologação · dados sintéticos" : "WhatsApp · " + data.company) +
-    (queue ? " · Maior espera primeiro" : "") +
-    (data.total != null ? " · " + data.total : "");
+  lab = data.lab === true;
+  $(".topbar").hidden = lab && !data.panel;
+  for (const account of document.querySelectorAll(".account")) {
+    write(account.querySelector("b"), data.company);
+    account.setAttribute("aria-label", "Minha conta · " + data.company);
+  }
+  for (const link of document.querySelectorAll("nav a"))
+    link.hidden = lab && !data.panel;
+  write($("#count"), String(data.pending ?? "–"));
+  const count = data.total === 1 ? "1 resultado" : data.total + " resultados";
+  write(
+    $("#source"),
+    [
+      lab ? "Demonstração" : "WhatsApp",
+      data.company,
+      queue ? "Maior espera primeiro" : "",
+      data.total != null && (p.search || p.view !== (queue ? "queue" : "all"))
+        ? count
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
   if (!data.connected) {
     rows.innerHTML =
-      '<p class="pad">Canal indisponível. Confira Conexões no painel.</p>';
+      '<div class="empty" role="status"><h2>Canal indisponível</h2><p>Confira o WhatsApp em Conexões.</p><button id="retry">Tentar novamente</button></div>';
+    $("#retry").onclick = () => schedule();
     return;
   }
-  const focus =
-    rows.contains(document.activeElement) && document.activeElement.dataset.id;
+  const filtered = p.search || p.view !== (queue ? "queue" : "all");
+  const [title, message] = filtered
+    ? ["Nenhum resultado", "Tente outra palavra ou mude o filtro."]
+    : queue
+      ? [
+          "Tudo em dia",
+          "Não há pendências abertas. Confira em Conversas se há atendimentos pausados.",
+        ]
+      : ["Sem conversas", "Quando chegar uma mensagem, ela aparecerá aqui."];
+  const focused =
+    rows.contains(document.activeElement) && document.activeElement;
+  const focus = focused?.dataset?.id;
+  const oldSize = rows.querySelectorAll(".row").length;
   rows.innerHTML =
     data.items
       .map(
         (
           c,
-          i,
-        ) => `<button class="row ${opened && selected === c.id ? "on" : ""}" data-id="${safe(c.id)}">
+        ) => `<button class="row ${opened && selected === c.id ? "on" : ""}" data-id="${safe(c.id)}" ${opened && selected === c.id ? 'aria-current="true"' : ""}>
  ${queue ? "" : `<span class="avatar v${Number(c.name.slice(-1)) % 4}" aria-hidden="true">${safe(c.name.slice(-2))}</span>`}
  <span class="grow"><span class="line"><b class="grow">${safe(c.name)}</b>
  ${queue ? "" : `<time>${day(c.at) === day(Date.now()) ? time(c.at) : day(c.at).slice(0, 5)}</time>`}</span>
  <span class="clip">${c.delivery ? safe(statuses[c.delivery] || "Saída") + " · " : ""}${safe(c.preview)}</span>
- <small>${safe(state(c))}${!queue && c.reason ? " · " + safe(c.reason) : ""}</small></span>
- ${queue ? `<time>${wait(c.since)}</time><span class="tag">${safe(c.reason)}</span><span>Abrir ›</span>` : ""}</button>`,
+ <small>${safe(state(c))}${!queue && c.reason ? " · " + safe(reason(c)) : ""}</small></span>
+ ${queue ? `<time>Há ${wait(c.since)}</time><span class="tag">${safe(reason(c))}</span><span class="open-row">Abrir ${icon("right")}</span>` : ""}</button>`,
       )
       .join("") ||
-    '<p class="pad">Nenhum resultado. Confira os filtros e a busca.</p>';
+    `<div class="empty" role="status"><h2>${title}</h2><p>${message}</p></div>`;
   if (data.next)
     rows.insertAdjacentHTML(
       "beforeend",
@@ -179,13 +284,19 @@ function listView() {
     );
   restore(rows, p.anchor);
   if (focus)
-    [...rows.children]
-      .find((n) => n.dataset.id === focus)
-      ?.focus({ preventScroll: true });
+    (
+      [...rows.children].find((n) => n.dataset.id === focus) || $("#search")
+    ).focus({ preventScroll: true });
+  else if (focused && focused.classList.contains("more"))
+    (rows.children[oldSize] || rows.lastElementChild)?.focus();
 }
 function startThread(id) {
   if ($("dialog").open) $("dialog").close();
   seenLatest = null;
+  newest = null;
+  suggestionShown = null;
+  newMessages(0);
+  problem();
   selected = id;
   opened = !!id;
   thread = null;
@@ -223,7 +334,7 @@ function markVisible() {
     $("article").inert
   )
     return;
-  const last = [...feed.querySelectorAll("[data-id]")].at(-1);
+  const last = newest;
   if (
     last?.dataset.id === thread.control.last &&
     last.getBoundingClientRect().bottom > feed.getBoundingClientRect().top &&
@@ -284,26 +395,35 @@ function controls() {
     data?.control &&
     !find.value
   );
-  $("#act").hidden = !action;
+  $("#act").hidden = !action || (arrivals > 0 && !reviewed());
   if ((action || data?.example_assigned) && !reviewed()) {
-    $("#act").textContent = "Ver última";
+    write($("#act"), "Ver última");
     $("#act").disabled = changing || sending;
-    $("#guidance").textContent =
-      "Confira a mensagem mais recente antes de agir.";
+    write($("#guidance"), "Confira a mensagem mais recente antes de agir.");
     return;
   }
-  $("#act").textContent = changing ? "Aguarde…" : labels[action] || "";
+  write($("#act"), changing ? "Aguarde…" : labels[action] || "");
   $("#act").disabled =
     !connected || changing || sending || !!pending || cooldown;
-  $("#guidance").textContent = pending
-    ? "Conferindo o recibo da ação…"
-    : data?.blocked
-      ? "Revisão técnica necessária. Resolução e devolução bloqueadas."
-      : guidance[action] ||
-        "Atendimento com " + (data?.chat.owner || "a equipe") + ".";
+  write(
+    $("#guidance"),
+    pending
+      ? "Verificando se a ação foi concluída…"
+      : data?.blocked
+        ? "Confira o histórico com a equipe antes de resolver ou devolver."
+        : guidance[action] ||
+          "Atendimento com " + (data?.chat.owner || "a equipe") + ".",
+  );
 }
 feed.addEventListener("scroll", () => {
+  atEnd = nearEnd();
+  if (arrivals && atEnd) {
+    newMessages(0);
+    controls();
+  }
+  if (reviewed() || !thread?.control) return;
   markVisible();
+  if (!reviewed()) return;
   controls();
   if (thread) $("#send").disabled = !reviewed() || !canSend();
 });
@@ -322,6 +442,15 @@ async function change(data) {
     document.hidden
   )
     return;
+  function enableActions() {
+    cooldown = false;
+    if (!main.isConnected) return;
+    controls();
+    if (selected === data.chat.id && document.activeElement === document.body)
+      ($("#act").hidden || $("#act").disabled ? feed : $("#act")).focus({
+        preventScroll: true,
+      });
+  }
   const form = {
     ...data.control,
     action: data.action,
@@ -342,6 +471,8 @@ async function change(data) {
         operation: form.operation,
       });
       if (!verifyReceipt(result, form)) throw new Error("409");
+      if (selected === form.conversation)
+        problem(drafts.get(selected)?.uncertain ? uncertainText : "");
       announce(
         {
           take: "Atendimento assumido. A Lívia está pausada.",
@@ -350,20 +481,19 @@ async function change(data) {
         }[form.action],
       );
     } catch (e) {
-      if (main.isConnected)
-        announce(
+      if (main.isConnected) {
+        const notify = selected === form.conversation ? problem : announce;
+        notify(
           e.message === "409"
-            ? "A conversa mudou. Confira o histórico."
-            : "Sem confirmação. Confira o estado antes de agir novamente.",
+            ? "A conversa mudou. Confira o histórico antes de agir."
+            : "Não conseguimos confirmar a ação. Confira quem está atendendo antes de tentar novamente.",
         );
+      }
     } finally {
       changing = false;
       connected = false;
       cooldown = true;
-      setTimeout(() => {
-        cooldown = false;
-        controls();
-      }, 900);
+      setTimeout(enableActions, 900);
       compose();
       schedule();
     }
@@ -373,7 +503,7 @@ async function change(data) {
   try {
     sessionStorage.setItem(key, JSON.stringify(form));
   } catch {
-    return announce("Não foi possível guardar a chave. Ação cancelada.");
+    return announce("Não foi possível registrar a ação. Tente de novo.");
   }
   pending = form;
   changing = true;
@@ -399,16 +529,13 @@ async function change(data) {
     announce(
       e.message === "409"
         ? "A conversa mudou. Confira o histórico."
-        : "Sem confirmação. Conferindo o recibo…",
+        : "Sem confirmação. Verificando a ação…",
     );
   } finally {
     connected = false;
     changing = false;
     cooldown = true;
-    setTimeout(() => {
-      cooldown = false;
-      controls();
-    }, 750);
+    setTimeout(enableActions, 750);
     compose();
     schedule();
   }
@@ -416,11 +543,7 @@ async function change(data) {
 $("#act").onclick = (e) => {
   if (e.detail > 1) return;
   if (!reviewed()) {
-    [...feed.querySelectorAll("[data-id]")]
-      .at(-1)
-      ?.scrollIntoView({ block: "end" });
-    markVisible();
-    compose();
+    latest();
     return;
   }
   const data = thread;
@@ -465,7 +588,9 @@ $("#act").onclick = (e) => {
 };
 function offered() {
   const s = thread?.suggestion;
-  return thread?.operator &&
+  return lab &&
+    thread?.lab &&
+    thread?.operator &&
     !draft.dataset.review &&
     s &&
     !draft.value &&
@@ -473,10 +598,28 @@ function offered() {
     ? s
     : null;
 }
+// Only the sealed live projection exposes both capabilities. A missing
+// or incomplete mode must never expose the real send action.
+function replyAvailable() {
+  return (
+    !!thread?.operator &&
+    (lab
+      ? thread.lab === true && thread.example_assigned === true
+      : thread.lab !== true &&
+        thread.live_control === true &&
+        thread.can_reply === true &&
+        thread.active === true &&
+        thread.reply_mode === "ready" &&
+        !thread.blocked)
+  );
+}
+const uncertainText =
+  "Ainda não conseguimos confirmar a entrega. Confira a conversa no WhatsApp antes de responder novamente.";
 function canSend() {
   return (
     connected &&
-    (lab || (thread?.live_control && thread.can_reply)) &&
+    replyAvailable() &&
+    drafts.get(selected)?.uncertain !== draft.value.trim() &&
     !sending &&
     !changing &&
     !pending &&
@@ -493,12 +636,17 @@ function compose() {
   const op = !!data?.operator;
   const s = offered();
   const check = $("#check");
-  $(".composer").hidden = !op;
+  $(".composer").hidden = !op || !!find.value;
   const editing = !!draft.dataset.review;
   $(".hintbar").hidden = !s && !editing;
-  $(".hintbar span").textContent = editing
-    ? "Editando sugestão"
-    : "✧ Sugestão da Lívia";
+  write(
+    $(".hintbar span"),
+    editing ? "Editando sugestão" : "Sugestão da Lívia",
+  );
+  if (s && suggestionShown !== s.revision) {
+    if (suggestionShown !== null) reveal($(".hintbar span"), 110);
+    suggestionShown = s.revision;
+  } else if (!s && suggestionShown === null) suggestionShown = "";
   $("#edit").hidden = editing;
   const title = editing ? "Descartar edição" : "Dispensar sugestão";
   $("#dismiss").title = title;
@@ -510,114 +658,187 @@ function compose() {
       : data?.can_reply
         ? "Escreva uma resposta…"
         : "Escrever rascunho…");
-  if (!lab && !find.value) draft.readOnly = sending;
+  if (!find.value) draft.readOnly = sending;
   if (!lab && op) {
-    $("#channel").textContent = sending
-      ? "Enviando pelo WhatsApp…"
-      : !data.active && data.reply_mode
-        ? "Canal indisponível para envio"
-        : {
-            take: "Assuma a conversa para responder por aqui.",
-            other: "Outro operador assumiu esta conversa.",
-            blocked: "Entrega em revisão. Não reenvie a mensagem.",
-            window:
-              "Janela de 24 h fechada. Aguarde uma nova mensagem do cliente.",
-            ready:
-              "WhatsApp real · Enter para revisar · Shift + Enter para nova linha",
-          }[data.reply_mode] || "Rascunho local nesta aba";
+    write(
+      $("#channel"),
+      sending
+        ? "Enviando pelo WhatsApp…"
+        : data.blocked || data.reply_mode === "blocked"
+          ? "Entrega em revisão. Confira o WhatsApp e não reenvie a mensagem."
+          : !data.active && data.reply_mode
+            ? "Não é possível enviar agora. Confira Conexões."
+            : {
+                take: "Assuma a conversa para responder por aqui.",
+                other: "Outra pessoa assumiu esta conversa.",
+                window:
+                  "Já se passaram 24 horas. Aguarde uma nova mensagem do cliente.",
+                ready:
+                  "WhatsApp · Enter para revisar · Shift + Enter para nova linha",
+              }[data.reply_mode] || "Rascunho nesta aba",
+    );
   }
-  check.hidden = !data?.chat.pending;
+  if (find.value) write($("#channel"), "Feche a busca para voltar à conversa.");
+  check.hidden = !data?.chat.pending || !!find.value;
   if (data?.chat.pending) {
     const detail =
       data.suggestion?.verify ||
       (data.chat.technical
-        ? "Revise o registro antes de agir."
+        ? "Confira o histórico com a equipe."
         : "Confira a solicitação com a equipe.");
-    check.textContent = data.chat.reason + " · " + detail;
+    write(
+      check,
+      data.chat.reason === "Motivo desconhecido"
+        ? "Leia a conversa para entender o que o cliente precisa."
+        : [reason(data.chat), detail].filter(Boolean).join(" · "),
+    );
   }
   if (
+    !find.value &&
     draft.dataset.review &&
     draft.dataset.review !== data?.suggestion?.revision
   ) {
     check.hidden = false;
     check.textContent =
-      "Sugestão desatualizada. Use × para descartar a edição e começar de novo.";
+      "A conversa mudou. Confira o histórico e descarte a sugestão antes de escrever uma nova resposta.";
   }
-  $("#send").hidden = !(op && (lab ? data.example_assigned : data?.can_reply));
+  $("#send").hidden = !replyAvailable() || !!find.value;
   $("#send").disabled = !reviewed() || !canSend();
   $("#send").title = !lab
     ? "Revisar e enviar pelo WhatsApp"
     : s
-      ? "Enviar sugestão na simulação"
-      : "Enviar na simulação";
+      ? "Revisar sugestão na simulação"
+      : "Revisar resposta na simulação";
   $("#send").setAttribute("aria-label", $("#send").title);
-  if (!CSS.supports("field-sizing", "content")) {
+  if (op && !find.value && !CSS.supports("field-sizing", "content")) {
     draft.style.height = "auto";
     draft.style.height = draft.scrollHeight + "px";
   }
 }
-function showThread(position) {
+function showThread(position, added = 0) {
   const c = thread.chat;
   $("#name").textContent = c.name;
-  const mine = thread.operator && (lab ? c.mine : thread.can_reply);
+  const mine =
+    thread.operator &&
+    (lab ? c.mine : thread.can_reply || thread.reply_mode === "window");
   $("#state").textContent = mine ? "Com você · Lívia pausada" : state(c);
   $("#channel").textContent =
-    (lab ? "Homologação · dados sintéticos · " : "") +
+    (lab ? "Demonstração · " : "") +
     (thread.operator
       ? lab
         ? thread.example_assigned
-          ? "Envio simulado nesta aba"
-          : "Rascunho local"
-        : "Rascunho local nesta aba"
+          ? "Sem envio pelo WhatsApp"
+          : "Rascunho nesta aba"
+        : "Rascunho salvo nesta aba"
       : "Somente leitura");
   draft.hidden = !thread.operator;
-  draft.readOnly = false;
+  draft.readOnly = !!find.value || sending;
   if (thread.operator && draft.dataset.id !== selected) {
     draft.dataset.id = selected;
     const saved = drafts.get(selected);
     draft.value = saved?.text || "";
     draft.dataset.review = saved?.review || "";
+    if (saved?.uncertain) problem(uncertainText);
   }
   compose();
-  $("#context").innerHTML = `<strong>Automação</strong><p>${safe(state(c))}</p>
- <strong>Última atividade</strong><p>${day(c.at)} às ${time(c.at)}</p>
- <strong>Motivo da pausa</strong><p>${safe(c.reason || (c.paused ? "Controle manual" : "Sem pendência registrada"))}</p>
- ${c.since ? `<strong>Em espera</strong><p id="waiting">${wait(c.since)}</p>` : ""}
- <strong>Responsável</strong><p>${c.owner ? safe(c.owner) + (mine ? " (você)" : "") : mine ? "Você" : c.automatic ? "Lívia" : "Sem atribuição individual registrada"}</p>`;
+  const owner = c.owner
+    ? c.owner + (mine ? " (você)" : "")
+    : mine
+      ? "Você"
+      : c.automatic
+        ? "Lívia"
+        : thread.reply_mode === "other"
+          ? "Outra pessoa da equipe"
+          : "Sem responsável definido";
+  $("#context").innerHTML = `
+    <strong>Responsável</strong><p>${safe(owner)}</p>
+    <strong>Última atividade</strong><p>${day(c.at)} às ${time(c.at)}</p>
+    ${c.reason ? `<strong>Motivo da pendência</strong><p>${safe(reason(c))}</p>` : ""}
+    ${c.since ? `<strong>Em espera</strong><p id="waiting">${wait(c.since)}</p>` : ""}
+    <strong>Atendimento da Lívia</strong><p>${c.paused || mine ? "Pausado nesta conversa" : c.pending ? "Aguardando a equipe" : c.automatic ? "Ativo" : "Indisponível"}</p>`;
+  renderHistory(position, added);
+}
+
+// Keep the existing message nodes in place. Replacing the whole feed would
+// clear browser selections on delivery updates and replay old animations.
+function renderHistory(position, added) {
+  const previous = feed.querySelector(".more");
+  const focusHistory = previous && previous === document.activeElement;
+  if (!thread.next) previous?.remove();
+  const nodes = new Map([...feed.children].map((n) => [n.dataset.key, n]));
+  let next = feed.firstElementChild;
+  function place(key, tag, cls) {
+    const node = nodes.get(key) || document.createElement(tag);
+    nodes.delete(key);
+    node.dataset.key = key;
+    node.className = cls;
+    if (node !== next) feed.insertBefore(node, next);
+    next = node.nextElementSibling;
+    return node;
+  }
+  if (thread.next)
+    write(place("more", "button", "more"), "Mensagens anteriores");
   let date = "";
-  feed.innerHTML =
-    (thread.next ? '<button class="more">Mensagens anteriores</button>' : "") +
-    ([...thread.items]
-      .reverse()
-      .map((m) => {
-        const d = day(m.at),
-          sep = date === d ? "" : `<div class="day">${d}</div>`;
-        date = d;
-        return (
-          sep +
-          `<div data-id="${safe(m.id)}" class="bubble ${m.author === "Cliente" ? "" : m.author === "Equipe" ? "out team" : "out"}"><b>${safe(m.author)}</b>${safe(m.text)}<time>${m.delivery ? safe(statuses[m.delivery] || "Sem confirmação") + " · " : ""}${time(m.at)}</time></div>`
-        );
-      })
-      .join("") || "<p>Nenhuma mensagem encontrada.</p>") +
-    (lab
-      ? (examples.get(selected) || [])
-          .filter((x) =>
-            x.body.toLowerCase().includes(find.value.toLowerCase()),
-          )
-          .map(
-            (x) =>
-              '<div class="bubble out team"><b>Você · simulação</b>' +
-              safe(x.body) +
-              "<time>" +
-              time(x.at) +
-              "</time></div>",
-          )
-          .join("")
-      : "");
-  restore(feed, position, true);
+  newest = null;
+  const follow =
+    position?.end &&
+    !document.hidden &&
+    !$("article").inert &&
+    !$("dialog").open;
+  const messages = thread.items;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i],
+      d = day(m.at);
+    if (date !== d) write(place("day:" + d, "div", "day"), d);
+    date = d;
+    const cls =
+      m.author === "Cliente"
+        ? ""
+        : m.author === "Equipe"
+          ? " out team"
+          : " out";
+    const node = place(m.id, "div", "bubble" + cls);
+    if (!node.dataset.id) {
+      node.dataset.id = m.id;
+      node.append(
+        document.createElement("b"),
+        document.createTextNode(""),
+        document.createElement("time"),
+      );
+      if (i < added && follow && m.author === "Cliente") reveal(node, 150);
+    }
+    write(node.firstChild, m.author);
+    if (node.childNodes[1].data !== m.text) node.childNodes[1].data = m.text;
+    write(
+      node.lastChild,
+      (m.delivery ? (statuses[m.delivery] || "Sem confirmação") + " · " : "") +
+        time(m.at),
+    );
+    newest = node;
+  }
+  if (lab)
+    (examples.get(selected) || []).forEach((x, index) => {
+      if (!x.body.toLowerCase().includes(find.value.toLowerCase())) return;
+      const node = place("example:" + index, "div", "bubble out team");
+      if (!node.childNodes.length)
+        node.innerHTML = `<b>Você · simulação</b>${safe(x.body)}<time>${time(x.at)}</time>`;
+    });
+  if (!newest && next === feed.firstElementChild)
+    write(place("empty", "p", "empty"), "Nenhuma mensagem encontrada.");
+  for (const node of nodes.values()) node.remove();
+  if (added && !follow) newMessages(arrivals + added);
+  restore(
+    feed,
+    added && !follow ? { ...position, end: false } : position,
+    true,
+  );
+  atEnd = nearEnd();
+  if (focusHistory) feed.focus({ preventScroll: true });
   markVisible();
 }
 function banner(text = "") {
+  if ($("#alert").dataset.message === text) return;
+  $("#alert").dataset.message = text;
   $("#alert").hidden = !text;
   $("#alert").innerHTML = text
     ? safe(text) + " <button>Atualizar</button>"
@@ -700,7 +921,32 @@ async function sync(run, more) {
       banner();
       return;
     }
-    if (!queue && !small.matches && !selected && list.items.length) {
+    if (
+      (entry === "#mais-antiga" || entry === "#abrir") &&
+      location.hash === entry
+    ) {
+      const item =
+        entry === "#mais-antiga"
+          ? list.items[0]
+          : list.items.find((c) => c.id === requested);
+      if (item) {
+        p.selected = item.id;
+        startThread(item.id);
+      } else if (!queue) {
+        autoSelect = false;
+        announce(
+          "A conversa não está mais na lista recente. Use a busca para encontrá-la.",
+        );
+      }
+      entry = "";
+      history.replaceState(null, "", queue ? "#pendencias" : "#conversas");
+    } else if (
+      autoSelect &&
+      !queue &&
+      !small.matches &&
+      !selected &&
+      list.items.length
+    ) {
       p.selected = list.items[0].id;
       startThread(p.selected);
     }
@@ -729,15 +975,27 @@ async function sync(run, more) {
           )
         : null;
     if (run !== epoch || !main.isConnected) return;
+    if (
+      result &&
+      result.connected &&
+      (result.chat.id !== selected ||
+        result.company !== list.company ||
+        result.lab !== list.lab)
+    ) {
+      purge();
+      throw new Error("409");
+    }
     if (result && !result.connected) {
       purge();
       banner("Canal indisponível");
       return;
     }
     if (result && list.snapshot !== result.snapshot) throw new Error("409");
-    remember();
+    if (result !== thread || list !== p.list) remember();
     const position = thread
-      ? anchor(feed)
+      ? find.value
+        ? anchor(feed)
+        : anchors.get(selected)
       : find.value
         ? null
         : anchors.get(selected);
@@ -751,13 +1009,29 @@ async function sync(run, more) {
     connected = true;
     failures = 0;
     banner();
-    const repaint = list !== p.list || queue;
+    const repaint = list !== p.list;
+    const sameChat = thread && result && thread.chat.id === result.chat.id;
+    const added =
+      sameChat && changed && !more && !find.value && thread.items.length
+        ? Math.max(
+            0,
+            result.items.findIndex((m) => m.id === thread.items[0].id),
+          )
+        : 0;
+    if (sameChat && thread.cursor !== result.cursor && $("dialog").open) {
+      $("dialog").close();
+      problem("A conversa mudou. Confira o histórico e revise sua resposta.");
+    }
     p.list = list;
     thread = result;
     if (repaint) listView();
-    if (result && changed) showThread(position);
+    else if (queue && !opened) {
+      const times = rows.querySelectorAll("time");
+      times.forEach((el, i) => write(el, "Há " + wait(list.items[i].since)));
+    }
+    if (result && changed) showThread(position, added);
     if (result && !changed && result.chat.since && $("#waiting"))
-      $("#waiting").textContent = wait(result.chat.since);
+      write($("#waiting"), wait(result.chat.since));
     if (result) {
       markVisible();
       compose();
@@ -784,7 +1058,7 @@ async function sync(run, more) {
     failures++;
     banner(
       pending
-        ? "Sem confirmação. Atualize para consultar o recibo."
+        ? "Ação ainda sem confirmação. Atualize para conferir."
         : "Sem conexão · últimos dados conhecidos",
     );
   } finally {
@@ -799,7 +1073,7 @@ async function sync(run, more) {
 function navigate() {
   if (!main.isConnected) return;
   remember();
-  queue = location.hash === "#pendencias";
+  queue = ["#pendencias", "#mais-antiga"].includes(location.hash);
   const p = panelNow();
   $("#search").value = p.search;
   $("#filter").innerHTML = (
@@ -814,7 +1088,10 @@ function navigate() {
   listView();
   schedule();
 }
-$("#queue").onclick = () => (location.hash = "pendencias");
+$("#queue").onclick = () => {
+  if (queue && opened) $("#back").click();
+  else location.hash = "pendencias";
+};
 $("#all").onclick = () => (location.hash = "conversas");
 window.addEventListener("hashchange", navigate);
 $("#alert").onclick = () => schedule();
@@ -845,12 +1122,18 @@ $("#back").onclick = () => {
   startThread(null);
   listView();
   schedule();
-  $("#search").focus();
+  const row = [...rows.children].find(
+    (n) => n.dataset.id === panelNow().selected,
+  );
+  (row || $("#search")).focus({ preventScroll: true });
 };
 $("#details").onclick = () => {
   details = !details;
   layout();
-  if (details) $("#close").focus();
+  if (details) {
+    reveal($("aside"), 180, 4);
+    $("#close").focus();
+  }
 };
 $("#close").onclick = () => {
   details = false;
@@ -863,40 +1146,52 @@ $("#lookup").onclick = () => {
   remember();
   find.hidden = !find.hidden;
   find.value = "";
+  $("#lookup").setAttribute("aria-expanded", String(!find.hidden));
   if (!find.hidden) find.focus();
-  else find.oninput();
+  else {
+    $("#lookup").focus();
+    find.oninput();
+  }
 };
 find.oninput = () => {
+  newMessages(0);
+  newest = null;
   draft.readOnly = true;
   thread = null;
   $("#controls").hidden = true;
   $("#send").disabled = true;
+  $("#send").hidden = true;
   $(".hintbar").hidden = true;
   draft.placeholder = "Mensagem";
-  feed.textContent = "Buscando…";
+  feed.innerHTML = '<p role="status">Buscando…</p>';
   schedule(180);
 };
 draft.oninput = () => {
   // Keep provenance even when clearing with the keyboard. Undo must not
   // promote an expired suggestion to an independent draft.
-  const follow =
-    anchor(feed).end ||
-    (reviewed() &&
-      feed.scrollHeight - feed.scrollTop - feed.clientHeight < 100);
+  const follow = atEnd || nearEnd();
   compose();
   if (follow) feed.scrollTop = feed.scrollHeight;
   if (selected && thread?.operator && sessionKey) {
-    drafts.set(selected, { text: draft.value, review: draft.dataset.review });
-    try {
-      sessionStorage.setItem(
-        "livia.drafts",
-        JSON.stringify({ sessionKey, items: [...drafts] }),
-      );
-    } catch {
-      announce("Rascunho mantido na memória desta página.");
-    }
+    const previous = drafts.get(selected);
+    drafts.set(selected, {
+      text: draft.value,
+      review: draft.dataset.review,
+      uncertain: previous?.uncertain,
+    });
+    persistDrafts();
   }
 };
+function persistDrafts() {
+  try {
+    sessionStorage.setItem(
+      "livia.drafts",
+      JSON.stringify({ sessionKey, items: [...drafts] }),
+    );
+  } catch {
+    announce("Rascunho mantido na memória desta página.");
+  }
+}
 feed.onclick = (e) => {
   if (e.target.closest(".more")) schedule(0, "feed");
 };
@@ -935,10 +1230,12 @@ function confirmReply() {
   if (!thread?.operator || !reviewed() || !canSend() || document.hidden) return;
   const modal = $("dialog");
   if (modal.open) return;
+  const simulation = lab;
+  const offer = offered();
   const form = {
     conversation: selected,
     cursor: thread.cursor,
-    text: draft.value,
+    text: offer?.text || draft.value,
     confirmed: true,
     operation: crypto.randomUUID().replaceAll("-", ""),
   };
@@ -947,56 +1244,66 @@ function confirmReply() {
     new TextEncoder().encode(JSON.stringify(form)).length > 8192
   )
     return announce("Texto muito extenso. Reduza a mensagem.");
-  modal.innerHTML = `<h2 id="return-title">Enviar pelo WhatsApp?</h2>
+  modal.innerHTML = `<h2 id="return-title">${simulation ? "Revisar simulação" : "Enviar pelo WhatsApp?"}</h2>
     <p>Para <strong>${safe(thread.chat.name)}</strong> · ${safe(thread.company)}</p>
     <div class="reply-preview" tabindex="0" dir="auto"></div>
-    <p>A Lívia continuará pausada nesta conversa.</p>
-    <div class="line"><button autofocus>Cancelar</button><button class="primary">Enviar agora</button></div>`;
+    <p>${simulation ? "Só você verá esta resposta nesta aba. Nada será enviado ao WhatsApp." : "A Lívia continuará pausada nesta conversa."}</p>
+    <div class="line"><button autofocus>Cancelar</button><button class="primary">${simulation ? "Simular envio" : "Enviar agora"}</button></div>`;
   modal.querySelector(".reply-preview").textContent = form.text;
   modal.querySelector("button").onclick = () => modal.close();
   modal.querySelector(".primary").onclick = async () => {
     modal.close();
     if (
       !main.isConnected ||
-      lab ||
+      simulation !== lab ||
       document.hidden ||
       !reviewed() ||
       !canSend() ||
       form.conversation !== selected ||
       form.cursor !== thread?.cursor ||
-      form.text !== draft.value
+      form.text !== (offered()?.text || draft.value) ||
+      offer?.revision !== offered()?.revision
     )
       return announce("A conversa mudou. Confira o histórico.");
+    if (simulation) return simulateReply();
     sending = true;
     compose();
     try {
       const result = await request("real/inbox/reply", form);
       if (!verifyReceipt(result, form)) throw new Error("unknown");
       if (selected === form.conversation && draft.value === form.text) {
+        drafts.delete(form.conversation);
+        problem();
         clearEditor();
         draft.oninput();
       } else if (drafts.get(form.conversation)?.text === form.text) {
         drafts.delete(form.conversation);
-        if (sessionKey)
-          sessionStorage.setItem(
-            "livia.drafts",
-            JSON.stringify({ sessionKey, items: [...drafts] }),
-          );
+        if (sessionKey) persistDrafts();
       }
-      announce(
-        "Resposta aceita pelo provedor. Acompanhe a entrega no histórico.",
-      );
+      announce("Resposta aceita para envio. Acompanhe a entrega no histórico.");
     } catch (e) {
-      if (main.isConnected)
-        announce(
+      if (main.isConnected) {
+        const uncertain =
+          !["409", "422"].includes(e.message) &&
+          e.detail !== "authority_unavailable";
+        if (uncertain) {
+          const current = drafts.get(form.conversation);
+          if (current?.text === form.text) {
+            current.uncertain = form.text.trim();
+            persistDrafts();
+          }
+        }
+        const notice = selected === form.conversation ? problem : announce;
+        notice(
           e.detail === "authority_unavailable"
             ? "Envio indisponível. Confira a conexão e os limites do canal."
             : e.message === "409"
               ? "A conversa mudou. Revise o histórico antes de enviar."
               : e.message === "422"
                 ? "Revise o texto da mensagem."
-                : "Sem confirmação. Confira o histórico antes de enviar novamente.",
+                : uncertainText,
         );
+      }
     } finally {
       sending = false;
       connected = false;
@@ -1008,8 +1315,8 @@ function confirmReply() {
   };
   modal.showModal();
 }
-$("#send").onclick = async () => {
-  if (!lab) return confirmReply();
+$("#send").onclick = confirmReply;
+async function simulateReply() {
   const s = offered(),
     id = selected,
     original = draft.value,
@@ -1077,7 +1384,7 @@ $("#send").onclick = async () => {
     compose();
     schedule();
   }
-};
+}
 document.addEventListener("visibilitychange", () => {
   if (!main.isConnected) return;
   connected = false;
@@ -1105,7 +1412,8 @@ small.onchange = () => {
 document.addEventListener("keydown", (e) => {
   if (!main.isConnected) return;
   if ($("dialog").open || e.key !== "Escape") return;
-  if (details && opened) $("#close").click();
+  if (!find.hidden && document.activeElement === find) $("#lookup").click();
+  else if (details && opened) $("#close").click();
   else if (!find.hidden) $("#lookup").click();
   else if (opened && (small.matches || queue)) $("#back").click();
 });

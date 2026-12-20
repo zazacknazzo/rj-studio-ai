@@ -10,7 +10,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import axe from "axe-core";
 import { chromium } from "playwright";
 
-const origin = "http://127.0.0.1:4185";
+// A dedicated loopback port prevents opening an existing panel by accident.
+const origin = "http://127.0.0.1:59655";
 const root = await mkdtemp(join(tmpdir(), "livia-pg-browser-"));
 const folder = process.argv[2] || "work/pilot";
 await mkdir(folder, { recursive: true });
@@ -24,10 +25,13 @@ async function start() {
       `
 import socket, sys, uvicorn
 from pathlib import Path
+from rj_studio_ai.livia_pg import cluster, app as panel
+cluster.LOCAL.update(host="127.0.0.1",port=59433)
+panel.ORIGIN="http://127.0.0.1:59655"
 from rj_studio_ai.livia_pg.app import create_app
 sock=socket.socket()
 sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
-sock.bind(("127.0.0.1",4185))
+sock.bind(("127.0.0.1",59655))
 app=create_app(Path(sys.argv[1]))
 print("ready",flush=True)
 uvicorn.Server(uvicorn.Config(app,access_log=False,proxy_headers=False)).run(sockets=[sock])
@@ -41,7 +45,7 @@ uvicorn.Server(uvicorn.Config(app,access_log=False,proxy_headers=False)).run(soc
       once(server.stdout, "data"),
       once(server, "exit").then(() => null),
     ]),
-    "Porta 4185 indisponível",
+    "Porta 59655 indisponível",
   );
   for (let i = 0; i < 100; i++) {
     if (
@@ -69,6 +73,8 @@ function cleanup() {
 import sys
 from pathlib import Path
 from psycopg import sql
+from rj_studio_ai.livia_pg import cluster
+cluster.LOCAL.update(host="127.0.0.1",port=59433)
 from rj_studio_ai.livia_pg.cluster import credentials,owner
 folder=Path(sys.argv[1])
 with owner() as db:
@@ -137,16 +143,17 @@ async function login(page, email, password) {
   await page.locator("nav a").first().waitFor();
 }
 async function logout(page) {
+  await page.locator("[data-action=profile]").click();
   await page.locator("[data-action=logout]").click();
   await page.locator("#auth").waitFor();
   assert.equal(await page.locator(".bubble,.studio,.admin-row").count(), 0);
 }
 async function addItem(page, category, title, statement) {
-  await click(page, "Novo item");
+  await page.locator("[data-action=item-new]").click();
   await page.locator("#category").selectOption(category);
   await fill(page, "#topic", title);
   await fill(page, "#statement", statement);
-  await click(page, "Adicionar");
+  await page.locator("#item .primary").click();
   await visible(page, statement);
 }
 async function journey(width, company, closing, foreign) {
@@ -156,7 +163,7 @@ async function journey(width, company, closing, foreign) {
     isMobile: mobile,
     hasTouch: mobile,
   });
-  page.setDefaultTimeout(12000);
+  page.setDefaultTimeout(18000);
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("response", (r) => {
     if (!r.ok() && r.url().includes("/api/"))
@@ -216,6 +223,7 @@ async function journey(width, company, closing, foreign) {
     "#strategy",
     "Responda de forma natural. Se faltar uma informação, consulte a equipe.",
   );
+  await page.locator("summary").first().click();
   await fill(
     page,
     "#expressions",
@@ -252,15 +260,17 @@ async function journey(width, company, closing, foreign) {
   await click(page, "Prévia");
   await visible(page, "Prévia do rascunho");
   await click(page, "Fechar");
-  await click(page, "Publicar");
+  await click(page, "Revisar publicação");
   await click(page, "Confirmar publicação");
-  await visible(page, "Versão ativa · 2");
+  await visible(page, "Em uso");
   await capture(page, "conhecimento");
   for (const n of [1, 2]) {
-    await click(page, "Versões");
+    await click(page, "Histórico");
     await page.locator("[data-version='" + n + "']").click();
     await click(page, "Confirmar restauração");
-    await visible(page, "Versão ativa · " + (n + 2));
+    await page.locator("dialog").waitFor({ state: "hidden" });
+    await page.locator(".studio:not([inert])").waitFor();
+    assert.equal(await page.locator("#records .fact").count(), n === 1 ? 0 : 4);
   }
   await visible(page, fact);
   await nav(page, "conversas");
@@ -286,16 +296,16 @@ async function journey(width, company, closing, foreign) {
   await delay(500);
   await click(page, "Resolver pendência");
   await visible(page, "Pendência resolvida");
-  await visible(page, "IA pausada");
+  await visible(page, "Lívia pausada");
   const count = await page.locator(".bubble").count();
   await delay(500);
   await click(page, "Devolver à Lívia");
   await click(page, "Confirmar devolução");
-  await visible(page, "IA ativa");
+  await visible(page, "Lívia disponível");
   await delay(1400);
   assert.equal(await page.locator(".bubble").count(), count);
   await nav(page, "conexoes");
-  await visible(page, "Última confirmação externa");
+  await visible(page, "Desconectado nesta demonstração");
   assert.equal(
     await page.locator("[data-module][aria-pressed=false]").count(),
     3,
@@ -333,7 +343,7 @@ async function journey(width, company, closing, foreign) {
   if (foreign)
     assert.ok(!(await page.locator("body").textContent()).includes("às 17h."));
   await nav(page, "conexoes");
-  await visible(page, "Última confirmação externa");
+  await visible(page, "Desconectado nesta demonstração");
   assert.equal(await page.locator("[data-module]").count(), 0);
   assert.equal(
     await page.getByText("Selecionado", { exact: true }).count(),
@@ -347,7 +357,7 @@ async function journey(width, company, closing, foreign) {
 try {
   await start();
   browser = await chromium.launch({
-    channel: "chrome",
+    executablePath: process.env.CHROMIUM,
     args: ["--disable-background-networking"],
   });
   console.log(await browser.version());

@@ -29,7 +29,7 @@ document.addEventListener("click", (event) => {
       <dl class="profile">
         <div><dt>E-mail</dt><dd>${safe(identity.email)}</dd></div>
         <div><dt>Acesso</dt><dd>${roles[identity.role]}</dd></div>
-        ${identity.role !== "admin" ? `<div><dt>Empresa</dt><dd>${safe(account.querySelector("b").textContent)}</dd></div>` : ""}
+        ${account.dataset.company ? `<div><dt>Empresa</dt><dd>${safe(account.dataset.company)}</dd></div>` : ""}
       </dl>
       ${hasChanges() ? '<p class="error">Ao sair, você perderá as alterações que ainda não salvou.</p>' : ""}
       <div class="decision"><button data-action="close" autofocus>Voltar</button>
@@ -38,7 +38,11 @@ document.addEventListener("click", (event) => {
   }
   if (action === "logout") leave(true);
   if (action === "skip") main.focus();
-  if (action === "close") dialog.close();
+  if (
+    action === "close" &&
+    dialog.dispatchEvent(new Event("cancel", { cancelable: true }))
+  )
+    dialog.close();
 });
 
 async function init() {

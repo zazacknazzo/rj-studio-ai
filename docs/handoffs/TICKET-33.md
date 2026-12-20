@@ -16,3 +16,16 @@ Parar em divergência ou alterações de outra conta. Conferir árvore e SHA ap�
 ## CP1
 
 CP0 remoto conferido em ef78b977d706d1f759b2409203685a181e2b89be. Variáveis compartilhadas, foco, movimento reduzido, acesso por contexto, perfil, saída e revisão administrativa. O modo público do acesso é informativo. A autorização continua no servidor. Resumo mensal estruturado dos mesmos valores já disponíveis no painel autenticado. Adaptador da #31 separado da operação. Chromium em 1366 e 320 com entrada, recuperação, conta, administração e cadastros, sem rolagem horizontal. Corrigido o empilhamento dos dados no perfil estreito. Sintaxe JS e Ruff verificados. CP2 em andamento, incluindo integração do CSS na caixa, formulários, textos, filas e revisão conjunta. Na retomada conferir divergência e repetir o teste de resposta humana acima. Reexecutar a suíte PG após estabilizar o adaptador.
+
+## CP2
+
+CP1 remoto conferido em b6ed95050c5eea71081235b77ca0890a37f2d577. Início lê a fila confirmada, preserva a distinção entre fila e pausa e abre a maior espera. Caixa com navegação integrada, atualização do histórico por mensagem, revisão de simulação e de destino, alerta persistente, filtros e foco. Conexões sem despejar diagnóstico. Orçamento e pausa geral com diálogo por revisão. Personalidade com tons ilustrativos, Conhecimento agrupado por assunto sem migração, comparação conjunta e proteção da edição, histórico e restauração. A conta administrativa não ganha acesso à recepção.
+
+Aprovados 77 testes PostgreSQL repetidos e dois novos em tests/test_pg_panel.py. Testes locais de login, criação, publicação/restauração, resumo, intervenção e recuperação em Chromium 1366 e 390. No ensaio de restauração corrigi a contagem esperada para quatro informações em três assuntos. No ensaio integrado o retorno à edição perdia o foco para o título. Corrigido e repetido em Chromium e WebKit em quatro larguras. A atualização em segundo plano preservou seleção, âncora e texto com três chegadas simuladas. Sem pagamento, disparo ou publicação em empresa real. Pendentes na passagem para CP3 comprovação visual final, medições, reversão, atalho e pedido de auditoria.
+
+Após conferência inicial, com a porta 59433 exclusiva e cluster descartável no Mac, usar o comando de CP0 com tests/test_pg_panel.py. Em dois terminais no clone de testes, com Playwright e os navegadores compatíveis, executar a jornada uma vez por massa nova. Não reutilizar diretórios de operação.
+
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python checks/livia/product_server.py acceptance
+    node checks/livia/product.cjs
+
+Uma segunda execução com STUDIO_ONLY=1 repete apenas o trecho editorial sem resolver outra pendência. Em ambiente de revisão usar o modo review e não automatizar mutações.
