@@ -257,7 +257,7 @@ def create_app(root: Path, *, channels=None):
                         rows[0][1] = "WhatsApp real · texto restrito"
                         rows[-3][1] = "Modelo configurado · áudio bloqueado"
                         rows[-2][1] = "Ativa" if active else "Pausada ou bloqueada"
-                        data["real"] = overview(channel)
+                        data["real"] = overview(channel, include_messages=False)
                         if channel.state.store.settings.installation_id:
                             from .recovery import installation_matches
 
@@ -307,8 +307,14 @@ def create_app(root: Path, *, channels=None):
                     )
                 finally:
                     journal.lock.release()
+        if channels is not None:
+            # Never put simulated conversations underneath a live/disconnected inbox.
+            data.update(chats=[], counts=dict(active=0, paused=0, pending=0), canStart=False)
+            if "real" in data:
+                data["real"].pop("messages", None)
         return dict(
             data,
+            operational=channels is not None,
             summary=writable and store.settings.summary,
             writable=writable,
             company=store.profile.name,

@@ -22,6 +22,7 @@ export const route = () => location.hash.slice(1).split("/")[0] || "inicio";
 
 export function startSession(token) {
   if (!token || ended) return;
+  sessionStorage.removeItem("livia.drafts");
   sessionStorage.setItem(key, token);
   location.replace("/");
 }
@@ -40,6 +41,7 @@ window.addEventListener("pageshow", (e) => {
 export async function leave(revoke = false) {
   if (ended) return;
   scrub();
+  sessionStorage.removeItem("livia.drafts");
   sessionStorage.removeItem(key);
   let result = "expired";
   if (revoke && ticket) {

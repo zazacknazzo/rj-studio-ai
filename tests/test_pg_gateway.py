@@ -352,8 +352,17 @@ def test_restricted_continuous(pair, monkeypatch):
     dashboard = overview(child)
     assert len(dashboard["messages"]) == 6 and dashboard["active"]
     assert dashboard["messages"][-1][-1] == "accepted"
-    from rj_studio_ai.livia_pg import recovery
+    from rj_studio_ai.livia_pg import inbox, recovery
 
+    company = pair[1]["A"]
+    company.external_channel = child
+    member = dict(company="A", role="reader")
+    result = inbox.read(company, member, inbox.Query())
+    assert len(result["items"]) == 1 and result["active"]
+    history = inbox.read(company, member, inbox.Query(conversation=result["items"][0]["id"]))
+    assert len(history["items"]) == 6 and history["items"][0]["delivery"] == "accepted"
+    assert {m["author"] for m in history["items"]} == {"Lívia", "Cliente"}
+    assert not history["suggestion"]
     state = child.state
     j = state.journal
     opt_in = dict(

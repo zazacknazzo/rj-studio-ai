@@ -99,27 +99,38 @@ const { chromium } = require("playwright"),
       if (width < 850) await click('.row:has-text("Marina")');
       await click("footer .primary");
       await snap("sugestao");
-      await click(".suggestion button:has-text('editar')");
+      assert.match(
+        await p.getAttribute("article textarea", "placeholder"),
+        /sábado/,
+      );
+      await click("#edit");
       assert.match(await p.inputValue("article textarea"), /sábado/);
       await p.fill("article textarea", "Própria");
       await sim(5);
-      assert.equal(await p.locator(".suggestion button").count(), 0);
+      assert.equal(await p.locator("#edit").count(), 0);
       assert.equal(await p.inputValue("article textarea"), "Própria");
       if (width < 850) await click("#back");
       assert.match(await p.locator(".row").first().innerText(), /Marina/);
-      for (const i of [1, 3, 8, 9, 11, 10, 0]) {
+      await p.reload();
+      if (width < 850) await click('.row:has-text("Marina")');
+      await click("footer .primary");
+      await click("#dismiss");
+      await p.fill("article textarea", "Resposta minha");
+      assert.equal(await p.inputValue("article textarea"), "Resposta minha");
+      assert.equal(await p.locator("#edit").count(), 0);
+      for (const i of [1, 3, 8, 9, 11, 12, 13, 10, 0]) {
         await p.reload();
         if (width < 850) await click('.row:has-text("Marina")');
         await click("footer .primary");
         if (i) await sim(i);
-        else await click(".suggestion button.primary");
+        else await click("#send");
         await p.evaluate(() => assist(0, 1, "send"));
         assert.equal(
           await p.evaluate(() => current.messages.length),
           [8, 10, 0].includes(i) ? 6 : 5,
         );
         assert.equal(await p.evaluate(() => current.pending), true);
-        assert.equal(await p.locator(".suggestion button").count(), 0);
+        assert.equal(await p.locator("#edit").count(), 0);
       }
       await p.close();
     }

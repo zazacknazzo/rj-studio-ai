@@ -104,7 +104,9 @@ SUMMARY = """
         bool_or(strpos(lower(body),lower(?))>0) AS matches
     FROM events GROUP BY cid
 ), latest AS (
-    SELECT DISTINCT ON (cid) cid, at, left(body,180) AS preview, delivery
+    SELECT DISTINCT ON (cid) cid, at, left(body,180) AS preview,
+        CASE WHEN incident AND delivery NOT IN ('failed','unknown')
+        THEN 'conflict' ELSE delivery END AS delivery
     FROM events ORDER BY cid, at DESC, seq DESC, uid DESC
 ), summary AS (
     SELECT ref, 'Contato · '||suffix AS name, coalesce(paused,false) AS paused,
@@ -222,7 +224,7 @@ def history(db, query, params, active, revision, operator, reviewer):
             id=uid,
             at=at,
             text=body,
-            delivery=delivery,
+            delivery="conflict" if incident and delivery not in ("failed", "unknown") else delivery,
             incident=bool(incident),
             author="Cliente" if incoming else "Equipe" if uid.startswith("h") else "Lívia",
         )
@@ -307,6 +309,8 @@ def read(company, member, query, *, reviewer=None):
                 if query.conversation
                 else listing(db, query, params, active)
             )
-            return dict(info, **data, active=active, connected=True, cursor=cursor)
+            return dict(
+                info, **data, active=active, connected=True, cursor=cursor, snapshot=revision
+            )
     finally:
         journal.lock.release()

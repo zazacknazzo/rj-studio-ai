@@ -1,0 +1,660 @@
+import { main, request, safe, leave, signedIn, announce } from "./ui.js";
+
+const $ = (s) => document.querySelector(s);
+const small = matchMedia("(max-width:850px)");
+const narrow = matchMedia("(max-width:1150px)");
+const filters = {
+  all: "Todas",
+  auto: "Com a Lívia",
+  pending: "Precisam de atenção",
+  paused: "Pausadas pela equipe",
+  queue: "Todas",
+  clients: "Clientes",
+  technical: "Incidentes técnicos",
+};
+const statuses = {
+  conflict: "Entrega em revisão",
+  accepted: "Aceita pelo provedor",
+  accepted_legacy: "Aceita pelo provedor",
+  sent: "Enviada",
+  delivered: "Entregue",
+  read: "Lida",
+  failed: "Falhou",
+  cancelled: "Cancelada",
+  unknown: "Entrega incerta",
+  pending: "Aguardando envio",
+  sending: "Em envio",
+  retryable: "Aguardando nova tentativa",
+};
+const time = (at) =>
+  new Date(at).toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+const day = (at) => new Date(at).toLocaleDateString("pt-BR");
+const wait = (at) => {
+  const m = Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60000));
+  return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min";
+};
+const state = (c) =>
+  c.example_assigned
+    ? "Com você"
+    : c.technical
+      ? "Revisão técnica"
+      : c.paused
+        ? "Pausada pela equipe"
+        : c.pending
+          ? "Aguardando equipe"
+          : c.automatic
+            ? "Com a Lívia"
+            : "Automação indisponível";
+const panel = () => ({
+  search: "",
+  view: "all",
+  list: null,
+  selected: null,
+  anchor: null,
+});
+const panels = [panel(), { ...panel(), view: "queue" }];
+let queue = location.hash === "#pendencias",
+  opened = false,
+  details = !narrow.matches;
+let thread = null,
+  selected = null,
+  epoch = 0,
+  timer,
+  failures = 0,
+  connected = false,
+  lab = false;
+const anchors = new Map(),
+  drafts = new Map(),
+  dismissed = new Set();
+const panelNow = () => panels[+queue];
+const feed = $("#feed"),
+  rows = $("#rows"),
+  draft = $("#draft"),
+  find = $("#find");
+function anchor(el) {
+  const y = el.getBoundingClientRect().top;
+  const first = [...el.querySelectorAll("[data-id]")].find(
+    (node) => node.getBoundingClientRect().bottom > y,
+  );
+  return {
+    id: first?.dataset.id,
+    offset: first?.getBoundingClientRect().top - y,
+    top: el.scrollTop,
+    end: el.scrollHeight - el.scrollTop - el.clientHeight < 18,
+  };
+}
+function restore(el, a, follow = false) {
+  if (follow && (!a || a.end)) {
+    el.scrollTop = el.scrollHeight;
+    return;
+  }
+  const row = [...el.querySelectorAll("[data-id]")].find(
+    (n) => n.dataset.id === a?.id,
+  );
+  if (row && (a.top > 0 || follow))
+    el.scrollTop +=
+      row.getBoundingClientRect().top -
+      el.getBoundingClientRect().top -
+      a.offset;
+  else el.scrollTop = a?.top || 0;
+}
+function remember() {
+  if (rows.clientHeight) panelNow().anchor = anchor(rows);
+  if (selected && thread && feed.clientHeight && !find.value)
+    anchors.set(selected, anchor(feed));
+}
+function layout() {
+  const show = !!selected && opened;
+  main.classList.toggle("open", show);
+  main.classList.toggle("fromQueue", queue);
+  $("article").hidden = !show;
+  $("section").hidden = show && queue;
+  $("aside").hidden = !show || !details;
+  $("article").inert = show && details && narrow.matches;
+  $("#all").classList.toggle("on", !queue);
+  $("#queue").classList.toggle("on", queue);
+  $("section").classList.toggle("queue", queue);
+  $("h1").textContent = queue ? "Pendências" : "Conversas";
+}
+function listView() {
+  const p = panelNow(),
+    data = p.list;
+  layout();
+  if (!data) {
+    rows.innerHTML = '<p class="pad">Carregando…</p>';
+    return;
+  }
+  lab = !!data.lab;
+  $("#company").textContent = data.company;
+  $("#home").hidden = lab;
+  $("#count").textContent = data.pending ?? "–";
+  $("#source").textContent =
+    (lab ? "Homologação · dados sintéticos" : "WhatsApp · " + data.company) +
+    (queue ? " · Maior espera primeiro" : "") +
+    (data.total != null ? " · " + data.total : "");
+  if (!data.connected) {
+    rows.innerHTML =
+      '<p class="pad">Canal indisponível. Confira Conexões no painel.</p>';
+    return;
+  }
+  const focus =
+    rows.contains(document.activeElement) && document.activeElement.dataset.id;
+  rows.innerHTML =
+    data.items
+      .map(
+        (
+          c,
+          i,
+        ) => `<button class="row ${opened && selected === c.id ? "on" : ""}" data-id="${safe(c.id)}">
+ ${queue ? "" : `<span class="avatar v${Number(c.name.slice(-1)) % 4}" aria-hidden="true">${safe(c.name.slice(-2))}</span>`}
+ <span class="grow"><span class="line"><b class="grow">${safe(c.name)}</b>
+ ${queue ? "" : `<time>${day(c.at) === day(Date.now()) ? time(c.at) : day(c.at).slice(0, 5)}</time>`}</span>
+ <span class="clip">${c.delivery ? safe(statuses[c.delivery] || "Saída") + " · " : ""}${safe(c.preview)}</span>
+ <small>${state(c)}${!queue && c.reason ? " · " + safe(c.reason) : ""}</small></span>
+ ${queue ? `<time>${wait(c.since)}</time><span class="tag">${safe(c.reason)}</span><span>Abrir ›</span>` : ""}</button>`,
+      )
+      .join("") ||
+    '<p class="pad">Nenhum resultado. Confira os filtros e a busca.</p>';
+  if (data.next)
+    rows.insertAdjacentHTML(
+      "beforeend",
+      '<button class="more">Mais contatos</button>',
+    );
+  restore(rows, p.anchor);
+  if (focus)
+    [...rows.children]
+      .find((n) => n.dataset.id === focus)
+      ?.focus({ preventScroll: true });
+}
+function startThread(id) {
+  selected = id;
+  opened = !!id;
+  thread = null;
+  find.hidden = true;
+  find.value = "";
+  details = !narrow.matches;
+  $(".composer").hidden = true;
+  $("#check").hidden = true;
+  draft.value = "";
+  delete draft.dataset.id;
+  delete draft.dataset.review;
+  $("#name").textContent = "Carregando…";
+  $("#state").textContent =
+    $("#channel").textContent =
+    $("#context").textContent =
+    feed.textContent =
+      "";
+  layout();
+}
+// Lab replies are visibly marked and stay in this tab. There is no transport command.
+const examples = new Map();
+let sending = false;
+function offered() {
+  const s = thread?.suggestion;
+  return thread?.operator && s && !draft.value && !dismissed.has(s.revision)
+    ? s
+    : null;
+}
+function compose() {
+  const data = thread;
+  const op = !!data?.operator;
+  const s = offered();
+  const check = $("#check");
+  $(".composer").hidden = !op;
+  $(".hintbar").hidden = !s;
+  draft.placeholder = s?.text || (lab ? "Mensagem" : "Escrever rascunho…");
+  check.hidden = !data?.chat.pending;
+  if (data?.chat.pending) {
+    const detail =
+      data.suggestion?.verify ||
+      (data.chat.technical
+        ? "Revise o registro antes de agir."
+        : "Confira a solicitação com a equipe.");
+    check.textContent = data.chat.reason + " · " + detail;
+  }
+  if (
+    draft.dataset.review &&
+    draft.dataset.review !== data?.suggestion?.revision
+  ) {
+    check.hidden = false;
+    check.textContent =
+      "Sugestão desatualizada. Apague o rascunho para começar outra resposta.";
+  }
+  $("#send").hidden = !(lab && op && data.example_assigned);
+  $("#send").disabled =
+    !connected ||
+    sending ||
+    !!find.value ||
+    !!(
+      draft.dataset.review &&
+      draft.dataset.review !== data?.suggestion?.revision
+    ) ||
+    !(s || draft.value.trim());
+  $("#send").title = s ? "Enviar sugestão na simulação" : "Enviar na simulação";
+  if (!CSS.supports("field-sizing", "content")) {
+    draft.style.height = "auto";
+    draft.style.height = draft.scrollHeight + "px";
+  }
+}
+function showThread(position) {
+  const c = thread.chat;
+  $("#name").textContent = c.name;
+  const mine = lab && thread.operator && thread.example_assigned;
+  $("#state").textContent = mine ? "Com você · Lívia pausada" : state(c);
+  $("#channel").textContent =
+    (lab ? "Homologação · dados sintéticos · " : "") +
+    (thread.operator
+      ? lab
+        ? mine
+          ? "Envio simulado nesta aba"
+          : "Rascunho local"
+        : "Responda pelo celular · rascunho só nesta aba"
+      : "Somente leitura");
+  draft.hidden = !thread.operator;
+  if (thread.operator && draft.dataset.id !== selected) {
+    draft.dataset.id = selected;
+    const saved = drafts.get(selected);
+    draft.value = saved?.text || "";
+    draft.dataset.review = saved?.review || "";
+  }
+  compose();
+  $("#context").innerHTML = `<strong>Automação</strong><p>${state(c)}</p>
+ <strong>Última atividade</strong><p>${day(c.at)} às ${time(c.at)}</p>
+ <strong>Motivo da pausa</strong><p>${safe(c.reason || (c.paused ? "Controle manual" : "Sem pendência registrada"))}</p>
+ ${c.since ? `<strong>Em espera</strong><p id="waiting">${wait(c.since)}</p>` : ""}
+ <strong>Responsável</strong><p>${mine ? "Você · simulação" : c.automatic ? "Lívia" : "Sem atribuição individual registrada"}</p>`;
+  let date = "";
+  feed.innerHTML =
+    (thread.next ? '<button class="more">Mensagens anteriores</button>' : "") +
+    ([...thread.items]
+      .reverse()
+      .map((m) => {
+        const d = day(m.at),
+          sep = date === d ? "" : `<div class="day">${d}</div>`;
+        date = d;
+        return (
+          sep +
+          `<div data-id="${safe(m.id)}" class="bubble ${m.author === "Cliente" ? "" : m.author === "Equipe" ? "out team" : "out"}"><b>${safe(m.author)}</b>${safe(m.text)}<time>${m.delivery ? safe(statuses[m.delivery] || "Sem confirmação") + " · " : ""}${time(m.at)}</time></div>`
+        );
+      })
+      .join("") || "<p>Nenhuma mensagem encontrada.</p>") +
+    (lab
+      ? (examples.get(selected) || [])
+          .filter((x) =>
+            x.body.toLowerCase().includes(find.value.toLowerCase()),
+          )
+          .map(
+            (x) =>
+              '<div class="bubble out team"><b>Você · simulação</b>' +
+              safe(x.body) +
+              "<time>" +
+              time(x.at) +
+              "</time></div>",
+          )
+          .join("")
+      : "");
+  restore(feed, position, true);
+}
+function banner(text = "") {
+  $("#alert").hidden = !text;
+  $("#alert").innerHTML = text
+    ? safe(text) + " <button>Atualizar</button>"
+    : "";
+}
+function purge(expired = false) {
+  if (expired) {
+    drafts.clear();
+    sessionStorage.removeItem("livia.drafts");
+  }
+  anchors.clear();
+  dismissed.clear();
+  for (const p of panels) {
+    p.list = null;
+    p.selected = null;
+  }
+  startThread(null);
+  rows.replaceChildren();
+  $("#count").textContent = "–";
+}
+const read = (query) => request("inbox", query);
+async function page(query, old, more, run) {
+  if (more && old?.next) {
+    const next = await read({ ...query, cursor: old.cursor, after: old.next });
+    return { ...old, items: old.items.concat(next.items), next: next.next };
+  }
+  const head =
+    query.conversation && old?.fingerprint
+      ? { head: old.items[0]?.id, fingerprint: old.fingerprint }
+      : {};
+  const data = await read({ ...query, ...head, cursor: old?.cursor });
+  if (data.unchanged) return old;
+  if (data.delta && old)
+    return { ...data, items: data.items.concat(old.items), next: old.next };
+  const target =
+    query.conversation && !query.search
+      ? anchors.get(query.conversation)?.id
+      : null;
+  while (
+    data.next &&
+    (data.items.length < (old?.items.length || 0) ||
+      (target && !data.items.some((x) => x.id === target))) &&
+    run === epoch
+  ) {
+    const next = await read({
+      ...query,
+      cursor: data.cursor,
+      after: data.next,
+    });
+    data.items.push(...next.items);
+    data.next = next.next;
+  }
+  return data;
+}
+function schedule(delay = 0, more = "") {
+  const run = ++epoch;
+  clearTimeout(timer);
+  if (!document.hidden) timer = setTimeout(() => sync(run, more), delay);
+}
+async function sync(run, more) {
+  const p = panelNow();
+  try {
+    const list = await page(
+      { view: p.view, search: p.search },
+      p.list,
+      more === "list",
+      run,
+    );
+    if (run !== epoch) return;
+    if (!list.connected) {
+      purge();
+      p.list = list;
+      listView();
+      banner();
+      return;
+    }
+    if (!queue && !small.matches && !selected && list.items.length) {
+      p.selected = list.items[0].id;
+      startThread(p.selected);
+    }
+    const result = opened
+      ? await page(
+          { conversation: selected, search: find.value },
+          thread,
+          more === "feed",
+          run,
+        )
+      : null;
+    if (run !== epoch) return;
+    if (result && !result.connected) {
+      purge();
+      banner("Canal indisponível");
+      return;
+    }
+    if (result && list.snapshot !== result.snapshot) throw new Error("409");
+    remember();
+    const position = thread
+      ? anchor(feed)
+      : find.value
+        ? null
+        : anchors.get(selected);
+    const changed =
+      result !== thread &&
+      (!thread ||
+        result.cursor !== thread.cursor ||
+        more === "feed" ||
+        JSON.stringify(result.suggestion) !==
+          JSON.stringify(thread.suggestion));
+    connected = true;
+    failures = 0;
+    banner();
+    const repaint = list !== p.list || queue;
+    p.list = list;
+    thread = result;
+    if (repaint) listView();
+    if (result && changed) showThread(position);
+    if (result && !changed && result.chat.since && $("#waiting"))
+      $("#waiting").textContent = wait(result.chat.since);
+    if (result) compose();
+  } catch (e) {
+    if (run !== epoch) return;
+    connected = false;
+    $("#send").disabled = true;
+    if (["401", "403"].includes(e.message)) {
+      purge(true);
+      return leave();
+    }
+    if (e.message === "404") {
+      purge();
+      banner("Conversa indisponível.");
+      return;
+    }
+    if (e.message === "409") {
+      banner("Histórico atualizado. Revendo a posição…");
+      schedule(Math.min(5000, 350 * ++failures));
+      return;
+    }
+    failures++;
+    banner("Sem conexão · últimos dados conhecidos");
+  } finally {
+    if (run === epoch)
+      schedule(Math.min(30000, 5000 * 2 ** Math.min(3, failures)));
+  }
+}
+function navigate() {
+  remember();
+  queue = location.hash === "#pendencias";
+  const p = panelNow();
+  $("#search").value = p.search;
+  $("#filter").innerHTML = (
+    queue
+      ? ["queue", "clients", "technical"]
+      : ["all", "auto", "pending", "paused"]
+  )
+    .map((v) => `<option value="${v}">${filters[v]}</option>`)
+    .join("");
+  $("#filter").value = p.view;
+  startThread(!queue && !small.matches ? p.selected : null);
+  listView();
+  schedule();
+}
+$("#queue").onclick = () => (location.hash = "pendencias");
+$("#all").onclick = () => (location.hash = "conversas");
+window.addEventListener("hashchange", navigate);
+$("#alert").onclick = () => schedule();
+$("#filter").onchange = $("#search").oninput = () => {
+  const p = panelNow();
+  p.search = $("#search").value;
+  p.view = $("#filter").value;
+  p.anchor = null;
+  p.list = null;
+  listView();
+  schedule(200);
+};
+rows.onclick = (e) => {
+  const id = e.target.closest(".row")?.dataset.id;
+  if (!id) {
+    if (e.target.closest(".more")) schedule(0, "list");
+    return;
+  }
+  remember();
+  panelNow().selected = id;
+  startThread(id);
+  listView();
+  schedule();
+  $("#lookup").focus();
+};
+$("#back").onclick = () => {
+  remember();
+  startThread(null);
+  listView();
+  schedule();
+  $("#search").focus();
+};
+$("#details").onclick = () => {
+  details = !details;
+  layout();
+  if (details) $("#close").focus();
+};
+$("#close").onclick = () => {
+  details = false;
+  layout();
+  $("#details").focus();
+};
+$("#lookup").onclick = () => {
+  remember();
+  find.hidden = !find.hidden;
+  find.value = "";
+  if (!find.hidden) find.focus();
+  else find.oninput();
+};
+find.oninput = () => {
+  thread = null;
+  $("#send").disabled = true;
+  $(".hintbar").hidden = true;
+  draft.placeholder = "Mensagem";
+  feed.textContent = "Buscando…";
+  schedule(180);
+};
+draft.oninput = () => {
+  if (!draft.value) delete draft.dataset.review;
+  const follow = anchor(feed).end;
+  compose();
+  if (follow) feed.scrollTop = feed.scrollHeight;
+  if (selected) {
+    drafts.set(selected, { text: draft.value, review: draft.dataset.review });
+    try {
+      sessionStorage.setItem("livia.drafts", JSON.stringify([...drafts]));
+    } catch {
+      announce("Rascunho mantido na memória desta página.");
+    }
+  }
+};
+feed.onclick = (e) => {
+  if (e.target.closest(".more")) schedule(0, "feed");
+};
+$("#edit").onclick = () => {
+  const s = offered();
+  if (!s || !connected) return;
+  draft.dataset.review = s.revision;
+  draft.value = s.text;
+  draft.oninput();
+  draft.focus();
+  draft.setSelectionRange(draft.value.length, draft.value.length);
+};
+$("#dismiss").onclick = () => {
+  const s = offered();
+  if (!s) return;
+  dismissed.add(s.revision);
+  compose();
+  draft.focus();
+};
+draft.onkeydown = (e) => {
+  if (
+    e.key === "Enter" &&
+    !e.shiftKey &&
+    !e.isComposing &&
+    !$("#send").hidden
+  ) {
+    e.preventDefault();
+    if (draft.value.trim()) $("#send").click();
+  }
+};
+$("#send").onclick = async () => {
+  const s = offered(),
+    id = selected,
+    original = draft.value,
+    token = thread?.cursor;
+  if (
+    !lab ||
+    !thread?.example_assigned ||
+    !connected ||
+    !thread?.operator ||
+    sending ||
+    find.value
+  )
+    return;
+  const body = s?.text || original;
+  if (!body.trim()) return;
+  sending = true;
+  compose();
+  try {
+    const fresh = await read({ conversation: id });
+    if (
+      selected !== id ||
+      (draft.dataset.review &&
+        draft.dataset.review !== fresh.suggestion?.revision) ||
+      !fresh.operator ||
+      !fresh.lab ||
+      !fresh.example_assigned ||
+      fresh.cursor !== token ||
+      !connected ||
+      document.hidden ||
+      draft.value !== original ||
+      thread?.cursor !== token ||
+      (s &&
+        (s.revision !== fresh.suggestion?.revision ||
+          s.text !== fresh.suggestion?.text ||
+          s.verify !== fresh.suggestion?.verify ||
+          s.revision !== offered()?.revision))
+    ) {
+      announce("A conversa mudou. Confira o histórico.");
+      return;
+    }
+    if (thread.suggestion) dismissed.add(thread.suggestion.revision);
+    if (!examples.has(id)) examples.set(id, []);
+    examples.get(id).push({ at: Date.now(), body });
+    draft.value = "";
+    draft.oninput();
+    showThread(null);
+    draft.focus();
+  } catch {
+    announce("Sem confirmação. Revise a conversa.");
+  } finally {
+    sending = false;
+    compose();
+    schedule();
+  }
+};
+document.addEventListener("visibilitychange", () => {
+  connected = false;
+  $("#send").disabled = true;
+  schedule();
+});
+window.addEventListener("pagehide", () => {
+  clearTimeout(timer);
+  epoch++;
+  drafts.clear();
+});
+window.visualViewport?.addEventListener(
+  "resize",
+  () => (document.body.style.height = visualViewport.height + "px"),
+);
+narrow.onchange = () => {
+  details = !narrow.matches;
+  layout();
+};
+small.onchange = () => {
+  layout();
+  schedule();
+};
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (details && opened) $("#close").click();
+  else if (!find.hidden) $("#lookup").click();
+  else if (opened && (small.matches || queue)) $("#back").click();
+});
+if (!signedIn) location.replace("/");
+else {
+  try {
+    for (const [id, text] of JSON.parse(
+      sessionStorage.getItem("livia.drafts") || "[]",
+    ))
+      drafts.set(id, text);
+  } catch {
+    sessionStorage.removeItem("livia.drafts");
+  }
+  navigate();
+}

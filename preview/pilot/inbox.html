@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,interactive-widget=resizes-content"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
+    />
+    <title>Recepção · Lívia</title>
+    <link rel="stylesheet" href="inbox.css" />
+    <script type="module" src="inbox.js"></script>
+  </head>
+  <body>
+    <div id="alert" class="warning" role="alert" hidden></div>
+    <main>
+      <nav aria-label="Recepção">
+        <h3 class="line"><img width="33" src="livia.svg" alt="" />Lívia</h3>
+        <small id="company"></small>
+        <button id="all">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 4h16v13H9l-5 4z M8 9h8 M8 13h5" /></svg
+          >Conversas
+        </button>
+        <button id="queue">
+          <svg viewBox="0 0 24 24">
+            <path d="M6 4h12v17H6z M9 3h6v3H9z M9 13l2 2 4-5" /></svg
+          >Pendências <em id="count">–</em>
+        </button>
+        <a href="/#inicio" id="home" aria-label="Voltar ao painel">Painel</a>
+      </nav>
+      <section>
+        <div class="pad">
+          <h1 class="grow">Conversas</h1>
+          <small id="source">Consultando o canal…</small>
+          <input
+            type="search"
+            id="search"
+            maxlength="120"
+            placeholder="Buscar contato ou mensagem"
+            aria-label="Buscar final do contato ou mensagem em todo o histórico"
+          />
+          <select id="filter" aria-label="Filtrar"></select>
+        </div>
+        <div id="rows" class="scroll" aria-label="Contatos"></div>
+      </section>
+      <article hidden>
+        <header>
+          <button id="back" class="plain" aria-label="Voltar">←</button>
+          <div class="grow">
+            <b id="name"></b><br /><small id="state"></small>
+          </div>
+          <button id="lookup" aria-label="Buscar no histórico">
+            <svg viewBox="0 0 24 24">
+              <path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6" />
+            </svg>
+          </button>
+          <button id="details">Detalhes</button>
+        </header>
+        <input
+          hidden
+          id="find"
+          type="search"
+          maxlength="120"
+          placeholder="Buscar no histórico"
+          aria-label="Buscar no histórico"
+        />
+        <div id="feed" tabindex="0" aria-label="Histórico"></div>
+        <footer>
+          <small id="channel"></small>
+          <small id="check" hidden></small>
+          <div class="composer" hidden>
+            <div class="box">
+              <div class="hintbar" hidden>
+                <span class="grow">✧ Sugestão da Lívia</span>
+                <button id="edit">Editar</button>
+                <button
+                  id="dismiss"
+                  aria-label="Dispensar sugestão"
+                  title="Dispensar sugestão"
+                >
+                  ×
+                </button>
+              </div>
+              <textarea
+                id="draft"
+                rows="1"
+                maxlength="4000"
+                autocomplete="off"
+                placeholder="Mensagem"
+                aria-label="Escrever uma resposta"
+                aria-describedby="channel check"
+              ></textarea>
+            </div>
+            <button
+              class="go primary"
+              id="send"
+              hidden
+              aria-label="Enviar na simulação"
+              title="Enviar na simulação"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M3 3 22 12 3 21 5 13 15 12 5 11Z"
+                  fill="currentColor"
+                  stroke="none"
+                />
+              </svg>
+            </button>
+          </div>
+        </footer>
+      </article>
+      <aside hidden>
+        <div class="line">
+          <h2 class="grow">Detalhes</h2>
+          <button id="close" aria-label="Fechar detalhes">×</button>
+        </div>
+        <div id="context"></div>
+      </aside>
+    </main>
+    <dialog></dialog>
+    <div id="notice" role="status"></div>
+  </body>
+</html>

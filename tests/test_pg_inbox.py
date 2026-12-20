@@ -11,17 +11,26 @@ pytest.importorskip("psycopg")
 pytestmark = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="local PG only")
 
 
-def test_inbox(tmp_path):
+def test_inbox(tmp_path, monkeypatch):
     from inbox_lab import attach, login, setup
 
+    from rj_studio_ai.livia_pg import app
     from rj_studio_ai.livia_pg.app import ORIGIN, create_app
+    from rj_studio_ai.livia_pg.cluster import credentials, owner
     from rj_studio_ai.livia_pg.inbox import ReviewedSuggestion, suggestion
 
     root = tmp_path / "accounts"
     password = secrets.token_urlsafe(24)
 
+    original = app.serve_gateway
+    monkeypatch.setattr(app, "serve_gateway", lambda folder, pumps: original(None, pumps))
+
     def application():
-        return TestClient(create_app(root), base_url=ORIGIN, headers={"origin": ORIGIN})
+        return TestClient(
+            create_app(root, channels=tmp_path / "offline"),
+            base_url=ORIGIN,
+            headers={"origin": ORIGIN},
+        )
 
     def read(code=200, **query):
         response = client.post("/api/inbox", json=query)
@@ -35,6 +44,9 @@ def test_inbox(tmp_path):
         read(403)
         login(client, "operator@aurora.test", password)
         assert not read()["connected"]
+        state = client.get("/api/state").json()
+        assert state["operational"] and not state["chats"] and not state["canStart"]
+        assert client.get("/inbox.html").status_code == 200
         with attach(client.app, tmp_path / "channels") as channels:
             a = channels["Aurora"].pg.gate.store
             a.external_channel = channels["Norte"]
@@ -75,6 +87,20 @@ def test_inbox(tmp_path):
                 cursor=old["cursor"],
             )
             assert delta["delta"] and len(delta["items"]) == 4
+            with channels["Aurora"]._connect() as db:
+                db.execute(
+                    "INSERT INTO messages(conversation_id,provider,direction,body,"
+                    "created_at,recipient_address) SELECT conversation_id,'ycloud',"
+                    "'inbound','retroativa','2020-01-01T01:10:00+00:00','test-sender' "
+                    "FROM conversation_operation_ids WHERE opaque_id=?",
+                    (ref,),
+                )
+            assert not read(
+                conversation=ref,
+                head=delta["items"][0]["id"],
+                fingerprint=delta["fingerprint"],
+                cursor=delta["cursor"],
+            )["delta"]
             channels["Aurora"].journal.monthly_budget_status = lambda: dict(available=False)
             assert not read()["active"]
             assert read(view="auto")["total"] == 0
@@ -93,6 +119,14 @@ def test_inbox(tmp_path):
         read(401)
         login(client, "operator@aurora.test", password)
         assert len(read(conversation=ref, search="chegou")["items"]) == 4
+    from psycopg import sql
+
+    with owner() as db:
+        for folder in (root, tmp_path / "channels"):
+            for entry in folder.glob("db-*"):
+                role = sql.Identifier(credentials(folder, entry.name[3:])[0])
+                db.execute(sql.SQL("DROP DATABASE {}").format(role))
+                db.execute(sql.SQL("DROP ROLE {}").format(role))
     reason = "appointment_change_requested"
     safe = ReviewedSuggestion("rev", "approved", "Dado", "Texto")
     assert suggestion(safe, "rev", reason, False)

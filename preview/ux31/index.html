@@ -460,27 +460,111 @@
         display: none;
       }
     }
-    .suggestion {
-      margin: 14px 0 0;
-      padding: 12px;
-      background: white;
-      border: 1px solid #bfd9ca;
-      border-radius: 14px;
-      color: #135647;
+    .composer {
+      display: flex;
+      gap: 9px;
+      align-items: flex-end;
+      width: 100%;
     }
-    .suggestion p {
-      margin: 6px 0;
-      color: #192e29;
+    .composer .box {
+      flex: 1;
+      border-radius: 18px;
+      border: 1px solid #cbdad1;
+      background: #fbfcfa;
+      overflow: hidden;
     }
-    .suggestion .line {
-      flex-wrap: wrap;
+    .composer .box:focus-within {
+      border-color: #38836b;
+      box-shadow: 0 0 0 1px #38836b;
+    }
+    .composer .box textarea {
+      display: block;
+      width: 100%;
+      resize: none;
+      background: transparent;
+      border: none;
+      outline: none;
+      padding: 9px 13px;
+      line-height: 1.42;
+      min-height: 44px;
+      max-height: 26dvh;
+      field-sizing: content;
+    }
+    .composer .box textarea::placeholder {
+      color: #4b665c;
+      opacity: 1;
+    }
+    .composer .box:has(.hintbar:not([hidden])) {
+      background: #f1f8f3;
+    }
+    .hintbar {
+      display: flex;
+      align-items: center;
       gap: 4px;
+      padding: 3px 5px 0 12px;
+      color: #105543;
+      font-size: 12px;
+      font-weight: 600;
     }
-    .suggestion button {
-      padding: 6px;
-      font-size: 13px;
-      min-height: 38px;
+    .hintbar[hidden],
+    .composer[hidden],
+    .composer button[hidden] {
+      display: none;
     }
+    .hintbar button {
+      min-height: 32px;
+      padding: 3px 6px;
+      color: #105543;
+      background: transparent;
+      border: none;
+      font-size: 12px;
+    }
+    .hintbar button:last-child {
+      font-size: 19px;
+      width: 30px;
+    }
+    .hintbar button:hover {
+      background: #dfede4;
+    }
+    .composer .go {
+      width: 44px;
+      height: 44px;
+      flex: none;
+      padding: 0;
+      border-radius: 50%;
+    }
+    .composer .go svg {
+      width: 22px;
+      height: 22px;
+    }
+    .composer .go:disabled {
+      background: #dce7e0;
+      color: #557366;
+    }
+    .hintbar + textarea:placeholder-shown {
+      padding-top: 0;
+    }
+    .hintbar[hidden] + textarea:placeholder-shown {
+      padding-top: 9px;
+    }
+    @media (max-width: 365px) {
+      .hintbar {
+        gap: 0;
+        padding-left: 9px;
+        font-size: 11px;
+      }
+      .hintbar button {
+        padding: 3px 5px;
+      }
+      .composer .box textarea {
+        padding-left: 10px;
+        padding-right: 10px;
+      }
+      .composer {
+        gap: 6px;
+      }
+    }
+
     @media (max-height: 500px) {
       footer {
         max-height: 45dvh;
@@ -638,6 +722,7 @@
       search = ["", ""],
       filter = [0, 0],
       pos = [0, 0],
+      selection = [chats[0], chats[0]],
       historySearch = null;
     const esc = (v) =>
       String(v)
@@ -718,43 +803,33 @@
       render();
       $("article textarea").focus();
     }
-    function suggestion(c) {
-      if (!c.pending || blocked() || !["Equipe", "Você"].includes(c.owner))
-        return "";
-      const note =
-        "<div class=suggestion><b>Orientação interna · " +
-        esc(c.reason) +
-        "</b><p>" +
-        esc(c.next || "Confira o motivo da pausa com a equipe.") +
-        "</p>";
-      if (!c.review)
-        return (
-          note + "<small>Sem sugestão válida. Revise a conversa.</small></div>"
-        );
-      const use = (op, title, cls = "plain") =>
-        '<button class="' +
-        cls +
-        '" onclick="assist(' +
-        c.i +
-        "," +
-        c.version +
-        ",'" +
-        op +
-        "')\">" +
-        title +
-        "</button>";
-      return (
-        note +
-        "<small>Sugestão da Lívia · não enviada</small><p>" +
-        esc(c.review.text) +
-        "</p><div class=line>" +
-        (c.owner === "Você"
-          ? use("send", "Responder com a sugestão", "primary") +
-            use("edit", "Usar sugestão e editar")
-          : "<small>Assuma para responder.</small>") +
-        use("dismiss", "Dispensar") +
-        "</div></div>"
-      );
+    function composer(c, lock) {
+      const offer = !blocked() && c.pending && c.review;
+      const bar = offer
+        ? `<div class=hintbar ${c.draft ? "hidden" : ""}><span class=grow>✧ Sugestão da Lívia</span>
+        <button id=edit onclick="assist(${c.i},${c.version},'edit')">Editar</button>
+        <button id=dismiss aria-label="Dispensar sugestão" onclick="assist(${c.i},${c.version},'dismiss')">×</button></div>`
+        : "";
+      return `<div class=composer><div class=box>${bar}
+      <textarea rows=1 ${lock} placeholder="${esc(offer?.text || "Mensagem")}" aria-label="Escrever uma resposta"
+        oninput="typing(this)" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(this.value.trim())submitDraft(${c.i},${c.version})}">${mode === "Somente leitura" ? "" : esc(c.draft)}</textarea>
+      </div><button class="primary go" id=send ${lock} aria-label="Enviar na simulação" onclick="submitDraft(${c.i},${c.version})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3 22 12 3 21 5 13 15 12 5 11Z" fill="currentColor" stroke="none"/></svg></button></div>`;
+    }
+    function typing(input) {
+      const follow =
+        $("#feed").scrollHeight -
+          $("#feed").clientHeight -
+          $("#feed").scrollTop <
+        15;
+      current.draft = input.value;
+      if (!input.value) current.draftVersion = null;
+      if ($(".hintbar")) $(".hintbar").hidden = !!input.value;
+      if (follow) $("#feed").scrollTop = $("#feed").scrollHeight;
+    }
+    function submitDraft(id, version) {
+      if (id !== current.i || version !== current.version || blocked()) return;
+      if (current.draft) return send();
+      assist(id, version, "send");
     }
     function assist(id, version, op, unknown = false) {
       const c = current;
@@ -782,13 +857,14 @@
       )
         return;
       c.draft = c.review.text;
+      c.draftVersion = version;
       if (op === "send") return send(unknown);
       render();
       $("article textarea").focus();
     }
     function remember() {
       const el = $("#feed");
-      if (el && el.dataset.id === String(current.i))
+      if (el && !$("#find") && el.dataset.id === String(current.i))
         current.top =
           el.scrollHeight - el.clientHeight - el.scrollTop < 15
             ? null
@@ -797,7 +873,7 @@
     function choose(i) {
       remember();
       pos[+queue] = $("#rows").scrollTop;
-      current = chats[i];
+      current = selection[+queue] = chats[i];
       current.unread = false;
       opened = true;
       detail = innerWidth > 1150;
@@ -809,6 +885,7 @@
       remember();
       if ($("#rows")?.clientHeight) pos[+queue] = $("#rows").scrollTop;
       queue = q;
+      current = selection[+queue];
       opened = false;
       historySearch = null;
       render();
@@ -828,13 +905,13 @@
 ${queue && opened ? "" : `<section class="${queue ? "queue" : ""}"><div class=pad><h1 class=grow>${queue ? "Pendências" : "Conversas"}</h1><small>${queue ? "Maior espera primeiro" : "RJ Studio · Demonstração"}</small><input type=search id=search placeholder="Buscar nome ou mensagem" value="${esc(search[k])}" oninput="search[+queue]=this.value;rows()"><select aria-label="Filtrar" onchange="filter[+queue]=this.selectedIndex;rows()">${(queue ? ["Todas", "Clientes", "Incidentes técnicos"] : filters).map((x, i) => "<option " + (i === filter[k] ? "selected" : "") + ">" + x + "</option>").join("")}</select></div><div id=rows class=scroll></div></section>`}
 ${
   show
-    ? `<article><header><button class="${queue ? "plain" : "mobile plain"}" id=back aria-label="Voltar" onclick="go(queue)">←${queue ? "<span class=desktop>Fila</span>" : ""}</button>${avatar(c)}<div class=grow><b>${c.name}</b><br><small>${owners(c)}${c.pending || mine ? " · Lívia pausada" : ""}</small></div><button aria-label="Buscar no histórico" onclick="historySearch=historySearch===null?'':null;render();$('#find')?.focus()">${icon("M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6")}</button><button onclick="detail=!detail;render();$('#close')?.focus()">Detalhes</button></header>
+    ? `<article><header><button class="${queue ? "plain" : "mobile plain"}" id=back aria-label="Voltar" onclick="go(queue)">←${queue ? "<span class=desktop>Fila</span>" : ""}</button>${avatar(c)}<div class=grow><b>${c.name}</b><br><small>${owners(c)}${c.pending || mine ? " · Lívia pausada" : ""}</small></div><button aria-label="Buscar no histórico" onclick="remember();historySearch=historySearch===null?'':null;render();$('#find')?.focus()">${icon("M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6")}</button><button onclick="detail=!detail;render();$('#close')?.focus()">Detalhes</button></header>
 ${historySearch !== null ? '<input id=find type=search placeholder="Buscar no histórico" value="' + esc(historySearch) + '" oninput="historySearch=this.value;feed()">' : ""}
 ${mode === "Normal" ? "" : "<div class=warning>" + mode + " · alterações bloqueadas <button onclick=\"mode='Normal';render()\">Atualizar</button></div>"}
 <div id=feed data-id="${c.i}" tabindex=0 aria-label="Histórico"></div>
 <footer>${c.uncertain ? '<div class=warning>Confirmação incerta. Não reenvie.<button onclick="current.uncertain=false;render()">Conferir entrega simulada</button></div>' : ""}
 ${c.pending ? '<span class="tag" style="margin-right:auto">' + c.reason + " · " + c.wait + " min</span>" : "<small class=grow>" + (mine ? "Pausa mantida" : c.owner === "Lívia" ? "Assumir pausa só esta conversa." : "Somente leitura") + "</small>"}
-${mine ? `<button ${lock} onclick="finish()">${c.pending ? "Resolver" : "Devolver à Lívia"}</button><div class=line style="width:100%"><textarea rows=1 ${lock} placeholder="Resposta simulada" oninput="current.draft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();send()}">${esc(c.draft)}</textarea><button class=primary ${lock} onclick="send()">Enviar</button></div>` : ["Lívia", "Equipe"].includes(c.owner) ? `<button class=primary ${lock} onclick="take()">Assumir conversa</button>` : ""}<button class="mobile plain" onclick="lab()" style="font-size:12px;min-height:26px;padding:2px">Demonstração · sem envio real ›</button></footer></article>
+${mine ? `<button ${lock} onclick="finish()">${c.pending ? "Resolver" : "Devolver à Lívia"}</button>${c.pending && !blocked() ? `<small style="width:100%">${esc(c.next || "Confira a solicitação com a equipe.")}</small>` : ""}${composer(c, lock)}` : ["Lívia", "Equipe"].includes(c.owner) ? `<button class=primary ${lock} onclick="take()">Assumir conversa</button>` : ""}<button class="mobile plain" onclick="lab()" style="font-size:12px;min-height:26px;padding:2px">Demonstração · sem envio real ›</button></footer></article>
 ${detail ? `<aside><div class=line><h2 class=grow>Detalhes</h2><button id=close aria-label="Fechar detalhes" onclick="detail=false;render();$('header button:last-child').focus()">×</button></div><hr><strong>Resumo</strong><p>${c.i === 0 ? "Marina pediu corte e escova na sexta e quer mudar para sábado." : "Última fala de " + c.name.split(" ")[0] + ": " + esc(c.messages.filter((m) => m[0] === c.name).at(-1)[1])}</p><strong>Motivo da pausa</strong><p>${c.pending ? c.reason : mine ? "Controle manual" : "Sem pausa"}</p><strong>Próximo passo</strong><p>${c.pending ? c.next || "Sem evidência suficiente. Peça contexto." : mine ? "Devolva quando terminar." : "Sem sugestão"}</p><strong>Interesse</strong><p>${c.interest || "Sem evidência"}</p><strong>Notas internas</strong><small>Visíveis só para a equipe</small><textarea style="background:#fff9ea;margin-top:10px" rows=4 placeholder="Adicionar nota local…" ${lock || c.owner === "Encerrada" || c.owner === "Paula" ? "disabled" : ""} oninput="current.note=this.value">${esc(c.note)}</textarea></aside>` : ""}`
     : ""
 }`;
@@ -866,12 +943,19 @@ ${detail ? `<aside><div class=line><h2 class=grow>Detalhes</h2><button id=close 
             );
           })
           .join("") || "<p>Nenhuma mensagem encontrada.</p>";
-      if (!historySearch)
-        $("#feed").insertAdjacentHTML("beforeend", suggestion(current));
     }
     function send(unknown = false) {
       let c = current;
       if (blocked() || c.owner !== "Você" || !c.draft.trim()) return;
+      if (
+        c.draftVersion != null &&
+        c.draftVersion !== c.version &&
+        !confirm(
+          "A conversa mudou desde a sugestão. Revisou o rascunho e deseja enviá-lo na simulação?",
+        )
+      )
+        return;
+      c.draftVersion = null;
       invalidate(c, true);
       c.messages.push(["Você", c.draft, "14:36"]);
       c.draft = "";
@@ -913,6 +997,8 @@ ${detail ? `<aside><div class=line><h2 class=grow>Detalhes</h2><button id=close 
           "Revisão do Knowledge",
           "Sugestão com entrega incerta",
           "Alteração da pendência",
+          "Veto factual",
+          "Veto de segurança",
         ]
           .map(
             (x, i) =>
@@ -948,6 +1034,21 @@ ${detail ? `<aside><div class=line><h2 class=grow>Detalhes</h2><button id=close 
         render();
       }
       if (i === 10) return assist(current.i, current.version, "send", true);
+      if (i === 12 || i === 13) {
+        invalidate(current);
+        current.reason =
+          i === 12 ? "Dado sem confirmação" : "Revisão de segurança";
+        current.next =
+          i === 12
+            ? "Confira o dado na fonte aprovada."
+            : "Peça uma avaliação da equipe antes de responder.";
+        if (current.draftVersion != null) {
+          current.draft = "";
+          current.draftVersion = null;
+        }
+        render();
+        return;
+      }
       if (i === 9 || i === 11) {
         invalidate(current);
         if (i === 11) current.reason = "Revisão da equipe";
@@ -976,8 +1077,8 @@ ${detail ? `<aside><div class=line><h2 class=grow>Detalhes</h2><button id=close 
               : "Também pode ser no início da tarde.",
           "14:36",
         ]);
-      feed();
-      el.scrollTop = end ? 1e7 : top;
+      render();
+      $("#feed").scrollTop = end ? 1e7 : top;
       if ($("#rows")) rows();
     }
     document.addEventListener("keydown", (e) => {

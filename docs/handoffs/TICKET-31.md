@@ -58,3 +58,11 @@ incluído com teste de troca antes de repetir. Próximo passo na raiz,
 com PostgreSQL descartável provisionado conforme docs/operations/livia-pg.md,
 `LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_inbox.py`, depois conectar a UI.
 Sem provedor real de sugestões, sem controles novos, AUD-01 aberto e AR-02 restrito.
+
+## CP2b · leitura integrada e campo de resposta
+
+CP2a remoto 7f91b032a72f67cac47c7b39675ffdfd8ce6d55c confirmado. #28 verificada de novo em a0bee62cc2914fe7447cef73a3601c335b361f23. O proprietário substituiu a cópia pela sugestão no campo. Digitar começa do zero, Editar aproveita o texto e a seta simula envio no exemplo já assumido. Enter vazio não aceita uma sugestão. Nenhum envio novo na operação. Ver [ADR 0039](../decisions/0039-livia-inbox.md) e [procedimento, evidências e limites](../evidence/ux31/CP2.md).
+
+Abas operacionais passam pela API PostgreSQL do canal e autorização fixada por consulta. Busca literal por final do contato e histórico, páginas de 30/40, revisão comum, delta por prefixo e reconciliação. Indicadores de falha ou entrega incerta separados de status confirmado. A composição do laboratório usa somente fixtures e login sintético, sem saída. CP1 revisto outra vez. Validação de 74 testes PG, 94 offline, Ruff e duas jornadas Chromium em três larguras. Corrigidos foco, âncoras, vínculo do canal, motivo, revisão do texto e cabeçalho a 390 px. O primeiro atalho perdia o processo ao fechar a sessão, corrigido iniciando em sessão própria e testado após desligar apenas o laboratório. Falha inicial na preparação da pausa sintética resolvida completando o turno de teste com entrega já registrada antes da pausa.
+
+Próxima ação antes de fechar o CP2, confirmar a ponta com `git fetch origin && git rev-list --left-right --count HEAD...@{u}`, publicar seleção de capturas sintéticas e pedir auditoria na #31. Sem CP3 nesta autorização. AUD-01 aberto, AR-02 restrito.
