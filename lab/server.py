@@ -198,6 +198,11 @@ class Meter(OpenAIReplyGenerator):
             self.changes = delta52.supported(proposal.pop("mudancas", []), self.current)
         if self.trace.get("arm") in ("E", "V5.2") and isinstance(proposal, dict):
             self.offers = proposal.pop("referencias" if self.trace["arm"] == "V5.2" else "precos")
+            if self.trace["arm"] == "V5.2" and proposal.get("reply_text", "") is None:
+                # Normalize the wire-only null to a non-empty native decision.
+                # assemble() must still resolve and validate every selected row.
+                self.trace["quote_only"] = True
+                proposal["reply_text"] = "."
         return super()._native_proposal(proposal)
 
     def _submit(self, wire, context, remaining_budget, message):

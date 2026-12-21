@@ -58,13 +58,16 @@ Não transcreva cifras dela, sobras ou cálculos. Não ratifique condições sug
 Em referencias escolha apenas as linhas que respondem à pergunta atual. Cada linha é
 uma frase completa exibida ANTES de reply_text. Nada de cotar por iniciativa própria.
 Ao perguntar preço, mesmo por contexto, dê direto o item correto sem somar ou adivinhar.
+Não há critérios para converter descrições de comprimento em faixas da tabela.
+Dê as hipóteses relevantes como condicionais. Só a equipe pode classificar.
 Numa dúvida sobre o que acabou de cotar, esclareça sem repetir a tabela. Se voltou a
 perguntar o valor, dê o preço de novo. Nunca cite cadastro ou processo interno.
 Use 'agenda' só se precisar esclarecer que falta confirmação. Não repita o aviso se já
 ficou claro. Pra quem pensa em ir sem confirmação, oriente a aguardar.
 Preços, formas de pagamento, horário de funcionamento e endereço só pelas referências.
-Em reply_text, diga apenas o que falta, sem códigos, números ou repetições. Se as linhas
-já resolvem, escreva só um ponto. Se não usar linha, referencias vazio."""
+Se não usar linha, referencias vazio e reply_text é a fala da recepção.
+Se usar linha, reply_text é um complemento opcional. Prefira null. Só complete se a
+cliente também precisa de uma explicação. Nunca reescreva uma linha, código ou cifra."""
 
 
 def rows(ctx):
@@ -124,9 +127,11 @@ def compose(wire, ctx, *, revised):
     }
     schema["required"].append(field)
     if revised:
-        # Numeric commercial details belong to the reviewed reference channel.
-        # Native controls remain mandatory even with schema-constrained decoding.
-        schema["properties"]["reply_text"]["pattern"] = r"^[^0-9$]+$"
+        # A quote can be the complete answer. Never force filler after a row.
+        schema["properties"]["reply_text"] = {
+            "anyOf": [{"type": "null"}, schema["properties"]["reply_text"]],
+            "description": "Sem referências, sua fala. Com referências, null ou só o que falta.",
+        }
         # The decision precedes the optional complement in the generated schema.
         schema["properties"] = {field: schema["properties"][field], **schema["properties"]}
         schema["required"] = list(schema["properties"])
@@ -176,6 +181,12 @@ def policy_boundary(text, refs):
         return "A equipe precisa confirmar as condições de pagamento."
     if re.search(r"\b(?:a revisao|a avaliacao) pode (?:partir|ser feita|comecar)\b", value):
         return "A equipe precisa avaliar seu caso."
+    if re.search(
+        r"\b(?:entra|se encaixa|se enquadra|conta|classifica|consideramos|considerado)"
+        r" (?:na faixa de |como |em |um )?(?:cabelo )?(?:curto|medio|longo|extra longo)\b",
+        value,
+    ):
+        return "A equipe precisa confirmar em qual faixa de comprimento se encaixa."
     if "agenda" in refs and re.fullmatch(
         r"(?:a )?(?:disponibilidade|reserva|vaga)(?: e a reserva)? (?:ainda nao esta|"
         r"precisam? ser) confirmad[ao]s?(?: pela equipe)?[.!]?|"

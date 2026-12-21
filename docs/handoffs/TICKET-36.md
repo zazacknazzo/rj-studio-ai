@@ -47,3 +47,7 @@ Dois revisores de IA preferiram .5 em 5 pares e A em 7, com 6 empates. A versão
 ## CP3e · duas hipóteses rejeitadas
 
 CP3d confirmado em 45a4c9a. Com as mesmas regras, encurtar a voz para voz-curta.txt (RJ-5.2.7) terminou em 8 intervenções indevidas, inclusive P4. Na .8 voltei ao texto da .6 e testei impedir dígitos e cifrão por pattern no campo livre. P4 respondeu, mas a proposta de H03/5 terminou em caracteres espúrios e H01/9 afirmou categoria de comprimento sem fonte. Nenhuma dessas versões será oferecida como padrão. Próximo comando python -m pytest lab/test_offers52.py. Retirar pattern e representar complemento opcional diretamente no contrato antes de fechar o relatório. Guardar as duas variantes no histórico, sem encaminhar mensagens nem publicar conversas.
+
+## CP3f · decisão com complemento opcional
+
+CP3e confirmado em 7d66a64. RJ-5.2.9 retirou a restrição de caracteres e criou complemento nulo no contrato quando as referências já bastam. Reforçou a separação entre cotar uma categoria e classificar os fios da cliente. 683 testes passaram e o navegador com transporte simulado completou os dois tamanhos. Painel full-F com 81 turnos, 79 chamadas reais, dois pedidos humanos, R$ 0,113772, mediana 1,659 s e p95 2,662 s. Persistem a interrupção indevida de resumo por valor repetido em H01/9, a negativa de reserva bloqueada em H05/7 e a supressão da negativa de desconto em H03/7. Próximo comando python lab/recheck52.py. Limitar a próxima mudança à montagem de referências e manter propostas e intervenções reais na comparação.

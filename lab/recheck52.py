@@ -11,10 +11,10 @@ from trajectory51 import offline, sandbox
 def recheck():
     changes = {}
     panel = metrics52.read()
-    assert sum(k.startswith("bound-F-") for k in panel) == 26
+    assert sum(k.startswith("full-F-") for k in panel) == 26
     seen = calls = 0
     for name, turns in panel.items():
-        if not name.startswith("bound-F-"):
+        if not name.startswith("full-F-"):
             continue
         with sandbox() as double, server.connect() as db:
             cid = server.create(db, "Replay", "V5.2")
@@ -24,6 +24,8 @@ def recheck():
                 double.reply = (
                     t["answer"] if prefix else trace.get("proposal", {}).get("reply_text", ".")
                 )
+                if trace.get("quote_only"):
+                    double.reply = None
                 double.offers = trace.get("offers", [])
                 double.native = trace.get("proposal")
                 before = len(double.calls)

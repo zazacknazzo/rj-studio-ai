@@ -233,6 +233,7 @@ def test_payment_binding_discards_unapproved_gloss(salon):  # noqa: F811
         "Tudo bem, então fica só o corte e ela acerta direto no salão.",
         "A revisão pode partir do seu relato.",
         "Ela pode pagar no dia.",
+        "Na altura do ombro entra como cabelo médio.",
     ],
 )
 def test_no_assumed_payment_or_review_procedure(salon, draft):  # noqa: F811
@@ -256,16 +257,14 @@ def test_agenda_remains_if_only_reference(salon):  # noqa: F811
         assert last["trace"]["repeated_policy"] and last["answer"] == salon.reply
 
 
-def test_numbers_are_bound_before_generation(salon):  # noqa: F811
-    import re
-
-    salon.reply = "."
+def test_quote_alone_is_a_valid_answer(salon):  # noqa: F811
+    salon.reply = None
     salon.offers = ["P11"]
     with closing(server.connect()) as db:
         t = simulate(db, salon, "V5.2", ["quanto são as luzes?"])["turns"][0]
         fields = salon.calls[0]["text"]["format"]["schema"]["properties"]
-        pattern = fields["reply_text"]["pattern"]
-        assert re.fullmatch(pattern, "Se quiser só pensar, tudo bem.")
-        assert not re.fullmatch(pattern, "R$ 79")
-        assert not re.fullmatch(pattern, "São 95.")
-        assert "480" in t["answer"] and not t["issue"]
+        assert {"type": "null"} in fields["reply_text"]["anyOf"]
+        assert "480" in t["answer"] and not t["issue"] and t["trace"]["quote_only"]
+        salon.offers = []
+        t = simulate(db, salon, "V5.2", ["quais as opções?"])["turns"][0]
+        assert t["issue"] and t["answer"] != "."

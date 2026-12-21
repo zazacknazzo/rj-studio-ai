@@ -17,7 +17,19 @@ METRICS = (
     "output_tokens",
     "reasoning_tokens",
 )
-GROUPS = ("first", "dev", "adaptive", "final", "release", "rc", "ready", "check", "short", "bound")
+GROUPS = (
+    "first",
+    "dev",
+    "adaptive",
+    "final",
+    "release",
+    "rc",
+    "ready",
+    "check",
+    "short",
+    "bound",
+    "full",
+)
 
 
 def read():
@@ -30,7 +42,7 @@ def read():
                   order by t.rowid"""):
             name = r["name"]
             if not re.fullmatch(
-                r"(?:first|dev|adaptive|final|release|rc|ready|check|short|bound)-[A-F]-(?:P\d+|[HM]\d+)",
+                r"(?:first|dev|adaptive|final|release|rc|ready|check|short|bound|full)-[A-F]-(?:P\d+|[HM]\d+)",
                 name,
             ):
                 raise ValueError("unreviewed dataset")
@@ -88,7 +100,7 @@ def aggregate(data):
                 groups[label] = summarize(subset)
     series = {}
     for case in "PMH":
-        series[case] = summarize({k: v for k, v in data.items() if k.startswith("bound-F-" + case)})
+        series[case] = summarize({k: v for k, v in data.items() if k.startswith("full-F-" + case)})
     return dict(
         total=summarize(data),
         groups=groups,
