@@ -83,6 +83,10 @@ class OpenAIReplyGenerator:
             max_output_tokens=self.max_output_tokens,
             optimize_native=True,
         )
+        return self._submit(payload, context, remaining_budget, message)
+
+    def _submit(self, payload, context, remaining_budget, message):
+        # One assembled request for metering and transport.
         started = monotonic()
         data = None
         usage = None

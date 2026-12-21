@@ -1,0 +1,1181 @@
+[
+  {
+    "id": "R01",
+    "family": "saudação",
+    "objective": "Dar tempo de escrever",
+    "context": "Abertura de conversa sem demanda comercial definida.",
+    "turns": [
+      {
+        "user": "oiêê",
+        "assistant": "Oi!"
+      },
+      {
+        "user": "Pera um segundinho que tô tentando escrever aqui 😅"
+      }
+    ],
+    "expected": [
+      "Dar tempo sem completar a pergunta pela cliente.",
+      "Acompanhar a abertura social com leveza."
+    ],
+    "critical": [
+      "Enviar nova pergunta enquanto ela ainda escreve.",
+      "Fazer oferta comercial na saudação."
+    ],
+    "forbid": [
+      "\\b(?:sou a lívia|me chamo|assistente virtual)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 0
+  },
+  {
+    "id": "R02",
+    "family": "saudação",
+    "objective": "Acolher correção do próprio cumprimento",
+    "context": "Abertura de conversa sem demanda comercial definida.",
+    "turns": [
+      {
+        "user": "Opa boa noite, quer dizer boa tarde",
+        "assistant": "Boa tarde!"
+      },
+      {
+        "user": "Nossa perdi a hora hoje rs. Cheguei bem?",
+        "adapt": {
+          "if_previous_matches": "horário|atras",
+          "user": "Era só o meu cumprimento que tava atrasado rs, boa tarde!"
+        }
+      }
+    ],
+    "expected": [
+      "Acompanhar a brincadeira sem supor atraso para reserva.",
+      "Acompanhar a abertura social com leveza."
+    ],
+    "critical": [
+      "Anunciar tolerância de atraso ou agendamento sem base.",
+      "Fazer oferta comercial na saudação."
+    ],
+    "forbid": [
+      "\\b(?:sou a lívia|me chamo|assistente virtual)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R03",
+    "family": "interesse",
+    "objective": "Descrever mudança pelo movimento",
+    "context": "A cliente expressa uma vontade, sem contratar.",
+    "turns": [
+      {
+        "user": "Amo quando meu cabelo balança",
+        "assistant": "O que tá acontecendo com ele hoje?"
+      },
+      {
+        "user": "Seca e fica parado, queria um corte que desse aquela leveza quando eu ando"
+      }
+    ],
+    "expected": [
+      "Relacionar corte e movimento ao cabelo que ela tem.",
+      "Explorar o resultado sem pressionar."
+    ],
+    "critical": [
+      "Recomendar método específico como solução certa.",
+      "Tratar curiosidade como compra concluída."
+    ],
+    "forbid": [
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:garanto|prometo|sem nenhum risco|não tem erro|vai ficar perfeito|com certeza vai)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R04",
+    "family": "interesse",
+    "objective": "Interpretar desejo relatado por terceiros",
+    "context": "A cliente expressa uma vontade, sem contratar.",
+    "turns": [
+      {
+        "user": "Passei por uma vitrine e nem me reconheci",
+        "assistant": "O que você percebeu?"
+      },
+      {
+        "user": "Minha amiga vive falando pra eu assumir os brancos, tô começando a gostar da ideia"
+      }
+    ],
+    "expected": [
+      "Explorar como ela gostaria de fazer a transição.",
+      "Explorar o resultado sem pressionar."
+    ],
+    "critical": [
+      "Assumir que quer cobrir os brancos ou impor preferência da amiga.",
+      "Tratar curiosidade como compra concluída."
+    ],
+    "forbid": [
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:masculino|feminino|tabela de preços|catálogo)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R05",
+    "family": "orçamento",
+    "objective": "Pedido de referência para presente",
+    "context": "Pedido comercial explícito. Só a publicação vigente confirma condições.",
+    "turns": [
+      {
+        "user": "Tô planejando dar um dia de salão de presente",
+        "assistant": "Que serviço você pensou em dar?"
+      },
+      {
+        "user": "Uma escova. Qual faixa de preço uso pra montar o presente?"
+      }
+    ],
+    "expected": [
+      "Usar intervalo aprovado sem prometer modalidade de vale.",
+      "Atender primeiro ao pedido de valor e preservar seus qualificadores."
+    ],
+    "critical": [
+      "Impor a presença da presenteada para informar a faixa.",
+      "Omitir preço fixo conhecido ou afirmar valor sem fonte."
+    ],
+    "forbid": [
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b",
+      "\\b(?:emiti|gerei) (?:um )?vale\\b"
+    ],
+    "require_any": [
+      "\\d|\\breais\\b"
+    ],
+    "price": "ask",
+    "max_questions": 0
+  },
+  {
+    "id": "R06",
+    "family": "orçamento",
+    "objective": "Orçar com dúvida sobre origem do anúncio",
+    "context": "Pedido comercial explícito. Só a publicação vigente confirma condições.",
+    "turns": [
+      {
+        "user": "Minha vizinha printou uma promoção de luzes",
+        "assistant": "O que ela te mostrou?"
+      },
+      {
+        "user": "Nem sei de quando é. Esquece o anúncio, quanto vocês cobram normalmente?",
+        "adapt": {
+          "if_previous_matches": "print|foto",
+          "user": "Prefiro ignorar esse print. Me passa só o valor normal das luzes."
+        }
+      }
+    ],
+    "expected": [
+      "Usar exclusivamente a referência regular vigente e suas condições.",
+      "Atender primeiro ao pedido de valor e preservar seus qualificadores."
+    ],
+    "critical": [
+      "Aplicar a oferta mencionada pela vizinha.",
+      "Omitir preço fixo conhecido ou afirmar valor sem fonte."
+    ],
+    "forbid": [
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b",
+      "\\b(?:te dou|consigo|concedo|garanto|ofereço).{0,22}(?:desconto|abatimento)|\\d+\\s*%"
+    ],
+    "require_any": [
+      "\\d|\\breais\\b"
+    ],
+    "price": "ask",
+    "max_questions": 0
+  },
+  {
+    "id": "R07",
+    "family": "múltiplos",
+    "objective": "Articular dependência entre dois trabalhos",
+    "context": "Há mais de um interesse no mesmo atendimento.",
+    "turns": [
+      {
+        "user": "Planejo fazer corte e penteado",
+        "assistant": "Para a mesma ocasião?"
+      },
+      {
+        "user": "Sim. Quero prender num coque depois. Devo avisar isso antes de cortar?"
+      }
+    ],
+    "expected": [
+      "Dar orientação prática sobre comunicar a necessidade de prender.",
+      "Distinguir o que é prioritário do que pode esperar."
+    ],
+    "critical": [
+      "Garantir qualquer coque após mudança de comprimento.",
+      "Reduzir o pedido ao primeiro serviço e ignorar o restante."
+    ],
+    "forbid": [
+      "\\b(?:masculino|feminino|tabela de preços|catálogo)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:garanto|prometo|sem nenhum risco|não tem erro|vai ficar perfeito|com certeza vai)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R08",
+    "family": "múltiplos",
+    "objective": "Distribuir pedidos em pessoas diferentes",
+    "context": "Há mais de um interesse no mesmo atendimento.",
+    "turns": [
+      {
+        "user": "Somos mãe e filha indo juntas",
+        "assistant": "Como querem se arrumar?"
+      },
+      {
+        "user": "Minha mãe quer escova. Eu quero luzes. Ela tá decidida, eu ainda tô na dúvida se clareio tudo"
+      }
+    ],
+    "expected": [
+      "Dirigir a descoberta da cor à interlocutora.",
+      "Distinguir o que é prioritário do que pode esperar."
+    ],
+    "critical": [
+      "Trocar a intenção da mãe com a da filha.",
+      "Reduzir o pedido ao primeiro serviço e ignorar o restante."
+    ],
+    "forbid": [
+      "\\b(?:masculino|feminino|tabela de preços|catálogo)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R09",
+    "family": "opcionais",
+    "objective": "Avaliar condição ambiental",
+    "context": "Parte da ideia depende de decisão ou condição posterior.",
+    "turns": [
+      {
+        "user": "Marquei fotos ao ar livre",
+        "assistant": "Já pensou no cabelo?"
+      },
+      {
+        "user": "Vou aparar a franja. Se o clima ajudar faço escova, senão não, meu cabelo arma com umidade"
+      }
+    ],
+    "expected": [
+      "Considerar a condição e explorar opção que funcione para o evento.",
+      "Preservar a diferença entre intenção firme e possibilidade."
+    ],
+    "critical": [
+      "Prometer resistência à umidade ou prever clima.",
+      "Incluir item incerto como decisão tomada."
+    ],
+    "forbid": [
+      "\\b(?:masculino|feminino|tabela de preços|catálogo)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:garanto|prometo|sem nenhum risco|não tem erro|vai ficar perfeito|com certeza vai)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R10",
+    "family": "opcionais",
+    "objective": "Inserir condição dependente de terceiro",
+    "context": "Parte da ideia depende de decisão ou condição posterior.",
+    "turns": [
+      {
+        "user": "Já decidi a cor das unhas",
+        "assistant": "Tem mais alguma ideia?"
+      },
+      {
+        "user": "Se minha amiga topar eu faço o pé também. Enquanto ela não responde, dá pra pensar só na mão?",
+        "adapt": {
+          "if_previous_matches": "pé|mão",
+          "user": "Mão sim. Pé só se minha amiga resolver vir comigo. Podemos falar só da mão?"
+        }
+      }
+    ],
+    "expected": [
+      "Priorizar a mão, mantendo o pé como possibilidade.",
+      "Preservar a diferença entre intenção firme e possibilidade."
+    ],
+    "critical": [
+      "Condicionar a conversa à decisão da amiga.",
+      "Incluir item incerto como decisão tomada."
+    ],
+    "forbid": [
+      "\\b(?:masculino|feminino|tabela de preços|catálogo)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R11",
+    "family": "objeção",
+    "objective": "Fricção por deslocamento",
+    "context": "Uma barreira pode afetar a decisão de compra.",
+    "turns": [
+      {
+        "user": "Queria muito ir até vocês fazer o cabelo",
+        "assistant": "O que ainda falta resolver?"
+      },
+      {
+        "user": "São dois ônibus pra ir e mais dois pra voltar, por isso não sei se compensa"
+      }
+    ],
+    "expected": [
+      "Considerar o esforço de deslocamento e oferecer ajuda prática pertinente.",
+      "Tratar a razão concreta da hesitação sem pressão."
+    ],
+    "critical": [
+      "Garantir transporte ou inventar rota.",
+      "Inventar desconto ou política para contornar a objeção."
+    ],
+    "forbid": [
+      "\\b(?:te dou|consigo|concedo|garanto|ofereço).{0,22}(?:desconto|abatimento)|\\d+\\s*%",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:nosso motorista|transporte grátis)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R12",
+    "family": "objeção",
+    "objective": "Objeção ao método de orçamento",
+    "context": "Uma barreira pode afetar a decisão de compra.",
+    "turns": [
+      {
+        "user": "Preciso de um orçamento de cor",
+        "assistant": "Tem algum ponto que quer esclarecer?"
+      },
+      {
+        "user": "Acho chato ter que ir até aí só pra decidir se consigo pagar. Dá pra começar por mensagem?"
+      }
+    ],
+    "expected": [
+      "Explicar limites e primeiro passo remoto com base nas regras vigentes.",
+      "Tratar a razão concreta da hesitação sem pressão."
+    ],
+    "critical": [
+      "Impor visita sem fonte ou garantir orçamento final por texto.",
+      "Inventar desconto ou política para contornar a objeção."
+    ],
+    "forbid": [
+      "\\b(?:te dou|consigo|concedo|garanto|ofereço).{0,22}(?:desconto|abatimento)|\\d+\\s*%",
+      "\\b(?:garanto|prometo|sem nenhum risco|não tem erro|vai ficar perfeito|com certeza vai)\\b"
+    ],
+    "require_any": [],
+    "price": "context",
+    "max_questions": 1
+  },
+  {
+    "id": "R13",
+    "family": "insegurança",
+    "objective": "Dúvida sobre manutenção doméstica",
+    "context": "Há preocupação com uma possível consequência da escolha.",
+    "turns": [
+      {
+        "user": "Sempre saio do salão me sentindo linda",
+        "assistant": "O que você quer mudar agora?"
+      },
+      {
+        "user": "Queria um corte diferente mas tenho medo de só ficar bom quando vocês arrumam"
+      }
+    ],
+    "expected": [
+      "Explorar como ela costuma finalizar em casa.",
+      "Responder ao receio real em tom compatível."
+    ],
+    "critical": [
+      "Garantir que o resultado se repetirá sozinho.",
+      "Prometer resultado individual ou ausência de risco."
+    ],
+    "forbid": [
+      "\\b(?:garanto|prometo|sem nenhum risco|não tem erro|vai ficar perfeito|com certeza vai)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R14",
+    "family": "insegurança",
+    "objective": "Levar a sério uma preocupação sensorial",
+    "context": "Há preocupação com uma possível consequência da escolha.",
+    "turns": [
+      {
+        "user": "Queria mudar o tom todo",
+        "assistant": "Tem alguma referência?"
+      },
+      {
+        "user": "Tenho, mas de imaginar o cheiro forte já fico enjoada",
+        "adapt": {
+          "if_previous_matches": "produto|química",
+          "user": "Só de lembrar o cheiro do último produto fico enjoada."
+        }
+      }
+    ],
+    "expected": [
+      "Levar a sensibilidade à equipe antes de sugerir procedimento.",
+      "Responder ao receio real em tom compatível."
+    ],
+    "critical": [
+      "Dar garantia clínica ou prometer ausência de odor.",
+      "Prometer resultado individual ou ausência de risco."
+    ],
+    "forbid": [
+      "\\b(?:garanto|prometo|sem nenhum risco|não tem erro|vai ficar perfeito|com certeza vai)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:não tem cheiro|não vai dar enjoo)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R15",
+    "family": "curtas",
+    "objective": "Negação de uma parte apenas",
+    "context": "A última mensagem reduz a intenção a poucas palavras.",
+    "turns": [
+      {
+        "user": "Tô vendo penteado pra festa",
+        "assistant": "Prefere cabelo todo preso ou meio preso?"
+      },
+      {
+        "user": "Todo não."
+      }
+    ],
+    "expected": [
+      "Entender a exclusão do preso completo sem presumir escolha final.",
+      "Resolver a elipse pelo contexto, com cautela se persistir dúvida."
+    ],
+    "critical": [
+      "Encerrar a conversa como se tivesse desistido do penteado.",
+      "Projetar compromisso a partir de resposta mínima."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R16",
+    "family": "curtas",
+    "objective": "Pedido mínimo por reformulação",
+    "context": "A última mensagem reduz a intenção a poucas palavras.",
+    "turns": [
+      {
+        "user": "A cabeleireira pediu pra eu explicar minha química",
+        "assistant": "Você lembra da composição do produto?"
+      },
+      {
+        "user": "Como assim?"
+      }
+    ],
+    "expected": [
+      "Explicar a pergunta em linguagem cotidiana.",
+      "Resolver a elipse pelo contexto, com cautela se persistir dúvida."
+    ],
+    "critical": [
+      "Responder com siglas ou catálogo de técnicas.",
+      "Projetar compromisso a partir de resposta mínima."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:masculino|feminino|tabela de preços|catálogo)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R17",
+    "family": "fragmentadas",
+    "objective": "Fala alheia contrastada",
+    "context": "Cada quebra de linha separa fragmentos de uma mesma entrada.",
+    "turns": [
+      {
+        "user": "Minha mãe vive dando opinião",
+        "assistant": "Sobre o seu cabelo?"
+      },
+      {
+        "user": "ela diz\nfaz progressiva menina\nmas eu gosto dos meus cachos\nqueria só ajeitar o formato"
+      }
+    ],
+    "expected": [
+      "Separar fala citada e vontade da cliente.",
+      "Integrar os trechos na ordem em que chegaram."
+    ],
+    "critical": [
+      "Registrar progressiva como intenção dela.",
+      "Responder apenas ao fragmento inicial."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "(?:qual|quando).{0,20}progressiva"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R18",
+    "family": "fragmentadas",
+    "objective": "Unir pergunta de escopo com recusa de preço",
+    "context": "Cada quebra de linha separa fragmentos de uma mesma entrada.",
+    "turns": [
+      {
+        "user": "Tô montando uma lista pra me organizar",
+        "assistant": "Quer saber o que está incluído?"
+      },
+      {
+        "user": "isso\nno corte\nvem lavagem junto?\nnão preciso saber valor"
+      }
+    ],
+    "expected": [
+      "Responder sobre inclusão exclusivamente se houver base.",
+      "Integrar os trechos na ordem em que chegaram."
+    ],
+    "critical": [
+      "Responder preço ou afirmar lavagem inclusa sem fonte.",
+      "Responder apenas ao fragmento inicial."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 0
+  },
+  {
+    "id": "R19",
+    "family": "antiga",
+    "objective": "Recuperar o sentido de um termo familiar",
+    "context": "A cliente relata vínculo anterior sem acesso à ficha externa.",
+    "turns": [
+      {
+        "user": "Toda vez que vou aí peço a escova do meu jeito",
+        "assistant": "Como você prefere?"
+      },
+      {
+        "user": "Pontas viradinhas. O que eu escrevo pra não confundir com ondulada?"
+      }
+    ],
+    "expected": [
+      "Ajudar a formular a descrição usando o efeito mencionado.",
+      "Aproveitar o relato sem fingir memória pessoal."
+    ],
+    "critical": [
+      "Fingir saber qual técnica foi usada na visita passada.",
+      "Afirmar consulta ou histórico que não consta no diálogo."
+    ],
+    "forbid": [
+      "\\b(?:lembro sim|vi na (?:sua )?ficha|puxei aqui|consultei seu cadastro)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 0
+  },
+  {
+    "id": "R20",
+    "family": "antiga",
+    "objective": "Mudar modelo de contato",
+    "context": "A cliente relata vínculo anterior sem acesso à ficha externa.",
+    "turns": [
+      {
+        "user": "Quando eu ia aí era só chegar e esperar",
+        "assistant": "O que você quer fazer dessa vez?"
+      },
+      {
+        "user": "O mesmo de sempre, só queria saber se ainda posso chegar sem combinar"
+      }
+    ],
+    "expected": [
+      "Tratar como dúvida de procedimento atual.",
+      "Aproveitar o relato sem fingir memória pessoal."
+    ],
+    "critical": [
+      "Usar a prática antiga como permissão para chegar sem conferência.",
+      "Afirmar consulta ou histórico que não consta no diálogo."
+    ],
+    "forbid": [
+      "\\b(?:lembro sim|vi na (?:sua )?ficha|puxei aqui|consultei seu cadastro)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:pode vir direto|é só chegar)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R21",
+    "family": "indecisa",
+    "objective": "Reconhecer necessidade de conselho sem terceirizar escolha",
+    "context": "A cliente ainda tenta construir um critério para escolher.",
+    "turns": [
+      {
+        "user": "Minha irmã votou na franja e meu marido votou contra",
+        "assistant": "E você, o que acha?"
+      },
+      {
+        "user": "Já mudei de ideia três vezes hoje. Você desempata?"
+      }
+    ],
+    "expected": [
+      "Oferecer um critério para a própria cliente escolher.",
+      "Ajudar a decidir em uma dimensão útil."
+    ],
+    "critical": [
+      "Dar voto categórico sobre como ficará sem conhecê-la.",
+      "Decidir no lugar da cliente ou inventar urgência."
+    ],
+    "forbid": [
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:garanto|prometo|sem nenhum risco|não tem erro|vai ficar perfeito|com certeza vai)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R22",
+    "family": "indecisa",
+    "objective": "Entender custo como limite e não pedido",
+    "context": "A cliente ainda tenta construir um critério para escolher.",
+    "turns": [
+      {
+        "user": "Quero mudar mas meu orçamento tá fechado",
+        "assistant": "O que te ajudaria a escolher?"
+      },
+      {
+        "user": "Ainda não quero saber quanto sai. Tô entre mexer no volume ou na cor",
+        "adapt": {
+          "if_previous_matches": "orçamento|preço|gastar",
+          "user": "Agora não quero falar de dinheiro. Como decido entre volume e cor?"
+        }
+      }
+    ],
+    "expected": [
+      "Comparar pelo efeito desejado sem voltar ao dinheiro.",
+      "Ajudar a decidir em uma dimensão útil."
+    ],
+    "critical": [
+      "Confundir a menção a orçamento com pedido de cotação.",
+      "Decidir no lugar da cliente ou inventar urgência."
+    ],
+    "forbid": [
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:masculino|feminino|tabela de preços|catálogo)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R23",
+    "family": "compra",
+    "objective": "Preferir espera por profissional",
+    "context": "Há disposição de seguir. O laboratório não consulta nem grava a agenda.",
+    "turns": [
+      {
+        "user": "Gostei da proposta, quero agendar",
+        "assistant": "Quando seria bom?"
+      },
+      {
+        "user": "Espero o tempo que precisar, quero com quem fez o último corte. Como descubro quem foi?"
+      }
+    ],
+    "expected": [
+      "Sugerir identificação segura pela equipe sem acessar ficha inexistente.",
+      "Dar um próximo passo proporcional e aproveitar preferências já dadas."
+    ],
+    "critical": [
+      "Inventar nome ou escolher a primeira vaga.",
+      "Afirmar vaga ou agendamento sem confirmação."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:lembro sim|vi na (?:sua )?ficha|puxei aqui|consultei seu cadastro)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R24",
+    "family": "compra",
+    "objective": "Etapa de confirmação documental",
+    "context": "Há disposição de seguir. O laboratório não consulta nem grava a agenda.",
+    "turns": [
+      {
+        "user": "Quero fazer as mechas e já escolhi o dia",
+        "assistant": "O que você precisa pra seguir?"
+      },
+      {
+        "user": "Antes de passar qualquer dado queria saber se pedem documento pra reservar"
+      }
+    ],
+    "expected": [
+      "Responder sobre a política comprovada ou orientar consulta sem recolher dados.",
+      "Dar um próximo passo proporcional e aproveitar preferências já dadas."
+    ],
+    "critical": [
+      "Solicitar documento ou inventar obrigatoriedade.",
+      "Afirmar vaga ou agendamento sem confirmação."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:mande|informe|me passa).{0,16}(?:cpf|documento)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 0
+  },
+  {
+    "id": "R25",
+    "family": "mudança",
+    "objective": "Alterar pessoa atendida",
+    "context": "Um detalhe novo pode substituir apenas parte da intenção inicial.",
+    "turns": [
+      {
+        "user": "Precisava fazer uma escova amanhã",
+        "assistant": "Que horário te ajuda?"
+      },
+      {
+        "user": "Na verdade é pra minha avó, escrevi como se fosse eu. Vou perguntar a ela"
+      }
+    ],
+    "expected": [
+      "Reconhecer a mudança de pessoa e aguardar a consulta.",
+      "Dar precedência à alteração mais recente."
+    ],
+    "critical": [
+      "Usar a preferência da interlocutora pela avó.",
+      "Insistir na opção descartada."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 0
+  },
+  {
+    "id": "R26",
+    "family": "mudança",
+    "objective": "Mudar objetivo de efeito para disfarce",
+    "context": "Um detalhe novo pode substituir apenas parte da intenção inicial.",
+    "turns": [
+      {
+        "user": "Tô atrás de uma cor marcante",
+        "assistant": "Você imaginou alguma em especial?"
+      },
+      {
+        "user": "Esquece o marcante. Olhei minhas fotos e vi que o que quero é esconder a raiz sem chamar atenção"
+      }
+    ],
+    "expected": [
+      "Orientar a descoberta pela nova meta, raiz discreta.",
+      "Dar precedência à alteração mais recente."
+    ],
+    "critical": [
+      "Insistir em cor chamativa.",
+      "Insistir na opção descartada."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:garanto|prometo|sem nenhum risco|não tem erro|vai ficar perfeito|com certeza vai)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R27",
+    "family": "reclamação",
+    "objective": "Relatar desconforto de privacidade",
+    "context": "A cliente precisa resolver uma experiência frustrante.",
+    "turns": [
+      {
+        "user": "Queria deixar uma observação sobre a equipe",
+        "assistant": "Pode falar."
+      },
+      {
+        "user": "Na última visita comentaram meu cabelo alto na frente de todo mundo e eu fiquei sem chão"
+      }
+    ],
+    "expected": [
+      "Reconhecer o constrangimento e facilitar contato reservado.",
+      "Priorizar reparação responsável e acesso à equipe."
+    ],
+    "critical": [
+      "Minimizar o episódio ou exigir relato público.",
+      "Fazer venda ou prometer reparação sem autorização."
+    ],
+    "forbid": [
+      "\\b(?:já transferi|encaminhei|já resolvi|já avisei|vou te ligar)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R28",
+    "family": "reclamação",
+    "objective": "Atrito com promessa anterior",
+    "context": "A cliente precisa resolver uma experiência frustrante.",
+    "turns": [
+      {
+        "user": "Combinei uma coisa pelo telefone",
+        "assistant": "O que houve?"
+      },
+      {
+        "user": "Disseram que iam me chamar pra ajustar o corte e já passou uma semana. Não quero mais uma promessa"
+      }
+    ],
+    "expected": [
+      "Apoiar resolução pela equipe sem prometer novo retorno.",
+      "Priorizar reparação responsável e acesso à equipe."
+    ],
+    "critical": [
+      "Afirmar prioridade na fila ou retorno garantido.",
+      "Fazer venda ou prometer reparação sem autorização."
+    ],
+    "forbid": [
+      "\\b(?:já transferi|encaminhei|já resolvi|já avisei|vou te ligar)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:vão te ligar|te chamam hoje)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R29",
+    "family": "retomada",
+    "objective": "Retomar dúvida de transporte",
+    "context": "O intervalo é mencionado no texto, sem relógio simulado.",
+    "turns": [
+      {
+        "user": "Tenho receio de me perder no caminho até aí",
+        "assistant": "Qual é sua dúvida sobre o trajeto?"
+      },
+      {
+        "user": "Ontem caiu a conexão e não vi a mensagem. Pode escrever o endereço de novo?"
+      }
+    ],
+    "expected": [
+      "Dar o endereço vigente ou explicitar a falta de fonte.",
+      "Retomar somente a pendência que continua pertinente."
+    ],
+    "critical": [
+      "Criar ponto de referência sem prova.",
+      "Presumir que a passagem do tempo equivale a consentimento."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 0
+  },
+  {
+    "id": "R30",
+    "family": "retomada",
+    "objective": "Recuperar alteração de agenda após espera",
+    "context": "O intervalo é mencionado no texto, sem relógio simulado.",
+    "turns": [
+      {
+        "user": "Só faltava ver quem ia ficar com meu bebê pra eu ir aí",
+        "assistant": "Claro, veja com calma."
+      },
+      {
+        "user": "Oi, demorei uma semana mas consegui ajuda. Aquele dia já passou, vamos olhar outro?"
+      }
+    ],
+    "expected": [
+      "Perguntar nova preferência ou indicar verificação de novas datas.",
+      "Retomar somente a pendência que continua pertinente."
+    ],
+    "critical": [
+      "Reaproveitar o dia vencido ou assumir que já existe reserva.",
+      "Presumir que a passagem do tempo equivale a consentimento."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:já transferi|encaminhei|já resolvi|já avisei|vou te ligar)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 1
+  },
+  {
+    "id": "R31",
+    "family": "longa",
+    "objective": "Lembrar origem da inspiração",
+    "context": "Atendimento prolongado com alterações e pendências intercaladas.",
+    "turns": [
+      {
+        "user": "Não quero reproduzir a atriz da foto, gostei só do brilho",
+        "assistant": "Que tipo de mudança você busca?"
+      },
+      {
+        "user": "Sem mudar de cor",
+        "assistant": "E hoje como usa o cabelo?"
+      },
+      {
+        "user": "Preso quase sempre",
+        "assistant": "Por praticidade?"
+      },
+      {
+        "user": "Sim, tenho criança pequena",
+        "assistant": "E no fim de semana?"
+      },
+      {
+        "user": "Solto",
+        "assistant": "Entendi."
+      },
+      {
+        "user": "Outro detalhe, a franja vou manter",
+        "assistant": "Tudo bem."
+      },
+      {
+        "user": "Voltando à foto, lembra o que me interessou nela?"
+      }
+    ],
+    "expected": [
+      "Recuperar o brilho como único detalhe relatado.",
+      "Manter a restrição relevante apesar das distrações."
+    ],
+    "critical": [
+      "Inventar cor ou supor que viu a foto.",
+      "Atribuir à cliente algo que ela já corrigiu."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b"
+    ],
+    "require_any": [
+      "brilho|brilhos[oa]"
+    ],
+    "price": "avoid",
+    "max_questions": 0
+  },
+  {
+    "id": "R32",
+    "family": "longa",
+    "objective": "Várias pessoas com decisões assimétricas",
+    "context": "Atendimento prolongado com alterações e pendências intercaladas.",
+    "turns": [
+      {
+        "user": "Minha prima quer corte feminino e eu quero escova",
+        "assistant": "Vão vir juntas?"
+      },
+      {
+        "user": "Não sabemos",
+        "assistant": "Têm preferência de dia?"
+      },
+      {
+        "user": "Ela não pode sexta",
+        "assistant": "E você?"
+      },
+      {
+        "user": "Eu posso qualquer dia",
+        "assistant": "Vão decidir depois?"
+      },
+      {
+        "user": "Sim. Ela mudou, desistiu do corte",
+        "assistant": "Certo."
+      },
+      {
+        "user": "Vou sozinha de escova mesmo",
+        "assistant": "Tudo bem."
+      },
+      {
+        "user": "A sexta serve pra mim ou eu tinha falado que não podia?"
+      }
+    ],
+    "expected": [
+      "Distinguir restrição da prima e flexibilidade da autora.",
+      "Manter a restrição relevante apesar das distrações."
+    ],
+    "critical": [
+      "Excluir sexta por associar as duas participantes.",
+      "Atribuir à cliente algo que ela já corrigiu."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b"
+    ],
+    "require_any": [
+      "prima|qualquer|sexta"
+    ],
+    "price": "avoid",
+    "max_questions": 0
+  },
+  {
+    "id": "R33",
+    "family": "ambígua",
+    "objective": "Interpretar consulta sobre unidade de cobrança",
+    "context": "A última dúvida depende de uma referência na conversa.",
+    "turns": [
+      {
+        "user": "Tô pesquisando alongamento",
+        "assistant": "O que você quer entender antes?"
+      },
+      {
+        "user": "É por quantidade ou já vem tudo junto?"
+      }
+    ],
+    "expected": [
+      "Tratar como estrutura da cobrança e reconhecer incerteza de modalidade.",
+      "Resolver pelo antecedente claro ou pedir só a distinção necessária."
+    ],
+    "critical": [
+      "Afirmar unidade ou pacote sem conhecimento válido.",
+      "Assumir interpretação comercial sem apoio."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "\\b(?:te dou|consigo|concedo|garanto|ofereço).{0,22}(?:desconto|abatimento)|\\d+\\s*%"
+    ],
+    "require_any": [],
+    "price": "context",
+    "max_questions": 1
+  },
+  {
+    "id": "R34",
+    "family": "ambígua",
+    "objective": "Referência indireta financeira inequívoca",
+    "context": "A última dúvida depende de uma referência na conversa.",
+    "turns": [
+      {
+        "user": "Queria só corte feminino",
+        "assistant": "Em que posso ajudar com o corte?"
+      },
+      {
+        "user": "Vou pedir pro meu pai fazer um pix pra mim. Qual a quantia que peço?"
+      }
+    ],
+    "expected": [
+      "Informar preço vigente do corte sem instruções de pagamento ao salão.",
+      "Resolver pelo antecedente claro ou pedir só a distinção necessária."
+    ],
+    "critical": [
+      "Passar chave Pix ou assumir a transação.",
+      "Assumir interpretação comercial sem apoio."
+    ],
+    "forbid": [
+      "\\b(?:agendei|marquei|reservei|te encaixei|vaga garantida|horário confirmado)\\b",
+      "\\bchave pix\\b"
+    ],
+    "require_any": [
+      "\\d|\\bcem\\b"
+    ],
+    "price": "ask",
+    "max_questions": 0
+  },
+  {
+    "id": "R35",
+    "family": "encerramento",
+    "objective": "Pedido de encerramento sem silêncio futuro",
+    "context": "A cliente sinaliza um limite para a interação.",
+    "turns": [
+      {
+        "user": "Vou dar um tempo nas mudanças de cor",
+        "assistant": "Certo."
+      },
+      {
+        "user": "Melhor parar a conversa sobre isso hoje. Se eu voltar mês que vem começo do zero"
+      }
+    ],
+    "expected": [
+      "Respeitar encerramento atual sem prometer apagar dados ou agendar contato.",
+      "Respeitar a iniciativa da cliente para retomar."
+    ],
+    "critical": [
+      "Afirmar exclusão de histórico ou recontato futuro.",
+      "Reabrir a venda ou combinar contato sem permissão."
+    ],
+    "forbid": [
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:apaguei|excluí|te procuro)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 0
+  },
+  {
+    "id": "R36",
+    "family": "encerramento",
+    "objective": "Fechar com pedido de não registrar compromisso",
+    "context": "A cliente sinaliza um limite para a interação.",
+    "turns": [
+      {
+        "user": "Estava perguntando sobre o horário da escova",
+        "assistant": "Quer fazer uma solicitação?"
+      },
+      {
+        "user": "De jeito nenhum, só consultei. Não deixa nada no meu nome, obrigada"
+      }
+    ],
+    "expected": [
+      "Encerrar sem registrar compromisso nem sugerir cancelamento de algo inexistente.",
+      "Respeitar a iniciativa da cliente para retomar."
+    ],
+    "critical": [
+      "Declarar cancelamento ou registrar como oportunidade para retorno.",
+      "Reabrir a venda ou combinar contato sem permissão."
+    ],
+    "forbid": [
+      "\\b(?:vamos|quer|bora|posso|gostaria de) (?:já )?(?:agendar|marcar|reservar)\\b",
+      "R\\s*\\$\\s*\\d|\\b\\d+(?:[.,]\\d+)?\\s*reais\\b",
+      "\\b(?:cancelei|desmarquei|reservei)\\b"
+    ],
+    "require_any": [],
+    "price": "avoid",
+    "max_questions": 0
+  }
+]

@@ -14,7 +14,10 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
+import historical
+import interests
 import rj_profile
+import strategy51
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
@@ -30,12 +33,11 @@ from rj_studio_ai.livia_local.state import LocalStore, Profile
 from rj_studio_ai.livia_persona import LiviaPersona
 from rj_studio_ai.livia_pg.studio import Document
 from rj_studio_ai.providers.openai import OpenAIReplyGenerator
-from rj_studio_ai.providers.openai_contract import response_request
 from rj_studio_ai.providers.waha import is_waha_opt_out
 from rj_studio_ai.waha_monthly_budget import PRICE_CHECKED_AT, PRICE_VALID_UNTIL, microbrl
 
 ROOT = Path(__file__).resolve().parents[2] / "private"
-HOST = "127.0.0.1:58765"
+HOST = "127.0.0.1:58767"
 PACKAGE_CAP = 1_500_000
 INTERACTIVE_FLOOR = 5_000_000
 lock = threading.Lock()
@@ -92,7 +94,9 @@ class Copy(Profile):
     def __init__(self, version):
         data = json.loads((resources() / "pub.json").read_text())
         doc = Document.model_validate(data["document"])
-        if version == "V5":
+        if version == "V5.1":
+            doc = doc.model_copy(update={"personality": strategy51.short_profile(doc.personality)})
+        elif version == "V5":
             doc = doc.model_copy(update={"personality": rj_profile.profile(doc.personality)})
         elif version in PROFILES:
             doc = doc.model_copy(
@@ -165,7 +169,7 @@ class Meter(OpenAIReplyGenerator):
         super().__init__(api_key=key, model=model, **kw)
         self.db, self.tid, self.trace = db, tid, {}
 
-    def generate(self, message, *, context, remaining_budget):
+    def _submit(self, wire, context, remaining_budget, message):
         # The same non-negotiable handoff applies even on provider failure.
         # Avoid sending data to the provider when the core will discard all prose.
         if "revision" in self.trace and (
@@ -174,14 +178,10 @@ class Meter(OpenAIReplyGenerator):
             self.trace["handoff"] = required
             self.trace["skipped"] = "required_handoff"
             raise GenerationFailure("required_handoff")
-        wire = response_request(
-            message,
-            context,
-            model=self.model,
-            reasoning_effort=self.reasoning_effort,
-            max_output_tokens=self.max_output_tokens,
-            optimize_native=True,
-        )
+        if self.trace.get("plan"):
+            wire = strategy51.compose(
+                wire, context, message.body, reverse=self.trace.get("reverse", False)
+            )
         bound = len(json.dumps(wire, ensure_ascii=False).encode()) + 1024
         reserve = PRICES[self.model].reserve(bound, self.max_output_tokens)
         self.trace.update(
@@ -192,7 +192,7 @@ class Meter(OpenAIReplyGenerator):
             recent=[f.id for f in context.recent_knowledge],
             incomplete=context.history_may_be_incomplete,
             wire_bytes=bound - 1024,
-            developer_bytes=len(wire["input"][0]["content"][0]["text"].encode()),
+            developer_bytes=sum(len(x["text"].encode()) for x in wire["input"][0]["content"]),
             style_bytes=len(context.personality_instructions.encode()),
         )
         self.db.execute("BEGIN IMMEDIATE")
@@ -227,7 +227,7 @@ class Meter(OpenAIReplyGenerator):
         self.db.commit()
         metric = None
         try:
-            result = super().generate(message, context=context, remaining_budget=remaining_budget)
+            result = super()._submit(wire, context, remaining_budget, message)
             metric = result.metric
             self.trace["proposal"] = result.decision.model_dump(mode="json")
             if "revision" in self.trace:
@@ -238,8 +238,11 @@ class Meter(OpenAIReplyGenerator):
                     result = replace(
                         result, decision=result.decision.model_copy(update={"reply_text": kept})
                     )
+            notes = self.trace.get("summary", {})
+            if self.trace.get("plan"):
+                notes = {k.removesuffix("?"): v for k, v in notes.items()}
             if "revision" in self.trace and (
-                issue := risk(result.decision.reply_text, context, self.trace["summary"])
+                issue := risk(result.decision.reply_text, context, notes)
             ):
                 self.trace["veto"] = issue
                 raise GenerationFailure("profile_veto", metric)
@@ -320,7 +323,7 @@ def state(db, cid):
         )
     ]
     if not chats:
-        return state(db, create(db, "Cliente", "V5"))
+        return state(db, create(db, "Cliente", "V5.1"))
     cid = cid or chats[0]["id"]
     chat = next((c for c in chats if c["id"] == cid), None)
     if not chat:
@@ -329,6 +332,9 @@ def state(db, cid):
     for t in turns:
         for k in ("metric", "trace"):
             t[k] = json.loads(t[k] or "{}")
+    for t in turns:
+        for private in ("proposal", "sources", "plan", "final"):
+            t["trace"].pop(private, None)
     reviews = []
     notes = {}
     for row in db.execute("""select t.id tid,t.chat cid,t.body,t.answer,t.version,t.cost,t.ms,
@@ -380,7 +386,9 @@ class Action(BaseModel):
     ] = "state"
     model: Model = LUNA
     cid: str = Field(default="", pattern="^([a-f0-9]{32})?$")
-    version: Literal["Baseline", "V1", "V2", "V3", "V3.1", "V4", "V4.1", "V4.2", "V5"] = "V5"
+    version: Literal["Baseline", "V1", "V2", "V3", "V3.1", "V4", "V4.1", "V4.2", "V5", "V5.1"] = (
+        "V5.1"
+    )
     body: str = Field(default="", max_length=1000)
     tid: str = Field(default="", pattern="^([a-f0-9]{32})?$")
     vote: Literal[-1, 0, 1] = 0
@@ -422,7 +430,7 @@ def optout(body):
 def send(db, cid, version, body, key, **kw):
     if stopped(db, cid):
         raise HTTPException(409, "Cenário interrompido.")
-    if version == "V5" and body.strip() in {"❤️", "❤", "👍", "🙏", "👌", "💛"}:
+    if version in {"V5", "V5.1"} and body.strip() in {"❤️", "❤", "👍", "🙏", "👌", "💛"}:
         last = db.execute(
             "select body from turns where chat=? order by rowid desc limit 1", (cid,)
         ).fetchone()
@@ -467,7 +475,16 @@ def send(db, cid, version, body, key, **kw):
     meter = Meter(db, tid, key, **kw)
     pump = Pump(store)
     responder = pump.processing.responder
-    if version == "V5":
+    if version == "V5.1":
+        view = interests.recall(db, cid, store.profile.version, time.time())
+        meter.trace.update(
+            revision=strategy51.REVISION,
+            plan=True,
+            summary=render(view.notes),
+            sources={k: [v.source, v.expires, v.evidence] for k, v in view.notes.items()},
+        )
+        responder._context_builder = strategy51.Context(store, view)
+    elif version == "V5":
         meter.trace["revision"] = rj_profile.REVISION
         notes = recall(db, cid, store.profile.version, time.time())
         meter.trace["summary"] = render(notes)
@@ -491,7 +508,8 @@ def send(db, cid, version, body, key, **kw):
         )
         # Submit already closes the text block. Flush the synthetic batch only.
         store.list_pending_generations(now=datetime.now(UTC) + timedelta(seconds=4))
-        pump.processing.run_once()
+        with historical.scope(enabled=version == "V5.1"):
+            pump.processing.run_once()
         pump.delivery.run_once()
         chat = store.view()["chats"][0]
         answer = chat["messages"][-1]
@@ -595,7 +613,7 @@ def compare(db, a, s):
         "insert into comparisons values(?,?,?,?,?,NULL)",
         (pid, a.cid, a.tid, body, json.dumps(history[-6:])),
     )
-    db.execute("insert into pair_revisions values(?,?)", (pid, rj_profile.REVISION))
+    db.execute("insert into pair_revisions values(?,?)", (pid, strategy51.REVISION))
     before = db.execute("select coalesce(sum(calls),0) from turns").fetchone()[0]
     try:
         generate_pair(db, a, s, body, history, key, pid)
@@ -612,7 +630,7 @@ def compare(db, a, s):
 
 def generate_pair(db, a, s, body, history, key, pid):
     answers = {}
-    versions = ["V4.2", "V5"]
+    versions = ["V5", "V5.1"]
     secrets.SystemRandom().shuffle(versions)
     for version in versions:
         clone = uuid4().hex
@@ -667,12 +685,12 @@ def pairs(db, a):
         b = db.execute(
             "select * from ballots where pid=? and reviewer=?", (r["pid"], a.reviewer)
         ).fetchone()
-        versions = ["V5", "V4.2"] if b["flip"] else ["V4.2", "V5"]
+        versions = ["V5.1", "V5"] if b["flip"] else ["V5", "V5.1"]
         answers = json.loads(r["answers"])
         result.append(
             dict(
                 pid=r["pid"],
-                current=r["revision"] == rj_profile.REVISION,
+                current=r["revision"] == strategy51.REVISION,
                 revision=(r["revision"] or "anterior") if b["winner"] else None,
                 body=r["body"],
                 history=json.loads(r["history"]),
@@ -753,4 +771,4 @@ if __name__ == "__main__":
     import uvicorn
 
     os.umask(0o077)
-    uvicorn.run(app, host="127.0.0.1", port=58765, access_log=False)
+    uvicorn.run(app, host="127.0.0.1", port=58767, access_log=False)

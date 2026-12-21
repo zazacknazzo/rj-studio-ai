@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-lab="livia-5.1">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <link rel="icon" href="data:," />
-    <title>Lívia · Laboratório RJ Studio</title>
+    <title>Lívia V5.1 · Laboratório RJ Studio</title>
     <style>
       :root {
         color-scheme: light;
@@ -225,6 +225,16 @@
           normal 30px/0.94 Georgia,
           serif;
         letter-spacing: -0.055em;
+      }
+      .edition {
+        margin-left: 7px;
+        vertical-align: 4px;
+        font: 650 12px/1.3 -apple-system, BlinkMacSystemFont, sans-serif;
+        letter-spacing: normal;
+        color: var(--plum);
+        background: var(--blush);
+        border-radius: 6px;
+        padding: 4px 7px;
       }
       .brand small {
         display: block;
@@ -832,7 +842,10 @@
     <aside aria-label="Histórico e orçamento">
       <div class="row brand">
         <div class="logo" aria-hidden="true">L</div>
-        <div><strong>Lívia</strong><small>RJ Studio · Laboratório</small></div>
+        <div>
+          <strong>Lívia<span class="edition">V5.1</span></strong>
+          <small>RJ Studio · Laboratório</small>
+        </div>
         <button id="hide" class="mobile" aria-label="Fechar menu">Fechar</button>
       </div>
       <button id="new" class="primary"><span aria-hidden="true">+</span> Nova conversa</button>
@@ -841,7 +854,7 @@
       <div id="stats"></div>
     </aside>
     <main>
-      <nav aria-label="Laboratório">
+      <nav aria-label="Laboratório Lívia V5.1">
         <button id="mobile" aria-label="Abrir histórico e orçamento" class="mobile">
           <svg
             aria-hidden="true"
@@ -862,7 +875,7 @@
           Comparar<span class="wide"> A/B</span>
         </button>
         <button id="resultsNav">Resultados</button>
-        <span class="local"><i class="dot"></i>Local · Sem WhatsApp</span>
+        <span class="local"><i class="dot"></i>Laboratório local · Sem WhatsApp</span>
       </nav>
       <div id="notice" role="status"></div>
       <section id="chat" aria-label="Conversa de teste">
@@ -873,6 +886,7 @@
           </div>
           <div class="row picker">
             <select id="version" aria-label="Versão da Lívia" title="Versão para o próximo envio">
+              <option selected>V5.1</option>
               <option>V5</option>
               <option>V4.2</option>
             </select>
@@ -915,8 +929,8 @@
             <div class="label" id="emptyLabel"></div>
             <h1>Converse com a Lívia</h1>
             <p>
-              Escreva como uma cliente do salão. A cada resposta, você pode sugerir uma melhoria ou
-              experimentar outro rumo.
+              Escreva como uma cliente do salão. Use Comparar para testar as duas versões com
+              a mesma mensagem.
             </p>
           </div>
           <div id="thread" class="content" role="log" aria-label="Histórico da conversa"></div>
@@ -982,6 +996,8 @@
       "use strict";
       const $ = (id) => document.getElementById(id);
       const LUNA = "gpt-6-luna";
+      const CANDIDATE = "V5.1";
+      const A_B = [CANDIDATE, "V5"];
       const modelName = (id) => ({ [LUNA]: "Luna", "gpt-6.1-sol": "Sol" })[id] || "—";
       const money = (n, d = 4) => "R$ " + ((n || 0) / 1e6).toFixed(d).replace(".", ",");
       const decimal = (n) => n.toFixed(2).replace(".", ",");
@@ -1184,7 +1200,7 @@
             let data = await request({
               op,
               cid: before || "",
-              version: chat?.version || "V5",
+              version: chat?.version || CANDIDATE,
               model: chat?.model || LUNA,
               ...extra,
             });
@@ -1588,7 +1604,7 @@
         const form = el(
           "form",
           "card stack",
-          el("h2", "", "Novo par com Luna"),
+          el("h2", "", "Novo par com Luna · V5 e V5.1"),
           text(
             "As duas versões recebem a mesma mensagem e o mesmo histórico da conversa " +
               chat.name +
@@ -1640,7 +1656,7 @@
         sheet.replaceChildren(
           el("h1", "", "Comparação cega"),
           text(
-            "Luna · V4.2 e V5 em ordem aleatória. As versões aparecem depois do voto. Cada pessoa vota uma vez. Não consulte o outro perfil antes de votar.",
+            "Luna · V5 e V5.1 em ordem aleatória. Vote para revelar as versões. Cada pessoa vota uma vez por par. Só consulte o outro perfil depois que os dois votarem.",
             "small",
           ),
           chooseReviewer(),
@@ -1674,12 +1690,19 @@
       function compareResults() {
         const section = stack(el("h2", "", "Votos humanos"), chooseReviewer());
         if (!reviewer) return section;
-        const currentPairs = pairs.filter(p=>p.current);
-        section.append(text("Só os pares da revisão atual entram nas notas. Os anteriores ficam no histórico.", "small"));
+        const currentPairs = pairs.filter(
+          (p) => p.current && (!p.winner || A_B.every((id) => p.versions?.includes(id))),
+        );
+        section.append(
+          text(
+            "Só os pares de V5 e V5.1 da revisão atual entram nas notas. Os anteriores ficam no histórico.",
+            "small",
+          ),
+        );
         const done = currentPairs.filter((p) => p.winner);
         const n = done.length,
-          wins = { V5: 0, "V4.2": 0, empate: 0 };
-        const ratings = { V5: [], "V4.2": [] };
+          wins = Object.fromEntries([...A_B, "empate"].map((id) => [id, 0]));
+        const ratings = Object.fromEntries(A_B.map((id) => [id, []]));
         for (const p of done) {
           const version = p.winner === "empate" ? "empate" : p.versions[p.winner === "A" ? 0 : 1];
           wins[version]++;
@@ -1693,12 +1716,13 @@
         }
         section.append(
           text(
-            n + " de " + currentPairs.length + " pares avaliados · Empates no total " + wins.empate,
+            n + " de " + currentPairs.length + " pares avaliados · " + wins.empate +
+              (wins.empate === 1 ? " empate" : " empates") + " no total",
             "small",
           ),
         );
         const cards = el("div", "cards");
-        for (const v of ["V5", "V4.2"]) {
+        for (const v of A_B) {
           const scores = ratings[v];
           const mean = (fn) => decimal(scores.reduce((s, x) => s + fn(x), 0) / n);
           cards.append(
@@ -1829,9 +1853,9 @@
         name.placeholder = "Nome fictício ou cenário";
         modal(
           "Nova conversa",
-          "Comece sem histórico, com V5 e Luna. O nome serve apenas para organizar seus testes.",
+          "Comece sem histórico, com V5.1 e Luna. O nome serve apenas para organizar seus testes.",
           [field("Nome opcional", name)],
-          () => act("new", { body: name.value.trim(), version: "V5", model: LUNA }),
+          () => act("new", { body: name.value.trim(), version: CANDIDATE, model: LUNA }),
           "Criar conversa",
         );
       };
@@ -1864,7 +1888,7 @@
       };
       async function openConversation() {
         const hash = location.hash.slice(1);
-        if (hash === "nova") return act("new", { version: "V5", model: LUNA });
+        if (hash === "nova") return act("new", { version: CANDIDATE, model: LUNA });
         const cid = /^[a-f0-9]{32}$/.test(hash) ? hash : "";
         if (!(await act("state", { cid })) && !state && cid) await act();
       }

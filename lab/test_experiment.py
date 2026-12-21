@@ -114,7 +114,7 @@ def test_blind_paired(lab):
     assert len(lab.calls) == 3
     assert call("pairs")["pairs"][0] == pair
     vote = dict(pid=pair["pid"], scores=[[4] * 6, [5] * 6], winner="empate")
-    assert set(call("judge", **vote)["pairs"][0]["versions"]) == {"V4.2", "V5"}
+    assert set(call("judge", **vote)["pairs"][0]["versions"]) == {"V5", "V5.1"}
     with pytest.raises(server.HTTPException):
         call("judge", **vote)
     assert call("pairs", reviewer="fundadora")["pairs"][0]["versions"] is None
