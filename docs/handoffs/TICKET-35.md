@@ -14,3 +14,19 @@ CP3 · CP2 confirmado cf3d845. 16 testes passaram após o corte. Recuperação t
 CP4a · CP3 confirmado f56911f. Regressão com 361 testes verdes após as duas correções. Navegador repetido em duas larguras com HTTP simulado. Ensaio interativo com saldo experimental confirmou custo inútil no encaminhamento obrigatório, emoji infeliz, erro de escopo em recusa de foto e posterior veto excessivo em duas cotações. A partir de 5.1 a política obrigatória entra sem provedor. 5.2 preservou convites condicionais longos indevidamente no veto. 5.3 corta só convite final isolável, preserva ressalvas e submete o texto restante aos vetos. Avaliação em andamento. Próximo comando python -m pytest lab e medir variantes antes da conclusão.
 
 CP4 · CP4a confirmado 2006338. [Relatório e amostras](../evals/livia35/README.md). RJ-5.6, 52 cenas, 100 casos congelados por braço, 18 adaptações V5 simuladas, correções em seis sondagens de memória, controles e pacote opcional sem execução. 26 chamadas interativas guiadas Luna com cinco pares em revisões sucessivas. Sem lote ou Sol novo. 369 testes incluindo 58 do lab, Chrome com API e transporte falso em dois tamanhos. Riscos de CTA, handoff conservador, nota obsoleta e identificação manual de avaliadores. Reproduzir python -m pytest lab e git diff --check. Próximo passo CP5, validar acesso privado, roteiro, reversão e deixar novo cenário no Mac.
+
+CP5 · CP4 confirmado aedc7f5. [Acesso, avaliação, promoção e reversão](../evals/livia35/ENTREGA.md). Candidata RJ-5.6, atalho local recompilável, assinatura local verificada. Com o servidor parado, o app iniciou o processo, abriu o navegador e a consulta de estado confirmou V5, Luna, zero turnos, saldo válido e cinco pares existentes. A V4.2 permaneceu no processo inicial. Uma abertura antecipada ocorreu durante o desenvolvimento por comando desconhecido do controlador. Corrigido para rejeitar ações desconhecidas. Fora do ensaio guiado houve dois turnos, excluídos das métricas da candidata. Sem votos artificiais nos dados reais. Chrome sem janela com API local, provedor simulado e saída bloqueada passou em 1280×800 e 375×812 na revisão final. pip check, ruff check . e git diff --check passaram. Regressão 369/369. Chamada de usuário ao laboratório consome o contador experimental compartilhado e só o contador, nunca a verba comercial. Sem promoção.
+
+Retomada exata depois da verificação da ponta indicada no início deste arquivo, ativar ambiente de desenvolvimento e executar
+
+    python -m pytest lab
+    python lab/reproduzir_p2.py .
+    python lab/memory_audit.py
+    python docs/evals/livia35/cases/verificar_cenarios.py
+    python lab/pack.py
+
+O último comando é planejamento offline. Não acrescentar --execute sem a autorização específica documentada. Para repetir as 369 verificações em bash ou zsh, na raiz da worktree
+
+    python -m pytest lab tests/test_{conversation_context,handoff_authorization,handoff_migration,human_handoff,knowledge_versions,livia_local,livia_persona,llm_decision,llm_native_responses,native_factual_guard,native_quote,openai_metadata_migration,openai_native_efficiency,openai_runtime,salon_knowledge,waha_operational_intelligence,ycloud_batching}.py -o addopts="" -q
+
+Próxima atividade de produto, avaliação do proprietário e da fundadora no Mac. Sem exigência de gasto novo para votar no par existente. Manter #34 inalterada. Nenhum dado de runtime acompanha o clone. Outro Mac precisa da configuração privada autorizada e de uma única fonte de orçamento.
