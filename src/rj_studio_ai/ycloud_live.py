@@ -234,7 +234,7 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             )
             if pilot.supervised(self.settings):
                 with self._connect() as db:
-                    kwargs["suppress_generation"] |= pilot.blocked(db,self.journal)
+                    kwargs["suppress_generation"] |= pilot.blocked(db, self.journal)
             kwargs["generation_admission_after"] = self.journal.admission_after
             return super().record_webhook_events(events, **kwargs)
 
@@ -893,6 +893,8 @@ def create_ycloud_app(
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store, app.state.journal = store, journal
     app.state.account_diagnostics = diagnostics
+    if pilot.supervised(s):
+        app.state.probe_account = probe_account
     app.state.processing, app.state.outbound = processing, outbound
     app.state.sender, app.state.lease = sender, lease
 

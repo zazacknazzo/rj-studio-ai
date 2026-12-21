@@ -55,6 +55,10 @@ def overview(channel, *, include_messages=True):
             ).fetchall()
     profile = state.store.pg.get()
     current = participant_control(state.store)
+    unsafe = False
+    if pilot.supervised(state.store.settings):
+        with state.store._connect() as db:
+            unsafe = pilot.blocked(db, state.store.journal)
     return dict(
         participant=current,
         publication=profile["id"],
@@ -63,8 +67,8 @@ def overview(channel, *, include_messages=True):
         price_style=profile["document"]["personality"]["price_style"],
         revision=report["control_revision"],
         paused=report["paused"],
-        active=report["egress"],
-        uncertain=report["uncertain_deliveries"],
+        active=report["egress"] and not unsafe,
+        uncertain=max(int(unsafe), report["uncertain_deliveries"]),
         pending=report["human_conversations"],
         messages=list(reversed(rows)),
     )

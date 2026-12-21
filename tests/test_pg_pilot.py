@@ -293,6 +293,14 @@ def read(lab, **q):
 
 def test_shift(salon):
     lab = salon
+    histories = {}
+    generate = lab.model.generate
+
+    def observe(message, **kw):
+        histories[message.provider_message_id] = [turn.body for turn in kw["context"].history]
+        return generate(message, **kw)
+
+    lab.model.generate = observe
     jobs = [
         (A, "a", "Quanto custa o corte?"),
         (B, "b", "Fazem luzes?"),
@@ -318,6 +326,9 @@ def test_shift(salon):
     assert post(lab, A, "topic", "Agora queria saber de coloração.") == 204
     drain(lab, 2)
     assert len(lab.sent) == 4 and lab.sent[-1]["to"] == A
+    history = histories["wamid.topic"]
+    assert jobs[0][2] in history
+    assert not set(history).intersection({jobs[1][2], jobs[2][2], "Eu assumo.", "E o horário?"})
     assert lab.panel.post("/api/real/return", json={}).status_code == 409
 
     def action(who, kind):
@@ -337,7 +348,18 @@ def test_shift(salon):
             == 200
         )
 
+    from inbox_lab import login
+
     action(B, "take")
+    login(lab.panel, "bia@aurora.test", lab.password)
+    other = read(lab, conversation=refs[B])
+    assert not other["can_reply"] and not other["action"]
+    denied = dict(
+        conversation=refs[B], confirmed=True, cursor=other["cursor"], operation=uuid4().hex
+    )
+    for route, extra in [("action", {"action": "return"}), ("reply", {"text": "Teste"})]:
+        assert lab.panel.post("/api/real/inbox/" + route, json=denied | extra).status_code == 409
+    login(lab.panel, "ana@aurora.test", lab.password)
     view = read(lab, conversation=refs[B])
     assert view["can_reply"]
     form = dict(
@@ -430,6 +452,11 @@ def test_restart(salon):
     assert post(lab, C, "after", "Preço da escova") == 204
     drain(lab, 1)
     assert [w["to"] for w in lab.sent] == [A, C]
+    revoked = read(lab, search="Escova")["items"]
+    a = next(item for item in revoked if item["name"].endswith("2222"))
+    assert not a["automatic"] and not read(lab, conversation=a["id"])["chat"]["automatic"]
+    assert all(item["id"] != a["id"] for item in read(lab, view="auto")["items"])
+    assert any(item["name"].endswith("3333") for item in read(lab, view="auto")["items"])
     lab.proof.unlink()
     assert not lab.state.store.active()
     assert post(lab, C, "removed", "Olá") == 503
@@ -614,3 +641,64 @@ def test_model_timeout_and_authority_loss(salon, monkeypatch):
         assert post(lab, C, "offline", "Posso agendar?") == 204
         drain(lab, 1)
     assert len(lab.sent) == 1 and not lab.model.calls
+
+
+def test_background_and_monitor(salon, monkeypatch):
+    from time import sleep
+
+    from rj_studio_ai.providers.base import OutboundOutcomeUnknown
+
+    lab = salon
+    path = "/api/real/inbox/check"
+
+    def check():
+        for _ in range(15):
+            result = lab.panel.post(path, json={})
+            if result.status_code != 503:
+                break
+            sleep(0.1)
+        assert result.status_code == 200
+        return result.json()["alerts"]
+
+    assert "executor" in check()
+    assert lab.client.post(path, json={}).status_code == 404
+    with TestClient(lab.child):
+        lab.state.account_diagnostics["checked_at"] = (
+            datetime.now(UTC) - timedelta(minutes=5)
+        ).isoformat()
+        assert not check()
+        assert post(lab, A, "auto", "Queria saber o valor do corte.") == 204
+        for _ in range(200):
+            if lab.sent:
+                with lab.state.store._connect() as db:
+                    if db.execute(
+                        "SELECT count(*) FROM outbound_deliveries WHERE state='accepted'"
+                    ).fetchone() == (1,):
+                        break
+            sleep(0.1)
+        assert len(lab.sent) == 1
+        assert not check()
+
+        def unavailable(*args, **kw):
+            raise OutboundOutcomeUnknown("offline")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(lab.state.store.witness, "command", unavailable)
+            assert "authority_unavailable" in check()
+        assert not check()
+        assert lab.ops.post("/ops/pause").status_code == 200
+        assert "paused_or_blocked" in check()
+
+
+def test_expiry(salon, monkeypatch):
+    lab = salon
+    j = lab.state.journal
+    assert post(lab, A, "first", "Olá") == 204
+    expiry = j.monthly_budget["valid_until"]
+    monkeypatch.setattr(j, "budget_clock", lambda: expiry)
+    assert not lab.state.store.active()
+    assert post(lab, C, "after", "Quero corte") == 503
+    drain(lab, 1)
+    assert not lab.sent and not lab.model.calls
+    assert lab.ops.post("/ops/pause").status_code == 200
+    assert lab.ops.post("/ops/activate").status_code == 409

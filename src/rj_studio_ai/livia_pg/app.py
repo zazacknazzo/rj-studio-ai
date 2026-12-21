@@ -19,7 +19,7 @@ from rj_studio_ai.livia_local.company_store import CompanyCapture, Settings
 from rj_studio_ai.livia_local.pipeline import Command, Pump, execute
 from rj_studio_ai.persistence import PersistenceUnavailable
 
-from . import identity, inbox, manual
+from . import identity, inbox, manual, readiness
 from .cluster import credentials, provision_db
 from .operation import intervene, overview, reviewed_intervention, serve_gateway
 from .simulation import Simulator
@@ -368,6 +368,16 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
             return inbox.read(store, member, form, live=channels is not None)
 
     if channels is not None:
+
+        @app.post("/api/real/inbox/check")
+        def pilot_check(request: Request):
+            with access(request, True) as (store, member):
+                target = readiness.target(store, member)
+            remote = readiness.authority(target)
+            with access(request, True) as (store, member):
+                if target is not readiness.target(store, member):
+                    raise HTTPException(409)
+                return readiness.sample(target, remote)
 
         @app.post("/api/real/inbox/reply")
         def reception_reply(request: Request, form: manual.Reply):

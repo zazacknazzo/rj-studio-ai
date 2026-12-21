@@ -79,12 +79,12 @@ def digest(*parts):
 
 
 # Restrict to the configured participant(s) AND sender. Never use browser-supplied addresses.
-# The production gateway independently enforces its one-contact policy.
+# The gateway independently enforces the configured audience.
 EVENTS = """
 WITH scope AS (
     SELECT c.id, c.customer_address, ids.opaque_id AS ref, right(c.customer_address,4) AS suffix,
            a.paused=1 AS paused, h.reason_code AS reason, h.owner_token,
-           h.activated_at::timestamptz AS since
+           h.activated_at::timestamptz AS since, c.customer_address=ANY(?::text[]) AS revoked
     FROM conversations c JOIN conversation_operation_ids ids ON ids.conversation_id=c.id
     LEFT JOIN conversation_automation_controls a ON a.conversation_id=c.id
     LEFT JOIN conversation_handoffs h ON h.conversation_id=c.id AND h.active=1
@@ -130,14 +130,29 @@ SUMMARY = """
         ||' · '||suffix AS name, coalesce(paused,false) AS paused,
         reason, least(since,failure) AS waiting, failure IS NOT NULL OR
         coalesce(reason IN ('generation_unavailable','missing_reply_plan'),false) AS tech,
-        at, preview, delivery, matches, failure IS NOT NULL AS failed, owner_token, failure
+        at, preview, delivery, matches, failure IS NOT NULL AS failed, owner_token, failure, revoked
     FROM scope JOIN stats ON cid=id JOIN latest USING(cid)
 )
 """
 
 
 def describe(row, active):
-    ref, name, paused, reason, since, tech, at, preview, delivery, _, failed, owner, failure = row
+    (
+        ref,
+        name,
+        paused,
+        reason,
+        since,
+        tech,
+        at,
+        preview,
+        delivery,
+        _,
+        failed,
+        owner,
+        failure,
+        revoked,
+    ) = row
     label = LABELS.get(reason, "Motivo desconhecido") if reason else ""
     if failed:
         label = (label + " · " if label else "") + "Verificar entrega"
@@ -153,7 +168,7 @@ def describe(row, active):
         at=at,
         preview=preview,
         delivery=delivery,
-        automatic=active and not (paused or since),
+        automatic=active and not (paused or since or revoked),
     )
 
 
@@ -162,7 +177,7 @@ def listing(db, query, params, active):
     where = {
         "all": "true",
         "paused": "paused",
-        "auto": "NOT paused AND waiting IS NULL" if active else "false",
+        "auto": "NOT paused AND NOT revoked AND waiting IS NULL" if active else "false",
         "pending": "waiting IS NOT NULL",
         "queue": "waiting IS NOT NULL",
         "clients": "waiting IS NOT NULL AND NOT tech",
@@ -178,7 +193,7 @@ def listing(db, query, params, active):
             WHERE {where} AND (matches OR strpos(lower(name),lower(?))>0)
         )
         SELECT ref,name,paused,reason,waiting,tech,at,preview,delivery,matches,failed,
-            owner_token,failure,
+            owner_token,failure,revoked,
             (SELECT count(*) FROM summary WHERE waiting IS NOT NULL),
             (SELECT count(*) FROM filtered)
         FROM (SELECT 1) seed LEFT JOIN LATERAL (
@@ -354,6 +369,11 @@ def read(company, member, query, *, reviewer=None, live=False):
             and (monthly is None or bool(monthly.get("available")))
             and (supervised or all(journal.permits_generation(p) for p in participants))
         )
+        revoked = [
+            p
+            for p in participants
+            if supervised and sha256(p.encode()).hexdigest() in journal.revoked
+        ]
         profile = store.pg.get()["id"]
         manual = bool(
             live
@@ -379,6 +399,7 @@ def read(company, member, query, *, reviewer=None, live=False):
                 len(accepted),
                 uncertain,
                 windows,
+                revoked,
                 journal.control_revision,
                 profile,
                 active,
@@ -391,6 +412,7 @@ def read(company, member, query, *, reviewer=None, live=False):
             if not query.after and cursor == query.cursor and not reviewer:
                 return dict(unchanged=True, cursor=cursor)
             params = (
+                revoked,
                 participants,
                 sender,
                 query.conversation,
@@ -424,7 +446,7 @@ def read(company, member, query, *, reviewer=None, live=False):
                     query.conversation,
                     member,
                     manual,
-                    uncertain,
+                    uncertain or address in revoked,
                     windows.get(address, False),
                     supervised,
                 )
