@@ -198,8 +198,8 @@ export function operate() {
     if (integrated()) return channelStatus();
     const paused = snapshot.counts.paused;
     return `<aside class="status summary-state ${mode === "offline" || !snapshot.ready ? "inactive" : ""}">
-    <h2><i></i>${mode === "offline" ? "Sem conexão" : snapshot.paused ? "Simulação pausada" : "Demonstração"}</h2>
-    <p>Mensagens fictícias, sem envio pelo WhatsApp.</p>
+    <h2><i></i>${mode === "offline" ? "Sem conexão" : snapshot.paused ? "Simulação pausada" : snapshot.interactive ? "GPT-6 Luna" : "Demonstração"}</h2>
+    <p>${snapshot.interactive ? "Teste privado com autorização de custo antes da primeira mensagem. WhatsApp desconectado." : "Mensagens fictícias, sem envio pelo WhatsApp."}</p>
     <dl><div><dt>Com a Lívia</dt><dd>${active()}</dd></div>
     <div><dt>Pausadas</dt><dd>${paused}</dd></div></dl>
     <a href="#conexoes">Ver conexão ${icon("right")}</a></aside>`;
@@ -303,7 +303,13 @@ export function operate() {
         </section>
         ${companyTools()}
         ${
-          budget || month
+          snapshot.interactive
+            ? `<section class="panel services">
+                <h2>Teste privado com Luna</h2>
+                <p>${snapshot.interactive.approved ? "Autorizado nesta sessão" : "Aguardando autorização"} · ${snapshot.interactive.remaining} tentativas restantes.</p>
+                <p>O teto de R$ 1 inclui falhas e continua valendo após reiniciar. O consumo real depende dos tokens usados.</p>
+              </section>`
+            : budget || month
             ? `<section class="panel services">
           <h2>Orçamento mensal</h2>
           <p>${period ? safe(period) + " · " : ""}Horário de São Paulo</p>
@@ -320,7 +326,7 @@ export function operate() {
             : ""
         }
         ${
-          selection
+          selection && !snapshot.interactive
             ? `<section class="panel services"><h2>Recursos da empresa</h2>
           <p>Selecionar um recurso não ativa a conexão nem autoriza envios.</p>
           <div class="modules">${Object.entries(modules)

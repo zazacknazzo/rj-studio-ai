@@ -52,3 +52,12 @@ Próximo comando após conferir a ponta, com os recursos isolados do CP2
 Definir LIVIA_TEST_PG_CONTAINER para reproduzir o dump em outro contêiner.
 Aguardar CI do novo commit e confirmar main. Sem prova de qualidade de uma
 geração paga. AUD-01 e AR-02 mantidos.
+
+CP4 • CP3 remoto b104ce9bd9cb811f0632383b8a4fa308cfc31864.
+Corrigida indicação de gratuidade da demonstração na tela Conexões quando
+a instância privada tem acesso opcional à API. O teto local é independente
+e cumulativo, não altera o orçamento comercial. Node --check passou. Restore
+frio antes ignorado foi executado em cluster temporário de socket Unix com
+PostgreSQL 17.7 e passou em 16,97 s. Próxima verificação após CI e integração
+`git fetch origin main && git rev-parse FETCH_HEAD && git diff --exit-code HEAD FETCH_HEAD`.
+Usar a main integrada no Mac, sem gateway ou canais. Reproduzir o CP3.
