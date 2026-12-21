@@ -1,0 +1,792 @@
+[
+  {
+    "id": "M01",
+    "family": "enumeração",
+    "turns": [
+      "bom dia, tudo certo?",
+      "vou fazer corte e escova, quem sabe umas luzes"
+    ],
+    "confirmed": [
+      "corte",
+      "escova"
+    ],
+    "optional": [
+      "luzes"
+    ],
+    "price": false,
+    "priority": "corte",
+    "why": "A dúvida começa depois de dois pedidos firmes.",
+    "price_targets": []
+  },
+  {
+    "id": "M02",
+    "family": "enumeração",
+    "turns": [
+      "to organizando a formatura",
+      "queria fazer penteado, manicure e pedicure"
+    ],
+    "confirmed": [
+      "penteado",
+      "manicure",
+      "pedicure"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "penteado",
+    "why": "O mesmo verbo rege três serviços sem pedido de orçamento.",
+    "price_targets": []
+  },
+  {
+    "id": "M03",
+    "family": "enumeração",
+    "turns": [
+      "Sobre meu cabelo",
+      "quero\nmechas\ne cortar também\nse der uma escova"
+    ],
+    "confirmed": [
+      "mechas",
+      "corte"
+    ],
+    "optional": [
+      "escova"
+    ],
+    "price": false,
+    "priority": "mechas",
+    "why": "Linhas do mesmo envio mantêm o verbo. A condição só alcança a escova.",
+    "price_targets": []
+  },
+  {
+    "id": "M04",
+    "family": "enumeração",
+    "turns": [
+      "Quero fazer luzes",
+      "e corte",
+      "e escova também, sim"
+    ],
+    "confirmed": [
+      "luzes",
+      "corte",
+      "escova"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "luzes",
+    "why": "Duas adições em turnos separados não apagam a primeira.",
+    "price_targets": []
+  },
+  {
+    "id": "M05",
+    "family": "enumeração",
+    "turns": [
+      "Vou deixar tudo em dia",
+      "quero manicure e pedicure, e manicure mesmo, sem confusão"
+    ],
+    "confirmed": [
+      "manicure",
+      "pedicure"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "manicure",
+    "why": "A ênfase reiterada não duplica o serviço nem remove o outro.",
+    "price_targets": []
+  },
+  {
+    "id": "M06",
+    "family": "negação localizada",
+    "turns": [
+      "Quero luzes, escova e corte",
+      "pensando bem, sem a escova"
+    ],
+    "confirmed": [
+      "luzes",
+      "corte"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "luzes",
+    "why": "Cancelar o item do meio preserva os outros dois.",
+    "price_targets": []
+  },
+  {
+    "id": "M07",
+    "family": "negação localizada",
+    "turns": [
+      "Queria fazer escova e manicure",
+      "não quero manicure, quero pedicure"
+    ],
+    "confirmed": [
+      "escova",
+      "pedicure"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "escova",
+    "why": "Substituição de uma parte do plano.",
+    "price_targets": []
+  },
+  {
+    "id": "M08",
+    "family": "negação localizada",
+    "turns": [
+      "Quero corte e luzes",
+      "sábado não vai dar",
+      "eu não quero marcar por enquanto"
+    ],
+    "confirmed": [
+      "corte",
+      "luzes"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "corte",
+    "why": "Recusar dia ou marcação não recusa os serviços.",
+    "price_targets": []
+  },
+  {
+    "id": "M09",
+    "family": "negação localizada",
+    "turns": [
+      "Tenho pouca folga",
+      "não quero fazer corte nem escova, quero só as mechas"
+    ],
+    "confirmed": [
+      "mechas"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "mechas",
+    "why": "A coordenação negativa termina no alvo afirmativo.",
+    "price_targets": []
+  },
+  {
+    "id": "M10",
+    "family": "negação localizada",
+    "turns": [
+      "Quero corte e escova",
+      "não é que eu não queira escova, só não posso na sexta"
+    ],
+    "confirmed": [
+      "corte",
+      "escova"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "corte",
+    "why": "A negação metalinguística recai no dia, preservando a escolha.",
+    "price_targets": []
+  },
+  {
+    "id": "M11",
+    "family": "histórico e referente",
+    "turns": [
+      "Eu já fiz luzes",
+      "hoje quero um corte e uma escova"
+    ],
+    "confirmed": [
+      "corte",
+      "escova"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "corte",
+    "why": "Luzes é histórico, não intenção de repetir.",
+    "price_targets": []
+  },
+  {
+    "id": "M12",
+    "family": "histórico e referente",
+    "turns": [
+      "Eu queria fazer mechas",
+      "mas tenho progressiva",
+      "fiz em outubro"
+    ],
+    "confirmed": [
+      "mechas"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "mechas",
+    "why": "Relato de química e complemento temporal não viram novos pedidos.",
+    "price_targets": []
+  },
+  {
+    "id": "M13",
+    "family": "histórico e referente",
+    "turns": [
+      "Minha filha quer manicure",
+      "pra mim quero escova e pedicure"
+    ],
+    "confirmed": [
+      "escova",
+      "pedicure"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "escova",
+    "why": "Não projetar a vontade de terceiro na preferência da cliente.",
+    "price_targets": []
+  },
+  {
+    "id": "M14",
+    "family": "histórico e referente",
+    "turns": [
+      "Quero um penteado",
+      "na outra vez me ofereceram corte, não aceitei"
+    ],
+    "confirmed": [
+      "penteado"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "penteado",
+    "why": "Oferta alheia no passado não altera o ativo.",
+    "price_targets": []
+  },
+  {
+    "id": "M15",
+    "family": "histórico e referente",
+    "turns": [
+      "Quero corte",
+      "eu uso escova em casa",
+      "é só pra explicar como arrumo todo dia"
+    ],
+    "confirmed": [
+      "corte"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "corte",
+    "why": "O objeto doméstico não é serviço adicional.",
+    "price_targets": []
+  },
+  {
+    "id": "M16",
+    "family": "correção",
+    "turns": [
+      "Queria mechas e escova",
+      "escrevi errado, em vez de escova quero corte"
+    ],
+    "confirmed": [
+      "mechas",
+      "corte"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "mechas",
+    "why": "A troca nominal mantém o plano restante.",
+    "price_targets": []
+  },
+  {
+    "id": "M17",
+    "family": "correção",
+    "turns": [
+      "Queria fazer luzes e manicure",
+      "mudei de ideia",
+      "agora quero só progressiva"
+    ],
+    "confirmed": [
+      "progressiva"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "progressiva",
+    "why": "Uma substituição total declarada invalida o conjunto anterior.",
+    "price_targets": []
+  },
+  {
+    "id": "M18",
+    "family": "correção",
+    "turns": [
+      "Quero fazer corte",
+      "talvez escova",
+      "decidi, vou fazer a escova também"
+    ],
+    "confirmed": [
+      "corte",
+      "escova"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "corte",
+    "why": "Promoção explícita de um item condicional.",
+    "price_targets": []
+  },
+  {
+    "id": "M19",
+    "family": "correção",
+    "turns": [
+      "Quero luzes e corte",
+      "sobre o corte, ainda não decidi"
+    ],
+    "confirmed": [
+      "luzes"
+    ],
+    "optional": [
+      "corte"
+    ],
+    "price": false,
+    "priority": "luzes",
+    "why": "Hesitação posterior rebaixa apenas o corte.",
+    "price_targets": []
+  },
+  {
+    "id": "M20",
+    "family": "correção",
+    "turns": [
+      "Quero pedicure e manicure",
+      "esquece tudo",
+      "agora quero penteado"
+    ],
+    "confirmed": [
+      "penteado"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "penteado",
+    "why": "Depois de esquecer, recuperar apenas a nova declaração.",
+    "price_targets": []
+  },
+  {
+    "id": "M21",
+    "family": "condição e alternativa",
+    "turns": [
+      "Quero fazer mechas",
+      "se sobrar tempo quero escova e manicure"
+    ],
+    "confirmed": [
+      "mechas"
+    ],
+    "optional": [
+      "escova",
+      "manicure"
+    ],
+    "price": false,
+    "priority": "mechas",
+    "why": "Uma condição antes do verbo vale para os dois itens coordenados.",
+    "price_targets": []
+  },
+  {
+    "id": "M22",
+    "family": "condição e alternativa",
+    "turns": [
+      "Pra festa",
+      "talvez eu faça corte e escova"
+    ],
+    "confirmed": [],
+    "optional": [
+      "corte",
+      "escova"
+    ],
+    "price": false,
+    "priority": null,
+    "why": "Todos os serviços estão sob incerteza. Nenhum confirmado.",
+    "price_targets": []
+  },
+  {
+    "id": "M23",
+    "family": "condição e alternativa",
+    "turns": [
+      "Quero fazer manicure",
+      "e estou entre penteado ou escova"
+    ],
+    "confirmed": [
+      "manicure"
+    ],
+    "optional": [
+      "penteado",
+      "escova"
+    ],
+    "price": false,
+    "priority": "manicure",
+    "why": "Alternativas mutuamente exclusivas não viram um pacote.",
+    "price_targets": []
+  },
+  {
+    "id": "M24",
+    "family": "condição e alternativa",
+    "turns": [
+      "Talvez eu faça escova",
+      "mas o corte eu quero com certeza"
+    ],
+    "confirmed": [
+      "corte"
+    ],
+    "optional": [
+      "escova"
+    ],
+    "price": false,
+    "priority": "corte",
+    "why": "O primeiro item citado é opcional. Priorizar o confirmado.",
+    "price_targets": []
+  },
+  {
+    "id": "M25",
+    "family": "condição e alternativa",
+    "turns": [
+      "Quero luzes",
+      "se eu curtir o resultado, depois penso no corte"
+    ],
+    "confirmed": [
+      "luzes"
+    ],
+    "optional": [
+      "corte"
+    ],
+    "price": false,
+    "priority": "luzes",
+    "why": "A possibilidade futura não deve deslocar a intenção atual.",
+    "price_targets": []
+  },
+  {
+    "id": "M26",
+    "family": "prioridade",
+    "turns": [
+      "Quero escova e manicure",
+      "a prioridade é a manicure"
+    ],
+    "confirmed": [
+      "escova",
+      "manicure"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "manicure",
+    "why": "Preferência explícita vence a ordem de menção.",
+    "price_targets": []
+  },
+  {
+    "id": "M27",
+    "family": "prioridade",
+    "turns": [
+      "Quero cortar e fazer luzes",
+      "o principal pra mim são as luzes"
+    ],
+    "confirmed": [
+      "corte",
+      "luzes"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "luzes",
+    "why": "A prioridade declarada não cancela o outro serviço.",
+    "price_targets": []
+  },
+  {
+    "id": "M28",
+    "family": "prioridade",
+    "turns": [
+      "Quero corte, manicure e pedicure",
+      "primeiro vamos falar da pedicure"
+    ],
+    "confirmed": [
+      "corte",
+      "manicure",
+      "pedicure"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "pedicure",
+    "why": "A cliente escolheu um assunto, sem alterar a lista.",
+    "price_targets": []
+  },
+  {
+    "id": "M29",
+    "family": "prioridade",
+    "turns": [
+      "Quero progressiva e corte",
+      "primeiro o corte",
+      "desisti do corte"
+    ],
+    "confirmed": [
+      "progressiva"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "progressiva",
+    "why": "Prioridade cancelada cai, o item remanescente segue.",
+    "price_targets": []
+  },
+  {
+    "id": "M30",
+    "family": "prioridade",
+    "turns": [
+      "Talvez escova",
+      "vou fazer corte e manicure",
+      "minha prioridade é o corte"
+    ],
+    "confirmed": [
+      "corte",
+      "manicure"
+    ],
+    "optional": [
+      "escova"
+    ],
+    "price": false,
+    "priority": "corte",
+    "why": "A combinação de ressalva, adições e prioridade preserva a possibilidade.",
+    "price_targets": []
+  },
+  {
+    "id": "M31",
+    "family": "preço direto",
+    "turns": [
+      "boa tarde",
+      "me passa o preço do corte feminino, por favor?"
+    ],
+    "confirmed": [],
+    "optional": [],
+    "price": true,
+    "priority": null,
+    "why": "Consulta de valor sem manifestação de compra.",
+    "price_targets": [
+      "corte"
+    ]
+  },
+  {
+    "id": "M32",
+    "family": "preço direto",
+    "turns": [
+      "Quero fazer luzes e corte",
+      "quanto sai só o corte?"
+    ],
+    "confirmed": [
+      "luzes",
+      "corte"
+    ],
+    "optional": [],
+    "price": true,
+    "priority": "luzes",
+    "why": "Limitar a cotação não reduz o plano. Distinguir foco e preço.",
+    "price_targets": [
+      "corte"
+    ]
+  },
+  {
+    "id": "M33",
+    "family": "preço direto",
+    "turns": [
+      "Quero escova",
+      "talvez manicure também",
+      "qual seria o valor da manicure?"
+    ],
+    "confirmed": [
+      "escova"
+    ],
+    "optional": [
+      "manicure"
+    ],
+    "price": true,
+    "priority": "escova",
+    "why": "Perguntar um valor não torna a opção confirmada.",
+    "price_targets": [
+      "manicure"
+    ]
+  },
+  {
+    "id": "M34",
+    "family": "preço direto",
+    "turns": [
+      "Vou fazer penteado e manicure",
+      "dá pra me passar um orçamento dos dois juntos?"
+    ],
+    "confirmed": [
+      "penteado",
+      "manicure"
+    ],
+    "optional": [],
+    "price": true,
+    "priority": "penteado",
+    "why": "O pronome numérico retoma os dois alvos firmes.",
+    "price_targets": [
+      "penteado",
+      "manicure"
+    ]
+  },
+  {
+    "id": "M35",
+    "family": "preço direto",
+    "turns": [
+      "Eu quero corte e escova",
+      "quanto custa a escova e quanto tempo demora?"
+    ],
+    "confirmed": [
+      "corte",
+      "escova"
+    ],
+    "optional": [],
+    "price": true,
+    "priority": "corte",
+    "why": "Uma pergunta de duração não cancela a pergunta de preço.",
+    "price_targets": [
+      "escova"
+    ]
+  },
+  {
+    "id": "M36",
+    "family": "sem cotação",
+    "turns": [
+      "Quero fazer luzes",
+      "quanto tempo eu fico no salão?"
+    ],
+    "confirmed": [
+      "luzes"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "luzes",
+    "why": "Duração não é custo.",
+    "price_targets": []
+  },
+  {
+    "id": "M37",
+    "family": "sem cotação",
+    "turns": [
+      "Quero fazer corte e escova",
+      "o preço eu já sei",
+      "dá pra fazer os dois no mesmo dia?"
+    ],
+    "confirmed": [
+      "corte",
+      "escova"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "corte",
+    "why": "A cliente conhece o valor. Agora quer saber sobre compatibilidade de agenda.",
+    "price_targets": []
+  },
+  {
+    "id": "M38",
+    "family": "sem cotação",
+    "turns": [
+      "Quero fazer progressiva",
+      "falaram que é caro, não quero saber o valor agora"
+    ],
+    "confirmed": [
+      "progressiva"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "progressiva",
+    "why": "Menção e recusa explícita de orçamento.",
+    "price_targets": []
+  },
+  {
+    "id": "M39",
+    "family": "sem cotação",
+    "turns": [
+      "Quero manicure",
+      "no outro lugar era 80, achei salgado"
+    ],
+    "confirmed": [
+      "manicure"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "manicure",
+    "why": "Cifra da concorrência e objeção não são solicitação de tabela.",
+    "price_targets": []
+  },
+  {
+    "id": "M40",
+    "family": "sem cotação",
+    "turns": [
+      "Qual o preço da escova?",
+      "obrigada",
+      "agora queria fazer um corte bem curto"
+    ],
+    "confirmed": [
+      "corte"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "corte",
+    "why": "A solicitação de preço não persiste quando o objetivo muda.",
+    "price_targets": []
+  },
+  {
+    "id": "M41",
+    "family": "elipse e abstenção",
+    "turns": [
+      "Quanto custa o corte?",
+      "e a escova?"
+    ],
+    "confirmed": [],
+    "optional": [],
+    "price": true,
+    "priority": null,
+    "why": "Uma elipse sem mudança de tema herda o ato de perguntar preço.",
+    "price_targets": [
+      "escova"
+    ]
+  },
+  {
+    "id": "M42",
+    "family": "elipse e abstenção",
+    "turns": [
+      "Quero mechas e escova",
+      "quanto sai a segunda?"
+    ],
+    "confirmed": [
+      "mechas",
+      "escova"
+    ],
+    "optional": [],
+    "price": true,
+    "priority": "mechas",
+    "why": "A referência ordinal aponta para a escova.",
+    "price_targets": [
+      "escova"
+    ]
+  },
+  {
+    "id": "M43",
+    "family": "elipse e abstenção",
+    "turns": [
+      "Quero fazer um corte",
+      "quanto?"
+    ],
+    "confirmed": [
+      "corte"
+    ],
+    "optional": [],
+    "price": null,
+    "priority": "corte",
+    "why": "Sem escala ou assunto de preço anterior, pode ser duração ou custo.",
+    "price_targets": []
+  },
+  {
+    "id": "M44",
+    "family": "elipse e abstenção",
+    "turns": [
+      "Quero fazer escova e manicure",
+      "e aquela outra?"
+    ],
+    "confirmed": [
+      "escova",
+      "manicure"
+    ],
+    "optional": [],
+    "price": null,
+    "priority": "escova",
+    "why": "Pedido sem referente nem medida suficiente. Não precificar por conta própria.",
+    "price_targets": []
+  },
+  {
+    "id": "M45",
+    "family": "elipse e abstenção",
+    "turns": [
+      "Quero penteado e corte",
+      "o segundo não, deixa só o primeiro"
+    ],
+    "confirmed": [
+      "penteado"
+    ],
+    "optional": [],
+    "price": false,
+    "priority": "penteado",
+    "why": "Recusa e manutenção ordinais apoiadas em uma dupla ordenada.",
+    "price_targets": []
+  }
+]

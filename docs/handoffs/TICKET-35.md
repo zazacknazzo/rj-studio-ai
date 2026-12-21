@@ -30,3 +30,7 @@ O último comando é planejamento offline. Não acrescentar --execute sem a auto
     python -m pytest lab tests/test_{conversation_context,handoff_authorization,handoff_migration,human_handoff,knowledge_versions,livia_local,livia_persona,llm_decision,llm_native_responses,native_factual_guard,native_quote,openai_metadata_migration,openai_native_efficiency,openai_runtime,salon_knowledge,waha_operational_intelligence,ycloud_batching}.py -o addopts="" -q
 
 Próxima atividade de produto, avaliação do proprietário e da fundadora no Mac. Sem exigência de gasto novo para votar no par existente. Manter #34 inalterada. Nenhum dado de runtime acompanha o clone. Outro Mac precisa da configuração privada autorizada e de uma única fonte de orçamento.
+
+## Extensão V5.1 · ordem direta do proprietário após reprovação prática
+
+CP51-0 · base remota e local 61b197a, sem divergência. [Diagnóstico antes de modificar o pedido](../evals/livia35/v51/CAUSA.md). V5 e V4.2 originais em processos e diretórios distintos. Laboratório novo na mesma branch exclusiva, sem ativação. Reexecutei 58 testes lab, pip check, ruff do probe e a reconstrução privada com igualdade entre proposta e exibição. Próximo comando `python lab/probe51.py` deve retornar (15, 2) para 45 casos sintéticos. Implementar memória por item e braços de comparação. Não iniciar este checkpoint na porta da V5. Manter um só contador experimental, sem autorização de lote, sem tocar na operação.
