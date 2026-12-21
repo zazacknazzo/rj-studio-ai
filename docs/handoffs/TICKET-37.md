@@ -61,3 +61,12 @@ frio antes ignorado foi executado em cluster temporário de socket Unix com
 PostgreSQL 17.7 e passou em 16,97 s. Próxima verificação após CI e integração
 `git fetch origin main && git rev-parse FETCH_HEAD && git diff --exit-code HEAD FETCH_HEAD`.
 Usar a main integrada no Mac, sem gateway ou canais. Reproduzir o CP3.
+
+CP5 • CP4 remoto ba25fcbbd694ef30ba5300f9dba8051d6f7d3544.
+A regressão Linux apontou uma expectativa antiga do teto acumulado no teste de
+política persistente. Duas reservas de dez tokens de entrada e dez de saída
+consomem dezesseis microUSD no perfil Luna, com arredondamento por reserva.
+Atualizados o teto sintético e a asserção. Passaram 22 casos no Mac com
+bloqueio de rede, incluindo esse contrato, CLI offline e preflight.
+Próximo comando e limites do CP4 continuam válidos. Conferir os dois jobs do
+PR na ponta atual antes do merge normal e reproduzir o CP3 na main.

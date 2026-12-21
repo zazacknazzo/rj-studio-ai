@@ -199,7 +199,7 @@ def test_policy_keeps_prior_usage_and_applies_absolute_caps(live):
     safety.reserve(input_tokens=10, output_tokens=10)
     safety.settle(known=True)
     before = (safety.scope, safety.calls, safety.reserved_tokens, safety.reserved_microusd)
-    caps = {"calls": 2, "tokens": 40, "microusd": 250, "intents": 100}
+    caps = {"calls": 2, "tokens": 40, "microusd": 16, "intents": 100}
     authorize_fixture_policy(safety, authority, caps)
     assert (safety.scope, safety.calls, safety.reserved_tokens, safety.reserved_microusd) == before
     safety.change("resume")
@@ -207,7 +207,7 @@ def test_policy_keeps_prior_usage_and_applies_absolute_caps(live):
     safety.reserve(input_tokens=10, output_tokens=10)
     safety.settle(known=True)
     assert safety.calls == 2 and safety.reserved_tokens == 40
-    assert authority.current()["usage"] == {"calls": 2, "tokens": 40, "microusd": 250}
+    assert authority.current()["usage"] == {"calls": 2, "tokens": 40, "microusd": 16}
     with pytest.raises(GenerationFailure, match="budget_or_pause"):
         safety.reserve(input_tokens=1, output_tokens=1)
     assert safety.calls == 2
