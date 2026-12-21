@@ -1,0 +1,616 @@
+"""Isolated panel + gateway + signed local Worker. No external providers."""
+
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from threading import Lock
+from time import monotonic, time
+from types import SimpleNamespace
+from uuid import uuid4
+
+import httpx
+import pytest
+import test_ycloud_continuous as policy
+import test_ycloud_live as live
+from fastapi.testclient import TestClient
+from test_supervised import A, B, C
+
+pytest.importorskip("psycopg")
+pytestmark = pytest.mark.skipif(
+    os.getenv("LIVIA_WORKER_TEST") != "1" or os.getenv("LIVIA_PG_TEST") != "1",
+    reason="disposable PG + local workerd only",
+)
+
+
+@pytest.fixture
+def salon(tmp_path, monkeypatch):
+    import socket
+    from contextlib import ExitStack
+
+    import psycopg
+    from inbox_lab import login
+
+    from rj_studio_ai.livia_pg import app, cluster, gateway, pilot, recovery
+    from rj_studio_ai.livia_pg.studio import Budget, IntegrationSettings, budget, integrations
+
+    original_connect = socket.socket.connect
+
+    def isolated_connect(sock, address):
+        if sock.family in {socket.AF_INET, socket.AF_INET6} and address[0] not in {
+            "127.0.0.1",
+            "::1",
+        }:
+            raise AssertionError("nonlocal connection")
+        return original_connect(sock, address)
+
+    monkeypatch.setattr(socket.socket, "connect", isolated_connect)
+    root = tmp_path / "accounts"
+    folder = tmp_path / "channels"
+    folder.mkdir(mode=0o700)
+    pwd = secrets.token_urlsafe(25)
+    serve = app.serve_gateway
+    monkeypatch.setattr(app, "serve_gateway", lambda _, pumps: serve(None, pumps))
+    monkeypatch.setattr(app, "ORIGIN", "http://127.0.0.1:59679")
+    ui = app.create_app(root, channels=folder)
+    lab = SimpleNamespace(sent=[], model=policy.Model(), offline=False, password=pwd, ui=ui)
+    monkeypatch.setattr("rj_studio_ai.waha_live.generator_from_settings", lambda _: lab.model)
+
+    def transport(req):
+        if req.method == "GET":
+            return httpx.Response(
+                200,
+                json=dict(
+                    items=[
+                        dict(
+                            phoneNumber=live.SENDER,
+                            wabaId=live.WABA,
+                            status="CONNECTED",
+                            isOnBizApp=True,
+                        )
+                    ]
+                ),
+            )
+        wire = json.loads(req.content)
+        lab.sent.append(wire)
+        if lab.offline:
+            raise httpx.ReadTimeout("synthetic")
+        return httpx.Response(
+            200, json=dict(**wire, id=f"out-{len(lab.sent)}", status="sent", wabaId=live.WABA)
+        )
+
+    original = gateway.create_ycloud_app
+
+    def build(s, **kw):
+        return original(
+            s,
+            budget_clock=lambda: int(time() * 1000),
+            api=live.YCloudAPI(
+                "synthetic", client=httpx.Client(transport=httpx.MockTransport(transport))
+            ),
+            **kw,
+        )
+
+    monkeypatch.setattr(gateway, "create_ycloud_app", build)
+    approval = tmp_path / "proof"
+    approval.mkdir(mode=0o700)
+    monkeypatch.setattr(recovery, "Path", lambda _: approval)
+    try:
+        with ExitStack() as stack:
+            panel = lab.panel = stack.enter_context(
+                TestClient(ui, base_url=app.ORIGIN, headers={"Origin": app.ORIGIN})
+            )
+            login(panel, *(root / "admin.txt").read_text().splitlines())
+            assert (
+                panel.post(
+                    "/api/admin/company",
+                    json=dict(name="Aurora", paused=False, limit=10, summary=False),
+                ).status_code
+                == 200
+            )
+            key = next(iter(ui.state.pumps))
+            for who in ("ana", "bia"):
+                assert (
+                    panel.post(
+                        "/api/admin/user",
+                        json=dict(
+                            email=who + "@aurora.test",
+                            company=key,
+                            role="operator",
+                            active=True,
+                            password=pwd,
+                        ),
+                    ).status_code
+                    == 200
+                )
+            login(panel, "ana@aurora.test", pwd)
+            company = ui.state.pumps[key].store
+            budget(company, Budget(revision=1, brl=30))
+            integrations(
+                company, IntegrationSettings(model=True, whatsapp=True, audio=False, revision=1)
+            )
+            now = datetime.now(UTC)
+            path = folder / key
+            path.mkdir(mode=0o700)
+            retired = path / "provider/b1/control/provider-retired"
+            retired.parent.mkdir(parents=True)
+            retired.touch()
+            config = path / "channel.json"
+            config.write_text(
+                json.dumps(
+                    dict(
+                        supervised_pilot=True,
+                        installation_id="a" * 32,
+                        monthly_brl=30,
+                        free_service_verified=True,
+                        ycloud_operation_mode="continuous",
+                        ycloud_phone=live.SENDER,
+                        ycloud_waba_id=live.WABA,
+                        ycloud_participants=[A, B, C],
+                        ycloud_webhook_secret=live.SECRET,
+                        ycloud_api_key="synthetic",
+                        openai_api_key="synthetic",
+                        ycloud_witness_url="https://local.invalid/command",
+                        ycloud_witness_runtime_key="synthetic-runtime",
+                        ycloud_witness_operator_key="synthetic-op",
+                        ycloud_authorized_at=now.isoformat(),
+                        ycloud_authorized_until=(now + timedelta(minutes=29)).isoformat(),
+                        waha_operator_token=live.OPERATOR,
+                        waha_journal_key="s" * 40,
+                    )
+                )
+            )
+            config.chmod(0o600)
+            bridge = stack.enter_context(
+                subprocess.Popen(
+                    ["node", "infra/waha-authority/test/pilot-bridge.mjs"],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    text=True,
+                )
+            )
+            lock = Lock()
+
+            def exchange(obj):
+                with lock:
+                    print(json.dumps(obj), file=bridge.stdin, flush=True)
+                    return json.loads(bridge.stdout.readline())
+
+            def local(client, url, *, content, headers, **kw):
+                assert url == "https://local.invalid/command"
+                result = exchange(dict(body=content.decode(), headers=headers))
+                return httpx.Response(result["status"], content=result["body"])
+
+            import rj_studio_ai.ycloud_live as runtime
+
+            class Isolated(httpx.Client):
+                post = local
+
+            monkeypatch.setattr(
+                runtime, "httpx", SimpleNamespace(Client=Isolated, HTTPError=httpx.HTTPError)
+            )
+
+            def boot():
+                front = gateway.create_gateway(folder, {key: company})
+                assert front.state.channel_status[key] == "ready"
+                child = lab.child = company.external_channel = front.state.channels[key]
+                lab.client = TestClient(front)
+                state = lab.state = child.state
+                for resource in (state.lease, state.journal, state.store):
+                    stack.callback(resource.close)
+                lab.ops = TestClient(child, headers={"Authorization": "Bearer " + live.OPERATOR})
+
+            boot()
+            lab.boot = boot
+            j = lab.state.journal
+            s = lab.state.store.settings
+            exchange(
+                dict(
+                    INSTALLATION_ID=s.installation_id,
+                    INSTALLATION_SCOPE=j.scope,
+                    COMPANY_BRL="30",
+                    PILOT_ROSTER=json.dumps(pilot.roster(s, j.scope)),
+                    RUNTIME_KEY=s.ycloud_witness_runtime_key,
+                    OPERATOR_KEY=s.ycloud_witness_operator_key,
+                )
+            )
+            assert (
+                lab.ops.post(
+                    "/ops/continuous-policy",
+                    json=dict(
+                        confirmed_scope=j.scope,
+                        control_revision=j.control_revision,
+                        monthly_limit_brl=30,
+                        persistent_operation_authorized=True,
+                        acknowledge_joint_rollback=True,
+                    ),
+                ).status_code
+                == 200
+            )
+            witness = lab.state.store.witness
+            status = witness.command("status")
+            witness.command(
+                "bind_service_allowance",
+                operator=True,
+                expected_revision=status["revision"],
+                period=status["monthly_ai_budget"]["period"],
+                used=21,
+                policy_id=witness.policy_id,
+            )
+            assert lab.ops.post("/ops/activate").status_code == 409
+            proof = lab.proof = approval / j.scope
+            proof.write_text(f"{witness.policy_id}:30000000")
+            proof.chmod(0o600)
+            assert lab.ops.post("/ops/activate").status_code == 200
+            lab.close = stack.close
+            lab.events = {}
+            yield lab
+    finally:
+        with cluster.owner() as db:
+            for base in [root, *folder.iterdir()]:
+                for entry in base.glob("db-*"):
+                    name, _ = cluster.credentials(base, entry.name[3:])
+                    ident = psycopg.sql.Identifier(name)
+                    for kind in ("DATABASE", "ROLE"):
+                        db.execute(psycopg.sql.SQL("DROP " + kind + " {}").format(ident))
+
+
+def post(lab, person, identity, body, kind="inbound_message.received", **extra):
+    field = "from" if kind == "inbound_message.received" else "to"
+    raw = live.event(
+        "whatsapp." + kind, identity=identity, text={"body": body}, **{field: person}, **extra
+    )
+    if kind == "inbound_message.received":
+        raw = lab.events.setdefault((person, identity, body), raw)
+    data = json.dumps(raw).encode()
+    stamp = str(int(time()))
+    sig = hmac.new(live.SECRET.encode(), stamp.encode() + b"." + data, hashlib.sha256).hexdigest()
+    return lab.client.post(
+        "/webhooks/ycloud",
+        content=data,
+        headers={"content-type": "application/json", "ycloud-signature": f"t={stamp},s={sig}"},
+    ).status_code
+
+
+def drain(lab, n):
+    from rj_studio_ai.delivery import OutboundDeliveryRunner
+
+    runner = OutboundDeliveryRunner(lab.state.store, lab.state.sender, 1, provider="ycloud")
+    for _ in range(n):
+        live.process_ready(lab.child)
+        runner.run_once()
+
+
+def read(lab, **q):
+    response = lab.panel.post("/api/inbox", json=q)
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_shift(salon):
+    lab = salon
+    jobs = [
+        (A, "a", "Quanto custa o corte?"),
+        (B, "b", "Fazem luzes?"),
+        (C, "c", "Vi o preço da escova."),
+    ]
+    start = monotonic()
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(lambda args: post(lab, *args), jobs + [jobs[0]])) == [204] * 4
+    assert post(lab, "+15551239999", "out", "Sem convite") == 204
+    assert read(lab)["total"] == 3
+    drain(lab, 3)
+    print("3 contacts", monotonic() - start, len(lab.sent), len(lab.model.calls))
+    assert sorted(item["to"] for item in lab.sent) == sorted([A, B, C])
+    refs = {}
+    for who, _, text in jobs:
+        ref = refs[who] = read(lab, search=text)["items"][0]["id"]
+        view = read(lab, conversation=ref)
+        assert [m["text"] for m in view["items"] if m["author"] == "Cliente"] == [text]
+    assert post(lab, B, "phone", "Eu assumo.", "smb.message.echoes") == 204
+    assert read(lab, conversation=refs[B])["chat"]["paused"]
+    assert not read(lab, conversation=refs[A])["chat"]["paused"]
+    assert post(lab, B, "more", "E o horário?") == 204
+    assert post(lab, A, "topic", "Agora queria saber de coloração.") == 204
+    drain(lab, 2)
+    assert len(lab.sent) == 4 and lab.sent[-1]["to"] == A
+    assert lab.panel.post("/api/real/return", json={}).status_code == 409
+
+    def action(who, kind):
+        view = read(lab, conversation=refs[who])
+        assert view["action"] == kind
+        assert (
+            lab.panel.post(
+                "/api/real/inbox/action",
+                json=dict(
+                    action=kind,
+                    conversation=refs[who],
+                    cursor=view["cursor"],
+                    confirmed=True,
+                    operation=uuid4().hex,
+                ),
+            ).status_code
+            == 200
+        )
+
+    action(B, "take")
+    view = read(lab, conversation=refs[B])
+    assert view["can_reply"]
+    form = dict(
+        conversation=refs[B],
+        cursor=view["cursor"],
+        confirmed=True,
+        operation=uuid4().hex,
+        text="Vou verificar o horário.",
+    )
+    reply = "/api/real/inbox/reply"
+    assert lab.panel.post(reply, json=dict(form, conversation=refs[A])).status_code == 409
+    for _ in range(2):
+        assert lab.panel.post(reply, json=form).status_code == 200
+    assert len(lab.sent) == 5 and lab.sent[-1]["to"] == B
+    assert post(lab, A, "out-5", form["text"], "message.updated") == 409
+    assert post(lab, B, "out-5", form["text"], "message.updated") == 204
+    assert post(lab, B, "out-5", form["text"], "smb.message.echoes") == 204
+    assert post(lab, B, "early", "Antecipado", "message.updated") == 503
+    action(B, "return")
+    drain(lab, 1)
+    assert len(lab.sent) == 5
+    assert post(lab, B, "new", "Posso ir sábado?") == 204
+    drain(lab, 1)
+    assert len(lab.sent) == 6 and lab.sent[-1]["to"] == B
+
+
+def test_browser(salon):
+    from threading import Thread
+    from time import sleep
+
+    import uvicorn
+
+    lab = salon
+    for person, text in [(A, "Corte"), (B, "Quanto são as mechas?"), (C, "Escova")]:
+        assert post(lab, person, text[:3], text) == 204
+    server = uvicorn.Server(
+        uvicorn.Config(
+            lab.ui,
+            host="127.0.0.1",
+            port=59679,
+            lifespan="off",
+            access_log=False,
+            proxy_headers=False,
+        )
+    )
+    thread = Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        for _ in range(100):
+            if server.started:
+                break
+            sleep(0.05)
+        assert server.started
+        subprocess.run(
+            ["node", "checks/livia/pilot-shift.cjs"],
+            input=lab.password,
+            text=True,
+            check=True,
+            timeout=55,
+        )
+        assert [wire["to"] for wire in lab.sent] == [B]
+    finally:
+        server.should_exit = True
+        thread.join(10)
+
+
+def test_restart(salon):
+    lab = salon
+    assert post(lab, A, "before", "Escova") == 204
+    drain(lab, 1)
+    assert len(lab.sent) == 1
+    assert post(lab, B, "waiting", "Luzes") == 204
+    assert lab.ops.post("/ops/pause").status_code == 200
+    assert post(lab, A, "revoke", "PARE") == 204
+    assert post(lab, C, "paused", "Coloração") == 204
+    cost = lab.state.journal.monthly_budget_status()["reserved_microbrl"]
+    for resource in (lab.state.store, lab.state.journal, lab.state.lease):
+        resource.close()
+    lab.boot()
+    assert lab.state.journal.paused and not lab.state.store.active()
+    assert lab.state.journal.monthly_budget_status()["reserved_microbrl"] == cost > 0
+    assert lab.ops.post("/ops/activate").status_code == 200
+    assert not lab.state.journal.permits_generation(A)
+    assert lab.state.journal.permits_generation(B)
+    assert post(lab, A, "later", "Corte") == 204
+    assert post(lab, B, "waiting", "Luzes") == 204
+    assert post(lab, C, "paused", "Coloração") == 204
+    drain(lab, 2)
+    assert len(lab.sent) == 1
+    assert post(lab, C, "after", "Preço da escova") == 204
+    drain(lab, 1)
+    assert [w["to"] for w in lab.sent] == [A, C]
+    lab.proof.unlink()
+    assert not lab.state.store.active()
+    assert post(lab, C, "removed", "Olá") == 503
+
+
+def test_timeout(salon):
+    lab = salon
+    assert post(lab, A, "before", "Quanto custa?") == 204
+    lab.offline = True
+    drain(lab, 1)
+    assert len(lab.sent) == 1
+    lab.offline = False
+    assert post(lab, B, "new", "E a escova?") == 204
+    drain(lab, 2)
+    assert len(lab.sent) == 1 and len(lab.model.calls) == 1
+    assert not read(lab)["active"]
+    assert lab.ops.post("/ops/pause").status_code == 200
+    assert lab.ops.post("/ops/activate").status_code == 409
+
+
+def test_concurrent_reservation(salon, monkeypatch):
+    from threading import Event
+
+    lab = salon
+    entered = Event()
+    release = Event()
+    witness = lab.state.store.witness
+    command = witness.command
+
+    def delayed(action, **kw):
+        if action == "model":
+            entered.set()
+            assert release.wait(10)
+        return command(action, **kw)
+
+    monkeypatch.setattr(witness, "command", delayed)
+    assert post(lab, A, "one", "Escova") == 204
+    with ThreadPoolExecutor(2) as pool:
+        future = pool.submit(drain, lab, 1)
+        assert entered.wait(5)
+        second = pool.submit(post, lab, B, "two", "Corte")
+        try:
+            assert second.result(timeout=3) == 503
+            assert not lab.sent
+        finally:
+            release.set()
+        future.result()
+    assert post(lab, B, "two", "Corte") == 204
+    drain(lab, 1)
+    assert [w["to"] for w in lab.sent] == [A, B]
+
+
+def test_repeated_shift(salon):
+    from statistics import median
+
+    lab = salon
+    samples = []
+    waits = []
+    counts = []
+    for i in range(10):
+        start = monotonic()
+        with ThreadPoolExecutor(3) as pool:
+            work = [
+                pool.submit(post, lab, p, f"turn-{i}-{k}", f"{subject} opção {i}")
+                for k, (p, subject) in enumerate([(A, "Corte"), (B, "Mechas"), (C, "Escova")])
+            ]
+            assert [job.result() for job in work] == [204] * 3
+        waits.append(monotonic() - start)
+        with lab.state.store._connect() as db:
+            counts.append(
+                db.execute(
+                    "SELECT count(*) FROM message_processing "
+                    "WHERE state IN ('processing','retryable')"
+                ).fetchone()[0]
+            )
+        drain(lab, 3)
+        samples.append(monotonic() - start)
+        assert sorted(item["to"] for item in lab.sent[-3:]) == sorted([A, B, C])
+        assert len(lab.sent) == 3 * (i + 1)
+    assert len({w["externalId"] for w in lab.sent}) == 30
+    assert len(lab.model.calls) == 30
+    with lab.state.store._connect() as db:
+        assert db.execute(
+            "SELECT count(*) FROM outbound_deliveries WHERE state!='accepted'"
+        ).fetchone() == (0,)
+    print(
+        "batches",
+        len(samples),
+        "queue",
+        max(counts),
+        "ack median/max",
+        median(waits),
+        max(waits),
+        "batch median/max",
+        median(samples),
+        max(samples),
+        "reserved",
+        lab.state.journal.monthly_budget_status()["reserved_microbrl"],
+    )
+
+
+def test_pause_during_grant(salon, monkeypatch):
+    lab = salon
+    witness = lab.state.store.witness
+    command = witness.command
+
+    def paused(action, **kw):
+        response = command(action, **kw)
+        if action == "model":
+            assert post(lab, A, "phone", "Já respondi", "smb.message.echoes") == 204
+        return response
+
+    monkeypatch.setattr(witness, "command", paused)
+    assert post(lab, A, "one", "Escova") == 204
+    drain(lab, 1)
+    assert not lab.model.calls and not lab.sent
+    assert read(lab)["items"][0]["paused"]
+
+
+def test_signed_recovery_never_replays(salon):
+    lab = salon
+    assert post(lab, A, "one", "Qual o valor?") == 204
+    ref = read(lab)["items"][0]["id"]
+    view = read(lab, conversation=ref)
+    action = dict(
+        conversation=ref,
+        cursor=view["cursor"],
+        operation=uuid4().hex,
+        confirmed=True,
+        action="take",
+    )
+    assert lab.panel.post("/api/real/inbox/action", json=action).status_code == 200
+    form = dict(
+        conversation=ref,
+        cursor=read(lab, conversation=ref)["cursor"],
+        operation=uuid4().hex,
+        confirmed=True,
+        text="Vou consultar a equipe.",
+    )
+    lab.offline = True
+    reply = "/api/real/inbox/reply"
+    assert lab.panel.post(reply, json=form).status_code == 503
+    lab.offline = False
+    assert lab.panel.post(reply, json=form).status_code == 409
+    assert post(lab, B, "two", "Mechas") == 204
+    key = lab.sent[0]["externalId"]
+    assert post(lab, B, "out-1", form["text"], "message.updated", externalId=key) == 503
+    assert not read(lab)["active"]
+    assert post(lab, A, "out-1", form["text"], "message.updated", externalId=key) == 204
+    assert read(lab)["active"]
+    assert lab.panel.post(reply, json=form).status_code == 200
+    drain(lab, 2)
+    assert not lab.model.calls and len(lab.sent) == 1
+    assert post(lab, B, "three", "Corte") == 204
+    drain(lab, 1)
+    assert len(lab.sent) == 2 and lab.sent[-1]["to"] == B
+
+
+def test_model_timeout_and_authority_loss(salon, monkeypatch):
+    from test_ycloud_continuity import timeout_metric
+
+    from rj_studio_ai.generation import GenerationTimeout
+    from rj_studio_ai.providers.base import OutboundOutcomeUnknown
+
+    lab = salon
+
+    def timeout(*args, **kwargs):
+        raise GenerationTimeout("provider_timeout", timeout_metric())
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lab.model, "generate", timeout)
+        assert post(lab, A, "timeout", "Oi") == 204
+        drain(lab, 1)
+    assert len(lab.sent) == 1 and "instabilidade" in lab.sent[0]["text"]["body"]
+    assert lab.state.journal.monthly_budget_status()["reserved_microbrl"] > 0
+
+    def unavailable(*args, **kwargs):
+        raise OutboundOutcomeUnknown("offline")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lab.state.store.witness, "command", unavailable)
+        assert post(lab, C, "offline", "Posso agendar?") == 204
+        drain(lab, 1)
+    assert len(lab.sent) == 1 and not lab.model.calls

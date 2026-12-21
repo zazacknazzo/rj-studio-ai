@@ -666,9 +666,11 @@ class YCloudModelReservation:
         identity = logical_identity(message.provider_message_id)
         fields = reservation_details(identity, self.witness.policy_id, input_tokens, output_tokens)
         if getattr(self.witness, "pilot_binding", None):
-            from .livia_pg.pilot import grant
+            from .livia_pg.pilot import current_generation, grant
 
             grant(self.witness, "model", message.customer_address, **fields)
+            if not current_generation(self.witness.pilot_store, message):
+                raise ValueError("generation_authorization_changed")
         else:
             self.witness.command("model", **fields)
 

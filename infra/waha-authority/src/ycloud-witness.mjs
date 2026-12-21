@@ -100,7 +100,8 @@ export class YCloudGate {
       let budget=await tx.get('month:'+month) || {models:0,submissions:0,reserved_microbrl:0};
       const isolated=this.env.INGRESS_MODE==='authority';
       let pilotGrant;
-      if (this.env.PILOT_ROSTER!==undefined || state.pilot_roster || c.participant!==undefined) {
+      const stopping=c.operator && ['pause','emergency'].includes(c.action);
+      if (!stopping && (this.env.PILOT_ROSTER!==undefined || state.pilot_roster || c.participant!==undefined)) {
         let people;
         try { people=JSON.parse(this.env.PILOT_ROSTER); }
         catch { return new Response('',{status:409}); }

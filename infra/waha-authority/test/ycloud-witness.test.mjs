@@ -473,3 +473,14 @@ test('pilot binds model, wire and operator grant to the dedicated roster',async(
     assert.equal((await (await send('status')).json()).submissions,2);
   } finally {await mf.dispose();}
 });
+
+test('broken pilot configuration never prevents signed emergency or pause',async()=>{
+  const mf=fixture(Date.now()+60000,{INGRESS_MODE:'authority',INSTALLATION_ID:'1'.repeat(32),
+    INSTALLATION_SCOPE:'a'.repeat(64),COMPANY_BRL:'30',PILOT_ROSTER:'[]'});
+  const send=action=>mf.dispatchFetch('https://example.test/command',signed(action,{},'operator'));
+  try {
+    assert.equal((await send('activate')).status,409);
+    assert.equal((await (await send('pause')).json()).active,false);
+    assert.equal((await (await send('emergency')).json()).revoked,true);
+  } finally {await mf.dispose();}
+});

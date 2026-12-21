@@ -122,3 +122,38 @@ def callback(store, event, item):
         )
     ):
         raise ValueError("callback_scope_conflict")
+
+
+def current_generation(store, message):
+    """After remote reservation the running job itself holds unresolved=true."""
+    from .recovery import installation_matches
+
+    journal = store.journal
+    with journal.lock:
+        journal.refresh()
+        if (
+            journal.paused
+            or not journal.unresolved
+            or not journal.policy_current()
+            or not installation_matches(store)
+            or not includes(store.settings, message.customer_address)
+            or sha256(message.customer_address.encode()).hexdigest() in journal.revoked
+        ):
+            return False
+        with store._connect() as db:
+            return not blocked(db, journal) and bool(
+                db.execute(
+                    "SELECT 1 FROM messages m JOIN conversations c ON c.id=m.conversation_id "
+                    "JOIN message_processing p ON p.inbound_message_id=m.id "
+                    "LEFT JOIN conversation_automation_controls a ON a.conversation_id=c.id "
+                    "WHERE m.provider='ycloud' AND m.direction='inbound' "
+                    "AND m.provider_message_id=? "
+                    "AND c.customer_address=? AND m.recipient_address=? AND p.state='processing' "
+                    "AND coalesce(a.paused,0)=0 AND p.automation_revision=coalesce(a.revision,0)",
+                    (
+                        message.provider_message_id,
+                        message.customer_address,
+                        store.settings.ycloud_phone,
+                    ),
+                ).fetchone()
+            )

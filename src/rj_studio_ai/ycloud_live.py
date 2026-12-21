@@ -232,6 +232,9 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             kwargs["suppress_generation"] = self.journal.paused or (
                 self.pg is not None and not self.pg.permitted()
             )
+            if pilot.supervised(self.settings):
+                with self._connect() as db:
+                    kwargs["suppress_generation"] |= pilot.blocked(db,self.journal)
             kwargs["generation_admission_after"] = self.journal.admission_after
             return super().record_webhook_events(events, **kwargs)
 
@@ -747,6 +750,8 @@ def create_ycloud_app(
             profile=profile,
             gate=gate,
         )
+        if pilot.supervised(s):
+            witness.pilot_store = store
         store.initialize()  # Sealed store always boots paused.
         if continuous:
             store.recover_finished_unknown_model()
