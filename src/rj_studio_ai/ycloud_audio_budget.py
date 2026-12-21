@@ -164,7 +164,8 @@ class AudioBudgetMixin:
                 not grant["approved_at"] <= at < grant["valid_until"]
                 or at < self.budget_last_at
                 or self.monthly_budget_status()["models_reserved"] >= 1000
-                or self.budget_months.get(period(at), 0) + AUDIO_MICROBRL > LIMIT_MICROBRL
+                or self.budget_months.get(period(at), 0) + AUDIO_MICROBRL
+                > min(LIMIT_MICROBRL, getattr(self, "company_limit", LIMIT_MICROBRL))
             ):
                 raise GenerationFailure("ycloud_audio_budget_exhausted")
             self.append(

@@ -84,7 +84,7 @@ class Settings(BaseSettings):
     processing_concurrency: int = Field(default=2, ge=1, le=4)
     llm_provider: Literal["fixed", "anthropic", "openai"] = "fixed"
     openai_api_key: str = Field(default="", repr=False, exclude=True)
-    openai_model: Literal["gpt-6.1-sol"] = "gpt-6.1-sol"
+    openai_model: Literal["gpt-6-luna"] = "gpt-6-luna"
     openai_reasoning_effort: Literal["low", "medium"] = "low"
     openai_max_output_tokens: int = Field(default=MAX_OUTPUT_TOKENS, ge=1, le=MAX_OUTPUT_TOKENS)
     anthropic_api_key: str = Field(default="", repr=False, exclude=True)

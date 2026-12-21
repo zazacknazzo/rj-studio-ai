@@ -46,7 +46,7 @@ def metric(**changes):
 
 
 def test_confirmed_cost_includes_cache_and_rounds_up():
-    assert usage_cost(confirmed_usage(metric())) == 4476
+    assert usage_cost(confirmed_usage(metric())) == 216
     assert (
         usage_cost(
             confirmed_usage(
@@ -111,7 +111,7 @@ def test_journal_credit_survives_refresh_preserves_gross_and_rejects_conflicts(c
     journal.credit_usage(identity, receipt)
     journal.refresh()
     status = journal.monthly_budget_status()
-    assert status["reserved_microbrl"] == 4476
+    assert status["reserved_microbrl"] == 216
     assert status["gross_reserved_microbrl"] == gross
     assert journal.calls == 1 and journal.policy_revoked and journal.paused
     with pytest.raises(WahaSafetyError):
@@ -147,7 +147,7 @@ def test_lost_remote_reply_stays_reserved_then_retry_only_settles_original_month
     accounting.reconcile(journal)
     accounting.reconcile(journal)
     assert calls == ["settle_model", "settle_model"] and journal.calls == 1
-    assert journal.budget_months[original] == 4476
+    assert journal.budget_months[original] == 216
     assert journal.monthly_budget_status()["reserved_microbrl"] == 0
 
 
@@ -161,6 +161,7 @@ def test_replay_checks_net_budget_in_order_not_lifetime_gross(continuous):
             item["identity"], journal.model_reservations[item["identity"]], usage_cost(usage)
         ),
     )
+    journal.company_limit = 1_000_000
     for number in range(10):
         entry = reservation_details(
             logical_identity(str(number)), journal.persistent_policy["id"], 128000, 8192
@@ -177,8 +178,8 @@ def test_replay_checks_net_budget_in_order_not_lifetime_gross(continuous):
             ),
         )
     journal.refresh()
-    assert journal.monthly_budget_status()["gross_reserved_microbrl"] > 50_000_000
-    assert journal.monthly_budget_status()["reserved_microbrl"] == 11 * 4476
+    assert journal.monthly_budget_status()["gross_reserved_microbrl"] > journal.company_limit
+    assert journal.monthly_budget_status()["reserved_microbrl"] == 11 * 216
     assert journal.calls == 11
 
 
@@ -230,4 +231,26 @@ def test_real_pipeline_confirms_before_remote_credit_without_second_generation(c
     process_ready(app)
     process_ready(app)
     assert model.calls == ["wamid.one"]
-    assert app.state.journal.monthly_budget_status()["reserved_microbrl"] == 4476
+    assert app.state.journal.monthly_budget_status()["reserved_microbrl"] == 216
+
+
+def test_luna_does_not_reprice_or_consume_legacy_grants(continuous):
+    from rj_studio_ai.generation import GenerationFailure
+    from rj_studio_ai.waha_monthly_budget import LEGACY_PROFILE, reservation_cost
+    from rj_studio_ai.ycloud_policy import propose_policy, validate_policy
+    from rj_studio_ai.ycloud_usage import LEGACY_USAGE
+
+    assert usage_cost(confirmed_usage(metric()), profile=LEGACY_USAGE) == 4476
+    assert reservation_cost(100, 20, profile=LEGACY_PROFILE) == 700
+    assert reservation_cost(100, 20) == 35
+    _, app, *_ = continuous
+    journal = app.state.journal
+    legacy = propose_policy(journal.scope, journal.budget_clock())
+    legacy["monthly_budget"]["profile"] = LEGACY_PROFILE
+    assert validate_policy(legacy, journal.scope) == legacy
+    journal.refresh = lambda: None
+    journal.persistent_policy = legacy
+    journal.monthly_budget = legacy["monthly_budget"]
+    with pytest.raises(GenerationFailure, match="migration_required"):
+        journal.reserve(input_tokens=100, output_tokens=20, model=MODEL)
+    assert journal.calls == 0

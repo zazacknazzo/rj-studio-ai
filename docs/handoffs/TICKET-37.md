@@ -11,3 +11,11 @@ dois testes de tests/test_pg_product.py passaram em 20,03 s. CI de PR,
 sem deploy no workflow. Próximo comando após fetch e conferência de divergência
 em clone isolado com dependências instaladas
 `.venv/bin/pytest tests/test_openai_runtime.py tests/test_ycloud_continuous.py`.
+
+CP1 • CP0 remoto conferido em 43727ee608cda4d1e2b012a3874408f67b4ab423.
+Adaptador e tarifas Luna, perfil separado e replay legado. No Mac 260 passaram,
+um teste de áudio encontrou o teto por empresa ausente no débito local de áudio.
+Corrigido, 19 passaram na repetição focada incluindo esse caso. Decodificador
+com prlimit depende do Linux. Worker local 34 passaram antes de atualizar o hash
+da revisão de preço. Ruff passou. Próxima verificação
+`npm test --prefix infra/waha-authority`. Falta integrar contexto, UI e captura.

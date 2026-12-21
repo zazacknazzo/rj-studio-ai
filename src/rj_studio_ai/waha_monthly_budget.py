@@ -12,16 +12,24 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-PROFILE = "openai-sol-20261202-brl50-v1"
+PROFILE = "openai-luna-20261221-brl50-v1"
+LEGACY_PROFILE = "openai-sol-20261202-brl50-v1"
 LIMIT_MICROBRL = 50_000_000
 # Conversion ceiling, not a claim about today's spot rate: BRL10/USD + 20%.
 USD_BRL = 10
 FEES_BPS = 2000
-MODEL = "gpt-6.1-sol"
-# Checked 2026-12-02: standard input $2/M, output $10/M, 12h write $5/M.
-# Charge every input at the highest cache-write rate; never credit cache hits.
-INPUT_MICROUSD_PER_TOKEN = 5
-OUTPUT_MICROUSD_PER_TOKEN = 10
+MODEL = "gpt-6-luna"
+
+
+def reservation_cost(inputs, outputs, *, profile=PROFILE):
+    """Integer microUSD. Round up once, assuming all input writes to long cache."""
+    if profile == LEGACY_PROFILE:
+        return inputs * 5 + outputs * 10
+    if profile != PROFILE:
+        raise MonthlyBudgetError("monthly_budget_unknown_profile")
+    return (inputs + outputs * 2 + 3) // 4
+
+
 MAX_INPUT_TOKENS = 128_000
 PRICE_VALIDITY_MS = 31 * 86400 * 1000
 PRICE_CHECKED_AT = int(datetime(2026, 12, 2, tzinfo=UTC).timestamp() * 1000)
@@ -44,13 +52,15 @@ def microbrl(microusd):
     return (microusd * USD_BRL * (10000 + FEES_BPS) + 9999) // 10000
 
 
-def configuration(at_ms):
+def configuration(at_ms, *, profile=PROFILE):
+    if profile not in (PROFILE, LEGACY_PROFILE):
+        raise MonthlyBudgetError("monthly_budget_unknown_profile")
     period(at_ms)
     if not PRICE_CHECKED_AT <= at_ms < PRICE_VALID_UNTIL:
         raise MonthlyBudgetError("monthly_budget_prices_require_review")
     return {
         "version": 1,
-        "profile": PROFILE,
+        "profile": profile,
         "limit_microbrl": LIMIT_MICROBRL,
         "configured_at": at_ms,
         "valid_until": PRICE_VALID_UNTIL,
@@ -61,7 +71,7 @@ def validate_configuration(value):
     if (
         not isinstance(value, dict)
         or type(value.get("configured_at")) is not int
-        or value != configuration(value["configured_at"])
+        or value != configuration(value["configured_at"], profile=value.get("profile"))
     ):
         raise MonthlyBudgetError("monthly_budget_invalid_configuration")
     return dict(value)

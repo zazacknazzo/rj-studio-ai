@@ -32,7 +32,7 @@ def initialize(*, secondary=None, participants=()):
     api_key = secrets.token_urlsafe(48)
     values = {
         "LLM_PROVIDER": "openai",
-        "OPENAI_MODEL": "gpt-6.1-sol",
+        "OPENAI_MODEL": "gpt-6-luna",
         "OPENAI_REASONING_EFFORT": "low",
         "OPENAI_MAX_OUTPUT_TOKENS": "1024",
         "OPENAI_API_KEY": "",

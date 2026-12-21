@@ -8,17 +8,20 @@ from uuid import uuid4
 
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.waha_monthly_budget import (
+    LEGACY_PROFILE,
     MAX_INPUT_TOKENS,
     MODEL,
+    PROFILE,
     MonthlyBudgetError,
     configuration,
     microbrl,
     period,
+    reservation_cost,
     validate_configuration,
 )
 from rj_studio_ai.waha_safety import WahaSafetyError, WahaSafetyJournal
 from rj_studio_ai.ycloud_audio_budget import AudioBudgetMixin, replay_audio
-from rj_studio_ai.ycloud_usage import USAGE_PROFILE, confirmed_usage, usage_cost
+from rj_studio_ai.ycloud_usage import LEGACY_USAGE, USAGE_PROFILE, confirmed_usage, usage_cost
 
 MONTHLY_MODEL_CAP = 1000
 MONTHLY_SUBMISSION_CAP = 1000
@@ -27,9 +30,12 @@ MAX_OUTPUT_TOKENS = 8192
 
 # A dated review of the same conservative tariff, independent of the original grant.
 PRICE_REVIEW = {
-    "sha256": "12badd689a4519c902070d5af095ee1c7fc1ba41e383838557c395c6b688151b",
+    "sha256": "a5c4cb3bfc5915b2f374893e2c657441f92c4c3ebfbbe2c46893a9da785a4305",
     "valid_until": int(datetime(2027, 1, 21, tzinfo=UTC).timestamp() * 1000),
 }
+LEGACY_REVIEW = dict(
+    PRICE_REVIEW, sha256="12badd689a4519c902070d5af095ee1c7fc1ba41e383838557c395c6b688151b"
+)
 REVIEW_AT = int(datetime(2026, 12, 21, tzinfo=UTC).timestamp() * 1000)
 
 
@@ -93,6 +99,8 @@ def validate_policy(value, scope):
             raise ValueError()
         expected = propose_policy(scope, value["approved_at"], value.get("prior_reservations"))
         expected["id"] = value["id"]
+        if value["monthly_budget"].get("profile") == LEGACY_PROFILE:
+            expected["monthly_budget"]["profile"] = LEGACY_PROFILE
         if value != expected:
             raise ValueError()
         validate_configuration(value["monthly_budget"])
@@ -176,7 +184,12 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
                 or self.policy_revoked
                 or not self.persistent_policy
                 or not self.monthly_budget
-                or entry["review"] != PRICE_REVIEW
+                or entry["review"]
+                != (
+                    LEGACY_REVIEW
+                    if self.monthly_budget["profile"] == LEGACY_PROFILE
+                    else PRICE_REVIEW
+                )
                 or entry["policy_id"] != self.persistent_policy["id"]
                 or not max(self.budget_last_at, REVIEW_AT)
                 <= entry["at"]
@@ -184,7 +197,7 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
                 or entry["control_revision"] != self.control_revision
             ):
                 raise WahaSafetyError("price_review_invalid")
-            self.price_review = dict(PRICE_REVIEW)
+            self.price_review = dict(entry["review"])
             self.monthly_budget = dict(self.monthly_budget, valid_until=PRICE_REVIEW["valid_until"])
             self.budget_last_at = entry["at"]
             self.control_revision += 1
@@ -280,10 +293,15 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
             if (
                 item["policy_id"] != self.persistent_policy["id"]
                 or item["amount_microbrl"] != entry["microbrl"]
-                or item["input_tokens"] * 5 + item["output_tokens"] * 10 != entry["microusd"]
+                or reservation_cost(
+                    item["input_tokens"], item["output_tokens"], profile=entry["budget_profile"]
+                )
+                != entry["microusd"]
             ):
                 raise WahaSafetyError("ycloud_reservation_conflict")
             self.model_reservations[identity] = {**item, "period": entry["budget_period"]}
+            if entry["budget_profile"] == LEGACY_PROFILE:
+                self.model_reservations[identity]["usage_profile"] = LEGACY_USAGE
             self._last_model_identity = identity
         elif kind == "settle" and self._last_model_identity is not None:
             if entry["known"]:
@@ -313,11 +331,14 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
                 item is None
                 or identity not in self.known_models
                 or identity in self.confirmations
-                or entry["profile"] != USAGE_PROFILE
+                or entry["profile"] != item.get("usage_profile", USAGE_PROFILE)
             ):
                 raise WahaSafetyError("ycloud_usage_conflict")
             amount = usage_cost(
-                entry["usage"], input_bound=item["input_tokens"], output_bound=item["output_tokens"]
+                entry["usage"],
+                profile=entry["profile"],
+                input_bound=item["input_tokens"],
+                output_bound=item["output_tokens"],
             )
             if amount > item["amount_microbrl"]:
                 raise WahaSafetyError("ycloud_usage_conflict")
@@ -327,7 +348,9 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
             item = self.model_reservations.get(identity)
             if item is None or identity not in self.confirmations or identity in self.credits:
                 raise WahaSafetyError("ycloud_usage_conflict")
-            actual = usage_cost(self.confirmations[identity])
+            actual = usage_cost(
+                self.confirmations[identity], profile=item.get("usage_profile", USAGE_PROFILE)
+            )
             receipt = settlement_receipt(identity, item, actual)
             if entry["receipt"] != receipt:
                 raise WahaSafetyError("ycloud_usage_conflict")
@@ -389,6 +412,8 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
             if identity not in self.known_models:
                 raise WahaSafetyError("ycloud_usage_unresolved")
             item = self.model_reservations[identity]
+            if item.get("usage_profile") == LEGACY_USAGE:
+                raise WahaSafetyError("luna_policy_migration_required")
             usage_cost(usage, input_bound=item["input_tokens"], output_bound=item["output_tokens"])
             if identity in self.confirmations:
                 if self.confirmations[identity] != usage:
@@ -407,10 +432,13 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
     def credit_usage(self, identity, receipt):
         with self.lock:
             self.refresh()
+            item = self.model_reservations[identity]
             expected = settlement_receipt(
                 identity,
                 self.model_reservations[identity],
-                usage_cost(self.confirmations[identity]),
+                usage_cost(
+                    self.confirmations[identity], profile=item.get("usage_profile", USAGE_PROFILE)
+                ),
             )
             if receipt != expected:
                 raise WahaSafetyError("ycloud_usage_conflict")
@@ -528,6 +556,11 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
         with self.lock:
             self.refresh()
             if self.continuous_required or self.persistent_policy is not None:
+                if (self.monthly_budget and self.monthly_budget["profile"] != PROFILE) or (
+                    self.persistent_policy
+                    and self.persistent_policy["monthly_budget"]["profile"] != PROFILE
+                ):
+                    raise GenerationFailure("luna_policy_migration_required")
                 if not self.policy_current():
                     raise GenerationFailure("monthly_budget_configuration_required")
                 status = self.monthly_budget_status()
@@ -687,7 +720,7 @@ class YCloudModelReservation:
                     identity=identity,
                     digest=item["digest"],
                     policy_id=item["policy_id"],
-                    profile=USAGE_PROFILE,
+                    profile=item.get("usage_profile", USAGE_PROFILE),
                     usage=usage,
                 )
                 journal.credit_usage(identity, result.get("usage_settlement"))
@@ -722,7 +755,7 @@ def reservation_details(identity, policy_id, input_tokens, output_tokens):
     reservation = {
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
-        "amount_microbrl": microbrl(input_tokens * 5 + output_tokens * 10),
+        "amount_microbrl": microbrl(reservation_cost(input_tokens, output_tokens)),
     }
     digest = hashlib.sha256(json.dumps(reservation, sort_keys=True).encode()).hexdigest()
     return {**reservation, "identity": identity, "policy_id": policy_id, "digest": digest}
@@ -732,7 +765,7 @@ def settlement_receipt(identity, item, actual):
     return {
         "identity": identity,
         "digest": item["digest"],
-        "profile": USAGE_PROFILE,
+        "profile": item.get("usage_profile", USAGE_PROFILE),
         "period": item["period"],
         "actual_microbrl": actual,
         "released_microbrl": item["amount_microbrl"] - actual,

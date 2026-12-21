@@ -310,8 +310,9 @@ def test_audio_cannot_spend_remaining_text_budget_or_bypass_human_pause(audio):
     for _ in range(5):
         journal.reserve(input_tokens=128000, output_tokens=8192, model=MODEL)
         journal.settle(known=True)
+    journal.company_limit = 2_500_000
     remaining = journal.monthly_budget_status()["remaining_microbrl"]
-    journal.reserve(input_tokens=(remaining - 100000 - 120) // 60, output_tokens=1, model=MODEL)
+    journal.reserve(input_tokens=(remaining - 100000 - 6) // 3, output_tokens=1, model=MODEL)
     journal.settle(known=True)
     before = journal.monthly_budget_status()["reserved_microbrl"]
     post(TestClient(app), voice())

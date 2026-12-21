@@ -839,7 +839,7 @@ def test_price_review(salon):
 
     lab = salon
     store = lab.state.store
-    evidence = Path("docs/operations/prices-20261221.json").read_bytes()
+    evidence = Path("docs/operations/prices-luna-20261221.json").read_bytes()
     assert post(lab, A, "fee", "Corte") == 204
     drain(lab, 1)
     old = store.journal.monthly_budget_status()

@@ -2,7 +2,8 @@
 
 from rj_studio_ai.waha_monthly_budget import MODEL, microbrl
 
-USAGE_PROFILE = "openai-sol-20261202-confirmed-v1"
+USAGE_PROFILE = "openai-luna-20261221-confirmed-v1"
+LEGACY_USAGE = "openai-sol-20261202-confirmed-v1"
 FIELDS = (
     "input_tokens",
     "output_tokens",
@@ -32,7 +33,7 @@ def confirmed_usage(metric):
     return usage
 
 
-def usage_cost(usage, *, input_bound=128000, output_bound=8192):
+def usage_cost(usage, *, profile=USAGE_PROFILE, input_bound=128000, output_bound=8192):
     if (
         not isinstance(usage, dict)
         or set(usage) != set(FIELDS)
@@ -45,7 +46,17 @@ def usage_cost(usage, *, input_bound=128000, output_bound=8192):
     ):
         raise ValueError("usage_unconfirmed")
     uncached = usage["input_tokens"] - usage["cached_input_tokens"] - usage["cache_write_tokens"]
-    # Tenths of microUSD: input $2/M, cached $.10/M, write conservative $5/M,
+    if profile == USAGE_PROFILE:
+        nano = (
+            uncached * 100
+            + usage["cached_input_tokens"] * 10
+            + usage["cache_write_tokens"] * 125
+            + usage["output_tokens"] * 500
+        )
+        return microbrl((nano + 999) // 1000)
+    if profile != LEGACY_USAGE:
+        raise ValueError("usage_unconfirmed")
+    # Legacy. Tenths of microUSD: input $2/M, cached $.10/M, write conservative $5/M,
     # output $10/M. Round up once, then apply the existing approved FX buffer.
     cost = (
         uncached * 20
