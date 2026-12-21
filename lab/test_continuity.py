@@ -67,7 +67,7 @@ def test_scope_and_reopen(lab):  # noqa: F811
     first = call("new")["cid"]
     t = call("send", cid=first, body="Envio a foto depois")["turns"][0]
     assert "foto" in t["trace"]["summary"]
-    for _ in range(7):
+    for _ in range(11):
         t = call("send", cid=first, tid=t["id"], body="Entendi")["turns"][-1]
     assert t["trace"]["incomplete"] and "foto" in t["trace"]["summary"]
     with server.connect() as db:

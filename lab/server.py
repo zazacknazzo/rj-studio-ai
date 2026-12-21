@@ -210,7 +210,11 @@ class Meter(OpenAIReplyGenerator):
             self.trace["skipped"] = "required_handoff"
             raise GenerationFailure("required_handoff")
         if arm := self.trace.get("arm"):
-            wire = dialogue52.compose(wire, context, arm)
+            try:
+                wire = dialogue52.compose(wire, context, arm)
+            except ValueError as error:
+                self.trace["skipped"] = "unreviewed_publication"
+                raise GenerationFailure("invalid_profile") from error
             if arm == "D":
                 self.current = message.body
                 wire = delta52.extend(wire, self.trace["prior"])

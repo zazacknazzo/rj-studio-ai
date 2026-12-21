@@ -123,3 +123,29 @@ def test_duplicate_lot_claim_and_delta_commit(salon):  # noqa: F811
         rows = db.execute("select trace from turns where chat=? order by rowid", (cid,)).fetchall()
         assert json.loads(rows[1][0])["prior"] == [["cliente", "corte", "interesse"]]
         assert not json.loads(rows[1][0]).get("changes")
+
+
+@pytest.mark.parametrize(
+    "body,reply",
+    [
+        ("é outro sábado, dia 19", "Tá, sábado dia 19. Não vou verificar vaga."),
+        ("depois das cinco", "A equipe confirma se tem horário depois das 17h."),
+        ("aceita cartão?", "Aceitamos cartão de débito. Também aceitamos Pix."),
+        ("e crédito?", "Aceitamos Pix e débito. Não tenho confirmação sobre cartão de crédito."),
+    ],
+)
+def test_adaptive_false_veto(salon, body, reply):  # noqa: F811
+    salon.reply = reply
+    with closing(server.connect()) as db:
+        t = simulate(db, salon, "V5.2", [body])["turns"][0]
+        assert not t["issue"] and t["answer"] == reply.replace("cartão de ", "")
+
+
+def test_exact_duplicate_only(salon):  # noqa: F811
+    with closing(server.connect()) as db:
+        salon.offers = ["P1"]
+        salon.reply = "O corte feminino fica em R$ 105."
+        t = simulate(db, salon, "V5.2", ["quanto fica o corte feminino?"])["turns"][0]
+        assert not t["issue"] and t["answer"].count("105") == 1
+        salon.reply = "O corte feminino fica em R$ 65."
+        assert simulate(db, salon, "V5.2", ["quanto fica o corte?"])["turns"][0]["issue"]
