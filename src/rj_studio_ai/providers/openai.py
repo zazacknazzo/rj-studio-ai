@@ -106,7 +106,7 @@ class OpenAIReplyGenerator:
                 else:
                     proposal = response_decision_proposal(data)
                     if context.response_mode == "llm":
-                        proposal = native_proposal(proposal)
+                        proposal = self._native_proposal(proposal)
                     decision = validate_llm_decision(
                         proposal,
                         allowed_knowledge_refs={
@@ -142,6 +142,9 @@ class OpenAIReplyGenerator:
         if error_code:
             raise error_type(error_code, metric) from None
         return GeneratedReply(decision=decision, metric=metric)
+
+    def _native_proposal(self, proposal):
+        return native_proposal(proposal)
 
     @staticmethod
     def _http_error(status: int) -> tuple[type[GenerationFailure], str]:

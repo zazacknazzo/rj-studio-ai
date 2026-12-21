@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
+import delta52
+import dialogue52
 import historical
 import interests
 import price_pairs
@@ -24,7 +26,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from rates import LUNA, PRICES, Model, estimate_microusd
-from turn_context import recall, render
+from turn_context import recall, render, summary
 from veto import risk, trim_invitation
 from voice import PROFILES, ConversationalContext, conversational_voice
 
@@ -190,6 +192,11 @@ class Meter(OpenAIReplyGenerator):
         super().__init__(api_key=key, model=model, **kw)
         self.db, self.tid, self.trace = db, tid, {}
 
+    def _native_proposal(self, proposal):
+        if self.trace.get("arm") == "D" and isinstance(proposal, dict):
+            self.changes = delta52.supported(proposal.pop("mudancas", []), self.current)
+        return super()._native_proposal(proposal)
+
     def _submit(self, wire, context, remaining_budget, message):
         # The same non-negotiable handoff applies even on provider failure.
         # Avoid sending data to the provider when the core will discard all prose.
@@ -199,7 +206,12 @@ class Meter(OpenAIReplyGenerator):
             self.trace["handoff"] = required
             self.trace["skipped"] = "required_handoff"
             raise GenerationFailure("required_handoff")
-        if self.trace.get("plan"):
+        if arm := self.trace.get("arm"):
+            wire = dialogue52.compose(wire, context, arm)
+            if arm == "D":
+                self.current = message.body
+                wire = delta52.extend(wire, self.trace["prior"])
+        elif self.trace.get("plan"):
             wire = strategy51.compose(
                 wire, context, message.body, reverse=self.trace.get("reverse", False)
             )
@@ -272,7 +284,10 @@ class Meter(OpenAIReplyGenerator):
                         result, decision=result.decision.model_copy(update={"reply_text": reply})
                     )
             notes = self.trace.get("summary", {})
-            if self.trace.get("plan") and price_pairs.mismatch(result.decision.reply_text, context):
+            if (self.trace.get("plan") or arm) and (
+                price_pairs.mismatch(result.decision.reply_text, context)
+                or (arm and dialogue52.wrong_service(result.decision.reply_text, context))
+            ):
                 self.trace["veto"] = "wrong_table_option"
                 raise GenerationFailure("profile_veto", metric)
             if self.trace.get("plan"):
@@ -282,7 +297,7 @@ class Meter(OpenAIReplyGenerator):
                     result.decision.reply_text,
                     context,
                     notes,
-                    contextual=bool(self.trace.get("plan")),
+                    contextual=bool(self.trace.get("plan") or arm),
                 )
             ):
                 self.trace["veto"] = issue
@@ -469,7 +484,14 @@ def optout(body):
 def send(db, cid, version, body, key, **kw):
     if stopped(db, cid):
         raise HTTPException(409, "Cenário interrompido.")
-    if version in {"V5", "V5.1"} and body.strip() in {"❤️", "❤", "👍", "🙏", "👌", "💛"}:
+    if version in {"V5", "V5.1"} | dialogue52.ARMS and body.strip() in {
+        "❤️",
+        "❤",
+        "👍",
+        "🙏",
+        "👌",
+        "💛",
+    }:
         last = db.execute(
             "select body from turns where chat=? order by rowid desc limit 1", (cid,)
         ).fetchone()
@@ -516,7 +538,29 @@ def send(db, cid, version, body, key, **kw):
     meter.capture_wire = capture
     pump = Pump(store)
     responder = pump.processing.responder
-    if version == "V5.1":
+    if version in dialogue52.ARMS:
+        now = time.time()
+        # Preserve only suppression signals for the output veto, never a model instruction.
+        rows = db.execute(
+            """select t.id,o.at,t.body from turns t join origins o on o.tid=t.id
+            where t.chat=? and o.revision=? order by t.rowid desc limit 32""",
+            (cid, store.profile.version),
+        ).fetchall()
+        notes = summary(reversed(rows), now)
+        blocks = {
+            k: v.value
+            for k, v in notes.items()
+            if k in ("foto", "agenda") or (k == "pedido" and v.value == "encerrar")
+        }
+        meter.trace.update(revision=dialogue52.REVISION, arm=version, summary=blocks)
+        if version == "D":
+            meter.trace.update(
+                prior=delta52.recall(db, cid, store.profile, now),
+                business=store.profile.name,
+                source=tid,
+            )
+        responder._context_builder = dialogue52.Context(store)
+    elif version == "V5.1":
         view = interests.recall(db, cid, store.profile.version, time.time())
         meter.trace.update(
             revision=strategy51.REVISION,
@@ -549,11 +593,20 @@ def send(db, cid, version, body, key, **kw):
         )
         # Submit already closes the text block. Flush the synthetic batch only.
         store.list_pending_generations(now=datetime.now(UTC) + timedelta(seconds=4))
-        with historical.scope(enabled=version == "V5.1"):
+        with historical.scope(enabled=version == "V5.1" or version in dialogue52.ARMS):
             pump.processing.run_once()
         pump.delivery.run_once()
         chat = store.view()["chats"][0]
         answer = chat["messages"][-1]
+        if (
+            version == "D"
+            and chat["control"] == "auto"
+            and not chat["issue"]
+            and answer["author"] == "Lívia"
+            and answer["text"] == meter.trace.get("final")
+            and not any(meter.trace.get(k) for k in ("guard", "veto", "handoff"))
+        ):
+            meter.trace["changes"] = getattr(meter, "changes", [])
         if chat["control"] != "auto":
             db.execute("insert or ignore into stops values(?)", (cid,))
         db.execute(
