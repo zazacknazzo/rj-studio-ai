@@ -31,7 +31,7 @@ def _items(statement):
         parts = []
         for cell in cells.rstrip(".").split(";"):
             label, comma, amount = cell.strip().partition(",")
-            if not comma or not amount.strip().startswith("R$"):
+            if not comma or not amount.strip().lower().startswith("r$"):
                 return ()
             parts.append(f"{service} {label.removeprefix('cabelo ')}: {amount.strip()}.")
         statement = " ".join(parts)
@@ -117,6 +117,8 @@ def combined_quote(facts, history, message):
                 for i in hits
                 if not any(names[i] < names[j] and names[j] <= _terms(turn) for j in hits)
             ]
+            if len(hits) == 1 and not any(len(_items(prices[i].statement)) > 1 for i in hits):
+                return None
             if len(hits) == 1:
                 # Clarifications may specify one of the jointly requested variants.
                 pending.update(hits)

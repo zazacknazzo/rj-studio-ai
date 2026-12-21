@@ -190,7 +190,10 @@ def test_audio_ack_is_unpaid_then_transcript_enters_model_history_and_delivers_o
         maximum_age=timedelta(days=30),
         maximum_messages=12,
     )
-    assert any(r.body == "[Áudio transcrito] " + job["transcript"] for r in history.records)
+    if store.pg is not None:
+        assert any(r.body == job["transcript"] and r.source == "audio" for r in history.records)
+    else:
+        assert any(r.body == "[Áudio transcrito] " + job["transcript"] for r in history.records)
     budget = app.state.journal.monthly_budget_status()
     assert budget["transcriptions_reserved"] == 1 and budget["models_reserved"] == 2
     assert (

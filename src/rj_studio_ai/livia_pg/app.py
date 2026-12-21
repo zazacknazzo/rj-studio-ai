@@ -38,7 +38,9 @@ ORIGIN = "http://127.0.0.1:4185"
 FAILURES = (psycopg.Error, PersistenceUnavailable, OSError, sqlite3.Error)
 
 
-def create_app(root: Path, *, channels=None, rehearsal=None):
+def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
+    if interactive and (channels is not None or rehearsal):
+        raise ValueError("interactive_requires_isolation")
     if rehearsal and channels is not None:
         raise ValueError("Laboratório incompatível com gateway")
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -77,7 +79,15 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
                 store.profile = Published(store, company["name"], create)
                 if create and company["paused"]:
                     store.pause(True, store.admission())
-                pump = Pump(store, model=Simulator(store), sender=CompanyCapture(store))
+                store.interactive = (
+                    interactive if interactive and key == interactive.company else None
+                )
+                pump = Pump(
+                    store,
+                    model=Simulator(store),
+                    sender=CompanyCapture(store),
+                    generator=store.interactive.generator(store) if store.interactive else None,
+                )
                 yield
                 if create:
                     marker.unlink()
@@ -222,7 +232,12 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
                     ).fetchone()
 
                 request.state.inbox_expired = expired
-            yield pump.store, member
+            yield (
+                pump.store,
+                dict(member, session=identity._token(request))
+                if pump.store.interactive
+                else member,
+            )
 
     @app.get("/api/context")
     def context():
@@ -248,6 +263,17 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
                 ["Última confirmação externa", "Sem evidência de operação real."],
             ]
         )
+        data["model"] = "gpt-6-luna"
+        if store.interactive:
+            data["interactive"] = dict(
+                remaining=store.interactive.remaining(store),
+                approved=store.interactive.session == member.get("session"),
+            )
+            data["reviews"]["conexoes"][-5:] = [
+                ["GPT-6 Luna", "Teste privado · sem WhatsApp"],
+                ["Tentativas", f"{store.used} reservadas, incluindo falhas."],
+                ["Uso medido", f"{tokens_in} tokens de entrada e {tokens_out} de saída."],
+            ]
         channel = None if rehearsal else getattr(store, "external_channel", None)
         if channel is None:
             data["reviews"]["conexoes"].append(
@@ -468,11 +494,23 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
     def action(request: Request, command: Command):
         now = datetime.now(UTC)
         with access(request, True) as (store, member):
-            if command.action == "customer" and (command.review or command.confirmed):
+            if command.action == "customer" and (
+                command.review or (command.confirmed and not store.interactive)
+            ):
                 raise HTTPException(409)
             try:
+                if store.interactive and command.action == "customer":
+                    store.interactive.admit(
+                        store,
+                        member,
+                        identity._token(request),
+                        command.operation,
+                        command.confirmed,
+                    )
                 return present(store, member, execute(store, command, now))
             except ValueError:
+                if store.interactive:
+                    store.interactive.pending.discard(command.operation)
                 raise HTTPException(409) from None
 
     @app.post("/api/automation")

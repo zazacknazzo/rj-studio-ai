@@ -172,3 +172,65 @@ def test_human_request_and_other_modes_keep_existing_controls():
         == "unavailable_operational_confirmation"
     )
     assert finish("O total é R$ 200,00.", query="Bom dia").handoff
+
+
+def test_full_publication_cannot_mix_a_variant_with_a_different_service_or_condition():
+    prices = tuple(
+        fact(statement).model_copy(update={"topic": topic, "id": str(i)})
+        for i, (topic, statement) in enumerate(
+            (
+                (
+                    "corte feminino masculino",
+                    "Corte feminino: R$ 40,00. Corte masculino: R$ 30,00.",
+                ),
+                ("escova cabelo curto longo", "Escova: curto, R$ 30,00; longo, R$ 65,00."),
+                (
+                    "progressiva escova cabelo",
+                    "Escova progressiva: curto, R$ 101,00; médio, R$ 124,00; longo, R$ 167,00.",
+                ),
+                (
+                    "mechas",
+                    "Mechas custam a partir de R$ 122,00. O valor varia conforme o comprimento.",
+                ),
+            )
+        )
+    )
+    ctx = replace(
+        CTX, knowledge=prices, history=(ConversationTurn("customer", "queria progressiva e corte"),)
+    )
+    for answer in (
+        "A progressiva varia de R$ 101 a R$ 167 conforme o comprimento.",
+        "O corte feminino custa R$ 40.",
+    ):
+        assert finish(answer, ctx, "qto fica?").reply_text == answer
+    for wrong in (
+        "A escova fica R$ 167.",
+        "A progressiva fica entre R$ 124 e R$ 167.",
+        "O corte feminino fica R$ 30.",
+        "Tudo junto, no total R$ 167.",
+        "Consigo desconto.",
+        "Retoca a cada 15 dias.",
+        "Tenho horário confirmado.",
+    ):
+        assert finish(wrong, ctx, "qto fica?").handoff
+    for query in ("é corte feminino e meu cabelo é longo", "longo, o corte é feminino"):
+        assert not finish("Os dois juntos ficam R$ 207.", ctx, query).handoff
+    assert finish("Os dois juntos ficam R$ 207.", ctx, "só a escova").handoff
+
+
+@pytest.mark.parametrize(
+    ("customer", "proposal"),
+    [
+        ("de quanto em quanto tempo retoca?", "Você tá pensando em qual procedimento?"),
+        ("não quero mais", "Tudo bem, sem problema."),
+        ("já mandei a foto", "Qual detalhe da referência você mais gostou?"),
+        ("o corte é da minha mãe", "E como ela quer deixar o cabelo?"),
+        ("só a escova", "Qual dia funciona pra você?"),
+        ("já já bato o ponto, mando mais tarde", "Pode mandar quando sair."),
+        ("tem uma brecha na sexta?", "Qual período você prefere?"),
+        ("rola um desconto?", "Que valor você tinha em mente?"),
+    ],
+)
+def test_free_text_survives_without_mandatory_question_or_quote(customer, proposal):
+    result = finish(proposal, query=customer)
+    assert not result.handoff and result.reply_text == proposal

@@ -1141,3 +1141,36 @@ def test_luna_turns(salon, monkeypatch):
             )
         )
         history.append(text)
+
+
+def test_automatic_luna_keeps_literal_batch_and_single_call(salon):
+    from rj_studio_ai.livia_pg.simulation import Simulator
+    from rj_studio_ai.providers.openai import OpenAIReplyGenerator
+
+    lab = salon
+    calls = []
+    replies = ["Quando você consegue vir?", "Pode mandar depois do trabalho, sem pressa."]
+
+    def exchange(request):
+        wire = json.loads(request.content)
+        calls.append([m["content"] for m in wire["input"] if m["role"] != "developer"])
+        assert wire["model"] == "gpt-6-luna" and not wire["store"]
+        return Simulator.response(replies[len(calls) - 1])
+
+    lab.model.generate = OpenAIReplyGenerator(
+        api_key="synthetic",
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(exchange)),
+    ).generate
+    first = "O corte é da minha mãe"
+    second = "pra mim só a escova"
+    last = "Tô no serviço, pode ser mais tarde a foto?"
+    assert post(lab, A, "first", first) == 204
+    assert post(lab, A, "second", second) == 204
+    drain(lab, 1)
+    assert post(lab, A, "last", last) == 204
+    drain(lab, 1)
+    assert calls == [[first + "\n" + second], [first + "\n" + second, replies[0], last]]
+    assert [x["text"]["body"] for x in lab.sent] == replies
+    assert post(lab, A, "stop", "PARE") == 204
+    drain(lab, 1)
+    assert lab.state.journal.calls == len(calls) == len(lab.sent) == 2

@@ -176,7 +176,12 @@ def _published_claim_error(text, facts, quote):
     if not _money(text):
         return None
     prices = [f for f in facts if f.status == "approved" and f.category == "price"]
-    labels = [_terms(f.topic) | _terms(f.statement.split(":")[0]) for f in prices]
+    # Separate names from conditions. Common phrases such as "varia conforme"
+    # cannot associate a monetary claim with a different service.
+    labels = [
+        _terms(re.split(r":| custam? | por | r\$", normalized(f.statement), maxsplit=1)[0])
+        for f in prices
+    ]
     for clause in re.split(r"(?<=[.!?;])\s+|\n", text):
         money = _money(clause)
         if not money:
@@ -186,7 +191,14 @@ def _published_claim_error(text, facts, quote):
                 return "unverified_total"
             continue
         keys = _terms(clause)
-        scores = [len(label & keys) for label in labels]
+        scores = [
+            (len(label & keys), bool(label) and label <= keys, len(_terms(f.topic) & keys))
+            for label, f in zip(labels, prices, strict=True)
+        ]
+        if not any(score[0] or score[2] for score in scores):
+            if len(prices) > 1:
+                return "unscoped_price"
+            scores = [(1, True, 1)] * len(prices)
         evidence = [
             normalized(f.statement)
             for f, score in zip(prices, scores, strict=True)
@@ -199,11 +211,26 @@ def _published_claim_error(text, facts, quote):
         ):
             # Two separately named services in the same clause may each have a price.
             return "wrong_price_variant"
+        if (
+            len(evidence) > 1
+            and len(money) == 1
+            and any(not money <= _money(row) for row in evidence)
+        ):
+            return "ambiguous_service_price"
         if len(evidence) == 1:
             from rj_studio_ai.native_quote import _items
 
             items = _items(evidence[0])
             if items:
+                interval = re.search(
+                    rf"(?:entre |de |da |dos )?(?:r\$\s*)?({_NUMBER})\s+"
+                    rf"(?:a|ate|e)\s+(?:r\$\s*)?({_NUMBER})",
+                    clause,
+                )
+                if interval and ";" in evidence[0]:
+                    amounts = [i.amount for i in items]
+                    if (_amount(interval[1]), _amount(interval[2])) != (min(amounts), max(amounts)):
+                        return "unsupported_price_range"
                 options = [(_terms(i.label) & keys, i) for i in items]
                 matches = [i for hit, i in options if not any(hit < other for other, _ in options)]
                 if (

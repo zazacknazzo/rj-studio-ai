@@ -71,7 +71,7 @@ def test_import_repeat_backup_and_freeze(tmp_path: Path, monkeypatch):
             )
     # A fresh database with no worker, witness, or permission to emit.
     name = credentials(target, "A")[0]
-    command = ["docker", "exec", "-i", "livia-m1-postgres-1"]
+    command = ["docker", "exec", "-i", os.getenv("LIVIA_TEST_PG_CONTAINER", "livia-m1-postgres-1")]
     t = time.monotonic()
     backup = subprocess.check_output(
         [*command, "pg_dump", "-U", "postgres", "-Fc", "--no-acl", name]

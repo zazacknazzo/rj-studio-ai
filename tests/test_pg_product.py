@@ -189,3 +189,84 @@ def test_ambiguous_admin_change_blocks_only_one_company(tmp_path, monkeypatch):
             ident = psycopg.sql.Identifier(credentials(root, key)[0])
             db.execute(psycopg.sql.SQL("DROP DATABASE {}").format(ident))
             db.execute(psycopg.sql.SQL("DROP ROLE {}").format(ident))
+
+
+def test_interactive_requires_explicit_session_and_keeps_attempts(tmp_path, monkeypatch):
+    from rj_studio_ai.livia_pg import app, cluster, interactive
+    from rj_studio_ai.livia_pg.simulation import Simulator
+    from rj_studio_ai.providers.openai import OpenAIReplyGenerator
+
+    root = tmp_path / "interactive"
+    email, password = "operator@local.test", secrets.token_urlsafe(20)
+
+    def client(access=None):
+        return TestClient(
+            app.create_app(root, interactive=access),
+            base_url=app.ORIGIN,
+            headers={"Origin": app.ORIGIN},
+        )
+
+    def login(c, user, secret):
+        data = c.post("/api/login", json=dict(email=user, password=secret)).json()
+        c.headers["Authorization"] = "Bearer " + data["token"]
+
+    with client() as c:
+        login(c, *(root / "admin.txt").read_text().splitlines())
+        assert (
+            c.post(
+                "/api/admin/company",
+                json=dict(name="Empresa", paused=False, summary=False, limit=100),
+            ).status_code
+            == 200
+        )
+        key = next(iter(c.app.state.pumps))
+        assert (
+            c.post(
+                "/api/admin/user",
+                json=dict(
+                    email=email, password=password, company=key, role="operator", active=True
+                ),
+            ).status_code
+            == 200
+        )
+
+    wires = []
+
+    async def request(self, payload, remaining_budget):
+        wires.append(payload)
+        return Simulator.response("Tudo certo!\nPode mandar quando sair.")
+
+    monkeypatch.setattr(OpenAIReplyGenerator, "_request", request)
+    for count in (0, 1):
+        access = interactive.InteractiveAccess(key, email, lambda: "synthetic")
+        with client(access) as c:
+            login(c, email, password)
+            data = c.get("/api/state").json()
+            assert data["model"] == "gpt-6-luna"
+            assert data["interactive"] == dict(
+                remaining=interactive.MAX_ATTEMPTS - count, approved=False
+            )
+            command = dict(
+                action="customer",
+                text="Tô no trabalho, posso mandar à noite?",
+                admission=data["admission"],
+                operation=uuid4().hex,
+            )
+            assert c.post("/api/action", json=command).status_code == 409
+            assert len(wires) == count
+            if count:
+                break
+            assert c.post("/api/action", json=dict(command, confirmed=True)).status_code == 200
+            for _ in range(100):
+                messages = c.get("/api/state").json()["chats"][0]["messages"]
+                if len(messages) == 2:
+                    break
+                time.sleep(0.08)
+            assert messages[-1]["text"] == "Tudo certo!\nPode mandar quando sair."
+            assert len(wires) == 1 and wires[0]["model"] == "gpt-6-luna"
+            assert wires[0]["input"][-1]["content"] == command["text"]
+    with cluster.owner() as db:
+        for company in ("control", key):
+            ident = psycopg.sql.Identifier(cluster.credentials(root, company)[0])
+            db.execute(psycopg.sql.SQL("DROP DATABASE {}").format(ident))
+            db.execute(psycopg.sql.SQL("DROP ROLE {}").format(ident))

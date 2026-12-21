@@ -31,3 +31,24 @@ e passou ao apontar docker exec ao contêiner descartável. Suíte PG em curso.
 Reproduzir com PG e ponte local, CHROMIUM e NODE_PATH para Playwright
 `LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 .venv/bin/pytest -s tests/test_pg_pilot.py::test_luna_turns`.
 Pendente acesso isolado e CI.
+
+CP3 • CP2 remoto 10e8607e1d1d06fbbd33b1818529546e5e3f5144, PR #38.
+Mac PG 97 passaram, um restore frio exige initdb. Duas falhas corrigidas na
+reprodução focada, nome Docker fixo no dump e origem de áudio agora em metadado.
+Dump e restore passaram isolados. 18 passaram incluindo áudio, produto, reinício
+e simulações do preflight que ainda emulavam Sol. Prova automática de lote,
+histórico, pausa PARE e duas capturas passou. 30 testes de orçamento e linguagem
+passaram. Corrigida falsa associação de faixa a outro serviço pela condição
+de comprimento. Teste privado limitado ao operador e empresa indicados na
+composição, consentimento por sessão, até nove tentativas cumulativas em PG
+(entrada limitada em 32.768, saída 1.024, teto conservador de um real).
+Nenhuma autorização concedida pelo código. Sem acesso do navegador à chave.
+Sem alteração da operação. O perfil aprovado é publicado na instância privada
+com a voz de knowledge/rj-studio-conversa-v6.json. Revisar preços antes do
+vencimento. Não reutilizar uma autorização Sol para reservar Luna.
+
+Próximo comando após conferir a ponta, com os recursos isolados do CP2
+`LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 .venv/bin/pytest -s tests/test_pg_pilot.py -k luna`.
+Definir LIVIA_TEST_PG_CONTAINER para reproduzir o dump em outro contêiner.
+Aguardar CI do novo commit e confirmar main. Sem prova de qualidade de uma
+geração paga. AUD-01 e AR-02 mantidos.

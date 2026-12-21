@@ -93,7 +93,7 @@ class Capture:
 
 
 class Pump:
-    def __init__(self, store, *, model=None, sender=None):
+    def __init__(self, store, *, model=None, sender=None, generator=None):
         self.store = store
         self.stop = Event()
         self.thread = Thread(target=self.run, name="livia-local")
@@ -113,7 +113,8 @@ class Pump:
         responder = MessageResponder(
             store=store,
             context_builder=context,
-            generator=OpenAIReplyGenerator(api_key="offline", client_factory=self.model.client),
+            generator=generator
+            or OpenAIReplyGenerator(api_key="offline", client_factory=self.model.client),
             safe_failure_reply="Vou chamar a equipe para te ajudar.",
             completion_delivery_state=DeliveryState.PENDING,
         )

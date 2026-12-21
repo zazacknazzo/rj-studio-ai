@@ -147,7 +147,7 @@ def controlled_pipeline(tmp_path, provider, *, unknown=False):
         return httpx.Response(
             200,
             json={
-                "model": "gpt-6.1-sol",
+                "model": "gpt-6-luna",
                 "status": "completed",
                 "service_tier": "default",
                 "usage": {

@@ -350,8 +350,8 @@ export function operate() {
     return `<div class="compose">
     <label for="${action}">${customer ? (snapshot.company && !current ? "Novo cliente de teste" : "Cliente de teste") : "Sua resposta manual"}</label>
     <textarea autocomplete="off" rows="2" maxlength="1000" id="${action}" placeholder="${customer ? "Ex. Qual o horário de atendimento?" : "Escreva sua resposta…"}">${safe(drafts[action])}</textarea>
-    <div><small>Demonstração · sem envio pelo WhatsApp</small>
-      <button class="primary" data-action="${action}">${customer ? "Simular mensagem" : "Responder"}</button></div>
+    <div><small>${snapshot.interactive ? "GPT-6 Luna · " + snapshot.interactive.remaining + " tentativas restantes" : "Simulação sem API"} · sem WhatsApp</small>
+      <button class="primary" data-action="${action}">${customer ? (snapshot.interactive ? "Conversar com Luna" : "Simular mensagem") : "Responder"}</button></div>
   </div>`;
   }
   function starter() {
@@ -695,6 +695,18 @@ export function operate() {
       const input = document.getElementById(action);
       if (!input.value.trim()) return input.focus();
       command.text = input.value.trim();
+    }
+    if (action === "customer" && snapshot.interactive) {
+      if (!snapshot.interactive.remaining) {
+        announce("Limite de teste atingido.");
+        return;
+      }
+      if (!snapshot.interactive.approved) {
+        if (!window.confirm(
+          "Autorizar o teste privado com GPT-6 Luna nesta sessão? O histórico de teste e o perfil publicado serão enviados à OpenAI com a chave de testes do Mac. Até R$ 1 no total nesta instância, incluindo falhas. Sem envio pelo WhatsApp. Use só dados fictícios."
+        )) return;
+        command.confirmed = true;
+      }
     }
     const route = location.hash;
     sending = true;
