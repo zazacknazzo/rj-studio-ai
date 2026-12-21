@@ -257,6 +257,18 @@ def transition(store, candidate):
                 ).fetchone()
             ):
                 raise ValueError("transition_requires_idle_channel")
+        # The single-holder assistant is not a grant for another audience.
+        # Clear it under both stops before even attempting the remote change.
+        if j.manual_only or j.suggestions_enabled:
+            j.append(
+                dict(
+                    kind="ycloud_operator_settings",
+                    control_revision=j.control_revision,
+                    manual_only=False,
+                    suggestions_enabled=False,
+                )
+            )
+            j.refresh()
         result = store.witness.command(
             "transition",
             operator=True,

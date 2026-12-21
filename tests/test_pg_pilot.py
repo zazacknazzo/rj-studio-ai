@@ -756,7 +756,14 @@ def test_migrate_in_place(salon):
         for k in ("policy", "models", "submissions", "service", "monthly_ai_budget"):
             assert before[k] == after[k]
 
+    for action in ("manual", "suggestions-on"):
+        response = lab.panel.post(
+            "/api/real/" + action, json={"revision": lab.state.journal.control_revision}
+        )
+        assert response.status_code == 200
+    assert lab.state.journal.manual_only and lab.state.journal.suggestions_enabled
     switch(1, [A, B])
+    assert not lab.state.journal.manual_only and not lab.state.journal.suggestions_enabled
     assert post(lab, A, "first", "Corte") == 204
     assert post(lab, B, "second", "Fazem luzes?") == 204
     drain(lab, 2)
