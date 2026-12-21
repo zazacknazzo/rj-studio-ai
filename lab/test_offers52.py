@@ -24,6 +24,9 @@ from rj_studio_ai.providers.openai_contract import response_request
         "A maquiagem social custa R$ 210.",
         "O corte feminino: R$ 65 e o masculino: R$ 105.",
         "Vou avisar a equipe.",
+        "Vou pedir atenção da equipe pra entender o que aconteceu.",
+        "Vou solicitar atendimento humano.",
+        "Vou registrar a sua queixa.",
         "Aceitamos crédito, sim.",
         "Consigo baixar pra R$ 105.",
         "A escova fica em R$ 245.",
@@ -184,3 +187,41 @@ def test_policy_from_publication(salon, key, body, expected):  # noqa: F811
     with closing(server.connect()) as db:
         t = simulate(db, salon, "V5.2", [body])["turns"][0]
         assert not t["issue"] and expected in t["answer"]
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        "A escova é cobrada à parte do corte.",
+        "O Pix é aceito, mas não temos esse valor promocional. "
+        "Os serviços são cobrados separadamente.",
+        "A escova está incluída no valor do corte.",
+        "Não consigo confirmar por aqui se ficou reservado.",
+    ],
+)
+def test_no_unsupported_bundle_or_slot(salon, draft):  # noqa: F811
+    salon.reply = draft
+    with closing(server.connect()) as db:
+        t = simulate(db, salon, "V5.2", ["é isso?"])["turns"][0]
+        assert t["trace"].get("policy_replaced")
+        assert t["answer"] != draft and not t["issue"]
+
+
+def test_conditional_rate(salon):  # noqa: F811
+    salon.reply = "."
+    salon.offers = ["P5"]
+    with closing(server.connect()) as db:
+        t = simulate(db, salon, "V5.2", ["meu cabelo vai quase até a cintura"])["turns"][0]
+        assert "79" in t["answer"] and t["answer"].startswith("Se for")
+
+
+def test_payment_binding_discards_unapproved_gloss(salon):  # noqa: F811
+    with closing(server.connect()) as db:
+        salon.offers = ["pagamento"]
+        for msg in (
+            "O cadastro informa que aceitamos débito, mas não especifica crédito.",
+            "Aceitamos cartão de crédito, sim.",
+        ):
+            salon.reply = msg
+            t = simulate(db, salon, "V5.2", ["aceita cartão?"])["turns"][0]
+            assert t["answer"] == "Aceitamos Pix e débito." and t["trace"]["policy_replaced"]

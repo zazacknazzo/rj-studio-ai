@@ -279,7 +279,12 @@ class Meter(OpenAIReplyGenerator):
                 self.trace["offers"] = self.offers
                 try:
                     decision = offers52.assemble(
-                        result.decision, self.offers, context, message.body, revised=arm == "V5.2"
+                        result.decision,
+                        self.offers,
+                        context,
+                        message.body,
+                        revised=arm == "V5.2",
+                        audit=self.trace,
                     )
                 except ValueError as error:
                     self.trace["veto"] = str(error)

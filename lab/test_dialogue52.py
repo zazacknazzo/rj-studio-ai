@@ -33,15 +33,22 @@ def simulate(db, lab, version, lines):  # noqa: F811
 @pytest.mark.parametrize(
     "lines", [[START, q] for q, _ in PROBES] + [FAMILY] + [c["turns"] for c in CASES]
 )
-def test_unfiltered_evidence_and_literal_scope(salon, lines):
+@pytest.mark.parametrize("version", ["B", "V5.2"])
+def test_unfiltered_evidence_and_literal_scope(salon, lines, version):
     with closing(server.connect()) as db:
-        state = simulate(db, salon, "B", lines)
+        state = simulate(db, salon, version, lines)
         wire = salon.calls[-1]
         assert [m["content"] for m in wire["input"] if m["role"] == "user"] == lines
         assert len(salon.calls) == len(lines)
         assert len(state["turns"][-1]["trace"]["facts"]) == 40
         assert "wire" not in state["turns"][-1]["trace"]
-        assert all(p in str(wire) for p in salon52.TABLES.values())
+        if version == "B":
+            assert all(p in str(wire) for p in salon52.TABLES.values())
+        else:
+            from offers52 import references
+
+            offers = references(SimpleNamespace(knowledge=server.Copy(version).document.facts))
+            assert all(phrase in str(wire) for phrase in offers.values())
         assert not any(k in str(wire) for k in ("interesse luzes", "foco?"))
 
 

@@ -17,6 +17,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import salon52
 import server
 from test_experiment import Double, setup
 
@@ -58,6 +59,7 @@ def sandbox():
     ):
         assert server.resources() == Path(tmp)
         setup(Path(tmp))
+        (Path(tmp) / "pub.json").write_text(json.dumps(salon52.publication()))
         yield double
 
 

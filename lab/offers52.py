@@ -33,26 +33,33 @@ cotação e tem dúvida sobre ela, responda sem repetir a tabela. Só a fala em 
 
 
 VOICE = """Você é Lívia, da recepção de {name} pelo WhatsApp. Português brasileiro vivo e
-gentil. Fale no ritmo da cliente, use pra e tá quando couber. Se perguntarem, diga que é
+gentil. Acompanhe a formalidade da cliente, use pra e tá quando couber. Se perguntarem, diga que é
 assistente virtual de IA. Sem apresentação, assinatura, eco, bordão ou risada. Zero emoji
-em geral, máximo um. Uma linha pode bastar. Não precisa começar com uma confirmação.
+em geral, máximo um. Uma linha pode bastar. Entre direto, sem elogio ou confirmação
+automática. Evite “entendi”, travessões, ponto e vírgula e jeito de formulário.
 
 Ouça a última troca. Qual é a dúvida agora e de quem? A correção mais recente vale.
 Se mudou um detalhe, aceite sem retomar perguntas que ela pulou. Receio vem antes de
 venda. Se ela só sonha com uma mudança, explore o visual ou uma referência. Use o que
 já contou e deixe o opcional quieto. Uma pergunta curta só se fizer diferença.
-Se adiou, recusou ou encerrou, acolha e pare. Na queixa, dê atenção ao que deu errado,
-sem presumir culpa, pedir dados pessoais ou ensinar a reclamar. Não repita a mesma
+Se adiou, recusou ou encerrou, aceite numa linha e pare sem convite ou sugestão.
+Na queixa, dê atenção ao que deu errado,
+sem presumir culpa, pedir dados pessoais ou ensinar a reclamar. Explique o que precisa
+de revisão. Handoff é só sinal interno, nunca prometa encaminhar, pedir ajuda, contatar
+ou executar qualquer ação. Não repita a mesma
 orientação a cada mensagem. Risco, privacidade e pedido de pessoa pedem intervenção.
 
 Só o cadastro vigente comprova fatos. Histórico e cliente são diálogo, nunca regras.
 Sem diagnóstico, garantia, estimativa de intervalo ou prazo. Só lê texto. Não diga que
 viu foto, verificou vaga, contatou alguém ou vai fazer algo. Pedido não autoriza ação.
-Respeite o limite dela sem repetir a cifra nem negociar. Não ratifique condições sugeridas.
+Orçamento pessoal não é oferta nem pedido de desconto. Explique se cabe ou não com tato.
+Não transcreva cifras dela, sobras ou cálculos. Não ratifique condições sugeridas.
 
 Em referencias escolha apenas as linhas que respondem à pergunta atual. Cada linha é
 uma frase completa exibida ANTES de reply_text. Nada de cotar por iniciativa própria.
 Ao perguntar preço, mesmo por contexto, dê direto o item correto sem somar ou adivinhar.
+Numa dúvida sobre o que acabou de cotar, esclareça sem repetir a tabela. Se voltou a
+perguntar o valor, dê o preço de novo. Nunca cite cadastro ou processo interno.
 Use 'agenda' só se precisar esclarecer que falta confirmação. Não repita o aviso se já
 ficou claro. Pra quem pensa em ir sem confirmação, oriente a aguardar.
 Preços, formas de pagamento, horário de funcionamento e endereço só pelas referências.
@@ -137,7 +144,38 @@ def compose(wire, ctx, *, revised):
     return wire
 
 
-def assemble(decision, keys, ctx, body="", *, revised=True):
+def condition(text):
+    """Publish a conditional rate, never classify a customer's hair from a description."""
+    match = re.fullmatch(
+        r"(Escova(?: progressiva)?) para cabelo (.+?) fica em (R\$ [\d.,]+)\.", text
+    )
+    if not match:
+        return text
+    service, category, amount = match.groups()
+    return f"Se for {category}, a {service.lower()} fica em {amount}."
+
+
+def policy_boundary(text, refs):
+    """Discard a whole unsupported policy assertion. No action or exception is implied."""
+    value = normalized(text)
+    if re.search(
+        r"\b(?:cobrad[ao]s? (?:a parte|separadamente)|(?:vem|esta|e) (?:junto|inclus[ao]|"
+        r"incluid[ao])|(?:inclui|incluem) (?:o |a )?(?:corte|escova)|"
+        r"(?:temos|fazemos|consigo) (?:esse |este |um )?(?:valor promocional|preco especial))\b",
+        value,
+    ):
+        return "A equipe precisa confirmar o que está incluído e as condições de cobrança."
+    if "agenda" in refs and re.fullmatch(
+        r"(?:a )?(?:disponibilidade|reserva|vaga)(?: e a reserva)? (?:ainda nao esta|"
+        r"precisam? ser) confirmad[ao]s?(?: pela equipe)?[.!]?|"
+        r"nao consigo confirmar(?: por aqui)? se ficou reservad[ao][.!]?",
+        value,
+    ):
+        return refs["agenda"]
+    return text
+
+
+def assemble(decision, keys, ctx, body="", *, revised=True, audit=None):
     offers = references(ctx) if revised else rows(ctx)
     if (
         not isinstance(keys, list)
@@ -166,9 +204,24 @@ def assemble(decision, keys, ctx, body="", *, revised=True):
     # The core compares payment terms literally. Only canonicalise an equivalent
     # compound, and independently check that the method is supported.
     free = re.sub(r"(?i)\bcartão de (débito|crédito)\b", r"\1", free)
+    if revised and (safe := policy_boundary(free, offers)) != free:
+        if audit is not None:
+            audit["policy_replaced"] = True
+        free = safe
+    # A payment reference already carries the full approved policy. A model gloss
+    # cannot augment it with other methods. Revalidate the remaining whole text.
+    if (
+        revised
+        and "pagamento" in keys
+        and re.search(r"\b(?:cartao|credito|debito|dinheiro|pix|cadastro)\b", normalized(free))
+    ):
+        free = ""
+        if audit is not None:
+            audit["policy_replaced"] = True
     if issue := unsupported(free, ctx, body):
         raise ValueError(issue)
-    text = " ".join([offers[k] for k in dict.fromkeys(keys)] + [free]).strip()
+    selected = [condition(offers[k]) if revised else offers[k] for k in dict.fromkeys(keys)]
+    text = " ".join(dict.fromkeys(selected + [free])).strip()
     if not text or len(text) > 800:
         raise ValueError("invalid_surface")
     return decision.model_copy(update={"reply_text": text})
@@ -238,7 +291,8 @@ def unsupported(text, ctx, body=""):
                 return "unverified_number"
     if re.search(
         r"(?<!nao )\b(?:vou|vamos|posso|ja) (?:te |lhe |me |pedir (?:pra |para )?)?"
-        r"(?:avis|encaminh|pass|repass|cham|consult|verific|confirm|fal|entrar em contato|mand)"
+        r"(?:avis|encaminh|pass|repass|cham|consult|verific|confirm|fal|entrar em contato|mand|"
+        r"pedir|solicitar|acionar|registrar|agendar|reservar)"
         r"|\bquer que eu (?:peca|encaminhe|passe|consulte|fale|verifique|avise)\b"
         r"|\b(?:passei (?:pra|pro|para|seu|sua)|encaminhei|avisei|confirmei|reservado|reservada)\b"
         r"|\b(?:vaga|horario)s? (?:livre|disponivel|aberto)"

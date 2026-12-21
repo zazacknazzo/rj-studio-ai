@@ -31,3 +31,9 @@ RJ-5.2.2 preserva a validação de dinheiro, reconhece duplicata integral, separ
 ## CP3b
 
 CP3a confirmado 4c7738c. A representação comercial de RJ-5.2.3 abrange políticas do cadastro, disponibilidade pendente, funcionamento e endereço. Uma extensão de segurança local encaminha pedidos explícitos para conversar com alguém, inclusive em particular. O comportamento padrão do núcleo permanece inalterado. 37 testes focados passaram. Resta um resultado negativo importante no replay P18, compromisso de pedir atenção sem autorização do núcleo. Além disso H03 interrompeu uma conta particular prudencialmente. Não recomendar esta revisão. Repetir python -m pytest lab/test_offers52.py e testar a separação entre linguagem e compromisso em toda a trajetória.
+
+## CP3c
+
+CP3b confirmado 322c872. RJ-5.2.4 reforçou limites contra promessas e reabriu a pauta de orçamento sem perder a pergunta de preço. H03 trouxe uma nova falha de inclusão de escova. Em RJ-5.2.5 a oferta por referência é condicional no tamanho, a declaração de inclusão ou exclusão sem evidência é descartada e o controle preserva apenas a política de pagamento vinculada. Sem modificação no pedido entre essas duas revisões. 677 testes focados, 108 trajetórias por versão com 40 fatos, 45 microcasos no fluxo novo, Chrome com transporte falso em dois tamanhos, ruff, pip check e diff verificados. A prova concorrente do último saldo com timeout guardou uma única reserva.
+
+Revisão independente de H03 notou risco de confirmar onde uma terceira pessoa pretende pagar. Próximo comando python -m pytest lab/test_offers52.py. Rever condição de pagamento, fazer última verificação de paridade, salvar as medições e concluir o acesso no Mac. Manter a rodada original no relatório.
