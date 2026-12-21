@@ -165,6 +165,14 @@ def policy_boundary(text, refs):
         value,
     ):
         return "A equipe precisa confirmar o que está incluído e as condições de cobrança."
+    if re.search(
+        r"\b(?:acerta|acertar|pagar?|paga|pagamento) (?:direto |so )?"
+        r"(?:no salao|la|ai|aqui|na hora|depois|no dia|na saida)\b",
+        value,
+    ):
+        return "A equipe precisa confirmar as condições de pagamento."
+    if re.search(r"\b(?:a revisao|a avaliacao) pode (?:partir|ser feita|comecar)\b", value):
+        return "A equipe precisa avaliar seu caso."
     if "agenda" in refs and re.fullmatch(
         r"(?:a )?(?:disponibilidade|reserva|vaga)(?: e a reserva)? (?:ainda nao esta|"
         r"precisam? ser) confirmad[ao]s?(?: pela equipe)?[.!]?|"
@@ -220,6 +228,15 @@ def assemble(decision, keys, ctx, body="", *, revised=True, audit=None):
             audit["policy_replaced"] = True
     if issue := unsupported(free, ctx, body):
         raise ValueError(issue)
+    # The same published notice is often selected on each turn of one exchange.
+    # Retain it if it is the whole answer. Never suppress a veto or a handoff.
+    seen = any(
+        t.role == "ai_attendant" and offers.get("agenda", "") in t.body for t in ctx.history[-6:]
+    )
+    if revised and seen and "agenda" in keys and free:
+        keys = [k for k in keys if k != "agenda"]
+        if audit is not None:
+            audit["repeated_policy"] = True
     selected = [condition(offers[k]) if revised else offers[k] for k in dict.fromkeys(keys)]
     text = " ".join(dict.fromkeys(selected + [free])).strip()
     if not text or len(text) > 800:

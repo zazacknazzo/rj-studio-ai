@@ -17,7 +17,7 @@ METRICS = (
     "output_tokens",
     "reasoning_tokens",
 )
-GROUPS = ("first", "dev", "adaptive", "final", "release", "rc", "ready")
+GROUPS = ("first", "dev", "adaptive", "final", "release", "rc", "ready", "check")
 
 
 def read():
@@ -30,7 +30,7 @@ def read():
                   order by t.rowid"""):
             name = r["name"]
             if not re.fullmatch(
-                r"(?:first|dev|adaptive|final|release|rc|ready)-[A-F]-(?:P\d+|[HM]\d+)", name
+                r"(?:first|dev|adaptive|final|release|rc|ready|check)-[A-F]-(?:P\d+|[HM]\d+)", name
             ):
                 raise ValueError("unreviewed dataset")
             row = dict(r)

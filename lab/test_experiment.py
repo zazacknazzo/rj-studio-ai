@@ -38,9 +38,21 @@ class Double(ResponsesDouble):
             extra["referencias"] = getattr(self, "offers", [])
         if "mudancas" in fields:
             extra["mudancas"] = getattr(self, "changes", [])
+        if getattr(self, "native", None):
+            extra.update(
+                {
+                    key: self.native[key]
+                    for key in (
+                        "intents",
+                        "next_action",
+                        "uncertainty",
+                        "handoff",
+                        "handoff_reason",
+                    )
+                }
+            )
         data["output"][0]["content"][0]["text"] = json.dumps(
             dict(
-                **extra,
                 intents=["other"],
                 next_action="answer_only",
                 reply_text=self.reply,
@@ -48,6 +60,7 @@ class Double(ResponsesDouble):
                 handoff=False,
                 handoff_reason=None,
             )
+            | extra
         )
         return httpx.Response(200, json=data)
 

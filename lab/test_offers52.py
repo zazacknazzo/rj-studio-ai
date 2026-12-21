@@ -225,3 +225,32 @@ def test_payment_binding_discards_unapproved_gloss(salon):  # noqa: F811
             salon.reply = msg
             t = simulate(db, salon, "V5.2", ["aceita cartão?"])["turns"][0]
             assert t["answer"] == "Aceitamos Pix e débito." and t["trace"]["policy_replaced"]
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        "Tudo bem, então fica só o corte e ela acerta direto no salão.",
+        "A revisão pode partir do seu relato.",
+        "Ela pode pagar no dia.",
+    ],
+)
+def test_no_assumed_payment_or_review_procedure(salon, draft):  # noqa: F811
+    salon.reply = draft
+    with closing(server.connect()) as db:
+        t = simulate(db, salon, "V5.2", ["vou ver com ela"])["turns"][0]
+        assert t["trace"].get("policy_replaced") and t["answer"] != draft
+        assert not t["issue"]
+
+
+def test_agenda_remains_if_only_reference(salon):  # noqa: F811
+    salon.reply = "."
+    salon.offers = ["agenda"]
+    with closing(server.connect()) as db:
+        state = simulate(db, salon, "V5.2", ["alguém confirma?", "mas tá certo já?"])
+        first, second = state["turns"]
+        assert first["answer"] == second["answer"] and not second["issue"]
+        salon.reply = "Aguarde a confirmação por favor."
+        server.send(db, state["cid"], "V5.2", "então posso ir?", "double")
+        last = server.state(db, state["cid"])["turns"][-1]
+        assert last["trace"]["repeated_policy"] and last["answer"] == salon.reply
