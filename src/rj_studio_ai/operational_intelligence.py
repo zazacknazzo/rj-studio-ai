@@ -149,7 +149,7 @@ def trace_recorder(versions, scope):
             {
                 "knowledge_version": context.knowledge_version,
                 "personality_version": context.personality_version,
-                "intents": [i.value for i in decision.intents] if decision is not None else [],
+                "intents": [i.value for i in getattr(decision, "intents", ())],
                 "selected_facts": [
                     {"id": f.id, "statement": f.statement, "source": f.source}
                     for f in context.knowledge
@@ -171,7 +171,9 @@ def trace_recorder(versions, scope):
                 ),
                 "response_mode": context.response_mode,
                 "factual_verification": "not_performed" if native else "constrained",
-                "model_declared_refs": list(decision.knowledge_refs) if native and decision else [],
+                "model_declared_refs": list(getattr(decision, "knowledge_refs", ()))
+                if native
+                else [],
                 "finalized_knowledge_refs": list(decision.knowledge_refs)
                 if decision and not native
                 else [],

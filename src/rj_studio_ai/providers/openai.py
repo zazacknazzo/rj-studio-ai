@@ -17,6 +17,7 @@ from rj_studio_ai.generation import (
 )
 from rj_studio_ai.llm_decision import (
     MAX_OUTPUT_TOKENS,
+    PlainReply,
     StructuredDecisionValidationError,
     validate_llm_decision,
 )
@@ -28,6 +29,7 @@ from rj_studio_ai.providers.openai_contract import (
     response_decision_proposal,
     response_request,
     response_status,
+    response_text,
 )
 
 
@@ -98,15 +100,17 @@ class OpenAIReplyGenerator:
                     error_code = "invalid_provider_response"
                 elif response_status(data) != "completed":
                     error_code = "provider_incomplete"
+                elif context.business_name is not None and context.response_mode == "llm":
+                    text = response_text(data)
+                    if (
+                        not isinstance(text, str)
+                        or not text.strip()
+                        or text.lstrip().startswith(("{", "[", "```"))
+                    ):
+                        raise ValueError("invalid_prose")
+                    decision = PlainReply(reply_text=text)
                 else:
                     proposal = response_decision_proposal(data)
-                    clarification = None
-                    if (
-                        context.business_name is not None
-                        and context.response_mode == "llm"
-                        and isinstance(proposal, dict)
-                    ):
-                        clarification = proposal.pop("clarification", None)
                     if context.response_mode == "llm":
                         proposal = native_proposal(proposal)
                     decision = validate_llm_decision(
@@ -116,12 +120,6 @@ class OpenAIReplyGenerator:
                         },
                         allow_unverified_prose=context.response_mode == "llm",
                     )
-                    if isinstance(clarification, str) and 0 < len(clarification) <= 180:
-                        from rj_studio_ai.grounding import QuotedDecision
-
-                        decision = QuotedDecision(
-                            **decision.model_dump(), clarification=clarification
-                        )
         except (TimeoutError, httpx.TimeoutException):
             error_type, error_code = GenerationTimeout, "provider_timeout"
         except httpx.HTTPError:

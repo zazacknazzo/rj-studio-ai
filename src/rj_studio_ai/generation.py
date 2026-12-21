@@ -2,7 +2,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol
 
 from rj_studio_ai.domain import AIReply, InboundMessage
-from rj_studio_ai.llm_decision import Intent, LLMDecision, UncertaintyLevel
+from rj_studio_ai.llm_decision import Intent, LLMDecision, PlainReply, UncertaintyLevel
 
 if TYPE_CHECKING:
     from rj_studio_ai.conversation_context import ConversationContext
@@ -29,7 +29,7 @@ class GenerationMetric:
 
 @dataclass(frozen=True, slots=True)
 class GeneratedReply:
-    decision: LLMDecision
+    decision: LLMDecision | PlainReply
     metric: GenerationMetric | None = None
     # Only deterministic application configuration/test fixtures may set this.
     # LLM adapters return an untrusted decision and leave this unset.

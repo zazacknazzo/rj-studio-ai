@@ -7,6 +7,7 @@ from collections import Counter
 from contextlib import AsyncExitStack, ExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 import anyio
 import httpx
@@ -39,6 +40,7 @@ class MigrationRequired(ValueError):
 
 
 class ChannelSettings(YCloudSettings):
+    openai_reasoning_effort: Literal["low"] = "low"
     # An upgraded audience uses a new revision over the original financial ledger.
     ledger_owner: str | None = Field(default=None, repr=False, exclude=True)
     audience_epoch: int = Field(default=0, strict=True, ge=0, le=2147483647)

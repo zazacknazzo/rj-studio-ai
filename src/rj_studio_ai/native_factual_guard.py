@@ -38,6 +38,8 @@ _WORD_MONEY = re.compile(
 _CONFIRMATION = re.compile(
     r"\b(?:tenho|tem|temos|ha) (?:uma? )?(?:vaga|horario)s? "
     r"(?:livre|disponivel|amanha|hoje|as? \d)\b"
+    r"|(?<!nao )\b(?:vi|analisei|avaliei|recebi) (?:a |sua |a sua |essa )?(?:foto|imagem)\b"
+    r"|(?<!nao )\b(?:consultei|conferi|verifiquei|chequei|olhei) (?:a |nossa |a nossa )?agenda\b"
     r"|\b(?:agendei|reservei|remarquei|cancelei|reservamos|temos vaga|temos horario|pode vir)\b"
     r"|\b(?:vaga|horario|agendamento|reserva|cancelamento|alteracao|pagamento|pix|reembolso)\b"
     r"[^.!?;\n]{0,55}\b(?:confirmad\w*|reservad\w*|agendad\w*|garantid\w*|disponiv(?:el|eis)|"
@@ -88,6 +90,7 @@ def _money(text):
 # Exact expressions for checking availability, never a general exception for
 # sentences containing a question or a negation.
 _PENDING_SLOT = re.compile(
+    r"\b(?:ainda )?nao (?:tenho|temos) (?:uma? )?(?:vaga confirmada|horario confirmado)\b|"
     r"\b(?:verificar|checar|consultar|confirmar) se (?:temos|ha) "
     r"(?:horarios?|vagas?)(?: disponiveis| disponivel)?\b"
     r"|\b(?:horario|agendamento) (?:ainda )?nao esta confirmado\b"
@@ -97,7 +100,8 @@ _PENDING_SLOT = re.compile(
     r"|\b(?:ver|conferir|olhar|saber) se temos (?:horario|vaga)\b"
     r"|\b(?:ver|consultar|checar|verificar|conferir) (?:qual|quais) "
     r"(?:horarios?|vagas?) (?:temos|tem|esta|estao) disponive(?:l|is)\b"
-    r"|\b(?:horario|vaga|agendamento) (?:ainda )?nao (?:foi|esta) (?:confirmad[oa]|reservad[oa])\b"
+    r"|\b(?:horario|vaga|agendamento|reserva) (?:ainda )?nao (?:foi|esta) "
+    r"(?:confirmad[oa]|reservad[oa])\b"
 )
 _TOTAL = re.compile(r"\b(?:total|ao todo|juntos|juntas|somando|soma|os dois|as duas|combinados)\b")
 _FLOOR = re.compile(r"\b(?:a partir de|no minimo|desde)\s*$")
@@ -356,18 +360,13 @@ CORRECTIONS = {
     "unsupported_inclusion": "A inclusão não está comprovada. Expresse a dúvida sem presumir.",
     "unsupported_team_action": "Não ofereça nem relate contato com a equipe.",
     "internal_process": "Explique a incerteza sem mencionar processos internos.",
-    "unrequested_topic": "Apenas cumprimente, sem retomar serviços.",
 }
 
 
 def contextual_issue(text, history, message):
-    from rj_studio_ai.native_quote import greeting_only, root_question
+    from rj_studio_ai.native_quote import root_question
 
     value = normalized(text)
-    if greeting_only(message) and re.search(
-        r"\b(?:corte|luzes|mechas|progressiva|orcamento|retomar|continuar|agendar)\b", value
-    ):
-        return "unrequested_topic"
     if root_question(history, message) and _money(value):
         return "ambiguous_service_price"
     return None

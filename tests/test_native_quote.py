@@ -258,7 +258,9 @@ def test_no_old_quote_or_unconfirmed_combination():
     for customer in ("Oi, tudo bem?", "bom dia Lu\ntudo bem?"):
         assert combined_quote(ctx.knowledge, ctx.history, customer) is None
         assert not finish("Oi, tudo bem por aí?", ctx, customer).handoff
-        assert finish("Oi! Vamos continuar vendo as luzes?", ctx, customer).handoff
+        # Mentioning a service is an editorial choice, never a reason for human review.
+        assert not finish("Oi! Quer falar sobre corte?", ctx, customer).handoff
+        assert finish("Oi! Os dois juntos ficam R$ 160.", ctx, customer).handoff
     ctx = salon_context()
     for customer in ("raiz, progressiva, qto sai?", "retocar raiz e fazer o pé"):
         assert combined_quote(ctx.knowledge, (), customer) is None

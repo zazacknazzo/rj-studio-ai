@@ -12,10 +12,10 @@ from psycopg import sql
 from rj_studio_ai.application import MessageResponder, RetryableWebhookError
 from rj_studio_ai.channel_lifecycle import apply_pending_lifecycle
 from rj_studio_ai.generation_pause import apply_pending_human_pauses
-from rj_studio_ai.grounding import ReviewedDecision, finalize_reply
+from rj_studio_ai.grounding import finalize_reply
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.livia_persona import institution
-from rj_studio_ai.llm_decision import Intent
+from rj_studio_ai.llm_decision import Intent, PlainReply
 from rj_studio_ai.native_factual_guard import CORRECTIONS
 from rj_studio_ai.waha_safety import WahaSafetyError
 from rj_studio_ai.ycloud_policy import logical_identity
@@ -239,7 +239,7 @@ class ChannelResponder(MessageResponder):
             or not settings.installation_id
             or generated.decision.handoff
             or claim.attempt_count != 1
-            or set(generated.decision.intents)
+            or set(getattr(generated.decision, "intents", ()))
             & {
                 Intent.HUMAN_REQUEST,
                 Intent.COMPLAINT,
@@ -267,14 +267,16 @@ class ChannelResponder(MessageResponder):
         if second.trusted_reply is not None:
             return generated, finalized
         reviewed = finalize_reply(
-            second.decision.model_copy(update={"surface": "agentic"}),
+            second.decision,
             customer_message=message.body,
             context=corrected,
         )
         # Both usage proofs are durable in the journal. A PG processing attempt
         # still owns one metric and at most one outbound. Never store rejected prose.
-        return second, ReviewedDecision(
-            **reviewed.model_dump(),
+        return second, PlainReply(
+            reply_text=reviewed.reply_text,
+            handoff=reviewed.handoff,
+            handoff_reason=reviewed.handoff_reason,
             guard_code=getattr(reviewed, "guard_code", None),
             initial_guard=finalized.guard_code,
         )
