@@ -111,6 +111,18 @@ export class YCloudGate {
       const previous=state.audience_revision;
       const pinned=state.policy && state.policy.scope===this.env.INSTALLATION_SCOPE &&
         state.limit_microbrl===ceiling && ceiling>0 && ceiling<=30000000;
+      if (c.action==='review_prices') {
+        const review={sha256:'12badd689a4519c902070d5af095ee1c7fc1ba41e383838557c395c6b688151b',valid_until:Date.UTC(2027,0,21)};
+        if (!isolated || !c.operator || !pinned || state.active || state.revoked || !state.service ||
+            state.price_review || c.policy_id!==state.policy.id || c.expected_revision!==state.revision ||
+            c.period!==month || c.service_total!==budget.submissions+
+              (state.service.period===month ? state.service.used : 0) ||
+            c.service_total>=1000 || now<Date.UTC(2026,11,21) || now>=review.valid_until ||
+            canonical(c.review)!==canonical(review)) return new Response('',{status:409});
+        state.price_review=review;
+        state.revision++;
+        c.action='status';
+      }
       if (c.action==='transition') {
         if (!isolated || !c.operator || !pinned || state.revoked || state.active || !state.service ||
             this.env.PILOT_ROSTER!==undefined || (!previous && state.pilot_roster) ||
@@ -235,7 +247,7 @@ export class YCloudGate {
         if (state.audience_authorization && c.audience_authorization_id!==state.audience_authorization.id)
           return new Response('',{status:409});
         if (state.revoked || (state.policy
-          ? now>=state.policy.monthly_budget.valid_until || c.policy_id!==state.policy.id ||
+          ? now>=(state.price_review?.valid_until ?? state.policy.monthly_budget.valid_until) || c.policy_id!==state.policy.id ||
             budget.reserved_microbrl>=ceiling || budget.models>=1000 || budget.submissions>=1000
           : now >= Number(this.env.DEADLINE_MS) || state.models >= 20))
           return new Response('', {status:409});
@@ -272,7 +284,7 @@ export class YCloudGate {
             state.audience_authorization || state.audio_authorization ||
             c.scope!==state.policy.scope || c.policy_id!==state.policy.id ||
             c.expected_revision!==state.revision || c.expected_submissions!==state.submissions ||
-            now>=state.policy.monthly_budget.valid_until || budget.reserved_microbrl>=ceiling ||
+            now>=(state.price_review?.valid_until ?? state.policy.monthly_budget.valid_until) || budget.reserved_microbrl>=ceiling ||
             ![c.identity,c.digest,c.actor].every(v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)) ||
             await tx.get('manual:'+c.identity)) return new Response('',{status:409});
         await tx.put('manual:'+c.identity,{digest:c.digest,actor:c.actor,consumedAt:now,...(pilotGrant||{})});
@@ -284,7 +296,7 @@ export class YCloudGate {
         if (state.audience_authorization && c.audience_authorization_id!==state.audience_authorization.id)
           return new Response('',{status:409});
         if (!state.active || state.revoked ||
-            (state.policy ? c.policy_id!==state.policy.id || now>=state.policy.monthly_budget.valid_until
+            (state.policy ? c.policy_id!==state.policy.id || now>=(state.price_review?.valid_until ?? state.policy.monthly_budget.valid_until)
                           : now>=Number(this.env.DEADLINE_MS) || c.policy_id) ||
             !/^[a-f0-9-]{32,64}$/.test(c.identity) || !/^[a-f0-9]{64}$/.test(c.digest))
           return new Response('', {status:409});
@@ -333,7 +345,7 @@ export class YCloudGate {
         usage_settlement_profile:'openai-sol-20261202-confirmed-v1',
         ...(usageSettlement ? {usage_settlement:usageSettlement} : {}),
         active:state.active && !state.revoked && (state.policy
-          ? now<state.policy.monthly_budget.valid_until : now<Number(this.env.DEADLINE_MS)),
+          ? now<(state.price_review?.valid_until ?? state.policy.monthly_budget.valid_until) : now<Number(this.env.DEADLINE_MS)),
         deadline:state.policy ? null : Number(this.env.DEADLINE_MS),
         monthly_ai_budget:state.policy ? {...budget,
           gross_reserved_microbrl:budget.reserved_microbrl+(budget.released_microbrl||0),

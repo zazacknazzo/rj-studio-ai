@@ -25,6 +25,14 @@ MONTHLY_SUBMISSION_CAP = 1000
 MAX_OUTPUT_TOKENS = 8192
 
 
+# A dated review of the same conservative tariff, independent of the original grant.
+PRICE_REVIEW = {
+    "sha256": "12badd689a4519c902070d5af095ee1c7fc1ba41e383838557c395c6b688151b",
+    "valid_until": int(datetime(2027, 1, 21, tzinfo=UTC).timestamp() * 1000),
+}
+REVIEW_AT = int(datetime(2026, 12, 21, tzinfo=UTC).timestamp() * 1000)
+
+
 def logical_identity(provider_message_id):
     # Matches the original external model keys; changing policy cannot rearm them.
     return hashlib.sha256(("ycloud:" + provider_message_id).encode()).hexdigest()
@@ -131,6 +139,7 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
         super().__init__(*args, **kwargs)
 
     def _state(self):
+        self.price_review = None
         self.manual_attempts = {}
         self.manual_accepted = {}
         self.model_reservations, self.confirmations, self.credits = {}, {}, {}
@@ -145,7 +154,27 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
 
     def _after_entry(self, entry):
         kind = entry["kind"]
-        if kind in ("manual_start", "manual_accepted"):
+        if kind == "ycloud_price_review":
+            if (
+                self.price_review
+                or not self.paused
+                or self.unresolved
+                or self.policy_revoked
+                or not self.persistent_policy
+                or not self.monthly_budget
+                or entry["review"] != PRICE_REVIEW
+                or entry["policy_id"] != self.persistent_policy["id"]
+                or not max(self.budget_last_at, REVIEW_AT)
+                <= entry["at"]
+                < PRICE_REVIEW["valid_until"]
+                or entry["control_revision"] != self.control_revision
+            ):
+                raise WahaSafetyError("price_review_invalid")
+            self.price_review = dict(PRICE_REVIEW)
+            self.monthly_budget = dict(self.monthly_budget, valid_until=PRICE_REVIEW["valid_until"])
+            self.budget_last_at = entry["at"]
+            self.control_revision += 1
+        elif kind in ("manual_start", "manual_accepted"):
             key = entry.get("key", "")
             if not re.fullmatch("[a-f0-9]{64}", key) or self.persistent_policy is None:
                 raise WahaSafetyError("invalid_manual_key")

@@ -296,7 +296,9 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
                     return
                 possible = c.execute(
                     "SELECT COUNT(*) FROM outbound_deliveries d WHERE d.provider='ycloud' "
-                    "AND d.state IN ('pending','retryable','sending','unknown','failed')"
+                    "AND (d.state IN ('sending','unknown','failed') OR "
+                    "(?='provider_authentication' AND d.state IN ('pending','retryable')))",
+                    (error,),
                 ).fetchone()[0]
             if not possible:
                 journal.retire_finished_unknown_model(identity)

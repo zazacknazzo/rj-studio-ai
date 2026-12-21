@@ -1,0 +1,13 @@
+{
+  "checked_utc": "2026-12-21",
+  "valid_until_utc": "2027-01-21T00:00:00Z",
+  "model": "gpt-6.1-sol",
+  "tier": "standard",
+  "max_input": 128000,
+  "usd_per_million": {"input": 2, "cached": 0.10, "write": 2.50, "output": 10},
+  "reservation_usd_per_million": {"input": 5, "output": 10},
+  "brl_per_usd_with_margin": 12,
+  "max_company_brl": 30,
+  "free_service_per_number_month": 1000,
+  "sources": ["https://developers.openai.com/api/docs/models/gpt-6.1-sol", "https://www.ycloud.com/pricing"]
+}

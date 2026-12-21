@@ -290,6 +290,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
                             alert = monthly.get("alert_percent", 0)
                             data["real"]["monthly"] = {
                                 "period": monthly["period"],
+                                "valid_until": monthly["valid_until"],
                                 "reserved": used,
                                 "limit": limit,
                                 "available": bool(monthly["available"]),

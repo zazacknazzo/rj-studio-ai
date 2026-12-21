@@ -149,6 +149,7 @@ def test_operational_context_does_not_imply_availability(panel, monkeypatch):
         monkeypatch.setattr(app, "overview", overview)
         monthly = dict(
             period="2026-12",
+            valid_until=1798848000000,
             reserved_microbrl=16_000_001,
             limit_microbrl=20_000_000,
             available=True,
@@ -174,11 +175,21 @@ def test_operational_context_does_not_imply_availability(panel, monkeypatch):
             real = client.get("/api/state").json()["real"]
             assert not real["active"]
             assert real["monthly"] == dict(
-                period="2026-12", reserved=16.000001, limit=20, available=True, alert=80
+                period="2026-12",
+                valid_until=1798848000000,
+                reserved=16.000001,
+                limit=20,
+                available=True,
+                alert=80,
             )
             monthly.update(reserved_microbrl=20_000_000, available=False, alert_percent=100)
             assert client.get("/api/state").json()["real"]["monthly"] == dict(
-                period="2026-12", reserved=20, limit=20, available=False, alert=100
+                period="2026-12",
+                valid_until=1798848000000,
+                reserved=20,
+                limit=20,
+                available=False,
+                alert=100,
             )
         finally:
             company.external_channel = None

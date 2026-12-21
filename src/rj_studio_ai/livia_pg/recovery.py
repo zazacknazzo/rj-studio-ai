@@ -41,6 +41,8 @@ def manual_blocked(db, journal):
 
 def reconciled(store, remote, *, activating=False):
     journal = store.journal
+    if remote.get("price_review") != getattr(journal, "price_review", None):
+        return False
     if not pilot.matches(store.settings, journal.scope, remote) or (
         pilot.supervised(store.settings) and not pilot.valid(store.settings)
     ):
@@ -92,3 +94,65 @@ def reconciled(store, remote, *, activating=False):
         and 0 <= external.get("submissions", -1) < budget["monthly_submission_cap"]
         and 0 <= external.get("models", -1) < budget["monthly_model_cap"]
     )
+
+
+def renew_prices(store, evidence, *, service_total):
+    """Operator maintenance only. A lost receipt is recovered by reading status."""
+    from hashlib import sha256
+
+    from rj_studio_ai.ycloud_policy import PRICE_REVIEW, REVIEW_AT
+
+    j = store.journal
+    with j.lock:
+        j.refresh()
+        now = j.budget_clock()
+        remote = store.witness.command("status")
+        budget = j.monthly_budget_status()
+        external = remote["monthly_ai_budget"]
+        service = remote["service"]
+        prior = service["used"] if service["period"] == budget["period"] else 0
+        if (
+            not j.paused
+            or j.unresolved
+            or j.policy_revoked
+            or j.price_review
+            or not installation_matches(store)
+            or not store.settings.free_service_verified
+            or not pilot.matches(store.settings, j.scope, remote)
+            or not 0 < j.company_limit <= 30_000_000
+            or not max(REVIEW_AT, j.budget_last_at) <= now < PRICE_REVIEW["valid_until"]
+            or sha256(evidence).hexdigest() != PRICE_REVIEW["sha256"]
+            or remote["active"]
+            or remote["revoked"]
+            or remote["policy"] != j.persistent_policy
+            or external["period"] != budget["period"]
+            or type(service_total) is not int
+            or external["limit_microbrl"] != j.company_limit
+            or external["reserved_microbrl"] != budget["reserved_microbrl"]
+            or external["models"] != budget["models_reserved"]
+            or not 0 <= service_total == prior + external["submissions"] < 1000
+        ):
+            raise ValueError("price_review_requires_evidence")
+        if not remote.get("price_review"):
+            remote = store.witness.command(
+                "review_prices",
+                operator=True,
+                expected_revision=remote["revision"],
+                policy_id=j.persistent_policy["id"],
+                period=budget["period"],
+                service_total=service_total,
+                review=PRICE_REVIEW,
+            )
+        if remote.get("price_review") != PRICE_REVIEW or remote["active"]:
+            raise ValueError("price_review_not_confirmed")
+        j.append(
+            dict(
+                kind="ycloud_price_review",
+                review=PRICE_REVIEW,
+                policy_id=j.persistent_policy["id"],
+                at=now,
+                control_revision=j.control_revision,
+                authority_revision=remote["revision"],
+            )
+        )
+        j.refresh()

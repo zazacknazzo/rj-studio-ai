@@ -707,7 +707,7 @@ def test_expiry(salon, monkeypatch):
 
 @pytest.mark.parametrize("salon", ["single"], indirect=True)
 def test_migrate_in_place(salon):
-    from rj_studio_ai.livia_pg import gateway, pilot
+    from rj_studio_ai.livia_pg import maintenance, pilot
     from rj_studio_ai.providers.base import OutboundOutcomeUnknown
 
     lab = salon
@@ -721,15 +721,16 @@ def test_migrate_in_place(salon):
         old = lab.state.store
         w = old.witness
         before = w.command("status")
-        data = json.loads(lab.config.read_text())
-        data.update(
-            ledger_owner=A,
+        data = dict(
             audience_epoch=epoch,
             supervised_pilot=not general,
             general_inbound=general,
             ycloud_participants=people,
         )
-        candidate = gateway.ChannelSettings(**data)
+        request = lab.config.with_name("audience.next")
+        request.write_text(json.dumps(data))
+        request.chmod(0o600)
+        candidate, data = maintenance.prepare(lab.config)
         revision = pilot.transition(old, candidate)
         # Crash before config replacement. Old runtime cannot resume or submit.
         assert not w.command("status")["active"]
@@ -822,3 +823,30 @@ def test_expired_key_retains_reserve(salon, monkeypatch):
     assert lab.ops.post("/ops/activate").status_code == 200
     drain(lab, 1)
     assert not lab.sent
+
+
+def test_price_review(salon):
+    from pathlib import Path
+
+    from rj_studio_ai.livia_pg.recovery import renew_prices
+
+    lab = salon
+    store = lab.state.store
+    evidence = Path("docs/operations/prices-20261221.json").read_bytes()
+    assert post(lab, A, "fee", "Corte") == 204
+    drain(lab, 1)
+    old = store.journal.monthly_budget_status()
+    with pytest.raises(ValueError):
+        renew_prices(store, evidence, service_total=22)
+    assert lab.ops.post("/ops/pause").status_code == 200
+    for doc, n in [(b"wrong", 22), (evidence, 21)]:
+        with pytest.raises(ValueError):
+            renew_prices(store, doc, service_total=n)
+    renew_prices(store, evidence, service_total=22)
+    for resource in (store, store.journal, lab.state.lease):
+        resource.close()
+    lab.boot()
+    new = lab.state.journal.monthly_budget_status()
+    assert new.pop("valid_until") > old.pop("valid_until")
+    assert new == old
+    assert lab.ops.post("/ops/activate").status_code == 200

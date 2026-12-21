@@ -301,6 +301,7 @@ export function operate() {
           ${
             month
               ? `<p>${brl(month.reserved)} em reservas. O valor reservado pode ser diferente do gasto final.</p>
+          ${month.valid_until && month.valid_until - Date.now() <= 7*86400000 ? `<p class="error" role="alert">Revise tarifas e franquia. Validade até ${safe(new Date(month.valid_until).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }))} (Brasília).</p>` : ""}
           ${month.alert || !month.available ? `<p class="error">${!month.available ? "Orçamento bloqueado. Confira o limite e as reservas." : safe(month.alert) + "% do limite reservado."}</p>` : ""}`
               : `<p>${snapshot.operational ? "Reservas e gastos ainda não confirmados." : "Sem cobrança nesta demonstração. Definir um limite não autoriza gastos."}</p>`
           }
