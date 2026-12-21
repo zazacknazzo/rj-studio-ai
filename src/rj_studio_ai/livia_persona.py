@@ -39,7 +39,8 @@ HUMAN_REVIEW_REPLY = "Esse caso precisa de avaliação de uma pessoa da equipe."
 _HANDOFF_TRIGGERS = (
     (
         "explicit_human_request",
-        r"\bfalar com (?:uma? )?(?:atendente )?(?:pessoa|humano|humana|alguem)\b",
+        r"\b(?:falar com|chama|chame|quero|me (?:passa|transfere) (?:pra|para)) "
+        r"(?:(?:uma?|a|o) )?(?:atendente(?: human[oa])?|pessoa|human[oa]|alguem)\b",
     ),
     (
         "personalized_technical_risk",
@@ -48,7 +49,8 @@ _HANDOFF_TRIGGERS = (
     ("alleged_damage", r"\b(?:meu cabelo (?:caiu|quebrou)|cabelo danificado|corte quimico)\b"),
     (
         "payment_problem",
-        r"\b(?:cobrad[oa] duas vezes|cobranca indevida|pagamento duplicado|quero reembolso)\b",
+        r"\b(?:cobrad[oa] duas vezes|cobranca indevida|pagamento duplicado|"
+        r"quero reembolso|paguei duas vezes|cobraram duas vezes|pix em duplicidade)\b",
     ),
     ("legal_threat", r"\b(?:vou processar|meu advogado|procon)\b"),
     ("relevant_complaint", r"\b(?:reclamacao|quero reclamar|foi um desastre)\b"),
@@ -348,6 +350,8 @@ class LiviaPersona:
         """Style is advisory; retain bounded surface, identity and sensitive safety."""
         if not reply_text.strip() or len(reply_text) > 800:
             raise PersonaValidationError("invalid bounded surface")
+        if _emoji_count(reply_text) > 1:
+            raise PersonaValidationError("too many emojis")
         if self.sensitive_surface(customer_message) and _emoji_count(reply_text):
             raise PersonaValidationError("emoji in sensitive context")
         value = _normalize(reply_text)

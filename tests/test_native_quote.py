@@ -234,3 +234,89 @@ def test_full_publication_cannot_mix_a_variant_with_a_different_service_or_condi
 def test_free_text_survives_without_mandatory_question_or_quote(customer, proposal):
     result = finish(proposal, query=customer)
     assert not result.handoff and result.reply_text == proposal
+
+
+def salon_context(*history):
+    statements = [
+        "Coloração de raiz: R$ 113,00. Coloração completa: R$ 171,00.",
+        "Manicure: R$ 33,00. Pedicure: R$ 47,00.",
+        "Escova progressiva: curto, R$ 171,00; médio, R$ 203,00; longo, R$ 257,00.",
+        "Corte feminino: R$ 102,00. Corte masculino: R$ 62,00.",
+    ]
+    return replace(
+        CTX,
+        history=tuple(ConversationTurn("customer", v) for v in history),
+        knowledge=tuple(
+            fact(v).model_copy(update={"id": str(i), "topic": v.split(":")[0]})
+            for i, v in enumerate(statements)
+        ),
+    )
+
+
+def test_no_old_quote_or_unconfirmed_combination():
+    ctx = salon_context("Coloração de raiz e pedicure")
+    for customer in ("Oi, tudo bem?", "bom dia Lu\ntudo bem?"):
+        assert combined_quote(ctx.knowledge, ctx.history, customer) is None
+        assert not finish("Oi, tudo bem por aí?", ctx, customer).handoff
+        assert finish("Oi! Vamos continuar vendo as luzes?", ctx, customer).handoff
+    ctx = salon_context()
+    for customer in ("raiz, progressiva, qto sai?", "retocar raiz e fazer o pé"):
+        assert combined_quote(ctx.knowledge, (), customer) is None
+        assert not finish("Qual dia seria melhor?", ctx, customer).handoff
+        assert finish("A coloração de raiz custa R$ 113.", ctx, customer).handoff
+    assert not finish("Raiz de coloração ou da progressiva?", ctx, "valor da raiz?").handoff
+    assert finish("Tenho vaga amanhã.", ctx, "algum encaixe?").handoff
+
+
+def test_grouped_prices_and_ranges_keep_conditions():
+    ctx = salon_context("pintar a raiz e fazer o pé")
+    text = "A coloração de raiz custa R$ 113 e o pé R$ 47. Juntos ficam R$ 160."
+    assert finish(text, ctx, "qto?").reply_text == text
+    assert finish(text.replace("160", "161"), ctx, "qto?").handoff
+    assert finish("O pé fica R$ 33.", salon_context(), "valor do pé?").handoff
+    ctx = salon_context("corte feminino e progressiva")
+    text = (
+        "O corte feminino custa R$ 102,00 e a progressiva varia de R$ 171,00 "
+        "a R$ 257,00, conforme o comprimento. Juntos, ficam de R$ 273,00 a R$ 359,00."
+    )
+    assert finish(text, ctx, "qto?").reply_text == text
+    for wrong in (
+        text.replace("359", "360"),
+        text.replace("171", "203"),
+        text.replace("102", "62"),
+    ):
+        assert finish(wrong, ctx, "qto?").handoff
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        "O pé com esmaltação fica R$ 47.",
+        "A pedicure inclui a cutícula.",
+        "A pedicure sai por R$ 47, já com a pintura.",
+        "Vou confirmar isso com a equipe.",
+        "Não temos informação publicada.",
+        "Já falei com a equipe.",
+    ],
+)
+def test_inclusions_and_team_actions_need_evidence(draft):
+    ctx = salon_context()
+    assert finish(draft, ctx, "fazem o pé?").handoff
+    text = "O pé fica R$ 47. Preciso confirmar se inclui a esmaltação."
+    assert finish(text, ctx, "fazem o pé?").reply_text == text
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Me passa pra uma atendente",
+        "Quero um humano",
+        "Cobraram duas vezes",
+        "Quero reclamar",
+        "Meu cabelo quebrou",
+        "Está ardendo",
+        "Preciso remarcar",
+    ],
+)
+def test_critical_cases_remain_with_people(message):
+    assert finish("Que dia?", salon_context(), message).handoff

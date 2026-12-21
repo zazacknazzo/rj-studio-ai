@@ -80,7 +80,34 @@ class BudgetedOpenAI:
     def is_configured(self):
         return self.generator.is_configured()
 
-    def generate(self, message, *, context, remaining_budget):
+    def generate(self, message, *, context, remaining_budget, correction_check=None):
+        if correction_check is None:
+            if getattr(context, "correction", ""):
+                raise GenerationFailure("correction_authorization_required")
+            return self._generate(message, context, remaining_budget)
+        from copy import copy
+
+        from rj_studio_ai.ycloud_policy import YCloudModelReservation, logical_identity
+
+        accounting = self.reserve_external
+        if not isinstance(accounting, YCloudModelReservation) or not context.correction:
+            raise GenerationFailure("correction_authorization_required")
+        started = monotonic()
+        identity = logical_identity(message.provider_message_id)
+        if not correction_check(False):
+            raise GenerationFailure("generation_authorization_changed")
+        accounting.reconcile(self.journal, only=identity)
+        remaining_budget -= monotonic() - started
+        if remaining_budget < 2 or not correction_check(False):
+            raise GenerationFailure("correction_unavailable")
+        # Never mutate the shared generator or re-use a grant from the first proposal.
+        second = copy(self)
+        second.reserve_external = YCloudModelReservation(
+            accounting.witness, defer_reconciliation=True, correction_check=correction_check
+        )
+        return second._generate(message, context, remaining_budget)
+
+    def _generate(self, message, context, remaining_budget):
         started = monotonic()
         if hasattr(self.reserve_external, "prepare"):
             self.reserve_external.prepare(self.journal)
@@ -102,16 +129,22 @@ class BudgetedOpenAI:
         # UTF-8 request bytes + protocol margin conservatively bound model tokens.
         input_bound = len(json.dumps(wire, ensure_ascii=False).encode()) + 1024
 
+        if context.correction and input_bound > self.settings.llm_input_token_budget:
+            raise GenerationFailure("correction_context_limit")
+
         def reserve(**bounds):
             if hasattr(self.reserve_external, "reserve_local"):
                 return self.reserve_external.reserve_local(self.journal, message, **bounds)
             return self.journal.reserve(**bounds)
 
-        reserve(
-            input_tokens=input_bound,
-            output_tokens=self.settings.openai_max_output_tokens,
-            model=self.settings.openai_model,
-        )
+        with self.journal.lock:
+            if context.correction and not self.reserve_external.check(False):
+                raise GenerationFailure("generation_authorization_changed")
+            reserve(
+                input_tokens=input_bound,
+                output_tokens=self.settings.openai_max_output_tokens,
+                model=self.settings.openai_model,
+            )
         if self.reserve_external is not None:
             try:
                 self.reserve_external(

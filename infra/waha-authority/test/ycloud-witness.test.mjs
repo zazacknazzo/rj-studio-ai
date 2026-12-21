@@ -484,3 +484,71 @@ test('broken pilot configuration never prevents signed emergency or pause',async
     assert.equal((await (await send('emergency')).json()).revoked,true);
   } finally {await mf.dispose();}
 });
+test('migrate under pause',async()=>{
+  const mf=fixture(Date.now()+60000,{INGRESS_MODE:'authority',INSTALLATION_ID:'1'.repeat(32),
+    INSTALLATION_SCOPE:'a'.repeat(64), COMPANY_BRL:'30'});
+  const send=(action,extra={},role='operator')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  try {
+    const p=policy(), grant={policy:p,expected_revision:0,carry:{models:0,submissions:0,microbrl:0},retired:[]};
+    assert.equal((await send('activate')).status,409);
+    assert.equal((await send('configure',{...grant,policy:{...p,scope:'b'.repeat(64)}})).status,409);
+    const result=await (await send('configure',grant)).json();
+    assert.equal(result.monthly_ai_budget.limit_microbrl,30000000);
+    assert.equal(result.monthly_ai_budget.reserved_microbrl,0);
+    const bind={policy_id:p.id,expected_revision:1,period:result.monthly_ai_budget.period,used:27};
+    assert.equal((await send('activate',bind)).status,409);
+    assert.equal((await send('authorize_audience')).status,409);
+    assert.equal((await send('bind_service_allowance',bind,'runtime')).status,403);
+    assert.equal((await send('bind_service_allowance',bind)).status,200);
+    assert.equal((await send('bind_service_allowance',{...bind,used:0,expected_revision:2})).status,409);
+    assert.equal((await send('activate',bind)).status,200);
+    assert.equal((await send('model',reserve(1),'runtime')).status,200);
+    assert.equal((await send('consume',reserve(1),'runtime')).status,200);
+    const a=await (await send('pause')).json();
+    const args={expected_revision:a.revision,models:1,submissions:1,period:bind.period,policy_id:p.id,limit:30000000,reserved:a.monthly_ai_budget.reserved_microbrl};
+    assert.equal((await send('migrate_luna',args,'runtime')).status,403);
+    assert.equal((await send('migrate_luna',{...args,reserved:0})).status,409);
+    const r=await send('migrate_luna',args);
+    assert.equal(r.status,200);
+    const b=await r.json();
+    assert.deepEqual(b.monthly_ai_budget,a.monthly_ai_budget);
+    assert.deepEqual(b.service,a.service);
+    assert.equal(b.active,false);
+    assert.equal((await send('migrate_luna',args)).status,409);
+    assert.equal((await send('activate',bind)).status,200);
+    const req={...reserve(2,100,20),amount_microbrl:420};
+    assert.equal((await send('model',{...req,identity:identity(1)},'runtime')).status,409);
+    assert.equal((await send('model',req,'runtime')).status,200);
+    const second={...req,attempt:2,digest:'e'.repeat(64)};
+    const usage={input_tokens:10,output_tokens:2,total_tokens:12,cached_input_tokens:0,
+                 cache_write_tokens:0,reasoning_tokens:0};
+    const receipt={...req,profile:'openai-luna-20261221-confirmed-v1',usage};
+    assert.equal((await send('model',second,'runtime')).status,409);
+    assert.equal((await send('settle_model',receipt,'runtime')).status,200);
+    for (const attempt of [1,3,'2',null]) {
+      assert.equal((await send('model',{...second,attempt},'runtime')).status,409);
+    }
+    const grants=await Promise.all([send('model',second,'runtime'),send('model',second,'runtime')]);
+    assert.deepEqual(grants.map(r=>r.status).sort(),[200,409]);
+    assert.equal((await send('consume',second,'runtime')).status,409);
+    assert.equal((await send('settle_model',{...receipt,attempt:2},'runtime')).status,409);
+    const proof={...receipt,...second};
+    const settled=await (await send('settle_model',proof,'runtime')).json();
+    assert.equal(settled.usage_settlement.attempt,2);
+    assert.equal(settled.models,3);
+    assert.equal(settled.monthly_ai_budget.reserved_microbrl,args.reserved+48);
+    assert.deepEqual((await (await send('settle_model',proof,'runtime')).json()).monthly_ai_budget,
+                     settled.monthly_ai_budget);
+    assert.equal((await send('consume',req,'runtime')).status,200);
+    assert.equal((await send('model',second,'runtime')).status,409);
+    assert.equal((await send('consume',req,'runtime')).status,409);
+    for (const i of [3,4]) {
+      const item={...req,identity:identity(i)};
+      assert.equal((await send('model',item,'runtime')).status,200);
+      assert.equal((await send('settle_model',{...receipt,...item},'runtime')).status,200);
+      if (i===3) assert.equal((await send('consume',item,'runtime')).status,200);
+      else { await send('pause'); await send('activate',bind); }
+      assert.equal((await send('model',{...item,attempt:2},'runtime')).status,409);
+    }
+  } finally {await mf.dispose();}
+});

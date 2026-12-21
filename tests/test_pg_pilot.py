@@ -1174,3 +1174,95 @@ def test_automatic_luna_keeps_literal_batch_and_single_call(salon):
     assert post(lab, A, "stop", "PARE") == 204
     drain(lab, 1)
     assert lab.state.journal.calls == len(calls) == len(lab.sent) == 2
+
+
+@pytest.mark.parametrize("salon", ["single"], indirect=True)
+@pytest.mark.parametrize("case", ["ok", "invalid", "human", "new", "cap"])
+def test_one_correction(salon, monkeypatch, case):
+    from rj_studio_ai.livia_pg.simulation import Simulator
+    from rj_studio_ai.providers.openai import OpenAIReplyGenerator
+    from rj_studio_ai.ycloud_policy import YCloudModelReservation
+
+    lab = salon
+    witness = lab.state.store.witness
+    original = witness.command
+    journal = lab.state.journal
+    calls = []
+    accepted = "Quais serviços você queria combinar?"
+    rejected = "Tudo fica R$ 9999."
+
+    def exchange(request):
+        wire = json.loads(request.content)
+        calls.append(wire)
+        if len(calls) == 2:
+            assert "Correção única" in str(wire) and rejected not in str(wire)
+        result = Simulator.response(
+            rejected if len(calls) == 1 or case == "invalid" else accepted
+        ).json()
+        result["usage"].update(input_tokens=10, output_tokens=2, total_tokens=12)
+        return httpx.Response(200, json=result)
+
+    def grant(action, **kw):
+        result = original(action, **kw)
+        if action == "model" and kw.get("attempt") == 2:
+            if case == "human":
+                assert post(lab, A, "phone", "Eu continuo", "smb.message.echoes") == 204
+            if case == "new":
+                assert post(lab, A, "next", "Agora queria outra coisa") == 204
+        return result
+
+    if case == "cap":
+        # Set one stable company allowance before the first debit. The first wire
+        # fits exactly, the corrected wire cannot fit even after full credit.
+        reserve = journal.reserve
+
+        def bounded(**kwargs):
+            if not journal.calls:
+                journal.company_limit = kwargs["model_reservation"]["amount_microbrl"]
+                lab.proof.write_text(f"{witness.policy_id}:{journal.company_limit}")
+            return reserve(**kwargs)
+
+        monkeypatch.setattr(journal, "reserve", bounded)
+    monkeypatch.setattr(witness, "command", grant)
+    lab.model.generate = OpenAIReplyGenerator(
+        api_key="synthetic",
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(exchange)),
+    ).generate
+    assert post(lab, A, "one", "Qual o valor?") == 204
+    drain(lab, 1)
+    YCloudModelReservation(witness).reconcile(journal)
+    journal.refresh()
+    remote = original("status")
+    assert journal.calls == remote["models"] == (1 if case == "cap" else 2)
+    assert all(rejected not in str(item) for item in lab.sent)
+    if case == "cap":
+        assert len(journal.credits) == len(calls) == 1
+        assert read(lab)["items"][0]["pending"]
+        return
+    if case in {"human", "new"}:
+        assert len(calls) == 1 and not lab.sent
+        if case == "human":
+            assert read(lab)["items"][0]["paused"]
+        if case == "new":
+            with lab.state.store._connect() as db:
+                assert db.execute(
+                    "SELECT state FROM message_processing ORDER BY inbound_message_id"
+                ).fetchall() == [("suppressed",), ("retryable",)]
+        return
+    assert len(calls) == len(journal.credits) == 2
+    assert (
+        journal.monthly_budget_status()["reserved_microbrl"]
+        == remote["monthly_ai_budget"]["reserved_microbrl"]
+        == 48
+    )
+    assert remote["submissions"] == len(lab.sent) == 1
+    assert read(lab)["items"][0]["pending"] == (case == "invalid")
+    with lab.state.store._connect() as db:
+        assert db.execute("SELECT count(*) FROM conversation_handoffs WHERE active=1").fetchone()[
+            0
+        ] == int(case == "invalid")
+    if case == "ok":
+        assert lab.sent[0]["text"]["body"] == accepted
+    assert post(lab, A, "one", "Qual o valor?") == 204
+    drain(lab, 1)
+    assert journal.calls == 2 and len(lab.sent) == 1

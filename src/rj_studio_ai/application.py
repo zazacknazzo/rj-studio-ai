@@ -178,6 +178,10 @@ class MessageResponder:
             canonical_message, lifecycle, deadline, safe_permanent_failure=True
         )
 
+    def _review_rejection(self, message, claim, context, deadline, generated, finalized):
+        # Only a channel with a dedicated second reservation can opt in.
+        return generated, finalized
+
     def _generate_and_complete(
         self,
         message: InboundMessage,
@@ -262,6 +266,10 @@ class MessageResponder:
                     context=context,
                     appointment_intake=intake_update,
                 )
+                if native and finalized.handoff and getattr(finalized, "guard_code", None):
+                    generated, finalized = self._review_rejection(
+                        message, claim, context, deadline, generated, finalized
+                    )
                 if intake_update is not None and agentic:
                     intake_update = reconcile_agentic_intake(
                         intake_update, finalized, prior=context.appointment_intake

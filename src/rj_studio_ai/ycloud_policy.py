@@ -139,6 +139,18 @@ def validate_audience_authorization(value, policy):
         raise WahaSafetyError("ycloud_audience_authorization_invalid") from None
 
 
+def model_key(item):
+    """Local journal index only. Wire identity and the one delivery key never change."""
+    identity = item["identity"]
+    if not re.fullmatch("[a-f0-9]{64}", identity):
+        raise WahaSafetyError("ycloud_reservation_conflict")
+    if "attempt" not in item:
+        return identity
+    if type(item["attempt"]) is not int or item["attempt"] != 2:
+        raise WahaSafetyError("ycloud_reservation_conflict")
+    return "2:" + identity
+
+
 class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
     """Upgrade only this provider; legacy WAHA caps and policies remain unchanged."""
 
@@ -175,6 +187,34 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
                 raise WahaSafetyError("operator_settings_invalid")
             self.manual_only = entry["manual_only"]
             self.suggestions_enabled = entry["suggestions_enabled"]
+            self.control_revision += 1
+        elif kind == "ycloud_luna_migration":
+            if (
+                not self.paused
+                or self.unresolved
+                or self.policy_revoked
+                or self.price_review
+                or not self.manual_only
+                or self.audience_authorization
+                or not self.monthly_budget
+                or not self.persistent_policy
+                or self.monthly_budget["profile"] != LEGACY_PROFILE
+                or self.persistent_policy["monthly_budget"]["profile"] != LEGACY_PROFILE
+                or self.confirmations.keys() - self.credits.keys()
+                or entry
+                != dict(
+                    kind=kind,
+                    policy_id=self.persistent_policy["id"],
+                    control_revision=self.control_revision,
+                    calls=self.calls,
+                    profile=PROFILE,
+                )
+            ):
+                raise WahaSafetyError("invalid_luna_migration")
+            self.monthly_budget = dict(self.monthly_budget, profile=PROFILE)
+            self.persistent_policy = dict(
+                self.persistent_policy, monthly_budget=self.monthly_budget
+            )
             self.control_revision += 1
         elif kind == "ycloud_price_review":
             if (
@@ -287,8 +327,16 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
             if "model_reservation" not in entry:
                 return
             item = entry["model_reservation"]
-            identity = item["identity"]
-            if identity in self.model_reservations or not re.fullmatch("[a-f0-9]{64}", identity):
+            identity = model_key(item)
+            if identity in self.model_reservations or (
+                "attempt" in item
+                and (
+                    item["identity"] not in self.credits
+                    or entry["budget_profile"] != PROFILE
+                    or self.model_reservations[item["identity"]].get("revision")
+                    != self.control_revision
+                )
+            ):
                 raise WahaSafetyError("ycloud_reservation_conflict")
             if (
                 item["policy_id"] != self.persistent_policy["id"]
@@ -299,7 +347,11 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
                 != entry["microusd"]
             ):
                 raise WahaSafetyError("ycloud_reservation_conflict")
-            self.model_reservations[identity] = {**item, "period": entry["budget_period"]}
+            self.model_reservations[identity] = {
+                **item,
+                "period": entry["budget_period"],
+                "revision": self.control_revision,
+            }
             if entry["budget_profile"] == LEGACY_PROFILE:
                 self.model_reservations[identity]["usage_profile"] = LEGACY_USAGE
             self._last_model_identity = identity
@@ -575,13 +627,21 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
                 ):
                     raise GenerationFailure("ycloud_unpriced_model_request")
             if model_reservation is not None:
-                if model_reservation["identity"] in self.model_reservations:
+                if model_key(model_reservation) in self.model_reservations:
                     raise GenerationFailure("ycloud_model_already_reserved")
+                if "attempt" in model_reservation and (
+                    model_reservation["identity"] not in self.credits
+                    or self.model_reservations[model_reservation["identity"]]["revision"]
+                    != self.control_revision
+                    or self.manual_only
+                ):
+                    raise GenerationFailure("ycloud_correction_denied")
                 expected = reservation_details(
                     model_reservation["identity"],
                     self.persistent_policy["id"],
                     kwargs["input_tokens"],
                     kwargs["output_tokens"],
+                    correction="attempt" in model_reservation,
                 )
                 if model_reservation != expected:
                     raise GenerationFailure("ycloud_reservation_conflict")
@@ -658,9 +718,13 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
 class YCloudModelReservation:
     """Called after local durable reservation and strictly before paid model I/O."""
 
-    def __init__(self, witness, *, defer_reconciliation=False):
+    def __init__(self, witness, *, defer_reconciliation=False, correction_check=None):
+        self.check = correction_check
         self.witness = witness
         self.defer_reconciliation = defer_reconciliation
+
+    def key(self, message):
+        return ("2:" if self.check else "") + logical_identity(message.provider_message_id)
 
     def prepare(self, journal):
         if not self.defer_reconciliation:
@@ -673,7 +737,7 @@ class YCloudModelReservation:
             "provider_rate_limit",
             "provider_unavailable",
         }:
-            journal.retire_finished_unknown_model(logical_identity(message.provider_message_id))
+            journal.retire_finished_unknown_model(self.key(message))
 
     def reserve_local(self, journal, message, **bounds):
         self.prepare(journal)
@@ -684,18 +748,19 @@ class YCloudModelReservation:
                 self.witness.policy_id,
                 bounds["input_tokens"],
                 bounds["output_tokens"],
+                correction=self.check is not None,
             ),
         )
 
     def confirm(self, journal, message, metric):
         try:
             usage = confirmed_usage(metric)
-            journal.confirm_usage(logical_identity(message.provider_message_id), usage)
+            journal.confirm_usage(self.key(message), usage)
         except (ValueError, KeyError):
             return  # Uncertain accounting keeps the entire reservation.
         self.prepare(journal)
 
-    def reconcile(self, journal):
+    def reconcile(self, journal, *, only=None):
         # Credit failures must not turn a valid model reply into a second model
         # call. Confirmation survives restart; retrying only this mutation is safe.
         with journal.lock:
@@ -707,6 +772,7 @@ class YCloudModelReservation:
                     dict(journal.confirmations[identity]),
                 )
                 for identity in journal.confirmations.keys() - journal.credits.keys()
+                if only is None or identity == only
             ]
         # The background supervisor and post-completion path must stay bounded
         # even after a long outage. Boot/manual reconciliation keeps its original
@@ -717,7 +783,8 @@ class YCloudModelReservation:
             try:
                 result = self.witness.command(
                     "settle_model",
-                    identity=identity,
+                    identity=item["identity"],
+                    **({"attempt": 2} if "attempt" in item else {}),
                     digest=item["digest"],
                     policy_id=item["policy_id"],
                     profile=item.get("usage_profile", USAGE_PROFILE),
@@ -740,30 +807,45 @@ class YCloudModelReservation:
         ):
             raise ValueError("ycloud_unpriced_model_request")
         identity = logical_identity(message.provider_message_id)
-        fields = reservation_details(identity, self.witness.policy_id, input_tokens, output_tokens)
+        fields = reservation_details(
+            identity,
+            self.witness.policy_id,
+            input_tokens,
+            output_tokens,
+            correction=self.check is not None,
+        )
         if getattr(self.witness, "pilot_binding", None):
             from .livia_pg.pilot import current_generation, grant
 
-            grant(self.witness, "model", message.customer_address, **fields)
+            result = grant(self.witness, "model", message.customer_address, **fields)
             if not current_generation(self.witness.pilot_store, message):
                 raise ValueError("generation_authorization_changed")
         else:
-            self.witness.command("model", **fields)
+            result = self.witness.command("model", **fields)
+        if self.check and (
+            result.get("correction_grant")
+            != {"identity": identity, "attempt": 2, "digest": fields["digest"]}
+            or not self.check(True)
+        ):
+            raise ValueError("generation_authorization_changed")
 
 
-def reservation_details(identity, policy_id, input_tokens, output_tokens):
+def reservation_details(identity, policy_id, input_tokens, output_tokens, *, correction=False):
     reservation = {
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
         "amount_microbrl": microbrl(reservation_cost(input_tokens, output_tokens)),
     }
+    if correction:
+        reservation["attempt"] = 2
     digest = hashlib.sha256(json.dumps(reservation, sort_keys=True).encode()).hexdigest()
     return {**reservation, "identity": identity, "policy_id": policy_id, "digest": digest}
 
 
 def settlement_receipt(identity, item, actual):
     return {
-        "identity": identity,
+        "identity": item["identity"],
+        **({"attempt": 2} if "attempt" in item else {}),
         "digest": item["digest"],
         "profile": item.get("usage_profile", USAGE_PROFILE),
         "period": item["period"],

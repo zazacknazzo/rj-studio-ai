@@ -36,7 +36,9 @@ _WORD_MONEY = re.compile(
     r"(?:\s+(?:e\s+)?[a-z]+){0,4}\s+reais\b"
 )
 _CONFIRMATION = re.compile(
-    r"\b(?:agendei|reservei|remarquei|cancelei|reservamos|temos vaga|temos horario|pode vir)\b"
+    r"\b(?:tenho|tem|temos|ha) (?:uma? )?(?:vaga|horario)s? "
+    r"(?:livre|disponivel|amanha|hoje|as? \d)\b"
+    r"|\b(?:agendei|reservei|remarquei|cancelei|reservamos|temos vaga|temos horario|pode vir)\b"
     r"|\b(?:vaga|horario|agendamento|reserva|cancelamento|alteracao|pagamento|pix|reembolso)\b"
     r"[^.!?;\n]{0,55}\b(?:confirmad\w*|reservad\w*|agendad\w*|garantid\w*|disponiv(?:el|eis)|"
     r"realizad\w*|concluid\w*|efetuad\w*|recebid\w*|quitad\w*)\b"
@@ -89,8 +91,15 @@ _PENDING_SLOT = re.compile(
     r"\b(?:verificar|checar|consultar|confirmar) se (?:temos|ha) "
     r"(?:horarios?|vagas?)(?: disponiveis| disponivel)?\b"
     r"|\b(?:horario|agendamento) (?:ainda )?nao esta confirmado\b"
+    r"|\b(?:ver|verificar|checar|consultar|confirmar|saber|conferir|olhar) "
+    r"(?:(?:se|quando) (?:temos|tem|ha|existe) )?(?:um |uma |os |as |o |a )?"
+    r"(?:horarios?|vagas?) disponive(?:l|is)\b"
+    r"|\b(?:ver|conferir|olhar|saber) se temos (?:horario|vaga)\b"
+    r"|\b(?:ver|consultar|checar|verificar|conferir) (?:qual|quais) "
+    r"(?:horarios?|vagas?) (?:temos|tem|esta|estao) disponive(?:l|is)\b"
+    r"|\b(?:horario|vaga|agendamento) (?:ainda )?nao (?:foi|esta) (?:confirmad[oa]|reservad[oa])\b"
 )
-_TOTAL = re.compile(r"\b(?:total|juntos|juntas|somando|soma|os dois|as duas|combinados)\b")
+_TOTAL = re.compile(r"\b(?:total|ao todo|juntos|juntas|somando|soma|os dois|as duas|combinados)\b")
 _FLOOR = re.compile(r"\b(?:a partir de|no minimo|desde)\s*$")
 
 
@@ -99,7 +108,9 @@ def _quote_error(value, quote, approved_money):
         if currency != "brl":
             continue
         before = re.split(r"[.!?;\n]", value[: match.start()])[-1][-80:]
-        total = _TOTAL.search(before) is not None
+        total = _TOTAL.search(before) is not None or bool(
+            re.match(r"\s+(?:no total|ao todo|juntos|juntas)\b", value[match.end() :])
+        )
         if amount == quote.total and not total:
             return "unlabeled_total"
         if total and amount != quote.total:
@@ -136,6 +147,22 @@ def native_factual_violation(text, facts, *, published=False, quote=None):
         and f.category in {SalonKnowledgeCategory.PRICE, SalonKnowledgeCategory.POLICY}
     ]
     approved_money = {amount for statement in approved for amount in _money(statement)}
+    if published and quote is not None and hasattr(quote, "bounds"):
+        # Only the pair of verified endpoints, together in a labelled total, is additive.
+        for clause in re.split(r"(?<=[.!?;])\s+|\n", value):
+            totals = _TOTAL.search(clause)
+            if not totals or not _money(clause):
+                continue
+            tail = clause[totals.end() :]
+            interval = re.search(rf"r\$\s*({_NUMBER})\s+(?:a|ate|e)\s*(?:r\$\s*)?({_NUMBER})", tail)
+            if not interval or tuple(map(_amount, interval.groups())) != quote.bounds:
+                return "incorrect_total"
+            if _money(tail[: interval.start()] + tail[interval.end() :]):
+                return "incorrect_total"
+            value = value.replace(
+                clause, clause[: totals.start()] + " " + tail[interval.end() :], 1
+            )
+        quote = None
     if published and quote is not None:
         if issue := _quote_error(value, quote, approved_money):
             return issue
@@ -168,6 +195,38 @@ def _published_claim_error(text, facts, quote):
     from rj_studio_ai.salon_knowledge import _terms
 
     statements = [normalized(f.statement) for f in facts if f.status == "approved"]
+    if re.search(
+        r"\b(?:informacao publicada|publicacao|cadastro|knowledge|base de dados|"
+        r"nosso sistema|dados publicados|informacoes publicadas|nao consta)\b",
+        text,
+    ):
+        return "internal_process"
+    if re.search(
+        r"\b(?:vou|posso|ja) (?:confirmar|verificar|ver|checar|consultar|confirmei|falei|"
+        r"consultei|verifiquei|perguntar|perguntei) (?:isso )?(?:com|pra|para) (?:a )?equipe\b"
+        r"|\b(?:ja )?(?:avisei|acionei|consultei|chamei) a equipe\b",
+        text,
+    ):
+        return "unsupported_team_action"
+    for clause in re.split(r"[.!?;\n]", text):
+        if not re.search(r"\b(?:cuticula\w*|esmaltacao|pintura|pintar)\b", clause):
+            continue
+        if re.search(
+            r"\b(?:confirmar se|nao sei se|nao consigo confirmar|ver se|checar se|"
+            r"verificar se|preciso confirmar|nao tenho certeza)\b",
+            clause,
+        ):
+            continue
+        if (
+            _money(clause)
+            and re.search(r"\b(?:cuticulas?|pintura|pe|pedicure)\b", clause)
+            or re.search(
+                r"\b(?:inclu\w*|ja com|vem com|fazemos|cobre|contem|a parte|"
+                r"separad\w*|direito a|sem custo|com (?:a )?cuticula)\b",
+                clause,
+            )
+        ) and not any(clause.strip() == row.strip(". ") for row in statements):
+            return "unsupported_inclusion"
     if re.search(r"\b(?:dou|consigo|temos|garanto|faco|concedo) (?:um )?desconto\b", text):
         return "unsupported_discount"
     for duration in re.findall(r"\b\d+\s*(?:dias?|semanas?|meses|minutos?|horas?)\b", text):
@@ -182,17 +241,48 @@ def _published_claim_error(text, facts, quote):
         _terms(re.split(r":| custam? | por | r\$", normalized(f.statement), maxsplit=1)[0])
         for f in prices
     ]
+    from rj_studio_ai.native_quote import _items, service_terms
+
+    for label, fact in zip(labels, prices, strict=True):
+        if ";" not in fact.statement:
+            for item in _items(fact.statement):
+                label.update(_terms(item.label))
     for clause in re.split(r"(?<=[.!?;])\s+|\n", text):
         money = _money(clause)
         if not money:
             continue
+        # Check independently priced clauses even when joined by a comma or "e".
+        parts = []
+        for part in re.split(r"(?<=\d)(?:,\s*(?:e )?| e )(?=[a-z])(?!r\$)", clause):
+            # A trailing condition belongs to the preceding range, not a third item.
+            if parts and not _money(part):
+                parts[-1] += ", " + part
+            else:
+                parts.append(part)
+        if len(parts) > 1 and all(
+            _money(part)
+            and (_TOTAL.search(part) or any(service_terms(part) & label for label in labels))
+            for part in parts
+        ):
+            for part in parts:
+                if error := _published_claim_error(part, facts, quote):
+                    return error
+            continue
+        if re.search(r"\b(?:retoque|retocar)\b.{0,25}\bprogressiva\b", clause) and not any(
+            "retoque" in row and "progressiva" in row for row in statements
+        ):
+            return "ambiguous_service_price"
         if _TOTAL.search(clause):
             if quote is None:
                 return "unverified_total"
             continue
-        keys = _terms(clause)
+        keys = service_terms(clause)
         scores = [
-            (len(label & keys), bool(label) and label <= keys, len(_terms(f.topic) & keys))
+            (
+                len(label & keys),
+                bool(label) and label <= keys,
+                len(_terms(f.topic) & keys),
+            )
             for label, f in zip(labels, prices, strict=True)
         ]
         if not any(score[0] or score[2] for score in scores):
@@ -207,7 +297,9 @@ def _published_claim_error(text, facts, quote):
         if (
             evidence
             and not money <= set().union(*map(_money, evidence))
-            and not (quote and len(money) > 1)
+            and not (
+                quote and len(money) > 1 and all(service_terms(i.label) & keys for i in quote.items)
+            )
         ):
             # Two separately named services in the same clause may each have a price.
             return "wrong_price_variant"
@@ -218,8 +310,6 @@ def _published_claim_error(text, facts, quote):
         ):
             return "ambiguous_service_price"
         if len(evidence) == 1:
-            from rj_studio_ai.native_quote import _items
-
             items = _items(evidence[0])
             if items:
                 interval = re.search(
@@ -229,9 +319,12 @@ def _published_claim_error(text, facts, quote):
                 )
                 if interval and ";" in evidence[0]:
                     amounts = [i.amount for i in items]
-                    if (_amount(interval[1]), _amount(interval[2])) != (min(amounts), max(amounts)):
+                    if (_amount(interval[1]), _amount(interval[2])) != (
+                        min(amounts),
+                        max(amounts),
+                    ):
                         return "unsupported_price_range"
-                options = [(_terms(i.label) & keys, i) for i in items]
+                options = [(service_terms(i.label) & keys, i) for i in items]
                 matches = [i for hit, i in options if not any(hit < other for other, _ in options)]
                 if (
                     len(matches) == 1
@@ -243,4 +336,38 @@ def _published_claim_error(text, facts, quote):
                     r"\b(a partir de|desde|no minimo)\b", clause
                 ):
                     return "missing_minimum_qualifier"
+    return None
+
+
+# Closed vocabulary. Neither model-provided reasons nor rejected prose become instructions.
+CORRECTIONS = {
+    "unsupported_monetary_amount": "Valor sem comprovação para o pedido.",
+    "wrong_price_variant": "Valor de outra modalidade. Confira serviço e variante.",
+    "incorrect_total": "Soma ou extremos incorretos. Use só o cálculo conferido.",
+    "unverified_total": "Não há soma autorizada. Esclareça as opções antes de somar.",
+    "unlabeled_total": "Diferencie o total do preço individual.",
+    "ambiguous_service_price": "Há mais de uma interpretação. Esclareça a modalidade.",
+    "unscoped_price": "Indique a qual serviço corresponde o preço.",
+    "unsupported_price_range": "Os limites da faixa não conferem.",
+    "missing_minimum_qualifier": "O valor é inicial, não fixo.",
+    "unsupported_duration": "Não há prazo comprovado.",
+    "unsupported_discount": "Não há desconto comprovado.",
+    "unavailable_operational_confirmation": "Não confirme operações. Colete só preferências.",
+    "unsupported_inclusion": "A inclusão não está comprovada. Expresse a dúvida sem presumir.",
+    "unsupported_team_action": "Não ofereça nem relate contato com a equipe.",
+    "internal_process": "Explique a incerteza sem mencionar processos internos.",
+    "unrequested_topic": "Apenas cumprimente, sem retomar serviços.",
+}
+
+
+def contextual_issue(text, history, message):
+    from rj_studio_ai.native_quote import greeting_only, root_question
+
+    value = normalized(text)
+    if greeting_only(message) and re.search(
+        r"\b(?:corte|luzes|mechas|progressiva|orcamento|retomar|continuar|agendar)\b", value
+    ):
+        return "unrequested_topic"
+    if root_question(history, message) and _money(value):
+        return "ambiguous_service_price"
     return None

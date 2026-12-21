@@ -2,7 +2,10 @@
 
 from pydantic import Field
 
-from rj_studio_ai.appointment_intake import AppointmentIntakeUpdate, appointment_change_requested
+from rj_studio_ai.appointment_intake import (
+    AppointmentIntakeUpdate,
+    appointment_change_requested,
+)
 from rj_studio_ai.conversation_context import ConversationContext
 from rj_studio_ai.conversational_surface import protected_assertion, question_fields
 from rj_studio_ai.factual_surface import (
@@ -34,15 +37,20 @@ from rj_studio_ai.llm_decision import (
     uses_agentic_surface,
     validate_llm_decision,
 )
-from rj_studio_ai.native_factual_guard import native_factual_violation
-from rj_studio_ai.native_quote import combined_quote
+from rj_studio_ai.native_factual_guard import contextual_issue, native_factual_violation
+from rj_studio_ai.native_quote import combined_quote, root_question
 from rj_studio_ai.salon_knowledge import SalonKnowledgeCategory, SalonKnowledgeStatus
+
+
+class QuotedDecision(LLMDecision):
+    clarification: str = Field(exclude=True)
 
 
 class ReviewedDecision(LLMDecision):
     """Local diagnostic only, never part of the provider schema or customer text."""
 
-    guard_code: str = Field(exclude=True)
+    guard_code: str | None = Field(exclude=True)
+    initial_guard: str | None = Field(default=None, exclude=True)
 
 
 def finalize_reply(
@@ -64,13 +72,64 @@ def finalize_reply(
         # Preserve free prose while vetoing recognized unsupported numeric claims
         # and actions V1 cannot execute. This is not semantic fact certification.
         published = context.business_name is not None
+        if published and appointment_change_requested(customer_message):
+            return _clarify(decision, customer_message, "appointment_change_requested")
         quote = (
             combined_quote(facts.values(), context.history, customer_message) if published else None
         )
         issue = native_factual_violation(
             decision.reply_text, facts.values(), published=published, quote=quote
         )
+        if published and not issue:
+            issue = contextual_issue(decision.reply_text, context.history, customer_message)
         if issue:
+            # The same call may supply an independent clarification. Reject the
+            # original claim entirely and pass the alternative through every guard.
+            if (
+                published
+                and not root_question(context.history, customer_message)
+                and isinstance(decision, QuotedDecision)
+                and not decision.handoff
+                and issue
+                in {
+                    "unsupported_monetary_amount",
+                    "wrong_price_variant",
+                    "incorrect_total",
+                    "unverified_total",
+                    "unlabeled_total",
+                    "unscoped_price",
+                    "unsupported_price_range",
+                }
+                and not set(decision.intents)
+                - {
+                    Intent.PRICE,
+                    Intent.SERVICE_INFORMATION,
+                    Intent.GREETING,
+                    Intent.APPOINTMENT_INTEREST,
+                }
+            ):
+                import re
+
+                question = decision.clarification
+                if re.fullmatch(r"[^\d$€£%!?;.\n:]{3,179}\?", question) and not re.search(
+                    r"\b(?:reais|real|desconto|gratis|gratuito|custa|valor|preço|confirmado|reservado|disponível|garanto|pagamento|pix)\b",
+                    question,
+                    re.IGNORECASE,
+                ):
+                    try:
+                        alternative = LLMDecision(
+                            **{**decision.model_dump(), "reply_text": question}
+                        )
+                    except ValueError:
+                        alternative = None
+                    if alternative is not None:
+                        reviewed = finalize_reply(
+                            alternative,
+                            customer_message=customer_message,
+                            context=context,
+                        )
+                        if not reviewed.handoff:
+                            return reviewed
             decision = ReviewedDecision(**decision.model_dump(), guard_code=issue)
             return _clarify(decision, customer_message, "unsupported_critical_claim")
         try:
@@ -279,7 +338,9 @@ def finalize_reply(
             emitted_parts.append(part)
             rendered.append(
                 persona.phrase(
-                    part.phrase, customer_message=customer_message, prior_ai_replies=prior_replies
+                    part.phrase,
+                    customer_message=customer_message,
+                    prior_ai_replies=prior_replies,
                 )
             )
         elif isinstance(part, FactReplyPart):
@@ -400,7 +461,10 @@ def _commercial_clarification(
         return None
     phrase = decision.reply_parts[0].phrase
     choices = {
-        ReplyPhrase.PRICE_SERVICE_QUESTION: (Intent.PRICE, SalonKnowledgeCategory.PRICE),
+        ReplyPhrase.PRICE_SERVICE_QUESTION: (
+            Intent.PRICE,
+            SalonKnowledgeCategory.PRICE,
+        ),
         ReplyPhrase.DISCOUNT_SERVICE_QUESTION: (
             Intent.PROMOTION_OR_DISCOUNT,
             SalonKnowledgeCategory.POLICY,

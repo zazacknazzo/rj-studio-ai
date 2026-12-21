@@ -100,6 +100,13 @@ class OpenAIReplyGenerator:
                     error_code = "provider_incomplete"
                 else:
                     proposal = response_decision_proposal(data)
+                    clarification = None
+                    if (
+                        context.business_name is not None
+                        and context.response_mode == "llm"
+                        and isinstance(proposal, dict)
+                    ):
+                        clarification = proposal.pop("clarification", None)
                     if context.response_mode == "llm":
                         proposal = native_proposal(proposal)
                     decision = validate_llm_decision(
@@ -109,6 +116,12 @@ class OpenAIReplyGenerator:
                         },
                         allow_unverified_prose=context.response_mode == "llm",
                     )
+                    if isinstance(clarification, str) and 0 < len(clarification) <= 180:
+                        from rj_studio_ai.grounding import QuotedDecision
+
+                        decision = QuotedDecision(
+                            **decision.model_dump(), clarification=clarification
+                        )
         except (TimeoutError, httpx.TimeoutException):
             error_type, error_code = GenerationTimeout, "provider_timeout"
         except httpx.HTTPError:
