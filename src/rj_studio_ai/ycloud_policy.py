@@ -664,10 +664,13 @@ class YCloudModelReservation:
         ):
             raise ValueError("ycloud_unpriced_model_request")
         identity = logical_identity(message.provider_message_id)
-        self.witness.command(
-            "model",
-            **reservation_details(identity, self.witness.policy_id, input_tokens, output_tokens),
-        )
+        fields = reservation_details(identity, self.witness.policy_id, input_tokens, output_tokens)
+        if getattr(self.witness, "pilot_binding", None):
+            from .livia_pg.pilot import grant
+
+            grant(self.witness, "model", message.customer_address, **fields)
+        else:
+            self.witness.command("model", **fields)
 
 
 def reservation_details(identity, policy_id, input_tokens, output_tokens):

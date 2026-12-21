@@ -16,7 +16,7 @@ from rj_studio_ai.domain import OutboundMessage
 from rj_studio_ai.providers.base import OutboundOutcomeUnknown, OutboundPermanentError
 from rj_studio_ai.providers.ycloud import encode_message
 
-from . import inbox, recovery
+from . import inbox, pilot, recovery
 
 
 class Reply(BaseModel):
@@ -91,16 +91,19 @@ def authorize_wire(store, permit, message, wire):
         )
     )
     j.refresh()
-    grant = store.witness.command(
-        "manual",
+    fields = dict(
         operator=True,
         identity=key,
         digest=permit.digest,
         actor=permit.actor,
-        scope=j.scope,
         policy_id=j.persistent_policy["id"],
         expected_revision=remote["revision"],
         expected_submissions=remote["submissions"],
+    )
+    grant = (
+        pilot.grant(store.witness, "manual", message.recipient_address, **fields)
+        if pilot.supervised(store.settings)
+        else store.witness.command("manual", scope=j.scope, **fields)
     )
     if (
         grant.get("manual_version") != 1
@@ -178,7 +181,7 @@ def send(company, member, form, expired):
         or member["company"] != store.pg.gate.binding[0]
         or not s.installation_id
         or not s.free_service_verified
-        or len(s.ycloud_participants) != 1
+        or not pilot.valid(s)
         or s.ycloud_operation_mode != "continuous"
         or channel.state.sender.store is not store
     ):
@@ -189,9 +192,11 @@ def send(company, member, form, expired):
         j.refresh()
         actor = sha256(member["email"].encode()).hexdigest()
         key = inbox.digest("manual-v1", j.scope, form.operation)
-        message = OutboundMessage(
-            s.ycloud_phone, s.ycloud_participants[0], form.text, submission_key=key
-        )
+        with store._connect() as db:
+            address = pilot.recipient(db, s, form.conversation)
+        if not address:
+            raise HTTPException(409, "review_required")
+        message = OutboundMessage(s.ycloud_phone, address, form.text, submission_key=key)
         permit = Permit(
             company,
             member,
@@ -205,7 +210,8 @@ def send(company, member, form, expired):
         prior = j.manual_attempts.get(key)
         if prior:
             if (
-                prior["digest"] != permit.digest
+                prior["conversation"] != form.conversation
+                or prior["digest"] != permit.digest
                 or prior["actor"] != actor
                 or prior["cursor"] != form.cursor
                 or key not in j.manual_accepted
@@ -239,7 +245,7 @@ def recover_signed_update(store, event, item):
         or key in j.manual_accepted
         or event.status.value not in {"sent", "delivered", "read"}
         or event.channel_id != store.settings.ycloud_phone
-        or store.settings.ycloud_participants != (event.customer_address,)
+        or not pilot.includes(store.settings, event.customer_address)
         or item.get("wabaId") != store.settings.ycloud_waba_id
         or item.get("id") != event.provider_message_id
         or item.get("type") != "text"

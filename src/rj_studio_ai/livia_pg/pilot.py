@@ -53,3 +53,72 @@ def recipient(db, settings, ref):
     if not row or not includes(settings, row[0]):
         return None
     return row[0]
+
+
+def grant(witness, action, customer, **fields):
+    """Reject a legacy witness or a grant made for a different participant or payload."""
+    from rj_studio_ai.providers.base import OutboundOutcomeUnknown
+
+    settings, scope = witness.pilot_binding
+    if not includes(settings, customer):
+        raise OutboundOutcomeUnknown("pilot_recipient_denied")
+    proof = dict(scope=scope, participant=participant(scope, customer))
+    result = witness.command(action, **proof, **fields)
+    expected = dict(**proof, identity=fields["identity"], digest=fields["digest"], action=action)
+    if (
+        result.get("pilot_roster") != roster(settings, scope)
+        or result.get("pilot_grant") != expected
+        or result.get("active") is not True
+        or result.get("revoked") is not False
+        or (result.get("policy") or {}).get("id") != fields["policy_id"]
+    ):
+        raise OutboundOutcomeUnknown("pilot_grant_unverified")
+    return result
+
+
+def blocked(db, journal):
+    from .recovery import manual_blocked
+
+    return manual_blocked(db, journal) or bool(
+        db.execute(
+            "SELECT 1 FROM outbound_deliveries WHERE provider='ycloud' "
+            "AND (state IN ('unknown','failed') OR status_conflict=1) LIMIT 1"
+        ).fetchone()
+    )
+
+
+def callback(store, event, item):
+    """Do not put an unbound status into the legacy provider-id-only buffer."""
+    from rj_studio_ai.domain import DeliveryStatusReceived, HumanMessageObserved
+
+    if not isinstance(event, (DeliveryStatusReceived, HumanMessageObserved)):
+        return
+    identity = event.provider_message_id
+    with store._connect() as db:
+        rows = db.execute(
+            "SELECT d.provider_channel_id,d.recipient_address,d.submission_key,m.body "
+            "FROM outbound_deliveries d JOIN messages m ON m.id=d.outbound_message_id "
+            "WHERE d.provider='ycloud' AND d.provider_message_id=? "
+            "UNION ALL SELECT h.channel_id,c.customer_address,NULL,h.body "
+            "FROM human_message_context h JOIN conversations c ON c.id=h.conversation_id "
+            "WHERE h.provider='ycloud' AND h.provider_message_id=?",
+            (identity, identity),
+        ).fetchall()
+    if not rows:
+        if isinstance(event, DeliveryStatusReceived):
+            raise LookupError("unbound_status_retry")
+        return
+    channel, customer, key, body = rows[0]
+    if not key:
+        digest = sha256(identity.encode()).hexdigest()
+        key = next((k for k, v in store.journal.manual_accepted.items() if v == digest), None)
+    if (
+        len(rows) != 1
+        or (channel, customer) != (event.channel_id, event.customer_address)
+        or ("externalId" in item and item["externalId"] != key)
+        or (
+            "text" in item
+            and (not isinstance(item["text"], dict) or item["text"].get("body") != body)
+        )
+    ):
+        raise ValueError("callback_scope_conflict")

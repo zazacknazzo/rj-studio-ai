@@ -224,7 +224,7 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
                         isinstance(event, HumanMessageObserved)
                         and event.provider == "ycloud"
                         and event.channel_id == self.settings.ycloud_phone
-                        and self.settings.ycloud_participants == (event.customer_address,)
+                        and pilot.includes(self.settings, event.customer_address)
                         and hashlib.sha256(event.provider_message_id.encode()).hexdigest()
                         in receipts
                     )
@@ -304,6 +304,10 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             self.journal.monthly_budget_status() or {}
         ).get("available"):
             return []
+        if pilot.supervised(self.settings):
+            with self._connect() as db:
+                if pilot.blocked(db, self.journal):
+                    return []
         pending = super().list_pending_generations(**kwargs)
         if not pending:
             return []
@@ -329,6 +333,10 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
     def claim_next_delivery(self, **kwargs):
         if kwargs.get("provider") != "ycloud" or not self.active():
             return None
+        if pilot.supervised(self.settings):
+            with self._connect() as db:
+                if pilot.blocked(db, self.journal):
+                    return None
         return super().claim_next_delivery(**kwargs)
 
     def eligible(self, message):
@@ -419,6 +427,8 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             )
 
     def _current_submission(self, c, delivery_id, owner_token, message, *, started):
+        if pilot.supervised(self.settings) and pilot.blocked(c, self.journal):
+            return None
         if not isinstance(message.submission_key, str) or not message.submission_key:
             return None
         return c.execute(
@@ -584,7 +594,17 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             if (self.settings.ycloud_operation_mode == "continuous")
             else message.submission_key
         )
-        self.witness.consume(identity, hashlib.sha256(wire).hexdigest())
+        if pilot.supervised(self.settings):
+            pilot.grant(
+                self.witness,
+                "consume",
+                message.recipient_address,
+                identity=identity,
+                digest=hashlib.sha256(wire).hexdigest(),
+                policy_id=self.witness.policy_id,
+            )
+        else:
+            self.witness.consume(identity, hashlib.sha256(wire).hexdigest())
         with self.journal.lock, self.pg.fence() if self.pg is not None else nullcontext():
             check()
             yield
@@ -707,6 +727,8 @@ def create_ycloud_app(
         lease.close()
         raise ValueError("ycloud_continuous_policy_cannot_downgrade")
     witness = witness or YCloudWitness(s)
+    if pilot.supervised(s):
+        witness.pilot_binding = (s, journal.scope)
     witness.policy_id = (journal.persistent_policy or {}).get("id")
     witness.audience_authorization_id = (journal.audience_authorization or {}).get("id")
     witness.audio_authorization_id = (journal.audio_authorization or {}).get("id")
@@ -1098,10 +1120,27 @@ def create_ycloud_app(
                             event.body
                         ):
                             journal.change("revoke", participant=event.customer_address)
+                    if pilot.supervised(s):
+                        for event in batch.events:
+                            if isinstance(event, DeliveryStatusReceived):
+                                from .livia_pg.manual import recover_signed_update
+
+                                recover_signed_update(
+                                    store, event, json.loads(body)["whatsappMessage"]
+                                )
+                            try:
+                                pilot.callback(
+                                    store, event, json.loads(body).get("whatsappMessage", {})
+                                )
+                            except LookupError:
+                                raise HTTPException(503, "status_retry") from None
+                            except ValueError:
+                                raise HTTPException(409, "callback_conflict") from None
                     store.record_webhook_events(batch.events, require_message_provenance=True)
                     for event in batch.events:
                         if (
                             installation
+                            and not pilot.supervised(s)
                             and isinstance(event, DeliveryStatusReceived)
                             and len(journal.manual_attempts) != len(journal.manual_accepted)
                         ):

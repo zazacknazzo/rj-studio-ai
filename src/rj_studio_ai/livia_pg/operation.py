@@ -7,7 +7,7 @@ from threading import Thread
 import uvicorn
 from fastapi import HTTPException
 
-from . import inbox
+from . import inbox, pilot
 from .gateway import create_gateway
 from .recovery import manual_blocked
 
@@ -44,7 +44,7 @@ def overview(channel, *, include_messages=True):
     state = channel.state
     report = state.local_status()
     rows = []
-    if include_messages:
+    if include_messages and not pilot.supervised(state.store.settings):
         with state.store._connect() as db:
             rows = db.execute(
                 "SELECT m.direction,m.body,m.created_at,d.state FROM messages m "
@@ -70,7 +70,18 @@ def overview(channel, *, include_messages=True):
     )
 
 
-def participant_control(store):
+def participant_control(store, ref=None):
+    if pilot.supervised(store.settings):
+        if not ref:
+            return None
+        with store._connect() as db:
+            if not pilot.recipient(db, store.settings, ref):
+                return None
+            unsafe = pilot.blocked(db, store.journal)
+        current = store.get_automation_state(ref)
+        if unsafe:
+            current["unresolved_delivery"] = True
+        return current
     with store._connect() as db:
         rows = db.execute(
             "SELECT ids.opaque_id FROM conversations c "
@@ -105,7 +116,7 @@ def reviewed_intervention(company, member, form, expired):
             or fresh["cursor"] != form.cursor
         ):
             raise HTTPException(409, "review_required")
-        current = participant_control(store)
+        current = participant_control(store, form.conversation)
         if (
             not current
             or current["conversation_id"] != form.conversation
@@ -134,7 +145,7 @@ def reviewed_intervention(company, member, form, expired):
 def intervene(store, action, form, operator):
     """Resolve the participant on the server. Never take a recipient from the browser."""
     with store.journal.lock:
-        current = participant_control(store)
+        current = participant_control(store, form.get("conversation_id"))
         if (
             not current
             or type(form.get("revision")) is not int

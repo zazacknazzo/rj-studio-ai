@@ -413,6 +413,8 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
             try:
                 journal.refresh()
                 if action in {"take", "return", "resolve"}:
+                    if channel.state.store.settings.supervised_pilot:
+                        raise HTTPException(409, "review_required")
                     try:
                         intervene(
                             channel.state.store,

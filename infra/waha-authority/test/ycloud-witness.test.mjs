@@ -444,3 +444,32 @@ test('human replies need operator signature, current scope, active grant and ava
     assert.equal(after.monthly_ai_budget.reserved_microbrl,0);
   } finally {await mf.dispose();}
 });
+
+test('pilot binds model, wire and operator grant to the dedicated roster',async()=>{
+  const scope='a'.repeat(64), people=[identity(1),identity(2),identity(3)];
+  const mf=fixture(Date.now()+60000,{INGRESS_MODE:'authority',INSTALLATION_ID:'1'.repeat(32),
+    INSTALLATION_SCOPE:scope,COMPANY_BRL:'30',PILOT_ROSTER:JSON.stringify(people)});
+  const send=(action,extra={},role='operator')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  try {
+    const p=policy();
+    const setup=await (await send('configure',{policy:p,expected_revision:0,
+      carry:{models:0,submissions:0,microbrl:0},retired:[]})).json();
+    assert.deepEqual(setup.pilot_roster,people.sort());
+    const bind={policy_id:p.id,expected_revision:1,period:setup.monthly_ai_budget.period,used:4};
+    assert.equal((await send('bind_service_allowance',bind)).status,200);
+    const active=await (await send('activate',bind)).json();
+    const a={...reserve(1),scope,participant:people[0]};
+    for(const participant of [undefined,identity(9)])
+      assert.equal((await send('model',{...a,participant},'runtime')).status,409);
+    assert.equal((await send('model',a,'runtime')).status,200);
+    assert.equal((await send('consume',{...a,participant:people[1]},'runtime')).status,409);
+    const ok=await (await send('consume',a,'runtime')).json();
+    assert.equal(ok.pilot_grant.participant,people[0]);
+    assert.equal((await send('consume',a,'runtime')).status,409);
+    const m={policy_id:p.id,scope,expected_revision:active.revision,expected_submissions:1,
+      actor:identity(7),participant:identity(9)};
+    assert.equal((await send('manual',m)).status,409);
+    assert.equal((await send('manual',{...m,participant:people[1]})).status,200);
+    assert.equal((await (await send('status')).json()).submissions,2);
+  } finally {await mf.dispose();}
+});

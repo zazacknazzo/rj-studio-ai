@@ -290,6 +290,19 @@ class YCloudSender(OutboundMessageSender):
             if response.status_code not in {200, 201}:
                 raise OutboundOutcomeUnknown("ycloud_ambiguous_response")
             result = response.json()
+            if not isinstance(result, dict):
+                raise OutboundOutcomeUnknown("ycloud_invalid_receipt")
+            if getattr(self.store.settings, "supervised_pilot", False):
+                expected = {
+                    "from": message.sender_address,
+                    "to": message.recipient_address,
+                    "externalId": message.submission_key,
+                    "wabaId": self.store.settings.ycloud_waba_id,
+                }
+                if any(result.get(k) != v for k, v in expected.items()) or result.get(
+                    "status"
+                ) not in {"accepted", "sent", "delivered", "read"}:
+                    raise OutboundOutcomeUnknown("ycloud_receipt_scope_mismatch")
             identity = result.get("id")
             if not isinstance(identity, str) or not identity or result.get("status") == "failed":
                 raise OutboundOutcomeUnknown("ycloud_acceptance_unverified")

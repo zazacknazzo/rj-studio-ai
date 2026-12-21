@@ -99,6 +99,26 @@ export class YCloudGate {
       const month=budgetPeriod(now);
       let budget=await tx.get('month:'+month) || {models:0,submissions:0,reserved_microbrl:0};
       const isolated=this.env.INGRESS_MODE==='authority';
+      let pilotGrant;
+      if (this.env.PILOT_ROSTER!==undefined || state.pilot_roster || c.participant!==undefined) {
+        let people;
+        try { people=JSON.parse(this.env.PILOT_ROSTER); }
+        catch { return new Response('',{status:409}); }
+        if (!isolated || !Array.isArray(people) || people.length<1 || people.length>10 ||
+            !people.every(p=>typeof p==='string' && /^[a-f0-9]{64}$/.test(p)) ||
+            new Set(people).size!==people.length ||
+            (state.policy && JSON.stringify(state.pilot_roster)!==JSON.stringify(people.sort())))
+          return new Response('',{status:409});
+        state.pilot_roster=people.sort();
+        if (['model','consume','manual'].includes(c.action)) {
+          if (!people.includes(c.participant) || c.scope!==this.env.INSTALLATION_SCOPE ||
+              (c.action==='consume' &&
+                (await tx.get('model:'+c.identity))?.participant!==c.participant))
+            return new Response('',{status:409});
+          pilotGrant={action:c.action,scope:c.scope,participant:c.participant,
+            identity:c.identity,digest:c.digest};
+        }
+      }
       if (isolated) {
         const scope=this.env.INSTALLATION_SCOPE;
         if (!ceiling || (state.policy && state.policy.scope!==scope) ||
@@ -223,7 +243,7 @@ export class YCloudGate {
             now>=state.policy.monthly_budget.valid_until || budget.reserved_microbrl>=ceiling ||
             ![c.identity,c.digest,c.actor].every(v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)) ||
             await tx.get('manual:'+c.identity)) return new Response('',{status:409});
-        await tx.put('manual:'+c.identity,{digest:c.digest,actor:c.actor,consumedAt:now});
+        await tx.put('manual:'+c.identity,{digest:c.digest,actor:c.actor,consumedAt:now,...(pilotGrant||{})});
         state.submissions++;
         budget.submissions++;
       } else if (['model','consume','transcribe'].includes(c.action)) {
@@ -266,7 +286,7 @@ export class YCloudGate {
           }
           budget[counter]++;
         } else if (c.action==='transcribe') return new Response('',{status:409});
-        await tx.put(key, {digest:c.digest, consumedAt:now,
+        await tx.put(key, {digest:c.digest, consumedAt:now,...(pilotGrant||{}),
           ...(state.policy && c.action==='model' ? {policy_id:c.policy_id,period:month,
             reservation:{input_tokens:c.input_tokens,output_tokens:c.output_tokens,
                          amount_microbrl:c.amount_microbrl}} : {})});
@@ -276,6 +296,7 @@ export class YCloudGate {
       await tx.put('state', state);
       return Response.json({...state,
         ...(isolated ? {manual_version:1} : {}),
+        ...(pilotGrant ? {pilot_grant:pilotGrant} : {}),
         usage_settlement_profile:'openai-sol-20261202-confirmed-v1',
         ...(usageSettlement ? {usage_settlement:usageSettlement} : {}),
         active:state.active && !state.revoked && (state.policy

@@ -12,6 +12,7 @@ from rj_studio_ai.automation_operations import automation_state
 from rj_studio_ai.domain import OutboundMessage
 from rj_studio_ai.livia_local.state import REASONS
 
+from . import pilot
 from .recovery import manual_blocked
 
 LABELS = {
@@ -279,8 +280,8 @@ class Intervention(BaseModel):
     confirmed: bool
 
 
-def live_review(db, data, ref, member, manual, uncertain, window):
-    # One configured participant. Resolve an episode only after taking the chat.
+def live_review(db, data, ref, member, manual, uncertain, window, supervised=False):
+    # Resolve an episode only after taking the chat.
     state = automation_state(db, ref)
     blocked = state["unresolved_delivery"] or state["in_flight_possible"]
     blocked = blocked or uncertain
@@ -296,7 +297,7 @@ def live_review(db, data, ref, member, manual, uncertain, window):
     action = None
     if not state["paused"] or (manual and not owner and not blocked):
         action = "take"
-    elif not blocked:
+    elif not blocked and (not supervised or mine):
         action = "resolve" if state["handoff_active"] else "return"
     data.update(
         live_control=True,
@@ -343,30 +344,41 @@ def read(company, member, query, *, reviewer=None, live=False):
         if not sender or not participants:
             raise HTTPException(503)
         monthly = journal.monthly_budget_status()
+        supervised = pilot.supervised(store.settings)
+        if supervised and (
+            not pilot.valid(store.settings) or member["company"] != store.pg.gate.binding[0]
+        ):
+            raise HTTPException(403)
         active = (
             store.active()
             and (monthly is None or bool(monthly.get("available")))
-            and all(journal.permits_generation(p) for p in participants)
+            and (supervised or all(journal.permits_generation(p) for p in participants))
         )
         profile = store.pg.get()["id"]
         manual = bool(
             live
-            and len(participants) == 1
+            and (supervised or len(participants) == 1)
             and getattr(store.pg.gate, "restricted", False)
             and getattr(store.settings, "installation_id", None)
             and store.settings.free_service_verified
         )
         accepted = list(getattr(journal, "manual_accepted", {}).values())
-        window = manual and active and store.eligible(OutboundMessage(sender, participants[0], ""))
+        windows = {
+            p: bool(manual and active and store.eligible(OutboundMessage(sender, p, "")))
+            for p in participants
+            if manual
+        }
         # Recheck the seal even for an unchanged page. No cache bypasses the witness.
         with store._connect() as db:
-            uncertain = manual_blocked(db, journal)
+            uncertain = pilot.blocked(db, journal) if supervised else manual_blocked(db, journal)
+            if supervised and uncertain:
+                active = False
             revision = digest(
                 member["company"],
                 journal.db_digest,
                 len(accepted),
                 uncertain,
-                window,
+                windows,
                 journal.control_revision,
                 profile,
                 active,
@@ -399,11 +411,23 @@ def read(company, member, query, *, reviewer=None, live=False):
                 and query.conversation
                 and not query.search
                 and not query.after
-                and len(participants) == 1
+                and (supervised or len(participants) == 1)
                 and getattr(store.pg.gate, "restricted", False)
                 and data["latest"]
             ):
-                live_review(db, data, query.conversation, member, manual, uncertain, window)
+                address = pilot.recipient(db, store.settings, query.conversation)
+                if not address:
+                    raise HTTPException(409)
+                live_review(
+                    db,
+                    data,
+                    query.conversation,
+                    member,
+                    manual,
+                    uncertain,
+                    windows.get(address, False),
+                    supervised,
+                )
             return dict(
                 info,
                 **data,
