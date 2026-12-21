@@ -137,3 +137,18 @@ def test_same_ledger(lab, monkeypatch, tmp_path):
     with pytest.raises(server.HTTPException):
         call("send", cid=call("new")["cid"], body="teste")
     assert len(lab.calls) == 1
+
+
+def test_pair_preflight(lab, tmp_path):
+    cid = call()["cid"]
+    (tmp_path / "key").unlink()
+    with pytest.raises(server.HTTPException):
+        call("pair", cid=cid, body="oi")
+    setup(tmp_path)
+    (tmp_path / "ceiling").write_text("31000")
+    with pytest.raises(server.HTTPException):
+        call("pair", cid=cid, body="oi")
+    assert not lab.calls
+    setup(tmp_path)
+    call("pair", cid=cid, body="oi")
+    assert len(lab.calls) == 2

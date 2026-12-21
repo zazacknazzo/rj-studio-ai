@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
+import rj_profile
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
@@ -86,8 +87,8 @@ class Copy(Profile):
         data = json.loads((resources() / "pub.json").read_text())
         doc = Document.model_validate(data["document"])
         if version == "V5":
-            version = "V4.2"
-        if version in PROFILES:
+            doc = doc.model_copy(update={"personality": rj_profile.profile(doc.personality)})
+        elif version in PROFILES:
             doc = doc.model_copy(
                 update={"personality": conversational_voice(doc.personality, version)}
             )
@@ -403,7 +404,10 @@ def send(db, cid, version, body, key, **kw):
     meter = Meter(db, tid, key, **kw)
     pump = Pump(store)
     responder = pump.processing.responder
-    if version in PROFILES or version == "V5":
+    if version == "V5":
+        meter.trace["revision"] = rj_profile.REVISION
+        responder._context_builder = rj_profile.CandidateContext(store)
+    elif version in PROFILES:
         responder._context_builder = ConversationalContext(store)
     responder._processing_total_seconds = 25.0
     responder._generator = meter
@@ -500,18 +504,40 @@ def compare(db, a, s):
     if not a.body.strip() or optout(a.body) or s["stopped"]:
         raise HTTPException(409, "Escolha uma mensagem elegível.")
     body = a.body.strip()
-    if db.execute(
-        "select 1 from comparisons where cid=? and tid=? and body=?", (a.cid, a.tid, body)
+    if existing := db.execute(
+        "select answers from comparisons where cid=? and tid=? and body=?", (a.cid, a.tid, body)
     ).fetchone():
+        if existing["answers"] is None:
+            raise HTTPException(409, "Par incompleto. Confira o saldo e use outro cenário.")
         raise HTTPException(409, "Este par já foi solicitado. Confira a comparação.")
+    b = budget(db)
+    keyfile = resources() / "key"
+    if not keyfile.is_file() or not b["valid"] or not (key := keyfile.read_text().strip()):
+        raise HTTPException(403, "Verifique acesso e validade antes de comparar.")
+    if b["cap"] - b["used"] < 2 * PRICES[LUNA].reserve(32000, 1024):
+        raise HTTPException(409, "Saldo abaixo da margem para duas respostas. Sem chamadas.")
     history = [dict(body=t["body"], answer=t["answer"]) for t in s["turns"]]
     pid = uuid4().hex
     db.execute(
         "insert into comparisons values(?,?,?,?,?,NULL)",
         (pid, a.cid, a.tid, body, json.dumps(history[-6:])),
     )
+    before = db.execute("select coalesce(sum(calls),0) from turns").fetchone()[0]
+    try:
+        generate_pair(db, a, s, body, history, key, pid)
+    except Exception as error:
+        count = db.execute("select coalesce(sum(calls),0) from turns").fetchone()[0] - before
+        if not count:
+            db.execute("delete from comparisons where pid=?", (pid,))
+        raise HTTPException(
+            409,
+            f"Par incompleto. Chamadas debitadas ou reservadas: {count}. "
+            "Confira o saldo antes de iniciar outro par.",
+        ) from error
+
+
+def generate_pair(db, a, s, body, history, key, pid):
     answers = {}
-    key = (resources() / "key").read_text()
     versions = ["V4.2", "V5"]
     secrets.SystemRandom().shuffle(versions)
     for version in versions:

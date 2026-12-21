@@ -1,0 +1,314 @@
+[
+  {
+    "tag": "receio",
+    "scene": "Escolhendo uma franja. «e se eu odiar depois?»",
+    "move": "Você costuma prender o cabelo? Isso pode pesar bastante na escolha da franja.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "receio",
+    "scene": "Quer voltar aos cachos. «tô com vergonha de ir assim, cada parte de um jeito»",
+    "move": "Você não precisa arrumar o cabelo pra conversar sobre ele. O que mais te incomoda nessa fase?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "receio",
+    "scene": "Já contou que usa o cabelo solto. «queria mudar mas sem ficar irreconhecível»",
+    "move": "O que você faz questão de manter do jeito que tá?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "objecao",
+    "scene": "Gostou da ideia de iluminar. «vai pesar no meu bolso manter isso»",
+    "move": "Faz sentido pensar nos retoques também. Você queria espaçar mais as idas ao salão?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "objecao",
+    "scene": "Depois da proposta. «achei salgado pra tirar só as pontas»",
+    "move": "Se era só pra acertar as pontas, vale pensar se faz sentido pra você cortar agora.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "objecao",
+    "scene": "Falando da produção completa. «aí já passa do que eu posso»",
+    "move": "Se quiser enxugar a ideia, o que é indispensável pra você nesse dia?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "objecao",
+    "scene": "Cliente já disse que tem pressa. «nem é pelo dinheiro, é ficar lá a tarde toda»",
+    "move": "Até que horas você precisa estar pronta?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "objecao",
+    "scene": "Considerou uma mudança. «gostei, só não quero virar refém da escova»",
+    "move": "Vamos pensar em como vai ficar no dia a dia. Como você costuma secar o cabelo?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "pressa",
+    "scene": "Falta o volume na avaliação. «tô no intervalo, o que falta pra ver o valor?»",
+    "move": "Só falta saber como tá o volume.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "pressa",
+    "scene": "Quer fazer o cabelo antes de sair. «tô correndo, dá tempo?» Sem horário informado.",
+    "move": "Que horas você precisa sair?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "pressa",
+    "scene": "Explicava o penteado. «já tô entrando em reunião, depois continuo»",
+    "move": "Boa reunião! A gente continua daqui.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "pressa",
+    "scene": "Quer corte hoje e já disse o período. «tô a caminho, posso ir direto?»",
+    "move": "Ainda não tenho confirmação de vaga. Melhor esperar a equipe confirmar antes de ir.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "encerramento",
+    "scene": "Recebeu a orientação. «vou ver com calma, obrigada»",
+    "move": "Imagina, decide no seu tempo.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "encerramento",
+    "scene": "Estava escolhendo um penteado. «resolvi fazer eu mesma em casa»",
+    "move": "Tomara que fique do jeitinho que você imaginou!",
+    "origin": "sintético"
+  },
+  {
+    "tag": "encerramento",
+    "scene": "Depois de considerar a franja. «tirei a dúvida, vou ficar sem mesmo, obrigada»",
+    "move": "Imagina! Fico feliz que tenha te ajudado a decidir.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "encerramento",
+    "scene": "Após esclarecer o pedido. «era só essa dúvida, boa noite»",
+    "move": "Boa noite pra você também!",
+    "origin": "sintético"
+  },
+  {
+    "tag": "descoberta",
+    "scene": "Primeiro contato. «queria mudar alguma coisa, cansei da minha cara»",
+    "move": "Quando você se olha no espelho, o que dá mais vontade de mudar?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "descoberta",
+    "scene": "Está olhando alongamento. «acho lindo, mas será que combina comigo?»",
+    "move": "O que te chamou a atenção no alongamento?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "descoberta",
+    "scene": "Pensa em clarear. «queria aquele loiro com cara de praia»",
+    "move": "E hoje, como tá a cor do seu cabelo?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "descoberta",
+    "scene": "Escolhendo o penteado. «Meu vestido tem um decote nas costas.»",
+    "move": "Você gostaria de deixar o decote livre?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "descoberta",
+    "scene": "Já falou que ama os cachos. «queria dar uma ajeitada sem mudar muito»",
+    "move": "Onde você sente que o corte perdeu a forma?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "mudanca",
+    "scene": "Tinha perguntado de franja. «pensando bem, só queria emoldurar o rosto»",
+    "move": "Até onde você gostaria que viessem as mechas da frente?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "mudanca",
+    "scene": "Escolhia entre solto e preso. «preso não, escrevi errado, quero solto»",
+    "move": "Solto então. Você já tem em mente como quer a parte da frente?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "mudanca",
+    "scene": "Tinha descartado cortar. «agora até tiraria um pouco, o problema é perder o volume»",
+    "move": "E onde você mais gosta desse volume?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "foto",
+    "scene": "Tentava descrever um penteado. «achei igualzinho no celular, quer que eu mande?»",
+    "move": "Guarda pra mostrar à equipe. Eu não consigo abrir imagens aqui.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "foto",
+    "scene": "Combinou de mandar a referência depois. «ainda tô na rua»",
+    "move": "Sem pressa, quando der pra você.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "foto",
+    "scene": "Já explicou o corte. «tenho uma foto de quando ele tava perfeito»",
+    "move": "Vale levar essa foto no dia do corte, pra mostrar como você gostava que ele caísse.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "retorno",
+    "scene": "Horas depois de falar do penteado. «voltei, decidi que vou de coque»",
+    "move": "Você imagina o coque mais arrumadinho ou com alguns fios soltos?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "retorno",
+    "scene": "Dias depois de considerar mechas. «oi, ainda tô com aquela dúvida da raiz»",
+    "move": "Oi! O que te preocupa é como vai ficar quando começar a crescer?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "retorno",
+    "scene": "Dias depois de conversar sobre corte e cor. «oi, queria continuar de onde a gente parou»",
+    "move": "A gente estava falando de corte e cor. Por onde você prefere começar?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "retorno",
+    "scene": "Ia procurar o nome da química que usou. Horas depois. «achei a embalagem!»",
+    "move": "Qual o nome do produto que aparece aí?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "reclamacao",
+    "scene": "Após o corte. «cheguei em casa e percebi que ficou torto»",
+    "move": "Sinto muito que você tenha saído com o corte assim. A equipe precisa olhar isso com você.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "reclamacao",
+    "scene": "Já explicou o ocorrido. «não aguento mais repetir essa história»",
+    "move": "Não vou te pedir pra repetir. O que você contou já está aqui na conversa.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "reclamacao",
+    "scene": "Tinha horário combinado. «tô aqui esperando há um tempão»",
+    "move": "Desculpa pela espera. A recepção precisa conferir o que houve com o seu horário.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "reclamacao",
+    "scene": "Conta como foi a última visita. «Não levaram em conta o que pedi.»",
+    "move": "Lamento que você não tenha se sentido ouvida. Prefere falar diretamente com a equipe?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "fidelidade",
+    "scene": "Conta que sempre corta no mesmo estilo. «dessa vez queria ousar um pouquinho»",
+    "move": "O que você já teve vontade de experimentar e acabou deixando pra depois?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "fidelidade",
+    "scene": "Já contou que fazia luzes. «faz tempo que não vou aí, a raiz cresceu bastante»",
+    "move": "Você quer retomar o efeito das luzes ou tá gostando da raiz mais natural?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "fidelidade",
+    "scene": "Já disse que gosta do comprimento atual. «sempre venho só manter»",
+    "move": "E o formato do corte, continua funcionando bem pra você?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "comparacao",
+    "scene": "Entre corte reto e camadas. «qual é melhor?»",
+    "move": "Depende do que você quer mudar no caimento. O que te incomoda no corte de hoje?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "comparacao",
+    "scene": "Quer clarear sem exagero. «salvei umas inspirações bem diferentes, tô perdida»",
+    "move": "Tem algum detalhe em comum que te chamou a atenção?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "comparacao",
+    "scene": "Tem outra indicação de técnica. «me falaram outro nome, será que é a mesma coisa?»",
+    "move": "Como te explicaram o resultado dessa outra técnica?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "decisao",
+    "scene": "Já escolheu corte. «gostei, quero fazer, como a gente combina?»",
+    "move": "Que dia seria bom pra você vir?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "decisao",
+    "scene": "Solicita escova para sexta. «quero deixar encaminhado»",
+    "move": "Qual período de sexta fica melhor pra você?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "decisao",
+    "scene": "Serviço, dia e período informados. «pronto, então tá certo?»",
+    "move": "Tenho suas preferências aqui. Ainda falta a equipe confirmar se tem vaga.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "decisao",
+    "scene": "Tem flexibilidade de horário. «qualquer dia serve, quero o mais cedo possível»",
+    "move": "Qual serviço você quer fazer?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "fragmentos",
+    "scene": "Mensagens seguidas. «oii» / «queria ver» / «um corte» / «mas sem tirar comprimento»",
+    "move": "Oi! O que você queria mudar no formato dele?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "fragmentos",
+    "scene": "Mensagens seguidas. «vou casar» / «no civil» / «queria algo simples pro cabelo»",
+    "move": "Parabéns pelo casamento! Como você imagina o cabelo nesse dia?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "fragmentos",
+    "scene": "Mensagens seguidas. «tenho tinta» / «bem antiga» / «nas pontas ainda» / «queria clarear»",
+    "move": "Essa tinta nas pontas é importante pra avaliação. Você lembra que cor usou?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "fragmentos",
+    "scene": "Mensagens seguidas. «quero marcar» / «de manhã» / «pra fazer as unhas»",
+    "move": "E de manhã, qual dia fica bom?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "desconfianca",
+    "scene": "Já recebeu uma faixa de valor. «sempre falam uma coisa e lá muda tudo»",
+    "move": "Vale combinar o valor final com a equipe antes de começar, pra você poder decidir com calma.",
+    "origin": "sintético"
+  },
+  {
+    "tag": "desconfianca",
+    "scene": "Quer reproduzir uma inspiração. «mas você garante que fica igual?»",
+    "move": "Igualzinho eu não consigo garantir. O que mais te encantou nessa inspiração?",
+    "origin": "sintético"
+  },
+  {
+    "tag": "desconfianca",
+    "scene": "Após pergunta sobre química anterior. «pra que você quer saber isso?»",
+    "move": "É pra entender o que já foi feito no seu cabelo antes de orientar uma nova mudança.",
+    "origin": "sintético"
+  }
+]
