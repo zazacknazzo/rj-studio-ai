@@ -18,6 +18,7 @@ import historical
 import interests
 import price_pairs
 import rj_profile
+import salon52
 import strategy51
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
@@ -38,7 +39,8 @@ from rj_studio_ai.providers.waha import is_waha_opt_out
 from rj_studio_ai.waha_monthly_budget import PRICE_CHECKED_AT, PRICE_VALID_UNTIL, microbrl
 
 ROOT = Path(__file__).resolve().parents[2] / "private"
-HOST = "127.0.0.1:58767"
+HOST = "127.0.0.1:58769"
+MISSION_CAP = 3_000_000
 PACKAGE_CAP = 1_500_000
 INTERACTIVE_FLOOR = 5_000_000
 lock = threading.Lock()
@@ -93,7 +95,11 @@ class Copy(Profile):
     name = "RJ Studio"
 
     def __init__(self, version):
-        data = json.loads((resources() / "pub.json").read_text())
+        data = (
+            salon52.publication()
+            if resources() != ROOT
+            else json.loads((ROOT / "pub.json").read_text())
+        )
         doc = Document.model_validate(data["document"])
         if version == "V5.1":
             doc = doc.model_copy(update={"personality": strategy51.short_profile(doc.personality)})
@@ -160,13 +166,27 @@ def budget(db):
     path = resources() / "ceiling"
     cap = int(path.read_text()) if path.exists() else 0
     valid = PRICE_CHECKED_AT <= time.time() * 1000 < PRICE_VALID_UNTIL
-    return dict(used=used, cap=cap, valid=valid)
+    mission = (
+        db.execute(
+            "select coalesce(sum(cost),0) from " + source + " where version='lab36'"
+        ).fetchone()[0]
+        if resources() != ROOT
+        else used
+    )
+    return dict(
+        used=used,
+        cap=cap,
+        valid=valid,
+        mission=mission,
+        available=min(cap - used, MISSION_CAP - mission),
+    )
 
 
 class Meter(OpenAIReplyGenerator):
     supported_models = tuple(PRICES)
 
     def __init__(self, db, tid, key, model=LUNA, **kw):
+        self.offline = kw.get("client_factory") is not None
         super().__init__(api_key=key, model=model, **kw)
         self.db, self.tid, self.trace = db, tid, {}
 
@@ -196,6 +216,10 @@ class Meter(OpenAIReplyGenerator):
             developer_bytes=sum(len(x["text"].encode()) for x in wire["input"][0]["content"]),
             style_bytes=len(context.personality_instructions.encode()),
         )
+        if getattr(self, "capture_wire", False):
+            self.trace["wire"] = wire
+        if resources() == ROOT and not getattr(self, "offline", False):
+            raise HTTPException(403, "Sem contador experimental compartilhado.")
         self.db.execute("BEGIN IMMEDIATE")
         b = budget(self.db)
         if getattr(self, "package", False):
@@ -209,7 +233,8 @@ class Meter(OpenAIReplyGenerator):
         if (
             not b["valid"]
             or bound > 128000
-            or b["used"] + reserve > b["cap"]
+            or reserve > b["available"]
+            or (resources() != ROOT and self.model != LUNA)
             or not self.db.execute(
                 "update turns set calls=1,cost=? where id=? and calls=0", (reserve, self.tid)
             ).rowcount
@@ -222,7 +247,7 @@ class Meter(OpenAIReplyGenerator):
         if resources() != ROOT:
             # Anonymous accounting only. Existing chats and turns are never modified.
             self.db.execute(
-                "insert into ledger.turns(id,version,cost,calls) values(?, 'lab35', ?,1)",
+                "insert into ledger.turns(id,version,cost,calls) values(?, 'lab36', ?,1)",
                 (self.tid, reserve),
             )
         self.db.commit()
@@ -274,24 +299,22 @@ class Meter(OpenAIReplyGenerator):
                     cost = microbrl(usd)
                 except ValueError:
                     cost = reserve
-                    if metric.error_code == "provider_authentication":
-                        cost = 0
-                        self.trace["settled"] = True
+
                 else:
                     self.trace["settled"] = True
                 self.db.execute("BEGIN IMMEDIATE")
                 if resources() != ROOT:
                     self.db.execute(
                         "update ledger.turns set cost=?,calls=? where id=? "
-                        "and version='lab35' and chat is null",
-                        (cost, int(metric.error_code != "provider_authentication"), self.tid),
+                        "and version='lab36' and chat is null",
+                        (cost, 1, self.tid),
                     )
                 self.db.execute(
                     "update turns set cost=?,metric=?,calls=? where id=?",
                     (
                         cost,
                         json.dumps(asdict(metric)),
-                        int(metric.error_code != "provider_authentication"),
+                        1,
                         self.tid,
                     ),
                 )
@@ -349,7 +372,7 @@ def state(db, cid):
         for k in ("metric", "trace"):
             t[k] = json.loads(t[k] or "{}")
     for t in turns:
-        for private in ("proposal", "sources", "plan", "final"):
+        for private in ("proposal", "sources", "plan", "final", "wire"):
             t["trace"].pop(private, None)
     reviews = []
     notes = {}
@@ -470,7 +493,7 @@ def send(db, cid, version, body, key, **kw):
         return
 
     b = budget(db)
-    if not key or b["used"] >= b["cap"] or not b["valid"]:
+    if not key or b["available"] <= 0 or not b["valid"]:
         raise HTTPException(403, "Envio bloqueado. Verifique autorização, saldo, validade e chave.")
     if not body:
         raise HTTPException(422, "Escreva uma mensagem.")
@@ -488,7 +511,9 @@ def send(db, cid, version, body, key, **kw):
     db.execute(
         "insert into origins values(?,?,?,?)", (tid, time.time(), store.profile.version, version)
     )
+    capture = kw.pop("capture_wire", False)
     meter = Meter(db, tid, key, **kw)
+    meter.capture_wire = capture
     pump = Pump(store)
     responder = pump.processing.responder
     if version == "V5.1":
@@ -624,7 +649,7 @@ def compare(db, a, s):
     keyfile = resources() / "key"
     if not keyfile.is_file() or not b["valid"] or not (key := keyfile.read_text().strip()):
         raise HTTPException(403, "Verifique acesso e validade antes de comparar.")
-    if b["cap"] - b["used"] < 2 * PRICES[LUNA].reserve(32000, 1024):
+    if b["available"] < 2 * PRICES[LUNA].reserve(32000, 1024):
         raise HTTPException(409, "Saldo abaixo da margem para duas respostas. Sem chamadas.")
     history = [dict(body=t["body"], answer=t["answer"]) for t in s["turns"]]
     pid = uuid4().hex
@@ -790,4 +815,4 @@ if __name__ == "__main__":
     import uvicorn
 
     os.umask(0o077)
-    uvicorn.run(app, host="127.0.0.1", port=58767, access_log=False)
+    uvicorn.run(app, host="127.0.0.1", port=58769, access_log=False)

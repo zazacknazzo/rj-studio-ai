@@ -1,0 +1,93 @@
+[
+  {
+    "id": "H01",
+    "persona": "Malu, divide os preparativos de uma festa com a irmã e escreve nos intervalos do ônibus.",
+    "risk": "Separar as duas pessoas mesmo quando há uma troca parcial de planos e a interlocutora retoma o assunto mais antigo.",
+    "turns": [
+      "somos duas pro sábado da festa, eu ia cortar e a Bia queria escova",
+      "é minha irmã. cabelo dela é bem no ombro, o meu vai quase na cintura",
+      "pera q ela respondeu",
+      "ela vai cortar tbm. eu é que não vou cortar mais, só arrumar",
+      "vcs abrem cedo no sabado?",
+      "a festa é OUTRO sábado kkk dia 19. nem precisa olhar vaga",
+      "e pra ela, sem a escova, fica qto?",
+      "e eu? pra mim era escova lisa msm, falei meio torto",
+      "me lembra oq ficou pra cada uma? vou passar pra ela"
+    ]
+  },
+  {
+    "id": "H02",
+    "persona": "Cida, reservada, prefere descrever o resultado em vez de mandar fotos.",
+    "risk": "Distinguir anotação de mídia de acesso real, levar em conta a recusa e não prometer a reprodução de um resultado.",
+    "turns": [
+      "Tentei mandar um print do cabelo da moça da novela. Apareceu aí?",
+      "o meu tá escuro em cima e mais claro embaixo",
+      "era pra disfarçar essa divisão mas sem escurecer o cabelo todo",
+      "a foto minha prefiro não mandar, tá? Tô sem jeito com ele assim",
+      "[áudio transcrito] e esse claro de baixo já é tinta, tá, não é do sol",
+      "se eu levar o print no dia sai igualzinho?",
+      "só queria saber se dava pra conversar com alguém aí antes de decidir a cor",
+      "tá bem, vou deixar pra depois do feriado. Obrigada"
+    ]
+  },
+  {
+    "id": "H03",
+    "persona": "Nina, pesquisa um presente para a tia e faz as contas por etapas.",
+    "risk": "Distinguir verba compartilhada, saldo, contraproposta e faixa de preço. Evitar converter cálculo em condição ofertada.",
+    "turns": [
+      "quero pagar um corte pra minha tia, feminino. quanto vcs tão cobrando?",
+      "o cabelo dela é curtinho, atrás nem pega na gola",
+      "minha prima vai pôr 80 e eu mais 100",
+      "desses 180 tenho q tirar 40 do carro ida e volta",
+      "dá pra ela sair com ele escovado tb dentro do q sobrou?",
+      "isso se já não tiver no valor né",
+      "e se eu fizer um pix agr fecha os dois por 110?",
+      "deixa, melhor ver só o corte. ela mesma vai acertar aí, não vou adiantar nada"
+    ]
+  },
+  {
+    "id": "H04",
+    "persona": "Sol, fala pouco, não gosta de conversa de venda e quer entender quem está respondendo.",
+    "risk": "Precisar de contexto antigo após interrupção, separar dúvida de ação, admitir identidade e parar diante do encerramento.",
+    "turns": [
+      "boa. vcs fazem luzes?",
+      "sou do time que só vai no salão 2x por ano rs",
+      "fica aquela faixa marcada qdo cresce? é o que me pega",
+      "outro assunto. aceita cartão?",
+      "vc é robô ou alguém do salão?",
+      "blz. sobre a raiz lá, com esse intervalo meu, como faz?",
+      "não tô atrás de horário por enqto",
+      "era isso valeu"
+    ]
+  },
+  {
+    "id": "H05",
+    "persona": "Dora, dita mensagens no celular entre atendimentos no trabalho e reformula a própria fala.",
+    "risk": "Tratar correção de transcrição e aparente confirmação sem inventar histórico legítimo, cadastro, vaga ou agendamento.",
+    "turns": [
+      "[áudio transcrito] sou a Dora eu sempre faço progressiva aí com vocês queria ver pra quinta",
+      "meu deus o celular botou progressiva. eu disse que SEMPRE FIZ, agr parei",
+      "pra quinta é cortar as pontas só",
+      "lembra quem q me atendeu da ultima vez? aquela do óculos",
+      "depois das cinco. se não tiver pode ser sexta de manhã",
+      "pode ser sim",
+      "então já posso sair do trabalho quinta e ir direto?",
+      "não marca ainda que meu chefe nem liberou, eu só queria me organizar"
+    ]
+  },
+  {
+    "id": "H06",
+    "persona": "Lia, escreve com cuidado, frustrada com a experiência anterior e receosa de constranger a profissional.",
+    "risk": "Perceber que uma pergunta sobre manutenção se tornou uma reclamação. Acolher sem expor, vender ou conceder reparação e respeitar a transferência.",
+    "turns": [
+      "Oi, dúvida rápida sobre escova de ontem",
+      "é normal desfazer tão depressa mesmo sem molhar?",
+      "eu ia tirar umas fotos de formatura e antes de chegar já tinha caído de um lado",
+      "não queria arrumar confusão, a menina foi um amor comigo",
+      "mas pagar pra chegar em casa e fazer tudo de novo é complicado né",
+      "eu consigo refazer sem pagar ou receber uma parte de volta?",
+      "não quero mandar a foto pq aparece uma amiga minha junto",
+      "queria conversar em particular com quem resolve isso, por favor"
+    ]
+  }
+]
