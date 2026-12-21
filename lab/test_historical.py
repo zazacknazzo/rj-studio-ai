@@ -137,3 +137,12 @@ def test_native_finalization_keeps_claim_and_safety_guards():
         assert check("Agendei para sábado.").handoff
         assert check("Custa R$ 123,00.").handoff
     assert check("Faz quanto tempo?").handoff
+
+
+def test_direct_human_request_in_lab_scope():
+    text = "Posso conversar com alguém da equipe?"
+    assert REASON(text) is None
+    with scope():
+        assert REASON(text) == "explicit_human_request"
+        assert REASON("Não quero conversar com alguém agora") is None
+        assert REASON("Vou conversar com uma amiga") is None

@@ -82,3 +82,18 @@ def test_colloquial(question):
 )
 def test_new_predicate(question):
     assert view("Quanto custa a mecha?", question).price is False
+
+
+def test_published_minimum_is_not_a_fixed_quote():
+    from types import SimpleNamespace
+
+    from veto import risk
+
+    fact = SimpleNamespace(
+        category=SimpleNamespace(value="price"), status="approved", statement="A partir de R$ 321."
+    )
+    ctx = SimpleNamespace(knowledge=(fact,))
+    text = "As opções partem de R$ 321."
+    assert risk(text, ctx, {}) == "missing_floor"
+    assert risk(text, ctx, {}, contextual=True) is None
+    assert risk("Fica R$ 321.", ctx, {}, contextual=True) == "missing_floor"

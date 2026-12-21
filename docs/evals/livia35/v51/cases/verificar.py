@@ -21,14 +21,28 @@ SPLITS = {
         "e9d47778d60f5ab969adba80421f0aedb4932504d0b2477f0df6150171699637",
     ),
 }
-SAMPLE = ["D01", "D05", "D09", "D13", "D17", "D21", "D25", "D33", "D37", "D45", "D49", "D53", "D57", "D65", "D69"]
+SAMPLE = [
+    "D01",
+    "D05",
+    "D09",
+    "D13",
+    "D17",
+    "D21",
+    "D25",
+    "D33",
+    "D37",
+    "D45",
+    "D49",
+    "D53",
+    "D57",
+    "D65",
+    "D69",
+]
 PILOT = ["D05", "D09", "D17", "D25", "D65"]
 
 
 def norm(text):
-    ascii_text = (
-        unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode()
-    )
+    ascii_text = unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode()
     return " ".join(re.findall("[a-z0-9]+", ascii_text))
 
 
@@ -38,9 +52,7 @@ def grams(text):
 
 
 def peak(left, right):
-    return max(
-        len(a & b) / max(1, len(a | b)) for a, b in itertools.product(left, right)
-    )
+    return max(len(a & b) / max(1, len(a | b)) for a, b in itertools.product(left, right))
 
 
 def full(row):
@@ -71,10 +83,7 @@ def load(name):
         for t in turns:
             assert t["user"].strip()
             if "adapt" in t:
-                assert (
-                    t is not turns[0]
-                    and t["adapt"]["user"].strip() != t["user"].strip()
-                )
+                assert t is not turns[0] and t["adapt"]["user"].strip() != t["user"].strip()
                 re.compile(t["adapt"]["if_previous_matches"], re.IGNORECASE)
         for p in [*row["forbid"], *row["require_any"]]:
             assert not re.search(p, "", re.IGNORECASE)

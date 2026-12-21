@@ -105,7 +105,7 @@ def apply_mentions(text, items, source, stamp, price):
             mode = None
         elif (
             re.search(r"\b(saber|entender|perguntar|consultar|nao desisti)\b", lead)
-            or (price and MONEY.search(lead))
+            or (price and (MONEY.search(lead) or MAY.search(lead)))
             or (BOOK.search(lead) and "nao" in lead)
             or (REMOVE.search(lead) and re.search(rf"\b({WEEK})\b", after))
         ):

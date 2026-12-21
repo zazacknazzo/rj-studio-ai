@@ -6,7 +6,7 @@ from rj_studio_ai.conversational_surface import normalized
 from rj_studio_ai.native_factual_guard import _FLOOR, _mentions
 
 
-def risk(text, context, notes):
+def risk(text, context, notes, *, contextual=False):
     value = normalized(text)
     if re.search(
         r"\b(?:marquei|agendamos|marcamos|ta marcado|ficou marcado|te encaixei|"
@@ -53,7 +53,9 @@ def risk(text, context, notes):
     for m, _, amount in _mentions(value):
         lead = value[: m.start()]
         if amount in floors and not (
-            _FLOOR.search(lead) or re.search(r"\b(?:comeca|comecam|inicia|iniciam) em\s*$", lead)
+            _FLOOR.search(lead)
+            or (contextual and re.search(r"\b(?:parte|partem|comeca|comecam) de\s*$", lead))
+            or re.search(r"\b(?:comeca|comecam|inicia|iniciam) em\s*$", lead)
         ):
             return "missing_floor"
     return None

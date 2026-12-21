@@ -76,3 +76,23 @@ def mismatch(text, context):
         if candidates == [True]:
             return True
     return False
+
+
+def suppress_denied_echo(text, body):
+    """De-identify a *denied* counteroffer only. All remaining prose goes to grounding."""
+    # A number from the customer can never become an approved price.
+    proposals = re.findall(r"(?<![\d.,])\d+(?:,\d{2})?(?![\d,]|\.\d)", body)
+    if len(proposals) != 1 or not re.search(
+        r"\b(gastar|faz por|fazer por|meu limite)\b", normalized(body)
+    ):
+        return text
+    match = re.search(
+        r"\bnão (?:consigo confirmar por|tenho confirmação de ajuste para|"
+        r"tenho confirmação de que conseguimos fazer por) "
+        r"(R\$\s*\d+(?:,\d{2})?)[.!]?$",
+        text,
+        re.I,
+    )
+    if not match or _amount(match[1][2:].strip()) != _amount(proposals[0]):
+        return text
+    return text[: match.start(1)] + "esse valor que você sugeriu" + text[match.end(1) :]

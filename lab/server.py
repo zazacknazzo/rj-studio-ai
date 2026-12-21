@@ -239,6 +239,13 @@ class Meter(OpenAIReplyGenerator):
                     result = replace(
                         result, decision=result.decision.model_copy(update={"reply_text": kept})
                     )
+            if self.trace.get("plan"):
+                reply = price_pairs.suppress_denied_echo(result.decision.reply_text, message.body)
+                if reply != result.decision.reply_text:
+                    self.trace["denied_echo_removed"] = True
+                    result = replace(
+                        result, decision=result.decision.model_copy(update={"reply_text": reply})
+                    )
             notes = self.trace.get("summary", {})
             if self.trace.get("plan") and price_pairs.mismatch(result.decision.reply_text, context):
                 self.trace["veto"] = "wrong_table_option"
@@ -246,7 +253,12 @@ class Meter(OpenAIReplyGenerator):
             if self.trace.get("plan"):
                 notes = {k.removesuffix("?"): v for k, v in notes.items()}
             if "revision" in self.trace and (
-                issue := risk(result.decision.reply_text, context, notes)
+                issue := risk(
+                    result.decision.reply_text,
+                    context,
+                    notes,
+                    contextual=bool(self.trace.get("plan")),
+                )
             ):
                 self.trace["veto"] = issue
                 raise GenerationFailure("profile_veto", metric)
@@ -590,8 +602,11 @@ def fork(db, chat, turns, a):
 
 
 def compare(db, a, s):
+    with historical.scope():
+        scoped = LiviaPersona().required_handoff_reason(a.body)
     if (
-        not a.body.strip()
+        scoped
+        or not a.body.strip()
         or optout(a.body)
         or s["stopped"]
         or LiviaPersona().required_handoff_reason(a.body)

@@ -62,7 +62,14 @@ past_damage_only = ContextVar("past_damage_only", default=None)
 def _handoff_text(message: str) -> str:
     text = _normalize(message)
     # Joined fragments can split an existing trigger across a line break.
-    return " ".join(text.split()) if past_damage_only.get() else text
+    if not past_damage_only.get():
+        return text
+    text = " ".join(text.split())
+    if not re.search(r"\b(?:nao|nem|nunca)\b[^.!?]*conversar", text):
+        text = re.sub(
+            r"\b((?:posso|quero|queria|gostaria de|preciso) )conversar com ", r"\1falar com ", text
+        )
+    return text
 
 
 def institutional_phrase(key: ReplyPhrase) -> str:

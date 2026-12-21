@@ -105,3 +105,27 @@ def test_valid_pairs_and_abstentions(text):
 def test_no_unambiguous_current_table(facts):
     ctx = SimpleNamespace(knowledge=facts, recent_knowledge=(fact(BRUSH),))
     assert not mismatch("Se for extra longo, fica R$ 55.", ctx)
+
+
+def test_suppress_only_negative_counteroffer_echo():
+    from price_pairs import suppress_denied_echo
+
+    from rj_studio_ai.native_factual_guard import native_factual_violation
+
+    body = "Posso gastar uns 37. Podem fazer por isso?"
+    denial = "Não consigo confirmar por R$ 37,00."
+    assert (
+        suppress_denied_echo(denial, body)
+        == "Não consigo confirmar por esse valor que você sugeriu."
+    )
+    assert suppress_denied_echo(denial, body + " ou 39") == denial
+    for reply in (
+        "Faço por R$ 37,00.",
+        "Não consigo confirmar por R$ 39.",
+        denial + " Mas dá pra negociar.",
+    ):
+        assert suppress_denied_echo(reply, body) == reply
+    assert (
+        native_factual_violation(suppress_denied_echo("Custa R$ 71. " + denial, body), [])
+        == "unsupported_monetary_amount"
+    )
