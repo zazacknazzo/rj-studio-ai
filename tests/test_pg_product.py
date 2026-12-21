@@ -112,7 +112,9 @@ def test_product(tmp_path, monkeypatch):
         sent = client.app.state.pumps[a["key"]].model.last_request["input"][0]["content"][0]["text"]
         assert "Fale com calma" in sent
         assert "Aurora" in sent and "salão" not in sent and "RJ Studio" not in sent
-        assert "Não se apresente espontaneamente" in sent
+        # Editorial instructions belong only to the published company.
+        assert "Não se apresente espontaneamente" not in sent
+        assert "reply_text" not in sent and "clarification" not in sent
         assert "50" in chat("Quanto custa a visita?", uuid4().hex)
         assert get("summary") == dict(received=2, captured=2)
         assert "50" not in chat("Quanto custa o transporte?", uuid4().hex)
@@ -138,6 +140,34 @@ def test_product(tmp_path, monkeypatch):
         assert get("config")["active"] == 3
         assert len(get()["chats"]) == 4
         assert get()["integrations"]["audio"]
+        # Republish only the voice over the current facts. Exercise a stale
+        # revision and a restart with the same operator and PostgreSQL store.
+        from pathlib import Path
+
+        voice = json.loads(Path("knowledge/rj-studio-conversa-v6.json").read_text())
+        base = post("config", action="restore", version=2, revision=state["revision"])
+        assert base["draft"] == doc
+        updated = dict(doc, personality=voice)
+        publication = post("config", action="publish", revision=base["revision"], document=updated)
+        assert publication["versions"][-1]["document"]["items"] == doc["items"]
+        assert (
+            client.post(
+                "/api/config", json=dict(action="publish", revision=base["revision"], document=doc)
+            ).status_code
+            == 409
+        )
+    with application() as client:
+        login("aurora@local.test", password)
+        profile = client.app.state.pumps[a["key"]].store.profile
+        snapshot = profile.snapshot()
+        assert snapshot["id"] == publication["active"] == get("config")["active"]
+        assert snapshot["document"]["personality"] == voice
+        assert get("config")["draft"] == updated
+        reverted = post(
+            "config", action="restore", version=base["active"], revision=publication["revision"]
+        )
+        assert reverted["draft"] == doc
+        assert profile.snapshot()["document"]["personality"]["strategy"] == "Fale com calma"
     with owner() as db:
         for key in ("control", a["key"], b["key"]):
             ident = psycopg.sql.Identifier(credentials(root, key)[0])

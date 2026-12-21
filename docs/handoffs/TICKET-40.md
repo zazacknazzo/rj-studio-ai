@@ -40,3 +40,17 @@ linguística paga. Procedimento e regressão do CP2 em
 [Conversa](../specs/LIVIA-CONVERSA.md). Conferir resultados PG e CI da ponta
 no PR antes de integração. Para retomar, verificar `git fetch origin && git
 status -sb && git rev-parse HEAD '@{u}'` e reproduzir o comando do CP2.
+
+## CP4 · PR #41
+
+CP3 remoto dcdbf27222fb1f387666937545495ee7e9e4fc00. Na execução de sugestões,
+19 turnos em cinco conversas com respostas HTTP sintéticas passaram com igualdade
+entre proposta, validação, painel e captura local, inclusive negativa de vaga,
+foto indisponível e soma quando conferida. Ajustada no teste PG a expectativa
+antiga de uma frase editorial obrigatória em outra empresa. Acrescentada prova
+de publicação, conflito, reinício e reversão com fatos preservados. Repetição
+dos três testes de produto passou em 54,36 s. Chrome confirmou acesso privado,
+consentimento dispensado, zero conversas, nove tentativas disponíveis. Conferir
+a CI do último SHA do PR e os resultados locais no relatório de entrega. Após
+verificar a ponta, reproduzir `LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_pg_product.py`
+em PG descartável. Sem autorização para atualizar o canal.
