@@ -34,6 +34,8 @@ class Double(ResponsesDouble):
         extra = {}
         if "precos" in fields:
             extra["precos"] = getattr(self, "offers", [])
+        if "referencias" in fields:
+            extra["referencias"] = getattr(self, "offers", [])
         if "mudancas" in fields:
             extra["mudancas"] = getattr(self, "changes", [])
         data["output"][0]["content"][0]["text"] = json.dumps(

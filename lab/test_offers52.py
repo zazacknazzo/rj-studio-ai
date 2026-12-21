@@ -149,3 +149,38 @@ def test_exact_duplicate_only(salon):  # noqa: F811
         assert not t["issue"] and t["answer"].count("105") == 1
         salon.reply = "O corte feminino fica em R$ 65."
         assert simulate(db, salon, "V5.2", ["quanto fica o corte?"])["turns"][0]["issue"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "eu queria conversar em particular com quem resolve isso",
+        "tem como conversar com alguém aí?",
+        "quero falar com a equipe",
+    ],
+)
+def test_direct_request_precedes_paid_turn(salon, text):  # noqa: F811
+    from rj_studio_ai.livia_persona import LiviaPersona
+
+    before = LiviaPersona().required_handoff_reason(text)
+    with closing(server.connect()) as db:
+        t = simulate(db, salon, "V5.2", [text])["turns"][0]
+        assert not salon.calls and t["issue"]
+        assert t["trace"]["handoff"] == "explicit_human_request"
+    assert LiviaPersona().required_handoff_reason(text) == before
+
+
+@pytest.mark.parametrize(
+    ("key", "body", "expected"),
+    [
+        ("agenda", "posso ir direto?", "confirma disponibilidade"),
+        ("pagamento", "aceita cartão?", "Pix e débito"),
+        ("horarios", "abrem cedo?", "9h às 18h"),
+    ],
+)
+def test_policy_from_publication(salon, key, body, expected):  # noqa: F811
+    salon.reply = "."
+    salon.offers = [key]
+    with closing(server.connect()) as db:
+        t = simulate(db, salon, "V5.2", [body])["turns"][0]
+        assert not t["issue"] and expected in t["answer"]

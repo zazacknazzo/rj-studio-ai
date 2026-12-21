@@ -197,7 +197,7 @@ class Meter(OpenAIReplyGenerator):
         if self.trace.get("arm") == "D" and isinstance(proposal, dict):
             self.changes = delta52.supported(proposal.pop("mudancas", []), self.current)
         if self.trace.get("arm") in ("E", "V5.2") and isinstance(proposal, dict):
-            self.offers = proposal.pop("precos", [])
+            self.offers = proposal.pop("referencias" if self.trace["arm"] == "V5.2" else "precos")
         return super()._native_proposal(proposal)
 
     def _submit(self, wire, context, remaining_budget, message):
@@ -279,7 +279,7 @@ class Meter(OpenAIReplyGenerator):
                 self.trace["offers"] = self.offers
                 try:
                     decision = offers52.assemble(
-                        result.decision, self.offers, context, message.body
+                        result.decision, self.offers, context, message.body, revised=arm == "V5.2"
                     )
                 except ValueError as error:
                     self.trace["veto"] = str(error)
@@ -615,7 +615,9 @@ def send(db, cid, version, body, key, **kw):
         )
         # Submit already closes the text block. Flush the synthetic batch only.
         store.list_pending_generations(now=datetime.now(UTC) + timedelta(seconds=4))
-        with historical.scope(enabled=version == "V5.1" or version in dialogue52.ARMS):
+        with historical.scope(
+            enabled=version == "V5.1" or version in dialogue52.ARMS, direct=version == "V5.2"
+        ):
             pump.processing.run_once()
         pump.delivery.run_once()
         chat = store.view()["chats"][0]
@@ -702,7 +704,7 @@ def fork(db, chat, turns, a):
 
 
 def compare(db, a, s):
-    with historical.scope():
+    with historical.scope(direct=True):
         scoped = LiviaPersona().required_handoff_reason(a.body)
     if (
         scoped

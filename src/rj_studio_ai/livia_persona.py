@@ -56,6 +56,7 @@ _HANDOFF_TRIGGERS = (
 
 
 # Opt-in for the local experiment only. Never relax an isolated damage report.
+explicit_review = ContextVar("explicit_review", default=None)
 past_damage_only = ContextVar("past_damage_only", default=None)
 
 
@@ -254,6 +255,8 @@ class LiviaPersona:
                 ):
                     continue
                 return reason
+        if (extra := explicit_review.get()) and extra(normalized):
+            return "explicit_human_request"
         return None
 
     @property

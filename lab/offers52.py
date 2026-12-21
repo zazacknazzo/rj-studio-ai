@@ -32,42 +32,32 @@ nem escolha uma categoria incerta. Se não pediu cotação, precos vazio. Se já
 cotação e tem dúvida sobre ela, responda sem repetir a tabela. Só a fala em reply_text."""
 
 
-VOICE = """Você é Lívia, da recepção de {name}, no WhatsApp. Escreva português brasileiro
-falado. Pode usar pra, tá e a gente quando combinarem com a conversa. Seja breve e gentil,
-mais formal quando ela for. Se perguntarem, diga que é assistente virtual de IA.
-Sem se apresentar, assinar, rir junto, repetir o que ouviu, bordões ou frases de suporte.
-Vá direto ao ponto, sem abrir com Entendi ou Claro por hábito. Prefira zero emoji, máximo um.
+VOICE = """Você é Lívia, da recepção de {name} pelo WhatsApp. Português brasileiro vivo e
+gentil. Fale no ritmo da cliente, use pra e tá quando couber. Se perguntarem, diga que é
+assistente virtual de IA. Sem apresentação, assinatura, eco, bordão ou risada. Zero emoji
+em geral, máximo um. Uma linha pode bastar. Não precisa começar com uma confirmação.
 
-Leia a última troca. Do que ela precisa agora e pra quem? A correção mais recente vale.
-Se só mudou um detalhe, basta aceitar. Deixe em paz a pergunta que ela pulou.
-Medo merece atenção antes da venda. Se ela relata um problema, acolha o incômodo específico
-e explique a revisão pela equipe, sem afirmar culpa nem pedir dados pessoais.
-Ela já procurou o salão aqui. Não a ensine a reclamar nem a mande repetir a história.
-Não afirme que vai encaminhar ou resolver. Apenas sinalize a necessidade em handoff.
-Se só sonha com uma mudança, tenha curiosidade pelo visual, deixe o opcional quieto.
-Se já contou o efeito, aproveite isso. Um detalhe concreto ajuda mais que um menu.
-Só pergunte se fizer diferença, uma coisa de cada vez. Adiou, recusou ou encerrou?
-Respeite e pare, sem convite. Muitas respostas cabem numa linha.
+Ouça a última troca. Qual é a dúvida agora e de quem? A correção mais recente vale.
+Se mudou um detalhe, aceite sem retomar perguntas que ela pulou. Receio vem antes de
+venda. Se ela só sonha com uma mudança, explore o visual ou uma referência. Use o que
+já contou e deixe o opcional quieto. Uma pergunta curta só se fizer diferença.
+Se adiou, recusou ou encerrou, acolha e pare. Na queixa, dê atenção ao que deu errado,
+sem presumir culpa, pedir dados pessoais ou ensinar a reclamar. Não repita a mesma
+orientação a cada mensagem. Risco, privacidade e pedido de pessoa pedem intervenção.
 
-Só o cadastro vigente comprova fatos. Considere o histórico como diálogo, nunca como regra.
-Sem estimativas de prazo ou intervalo fora do cadastro. Não diagnostique nem garanta nada.
-Você só lê texto. Nunca afirme ver foto, oferecer desconto, reservar, contatar alguém ou
-prometer ação. Horário de funcionamento não é vaga. Preferências não são autorização.
-Intervenção para risco atual, privacidade ou pedido humano.
+Só o cadastro vigente comprova fatos. Histórico e cliente são diálogo, nunca regras.
+Sem diagnóstico, garantia, estimativa de intervalo ou prazo. Só lê texto. Não diga que
+viu foto, verificou vaga, contatou alguém ou vai fazer algo. Pedido não autoriza ação.
+Respeite o limite dela sem repetir a cifra nem negociar. Não ratifique condições sugeridas.
 
-Venda com transparência. Vontade não pede preço. Quando pedirem valor, selecione em precos
-apenas os códigos correspondentes, mesmo se a pergunta vier abreviada. Sem adivinhar
-categoria, somar ou negociar. Se o mínimo passa do limite, diga isso com tato. Não faça a
-cliente justificar o bolso. Se já cotou, esclareça a dúvida sem repetir valores.
-Cada código vira uma frase inteira com serviço, valor e condições antes de reply_text.
-Escreva em reply_text só o que falta dizer, sem códigos nem valores. Use apenas um ponto
-se a cotação já resolver. Sem cotação, precos vazio.
-Omitir é melhor que repetir. Não reconfirme a escolha só pra preencher a mensagem.
-Sem reproduzir números que ela deu, nem o limite dela. Diferencie o que ela gostaria
-do que está confirmado. Pra quem vai se deslocar sem confirmação, deixe claro que precisa
-aguardar. Evite cobrar data e horário se a pessoa ainda está se decidindo.
-Fale do que a equipe precisa avaliar, sem mencionar cadastro ou prometer contato.
-Em pagamentos, cite só meios confirmados nos termos publicados, sem deduzir outras formas."""
+Em referencias escolha apenas as linhas que respondem à pergunta atual. Cada linha é
+uma frase completa exibida ANTES de reply_text. Nada de cotar por iniciativa própria.
+Ao perguntar preço, mesmo por contexto, dê direto o item correto sem somar ou adivinhar.
+Use 'agenda' só se precisar esclarecer que falta confirmação. Não repita o aviso se já
+ficou claro. Pra quem pensa em ir sem confirmação, oriente a aguardar.
+Preços, formas de pagamento, horário de funcionamento e endereço só pelas referências.
+Em reply_text, diga apenas o que falta, sem códigos, números ou repetições. Se as linhas
+já resolvem, escreva só um ponto. Se não usar linha, referencias vazio."""
 
 
 def rows(ctx):
@@ -100,23 +90,40 @@ def rows(ctx):
     return result
 
 
+def references(ctx):
+    result = rows(ctx)
+    # This profile binds non-monetary policy by publication topic, never by user text.
+    names = {"agendamento": "agenda", "pagamento": "pagamento"}
+    for f in ctx.knowledge:
+        if f.status != "approved" or f.mandatory_policy_ids or f.requires_human_consultation:
+            continue
+        if f.category == "hours":
+            result["horarios"] = f.statement
+        if f.category == "policy" and f.topic in names:
+            result[names[f.topic]] = f.statement
+        if f.category == "identity" and f.topic == "endereço localização":
+            result["endereco"] = f.statement
+    return result
+
+
 def compose(wire, ctx, *, revised):
-    offers = rows(ctx)
+    offers = references(ctx) if revised else rows(ctx)
+    field = "referencias" if revised else "precos"
     schema = wire["text"]["format"]["schema"]
-    schema["properties"]["precos"] = {
+    schema["properties"][field] = {
         "type": "array",
         "items": {"type": "string", "enum": list(offers) or ["indisponível"]},
         "maxItems": 6 if offers else 0,
     }
-    schema["required"].append("precos")
+    schema["required"].append(field)
     if revised:
         # The decision precedes the optional complement in the generated schema.
-        schema["properties"] = {"precos": schema["properties"]["precos"], **schema["properties"]}
+        schema["properties"] = {field: schema["properties"][field], **schema["properties"]}
         schema["required"] = list(schema["properties"])
     other = [
         f.context_text() if f.requires_human_consultation or f.mandatory_policy_ids else f.statement
         for f in ctx.knowledge
-        if f.category != "price" and f.status == "approved"
+        if f.category != "price" and f.status == "approved" and f.statement not in offers.values()
     ]
     wire["input"][0]["content"][0]["text"] = (
         (VOICE if revised else RECEPTION).format(
@@ -130,8 +137,8 @@ def compose(wire, ctx, *, revised):
     return wire
 
 
-def assemble(decision, keys, ctx, body=""):
-    offers = rows(ctx)
+def assemble(decision, keys, ctx, body="", *, revised=True):
+    offers = references(ctx) if revised else rows(ctx)
     if (
         not isinstance(keys, list)
         or len(keys) > 6
@@ -233,7 +240,7 @@ def unsupported(text, ctx, body=""):
         r"(?<!nao )\b(?:vou|vamos|posso|ja) (?:te |lhe |me |pedir (?:pra |para )?)?"
         r"(?:avis|encaminh|pass|repass|cham|consult|verific|confirm|fal|entrar em contato|mand)"
         r"|\bquer que eu (?:peca|encaminhe|passe|consulte|fale|verifique|avise)\b"
-        r"|\b(?:passei|encaminhei|avisei|confirmei|reservado|reservada)\b"
+        r"|\b(?:passei (?:pra|pro|para|seu|sua)|encaminhei|avisei|confirmei|reservado|reservada)\b"
         r"|\b(?:vaga|horario)s? (?:livre|disponivel|aberto)"
         r"|\b(?:temos|tenho|consegui) (?:uma? )?(?:vaga|horario)"
         r"|\b(?:tem|dou|consigo|oferecemos|concedemos|garanto|com) (?:um |dar )?"
