@@ -12,7 +12,7 @@ here = Path(__file__).resolve().parent
 private = here.parents[1] / "private"
 pidfile = private / "server.pid"
 server = str(here / "server.py")
-url = "http://127.0.0.1:58761/"
+url = "http://127.0.0.1:58765/"
 
 
 def alive():
@@ -52,9 +52,9 @@ def main(action):
             break
         try:
             with urlopen(url, timeout=1) as r:
-                if b"Laborat" in r.read() and alive():
+                if b"V5" in r.read() and alive():
                     if action != "serve":
-                        subprocess.run(["/usr/bin/open", url], check=True)
+                        subprocess.run(["/usr/bin/open", url + "#nova"], check=True)
                     return
         except OSError:
             pass

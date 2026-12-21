@@ -1,3 +1,13 @@
+# Laboratório isolado · #35
+
+Executar na raiz da worktree com Python 3.14 e dependências do handoff. O diretório privado irmão, modo 0700, contém o estado do novo servidor e o link local shared para os recursos experimentais já autorizados (publicação, chave, teto e contador legado). Não copiar para Git. Usar python lab/control.py start, stop ou restart. Apenas loopback na porta 58765. O atalho abre uma conversa nova. A V4.2 original permanece independente.
+
+Reservas e liquidação usam a mesma transação SQLite com ATTACH e BEGIN IMMEDIATE. O laboratório antigo soma todas as linhas de turns, inclusive provisórias. Para impedir gasto duplo sem mudar o código ativo, a candidata acrescenta somente o débito anônimo por inferência nesse contador (sem chat, corpo, resposta, credencial ou métrica). Nunca restaure uma cópia antiga desse contador. O restante fica em bancos novos. Em queda ou resposta incerta a reserva é mantida. Não copie o teto para outro laboratório. Sem autorização, não executar lotes.
+
+O botão de envio fecha um bloco de texto. Shift+Enter junta fragmentos no mesmo turno. A janela sintética é fechada por relógio lógico. O canal continua com a política anterior. Pausa e PARE bloqueiam o cenário. Ramificar copia o estado anterior ao turno sem pagar nem alterar a origem. Só as correções salvas ficam na revisão. A aprovação é local e independente, editar a desfaz. Os votos dependem de autoidentificação em um Mac privado, sem autenticação entre os dois avaliadores. Não consultar o voto do outro até concluir ambos. Cada par explícito gera duas respostas Luna no mesmo prefixo e em ramos ocultos, uma por versão. Não há fallback para Sol.
+
+## Histórico da referência local até V4.2
+
 # Laboratório de inteligência
 
 Branch local codex/livia-laboratorio-inteligencia, base 40025304d478bce94c3d2620663c48c39428d876. A instalação ativa permanece intocada. Nesta worktree a lista de modelos do adaptador é definida por classe. O adaptador operacional continua aceitando apenas Sol.

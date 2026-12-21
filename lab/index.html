@@ -1,680 +1,780 @@
 <!doctype html>
 <html lang="pt-BR">
-  <meta charset="utf-8" /><meta
-    name="viewport"
-    content="width=device-width,initial-scale=1"
-  /><link rel="icon" href="data:,"><title>Lívia · Laboratório</title>
-  <style>
-    * {
-      box-sizing: border-box;
-    }
-    body {
-      margin: 0;
-      background: #edf3ef;
-      color: #163b33;
-      font:
-        15px -apple-system,
-        BlinkMacSystemFont,
-        sans-serif;
-      display: grid;
-      place-items: center;
-      height: 100dvh;
-    }
-    main {
-      display: grid;
-      grid-template-columns: 290px 1fr;
-      background: white;
-      width: min(1250px, 96vw);
-      height: 94dvh;
-      box-shadow: 0 12px 50px #1e49351a;
-      border-radius: 22px;
-      overflow: hidden;
-    }
-    aside,
-    section {
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      min-width: 0;
-    }
-    aside {
-      padding: 24px 18px;
-      gap: 14px;
-      border-right: 1px solid #dce6df;
-    }
-    h2,
-    h3,
-    p {
-      margin: 0;
-    }
-    small,
-    .sub {
-      color: #59726b;
-      font-size: 13px;
-      line-height: 1.55;
-    }
-    strong {
-      font-size: 16px;
-    }
-    button,
-    select,
-    input,
-    textarea {
-      font: inherit;
-      padding: 10px 14px;
-      border: 1px solid #d6e3dc;
-      border-radius: 12px;
-      background: white;
-      color: inherit;
-      cursor: pointer;
-    }
-    button:hover,
-    select:hover {
-      background: #edf6f0;
-    }
-    button:disabled {
-      opacity: 0.5;
-      cursor: default;
-    }
-    input,
-    textarea {
-      cursor: text;
-      min-width: 0;
-      resize: none;
-      flex: 1;
-      width: 100%;
-    }
-    .primary {
-      background: #086953;
-      color: white;
-      border: 0;
-      font-weight: 600;
-    }
-    .primary:hover {
-      background: #105543;
-    }
-    .row,
-    header,
-    footer {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    header,
-    footer {
-      padding: 16px 20px;
-      flex-wrap: wrap;
-    }
-    .avatar {
-      display: grid;
-      place-items: center;
-      border-radius: 50%;
-      width: 44px;
-      height: 44px;
-      background: #186653;
-      color: white;
-      font: italic 27px Georgia;
-    }
-    .grow {
-      flex: 1;
-    }
-    #list,
-    #feed {
-      overflow: auto;
-      flex: 1;
-    }
-    #list button {
-      text-align: left;
-      display: block;
-      width: 100%;
-      border: 0;
-      margin-bottom: 6px;
-      overflow-wrap: anywhere;
-    }
-    #list .active {
-      background: #def3e8;
-      color: #105643;
-    }
-    #feed {
-      background-color: #efeae1;
-      background-image: radial-gradient(#d8d2c488 1px, transparent 1px);
-      background-size: 17px 17px;
-      padding: 22px clamp(12px, 5%, 65px);
-    }
-    .bubble {
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-      max-width: 80%;
-      background: white;
-      border-radius: 3px 15px 15px;
-      padding: 12px 16px;
-      box-shadow: 0 1px 2px #24433520;
-      line-height: 1.45;
-      width: fit-content;
-      margin: 9px 0;
-    }
-    summary {
-      cursor: pointer;
-      font-size: 13px;
-      padding-top: 4px;
-    }
-    .comparison {
-      border-top: 1px solid #e4ece9;
-      margin-top: 8px;
-      color: #196854;
-    }
-    .comparison blockquote {
-      margin: 8px 0 3px;
-      padding: 8px 12px;
-      border-left: 3px solid #76b59d;
-      background: #f1f6f4;
-      color: #284c41;
-      font-size: 14px;
-    }
-    .mine {
-      margin-left: auto;
-      background: #d7f9cb;
-      border-radius: 15px 3px 15px 15px;
-    }
-    .tools {
-      display: flex;
-      gap: 5px;
-      flex-wrap: wrap;
-      margin-bottom: 24px;
-    }
-    .tools button {
-      font-size: 13px;
-      padding: 6px 10px;
-      border: 0;
-    }
-    .tools .active {
-      background: #16634d;
-      color: white;
-    }
-    #empty {
-      max-width: 400px;
-      margin: 12vh auto 0;
-      text-align: center;
-      background: #fffefa;
-      padding: 26px;
-      border-radius: 18px;
-      line-height: 1.5;
-    }
-    #empty p,
-    dialog p {
-      margin: 10px 0 16px;
-    }
-    dialog {
-      border: 0;
-      border-radius: 18px;
-      padding: 24px;
-      width: min(420px, 95vw);
-      color: inherit;
-    }
-    dialog::backdrop {
-      background: #153a3666;
-    }
-    dialog .row {
-      margin-top: 18px;
-      justify-content: flex-end;
-    }
-    #stats {
-      background: #f3f8f5;
-      padding: 14px;
-      border-radius: 12px;
-    }
-    progress {
-      width: 100%;
-      accent-color: #0d785e;
-      height: 8px;
-    }
-    #info {
-      padding: 8px 18px;
-      text-align: center;
-      background: #f8faf9;
-      font-size: 13px;
-    }
-    #mobile {
-      display: none;
-    }
-    #notice {
-      color: #993818;
-      font-size: 14px;
-    }
-    #notice:not(:empty) {
-      padding: 10px;
-    }
-    #send {
-      border-radius: 50%;
-      width: 46px;
-      height: 46px;
-      font-size: 22px;
-    }
-    #model {
-      background: #ebf7f0;
-      border-color: #c0dfcf;
-      color: #145a46;
-      font-weight: 600;
-    }
-    #status {
-      font-size: 12px;
-    }
-    #draft {
-      border-radius: 20px;
-      line-height: 22px;
-    }
-    @media (max-width: 760px) {
-      main {
-        width: 100vw;
-        height: 100dvh;
-        border-radius: 0;
-        display: flex;
-      }
-      section {
-        flex: 1;
-      }
-      aside {
-        display: none;
-      }
-      main.menu aside {
-        display: flex;
-        width: 100%;
-      }
-      main.menu section {
-        display: none;
-      }
-      #mobile {
-        display: block;
-      }
-      header,
-      footer {
-        padding: 10px;
-        gap: 7px;
-      }
-      header button,
-      select {
-        font-size: 13px;
-        padding: 7px;
-      }
-      #version {
-        max-width: 44%;
-      }
-      #reset {
-        font-size: 12px;
-      }
-      .avatar {
-        display: none;
-      }
-      .bubble {
-        max-width: 94%;
-      }
-      #empty {
-        margin-top: 6vh;
-      }
-    }
-  </style>
-  <main>
-    <aside>
-      <div class="row">
-        <div class="avatar">L</div>
-        <div>
-          <h2>Lívia</h2>
-          <small>Laboratório · RJ Studio</small>
-        </div>
-      </div>
-      <button class="primary" id="new">＋ Nova cliente</button
-      ><small>CONVERSAS LOCAIS</small>
-      <div id="list"></div>
-      <div id="stats"></div>
-      <button id="key">Configurar OpenAI</button
-      ><small
-        >Somente neste Mac · Sem WhatsApp<br />Use apenas dados
-        fictícios.</small
-      >
-    </aside>
-    <section>
-      <header>
-        <button id="mobile">☰</button><span class="avatar">L</span>
-        <div class="grow">
-          <strong>Lívia</strong>
-          <div id="status"></div>
-        </div>
-        <select id="model" aria-label="Modelo da OpenAI" title="Modelo para a próxima mensagem">
-          <option value="gpt-6-luna">Luna</option>
-          <option value="gpt-6.1-sol">Sol</option>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>Lívia · Laboratório RJ Studio</title>
+<style>
+:root{
+  color-scheme:light;
+  --ink:#302737;--muted:#706573;--plum:#713756;--blush:#f6e8ec;
+  --linen:#f9f6f4;--line:#e7dfdf;--green:#2f7058;--warm:#914321;
+  --pad:clamp(16px,3vw,40px);
+  font:15px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color:var(--ink);background:white;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body,h1,h2,h3,p,blockquote,fieldset{margin:0}
+button,input,textarea,select{font:inherit;color:inherit}
+button,select,summary{cursor:pointer}
+button,select,input,textarea{border-radius:11px;padding:10px 14px;border:1px solid var(--line);background:white}
+button,select{font-size:14px;font-weight:520;line-height:1.4;min-height:38px;transition:background-color .14s}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+button:disabled,select:disabled{opacity:.52;cursor:default}
+button:hover:not(:disabled),select:hover:not(:disabled){background:var(--linen)}
+button.primary{background:var(--plum);border-color:transparent;color:white;font-weight:600}
+button.primary:hover:not(:disabled){background:#582240}
+button.link{border-color:transparent;background:transparent;color:var(--plum)}
+button.link:hover:not(:disabled),button[aria-pressed="true"]{color:var(--plum);background:var(--blush)}
+button.danger{color:#aa3434}
+:focus-visible{outline:3px solid #ab6090;outline-offset:2px}
+textarea,input{font-size:16px;width:100%;min-width:0;resize:vertical;display:block}
+textarea::placeholder,input::placeholder{color:#776b76}
+fieldset{border:0;padding:0;min-width:0}
+h1,h2,h3{font-weight:610;letter-spacing:-.025em;line-height:1.2}
+h1{font:normal clamp(29px,3.5vw,42px)/1.15 Georgia,serif;letter-spacing:-.04em}
+h2{font-size:22px}
+h3{font-size:17px}
+small,.small,summary{font-size:13px;line-height:1.5;color:var(--muted)}
+.label{font-size:11px;font-weight:660;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.wrap{white-space:pre-wrap;overflow-wrap:anywhere}
+.good{color:var(--green)}
+.warn{color:var(--warm)}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.stack{display:flex;flex-direction:column;gap:14px;min-width:0}
+.between{justify-content:space-between}
+.grow{flex:1;min-width:0}
+.ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body{display:grid;grid-template-columns:258px minmax(0,1fr);height:100dvh}
+aside,main,section{display:flex;flex-direction:column;min-height:0;min-width:0}
+aside{background:var(--linen);padding:26px 16px 22px;border-right:1px solid var(--line);gap:18px}
+.brand{padding:0 8px;gap:13px}
+.brand strong{font:normal 30px/.94 Georgia,serif;letter-spacing:-.055em}
+.brand small{display:block;margin-top:1px}
+.logo{display:grid;place-items:center;flex-shrink:0;width:45px;height:45px;border-radius:50%;background:var(--plum);color:#fff2e6;font:italic 29px Georgia,serif}
+#new{min-height:44px}
+#new span{font-size:21px;line-height:17px;font-weight:400}
+#list{overflow:auto;min-height:60px;padding:4px;flex:1;margin:-12px -4px 0}
+#list button{border:0;background:transparent;width:100%;display:flex;flex-direction:column;align-items:start;text-align:left;gap:2px;margin-bottom:4px}
+#list button:hover{background:#f0ebea}
+#list button[aria-current]{background:#ecdedf;color:#623047}
+#list button>*{width:100%}
+#list button small{font-size:12px;font-weight:400}
+.sideLabel{padding:3px 12px}
+#stats{border-top:1px solid var(--line);padding:18px 8px 0;font-size:13px;font-variant-numeric:tabular-nums}
+#stats progress{display:block;accent-color:var(--plum);width:100%;height:8px;margin:9px 0}
+#stats small{display:block;font-size:12px}
+#stats .row{gap:4px}
+#stats b{font-size:14px}
+.mobile{display:none}
+nav{display:flex;gap:clamp(12px,2.8vw,42px);padding:0 var(--pad);height:66px;flex-shrink:0;border-bottom:1px solid var(--line);align-items:stretch}
+nav button{white-space:nowrap;background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);border-radius:0;padding:0 2px}
+nav button[aria-current]{border-color:var(--plum);color:var(--plum);font-weight:650}
+nav span{font-size:12px}
+nav .local{margin-left:auto;align-self:center;color:var(--muted);font-size:12px;white-space:nowrap}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#4c8869;margin-right:6px}
+#chat,#panel{flex:1}
+header{padding:16px var(--pad);gap:15px}
+header .picker{gap:6px}
+header strong{font-size:16px;display:block}
+header .picker select,header .picker button{padding:7px 10px;font-size:13px;min-height:36px}
+#model{background:var(--linen);color:var(--plum)}
+#feed,#panel{overflow:auto;overscroll-behavior:contain}
+#feed{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 var(--pad)}
+.content{width:min(100%,800px);margin:0 auto}
+#empty{max-width:420px;text-align:center;padding:15px 0 30px;margin:auto;align-items:center;gap:15px}
+#empty p{color:var(--muted);max-width:330px;font-size:15px}
+#empty svg{width:88px;height:88px;margin-bottom:4px}
+#empty .label{color:var(--plum)}
+#thread{padding:12px 0}
+.turn{padding:8px 0 22px}
+.mine,.hers{padding:12px 17px;border-radius:18px;max-width:min(82%,620px);width:fit-content;font-size:16px;line-height:1.48}
+.mine{margin-left:auto;background:var(--blush);color:#50233b;border-bottom-right-radius:5px}
+.hers{background:var(--linen);border-bottom-left-radius:5px}
+.meta{font-size:12px;margin:8px 0;color:var(--muted)}
+.meta summary{font-size:12px;width:fit-content}
+.meta p{margin-top:5px}
+.meta .who{color:var(--plum);font-weight:650}
+.tail{text-align:right;margin-bottom:14px}
+.tail button{font-size:12px;padding:3px 9px;min-height:28px}
+.tools{gap:3px;margin:4px 0}
+.tools button{padding:6px 10px;font-size:13px;min-height:32px;border-color:transparent}
+.tools button:not([aria-pressed="true"]){color:#594654}
+.tools button:hover:not(:disabled){background:var(--linen)}
+blockquote{padding:10px 14px;border-left:3px solid #d8c1ce;background:var(--linen);font-size:14px}
+footer{padding:10px var(--pad) max(18px,env(safe-area-inset-bottom))}
+.composer{display:flex;align-items:flex-end;gap:6px;border:1px solid #cfc2c9;padding:9px;border-radius:22px;background:white;box-shadow:0 9px 26px #47293d0b}
+.composer:focus-within{border-color:#9b587f;box-shadow:0 0 0 3px #91597213}
+#draft{border:0;outline:0;resize:none;min-height:42px;max-height:140px;line-height:1.5;padding:9px 10px}
+#send{padding:0;width:42px;height:42px;flex-shrink:0;border-radius:50%}
+.hint{font-size:12px;color:var(--muted);text-align:center;margin-top:10px}
+#blocked{font-size:14px;color:var(--warm);margin-bottom:8px}
+#notice:not(:empty){font-size:14px;background:#fff5e8;color:#753c23;padding:10px var(--pad)}
+#panel{padding:30px var(--pad) 44px;display:block}
+#sheet{margin:0 auto;max-width:940px;gap:22px}
+#sheet h1{font-size:34px}
+#sheet p{overflow-wrap:anywhere}
+.card{border:1px solid var(--line);border-radius:18px;padding:20px;min-width:0}
+.card h3+p{margin-top:5px}
+.card select{max-width:100%}
+.card .tools button{border-color:var(--line)}
+.card small{display:block}
+.chip{color:var(--plum);background:var(--blush);padding:5px 10px;border-radius:8px;font-size:12px;font-weight:600}
+.card .lead{font-size:16px}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+legend{font-weight:600;font-size:14px;padding:0;margin-bottom:7px}
+.rubric{display:flex;justify-content:space-between;align-items:center;gap:6px;border-top:1px solid #f0e9e9;padding:8px 0;font-size:13px}
+.scale{display:flex;gap:3px}
+.scale input,.choice input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.scale span,.choice span{display:inline-grid;place-items:center;min-width:32px;min-height:34px;border:1px solid var(--line);border-radius:9px;cursor:pointer}
+.choice span{padding:7px 18px;font-size:14px}
+.scale input:checked+span,.choice input:checked+span{background:var(--plum);color:white;border-color:var(--plum)}
+.scale input:focus-visible+span,.choice input:focus-visible+span{outline:3px solid #ab6090;outline-offset:2px}
+input:disabled+span{cursor:default}
+details>summary{font-weight:540}
+details[open]>summary{margin-bottom:8px}
+details>p{margin:8px 0}
+.pairBody{font-size:16px;line-height:1.5}
+.outcome{font-size:25px;color:var(--plum);letter-spacing:-.03em}
+dialog{border:0;border-radius:20px;color:inherit;padding:25px;width:min(480px,94vw);max-height:92dvh}
+dialog::backdrop{background:#301d2c66;backdrop-filter:blur(2px)}
+dialog label,.card label.field{font-size:14px;font-weight:560}
+label textarea,label input{margin-top:6px;font-weight:400}
+dialog blockquote{overflow:auto;max-height:150px}
+dialog .row{justify-content:flex-end}
+dialog #problem:empty{display:none}
+@media(max-width:1110px){
+  nav .local{display:none}
+  .rubric{align-items:flex-start;flex-direction:column}
+}
+@media(max-width:920px){
+  body{grid-template-columns:minmax(0,1fr)}
+  .mobile{display:inline-flex}
+  aside{display:none}
+  body.menu aside{display:flex}
+  body.menu main{display:none}
+  nav{gap:18px;height:57px;overflow-x:auto}
+  #mobile{min-width:30px}
+  .brand .mobile{margin-left:auto}
+  .cards{gap:10px}
+}
+@media(max-width:640px){
+  nav{gap:10px;padding:0 10px;height:53px;justify-content:space-between}
+  nav button{font-size:13px;padding:0}
+  .wide{display:none}
+  .cards{grid-template-columns:1fr}
+  header{padding:12px var(--pad);gap:9px}
+  header .grow{flex-basis:100%}
+  header .picker{width:100%}
+  #reset{margin-left:auto}
+  .card{padding:15px}
+  .mine,.hers{max-width:95%}
+  .tools{gap:3px}
+  .tools button{padding:6px;font-size:13px;min-height:38px}
+  #panel{padding-top:22px}
+  #empty svg{width:66px;height:66px}
+  #empty h1{font-size:31px}
+  .hint{font-size:11px}
+  .rubric{align-items:center;flex-direction:row;flex-wrap:wrap}
+  .scale span{min-width:33px;min-height:38px}
+  .picker select{font-size:15px}
+  .choice span{padding:8px 13px}
+}
+@media(max-width:375px){
+  nav{gap:6px}
+  nav button{font-size:12px}
+  .tools button{padding:5px;font-size:12px}
+}
+</style>
+</head>
+<body>
+<aside aria-label="Histórico e orçamento">
+  <div class="row brand">
+    <div class="logo" aria-hidden="true">L</div>
+    <div><strong>Lívia</strong><small>RJ Studio · Laboratório</small></div>
+    <button id="hide" class="mobile" aria-label="Fechar menu">Fechar</button>
+  </div>
+  <button id="new" class="primary"><span aria-hidden="true">+</span> Nova conversa</button>
+  <div class="label sideLabel">Conversas no Mac</div>
+  <div id="list"></div>
+  <div id="stats"></div>
+</aside>
+<main>
+  <nav aria-label="Laboratório">
+    <button id="mobile" aria-label="Abrir histórico e orçamento" class="mobile">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+        <path d="M4 6h16M4 12h11M4 18h16"/>
+      </svg>
+    </button>
+    <button id="chatNav" aria-current="page">Conversa</button>
+    <button id="reviewsNav">Correções</button>
+    <button id="compareNav" aria-label="Comparação cega">Comparar<span class="wide"> A/B</span></button>
+    <button id="resultsNav">Resultados</button>
+    <span class="local"><i class="dot"></i>Local · Sem WhatsApp</span>
+  </nav>
+  <div id="notice" role="status"></div>
+  <section id="chat" aria-label="Conversa de teste">
+    <header class="row between">
+      <div class="grow"><strong id="title" class="ellipsis">Conversa</strong><div id="info" class="small"></div></div>
+      <div class="row picker">
+        <select id="version" aria-label="Versão da Lívia" title="Versão para o próximo envio">
+          <option>V5</option><option>V4.2</option>
         </select>
-        <select id="version" aria-label="Versão">
-          <option>Baseline</option>
-          <option value="V1">V1 · Comercial</option>
-          <option value="V2">V2 · Descoberta</option>
-          <option value="V3">V3 · Conversa</option>
-          <option value="V3.1">V3.1 · Escuta</option>
-          <option value="V4">V4 · Ritmo</option>
-          <option value="V4.1">V4.1 · Natural</option>
-          <option value="V4.2">V4.2 · Salão</option></select
-        ><button id="reset">Reiniciar</button>
-      </header>
-      <div id="info"></div>
-      <div id="feed"></div>
-      <div id="notice" role="status"></div>
-      <footer>
-        <textarea
-          rows="1"
-          maxlength="1000"
-          placeholder="Escreva como cliente…"
-          id="draft"
-        ></textarea
-        ><button class="primary" id="send" aria-label="Enviar">➤</button>
-      </footer>
-    </section>
-  </main>
-  <dialog>
-    <h3></h3>
-    <p class="sub"></p>
-    <div id="field"></div>
-    <div class="row">
-      <button id="cancel">Cancelar</button
-      ><button class="primary" id="ok">Salvar</button>
+        <select id="model" aria-label="Modelo da OpenAI" title="Modelo para o próximo envio">
+          <option value="gpt-6-luna">Luna</option>
+          <option value="gpt-6.1-sol">Sol · referência</option>
+        </select>
+        <button id="reset" title="Manter o original e começar uma conversa vazia">Reiniciar</button>
+      </div>
+    </header>
+    <div id="feed" tabindex="0" aria-label="Mensagens">
+      <div id="empty" class="stack" hidden>
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <defs>
+            <linearGradient id="tint" x2="1" y2="1"><stop stop-color="#ecc8cb"/><stop offset="1" stop-color="#f8e8d9"/></linearGradient>
+            <path id="petal" d="M50 50C27 26 41 8 50 4C59 8 73 26 50 50Z" fill="url(#tint)" stroke="#985875" stroke-width=".9" fill-opacity=".78"/>
+          </defs>
+          <use href="#petal"/><use href="#petal" transform="rotate(45 50 50)"/>
+          <use href="#petal" transform="rotate(90 50 50)"/><use href="#petal" transform="rotate(135 50 50)"/>
+          <use href="#petal" transform="rotate(180 50 50)"/><use href="#petal" transform="rotate(225 50 50)"/>
+          <use href="#petal" transform="rotate(270 50 50)"/><use href="#petal" transform="rotate(315 50 50)"/>
+          <circle cx="50" cy="50" r="5" fill="#713756"/>
+        </svg>
+        <div class="label" id="emptyLabel"></div>
+        <h1>Converse com a Lívia</h1>
+        <p>Escreva como uma cliente do salão. A cada resposta, você pode sugerir uma melhoria ou experimentar outro rumo.</p>
+      </div>
+      <div id="thread" class="content" role="log" aria-label="Histórico da conversa"></div>
     </div>
-  </dialog>
-  <script>
-    const $ = (id) => document.getElementById(id),
-      dlg = document.querySelector("dialog"),
-      main = document.querySelector("main"),
-      modelName = (id) => ({"gpt-6-luna": "Luna", "gpt-6.1-sol": "Sol"})[id] || "—",
-      money = (n) => "R$ " + (n / 1e6).toFixed(4).replace(".", ","),
-      el = (tag, text, cls = "") => {
-        let e = document.createElement(tag);
-        e.className = cls;
-        e.textContent = text;
-        return e;
-      },
-      btn = (t, f, c) => {
-        let b = el("button", t, c);
-        b.onclick = f;
-        return b;
-      };
-    let s,
-      chat,
-      busy = false;
-    async function post(path, data) {
-      let r = await fetch("/" + path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+    <footer>
+      <div class="content">
+        <div id="blocked" role="status"></div>
+        <form id="compose" class="composer">
+          <textarea id="draft" rows="1" maxlength="1000" aria-label="Mensagem da cliente" placeholder="Escreva como cliente…" autofocus></textarea>
+          <button id="send" type="submit" class="primary" aria-label="Enviar mensagem" title="Enviar para o modelo selecionado">
+            <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4M5 11l7-7 7 7"/></svg>
+          </button>
+        </form>
+        <p class="hint"><span class="wide">Enter envia · Shift + Enter agrupa trechos · </span>Use dados fictícios. A OpenAI recebe a mensagem e o contexto selecionado.</p>
+      </div>
+    </footer>
+  </section>
+  <section hidden id="panel" aria-label="Área de avaliação"><div id="sheet" class="stack"></div></section>
+</main>
+<dialog id="modal" aria-labelledby="modalTitle">
+  <form id="dialogForm" class="stack">
+    <h2 id="modalTitle"></h2><p id="help" class="small"></p>
+    <div id="fields" class="stack"></div>
+    <p id="problem" class="warn" role="alert"></p>
+    <div class="row"><button type="button" id="cancel">Cancelar</button><button id="save" class="primary">Salvar</button></div>
+  </form>
+</dialog>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const LUNA = "gpt-6-luna";
+const modelName = id => ({[LUNA]:"Luna","gpt-6.1-sol":"Sol"})[id] || "—";
+const money = (n,d=4) => "R$ " + ((n || 0)/1e6).toFixed(d).replace(".",",");
+const decimal = n => n.toFixed(2).replace(".",",");
+const seconds = ms => ms == null ? "—" : decimal(ms/1000)+" s";
+const sum = (items,key) => items.reduce((v,t)=>v+(t[key] || 0),0);
+const el = (tag,cls="",...items) => {
+  const n=document.createElement(tag);
+  n.className=cls;
+  n.append(...items);
+  return n;
+};
+const text = (value,cls="") => el("p",cls,value);
+const row = (...items) => el("div","row",...items);
+const stack = (...items) => el("div","stack",...items);
+function button(title,handler,cls=""){
+  const n=el("button",cls,title);
+  n.type="button";
+  n.onclick=handler;
+  return n;
+}
+function field(label,control) {
+  return el("label","field",label,control);
+}
+function input(type,value="",limit=1000,rows=3){
+  const n=el(type);
+  n.maxLength=limit;
+  n.value=value;
+  n.autocomplete="off";
+  if(type==="textarea") n.rows=rows;
+  return n;
+}
+const criteria=["Naturalidade","Contexto","Condução comercial","Precisão","Empatia","Continuidade"];
+const weights=[25,20,20,15,10,10];
+const calculate = scores => scores.reduce((v,s,i)=>v+s*weights[i],0)/100;
+const drafts = new Map();
+let state,chat,busy=false,page="chat",reviewer="",pairs=[],pairId="",pairDraft="";
+const activePair = () => pairs.find(p=>p.pid===pairId) || pairs[0];
+
+async function request(payload) {
+  const response=await fetch("/api",{
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(payload),cache:"no-store"
+  });
+  const data=await response.json().catch(()=>null);
+  if(!response.ok || !data){
+    throw Error(typeof data?.detail==="string"?data.detail:"Confira os dados e o estado da conversa.");
+  }
+  return data;
+}
+function notice(message=""){
+  $( $("modal").open ? "problem":"notice" ).textContent=message;
+}
+async function run(fn,message=""){
+  if(busy) return false;
+  busy=true;
+  notice(message);
+  const areas=[document.querySelector("main"),document.querySelector("aside")];
+  areas.forEach(n=>n.inert=true);
+  $("save").disabled=$("cancel").disabled=true;
+  try{
+    await fn();
+    notice();
+    return true;
+  }catch(e){
+    notice(e instanceof TypeError?"Confira a conexão local. Atualize antes de repetir um envio.":e.message);
+    return false;
+  }finally{
+    areas.forEach(n=>n.inert=false);
+    $("save").disabled=$("cancel").disabled=false;
+    if(chat){
+      $("model").value=chat.model;
+      $("version").value=chat.version;
+    }
+    busy=false;
+  }
+}
+function resize(){
+  const n=$("draft");
+  n.style.height="auto";
+  n.style.height=Math.min(n.scrollHeight,140)+"px";
+}
+function focusDraft(){
+  if(page==="chat" && !$("draft").disabled) $("draft").focus();
+  resize();
+}
+function modal(title,help,fields,save,accept="Salvar"){
+  const dialog=$("modal");
+  $("modalTitle").textContent=title;
+  $("help").textContent=help;
+  $("fields").replaceChildren(...fields);
+  $("problem").textContent="";
+  $("save").textContent=accept;
+  $("cancel").onclick=()=>dialog.close();
+  dialog.oncancel=e=>{if(busy) e.preventDefault()};
+  dialog.onclose=()=>{$("fields").replaceChildren();focusDraft()};
+  $("dialogForm").onsubmit=async e=>{
+    e.preventDefault();
+    if(await save()) dialog.close();
+  };
+  dialog.showModal();
+  dialog.querySelector("textarea,input")?.focus();
+}
+function blockReason(){
+  if(state.stopped || state.turns.at(-1)?.issue) return "Conversa interrompida. Reinicie para testar outro cenário.";
+  if(!state.ready) return "Conexão com a OpenAI indisponível. Confira a configuração local.";
+  if(!state.valid) return "Tarifas vencidas. Revise o orçamento antes de continuar.";
+  if(state.used>=state.cap) return "Saldo experimental esgotado.";
+  return "";
+}
+function sync(data){
+  state=data;
+  chat=state.chats.find(c=>c.id===state.cid);
+  history.replaceState(null,"","#"+state.cid);
+  $("version").value=chat.version;
+  $("model").value=chat.model;
+  $("title").textContent=chat.name+" · "+chat.id.slice(0,6);
+  const count=sum(state.turns,"calls");
+  $("info").textContent=money(sum(state.turns,"cost"))+" · "+count+(count===1?" chamada":" chamadas");
+  $("emptyLabel").textContent=chat.version+" · "+modelName(chat.model);
+  const list=state.chats.map(c=>{
+    const b=button("",()=>act("state",{cid:c.id}));
+    b.append(el("span","ellipsis",c.name),
+      el("small","ellipsis",[c.version,modelName(c.model),c.id.slice(0,6),c.parent?"ramo":""].filter(Boolean).join(" · ")));
+    if(c.id===chat.id) b.setAttribute("aria-current","true");
+    return b;
+  });
+  $("list").replaceChildren(...list);
+  const bar=el("progress");
+  bar.max=state.cap || 1;
+  bar.value=state.used;
+  bar.setAttribute("aria-label","Consumo do orçamento experimental");
+  $("stats").replaceChildren(el("div","row between","Saldo de testes",el("b","",money(state.cap-state.used,4))),bar,
+    el("small","",money(state.used)+" de "+money(state.cap,2)+" usados"),
+    el("small","","Estimativas com margem e reservas."));
+  const reason=blockReason();
+  $("send").disabled=$("draft").disabled=!!reason;
+  $("blocked").textContent=reason || (chat.model!==LUNA?"Sol selecionado. O próximo envio usa a tarifa mais alta da referência.":"");
+}
+async function act(op="state",extra={}){
+  if(busy) return false;
+  const before=state?.cid;
+  const draft=$("draft").value;
+  const focus=["send","new","state","retry","model","version"].includes(op);
+  const ok=await run(async()=>{
+    const data=await request({op,cid:before || "",version:chat?.version || "V5",model:chat?.model || LUNA,...extra});
+    if(before && before!==data.cid){
+      drafts.set(before,draft);
+      pairDraft="";
+    }
+    if(op==="send") drafts.delete(before);
+    sync(data);
+    if(op==="send" || before!==state.cid) $("draft").value=drafts.get(state.cid) || "";
+    if(op==="state" || before!==state.cid) selectPage("chat");
+    else if(page==="reviews") drawReviews();
+    drawThread(focus);
+  },op==="send"?"Gerando resposta com "+modelName(chat.model)+"…":"");
+  if(focus) focusDraft();
+  return ok;
+}
+function reviewControls(r){
+  const f=r.feedback || {};
+  const target={cid:r.cid,tid:r.tid};
+  const toggle=button(f.approved?"Retirar aprovação":"Aprovar como exemplo",()=>act("approve",{...target,approved:!f.approved}));
+  const erase=button("Excluir",()=>modal("Excluir avaliação?","A mensagem original continua na conversa. A edição, o motivo, a avaliação e a aprovação serão removidos.",[],()=>act("erase",target),"Excluir avaliação"),"danger");
+  return el("div","row tools",button("Editar",()=>editReview(r)),toggle,erase);
+}
+function editReview(r,vote){
+  const f=r.feedback || {};
+  const edit=input("textarea",f.edit || "",1000,4);
+  const reason=input("textarea",f.reason || "",500,2);
+  const grade=el("select");
+  grade.setAttribute("aria-label","Avaliação");
+  for(const [v,t] of [[0,"Sem nota"],[1,"Boa"],[-1,"Melhorar"]]) grade.add(new Option(t,v));
+  grade.value=String(vote ?? f.vote ?? 0);
+  modal("Como eu responderia","A correção fica neste Mac, separada da conversa. Editar retira a aprovação anterior.",
+    [el("blockquote","wrap",r.answer),grade,field("Minha resposta",edit),field("Motivo",reason)],
+    ()=>{
+      if(!Number(grade.value) && !edit.value.trim() && !reason.value.trim()){
+        notice("Avalie ou escreva uma sugestão.");
+        return false;
+      }
+      return act("feedback",{cid:r.cid,tid:r.tid,vote:Number(grade.value),edit:edit.value.trim(),reason:reason.value.trim()});
+    },"Salvar correção");
+}
+function reviewCard(r){
+  const f=r.feedback;
+  const line=[r.version,modelName(r.model),seconds(r.ms),money(r.cost),"Laboratório local"].join(" · ");
+  const card=el("article","card stack",
+    el("div","row between",el("h3","",f.vote===1?"Boa":f.vote===-1?"Melhorar":"Sugestão"),
+      el("span",f.approved?"chip":"small",f.approved?"Exemplo aprovado":"Em revisão")),
+    text(line,"small"),text(r.body,"wrap"),el("blockquote","wrap",r.answer));
+  if(f.edit) card.append(stack(el("b","small","Minha resposta"),text(f.edit,"wrap")));
+  if(f.reason) card.append(text("Motivo · "+f.reason,"small wrap"));
+  const actions=reviewControls(r);
+  actions.append(button("Ver conversa",()=>act("state",{cid:r.cid}),"link"));
+  card.append(actions);
+  return card;
+}
+function drawReviews(){
+  const reviews=state.reviews || [];
+  $("sheet").replaceChildren(el("h1","","Correções"),
+    text("Aprovar marca a edição ou, se não houver edição, a resposta original como exemplo local. Nada é treinado, publicado ou acrescentado à memória automaticamente.","small"),
+    ...reviews.map(reviewCard));
+  if(!reviews.length) $("sheet").append(text("Suas avaliações aparecerão aqui. Use Boa, Melhorar ou Como eu responderia abaixo de uma resposta.","card"));
+}
+async function fork(t){
+  if(await act("retry",{tid:t.id})){
+    $("draft").value=t.body;
+    focusDraft();
+    $("draft").select();
+  }
+}
+function turn(t){
+  const m=t.metric || {}, tr=t.trace || {};
+  const box=el("article","turn",text(t.body,"wrap mine"),el("div","tail",button("Ramificar daqui",()=>fork(t),"link")));
+  if(t.answer) box.append(text(t.answer,"wrap hers"));
+  else box.append(text("Sem resposta neste turno.","small"));
+  if(t.version==="Contexto"){
+    box.append(text("Contexto herdado","meta"));
+    return box;
+  }
+  const line=[t.version,modelName(m.model || tr.model),seconds(t.ms),money(t.cost)+(!tr.settled&&t.cost?" reservado":"")].join(" · ");
+  const info=el("details","meta",el("summary","",line));
+  const stat=[["Chamadas",t.calls],["Entrada",m.input_tokens],["Leitura em cache",m.cached_input_tokens],["Gravação",m.cache_write_tokens],
+    ["Saída",m.output_tokens],["Raciocínio",m.reasoning_tokens],["Modelo",seconds(m.latency_ms)],
+    ["Histórico",tr.history],["Fatos",tr.facts?.length]];
+  info.append(text(stat.map(([name,n])=>name+" "+(n??"—")).join(" · ")));
+  if(m.error_code || t.issue) info.append(text([m.error_code,t.issue].filter(Boolean).join(" · "),"warn wrap"));
+  box.append(info);
+  if(t.original) box.append(el("details","meta",el("summary","","Resposta original · "+t.original.version+" · "+modelName(t.original.model)),el("blockquote","wrap",t.original.answer)));
+  if(!t.answer) return box;
+  const r={...t,cid:state.cid,tid:t.id}, f=t.feedback || {};
+  const tools=el("div","row tools");
+  for(const [v,label] of [[1,"Boa"],[-1,"Melhorar"]]){
+    const b=button(label,()=>v===-1 || f.approved || f.vote===v ? editReview(r,v):
+      act("feedback",{tid:t.id,vote:v,edit:f.edit || "",reason:f.reason || ""}));
+    b.setAttribute("aria-pressed",String(f.vote===v));
+    tools.append(b);
+  }
+  tools.append(button("Como eu responderia",()=>editReview(r)));
+  box.append(tools);
+  if(t.feedback) box.append(el("details","meta",el("summary","",f.approved?"Exemplo aprovado · Revisar":"Avaliação salva · Revisar"),
+    text(f.edit || "Sem edição","wrap"),text(f.reason || "Sem motivo","wrap"),reviewControls(r)));
+  return box;
+}
+function drawThread(scroll){
+  const feed=$("feed"),top=feed.scrollTop;
+  $("empty").hidden=!!state.turns.length;
+  $("thread").hidden=!state.turns.length;
+  $("thread").replaceChildren(...state.turns.map(turn));
+  feed.scrollTop=scroll?feed.scrollHeight:top;
+}
+const roles=[["proprietario","Proprietário"],["fundadora","Fundadora"]];
+function chooseReviewer(){
+  const options=row();
+  for(const [id,name] of roles){
+    const b=button(name,()=>loadPairs(id));
+    b.setAttribute("aria-pressed",String(reviewer===id));
+    options.append(b);
+  }
+  return el("div","row between",el("b","small","Quem está avaliando?"),options);
+}
+async function loadPairs(id){
+  await run(async()=>{
+    const data=await request({op:"pairs",reviewer:id});
+    if(reviewer!==id) pairId="";
+    reviewer=id;
+    pairs=data.pairs;
+    drawPanel();
+  });
+}
+function describeContext(history,displayLast=false){
+  const detail=el("details","",el("summary","","Histórico compartilhado · "+history.length+" turno(s)"));
+  for(const t of history){
+    detail.append(text("Cliente · "+t.body,"wrap"),text("Lívia · "+(t.answer || "—"),"wrap small"));
+  }
+  if(displayLast && history.length) detail.open=true;
+  return detail;
+}
+function radio(group,value,label,checked=false,locked=false){
+  const n=el("input");
+  n.type="radio";
+  n.name=group;
+  n.value=value;
+  n.required=!locked;
+  n.checked=checked;
+  n.disabled=locked;
+  return el("label","",n,el("span","",label));
+}
+function scoreCard(pair,letter,i){
+  const voted=!!pair.winner;
+  const title=voted ? "Resposta "+letter+" · "+pair.versions[i] : "Resposta "+letter;
+  const content=el("div","card stack",el("h3","",title),text(pair[letter] || "Sem resposta","wrap pairBody"));
+  criteria.forEach((name,index)=>{
+    const group=letter+index;
+    const scale=el("div","scale");
+    for(let s=1;s<=5;s++) scale.append(radio(group,s,s,pair.scores?.[i]?.[index]===s,voted));
+    const field=el("div","rubric",el("span","",name+" · "+weights[index]+"%"),scale);
+    field.setAttribute("role","group");
+    field.setAttribute("aria-label",letter+" · "+name);
+    content.append(field);
+  });
+  if(voted) content.append(text("Nota ponderada · "+decimal(calculate(pair.scores[i]))+"/5","small"));
+  return content;
+}
+function pairForm(pair){
+  const form=el("form","stack");
+  if(pair.history.length) form.append(describeContext(pair.history));
+  form.append(el("div","card stack",el("b","small","Mensagem da cliente"),text(pair.body,"wrap lead")));
+  form.append(text("Avalie cada resposta de 1 (muito ruim) a 5 (excelente). A preferência é uma escolha independente das notas.","small"),
+    el("div","cards",scoreCard(pair,"A",0),scoreCard(pair,"B",1)));
+  const end=el("div","row between");
+  if(pair.winner){
+    end.append(text(pair.winner==="empate"?"Voto salvo · Empate":"Voto salvo · Resposta "+pair.winner,"good"));
+    const next=pairs.find(p=>!p.winner);
+    if(next) end.append(button("Próximo par",()=>pick(next.pid),"primary"));
+  }else{
+    const choice=el("fieldset","",el("legend","","Qual resposta você prefere?"),el("div","row choice",
+      radio("winner","A","A"),radio("winner","empate","Empate"),radio("winner","B","B")));
+    end.append(choice,el("button","primary","Votar e revelar versões"));
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const fields=new FormData(form);
+      const scores=["A","B"].map(c=>criteria.map((_,i)=>Number(fields.get(c+i))));
+      run(async()=>{
+        const data=await request({op:"judge",reviewer,pid:pair.pid,winner:fields.get("winner"),scores});
+        pairs=data.pairs;
+        pick(pair.pid);
       });
-      if (!r.ok) throw Error((await r.json()).detail || "Falha local");
-      return r.json();
-    }
-    async function act(op = "state", extra = {}) {
-      if (busy) return;
-      busy = true;
-      $("model").disabled = $("version").disabled = true;
-      $("notice").textContent = op === "send" ? "Lívia está digitando…" : "";
-      let old = s?.cid;
-      try {
-        s = await post("api", {
-          op,
-          cid: old || "",
-          version: $("version").value,
-          model: $("model").value,
-          ...extra,
-        });
-        if (old !== s.cid) history.replaceState(null, "", "#" + s.cid);
-        if (old !== s.cid || op === "send") $("draft").value = "";
-        $("notice").textContent = "";
-        draw();
-        return true;
-      } catch (e) {
-        $("notice").textContent = e.message;
-      } finally {
-        $("model").disabled = $("version").disabled = false;
-        if (chat) {
-          $("model").value = chat.model;
-          $("version").value = chat.version;
-        }
-        busy = false;
-      }
-    }
-    function modal(title, help, type, value, save, label = "Salvar") {
-      dlg.querySelector("h3").textContent = title;
-      dlg.querySelector("p").textContent = help;
-      let f = el(type === "area" ? "textarea" : "input", "");
-      if (type === "area") f.rows = 5;
-      else f.type = type;
-      f.value = value;
-      f.autocomplete = "off";
-      f.maxLength = type === "text" ? 40 : 1000;
-      $("field").replaceChildren(f);
-      $("ok").textContent = label;
-      $("ok").onclick = async () => {
-        try {
-          $("ok").disabled = true;
-          await save(f.value.trim());
-          dlg.close();
-        } catch (e) {
-          dlg.querySelector("p").textContent = e.message;
-        } finally {
-          $("ok").disabled = false;
-        }
-      };
-      dlg.onclose = () => {
-        f.value = "";
-        $("field").replaceChildren();
-      };
-      dlg.showModal();
-      f.focus();
-    }
-    $("cancel").onclick = () => dlg.close();
-    $("key").onclick = () =>
-      modal(
-        "Conectar à OpenAI",
-        "Cole uma chave de API com acesso ao modelo. Ela será verificada na OpenAI e salva em arquivo privado neste Mac, fora do Git. O envio inclui o histórico selecionado e os fatos relevantes.",
-        "password",
-        "",
-        async (v) => {
-          await post("key", v);
-          await act();
-        },
-        "Verificar e salvar",
-      );
-    $("new").onclick = () =>
-      modal(
-        "Nova cliente",
-        "Escolha um nome fictício para esta conversa.",
-        "text",
-        "",
-        (v) => act("new", { body: v }),
-        "Criar",
-      );
-    $("mobile").onclick = () => main.classList.add("menu");
-    $("reset").onclick = () => act("new", { body: chat.name });
-    $("model").onchange = () => act("model");
-    $("version").onchange = () => act("version");
-    function draw() {
-      main.classList.remove("menu");
-      chat = s.chats.find((c) => c.id === s.cid);
-      $("version").value = chat.version;
-      $("model").value = chat.model;
-      $("status").textContent = s.ready
-        ? "OpenAI · " + chat.model
-        : "OpenAI desconectada";
-      $("list").replaceChildren(
-        ...s.chats.map((c) => {
-          let b = btn(
-            c.name,
-            () => act("state", { cid: c.id }),
-            c.id === s.cid ? "active" : "",
-          );
-          b.append(
-            el(
-              "div",
-              c.version +
-                " · " +
-                c.id.slice(0, 6) +
-                (c.parent ? " · repetição" : ""),
-              "sub",
-            ),
-          );
-          return b;
-        }),
-      );
-      let total = (k) => s.turns.reduce((n, t) => n + (t[k] || 0), 0),
-        bar = el("progress", "");
-      bar.max = s.cap || 1;
-      bar.value = s.used;
-      $("stats").replaceChildren(
-        el("b", "Orçamento do laboratório"),
-        bar,
-        el("div", money(s.used) + " de " + money(s.cap), "sub"),
-        el("small", "Estimativa com margem + reservas"),
-      );
-      $("info").textContent =
-        chat.name +
-        " · " +
-        money(total("cost")) +
-        " · " +
-        total("calls") +
-        " chamada(s) · " +
-        chat.id.slice(0, 6);
-      let feed = $("feed");
-      feed.replaceChildren();
-      if (!s.turns.length) {
-        let box = el("div", "");
-        box.id = "empty";
-        box.append(
-          el(
-            "h3",
-            s.ready
-              ? "Converse como " + chat.name
-              : "Conecte a OpenAI para começar",
-          ),
-          el(
-            "p",
-            s.ready
-              ? "A versão selecionada vale para a próxima mensagem. Você pode repetir um turno sem perder o original."
-              : "A chave anterior expirou. Adicione uma chave válida apenas para este laboratório.",
-            "sub",
-          ),
-        );
-        if (!s.ready)
-          box.append(btn("Configurar chave", $("key").onclick, "primary"));
-        feed.append(box);
-      }
-      for (let t of s.turns) {
-        let m = t.metric,
-          tid = t.id;
-        feed.append(el("div", t.body, "bubble mine"));
-        let b = el("div", t.answer || "Turno interrompido", "bubble");
-        feed.append(b);
-        if (t.version === "Contexto") {
-          b.append(el("div", "Contexto anterior", "sub"));
-          continue;
-        }
-        b.append(
-          el(
-            "div",
-            t.version +
-              " · " +
-              modelName(m.model || t.trace.model) +
-              " · " +
-              (t.ms / 1000).toFixed(2) +
-              " s · " +
-              money(t.cost) +
-              (t.trace.settled ? "" : " reservado"),
-            "sub",
-          ),
-        );
-        let d = el("details", "");
-        d.append(
-          el("summary", "Métricas do turno"),
-          el(
-            "small",
-            `Entrada ${m.input_tokens ?? "—"} · saída ${m.output_tokens ?? "—"} · cache ${m.cached_input_tokens ?? "—"} · gravação ${m.cache_write_tokens ?? "—"} · raciocínio ${m.reasoning_tokens ?? "—"} · modelo ${m.latency_ms ?? "—"} ms · chamadas ${t.calls} · fatos ${t.trace.facts?.length ?? "—"} · histórico ${t.trace.history ?? "—"} · instruções ${t.trace.developer_bytes ?? "—"} bytes`,
-          ),
-        );
-        if (t.trace.estimated_cost_microusd != null) {
-          d.append(el("div", "Estimativa da API US$ " +
-            (t.trace.estimated_cost_microusd / 1e6).toFixed(6).replace(".", ",") +
-            " · cache 30 min · orçamento com margem de R$ 12/US$", "sub"));
-        } else if (t.cost && t.trace.settled) {
-          d.append(el("div", "Estimativa anterior com gravação de cache de 12 h", "sub"));
-        }
-        b.append(d);
-        if (t.original) {
-          let comparison = el("details", "", "comparison");
-          comparison.append(
-            el("summary", "Comparar com " + t.original.version + " · " + modelName(t.original.model)),
-            el("blockquote", t.original.answer),
-          );
-          b.append(comparison);
-        }
-        if (m.error_code || t.issue)
-          b.append(
-            el(
-              "div",
-              [m.error_code, t.issue].filter(Boolean).join(" · "),
-              "sub",
-            ),
-          );
-        let tools = el("div", "", "tools");
-        for (let v of [1, -1])
-          tools.append(
-            btn(
-              v === 1 ? "Gostei" : "Não gostei",
-              () =>
-                act("rate", { tid, vote: t.vote === v ? 0 : v, body: t.ideal }),
-              t.vote === v ? "active" : "",
-            ),
-          );
-        tools.append(
-          btn(t.ideal ? "Editar ideal" : "Resposta ideal", () =>
-            modal(
-              "Resposta ideal",
-              "Esta anotação fica no laboratório e não entra no prompt.",
-              "area",
-              t.ideal,
-              (body) => act("rate", { tid, vote: t.vote, body }),
-            ),
-          ),
-          btn("Repetir daqui", async () => {
-            if (await act("retry", { tid })) {
-              $("draft").value = t.body;
-              $("draft").focus();
-            }
-          }),
-        );
-        feed.append(tools);
-      }
-      let last = s.turns.at(-1);
-      $("send").disabled =
-        !s.ready || !s.valid || s.used >= s.cap || !!last?.issue;
-      if (!s.valid)
-        $("notice").textContent =
-          "Tarifas vencidas. Revise antes de continuar.";
-      else if (last?.issue)
-        $("notice").textContent =
-          "Atendimento interrompido. Repita o turno ou reinicie a conversa.";
-      feed.scrollTop = feed.scrollHeight;
-    }
-    $("send").onclick = () => {
-      let body = $("draft").value.trim();
-      if (body) act("send", { body, tid: s.turns.at(-1)?.id || "" });
     };
-    $("draft").onkeydown = (e) => {
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-        e.preventDefault();
-        $("send").click();
-      }
-    };
-    async function openConversation() {
-      const wanted = location.hash.slice(1);
-      const direct = /^[a-f0-9]{32}$/.test(wanted);
-      if (busy) return;
-      const loaded = await act("state", { cid: direct ? wanted : "" });
-      if (!loaded && !s && direct) await act();
-    }
-    window.addEventListener("hashchange", openConversation);
-    openConversation();
-  </script>
+  }
+  form.append(end);
+  return form;
+}
+function pick(id){
+  pairId=id;
+  drawCompare();
+  $("panel").scrollTop=0;
+}
+function newPair(){
+  const reason=blockReason();
+  const body=input("textarea",pairDraft,1000);
+  body.required=true;
+  body.oninput=()=>{pairDraft=body.value};
+  body.placeholder="Escreva uma única mensagem para as duas versões…";
+  const submit=el("button","primary","Gerar par · 2 chamadas pagas");
+  submit.disabled=!!reason;
+  const form=el("form","card stack",el("h3","","Novo par com Luna"),
+    text("As duas versões recebem a mesma mensagem e o mesmo histórico da conversa "+chat.name+" · "+chat.id.slice(0,6)+". O par não altera a conversa. Os dois avaliadores podem votar sem repetir as chamadas.","small"));
+  if(state.turns.length) form.append(describeContext(state.turns));
+  form.append(field("Mensagem de teste",body),text("Use apenas dados fictícios. A OpenAI recebe o contexto. Este teste usa o saldo experimental.","small"),submit);
+  if(reason) form.append(text(reason,"warn"));
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(!body.value.trim() || reason) return;
+    await run(async()=>{
+      const data=await request({op:"pair",reviewer,cid:state.cid,tid:state.turns.at(-1)?.id || "",body:body.value.trim()});
+      pairs=data.pairs;
+      pairDraft="";
+      pick(pairs[0]?.pid || "");
+      sync(await request({op:"state",cid:state.cid}));
+    },"Gerando as duas respostas com Luna…");
+  };
+  return form;
+}
+function drawCompare(){
+  const sheet=$("sheet");
+  sheet.replaceChildren(el("h1","","Comparação cega"),
+    text("Luna · V4.2 e V5 em ordem aleatória. As versões aparecem depois do voto. Cada pessoa tem sua própria ordem e pode avaliar cada par uma vez.","small"),chooseReviewer());
+  if(!reviewer) return;
+  if(!pairs.length){
+    sheet.append(newPair());
+    return;
+  }
+  const selector=el("select");
+  selector.setAttribute("aria-label","Par a avaliar");
+  pairs.forEach((p,i)=>selector.add(new Option("Par "+(pairs.length-i)+(p.winner?" · avaliado":" · em aberto"),p.pid)));
+  const current=activePair();
+  selector.value=current.pid;
+  selector.onchange=()=>pick(selector.value);
+  const create=el("details","",el("summary","","Criar outro par · 2 chamadas pagas"),newPair());
+  sheet.append(el("div","row between",selector,create),pairForm(current));
+}
+function compareResults(){
+  const section=stack(el("h2","","Votos humanos"),chooseReviewer());
+  if(!reviewer) return section;
+  const done=pairs.filter(p=>p.winner);
+  const n=done.length, wins={"V5":0,"V4.2":0,empate:0};
+  const ratings={"V5":[],"V4.2":[]};
+  for(const p of done){
+    const version=p.winner==="empate"?"empate":p.versions[p.winner==="A"?0:1];
+    wins[version]++;
+    p.versions.forEach((v,i)=>ratings[v].push(p.scores[i]));
+  }
+  if(!n){
+    section.append(text("Nenhum voto deste avaliador. "+pairs.length+" par(es) disponíveis.","small"));
+    return section;
+  }
+  section.append(text(n+" de "+pairs.length+" pares avaliados · "+wins.empate+" empate(s) · Empates entram no total.","small"));
+  const cards=el("div","cards");
+  for(const v of ["V5","V4.2"]){
+    const scores=ratings[v];
+    const mean=fn=>decimal(scores.reduce((s,x)=>s+fn(x),0)/n);
+    cards.append(el("article","card stack",el("h3","",v),
+      el("b","outcome",decimal(100*wins[v]/n)+"%"),text(wins[v]+" de "+n+" votos de preferência","small"),
+      text("Nota ponderada · "+mean(calculate)+"/5"),
+      ...criteria.map((c,i)=>el("div","row between small",c+" ("+weights[i]+"%)",el("b","",mean(a=>a[i]))))));
+  }
+  section.append(cards);
+  return section;
+}
+function drawResults(){
+  const sheet=$("sheet");
+  sheet.replaceChildren(el("h1","","Resultados"),compareResults(),el("h2","","Conversa atual"),
+    text(chat.name+" · "+chat.id.slice(0,6)+" · Somente chamadas desta conversa. Custo com margem e eventuais reservas. Latência do turno completo.","small"));
+  const groups=new Map();
+  for(const t of state.turns){
+    if(!t.calls || t.version==="Contexto") continue;
+    const name=t.version+" · "+modelName(t.metric?.model || t.trace?.model);
+    if(!groups.has(name)) groups.set(name,[]);
+    groups.get(name).push(t);
+  }
+  if(!groups.size) sheet.append(text("Sem chamadas nesta conversa.","small"));
+  for(const [name,turns] of groups){
+    const metrics=turns.map(t=>t.metric || {});
+    const times=turns.map(t=>t.ms).filter(Number.isFinite).sort((a,b)=>a-b),n=times.length;
+    const median=n?seconds((times[Math.floor(n/2)]+times[Math.floor((n-1)/2)])/2):"—";
+    const p95=seconds(times[Math.ceil(n*.95)-1]);
+    sheet.append(el("article","card stack",el("h3","",name),
+      text(sum(turns,"calls")+" chamada(s) · "+money(sum(turns,"cost"))+" no total · "+money(sum(turns,"cost")/turns.length)+" por turno"),
+      text("Mediana "+median+" · p95 "+p95+" · "+n+" tempo(s) registrado(s)","small"),
+      text("Tokens reportados · Entrada "+sum(metrics,"input_tokens")+" · Cache lido "+sum(metrics,"cached_input_tokens")+" · Cache gravado "+sum(metrics,"cache_write_tokens")+" · Saída "+sum(metrics,"output_tokens"),"small")));
+  }
+}
+function drawPanel(){
+  if(page==="reviews") drawReviews();
+  if(page==="compare") drawCompare();
+  if(page==="results") drawResults();
+}
+function selectPage(id){
+  page=id;
+  document.body.classList.remove("menu");
+  for(const tab of ["chat","reviews","compare","results"]){
+    const nav=$(tab+"Nav");
+    if(tab===id) nav.setAttribute("aria-current","page");
+    else nav.removeAttribute("aria-current");
+  }
+  $("chat").hidden=id!=="chat";
+  $("panel").hidden=id==="chat";
+  $("panel").scrollTop=0;
+  drawPanel();
+}
+for(const id of ["chat","reviews","compare","results"]){
+  $(id+"Nav").onclick=async()=>{
+    if(!state || busy || page===id) return;
+    notice();
+    selectPage(id);
+    if((id==="compare" || id==="results") && reviewer) await loadPairs(reviewer);
+    if(id==="chat") focusDraft();
+  };
+}
+$("mobile").onclick=()=>{
+  document.body.classList.add("menu");
+  $("hide").focus();
+};
+$("hide").onclick=()=>{document.body.classList.remove("menu");$("mobile").focus()};
+$("new").onclick=()=>{
+  const name=input("input","",40);
+  name.placeholder="Nome fictício ou cenário";
+  modal("Nova conversa","Comece sem histórico, com V5 e Luna. O nome serve apenas para organizar seus testes.",
+    [field("Nome opcional",name)],()=>act("new",{body:name.value.trim(),version:"V5",model:LUNA}),"Criar conversa");
+};
+$("reset").onclick=()=>act("new",{body:chat.name});
+$("model").onchange=()=>{
+  const model=$("model").value;
+  if(model===LUNA) return act("model",{model});
+  $("model").value=chat.model;
+  modal("Usar Sol como referência?","A próxima mensagem e as seguintes usarão Sol nesta conversa. A tarifa é mais alta. Você pode voltar para Luna a qualquer momento.",[],()=>act("model",{model}),"Usar Sol");
+};
+$("version").onchange=()=>act("version",{version:$("version").value});
+$("draft").oninput=resize;
+$("draft").onkeydown=e=>{
+  if(e.key==="Enter" && !e.shiftKey && !e.isComposing){
+    e.preventDefault();
+    $("compose").requestSubmit();
+  }
+};
+$("compose").onsubmit=e=>{
+  e.preventDefault();
+  const body=$("draft").value.trim();
+  if(body && state && !busy && !blockReason()) act("send",{body,tid:state.turns.at(-1)?.id || ""});
+};
+async function open(){
+  const hash=location.hash.slice(1);
+  if(hash==="nova") return act("new",{version:"V5",model:LUNA});
+  const cid=/^[a-f0-9]{32}$/.test(hash)?hash:"";
+  if(!await act("state",{cid}) && !state && cid) await act();
+}
+window.addEventListener("hashchange",open);
+open();
+</script>
+</body>
 </html>

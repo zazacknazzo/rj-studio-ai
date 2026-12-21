@@ -2,17 +2,18 @@
 
 import json
 import os
+import re
+import secrets
 import sqlite3
 import threading
 import time
 from contextlib import closing
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
@@ -25,10 +26,11 @@ from rj_studio_ai.livia_local.state import LocalStore, Profile
 from rj_studio_ai.livia_pg.studio import Document
 from rj_studio_ai.providers.openai import OpenAIReplyGenerator
 from rj_studio_ai.providers.openai_contract import response_request
+from rj_studio_ai.providers.waha import is_waha_opt_out
 from rj_studio_ai.waha_monthly_budget import PRICE_CHECKED_AT, PRICE_VALID_UNTIL, microbrl
 
 ROOT = Path(__file__).resolve().parents[2] / "private"
-HOST = "127.0.0.1:58761"
+HOST = "127.0.0.1:58765"
 lock = threading.Lock()
 app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 STYLE = """Adapte o tom ao da cliente e responda ao que ela quis dizer, inclusive em mensagens
@@ -72,12 +74,19 @@ STYLES = {
 }
 
 
+def resources():
+    # Never open an independent ceiling alongside an existing laboratory.
+    return ROOT / "shared" if (ROOT / "shared").is_symlink() else ROOT
+
+
 class Copy(Profile):
     name = "RJ Studio"
 
     def __init__(self, version):
-        data = json.loads((ROOT / "pub.json").read_text())
+        data = json.loads((resources() / "pub.json").read_text())
         doc = Document.model_validate(data["document"])
+        if version == "V5":
+            version = "V4.2"
         if version in PROFILES:
             doc = doc.model_copy(
                 update={"personality": conversational_voice(doc.personality, version)}
@@ -98,9 +107,25 @@ class Copy(Profile):
 
 
 def connect():
-    db = sqlite3.connect(ROOT / "lab.sqlite", isolation_level=None)
+    db = sqlite3.connect(ROOT / "lab.sqlite", isolation_level=None, uri=True)
     db.row_factory = sqlite3.Row
+    if resources() != ROOT:
+        db.execute(
+            "attach database ? as ledger",
+            ((resources() / "lab.sqlite").resolve().as_uri() + "?mode=rw",),
+        )
     db.executescript("""
+ create table if not exists annotations(tid text primary key, vote integer, edit text,
+    reason text, approved integer default 0);
+ create table if not exists hidden(chat text primary key);
+ create table if not exists stops(chat text primary key);
+ create table if not exists comparisons(pid text primary key, cid text, tid text, body text,
+    history text,
+    answers text, unique(cid,tid,body));
+ create table if not exists ballots(pid text, reviewer text, flip integer,
+    winner text, scores text, primary key(pid,reviewer));
+ create table if not exists origins(tid text primary key, at real, revision integer);
+
  create table if not exists chats(id text primary key,name text,version text,parent text);
  create table if not exists chat_models(
      chat text primary key references chats(id),model text not null);
@@ -112,8 +137,9 @@ def connect():
 
 
 def budget(db):
-    used = db.execute("select coalesce(sum(cost),0) from turns").fetchone()[0]
-    path = ROOT / "ceiling"
+    source = "ledger.turns" if resources() != ROOT else "main.turns"
+    used = db.execute("select coalesce(sum(cost),0) from " + source).fetchone()[0]
+    path = resources() / "ceiling"
     cap = int(path.read_text()) if path.exists() else 0
     valid = PRICE_CHECKED_AT <= time.time() * 1000 < PRICE_VALID_UNTIL
     return dict(used=used, cap=cap, valid=valid)
@@ -163,6 +189,12 @@ class Meter(OpenAIReplyGenerator):
                 409,
                 f"Saldo abaixo da reserva de R$ {reserve / 1e6:.3f}. Nenhuma chamada realizada.",
             )
+        if resources() != ROOT:
+            # Anonymous accounting only. Existing chats and turns are never modified.
+            self.db.execute(
+                "insert into ledger.turns(id,version,cost,calls) values(?, 'lab35', ?,1)",
+                (self.tid, reserve),
+            )
         self.db.commit()
         metric = None
         try:
@@ -186,6 +218,13 @@ class Meter(OpenAIReplyGenerator):
                         self.trace["settled"] = True
                 else:
                     self.trace["settled"] = True
+                self.db.execute("BEGIN IMMEDIATE")
+                if resources() != ROOT:
+                    self.db.execute(
+                        "update ledger.turns set cost=?,calls=? where id=? "
+                        "and version='lab35' and chat is null",
+                        (cost, int(metric.error_code != "provider_authentication"), self.tid),
+                    )
                 self.db.execute(
                     "update turns set cost=?,metric=?,calls=? where id=?",
                     (
@@ -195,6 +234,8 @@ class Meter(OpenAIReplyGenerator):
                         self.tid,
                     ),
                 )
+
+                self.db.commit()
 
     def finalized(self, mid, context, decision, reason):
         self.trace.update(
@@ -231,12 +272,13 @@ def state(db, cid):
         dict(row)
         for row in db.execute(
             "select c.*, coalesce(m.model,?) as model from chats c "
-            "left join chat_models m on m.chat=c.id order by c.rowid desc",
+            "left join chat_models m on m.chat=c.id where c.id not in (select chat from hidden) "
+            "order by c.rowid desc",
             (LUNA,),
         )
     ]
     if not chats:
-        return state(db, create(db, "Marina", "Baseline"))
+        return state(db, create(db, "Cliente", "V5"))
     cid = cid or chats[0]["id"]
     chat = next((c for c in chats if c["id"] == cid), None)
     if not chat:
@@ -245,6 +287,18 @@ def state(db, cid):
     for t in turns:
         for k in ("metric", "trace"):
             t[k] = json.loads(t[k] or "{}")
+    reviews = []
+    notes = {}
+    for row in db.execute("""select t.id tid,t.chat cid,t.body,t.answer,t.version,t.cost,t.ms,
+        json_extract(t.metric,'$.model') model, a.vote,a.edit,a.reason,a.approved
+        from annotations a join turns t on a.tid=t.id order by a.rowid desc"""):
+        data = dict(row)
+        note = {k: data.pop(k) for k in ("vote", "edit", "reason", "approved")}
+        note["approved"] = bool(note["approved"])
+        notes[row["tid"]] = note
+        reviews.append(dict(data, feedback=note))
+    for t in turns:
+        t["feedback"] = notes.get(t["id"])
     # Only the first new answer in a replay shares its parent's starting point.
     first = next((t for t in turns if t["version"] != "Contexto"), None)
     if chat["parent"] and first and first["answer"]:
@@ -255,20 +309,80 @@ def state(db, cid):
         ).fetchone()
         if original:
             first["original"] = dict(original)
-    return dict(chats=chats, turns=turns, cid=cid, ready=(ROOT / "key").exists(), **budget(db))
+    return dict(
+        chats=chats,
+        reviews=reviews,
+        stopped=stopped(db, cid),
+        turns=turns,
+        cid=cid,
+        ready=(resources() / "key").exists(),
+        **budget(db),
+    )
 
 
 class Action(BaseModel):
-    op: Literal["state", "new", "send", "retry", "rate", "version", "model"] = "state"
+    op: Literal[
+        "state",
+        "new",
+        "send",
+        "retry",
+        "rate",
+        "version",
+        "model",
+        "feedback",
+        "approve",
+        "erase",
+        "pair",
+        "pairs",
+        "judge",
+    ] = "state"
     model: Model = LUNA
     cid: str = Field(default="", pattern="^([a-f0-9]{32})?$")
-    version: Literal["Baseline", "V1", "V2", "V3", "V3.1", "V4", "V4.1", "V4.2"] = "Baseline"
+    version: Literal["Baseline", "V1", "V2", "V3", "V3.1", "V4", "V4.1", "V4.2", "V5"] = "V5"
     body: str = Field(default="", max_length=1000)
     tid: str = Field(default="", pattern="^([a-f0-9]{32})?$")
     vote: Literal[-1, 0, 1] = 0
 
+    edit: str = Field(default="", max_length=1500)
+    reason: str = Field(default="", max_length=1500)
+    approved: bool = False
+    pid: str = Field(default="", pattern="^([a-f0-9]{32})?$")
+    reviewer: Literal["proprietario", "fundadora"] = "proprietario"
+    winner: Literal["A", "B", "empate"] | None = None
+    scores: list[list[int]] | None = None
+
+
+def stopped(db, cid):
+    return (
+        bool(db.execute("select 1 from stops where chat=?", (cid,)).fetchone())
+        or (ROOT / cid / "PAUSA").exists()
+    )
+
+
+def optout(body):
+    return any(
+        is_waha_opt_out(x)
+        or re.fullmatch(
+            r"(?:pause|pausa|pare|stop|não me chame mais|não responda mais)"
+            r"(?:[, ]+por favor)?[.!? ]*",
+            x.strip(),
+            re.I,
+        )
+        for x in body.splitlines()
+    )
+
 
 def send(db, cid, version, body, key, **kw):
+    if stopped(db, cid):
+        raise HTTPException(409, "Cenário interrompido.")
+    if optout(body):
+        db.execute("insert into stops values(?)", (cid,))
+        db.execute(
+            "insert into turns(id,chat,version,body,issue) values(?,?,?,?,'pause')",
+            (uuid4().hex, cid, version, body),
+        )
+        return
+
     b = budget(db)
     if not key or b["used"] >= b["cap"] or not b["valid"]:
         raise HTTPException(403, "Envio bloqueado. Verifique autorização, saldo, validade e chave.")
@@ -285,10 +399,11 @@ def send(db, cid, version, body, key, **kw):
     before = folder / (tid + ".sqlite")
     backup(path, before)
     db.execute("insert into turns(id,chat,version,body) values(?,?,?,?)", (tid, cid, version, body))
+    db.execute("insert into origins values(?,?,?)", (tid, time.time(), store.profile.version))
     meter = Meter(db, tid, key, **kw)
     pump = Pump(store)
     responder = pump.processing.responder
-    if version in PROFILES:
+    if version in PROFILES or version == "V5":
         responder._context_builder = ConversationalContext(store)
     responder._processing_total_seconds = 25.0
     responder._generator = meter
@@ -304,11 +419,14 @@ def send(db, cid, version, body, key, **kw):
             Command(action="customer", operation=tid, text=body, admission=store.admission()),
             datetime.now(UTC),
         )
-        time.sleep(1.23)
+        # Submit already closes the text block. Flush the synthetic batch only.
+        store.list_pending_generations(now=datetime.now(UTC) + timedelta(seconds=4))
         pump.processing.run_once()
         pump.delivery.run_once()
         chat = store.view()["chats"][0]
         answer = chat["messages"][-1]
+        if chat["control"] != "auto":
+            db.execute("insert or ignore into stops values(?)", (cid,))
         db.execute(
             "update turns set ms=?,answer=?,trace=?,issue=? where id=?",
             (
@@ -323,6 +441,7 @@ def send(db, cid, version, body, key, **kw):
         backup(before, path)
         before.unlink()
         db.execute("delete from turns where id=? and calls=0", (tid,))
+        db.execute("delete from origins where tid=?", (tid,))
         raise
     finally:
         institution.reset(token)
@@ -355,34 +474,111 @@ def page():
     return FileResponse(Path(__file__).with_name("index.html"))
 
 
-@app.post("/key")
-async def configure(req: Request):
-    data = await req.json()
-    if (
-        not isinstance(data, str)
-        or not data.startswith("sk-")
-        or not data.isascii()
-        or not data.isprintable()
-        or len(data) > 512
-    ):
-        raise HTTPException(400, "Confira a chave.")
-    try:
-        async with httpx.AsyncClient(trust_env=False, timeout=8) as client:
-            r = await client.get(
-                f"https://api.openai.com/v1/models/{LUNA}",
-                headers={"Authorization": "Bearer " + data},
-            )
-    except httpx.HTTPError:
-        raise HTTPException(502, "Não foi possível verificar a chave.") from None
-    if r.status_code != 200:
-        raise HTTPException(
-            400, f"OpenAI HTTP {r.status_code}. Confira a chave e o acesso ao modelo."
+def fork(db, chat, turns, a):
+    cid = chat["id"]
+    # Copy the full chain of immutable pre-turn snapshots, including inherited turns.
+    originals = [ROOT / cid / (t["id"] + ".sqlite") for t in turns]
+    if not originals or not all(x.is_file() for x in originals):
+        raise HTTPException(409, "Ponto de retomada indisponível.")
+    new = create(db, chat["name"], a.version, a.tid, model=a.model)
+    (ROOT / new).mkdir(mode=0o700)
+    backup(originals[-1], ROOT / new / "synthetic.sqlite")
+    for old, path in zip(turns[:-1], originals[:-1], strict=True):
+        tid = uuid4().hex
+        os.link(path, ROOT / new / (tid + ".sqlite"))
+        db.execute(
+            "insert into turns(id,chat,version,body,answer) values(?,?,?,?,?)",
+            (tid, new, "Contexto", old["body"], old["answer"]),
         )
-    tmp = ROOT / uuid4().hex
-    tmp.touch(mode=0o600)
-    tmp.write_text(data)
-    tmp.replace(ROOT / "key")
-    return {"ok": True}
+        db.execute(
+            "insert into origins select ?,at,revision from origins where tid=?", (tid, old["id"])
+        )
+    return new
+
+
+def compare(db, a, s):
+    if not a.body.strip() or optout(a.body) or s["stopped"]:
+        raise HTTPException(409, "Escolha uma mensagem elegível.")
+    body = a.body.strip()
+    if db.execute(
+        "select 1 from comparisons where cid=? and tid=? and body=?", (a.cid, a.tid, body)
+    ).fetchone():
+        raise HTTPException(409, "Este par já foi solicitado. Confira a comparação.")
+    history = [dict(body=t["body"], answer=t["answer"]) for t in s["turns"]]
+    pid = uuid4().hex
+    db.execute(
+        "insert into comparisons values(?,?,?,?,?,NULL)",
+        (pid, a.cid, a.tid, body, json.dumps(history[-6:])),
+    )
+    answers = {}
+    key = (resources() / "key").read_text()
+    versions = ["V4.2", "V5"]
+    secrets.SystemRandom().shuffle(versions)
+    for version in versions:
+        clone = uuid4().hex
+        db.execute("insert into hidden values(?)", (clone,))
+        db.execute("insert into chats values(?,?,?,NULL)", (clone, "A/B", version))
+        if history:
+            (ROOT / clone).mkdir(mode=0o700)
+            backup(ROOT / a.cid / "synthetic.sqlite", ROOT / clone / "synthetic.sqlite")
+            for t in s["turns"]:
+                copy = uuid4().hex
+                db.execute(
+                    "insert into turns(id,chat,version,body,answer) values(?,?,?,?,?)",
+                    (copy, clone, "Contexto", t["body"], t["answer"]),
+                )
+                db.execute(
+                    "insert into origins select ?,at,revision from origins where tid=?",
+                    (copy, t["id"]),
+                )
+        send(db, clone, version, body, key, model=LUNA)
+        row = db.execute(
+            "select answer,metric from turns where chat=? order by rowid desc limit 1", (clone,)
+        ).fetchone()
+        if not row["answer"] or json.loads(row["metric"] or "{}").get("outcome") != "success":
+            raise HTTPException(409, "Par incompleto. Confira o saldo antes de novo ensaio.")
+        answers[version] = row["answer"]
+    db.execute("update comparisons set answers=? where pid=?", (json.dumps(answers), pid))
+
+
+def pairs(db, a):
+    if a.op == "judge":
+        if (
+            not a.winner
+            or not a.scores
+            or len(a.scores) != 2
+            or any(len(v) != 6 or not all(1 <= n <= 5 for n in v) for v in a.scores)
+        ):
+            raise HTTPException(422, "Preencha as seis notas para cada resposta.")
+        if not db.execute(
+            "update ballots set winner=?,scores=? where pid=? and reviewer=? and winner is null",
+            (a.winner, json.dumps(a.scores), a.pid, a.reviewer),
+        ).rowcount:
+            raise HTTPException(409, "Voto já registrado ou par inexistente.")
+    result = []
+    for r in db.execute("select * from comparisons where answers is not null order by rowid desc"):
+        db.execute(
+            "insert or ignore into ballots(pid,reviewer,flip) values(?,?,?)",
+            (r["pid"], a.reviewer, secrets.randbelow(2)),
+        )
+        b = db.execute(
+            "select * from ballots where pid=? and reviewer=?", (r["pid"], a.reviewer)
+        ).fetchone()
+        versions = ["V5", "V4.2"] if b["flip"] else ["V4.2", "V5"]
+        answers = json.loads(r["answers"])
+        result.append(
+            dict(
+                pid=r["pid"],
+                body=r["body"],
+                history=json.loads(r["history"]),
+                A=answers[versions[0]],
+                B=answers[versions[1]],
+                winner=b["winner"],
+                scores=json.loads(b["scores"] or "null"),
+                versions=versions if b["winner"] else None,
+            )
+        )
+    return {"pairs": result}
 
 
 @app.post("/api")
@@ -390,43 +586,61 @@ def api(a: Action):
     with lock, closing(connect()) as db:
         cid = a.cid
         body = a.body.strip()
+        if a.op in ("judge", "pairs"):
+            return pairs(db, a)
         if a.op == "new":
             cid = create(db, body[:40] or "Cliente", a.version, model=a.model)
         elif a.op != "state":
+            if not cid:
+                raise HTTPException(404)
             s = state(db, cid)
             chat = next(c for c in s["chats"] if c["id"] == cid)
-            if a.op == "rate":
-                db.execute(
-                    "update turns set vote=?,ideal=? where id=? and chat=?",
-                    (a.vote, body, a.tid, cid),
-                )
+            turns = s["turns"]
+            target = next((t for t in turns if t["id"] == a.tid), None)
+            if a.op in ("rate", "feedback", "approve", "erase"):
+                if not target or not target["answer"] or target["version"] == "Contexto":
+                    raise HTTPException(404)
+                if a.op == "erase":
+                    db.execute("delete from annotations where tid=?", (a.tid,))
+                elif a.op == "approve":
+                    if not target["feedback"]:
+                        raise HTTPException(409, "Salve primeiro a avaliação.")
+                    db.execute("update annotations set approved=? where tid=?", (a.approved, a.tid))
+                elif a.op == "rate":
+                    db.execute(
+                        "update turns set vote=?,ideal=? where id=? and chat=?",
+                        (a.vote, body, a.tid, cid),
+                    )
+                else:
+                    db.execute(
+                        "insert or replace into annotations values(?,?,?,?,0)",
+                        (a.tid, a.vote, a.edit.strip(), a.reason.strip()),
+                    )
             elif a.op == "model":
                 choose_model(db, cid, a.model)
             elif a.op == "version":
                 db.execute("update chats set version=? where id=?", (a.version, cid))
             elif a.op == "retry":
-                t = next((t for t in s["turns"] if t["id"] == a.tid), None)
-                if not t:
-                    raise HTTPException(404)
-                new = create(db, chat["name"], a.version, a.tid, model=a.model)
-                (ROOT / new).mkdir()
-                backup(ROOT / cid / (a.tid + ".sqlite"), ROOT / new / "synthetic.sqlite")
-                for old in s["turns"]:
-                    if old == t:
-                        break
-                    db.execute(
-                        "insert into turns(id,chat,version,body,answer) values(?,?,?,?,?)",
-                        (uuid4().hex, new, "Contexto", old["body"], old["answer"]),
-                    )
-                cid = new
+                if not target or s["stopped"]:
+                    raise HTTPException(409, "Cenário encerrado ou turno indisponível. Crie outro.")
+                cid = fork(db, chat, turns[: turns.index(target) + 1], a)
             else:
-                if a.tid != (s["turns"][-1]["id"] if s["turns"] else ""):
+                if a.tid != (turns[-1]["id"] if turns else ""):
                     raise HTTPException(409, "Atualize a conversa.")
+                if a.op == "pair":
+                    compare(db, a, s)
+                    return pairs(db, a)
                 if a.model != chat["model"] or a.version != chat["version"]:
                     raise HTTPException(409, "O modelo ou a versão mudou. Atualize a conversa.")
-                keyfile = ROOT / "key"
-                key = keyfile.read_text() if keyfile.exists() else ""
-                send(db, cid, chat["version"], body, key, model=chat["model"])
+                keyfile = resources() / "key"
+                send(
+                    db,
+                    cid,
+                    chat["version"],
+                    body,
+                    keyfile.read_text() if keyfile.exists() else "",
+                    model=chat["model"],
+                )
         return state(db, cid)
 
 
@@ -434,4 +648,4 @@ if __name__ == "__main__":
     import uvicorn
 
     os.umask(0o077)
-    uvicorn.run(app, host="127.0.0.1", port=58761, access_log=False)
+    uvicorn.run(app, host="127.0.0.1", port=58765, access_log=False)
