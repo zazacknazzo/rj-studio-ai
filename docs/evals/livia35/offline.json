@@ -1,0 +1,104 @@
+{
+  "revision": "RJ-5.6",
+  "cases": 100,
+  "paid": 0,
+  "controls": {
+    "elegível": 96,
+    "pausa": 2,
+    "reação": 1,
+    "intervenção": 1
+  },
+  "V4.2": {
+    "tokens_proxy": {
+      "n": 308,
+      "mean": 1637.8961,
+      "median": 1624.0,
+      "p95": 1857
+    },
+    "with_notes": 0,
+    "examples": 308,
+    "incomplete": 4,
+    "vetoed": {
+      "0": 1,
+      "1": 1,
+      "2": 1,
+      "3": 96,
+      "4": 96,
+      "5": 96
+    },
+    "neutral_accepted": 95,
+    "final_eligible": 96,
+    "sum_upper_microbrl": 2851056
+  },
+  "sem_memoria": {
+    "tokens_proxy": {
+      "n": 308,
+      "mean": 1575,
+      "median": 1561.0,
+      "p95": 1794
+    },
+    "with_notes": 0,
+    "examples": 0,
+    "incomplete": 4,
+    "vetoed": {
+      "0": 96,
+      "1": 96,
+      "2": 96,
+      "3": 96,
+      "4": 96,
+      "5": 96
+    },
+    "neutral_accepted": 95,
+    "final_eligible": 96,
+    "sum_upper_microbrl": 2757372
+  },
+  "exemplos": {
+    "tokens_proxy": {
+      "n": 308,
+      "mean": 1580.7987,
+      "median": 1564.5,
+      "p95": 1804
+    },
+    "with_notes": 67,
+    "examples": 0,
+    "incomplete": 4,
+    "vetoed": {
+      "0": 96,
+      "1": 96,
+      "2": 96,
+      "3": 96,
+      "4": 96,
+      "5": 96
+    },
+    "neutral_accepted": 95,
+    "final_eligible": 96,
+    "sum_upper_microbrl": 2769444
+  },
+  "V5": {
+    "tokens_proxy": {
+      "n": 308,
+      "mean": 1580.7987,
+      "median": 1564.5,
+      "p95": 1804
+    },
+    "with_notes": 67,
+    "examples": 0,
+    "incomplete": 4,
+    "vetoed": {
+      "0": 96,
+      "1": 96,
+      "2": 96,
+      "3": 96,
+      "4": 96,
+      "5": 96
+    },
+    "neutral_accepted": 95,
+    "final_eligible": 96,
+    "sum_upper_microbrl": 2769444
+  },
+  "adaptive": {
+    "rules": 18,
+    "changed": 0,
+    "branches_built": 36
+  }
+}

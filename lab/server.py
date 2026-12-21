@@ -36,6 +36,8 @@ from rj_studio_ai.waha_monthly_budget import PRICE_CHECKED_AT, PRICE_VALID_UNTIL
 
 ROOT = Path(__file__).resolve().parents[2] / "private"
 HOST = "127.0.0.1:58765"
+PACKAGE_CAP = 1_500_000
+INTERACTIVE_FLOOR = 5_000_000
 lock = threading.Lock()
 app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 STYLE = """Adapte o tom ao da cliente e responda ao que ela quis dizer, inclusive em mensagens
@@ -122,6 +124,9 @@ def connect():
     db.executescript("""
  create table if not exists annotations(tid text primary key, vote integer, edit text,
     reason text, approved integer default 0);
+ create table if not exists pair_revisions(pid text primary key, revision text);
+ create table if not exists package_runs(tid text primary key,scenario text,arm text,
+    unique(scenario,arm));
  create table if not exists hidden(chat text primary key);
  create table if not exists stops(chat text primary key);
  create table if not exists comparisons(pid text primary key, cid text, tid text, body text,
@@ -192,6 +197,14 @@ class Meter(OpenAIReplyGenerator):
         )
         self.db.execute("BEGIN IMMEDIATE")
         b = budget(self.db)
+        if getattr(self, "package", False):
+            spent = self.db.execute(
+                "select coalesce(sum(cost),0) from turns "
+                "join package_runs on turns.id=package_runs.tid"
+            ).fetchone()[0]
+            if spent + reserve > PACKAGE_CAP or b["cap"] - b["used"] - reserve < INTERACTIVE_FLOOR:
+                self.db.rollback()
+                raise HTTPException(409, "Teto do pacote ou reserva interativa atingida.")
         if (
             not b["valid"]
             or bound > 128000
@@ -221,6 +234,7 @@ class Meter(OpenAIReplyGenerator):
                 kept = trim_invitation(result.decision.reply_text, self.trace["summary"])
                 if kept != result.decision.reply_text:
                     self.trace["removed_repeat"] = True
+                    self.trace["removed_invitation"] = True
                     result = replace(
                         result, decision=result.decision.model_copy(update={"reply_text": kept})
                     )
@@ -581,6 +595,7 @@ def compare(db, a, s):
         "insert into comparisons values(?,?,?,?,?,NULL)",
         (pid, a.cid, a.tid, body, json.dumps(history[-6:])),
     )
+    db.execute("insert into pair_revisions values(?,?)", (pid, rj_profile.REVISION))
     before = db.execute("select coalesce(sum(calls),0) from turns").fetchone()[0]
     try:
         generate_pair(db, a, s, body, history, key, pid)
@@ -641,7 +656,10 @@ def pairs(db, a):
         ).rowcount:
             raise HTTPException(409, "Voto já registrado ou par inexistente.")
     result = []
-    for r in db.execute("select * from comparisons where answers is not null order by rowid desc"):
+    for r in db.execute(
+        "select c.*,p.revision from comparisons c left join pair_revisions p "
+        "on p.pid=c.pid where c.answers is not null order by c.rowid desc"
+    ):
         db.execute(
             "insert or ignore into ballots(pid,reviewer,flip) values(?,?,?)",
             (r["pid"], a.reviewer, secrets.randbelow(2)),
@@ -654,6 +672,8 @@ def pairs(db, a):
         result.append(
             dict(
                 pid=r["pid"],
+                current=r["revision"] == rj_profile.REVISION,
+                revision=(r["revision"] or "anterior") if b["winner"] else None,
                 body=r["body"],
                 history=json.loads(r["history"]),
                 A=answers[versions[0]],

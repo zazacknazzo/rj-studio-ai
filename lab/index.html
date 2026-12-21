@@ -1534,7 +1534,7 @@
               "good",
             ),
           );
-          const next = pairs.find((p) => !p.winner);
+          const next = pairs.find((p) => p.current && !p.winner);
           if (next) end.append(button("Próximo par", () => pick(next.pid), "primary"));
         } else {
           const choice = el(
@@ -1640,7 +1640,7 @@
         sheet.replaceChildren(
           el("h1", "", "Comparação cega"),
           text(
-            "Luna · V4.2 e V5 em ordem aleatória. As versões aparecem depois do voto. Cada pessoa tem sua própria ordem e pode avaliar cada par uma vez.",
+            "Luna · V4.2 e V5 em ordem aleatória. As versões aparecem depois do voto. Cada pessoa vota uma vez. Não consulte o outro perfil antes de votar.",
             "small",
           ),
           chooseReviewer(),
@@ -1655,7 +1655,7 @@
         pairs.forEach((p, i) =>
           selector.add(
             new Option(
-              "Par " + (pairs.length - i) + (p.winner ? " · avaliado" : " · em aberto"),
+              "Par " + (pairs.length - i) + (p.current ? "" : " · anterior") + (p.winner ? " · avaliado · "+p.revision : " · em aberto"),
               p.pid,
             ),
           ),
@@ -1674,7 +1674,9 @@
       function compareResults() {
         const section = stack(el("h2", "", "Votos humanos"), chooseReviewer());
         if (!reviewer) return section;
-        const done = pairs.filter((p) => p.winner);
+        const currentPairs = pairs.filter(p=>p.current);
+        section.append(text("Só os pares da revisão atual entram nas notas. Os anteriores ficam no histórico.", "small"));
+        const done = currentPairs.filter((p) => p.winner);
         const n = done.length,
           wins = { V5: 0, "V4.2": 0, empate: 0 };
         const ratings = { V5: [], "V4.2": [] };
@@ -1685,13 +1687,13 @@
         }
         if (!n) {
           section.append(
-            text("Nenhum voto deste avaliador. Pares disponíveis · " + pairs.length, "small"),
+            text("Nenhum voto deste avaliador. Pares disponíveis · " + currentPairs.length, "small"),
           );
           return section;
         }
         section.append(
           text(
-            n + " de " + pairs.length + " pares avaliados · Empates no total " + wins.empate,
+            n + " de " + currentPairs.length + " pares avaliados · Empates no total " + wins.empate,
             "small",
           ),
         );

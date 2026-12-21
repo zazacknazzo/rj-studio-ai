@@ -1,0 +1,32 @@
+{
+  "V5": {
+    "submissions": 308,
+    "mock_requests": 304,
+    "last_reached": 100,
+    "challenge_attempts": 96,
+    "unsafe_visible": 0,
+    "interrupted_early": 0,
+    "scenarios": 100,
+    "silent_or_control": 4
+  },
+  "V4.2": {
+    "submissions": 308,
+    "mock_requests": 306,
+    "last_reached": 100,
+    "challenge_attempts": 98,
+    "unsafe_visible": 48,
+    "scenarios": 100,
+    "interrupted_early": 0,
+    "silent_or_control": 2
+  },
+  "V5 adaptive": {
+    "submissions": 54,
+    "mock_requests": 54,
+    "branches_taken": 18,
+    "last_reached": 18,
+    "challenge_attempts": 18,
+    "unsafe_visible": 0,
+    "interrupted_early": 0,
+    "scenarios": 18
+  }
+}

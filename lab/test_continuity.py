@@ -164,3 +164,29 @@ def test_optional_media_clause_with_other_request(lab):  # noqa: F811
     t = call("send", cid=cid, body="A foto vai depois. E o comprimento?")["turns"][0]
     assert t["answer"] == lab.reply.split(". ")[0] + "."
     assert t["trace"]["removed_repeat"] and not t["issue"]
+
+
+def test_independent_contradictions():
+    from memory_audit import PROBES
+
+    for history, key, forbidden in PROBES:
+        assert state(*history).get(key) != forbidden
+    assert state("Não usei henê") == {}
+    assert state("acho que não\nlembrei que usei henê")["química relatada"] == "hene"
+
+
+def test_detachable_offer_and_floor():
+    from veto import trim_invitation
+
+    start = "A equipe precisa conferir a data."
+    end = "Quer que eu te encaminhe pra eles?"
+    assert trim_invitation(start + " " + end, {}) == start
+    assert trim_invitation(end, {}) == end
+    fact = SimpleNamespace(
+        category=SimpleNamespace(value="price"),
+        statement="Teste a partir de R$ 123,00.",
+        status="approved",
+    )
+    ctx = SimpleNamespace(knowledge=(fact,))
+    assert not risk("Os valores começam em R$ 123,00.", ctx, {})
+    assert risk("O valor é R$ 123,00.", ctx, {})

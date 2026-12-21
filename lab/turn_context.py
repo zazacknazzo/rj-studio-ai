@@ -42,15 +42,20 @@ def summary(rows, now):
             notes.clear()
             continue
 
-        if re.search(
-            r"\b(?:nao|nem|nunca)\b.{0,22}\b(?:marca\w*|agenda\w*|reserva\w*|fechar)\b|"
-            r"\b(?:sem (?:marcar|agendar)|ainda nao|deixa em aberto)\s*$",
+        # Rejecting a particular date doesn't veto all booking.
+        reservation = r"(?:marcar|agendar|reservar)"
+        if re.search(rf"\bnao (?:quero |pode )?{reservation} (?:n[oa] |pra )?(?:{WEEK})\b", text):
+            pass
+        elif re.search(
+            r"\b(?:nao|nem|nunca) (?:quero |posso |pode |vou |vamos |precisa )?"
+            r"(?:mais )?(?:marc(?:ar|a)|agend(?:ar|a)|reserv(?:ar|a)|fechar)\b|"
+            r"\b(?:sem (?:marcar|agendar)|deixa em aberto)\s*$",
             text,
         ):
             put("agenda", "não marcar")
         elif re.fullmatch(
-            r"(?:agora |sim,? )?(?:pode|quero|gostaria de) (?:marcar|agendar|reservar)"
-            r"(?: entao| sim| agora)?",
+            rf"(?:agora |sim,? )?(?:pode|quero|gostaria de) {reservation}"
+            rf"(?: entao| sim| agora| (?:na |no |pra )?(?:{WEEK}))?",
             text,
         ):
             notes.pop("agenda", None)
@@ -58,9 +63,11 @@ def summary(rows, now):
         elif re.search(r"\b(?:quanto tempo|demora quanto|quanto dura|duracao)\b", text):
             if not re.search(r"\b(?:custa|fica|preco|valor)\b", text):
                 put("pedido", "duração", 1, "hipótese")
-        elif re.fullmatch(
-            r"(?:e )?(?:quanto (?:custa|fica|sai)|qual (?:o )?(?:valor|preco))\??", text
-        ):
+        elif re.search(
+            r"(?:^|\bsaber )(?:e )?(?:quanto (?:custa|fica|sai|ta)|"
+            r"qual (?:o )?(?:valor|preco))\b",
+            text,
+        ) and not re.search(r"\b(?:tempo|dura|demora|hora)\b", text):
             put("pedido", "preço", 1, "hipótese")
         elif re.fullmatch(
             r"(?:eu )?(?:achei|ta|esta|ficou) (?:muito |bem )?(?:car[oa]|salgado)", text
@@ -70,7 +77,13 @@ def summary(rows, now):
         days = re.findall(rf"\b({WEEK})\b", text)
         if days:
             notes.pop("dia", None)
-            if len(days) == 1 and not re.search(r"\b(?:ou|talvez|se|acho|antes|depois)\b|\?", text):
+            if len(days) == 1 and re.search(
+                rf"\b(?:na|no) {days[0]} nao (?:pode ser|consigo) (?:antes|depois)", text
+            ):
+                put("dia", days[0] + " preferido", 2)
+            elif len(days) == 1 and not re.search(
+                r"\b(?:ou|talvez|se|acho|antes|depois)\b|\?", text
+            ):
                 day = days[0]
                 if re.search(
                     rf"(?:menos|exceto|nao (?:quero|posso|consigo|da)(?: no| na)?) {day}\b|"
@@ -85,28 +98,30 @@ def summary(rows, now):
                     or re.search(r"\b(?:prefiro|quero|consigo|melhor|pra|para|na|no)\b", text)
                 ):
                     put("dia", day + " preferido", 2)
-        if re.search(
-            r"\b(?:nao quero(?: mais)?(?: fazer)?|desisti d[aeo]|esquece|sem) (?:a |o |as )?("
-            + SERVICE
-            + r")\b",
-            text,
-        ):
-            notes.pop("serviço", None)
-        request = re.search(
-            r"\b(?:quero|queria|preciso|decidi|vou) (?:fazer |de |um |uma )?(" + SERVICE + r")\b",
-            text,
+        rejected = (
+            rf"\b(?:nao (?:quero|vou|preciso)|desisti d[aeo]|esquece|sem) "
+            rf"(?:mais )?(?:fazer )?(?:a |o |as |um |uma )?({SERVICE})\b|\b({SERVICE}) nao\b"
         )
-        if request and not re.search(r"\b(?:se|talvez|ou|acho)\b", text):
-            choices = list(re.finditer(request.re, text))
-            last = choices[-1]
-            if not re.search(
-                r"\b(?:nao|nem|nunca)(?: mais)?\s*$", text[: last.start()]
-            ) and not re.search(r"\b(?:" + SERVICE + r")\b", text[last.end() :]):
+        if re.search(rejected, text):
+            notes.pop("serviço", None)
+        positive = re.sub(rejected, " ", text)
+        targets = list(
+            re.finditer(
+                rf"\b(?:quero|queria|preciso|decidi|vou|so) (?:fazer |de |um |uma )?({SERVICE})\b",
+                positive,
+            )
+        )
+        if targets and not re.search(r"\b(?:se|talvez|ou|acho|nem|nunca)\b", positive):
+            last = targets[-1]
+            if not re.search(rf"\b(?:{SERVICE})\b", positive[last.end() :]) and not re.search(
+                r"\bnao(?: mais)?\s*$", positive[: last.start()]
+            ):
                 put("serviço", "corte" if last[1] == "cortar" else last[1])
         if re.search(r"\b(?:foto|imagem|referencia|print)s?\b", text):
             if re.search(
                 r"\b(?:nao (?:vou |quero |posso |curto |aceito |consigo )?(?:mand|envi|tenho)"
-                r"|sem (?:a |uma )?(?:foto|imagem)|vergonha de (?:mand|envi)|prefiro evitar)",
+                r"|sem (?:a |uma )?(?:foto|imagem)|vergonha (?:ate )?de (?:mand|envi)"
+                r"|prefiro evitar)",
                 text,
             ):
                 put("foto", "não pedir")
@@ -127,15 +142,23 @@ def summary(rows, now):
             put("objetivo", "preservar comprimento")
         elif re.search(r"\b(?:mudei de ideia|quero curto|quero tirar|pode cortar)\b", text):
             notes.pop("objetivo", None)
-        chem = re.search(
-            r"\b(?:usei|apliquei|fiz|passei|tenho) (?:uma? )?"
-            r"(hene|tinta|tonalizante|progressiva|luzes|mechas|descoloracao)\b",
-            text,
-        )
-        if chem and not re.search(r"\b(?:nao|nunca|nem)\b", text[: chem.start()]):
-            put("química relatada", chem[1])
-        elif re.search(r"\b(?:virgem|sem quimica|nunca fiz|nao usei|me enganei)\b", text):
-            notes.pop("química relatada", None)
+        for clause in re.split(r"[,;.!\n]|\b(?:mas|lembrei que|na verdade)\b", normalized(body)):
+            if re.search(
+                r"\b(?:nao fiz quimica|me confundi|nao descolori|virgem|sem quimica|"
+                r"nunca fiz|nao usei|me enganei)\b",
+                clause,
+            ):
+                notes.pop("química relatada", None)
+                continue
+            chem = re.search(
+                r"\b(?:usei|apliquei|fiz|passei|tenho) (?:uma? )?"
+                r"(hene|tinta|tonalizante|progressiva|luzes|mechas|descoloracao)\b",
+                clause,
+            )
+            if re.search(r"\bdescolori\b", clause) and not re.search(r"\b(?:nao|nunca)\b", clause):
+                put("química relatada", "descoloracao")
+            elif chem and not re.search(r"\b(?:nao|nunca|nem)\b", clause[: chem.start()]):
+                put("química relatada", chem[1])
     return {k: v for k, v in notes.items() if now < v.expires}
 
 

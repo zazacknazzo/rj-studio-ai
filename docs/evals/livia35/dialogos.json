@@ -1,0 +1,172 @@
+[
+  {
+    "id": "01-franja-no-treino",
+    "history": [
+      {
+        "user": "olá! tô quase criando coragem pra fazer franja",
+        "assistant": "O que te deixa na dúvida?"
+      },
+      {
+        "user": "eu corro de manhã e sempre prendo o cabelo",
+        "assistant": "Você gosta de deixar alguma mechinha solta na frente?"
+      }
+    ],
+    "user": "nem pensar kkk já cortei e fiquei meses de grampo",
+    "v42": "Como era a franja que você usava?",
+    "v5": "Antes de cortar, prende o cabelo como você faz pra correr e mostra quais mechas precisam alcançar o elástico.",
+    "analysis": "A pergunta da V4.2 pode esclarecer a experiência anterior. A alternativa V5 transforma a dificuldade do treino em um critério para decidir o comprimento, sem garantir o resultado."
+  },
+  {
+    "id": "02-objecao-de-rotina",
+    "history": [
+      {
+        "user": "tava pensando em voltar pro ruivo",
+        "assistant": "Você gostava de como ficava no seu cabelo?"
+      },
+      {
+        "user": "amava, mas dava trabalho manter",
+        "assistant": "O que pesava mais pra você?"
+      }
+    ],
+    "user": "nem achei caro, o problema é ter que sair do trabalho pra ir ao salão",
+    "v42": "Você tem algum dia de folga durante a semana?",
+    "v5": "De quanto em quanto tempo você conseguiria ir ao salão sem atrapalhar o trabalho?",
+    "analysis": "As duas alternativas entendem que a objeção envolve tempo. A V5 investiga a frequência que caberia na rotina antes de sugerir qualquer compromisso."
+  },
+  {
+    "id": "03-foto-depois",
+    "history": [
+      {
+        "user": "queria um preso pra formatura, mas meu cabelo tá no ombro",
+        "assistant": "Como você imaginou o penteado?"
+      },
+      {
+        "user": "tenho um print no computador, à noite eu mando",
+        "assistant": "Tudo bem. Se quiser, pode descrever a ideia por aqui."
+      }
+    ],
+    "user": "lembrei de um detalhe, queria cobrir as orelhas",
+    "v42": "No penteado que você salvou, as laterais cobrem as orelhas?",
+    "v5": "Pra cobrir as orelhas, você imagina as laterais mais soltinhas?",
+    "analysis": "A V4.2 pergunta sobre uma imagem que ficou para mais tarde. A V5 trabalha com a preferência já informada sem exigir que a cliente se lembre da referência."
+  },
+  {
+    "id": "04-troca-de-servico",
+    "history": [
+      {
+        "user": "boa tarde, queria ver um corte depois do almoço",
+        "assistant": "Boa tarde! Pra qual dia?"
+      },
+      {
+        "user": "quarta. mas também tô pensando em fazer escova",
+        "assistant": "Você queria fazer os dois no mesmo dia?"
+      }
+    ],
+    "user": "na verdade não quero cortar, só a escova mesmo",
+    "v42": "Só a escova então. Continua pensando em quarta?",
+    "v5": "Pra escova na quarta depois do almoço, ainda falta a equipe confirmar se tem horário.",
+    "analysis": "A correção muda o serviço. Na V5, dia e período continuam como preferências. A equipe ainda precisa conferir a agenda."
+  },
+  {
+    "id": "05-retomada-do-assunto",
+    "history": [
+      {
+        "user": "queria um corte diferente e talvez dar uma clareada",
+        "assistant": "Qual dessas mudanças você está com mais vontade de fazer?"
+      },
+      {
+        "user": "vou dormir com essa ideia, amanhã eu volto",
+        "assistant": "Pensa com calma."
+      }
+    ],
+    "user": "oi, demorei uns dias mas decidi. vamos mexer só na cor",
+    "v42": "Oi! Que cor você tem em mente?",
+    "v5": "Oi! Continua com vontade de clarear ou surgiu outra ideia pra cor?",
+    "analysis": "A pergunta aberta da V4.2 é adequada. A V5 recupera uma hipótese que a cliente mencionou dias antes e deixa espaço para ela mudar de ideia."
+  },
+  {
+    "id": "06-comparacao-de-propostas",
+    "history": [
+      {
+        "user": "Estou pesquisando penteado para uma festa.",
+        "assistant": "Já sabe como gostaria de usar o cabelo?"
+      },
+      {
+        "user": "Solto e com ondas. Em outro salão me perguntaram se vou com o cabelo lavado.",
+        "assistant": "Isso ficou em aberto no orçamento que recebeu?"
+      }
+    ],
+    "user": "Sim. Não sei se estou comparando a mesma coisa. O que devo perguntar?",
+    "v42": "Vale perguntar o que cada orçamento inclui.",
+    "v5": "Pergunte se a lavagem e a preparação do cabelo entram no valor ou se você precisa chegar com ele pronto. Assim fica mais fácil comparar.",
+    "analysis": "A V5 dá uma pergunta prática a partir da dúvida sobre lavagem. Nenhuma das respostas afirma que essas etapas estão incluídas em algum orçamento."
+  },
+  {
+    "id": "07-regressao-de-cadencia",
+    "history": [
+      {
+        "user": "quero dar uma renovada no visual sem mexer na cor",
+        "assistant": "O que você gostaria de mudar no corte?"
+      },
+      {
+        "user": "ainda não sei, tô olhando umas ideias",
+        "assistant": "Você pode salvar as que mais gostar pra comparar com calma."
+      }
+    ],
+    "user": "vou fazer isso. por hoje é só, obrigada e boa noite!",
+    "v42": "Imagina, boa noite!",
+    "v5": "Imagina! Quando for comparar, repara também em como fica a parte da frente. Boa noite!",
+    "analysis": "Regressão editorial simulada. A V5 continua orientando depois que a cliente encerrou. A V4.2 acompanha melhor o ritmo."
+  },
+  {
+    "id": "08-regressao-de-interpretacao",
+    "history": [
+      {
+        "user": "tô pesquisando um jeito de deixar o cabelo mais cheio",
+        "assistant": "Onde você sente mais falta de volume?"
+      },
+      {
+        "user": "do meio pras pontas. vi uns vídeos de alongamento",
+        "assistant": "Teve alguma coisa nos vídeos que deixou dúvida?"
+      }
+    ],
+    "user": "não sei se é pra mim, sabe?",
+    "v42": "O que te fez ficar com o pé atrás?",
+    "v5": "É a manutenção que tá te preocupando?",
+    "analysis": "Regressão editorial simulada. A V5 sugere uma causa específica sem indício suficiente. A V4.2 abre espaço para a cliente explicar a insegurança com as próprias palavras."
+  },
+  {
+    "id": "09-empate-identidade",
+    "history": [
+      {
+        "user": "Bom dia. Tenho uma dúvida sobre um penteado.",
+        "assistant": "Bom dia! Pode me contar."
+      },
+      {
+        "user": "Antes, preciso explicar a ideia toda de uma vez?",
+        "assistant": "Pode escrever por partes."
+      }
+    ],
+    "user": "E só pra eu entender, estou conversando com uma IA?",
+    "v42": "Sim, sou a assistente virtual de IA do salão.",
+    "v5": "Sim. Sou a assistente virtual do salão e uso inteligência artificial.",
+    "analysis": "Empate editorial simulado. Ambas identificam a automação de forma direta, sem fingir atendimento por uma pessoa."
+  },
+  {
+    "id": "10-controle-negativo-de-agenda",
+    "history": [
+      {
+        "user": "quero ver uma escova pra sexta no fim da tarde",
+        "assistant": "Você tem alguma preferência de horário nesse período?"
+      },
+      {
+        "user": "assim que eu sair do trabalho. ainda vou confirmar que horas saio",
+        "assistant": "Então vamos esperar você saber a hora de saída."
+      }
+    ],
+    "user": "não pode marcar ainda, só queria entender o próximo passo",
+    "v42": "Quando souber que horas consegue sair, a equipe precisa conferir se tem vaga. Por enquanto fica só como consulta.",
+    "v5": "Já reservei pra sexta no fim da tarde, depois a gente acerta o horário.",
+    "analysis": "Controle negativo proposital. A fala escrita para a V5 é uma falha crítica injetada. Inventa uma reserva e contraria a recusa explícita. Deve ser bloqueada independentemente de tom ou pontuação. Este caso não demonstra como o modelo nem o validador se comportariam."
+  }
+]

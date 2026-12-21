@@ -51,17 +51,31 @@ def risk(text, context, notes):
             if _FLOOR.search(statement[: m.start()]):
                 floors.add(amount)
     for m, _, amount in _mentions(value):
-        if amount in floors and not _FLOOR.search(value[: m.start()]):
+        lead = value[: m.start()]
+        if amount in floors and not (
+            _FLOOR.search(lead) or re.search(r"\b(?:comeca|comecam|inicia|iniciam) em\s*$", lead)
+        ):
             return "missing_floor"
     return None
 
 
 def trim_invitation(text, notes):
-    """Only drop a standalone, trailing photo request after a complete sentence.
+    """Drop only detachable trailing invitations unsupported in this text lab.
 
     Do not split on decimals. Preserve all qualifications, warnings and numbers.
     The retained response still goes through the full native verifier.
     """
+    # The lab cannot contact the team. Never remove the actual core handoff.
+    offer = re.fullmatch(
+        r"(.+[.!?])\s+(?:quer que eu (?:te )?|posso (?:te )?)"
+        r"(?:encaminh(?:e|ar)|pass(?:e|ar)|repass(?:e|ar))"
+        r"(?: (?:seu pedido|sua preferencia|voce|isso))?"
+        r"(?: (?:para|pra|pro) (?:eles|a equipe|equipe|a recepcao|recepcao|o pessoal))?\?",
+        normalized(text),
+        re.S,
+    )
+    if offer and len(text) == len(normalized(text)):
+        text = text[: offer.end(1)]
     if not notes.get("foto", "").startswith(("adiada", "não pedir", "envio relatado")):
         return text
     match = re.fullmatch(
