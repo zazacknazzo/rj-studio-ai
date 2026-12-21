@@ -186,6 +186,17 @@ class NextConversationalAction(StrEnum):
     REQUEST_HUMAN_ATTENTION = "request_human_attention"
 
 
+class PlainReply(BaseModel):
+    """Untrusted company prose. Only local review can set operational fields."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    reply_text: StrictStr = Field(min_length=1, max_length=MAX_REPLY_TEXT_CHARACTERS)
+    handoff: bool = False
+    handoff_reason: str | None = None
+    guard_code: str | None = Field(default=None, exclude=True)
+    initial_guard: str | None = Field(default=None, exclude=True)
+
+
 class LLMDecision(BaseModel):
     """A structurally valid but still untrusted proposal for one inbound Message."""
 

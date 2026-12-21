@@ -32,6 +32,7 @@ from rj_studio_ai.llm_decision import (
     FactReplyPart,
     Intent,
     PhraseReplyPart,
+    PlainReply,
     ReplyPhrase,
     uses_agentic_surface,
 )
@@ -223,9 +224,9 @@ class MessageResponder:
             else:
                 proposal = generated.decision
                 native = context.response_mode == "llm"
-                if native:
+                if native and not isinstance(proposal, PlainReply):
                     proposal = proposal.model_copy(update={"surface": "agentic"})
-                agentic = uses_agentic_surface(proposal)
+                agentic = native or uses_agentic_surface(proposal)
                 intake_update = (
                     None
                     if native
@@ -235,7 +236,8 @@ class MessageResponder:
                         prior=context.appointment_intake,
                     )
                 )
-                proposal = apply_cancellation_recovery_policy(proposal, intake_update)
+                if not native:
+                    proposal = apply_cancellation_recovery_policy(proposal, intake_update)
                 if (
                     not native
                     and intake_update is None

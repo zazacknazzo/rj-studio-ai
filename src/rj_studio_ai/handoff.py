@@ -3,7 +3,7 @@
 from enum import StrEnum
 
 from rj_studio_ai.livia_persona import LiviaPersona, institutional_phrase
-from rj_studio_ai.llm_decision import LLMDecision, ReplyPhrase
+from rj_studio_ai.llm_decision import LLMDecision, PlainReply, ReplyPhrase
 
 
 class HandoffReason(StrEnum):
@@ -39,8 +39,8 @@ def safe_handoff_reason(proposal: str) -> HandoffReason:
 
 
 def apply_handoff_policy(
-    decision: LLMDecision, *, required_reason: HandoffReason | None = None
-) -> LLMDecision:
+    decision: LLMDecision | PlainReply, *, required_reason: HandoffReason | None = None
+) -> LLMDecision | PlainReply:
     """Authorize only a reason derived from an existing trusted policy branch.
 
     Callers must not supply a normalized model reason as policy evidence.

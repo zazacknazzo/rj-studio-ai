@@ -78,8 +78,6 @@ def draft(state, message, identity):
     if generated.trusted_reply is not None:
         return generated.trusted_reply.body
     proposal = generated.decision
-    if context.response_mode == "llm":
-        proposal = proposal.model_copy(update={"surface": "agentic"})
     final = finalize_reply(proposal, customer_message=message.body, context=context)
     if final.handoff or getattr(final, "guard_code", None):
         return None

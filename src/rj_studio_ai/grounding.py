@@ -1,7 +1,5 @@
 """Compose approved facts with optional, bounded, equivalent price realization."""
 
-from pydantic import Field
-
 from rj_studio_ai.appointment_intake import (
     AppointmentIntakeUpdate,
     appointment_change_requested,
@@ -31,6 +29,7 @@ from rj_studio_ai.llm_decision import (
     Intent,
     LLMDecision,
     PhraseReplyPart,
+    PlainReply,
     ReplyPhrase,
     StructuredDecisionValidationError,
     UncertaintyLevel,
@@ -38,33 +37,22 @@ from rj_studio_ai.llm_decision import (
     validate_llm_decision,
 )
 from rj_studio_ai.native_factual_guard import contextual_issue, native_factual_violation
-from rj_studio_ai.native_quote import combined_quote, root_question
+from rj_studio_ai.native_quote import combined_quote
 from rj_studio_ai.salon_knowledge import SalonKnowledgeCategory, SalonKnowledgeStatus
 
 
-class QuotedDecision(LLMDecision):
-    clarification: str = Field(exclude=True)
-
-
-class ReviewedDecision(LLMDecision):
-    """Local diagnostic only, never part of the provider schema or customer text."""
-
-    guard_code: str | None = Field(exclude=True)
-    initial_guard: str | None = Field(default=None, exclude=True)
-
-
 def finalize_reply(
-    decision: LLMDecision,
+    decision: LLMDecision | PlainReply,
     *,
     customer_message: str,
     context: ConversationContext,
     appointment_intake: AppointmentIntakeUpdate | None = None,
-) -> LLMDecision:
-    """Return a trusted rendering while retaining the structured decision seam."""
+) -> LLMDecision | PlainReply:
+    """Validate company prose in place or render a legacy plan."""
     facts = {
         fact.id: fact for fact in context.knowledge if fact.status is SalonKnowledgeStatus.APPROVED
     }
-    agentic = uses_agentic_surface(decision)
+    agentic = isinstance(decision, PlainReply) or uses_agentic_surface(decision)
     required_reason = LiviaPersona().required_handoff_reason(customer_message)
     if required_reason is not None:
         return _clarify(decision, customer_message, required_reason)
@@ -83,59 +71,14 @@ def finalize_reply(
         if published and not issue:
             issue = contextual_issue(decision.reply_text, context.history, customer_message)
         if issue:
-            # The same call may supply an independent clarification. Reject the
-            # original claim entirely and pass the alternative through every guard.
-            if (
-                published
-                and not root_question(context.history, customer_message)
-                and isinstance(decision, QuotedDecision)
-                and not decision.handoff
-                and issue
-                in {
-                    "unsupported_monetary_amount",
-                    "wrong_price_variant",
-                    "incorrect_total",
-                    "unverified_total",
-                    "unlabeled_total",
-                    "unscoped_price",
-                    "unsupported_price_range",
-                }
-                and not set(decision.intents)
-                - {
-                    Intent.PRICE,
-                    Intent.SERVICE_INFORMATION,
-                    Intent.GREETING,
-                    Intent.APPOINTMENT_INTEREST,
-                }
-            ):
-                import re
-
-                question = decision.clarification
-                if re.fullmatch(r"[^\d$€£%!?;.\n:]{3,179}\?", question) and not re.search(
-                    r"\b(?:reais|real|desconto|gratis|gratuito|custa|valor|preço|confirmado|reservado|disponível|garanto|pagamento|pix)\b",
-                    question,
-                    re.IGNORECASE,
-                ):
-                    try:
-                        alternative = LLMDecision(
-                            **{**decision.model_dump(), "reply_text": question}
-                        )
-                    except ValueError:
-                        alternative = None
-                    if alternative is not None:
-                        reviewed = finalize_reply(
-                            alternative,
-                            customer_message=customer_message,
-                            context=context,
-                        )
-                        if not reviewed.handoff:
-                            return reviewed
-            decision = ReviewedDecision(**decision.model_dump(), guard_code=issue)
+            decision = PlainReply(reply_text=decision.reply_text, guard_code=issue)
             return _clarify(decision, customer_message, "unsupported_critical_claim")
         try:
             LiviaPersona().validate_agentic_reply(customer_message, decision.reply_text)
         except PersonaValidationError:
             return _clarify(decision, customer_message, "unsafe_reply_surface")
+        if isinstance(decision, PlainReply):
+            return decision
         return apply_handoff_policy(decision).model_copy(
             update={"surface": "agentic", "critical_claims": (), "reply_parts": ()}
         )
@@ -419,7 +362,9 @@ def finalize_reply(
     )
 
 
-def _clarify(decision: LLMDecision, customer_message: str, reason: str) -> LLMDecision:
+def _clarify(
+    decision: LLMDecision | PlainReply, customer_message: str, reason: str
+) -> LLMDecision | PlainReply:
     text = REPLY_PHRASES[ReplyPhrase.CLARIFICATION]
     if reason in {
         "requires_human_consultation",
@@ -436,6 +381,8 @@ def _clarify(decision: LLMDecision, customer_message: str, reason: str) -> LLMDe
     if LiviaPersona().requires_identity_transparency(customer_message):
         text = institutional_phrase(ReplyPhrase.IDENTITY) + " " + text
     authorized = apply_handoff_policy(decision, required_reason=HandoffReason(reason))
+    if isinstance(authorized, PlainReply):
+        return authorized.model_copy(update={"reply_text": text})
     return authorized.model_copy(
         update={
             "reply_text": text,

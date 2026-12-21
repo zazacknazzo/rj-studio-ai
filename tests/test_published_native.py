@@ -7,10 +7,10 @@ from rj_studio_ai.conversation_context import ConversationContextLimits
 from rj_studio_ai.domain import MessageRecord
 from rj_studio_ai.grounding import finalize_reply
 from rj_studio_ai.knowledge_versions import LiveKnowledge
-from rj_studio_ai.llm_decision import validate_llm_decision
+from rj_studio_ai.llm_decision import PlainReply
 from rj_studio_ai.operational_intelligence import VersionedContext
 from rj_studio_ai.persistence import RecentContextHistory
-from rj_studio_ai.providers.openai_contract import decision_instructions, native_proposal
+from rj_studio_ai.providers.openai_contract import decision_instructions
 
 pytest.importorskip("psycopg")
 
@@ -69,28 +69,16 @@ def test_company_native_contract_links_service_alias_and_keeps_veto():
     assert context.knowledge_version == context.personality_version == 5
     prompt = decision_instructions(context, compact_native=True)
     assert "Empresa de teste" in prompt and "RJ Studio" not in prompt
-    assert "reply_text" in prompt and "reply_parts" not in prompt
+    assert "reply_text" not in prompt and "reply_parts" not in prompt
     assert "17,00" in prompt and "34,00" in prompt
     for amount, reject in [(17, False), (34, True)]:
-        proposal = native_proposal(
-            dict(
-                intents=["price"],
-                reply_text=f"A entrega fica em R$ {amount},00.",
-                uncertainty="low",
-                handoff=False,
-                handoff_reason=None,
-                next_action="answer_only",
-            )
-        )
-        decision = validate_llm_decision(
-            proposal, allowed_knowledge_refs=set(), allow_unverified_prose=True
-        )
+        decision = PlainReply(reply_text=f"A entrega fica em R$ {amount},00.")
         result = finalize_reply(
             decision, customer_message="Quanto custa o expresso?", context=context
         )
         assert result.handoff is reject
         if not reject:
-            assert result.reply_text == proposal["reply_text"]
+            assert result.reply_text == decision.reply_text
 
 
 def test_old_or_unapproved_profiles_and_ambiguous_links():
@@ -146,19 +134,7 @@ def test_short_answer_keeps_the_other_service_and_previous_topics_in_the_actual_
 
 def test_recent_prices_do_not_validate_a_different_service_or_leak_from_assistant_turns():
     ctx = build(message="Premium", history=HISTORY, extra=OPTIONS)
-    proposal = native_proposal(
-        dict(
-            intents=["price"],
-            reply_text="A embalagem custa R$ 34,00.",
-            uncertainty="low",
-            handoff=False,
-            handoff_reason=None,
-            next_action="answer_only",
-        )
-    )
-    decision = validate_llm_decision(
-        proposal, allowed_knowledge_refs=set(), allow_unverified_prose=True
-    )
+    decision = PlainReply(reply_text="A embalagem custa R$ 34,00.")
     assert finalize_reply(decision, customer_message="Premium", context=ctx).handoff
     ctx = build(
         message="Premium", history=(customer("Olá"), assistant("E a entrega?")), extra=OPTIONS

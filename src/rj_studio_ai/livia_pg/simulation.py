@@ -15,14 +15,6 @@ class Simulator(MeteredModel):
 
     @staticmethod
     def response(text):
-        proposal = dict(
-            next_action="answer_only",
-            intents=["other"],
-            reply_text=text,
-            uncertainty="low",
-            handoff=False,
-            handoff_reason=None,
-        )
         return httpx.Response(
             200,
             json={
@@ -38,9 +30,7 @@ class Simulator(MeteredModel):
                 "output": [
                     dict(
                         type="message",
-                        content=[
-                            dict(type="output_text", text=json.dumps(proposal, ensure_ascii=False))
-                        ],
+                        content=[dict(type="output_text", text=text)],
                     )
                 ],
             },
