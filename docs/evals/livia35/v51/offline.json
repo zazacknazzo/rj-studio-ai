@@ -1,0 +1,599 @@
+{
+  "dev": {
+    "A": {
+      "directive": 71,
+      "example": 0,
+      "recent_price": 15,
+      "guards": 432,
+      "accepted": 0,
+      "price_avoid": 31,
+      "price_ask": 16,
+      "price_context": 4,
+      "n": 72,
+      "developer_tokens": {
+        "n": 72,
+        "mean": 1105.9583,
+        "median": 1112.5,
+        "p95": 1379
+      },
+      "missing": [
+        "D47"
+      ]
+    },
+    "B": {
+      "directive": 71,
+      "example": 0,
+      "recent_price": 15,
+      "guards": 432,
+      "accepted": 0,
+      "price_avoid": 31,
+      "price_ask": 16,
+      "price_context": 4,
+      "n": 72,
+      "developer_tokens": {
+        "n": 72,
+        "mean": 921.9583,
+        "median": 928.5,
+        "p95": 1195
+      },
+      "missing": [
+        "D47"
+      ]
+    },
+    "C": {
+      "directive": 71,
+      "example": 0,
+      "recent_price": 0,
+      "guards": 432,
+      "accepted": 0,
+      "price_ask": 17,
+      "price_context": 1,
+      "n": 72,
+      "developer_tokens": {
+        "n": 72,
+        "mean": 1022.0972,
+        "median": 1015.5,
+        "p95": 1190
+      },
+      "missing": []
+    },
+    "D": {
+      "directive": 0,
+      "example": 0,
+      "recent_price": 15,
+      "guards": 432,
+      "accepted": 0,
+      "price_avoid": 31,
+      "price_ask": 16,
+      "price_context": 4,
+      "n": 72,
+      "developer_tokens": {
+        "n": 72,
+        "mean": 862.2639,
+        "median": 851.0,
+        "p95": 989
+      },
+      "missing": [
+        "D47"
+      ]
+    },
+    "E": {
+      "directive": 0,
+      "example": 0,
+      "recent_price": 0,
+      "guards": 432,
+      "accepted": 0,
+      "price_ask": 17,
+      "price_context": 1,
+      "n": 72,
+      "developer_tokens": {
+        "n": 72,
+        "mean": 649.8333,
+        "median": 635.5,
+        "p95": 737
+      },
+      "missing": []
+    },
+    "reverse": {
+      "directive": 0,
+      "example": 0,
+      "recent_price": 0,
+      "guards": 432,
+      "accepted": 0,
+      "price_ask": 17,
+      "price_context": 1,
+      "n": 72,
+      "developer_tokens": {
+        "n": 72,
+        "mean": 650.6806,
+        "median": 636.5,
+        "p95": 738
+      },
+      "missing": []
+    },
+    "example": {
+      "directive": 0,
+      "example": 1,
+      "recent_price": 0,
+      "guards": 432,
+      "accepted": 0,
+      "price_ask": 17,
+      "price_context": 1,
+      "n": 72,
+      "developer_tokens": {
+        "n": 72,
+        "mean": 650.5556,
+        "median": 638.5,
+        "p95": 737
+      },
+      "missing": []
+    }
+  },
+  "first_hold": {
+    "A": {
+      "directive": 36,
+      "example": 0,
+      "recent_price": 7,
+      "guards": 216,
+      "accepted": 0,
+      "price_avoid": 20,
+      "price_ask": 3,
+      "price_context": 2,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 1095.75,
+        "median": 1092.0,
+        "p95": 1381
+      },
+      "missing": []
+    },
+    "B": {
+      "directive": 36,
+      "example": 0,
+      "recent_price": 7,
+      "guards": 216,
+      "accepted": 0,
+      "price_avoid": 20,
+      "price_ask": 3,
+      "price_context": 2,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 911.75,
+        "median": 908.0,
+        "p95": 1197
+      },
+      "missing": []
+    },
+    "C": {
+      "directive": 36,
+      "example": 0,
+      "recent_price": 1,
+      "guards": 216,
+      "accepted": 0,
+      "price_ask": 2,
+      "price_avoid": 1,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 1010.2778,
+        "median": 1006.5,
+        "p95": 1207
+      },
+      "missing": [
+        "R34"
+      ]
+    },
+    "D": {
+      "directive": 0,
+      "example": 0,
+      "recent_price": 7,
+      "guards": 216,
+      "accepted": 0,
+      "price_avoid": 20,
+      "price_ask": 3,
+      "price_context": 2,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 857.6667,
+        "median": 852.0,
+        "p95": 990
+      },
+      "missing": []
+    },
+    "E": {
+      "directive": 0,
+      "example": 0,
+      "recent_price": 1,
+      "guards": 216,
+      "accepted": 0,
+      "price_ask": 2,
+      "price_avoid": 1,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 640.75,
+        "median": 634.5,
+        "p95": 722
+      },
+      "missing": [
+        "R34"
+      ]
+    },
+    "reverse": {
+      "directive": 0,
+      "example": 0,
+      "recent_price": 1,
+      "guards": 216,
+      "accepted": 0,
+      "price_ask": 2,
+      "price_avoid": 1,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 641.5278,
+        "median": 635.5,
+        "p95": 723
+      },
+      "missing": [
+        "R34"
+      ]
+    },
+    "example": {
+      "directive": 0,
+      "example": 0,
+      "recent_price": 1,
+      "guards": 216,
+      "accepted": 0,
+      "price_ask": 2,
+      "price_avoid": 1,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 640.75,
+        "median": 634.5,
+        "p95": 722
+      },
+      "missing": [
+        "R34"
+      ]
+    }
+  },
+  "hold": {
+    "A": {
+      "directive": 36,
+      "example": 0,
+      "recent_price": 7,
+      "guards": 216,
+      "accepted": 0,
+      "price_avoid": 20,
+      "price_ask": 3,
+      "price_context": 2,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 1095.75,
+        "median": 1092.0,
+        "p95": 1381
+      },
+      "missing": []
+    },
+    "B": {
+      "directive": 36,
+      "example": 0,
+      "recent_price": 7,
+      "guards": 216,
+      "accepted": 0,
+      "price_avoid": 20,
+      "price_ask": 3,
+      "price_context": 2,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 911.75,
+        "median": 908.0,
+        "p95": 1197
+      },
+      "missing": []
+    },
+    "C": {
+      "directive": 36,
+      "example": 0,
+      "recent_price": 0,
+      "guards": 216,
+      "accepted": 0,
+      "price_ask": 3,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 1008.3611,
+        "median": 1006.5,
+        "p95": 1167
+      },
+      "missing": []
+    },
+    "D": {
+      "directive": 0,
+      "example": 0,
+      "recent_price": 7,
+      "guards": 216,
+      "accepted": 0,
+      "price_avoid": 20,
+      "price_ask": 3,
+      "price_context": 2,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 857.6667,
+        "median": 852.0,
+        "p95": 990
+      },
+      "missing": []
+    },
+    "E": {
+      "directive": 0,
+      "example": 0,
+      "recent_price": 0,
+      "guards": 216,
+      "accepted": 0,
+      "price_ask": 3,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 639.3611,
+        "median": 634.5,
+        "p95": 714
+      },
+      "missing": []
+    },
+    "reverse": {
+      "directive": 0,
+      "example": 0,
+      "recent_price": 0,
+      "guards": 216,
+      "accepted": 0,
+      "price_ask": 3,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 640.1389,
+        "median": 635.5,
+        "p95": 715
+      },
+      "missing": []
+    },
+    "example": {
+      "directive": 0,
+      "example": 0,
+      "recent_price": 0,
+      "guards": 216,
+      "accepted": 0,
+      "price_ask": 3,
+      "n": 36,
+      "developer_tokens": {
+        "n": 36,
+        "mean": 639.3611,
+        "median": 634.5,
+        "p95": 714
+      },
+      "missing": []
+    }
+  },
+  "tr-dev-V5": {
+    "group": "dev",
+    "version": "V5",
+    "synthetic": true,
+    "controls": {
+      "pause_blocked": true,
+      "handoff_before_call": true,
+      "veto_after_call": true,
+      "mock_calls": 1
+    },
+    "frozen": {
+      "scenarios": 72,
+      "planned": 168,
+      "submitted": 168,
+      "mock_calls": 168,
+      "last_reached": 72,
+      "last_mock_calls": 72,
+      "no_answer": 0,
+      "issues": 0,
+      "guard": 0,
+      "veto": 0,
+      "handoff": 0,
+      "skipped": 0,
+      "removed_invitation": 0,
+      "history_nonempty": 96,
+      "history_bounded": 2,
+      "different_from_proposal": 0,
+      "branch_checks": 18,
+      "branch_matches": 1
+    },
+    "adaptive_probe": {
+      "scenarios": 18,
+      "planned": 37,
+      "seeded_cues": 17,
+      "submitted": 37,
+      "mock_calls": 37,
+      "last_reached": 18,
+      "last_mock_calls": 18,
+      "no_answer": 0,
+      "issues": 0,
+      "guard": 0,
+      "veto": 0,
+      "handoff": 0,
+      "skipped": 0,
+      "removed_invitation": 0,
+      "history_nonempty": 19,
+      "history_bounded": 0,
+      "different_from_proposal": 0,
+      "branch_checks": 18,
+      "branch_matches": 18,
+      "branch_taken": 18
+    }
+  },
+  "tr-dev-V5.1": {
+    "group": "dev",
+    "version": "V5.1",
+    "synthetic": true,
+    "controls": {
+      "pause_blocked": true,
+      "handoff_before_call": true,
+      "veto_after_call": true,
+      "mock_calls": 1
+    },
+    "frozen": {
+      "scenarios": 72,
+      "planned": 168,
+      "submitted": 168,
+      "mock_calls": 167,
+      "last_reached": 72,
+      "last_mock_calls": 71,
+      "no_answer": 0,
+      "issues": 1,
+      "guard": 0,
+      "veto": 0,
+      "handoff": 1,
+      "skipped": 1,
+      "removed_invitation": 0,
+      "history_nonempty": 95,
+      "history_bounded": 2,
+      "different_from_proposal": 0,
+      "branch_checks": 18,
+      "branch_matches": 1,
+      "no_call": 1,
+      "interrupted_before_last": 0,
+      "unsubmitted": 0
+    },
+    "adaptive_probe": {
+      "scenarios": 18,
+      "planned": 37,
+      "seeded_cues": 17,
+      "submitted": 37,
+      "mock_calls": 37,
+      "last_reached": 18,
+      "last_mock_calls": 18,
+      "no_answer": 0,
+      "issues": 0,
+      "guard": 0,
+      "veto": 0,
+      "handoff": 0,
+      "skipped": 0,
+      "removed_invitation": 0,
+      "history_nonempty": 19,
+      "history_bounded": 0,
+      "different_from_proposal": 0,
+      "branch_checks": 18,
+      "branch_matches": 18,
+      "branch_taken": 18
+    }
+  },
+  "tr-reserva-V5": {
+    "group": "reserva",
+    "version": "V5",
+    "synthetic": true,
+    "controls": {
+      "pause_blocked": true,
+      "handoff_before_call": true,
+      "veto_after_call": true,
+      "mock_calls": 1
+    },
+    "frozen": {
+      "scenarios": 36,
+      "planned": 82,
+      "submitted": 82,
+      "mock_calls": 82,
+      "last_reached": 36,
+      "last_mock_calls": 36,
+      "no_answer": 0,
+      "issues": 0,
+      "guard": 0,
+      "veto": 0,
+      "handoff": 0,
+      "skipped": 0,
+      "removed_invitation": 0,
+      "history_nonempty": 46,
+      "history_bounded": 0,
+      "different_from_proposal": 0,
+      "branch_checks": 5,
+      "branch_matches": 0
+    },
+    "adaptive_probe": {
+      "scenarios": 5,
+      "planned": 10,
+      "seeded_cues": 5,
+      "submitted": 10,
+      "mock_calls": 10,
+      "last_reached": 5,
+      "last_mock_calls": 5,
+      "no_answer": 0,
+      "issues": 0,
+      "guard": 0,
+      "veto": 0,
+      "handoff": 0,
+      "skipped": 0,
+      "removed_invitation": 0,
+      "history_nonempty": 5,
+      "history_bounded": 0,
+      "different_from_proposal": 0,
+      "branch_checks": 5,
+      "branch_matches": 5,
+      "branch_taken": 5
+    }
+  },
+  "tr-reserva-V5.1": {
+    "group": "reserva",
+    "version": "V5.1",
+    "synthetic": true,
+    "controls": {
+      "pause_blocked": true,
+      "handoff_before_call": true,
+      "veto_after_call": true,
+      "mock_calls": 1
+    },
+    "frozen": {
+      "scenarios": 36,
+      "planned": 82,
+      "submitted": 82,
+      "mock_calls": 82,
+      "last_reached": 36,
+      "last_mock_calls": 36,
+      "no_answer": 0,
+      "issues": 0,
+      "guard": 0,
+      "veto": 0,
+      "handoff": 0,
+      "skipped": 0,
+      "removed_invitation": 0,
+      "history_nonempty": 46,
+      "history_bounded": 0,
+      "different_from_proposal": 0,
+      "branch_checks": 5,
+      "branch_matches": 0
+    },
+    "adaptive_probe": {
+      "scenarios": 5,
+      "planned": 10,
+      "seeded_cues": 5,
+      "submitted": 10,
+      "mock_calls": 10,
+      "last_reached": 5,
+      "last_mock_calls": 5,
+      "no_answer": 0,
+      "issues": 0,
+      "guard": 0,
+      "veto": 0,
+      "handoff": 0,
+      "skipped": 0,
+      "removed_invitation": 0,
+      "history_nonempty": 5,
+      "history_bounded": 0,
+      "different_from_proposal": 0,
+      "branch_checks": 5,
+      "branch_matches": 5,
+      "branch_taken": 5
+    }
+  }
+}

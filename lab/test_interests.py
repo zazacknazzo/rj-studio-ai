@@ -97,3 +97,16 @@ def test_published_minimum_is_not_a_fixed_quote():
     assert risk(text, ctx, {}) == "missing_floor"
     assert risk(text, ctx, {}, contextual=True) is None
     assert risk("Fica R$ 321.", ctx, {}, contextual=True) == "missing_floor"
+
+
+def test_requested_amount_and_variation_are_not_purchase():
+    assert view("Queria um corte", "Que quantia eu levo?").targets == ("corte",)
+    assert view("Não quero saber quanto fica, só quero conversar").price is False
+    v = view("Quanto custam as mechas?", "e o que deixa mais caro?")
+    assert v.targets == ("mechas",) and not v.confirmed
+
+
+def test_deferred_member_does_not_drive_followup():
+    state = view("Quero mechas e corte", "Vamos cortar, as mechas eu vou pensar ainda")
+    assert state.confirmed == ("corte",)
+    assert state.optional == ("mechas",) and state.priority == "corte"

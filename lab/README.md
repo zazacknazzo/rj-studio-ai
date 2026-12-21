@@ -1,6 +1,6 @@
 # Laboratório isolado · #35
 
-Executar na raiz da worktree com Python 3.14 e dependências do handoff. O diretório privado irmão, modo 0700, contém o estado do novo servidor e o link local shared para os recursos experimentais já autorizados (publicação, chave, teto e contador legado). Não copiar para Git. Usar python lab/control.py start, stop ou restart. Apenas loopback na porta 58765. O atalho abre uma conversa nova. A V4.2 original permanece independente.
+Executar na raiz da worktree com Python 3.14 e dependências do handoff. O diretório privado irmão, modo 0700, contém o estado do novo servidor e o link local shared para os recursos experimentais já autorizados (publicação, chave, teto e contador legado). Não copiar para Git. Usar python lab/control.py start, stop ou restart. Apenas loopback na porta 58767. O atalho abre uma conversa nova. As originais V4.2 e V5 permanecem independentes. A entrada abre V5.1 com Luna. [Diagnóstico e limites da candidata](../docs/evals/livia35/v51/README.md).
 
 Reservas e liquidação usam a mesma transação SQLite com ATTACH e BEGIN IMMEDIATE. O laboratório antigo soma todas as linhas de turns, inclusive provisórias. Para impedir gasto duplo sem mudar o código ativo, a candidata acrescenta somente o débito anônimo por inferência nesse contador (sem chat, corpo, resposta, credencial ou métrica). Nunca restaure uma cópia antiga desse contador. O restante fica em bancos novos. Em queda ou resposta incerta a reserva é mantida. Não copie o teto para outro laboratório. Sem autorização, não executar lotes.
 

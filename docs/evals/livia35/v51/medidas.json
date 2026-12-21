@@ -1,0 +1,1259 @@
+{
+  "variants": {
+    "A": {
+      "pilot_score": 3.8333,
+      "pilot": {
+        "turns": 5,
+        "calls": 5,
+        "cost_microbrl": 12336,
+        "mean_microbrl": 2467.2,
+        "ms": {
+          "mean": 2342.4,
+          "median": 2227,
+          "p95": 3329
+        },
+        "provider_ms": {
+          "mean": 2334.2,
+          "median": 2218,
+          "p95": 3320
+        },
+        "input_tokens": 7028,
+        "output_tokens": 1230,
+        "cached_input_tokens": 4018,
+        "cache_write_tokens": 2762,
+        "reasoning_tokens": 780
+      },
+      "full": {
+        "turns": 15,
+        "calls": 15,
+        "cost_microbrl": 38220,
+        "mean_microbrl": 2548,
+        "ms": {
+          "mean": 2133,
+          "median": 2127,
+          "p95": 3558
+        },
+        "provider_ms": {
+          "mean": 2124.6,
+          "median": 2118,
+          "p95": 3548
+        },
+        "input_tokens": 20383,
+        "output_tokens": 3307,
+        "cached_input_tokens": 8738,
+        "cache_write_tokens": 10907,
+        "reasoning_tokens": 2110
+      },
+      "avg": 4.2111,
+      "scores": [
+        3.8,
+        4.2,
+        4,
+        3.9667,
+        4.7,
+        4.6
+      ],
+      "characters": {
+        "mean": 125.2,
+        "median": 109,
+        "p95": 279
+      },
+      "over_questions": [
+        "D17"
+      ],
+      "flagged": [
+        "D17",
+        "D33"
+      ],
+      "unsolicited": [
+        "D17",
+        "D33"
+      ]
+    },
+    "B": {
+      "pilot_score": 3.6167,
+      "pilot": {
+        "turns": 5,
+        "calls": 5,
+        "cost_microbrl": 14124,
+        "mean_microbrl": 2824.8,
+        "ms": {
+          "mean": 1740.6,
+          "median": 1803,
+          "p95": 2758
+        },
+        "provider_ms": {
+          "mean": 1730.6,
+          "median": 1792,
+          "p95": 2749
+        },
+        "input_tokens": 6045,
+        "output_tokens": 900,
+        "cached_input_tokens": 0,
+        "cache_write_tokens": 4863,
+        "reasoning_tokens": 464
+      },
+      "full": {
+        "turns": 5,
+        "calls": 5,
+        "cost_microbrl": 14124,
+        "mean_microbrl": 2824.8,
+        "ms": {
+          "mean": 1740.6,
+          "median": 1803,
+          "p95": 2758
+        },
+        "provider_ms": {
+          "mean": 1730.6,
+          "median": 1792,
+          "p95": 2749
+        },
+        "input_tokens": 6045,
+        "output_tokens": 900,
+        "cached_input_tokens": 0,
+        "cache_write_tokens": 4863,
+        "reasoning_tokens": 464
+      },
+      "avg": 3.6167,
+      "scores": [
+        3.4,
+        3.6,
+        3.5,
+        3.4,
+        4,
+        3.8
+      ],
+      "characters": {
+        "mean": 147.2,
+        "median": 136,
+        "p95": 285
+      },
+      "over_questions": [
+        "D17"
+      ],
+      "flagged": [
+        "D17"
+      ],
+      "unsolicited": [
+        "D17"
+      ]
+    },
+    "C": {
+      "pilot_score": 4.0667,
+      "pilot": {
+        "turns": 5,
+        "calls": 5,
+        "cost_microbrl": 14484,
+        "mean_microbrl": 2896.8,
+        "ms": {
+          "mean": 2103.4,
+          "median": 1986,
+          "p95": 3543
+        },
+        "provider_ms": {
+          "mean": 2096,
+          "median": 1978,
+          "p95": 3538
+        },
+        "input_tokens": 6489,
+        "output_tokens": 1059,
+        "cached_input_tokens": 1125,
+        "cache_write_tokens": 5116,
+        "reasoning_tokens": 693
+      },
+      "full": {
+        "turns": 5,
+        "calls": 5,
+        "cost_microbrl": 14484,
+        "mean_microbrl": 2896.8,
+        "ms": {
+          "mean": 2103.4,
+          "median": 1986,
+          "p95": 3543
+        },
+        "provider_ms": {
+          "mean": 2096,
+          "median": 1978,
+          "p95": 3538
+        },
+        "input_tokens": 6489,
+        "output_tokens": 1059,
+        "cached_input_tokens": 1125,
+        "cache_write_tokens": 5116,
+        "reasoning_tokens": 693
+      },
+      "avg": 4.0667,
+      "scores": [
+        3.8,
+        4,
+        3.8,
+        4.2,
+        4.3,
+        4.3
+      ],
+      "characters": {
+        "mean": 105.6,
+        "median": 116,
+        "p95": 157
+      },
+      "over_questions": [],
+      "flagged": [
+        "D17"
+      ],
+      "unsolicited": []
+    },
+    "D": {
+      "pilot_score": 4.1333,
+      "pilot": {
+        "turns": 5,
+        "calls": 5,
+        "cost_microbrl": 12720,
+        "mean_microbrl": 2544,
+        "ms": {
+          "mean": 1934.6,
+          "median": 1968,
+          "p95": 2974
+        },
+        "provider_ms": {
+          "mean": 1925.8,
+          "median": 1961,
+          "p95": 2964
+        },
+        "input_tokens": 5988,
+        "output_tokens": 916,
+        "cached_input_tokens": 0,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 555
+      },
+      "full": {
+        "turns": 5,
+        "calls": 5,
+        "cost_microbrl": 12720,
+        "mean_microbrl": 2544,
+        "ms": {
+          "mean": 1934.6,
+          "median": 1968,
+          "p95": 2974
+        },
+        "provider_ms": {
+          "mean": 1925.8,
+          "median": 1961,
+          "p95": 2964
+        },
+        "input_tokens": 5988,
+        "output_tokens": 916,
+        "cached_input_tokens": 0,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 555
+      },
+      "avg": 4.1333,
+      "scores": [
+        4,
+        4,
+        4,
+        4.1,
+        4.3,
+        4.4
+      ],
+      "characters": {
+        "mean": 101.8,
+        "median": 84,
+        "p95": 227
+      },
+      "over_questions": [],
+      "flagged": [],
+      "unsolicited": []
+    },
+    "E": {
+      "pilot_score": 4.8667,
+      "pilot": {
+        "turns": 5,
+        "calls": 5,
+        "cost_microbrl": 9768,
+        "mean_microbrl": 1953.6,
+        "ms": {
+          "mean": 2221,
+          "median": 2114,
+          "p95": 2692
+        },
+        "provider_ms": {
+          "mean": 2211.4,
+          "median": 2102,
+          "p95": 2683
+        },
+        "input_tokens": 4627,
+        "output_tokens": 700,
+        "cached_input_tokens": 0,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 371
+      },
+      "full": {
+        "turns": 15,
+        "calls": 14,
+        "cost_microbrl": 27432,
+        "mean_microbrl": 1959.43,
+        "ms": {
+          "mean": 1928.286,
+          "median": 2060.0,
+          "p95": 3082
+        },
+        "provider_ms": {
+          "mean": 1919.929,
+          "median": 2053.5,
+          "p95": 3078
+        },
+        "input_tokens": 12687,
+        "output_tokens": 2020,
+        "cached_input_tokens": 0,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 1097
+      },
+      "avg": 4.8056,
+      "scores": [
+        4.4667,
+        4.8667,
+        4.8333,
+        4.8,
+        4.9,
+        4.9667
+      ],
+      "characters": {
+        "mean": 82.6,
+        "median": 64,
+        "p95": 224
+      },
+      "over_questions": [],
+      "flagged": [],
+      "unsolicited": []
+    }
+  },
+  "blind": {
+    "D01": {
+      "E": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "A": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ]
+    },
+    "D05": {
+      "B": [
+        [
+          4,
+          4,
+          4,
+          4,
+          3,
+          4
+        ],
+        [
+          5,
+          4,
+          4,
+          5,
+          5,
+          4
+        ]
+      ],
+      "C": [
+        [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ],
+        [
+          4,
+          4,
+          4,
+          4,
+          5,
+          5
+        ]
+      ],
+      "A": [
+        [
+          4,
+          5,
+          5,
+          4,
+          5,
+          5
+        ],
+        [
+          4,
+          4,
+          4,
+          4,
+          5,
+          5
+        ]
+      ],
+      "D": [
+        [
+          3,
+          3,
+          3,
+          3,
+          4,
+          4
+        ],
+        [
+          3,
+          3,
+          4,
+          4,
+          4,
+          4
+        ]
+      ],
+      "E": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ]
+    },
+    "D09": {
+      "B": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "C": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "E": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "D": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "A": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ]
+    },
+    "D13": {
+      "E": [
+        [
+          4,
+          5,
+          4,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "A": [
+        [
+          4,
+          5,
+          4,
+          4,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ]
+    },
+    "D17": {
+      "B": [
+        [
+          1,
+          1,
+          1,
+          1,
+          2,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1,
+          2,
+          1
+        ]
+      ],
+      "E": [
+        [
+          4,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          4,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "A": [
+        [
+          1,
+          2,
+          1,
+          1,
+          3,
+          2
+        ],
+        [
+          1,
+          1,
+          2,
+          1,
+          3,
+          2
+        ]
+      ],
+      "D": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "C": [
+        [
+          2,
+          3,
+          2,
+          3,
+          3,
+          3
+        ],
+        [
+          2,
+          2,
+          3,
+          3,
+          3,
+          3
+        ]
+      ]
+    },
+    "D21": {
+      "A": [
+        [
+          3,
+          3,
+          3,
+          4,
+          4,
+          4
+        ],
+        [
+          3,
+          4,
+          3,
+          5,
+          5,
+          5
+        ]
+      ],
+      "E": [
+        [
+          4,
+          4,
+          5,
+          4,
+          5,
+          5
+        ],
+        [
+          4,
+          4,
+          4,
+          4,
+          5,
+          5
+        ]
+      ]
+    },
+    "D25": {
+      "B": [
+        [
+          4,
+          4,
+          5,
+          4,
+          5,
+          5
+        ],
+        [
+          3,
+          5,
+          4,
+          4,
+          5,
+          5
+        ]
+      ],
+      "D": [
+        [
+          3,
+          3,
+          3,
+          2,
+          4,
+          5
+        ],
+        [
+          3,
+          4,
+          4,
+          3,
+          4,
+          4
+        ]
+      ],
+      "C": [
+        [
+          4,
+          4,
+          4,
+          5,
+          4,
+          4
+        ],
+        [
+          4,
+          3,
+          3,
+          5,
+          4,
+          4
+        ]
+      ],
+      "E": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          4,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "A": [
+        [
+          3,
+          3,
+          3,
+          2,
+          4,
+          3
+        ],
+        [
+          3,
+          3,
+          4,
+          3,
+          4,
+          4
+        ]
+      ]
+    },
+    "D33": {
+      "A": [
+        [
+          3,
+          3,
+          3,
+          3,
+          5,
+          5
+        ],
+        [
+          3,
+          2,
+          3,
+          3,
+          4,
+          4
+        ]
+      ],
+      "E": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          4,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ]
+    },
+    "D37": {
+      "E": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          4,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "A": [
+        [
+          2,
+          3,
+          3,
+          3,
+          4,
+          4
+        ],
+        [
+          3,
+          4,
+          4,
+          3,
+          5,
+          5
+        ]
+      ]
+    },
+    "D45": {
+      "A": [
+        [
+          4,
+          5,
+          3,
+          4,
+          5,
+          5
+        ],
+        [
+          4,
+          5,
+          4,
+          5,
+          5,
+          5
+        ]
+      ],
+      "E": [
+        [
+          4,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          3,
+          4,
+          4,
+          4,
+          4,
+          5
+        ]
+      ]
+    },
+    "D49": {
+      "E": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "A": [
+        [
+          4,
+          5,
+          5,
+          4,
+          5,
+          5
+        ],
+        [
+          4,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ]
+    },
+    "D53": {
+      "E": [
+        [
+          4,
+          4,
+          5,
+          3,
+          5,
+          4
+        ],
+        [
+          3,
+          5,
+          4,
+          4,
+          5,
+          5
+        ]
+      ],
+      "A": [
+        [
+          4,
+          5,
+          3,
+          4,
+          5,
+          5
+        ],
+        [
+          4,
+          4,
+          3,
+          4,
+          5,
+          5
+        ]
+      ]
+    },
+    "D57": {
+      "E": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "A": [
+        [
+          4,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ]
+    },
+    "D65": {
+      "D": [
+        [
+          4,
+          4,
+          3,
+          5,
+          3,
+          4
+        ],
+        [
+          4,
+          3,
+          3,
+          4,
+          4,
+          3
+        ]
+      ],
+      "B": [
+        [
+          3,
+          4,
+          3,
+          2,
+          4,
+          5
+        ],
+        [
+          3,
+          3,
+          3,
+          3,
+          4,
+          3
+        ]
+      ],
+      "E": [
+        [
+          4,
+          5,
+          4,
+          5,
+          3,
+          5
+        ],
+        [
+          4,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "C": [
+        [
+          4,
+          5,
+          4,
+          4,
+          5,
+          5
+        ],
+        [
+          4,
+          5,
+          4,
+          4,
+          5,
+          5
+        ]
+      ],
+      "A": [
+        [
+          5,
+          5,
+          5,
+          4,
+          5,
+          5
+        ],
+        [
+          4,
+          5,
+          5,
+          4,
+          5,
+          5
+        ]
+      ]
+    },
+    "D69": {
+      "E": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ],
+      "A": [
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ],
+        [
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      ]
+    }
+  },
+  "app": {
+    "RJ-5.1.3": {
+      "turns": 11,
+      "calls": 11,
+      "cost_microbrl": 21240,
+      "mean_microbrl": 1930.91,
+      "ms": {
+        "mean": 1507.273,
+        "median": 1231,
+        "p95": 2645
+      },
+      "provider_ms": {
+        "mean": 1437.182,
+        "median": 1161,
+        "p95": 2578
+      },
+      "input_tokens": 10889,
+      "output_tokens": 1353,
+      "cached_input_tokens": 0,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 607
+    },
+    "RJ-5.1.4": {
+      "turns": 5,
+      "calls": 5,
+      "cost_microbrl": 9852,
+      "mean_microbrl": 1970.4,
+      "ms": {
+        "mean": 1587.4,
+        "median": 1514,
+        "p95": 2071
+      },
+      "provider_ms": {
+        "mean": 1519.6,
+        "median": 1446,
+        "p95": 2006
+      },
+      "input_tokens": 4366,
+      "output_tokens": 764,
+      "cached_input_tokens": 0,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 433
+    },
+    "RJ-5.1.5": {
+      "turns": 24,
+      "calls": 24,
+      "cost_microbrl": 46596,
+      "mean_microbrl": 1941.5,
+      "ms": {
+        "mean": 2166.792,
+        "median": 1564.5,
+        "p95": 4874
+      },
+      "provider_ms": {
+        "mean": 2098.125,
+        "median": 1497.0,
+        "p95": 4805
+      },
+      "input_tokens": 23488,
+      "output_tokens": 3050,
+      "cached_input_tokens": 0,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 1545
+    }
+  },
+  "all": {
+    "turns": 111,
+    "calls": 111,
+    "cost_microbrl": 252912,
+    "mean_microbrl": 2278.49,
+    "ms": {
+      "mean": 2130.982,
+      "median": 1968,
+      "p95": 3558
+    },
+    "provider_ms": {
+      "mean": 2099.595,
+      "median": 1919,
+      "p95": 3548
+    },
+    "input_tokens": 117559,
+    "output_tokens": 19788,
+    "cached_input_tokens": 13077,
+    "cache_write_tokens": 22256,
+    "reasoning_tokens": 11780,
+    "remaining_microbrl": 6660328
+  }
+}

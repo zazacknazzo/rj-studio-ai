@@ -24,14 +24,14 @@ REMOVE = re.compile(
 PAST = re.compile(r"\b(fiz|tenho|tive|uso|ofereceram|ja fiz|sempre faco|fez|minha filha)\b")
 FOCUS = re.compile(r"\b(prioridade|principal|foco|primeiro)\b")
 MONEY = re.compile(
-    r"\b(precos?|valores|valor|custa\w*|custos?|orcamento\w*|investimento|"
+    r"\b(precos?|valores|valor|quantia|custa\w*|custos?|orcamento\w*|investimento|"
     r"quanto (?!tempo|dura|demora|leva|horas|mais)\w+|sai por|fica em quanto|a partir de|"
     r"cobram|gasto|gastar|desembolso|total|tabelinha|"
     r"(?:fica|da|sai|a|por) quanto|faixa de|cabe no|no bolso|reais)\b|r\$"
 )
 NOT_MONEY = re.compile(
     r"\b(nao (?:quero|preciso|era|perguntei|e)|sem|deixa|esquece)\b.{0,22}\b"
-    r"(preco|valor|orcamento|quanto custa)|"
+    r"(preco|valor|orcamento|quanto(?: custa)?)|"
     r"\b(preco|valor|orcamento) (?:eu )?(?:ja sei|depois|pra depois)"
 )
 BOOK = re.compile(r"\b(marcar|agendar|reservar|encaixar|vaga|horario disponivel)\b")
@@ -67,6 +67,8 @@ def price_signal(text, previous):
         r"\b(quanto|preco|valor)\b", clean
     ):
         return False
+    if previous and re.search(r"\b(encarec\w*|mais car[oa]|mais barat[oa]|o que varia)\b", clean):
+        return True
     if MONEY.search(clean) or re.search(r"\bpor \d", clean):
         return True
     if clean != text or re.search(r"\b(duracao|demora|horas|tempo|fazem|pode ser)\b", text):
@@ -118,7 +120,7 @@ def apply_mentions(text, items, source, stamp, price):
             mode = None
         elif (
             MAY.search(lead)
-            or re.match(r"^,? (?:ainda nao decidi|talvez$)", after)
+            or re.match(r"^,? (?:ainda nao decidi|talvez$|(?:eu )?vou pensar\b)", after)
             or re.search(r"\bou\b", lead + " " + after)
         ):
             mode = "maybe"
@@ -172,7 +174,7 @@ def project(rows, now):
             priority = focus
         if priority not in items:
             priority = None
-        targets = mentioned if price else ()
+        targets = (mentioned or targets) if price else ()
         if price:
             if "principal" in text and items:
                 targets = (priority or next(iter(items)),)

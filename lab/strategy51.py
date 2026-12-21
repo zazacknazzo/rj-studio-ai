@@ -154,7 +154,8 @@ def compose(wire, context, body, *, reverse=False):
     ):
         parts.append(
             "Negociação. A quantia sugerida por ela não é uma oferta do salão. "
-            "Se já deu o preço, seja breve, sem números. Só a equipe decide exceções. "
+            "Se já deu o preço, seja breve, sem números. Sem política explícita, diga que "
+            "só a equipe pode confirmar uma exceção, sem aceitar nem recusar por ela. "
             "Não ofereça consultar nem encaminhar."
         )
     content = wire["input"][0]["content"]
