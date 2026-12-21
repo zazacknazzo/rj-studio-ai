@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from turn_context import DAY, SERVICE, Note, summary
+from turn_context import DAY, SERVICE, WEEK, Note, summary
 
 from rj_studio_ai.conversational_surface import normalized
 
@@ -26,12 +26,13 @@ FOCUS = re.compile(r"\b(prioridade|principal|foco|primeiro)\b")
 MONEY = re.compile(
     r"\b(precos?|valores|valor|custa\w*|custos?|orcamento\w*|investimento|"
     r"quanto (?!tempo|dura|demora|leva|horas|mais)\w+|sai por|fica em quanto|a partir de|"
-    r"cobram|gasto|gastar|desembolso|em media|"
-    r"por quanto|faixa de|cabe no|no bolso|reais)\b|r\$"
+    r"cobram|gasto|gastar|desembolso|total|tabelinha|"
+    r"(?:fica|da|sai|a|por) quanto|faixa de|cabe no|no bolso|reais)\b|r\$"
 )
 NOT_MONEY = re.compile(
     r"\b(nao (?:quero|preciso|era|perguntei|e)|sem|deixa|esquece)\b.{0,22}\b"
-    r"(preco|valor|orcamento)|\b(preco|valor|orcamento) (?:eu )?(?:ja sei|depois|pra depois)"
+    r"(preco|valor|orcamento|quanto custa)|"
+    r"\b(preco|valor|orcamento) (?:eu )?(?:ja sei|depois|pra depois)"
 )
 BOOK = re.compile(r"\b(marcar|agendar|reservar|encaixar|vaga|horario disponivel)\b")
 CLEAR = re.compile(
@@ -60,17 +61,20 @@ def name(word, ordered):
 
 def price_signal(text, previous):
     # Conservatively abstain on short ambiguous replies or a probable quote continuation.
-    if NOT_MONEY.search(text) and not MONEY.search(NOT_MONEY.sub("", text)):
-        return False
-    if MONEY.search(text):
-        return True
-    if (
-        previous
-        and re.match(r"^(?:e |pra |para |o |a )", text)
-        and not WANT.search(text)
-        and "outra" not in text
+    clean = NOT_MONEY.sub("", text)
+    clean = re.sub(r"\bquanto (?:tempo|dura|demora|leva|preciso esperar)\b", "", clean)
+    if re.search(r"\b(paguei|pagou|cobraram)\b", clean) and not re.search(
+        r"\b(quanto|preco|valor)\b", clean
     ):
-        return True if ITEM.search(text) else None
+        return False
+    if MONEY.search(clean) or re.search(r"\bpor \d", clean):
+        return True
+    if clean != text or re.search(r"\b(duracao|demora|horas|tempo|fazem|pode ser)\b", text):
+        return False
+    if previous and re.fullmatch(
+        rf"(?:e |pra |para )?(?:o |a |as )?(?:{SERVICE})(?: feminino| masculino)?", text
+    ):
+        return True
     if re.fullmatch(r"(?:e )?(?:quanto|aquela outra|esse|essa|e esse|fica como)", text):
         return None
     if previous and len(text.split()) <= 6 and not WANT.search(text):
@@ -82,6 +86,7 @@ def apply_mentions(text, items, source, stamp, price):
     ordered = tuple(items)
     mentions = [(m, key) for m in ITEM.finditer(text) if (key := name(m[1], ordered))]
     focus = None
+    exclude = set()
     mode = None
     start = 0
     for i, (m, key) in enumerate(mentions):
@@ -94,9 +99,20 @@ def apply_mentions(text, items, source, stamp, price):
             focus = key
         if len(lead) != len(before):
             mode = None
-        if re.match(r"^\s+nao(?:$|,| quero)", after) or REMOVE.search(lead):
+        # Questions about availability, price, timing or hypotheticals are not selections.
+        if price and re.search(r"\b(sem|tirar|excluir|menos)\b", lead):
+            exclude.add(key)
+            mode = None
+        elif (
+            re.search(r"\b(saber|entender|perguntar|consultar|nao desisti)\b", lead)
+            or (price and MONEY.search(lead))
+            or (BOOK.search(lead) and "nao" in lead)
+            or (REMOVE.search(lead) and re.search(rf"\b({WEEK})\b", after))
+        ):
+            mode = None
+        elif re.match(r"^\s+nao(?:$|,| quero)", after) or REMOVE.search(lead):
             mode = "out"
-        elif re.search(r"\bdeixa so\b", lead) and not price:
+        elif re.search(r"\bso\s+(?:[oa]s? )?$", lead) and not MAY.search(lead) and not price:
             mode = "yes"
         elif PAST.search(lead) and not WANT.search(lead):
             mode = None
@@ -115,8 +131,6 @@ def apply_mentions(text, items, source, stamp, price):
             and price is False
         ):
             mode = "yes"
-        elif price and MONEY.search(lead):
-            mode = None
         if mode == "out":
             items.pop(key, None)
         elif mode:
@@ -125,12 +139,16 @@ def apply_mentions(text, items, source, stamp, price):
             items[key] = Note(
                 mode, source, stamp + 14 * DAY, "hipótese" if mode == "maybe" else "declarado"
             )
-    return focus, tuple(dict.fromkeys(key for _, key in mentions))
+    if exclude:
+        return focus, tuple(k for k in ordered if k not in exclude)
+    return focus, tuple(dict.fromkeys(key for _, key in mentions)) or tuple(items)
 
 
 def project(rows, now):
     rows = [r for r in rows if 0 <= now - r[1] < 14 * DAY][-32:]
-    notes = summary(rows, now)
+    notes = summary(
+        [(i, t, re.sub(r"\bpra noite\b", "mais tarde", b, flags=re.I)) for i, t, b in rows], now
+    )
     notes.pop("serviço", None)
     items = {}
     priority = None
@@ -139,20 +157,37 @@ def project(rows, now):
     booking = False
     for source, stamp, body in rows:
         text = " ".join(normalized(body).split()).strip(" .!?")
-        if CLEAR.search(text):
+        text = text.replace("escova progressiva", "progressiva")
+        if CLEAR.search(text) and not text.startswith("mudei de ideia "):
             items.clear()
             priority = price = None
         price = price_signal(text, price)
-        booking = bool(BOOK.search(text) and not re.search(r"\b(nao|sem|talvez|se|duvida)\b", text))
+        booking = bool(
+            BOOK.search(text)
+            and re.search(r"\b(quero|queria|gostaria|pode|vamos|preciso)\b", text)
+            and not re.search(r"\b(nao|sem marcar|talvez|duvida|como|preciso reservar)\b", text)
+        )
         focus, mentioned = apply_mentions(text, items, source, stamp, price)
         if focus:
             priority = focus
         if priority not in items:
             priority = None
-        targets = (mentioned or tuple(items)) if price else ()
+        targets = mentioned if price else ()
+        if price:
+            if "principal" in text and items:
+                targets = (priority or next(iter(items)),)
+            elif re.search(r"\bquanto fica com\b", text):
+                targets = tuple(dict.fromkeys((*items, *mentioned)))
+            elif (
+                "so " in text
+                and (m := ITEM.search(text.split("so ")[-1]))
+                and (target := name(m[1], tuple(items)))
+            ):
+                targets = (target,)
         if (
-            re.search(r"\b(foto|imagem|referencia)\b", text)
-            and re.search(r"\b(a noite|mais tarde|depois|amanha)\b", text)
+            source == rows[-1][0]
+            and re.search(r"\b(foto|imagem|referencia)\b", text)
+            and re.search(r"\b((?:a|pra) noite|mais tarde|depois|amanha)\b", text)
             and "foto" not in notes
         ):
             notes["foto"] = Note("adiada, não cobrar", source, stamp + 14 * DAY)

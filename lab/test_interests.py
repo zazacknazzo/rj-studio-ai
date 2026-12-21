@@ -49,3 +49,36 @@ def test_projection_bounds():
     assert view("quero fazer luzes", "mas tenho progressiva", "fiz há 2 meses").confirmed == (
         "luzes",
     )
+
+
+def test_topic_is_not_purchase_and_scope_is_local():
+    v = view("Quero fazer mechas e corte", "quanto fica sem o corte?")
+    assert v.targets == ("mechas",) and v.confirmed == ("mechas", "corte")
+    assert view("Quero uma escova progressiva", "qual o valor?").targets == ("progressiva",)
+    assert not view("Quero saber o valor das mechas").confirmed
+    assert view("Quero corte e manicure", "quero só saber como funciona a manicure").confirmed == (
+        "corte",
+        "manicure",
+    )
+    assert view("Quero corte", "não quero corte na sexta").confirmed == ("corte",)
+    assert view("Quero mechas", "não desisti das mechas").confirmed == ("mechas",)
+    assert "foto" not in view("A foto vai ficar pra noite", "esquece tudo").notes
+
+
+@pytest.mark.parametrize(
+    "question", ["E pra fazer luzes, fica quanto?", "Escova dá quanto?", "e no total?"]
+)
+def test_colloquial(question):
+    assert view(question).price is True
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "E o corte, demora quanto tempo?",
+        "Não quero saber quanto custa",
+        "demora em média quanto tempo?",
+    ],
+)
+def test_new_predicate(question):
+    assert view("Quanto custa a mecha?", question).price is False

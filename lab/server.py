@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import historical
 import interests
+import price_pairs
 import rj_profile
 import strategy51
 from fastapi import FastAPI, HTTPException, Request
@@ -239,6 +240,9 @@ class Meter(OpenAIReplyGenerator):
                         result, decision=result.decision.model_copy(update={"reply_text": kept})
                     )
             notes = self.trace.get("summary", {})
+            if self.trace.get("plan") and price_pairs.mismatch(result.decision.reply_text, context):
+                self.trace["veto"] = "wrong_table_option"
+                raise GenerationFailure("profile_veto", metric)
             if self.trace.get("plan"):
                 notes = {k.removesuffix("?"): v for k, v in notes.items()}
             if "revision" in self.trace and (
