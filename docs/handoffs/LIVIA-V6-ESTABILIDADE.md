@@ -26,3 +26,27 @@ Passaram 45 testes de cotação. Os cinco cenários passaram com o Luna isolado,
 incluindo preço com e sem modalidade definida. Um teste adicional de faixa
 com ressalva depois da vírgula expôs falso veto, corrigido e revalidado.
 Próximo comando, `pytest tests/test_native_quote.py tests/test_native_factual_guard.py`.
+
+## Canal e autoridade financeira
+
+Apenas PG YCloud contínuo aprovado pode corrigir uma rejeição recuperável.
+A primeira liquidação é pré-requisito. A segunda reserva usa attempt=2 sob
+a mesma identidade, confirmação e recibo distintos e o mesmo teto. Uma única
+chave consume. O diário preserva as duas provas financeiras. A métrica PG
+é por tentativa de processamento. O rastreio guarda os códigos sem propostas.
+Não há repetição de entrega incerta. Pausa, versão, dono e nova entrada são
+verificados antes de reservar, após autorização e ao completar.
+Passaram 35 testes Worker, cinco cenários PG de correção, concorrência e
+conversa no painel. Revisão independente incorporada. Conferir CI e árvore
+de main antes do corte. Próximo comando no ambiente isolado já provisionado,
+`LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 pytest tests/test_pg_pilot.py -k one_correction`.
+
+Na instalação, pausar pelo painel, confirmar inatividade remota e ausência
+de pendências, salvar o conjunto fechado e testar restore sem rede. Atualizar
+primeiro o Worker preservando namespace, escopo e bindings, conferir bytes,
+depois src, perfil, reinício e reconciliação antes de retomar. Não restaurar
+saldo ou histórico sobre eventos novos. Para recuar após uma correção paga,
+preservar o leitor do novo diário e o Worker compatível, desligar a chamada
+corretiva e restaurar a voz via publicação. Antes da primeira correção é
+possível voltar ao código recuperado e módulo anterior com tudo pausado.
+Não abrir público nem liberar conversas manuais.

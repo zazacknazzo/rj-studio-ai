@@ -217,9 +217,13 @@ def admitted(state, sent):
             or state.journal.audio_authorization
         ):
             return False
-        if (state.journal.paused or state.journal.manual_only) and s.installation_id:
-            # Reception is independent of paid generation. The store marks the
-            # inbound suppressed in the same transaction, even across resume.
+        if s.installation_id and (
+            state.journal.paused
+            or state.journal.manual_only
+            or (state.journal.unresolved and not pilot.supervised(s))
+        ):
+            # Store new input during a single-participant reservation too. Paid work
+            # remains gated. Under manual control the store suppresses it atomically.
             from .recovery import installation_matches
 
             return not state.journal.policy_revoked and installation_matches(state.store)

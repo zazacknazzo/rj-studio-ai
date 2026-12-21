@@ -1,18 +1,24 @@
 """PostgreSQL storage for the exact YCloudStore accepted by the strict transport."""
 
 from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
 
 import psycopg
 from psycopg import sql
 
-from rj_studio_ai.application import MessageResponder
+from rj_studio_ai.application import MessageResponder, RetryableWebhookError
 from rj_studio_ai.channel_lifecycle import apply_pending_lifecycle
 from rj_studio_ai.generation_pause import apply_pending_human_pauses
+from rj_studio_ai.grounding import ReviewedDecision, finalize_reply
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.livia_persona import institution
+from rj_studio_ai.llm_decision import Intent
+from rj_studio_ai.native_factual_guard import CORRECTIONS
 from rj_studio_ai.waha_safety import WahaSafetyError
+from rj_studio_ai.ycloud_policy import logical_identity
 
 from . import pilot
 from .driver import Transaction, migrate, open_store_session
@@ -169,7 +175,126 @@ class SealedChannel:
         self.db.close()
 
 
+_correction = ContextVar("pending_correction", default=None)
+
+
+def current_turn(store, claim, message, version, *, reserved=False):
+    from .recovery import installation_matches
+
+    journal = store.journal
+    with journal.lock:
+        journal.refresh()
+        first = journal.model_reservations.get(logical_identity(message.provider_message_id))
+        if (
+            not first
+            or first["revision"] != journal.control_revision
+            or journal.paused
+            or journal.manual_only
+            or journal.policy_revoked
+            or journal.unresolved != reserved
+            or not journal.policy_current()
+            or not installation_matches(store)
+            or store.pg.profile.version != version
+            or not pilot.includes(store.settings, message.customer_address)
+            or sha256(message.customer_address.encode()).hexdigest() in journal.revoked
+        ):
+            return False
+        with store._connect() as db:
+            return not pilot.blocked(db, journal) and bool(
+                db.execute(
+                    "SELECT 1 FROM messages m JOIN conversations c ON c.id=m.conversation_id "
+                    "JOIN message_processing p ON p.inbound_message_id=m.id "
+                    "LEFT JOIN conversation_automation_controls a ON a.conversation_id=c.id "
+                    "LEFT JOIN conversation_handoffs h ON h.conversation_id=c.id "
+                    "WHERE m.id=? AND m.provider='ycloud' AND m.direction='inbound' "
+                    "AND m.provider_message_id=? AND m.recipient_address=? "
+                    "AND c.customer_address=? "
+                    "AND p.state='processing' AND p.owner_token=? AND p.lease_expires_at>? "
+                    "AND coalesce(h.active,0)=0 AND coalesce(a.paused,0)=0 "
+                    "AND p.automation_revision=coalesce(a.revision,0) "
+                    "AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.conversation_id=c.id "
+                    "AND n.direction='inbound' AND n.id>coalesce((SELECT max(member_id) "
+                    "FROM waha_message_batches WHERE leader_id=m.id),m.id))",
+                    (
+                        claim.inbound_message_id,
+                        message.provider_message_id,
+                        store.settings.ycloud_phone,
+                        message.customer_address,
+                        claim.owner_token,
+                        datetime.now(UTC).isoformat(),
+                    ),
+                ).fetchone()
+            )
+
+
 class ChannelResponder(MessageResponder):
+    def _review_rejection(self, message, claim, context, deadline, generated, finalized):
+        settings = self._store.settings
+        reason = CORRECTIONS.get(finalized.guard_code)
+        if (
+            not reason
+            or not context.business_name
+            or context.correction
+            or settings.ycloud_operation_mode != "continuous"
+            or not settings.installation_id
+            or generated.decision.handoff
+            or claim.attempt_count != 1
+            or set(generated.decision.intents)
+            & {
+                Intent.HUMAN_REQUEST,
+                Intent.COMPLAINT,
+                Intent.TECHNICAL_GUIDANCE,
+                Intent.APPOINTMENT_CHANGE,
+            }
+        ):
+            return generated, finalized
+
+        def eligible(reserved):
+            return current_turn(
+                self._store, claim, message, context.knowledge_version, reserved=reserved
+            )
+
+        _correction.set(eligible)
+        if deadline.work_budget() < 3 or not eligible(False):
+            return generated, finalized
+        corrected = replace(context, correction=reason)
+        second = self._generator.generate(
+            message,
+            context=corrected,
+            remaining_budget=deadline.work_budget(),
+            correction_check=eligible,
+        )
+        if second.trusted_reply is not None:
+            return generated, finalized
+        reviewed = finalize_reply(
+            second.decision.model_copy(update={"surface": "agentic"}),
+            customer_message=message.body,
+            context=corrected,
+        )
+        # Both usage proofs are durable in the journal. A PG processing attempt
+        # still owns one metric and at most one outbound. Never store rejected prose.
+        return second, ReviewedDecision(
+            **reviewed.model_dump(),
+            guard_code=getattr(reviewed, "guard_code", None),
+            initial_guard=finalized.guard_code,
+        )
+
+    def _complete_owned_reply(self, claim, *args, **kwargs):
+        eligible = _correction.get()
+        if eligible is None:
+            return super()._complete_owned_reply(claim, *args, **kwargs)
+        with self._store.journal.lock, self._store.pg.fence():
+            if eligible(False):
+                return super()._complete_owned_reply(claim, *args, **kwargs)
+            with self._store._connect() as db:
+                db.execute(
+                    "UPDATE message_processing SET state='suppressed',owner_token=NULL,"
+                    "lease_expires_at=NULL,updated_at=? WHERE state='processing' "
+                    "AND inbound_message_id=? AND owner_token=?",
+                    (datetime.now(UTC).isoformat(), claim.inbound_message_id, claim.owner_token),
+                )
+            raise RetryableWebhookError("Turn superseded before completion")
+
     def process_persisted(self, message, **kwargs):
         # Recheck durable work before loading the profile or calling a model.
         settings = self._store.settings
@@ -190,8 +315,10 @@ class ChannelResponder(MessageResponder):
             or (settings.ycloud_operation_mode == "continuous" and not self._store.active())
         ):
             return None
+        scope = _correction.set(None)
         token = institution.set(self._store.pg.profile.name)
         try:
             return super().process_persisted(message, **kwargs)
         finally:
+            _correction.reset(scope)
             institution.reset(token)

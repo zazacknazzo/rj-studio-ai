@@ -519,6 +519,36 @@ test('migrate under pause',async()=>{
     const req={...reserve(2,100,20),amount_microbrl:420};
     assert.equal((await send('model',{...req,identity:identity(1)},'runtime')).status,409);
     assert.equal((await send('model',req,'runtime')).status,200);
+    const second={...req,attempt:2,digest:'e'.repeat(64)};
+    const usage={input_tokens:10,output_tokens:2,total_tokens:12,cached_input_tokens:0,
+                 cache_write_tokens:0,reasoning_tokens:0};
+    const receipt={...req,profile:'openai-luna-20261221-confirmed-v1',usage};
+    assert.equal((await send('model',second,'runtime')).status,409);
+    assert.equal((await send('settle_model',receipt,'runtime')).status,200);
+    for (const attempt of [1,3,'2',null]) {
+      assert.equal((await send('model',{...second,attempt},'runtime')).status,409);
+    }
+    const grants=await Promise.all([send('model',second,'runtime'),send('model',second,'runtime')]);
+    assert.deepEqual(grants.map(r=>r.status).sort(),[200,409]);
+    assert.equal((await send('consume',second,'runtime')).status,409);
+    assert.equal((await send('settle_model',{...receipt,attempt:2},'runtime')).status,409);
+    const proof={...receipt,...second};
+    const settled=await (await send('settle_model',proof,'runtime')).json();
+    assert.equal(settled.usage_settlement.attempt,2);
+    assert.equal(settled.models,3);
+    assert.equal(settled.monthly_ai_budget.reserved_microbrl,args.reserved+48);
+    assert.deepEqual((await (await send('settle_model',proof,'runtime')).json()).monthly_ai_budget,
+                     settled.monthly_ai_budget);
     assert.equal((await send('consume',req,'runtime')).status,200);
+    assert.equal((await send('model',second,'runtime')).status,409);
+    assert.equal((await send('consume',req,'runtime')).status,409);
+    for (const i of [3,4]) {
+      const item={...req,identity:identity(i)};
+      assert.equal((await send('model',item,'runtime')).status,200);
+      assert.equal((await send('settle_model',{...receipt,...item},'runtime')).status,200);
+      if (i===3) assert.equal((await send('consume',item,'runtime')).status,200);
+      else { await send('pause'); await send('activate',bind); }
+      assert.equal((await send('model',{...item,attempt:2},'runtime')).status,409);
+    }
   } finally {await mf.dispose();}
 });

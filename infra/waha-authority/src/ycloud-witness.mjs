@@ -206,6 +206,11 @@ export class YCloudGate {
           return new Response('',{status:409});
       }
       let usageSettlement;
+      const correction=c.attempt===2;
+      if (c.attempt!==undefined && (!correction || !isolated || !luna ||
+          !['model','settle_model'].includes(c.action) || !/^[a-f0-9]{64}$/.test(c.identity)))
+        return new Response('',{status:409});
+      const modelKey=(correction?'model:2:':'model:')+c.identity;
       if (['pause','emergency'].includes(c.action) && c.operator) {
         state.active=false; state.revision++;
         if (c.action==='emergency') state.revoked=true;
@@ -272,7 +277,8 @@ export class YCloudGate {
       } else if (c.action==='settle_model') {
         // Financial settlement is allowed while paused/revoked/expired. It never
         // changes activation, policy, model counters or one-shot tombstones.
-        const item=await tx.get('model:'+c.identity);
+        if (!/^[a-f0-9-]{32,64}$/.test(c.identity)) return new Response('',{status:409});
+        const item=await tx.get(modelKey);
         const isLuna=item?.tariff==='luna';
         const actual=item && confirmedCost(c.usage,item,isLuna);
         if (!state.policy || c.policy_id!==state.policy.id || !item ||
@@ -280,7 +286,7 @@ export class YCloudGate {
             c.profile!==(isLuna?usageProfile:"openai-sol-20261202-confirmed-v1") || actual===null ||
             actual>item.reservation.amount_microbrl)
           return new Response('',{status:409});
-        usageSettlement={identity:c.identity,digest:item.digest,profile:c.profile,period:item.period,
+        usageSettlement={identity:c.identity,...(correction?{attempt:2}:{}),digest:item.digest,profile:c.profile,period:item.period,
           actual_microbrl:actual,released_microbrl:item.reservation.amount_microbrl-actual};
         if (item.usage) {
           if (canonical(item.usage)!==canonical(c.usage)) return new Response('',{status:409});
@@ -293,7 +299,7 @@ export class YCloudGate {
           original.confirmed_estimated_microbrl=(original.confirmed_estimated_microbrl||0)+actual;
           if (item.period===month) budget=original;
           else await tx.put('month:'+item.period,original);
-          await tx.put('model:'+c.identity,{...item,usage:c.usage});
+          await tx.put(modelKey,{...item,usage:c.usage});
         }
       } else if (c.action==='manual') {
         // A separate operator-signed one-shot grant. Never create a model reservation
@@ -319,7 +325,14 @@ export class YCloudGate {
             !/^[a-f0-9-]{32,64}$/.test(c.identity) || !/^[a-f0-9]{64}$/.test(c.digest))
           return new Response('', {status:409});
         // Never clear these records, including after pause/restart/activation.
-        const key=c.action+':'+c.identity;
+        if (correction) {
+          const first=await tx.get('model:'+c.identity);
+          if (!first?.usage || first.tariff!=='luna' || first.policy_id!==c.policy_id ||
+              first.revision!==state.revision || first.participant!==c.participant ||
+              first.audience_scope!==revision?.digest || await tx.get('consume:'+c.identity))
+            return new Response('',{status:409});
+        }
+        const key=c.action==='model'?modelKey:c.action+':'+c.identity;
         const counter=c.action==='consume'?'submissions':'models';
         if (await tx.get(key) || (state.policy ? budget[counter]>=1000 : state[counter]>=20))
           return new Response('', {status:409});
@@ -352,7 +365,7 @@ export class YCloudGate {
         await tx.put(key, {digest:c.digest, consumedAt:now,...(pilotGrant||{}),
           ...(revision ? {audience_scope:revision.digest} : {}),
           ...(state.policy && c.action==='model' ? {policy_id:c.policy_id,period:month,
-            ...(luna?{tariff:"luna"}:{}),reservation:{input_tokens:c.input_tokens,output_tokens:c.output_tokens,
+            ...(luna?{tariff:"luna",revision:state.revision}:{}),reservation:{input_tokens:c.input_tokens,output_tokens:c.output_tokens,
                          amount_microbrl:c.amount_microbrl}} : {})});
         state[counter]++;
       } else if (c.action!=='status') return new Response('', {status:400});
@@ -362,6 +375,8 @@ export class YCloudGate {
         ...(isolated ? {manual_version:1} : {}),
         ...(pilotGrant ? {pilot_grant:pilotGrant} : {}),
         usage_settlement_profile:usageProfile,
+        ...(correction && c.action==='model' ?
+            {correction_grant:{identity:c.identity,digest:c.digest,attempt:2}} : {}),
         ...(usageSettlement ? {usage_settlement:usageSettlement} : {}),
         active:state.active && !state.revoked && (state.policy
           ? now<(state.price_review?.valid_until ?? state.policy.monthly_budget.valid_until) : now<Number(this.env.DEADLINE_MS)),
