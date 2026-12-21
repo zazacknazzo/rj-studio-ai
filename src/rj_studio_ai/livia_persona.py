@@ -55,6 +55,16 @@ _HANDOFF_TRIGGERS = (
 )
 
 
+# Opt-in for the local experiment only. Never relax an isolated damage report.
+past_damage_only = ContextVar("past_damage_only", default=None)
+
+
+def _handoff_text(message: str) -> str:
+    text = _normalize(message)
+    # Joined fragments can split an existing trigger across a line break.
+    return " ".join(text.split()) if past_damage_only.get() else text
+
+
 def institutional_phrase(key: ReplyPhrase) -> str:
     if key is ReplyPhrase.IDENTITY:
         return f"Sou a Lívia, atendente virtual do {institution.get()}."
@@ -227,9 +237,15 @@ class LiviaPersona:
 
     def required_handoff_reason(self, customer_message: str) -> str | None:
         """Approved V1 risk triggers propose handoff; activation belongs to Ticket 10."""
-        normalized = _normalize(customer_message)
+        normalized = _handoff_text(customer_message)
         for reason, pattern in _HANDOFF_TRIGGERS:
             if re.search(pattern, normalized):
+                if (
+                    reason == "alleged_damage"
+                    and (check := past_damage_only.get())
+                    and check(normalized)
+                ):
+                    continue
                 return reason
         return None
 
@@ -251,8 +267,9 @@ class LiviaPersona:
         )
 
     def sensitive_surface(self, customer_message: str) -> bool:
-        text = _normalize(customer_message)
-        return self.required_handoff_reason(customer_message) is not None or bool(
+        text = _handoff_text(customer_message)
+        # Even an explicitly historical concern remains a sensitive subject.
+        return any(re.search(pattern, text) for _, pattern in _HANDOFF_TRIGGERS) or bool(
             re.search(r"\b(cancelar|cancelamento|saude|dor|doendo|alergia)\b", text)
         )
 
