@@ -18,9 +18,7 @@ _CELL = re.compile(
     r"(?P<floor>a partir de\s+)?R\$\s*(?P<amount>\d{1,6},\d{2})\.?",
     re.IGNORECASE,
 )
-_ALTERNATIVE = re.compile(
-    r"\b(?:nao|sem|ou|exceto|so|apenas|desisti|trocar|menos|tirar)\b"
-)
+_ALTERNATIVE = re.compile(r"\b(?:nao|sem|ou|exceto|so|apenas|desisti|trocar|menos|tirar)\b")
 
 
 @dataclass(frozen=True)
@@ -39,9 +37,7 @@ def _items(statement):
             label, comma, amount = cell.strip().partition(",")
             if not comma or not amount.strip().lower().startswith("r$"):
                 return ()
-            parts.append(
-                f"{service} {label.removeprefix('cabelo ')}: {amount.strip()}."
-            )
+            parts.append(f"{service} {label.removeprefix('cabelo ')}: {amount.strip()}.")
         statement = " ".join(parts)
     price, separator, condition = statement.partition(". O valor varia ")
     if separator and (price.count("R$") != 1 or re.search(r"[\d$%]", condition)):
@@ -66,11 +62,7 @@ def _items(statement):
 
 
 def _brl(amount, minimum):
-    return (
-        ("a partir de " if minimum else "")
-        + "R$ "
-        + format(amount, ".2f").replace(".", ",")
-    )
+    return ("a partir de " if minimum else "") + "R$ " + format(amount, ".2f").replace(".", ",")
 
 
 @dataclass(frozen=True)
@@ -103,6 +95,8 @@ def service_terms(text):
     """Vocabulary for matching published labels only, never customer intent."""
     text = normalized(text)
     keys = _terms(text)
+    if re.search(r"\bpint(?:ar|ura) (?:so )?(?:a )?raiz\b", text):
+        keys.add("coloracao")
     if re.search(r"\b(?:o pe|os pes|fazer pe|do pe|dos pes|pe e mao|mao e pe)\b", text):
         keys.add("pedicure")
     return keys
@@ -125,8 +119,51 @@ class RangeQuote:
         )
 
 
+def greeting_only(message):
+    return bool(
+        re.fullmatch(
+            r"(?:(?:oi+|ola+|bom dia+(?: [a-z]{2,12})?|boa (?:tarde|noite)"
+            r"|tudo (?:bem|bom|certo)|e voce|ta bem)"
+            r"[\s!?.,]*)+",
+            normalized(message).strip(),
+        )
+    )
+
+
+def root_question(history, message):
+    """Resolve only explicit customer evidence, never a prior assistant's guess."""
+    turn = normalized(message)
+    if greeting_only(turn):
+        return False
+    previous = [normalized(t.body) for t in reversed(history) if t.role == "customer"]
+    if re.fullmatch(r"(?:da |de )?progressiva[.!? ]*", turn) and previous and "raiz" in previous[0]:
+        return True
+    if "raiz" not in turn and re.search(
+        r"\b(?:quanto|preco|valor|qto|ambos|os dois|juntos)\b", turn
+    ):
+        if re.search(r"\b(?:pe|pedicure|corte|manicure|escova|mechas|luzes)\b", turn):
+            return False
+        for prior in previous:
+            if greeting_only(prior):
+                break
+            if "raiz" in prior:
+                turn = prior + " " + turn
+                break
+            if not re.search(r"\b(?:quanto|preco|valor|qto)\b", prior):
+                break
+    if "raiz" not in turn:
+        return False
+    if re.search(r"\b(?:pint\w*|tint\w*|color\w*)\b", turn):
+        return False
+    if "progressiva" in turn:
+        return True
+    return not (previous and re.search(r"\b(?:coloracao|tinta|pintar)\b", previous[0]))
+
+
 def combined_quote(facts, history, message):
     """Customer turns select labels. Only current, approved price rows supply money."""
+    if greeting_only(message) or root_question(history, message):
+        return None
     prices = [
         f
         for f in facts
@@ -148,8 +185,10 @@ def combined_quote(facts, history, message):
                 names[index].update(_terms(item.label))
     pending = set()
     for turn in turns:
-        if _ALTERNATIVE.search(turn) or re.search(
-            r"\d+\s*x\b|\b(?:duas|dois|tres|quatro|[2-9])\s+(?!junt[oa]s?\b)\w+", turn
+        if (
+            greeting_only(turn)
+            or _ALTERNATIVE.search(turn)
+            or re.search(r"\d+\s*x\b|\b(?:duas|dois|tres|quatro|[2-9])\s+(?!junt[oa]s?\b)\w+", turn)
         ):
             return None
         hits = [i for i, terms in enumerate(names) if terms & service_terms(turn)]
@@ -158,14 +197,9 @@ def combined_quote(facts, history, message):
             hits = [
                 i
                 for i in hits
-                if not any(
-                    names[i] < names[j] and names[j] <= service_terms(turn)
-                    for j in hits
-                )
+                if not any(names[i] < names[j] and names[j] <= service_terms(turn) for j in hits)
             ]
-            if len(hits) == 1 and not any(
-                len(_items(prices[i].statement)) > 1 for i in hits
-            ):
+            if len(hits) == 1 and not any(len(_items(prices[i].statement)) > 1 for i in hits):
                 return None
             if len(hits) == 1:
                 # Clarifications may specify one of the jointly requested variants.
@@ -203,11 +237,7 @@ def combined_quote(facts, history, message):
                 if v in found and not any(v < other for other in found)
             ]
             if not matches and "raiz" in keys and "coloracao" in set.union(*labels):
-                matches = [
-                    i
-                    for i, label in zip(options, labels, strict=True)
-                    if "raiz" in label
-                ]
+                matches = [i for i, label in zip(options, labels, strict=True) if "raiz" in label]
             if matches:
                 break
         if (
@@ -225,16 +255,10 @@ def combined_quote(facts, history, message):
     if len({normalized(i.label) for i in chosen}) != len(chosen):
         return None
     if ranges:
-        if (
-            len(ranges) != 1
-            or not chosen
-            or any(i.minimum or i.condition for i in chosen)
-        ):
+        if len(ranges) != 1 or not chosen or any(i.minimum or i.condition for i in chosen):
             return None
         label, low, high = ranges[0]
         fixed = sum(i.amount for i in chosen)
-        return RangeQuote(
-            (fixed + low, fixed + high), tuple([i.label for i in chosen] + [label])
-        )
+        return RangeQuote((fixed + low, fixed + high), tuple([i.label for i in chosen] + [label]))
     quote = CombinedQuote(tuple(chosen))
     return quote if len(quote.text()) <= 600 else None

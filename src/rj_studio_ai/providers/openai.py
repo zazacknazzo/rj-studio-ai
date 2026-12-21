@@ -54,10 +54,10 @@ class OpenAIReplyGenerator:
         self.model = model
         self.reasoning_effort = reasoning_effort
         self.max_output_tokens = max_output_tokens
-        self._client_factory = client_factory or (
-            lambda: httpx.AsyncClient(trust_env=False)
+        self._client_factory = client_factory or (lambda: httpx.AsyncClient(trust_env=False))
+        self._configuration = (
+            f"effort={reasoning_effort};tier=default;max_output_tokens={max_output_tokens}"
         )
-        self._configuration = f"effort={reasoning_effort};tier=default;max_output_tokens={max_output_tokens}"
 
     def is_configured(self) -> bool:
         return bool(self._api_key.strip())
@@ -94,10 +94,7 @@ class OpenAIReplyGenerator:
             else:
                 data = response.json()
                 usage = Usage.from_response(data)
-                if (
-                    data.get("model") != self.model
-                    or data.get("service_tier") != "default"
-                ):
+                if data.get("model") != self.model or data.get("service_tier") != "default":
                     error_code = "invalid_provider_response"
                 elif response_status(data) != "completed":
                     error_code = "provider_incomplete"
@@ -115,9 +112,7 @@ class OpenAIReplyGenerator:
                     decision = validate_llm_decision(
                         proposal,
                         allowed_knowledge_refs={
-                            fact.id
-                            for fact in context.knowledge
-                            if fact.status == "approved"
+                            fact.id for fact in context.knowledge if fact.status == "approved"
                         },
                         allow_unverified_prose=context.response_mode == "llm",
                     )

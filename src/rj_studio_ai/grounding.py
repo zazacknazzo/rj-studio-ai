@@ -37,8 +37,8 @@ from rj_studio_ai.llm_decision import (
     uses_agentic_surface,
     validate_llm_decision,
 )
-from rj_studio_ai.native_factual_guard import native_factual_violation
-from rj_studio_ai.native_quote import combined_quote
+from rj_studio_ai.native_factual_guard import contextual_issue, native_factual_violation
+from rj_studio_ai.native_quote import combined_quote, root_question
 from rj_studio_ai.salon_knowledge import SalonKnowledgeCategory, SalonKnowledgeStatus
 
 
@@ -49,7 +49,8 @@ class QuotedDecision(LLMDecision):
 class ReviewedDecision(LLMDecision):
     """Local diagnostic only, never part of the provider schema or customer text."""
 
-    guard_code: str = Field(exclude=True)
+    guard_code: str | None = Field(exclude=True)
+    initial_guard: str | None = Field(default=None, exclude=True)
 
 
 def finalize_reply(
@@ -61,9 +62,7 @@ def finalize_reply(
 ) -> LLMDecision:
     """Return a trusted rendering while retaining the structured decision seam."""
     facts = {
-        fact.id: fact
-        for fact in context.knowledge
-        if fact.status is SalonKnowledgeStatus.APPROVED
+        fact.id: fact for fact in context.knowledge if fact.status is SalonKnowledgeStatus.APPROVED
     }
     agentic = uses_agentic_surface(decision)
     required_reason = LiviaPersona().required_handoff_reason(customer_message)
@@ -73,19 +72,22 @@ def finalize_reply(
         # Preserve free prose while vetoing recognized unsupported numeric claims
         # and actions V1 cannot execute. This is not semantic fact certification.
         published = context.business_name is not None
+        if published and appointment_change_requested(customer_message):
+            return _clarify(decision, customer_message, "appointment_change_requested")
         quote = (
-            combined_quote(facts.values(), context.history, customer_message)
-            if published
-            else None
+            combined_quote(facts.values(), context.history, customer_message) if published else None
         )
         issue = native_factual_violation(
             decision.reply_text, facts.values(), published=published, quote=quote
         )
+        if published and not issue:
+            issue = contextual_issue(decision.reply_text, context.history, customer_message)
         if issue:
             # The same call may supply an independent clarification. Reject the
             # original claim entirely and pass the alternative through every guard.
             if (
                 published
+                and not root_question(context.history, customer_message)
                 and isinstance(decision, QuotedDecision)
                 and not decision.handoff
                 and issue
@@ -95,7 +97,6 @@ def finalize_reply(
                     "incorrect_total",
                     "unverified_total",
                     "unlabeled_total",
-                    "ambiguous_service_price",
                     "unscoped_price",
                     "unsupported_price_range",
                 }
@@ -110,9 +111,7 @@ def finalize_reply(
                 import re
 
                 question = decision.clarification
-                if re.fullmatch(
-                    r"[^\d$€£%!?;.\n:]{3,179}\?", question
-                ) and not re.search(
+                if re.fullmatch(r"[^\d$€£%!?;.\n:]{3,179}\?", question) and not re.search(
                     r"\b(?:reais|real|desconto|gratis|gratuito|custa|valor|preço|confirmado|reservado|disponível|garanto|pagamento|pix)\b",
                     question,
                     re.IGNORECASE,
@@ -141,9 +140,7 @@ def finalize_reply(
             update={"surface": "agentic", "critical_claims": (), "reply_parts": ()}
         )
     try:
-        validate_llm_decision(
-            decision.model_dump(mode="json"), allowed_knowledge_refs=set(facts)
-        )
+        validate_llm_decision(decision.model_dump(mode="json"), allowed_knowledge_refs=set(facts))
     except StructuredDecisionValidationError:
         return _clarify(decision, customer_message, "unavailable_knowledge")
 
@@ -160,19 +157,11 @@ def finalize_reply(
             Intent.HUMAN_REQUEST,
             Intent.COMPLAINT,
         }
-        or (
-            Intent.APPOINTMENT_CHANGE in decision.intents and appointment_intake is None
-        )
+        or (Intent.APPOINTMENT_CHANGE in decision.intents and appointment_intake is None)
     ):
         return _clarify(decision, customer_message, "human_review_required")
-    if (
-        agentic
-        and appointment_intake is None
-        and appointment_change_requested(customer_message)
-    ):
-        return _clarify(
-            decision, customer_message, HandoffReason.APPOINTMENT_CHANGE.value
-        )
+    if agentic and appointment_intake is None and appointment_change_requested(customer_message):
+        return _clarify(decision, customer_message, HandoffReason.APPOINTMENT_CHANGE.value)
     decision = apply_handoff_policy(decision)
     for claim in decision.critical_claims:
         if facts[claim.knowledge_ref].category.value != claim.fact_type.value:
@@ -186,13 +175,10 @@ def finalize_reply(
             for part in decision.reply_parts
             if isinstance(part, FactReplyPart)
             and facts[part.knowledge_ref].category is SalonKnowledgeCategory.PRICE
-            and render_conversational_price(facts[part.knowledge_ref], part.wording)
-            is None
+            and render_conversational_price(facts[part.knowledge_ref], part.wording) is None
         ]
         part_refs = {
-            part.knowledge_ref
-            for part in decision.reply_parts
-            if isinstance(part, FactReplyPart)
+            part.knowledge_ref for part in decision.reply_parts if isinstance(part, FactReplyPart)
         }
         unresolved_prices.extend(
             facts[ref]
@@ -213,8 +199,7 @@ def finalize_reply(
                             part
                             for part in decision.reply_parts
                             if not (
-                                isinstance(part, FactReplyPart)
-                                and part.knowledge_ref in blocked
+                                isinstance(part, FactReplyPart) and part.knowledge_ref in blocked
                             )
                             and not (
                                 isinstance(part, PhraseReplyPart)
@@ -243,10 +228,7 @@ def finalize_reply(
             isinstance(part, ConversationalReplyPart)
             and (
                 part.purpose is ConversationalPurpose.CLARIFICATION
-                or (
-                    part.purpose is ConversationalPurpose.QUESTION
-                    and part.information_targets
-                )
+                or (part.purpose is ConversationalPurpose.QUESTION and part.information_targets)
             )
             for part in decision.reply_parts
         )
@@ -269,9 +251,7 @@ def finalize_reply(
     clarification = _commercial_clarification(decision, context, rendered_categories)
     if clarification is not None:
         if LiviaPersona().requires_identity_transparency(customer_message):
-            clarification = (
-                institutional_phrase(ReplyPhrase.IDENTITY) + " " + clarification
-            )
+            clarification = institutional_phrase(ReplyPhrase.IDENTITY) + " " + clarification
         return decision.model_copy(
             update={
                 "reply_text": clarification,
@@ -290,9 +270,7 @@ def finalize_reply(
         return _clarify(decision, customer_message, "missing_critical_fact")
 
     persona = LiviaPersona()
-    prior_replies = tuple(
-        turn.body for turn in context.history if turn.role == "ai_attendant"
-    )
+    prior_replies = tuple(turn.body for turn in context.history if turn.role == "ai_attendant")
     rendered: list[str] = []
     claims: list[CriticalFactualClaim] = []
     references: list[str] = []
@@ -306,9 +284,7 @@ def finalize_reply(
                 for part in parts
             ):
                 parts.append(FactReplyPart(kind="fact", knowledge_ref=policy_id))
-    free_text = " ".join(
-        part.text for part in parts if isinstance(part, ConversationalReplyPart)
-    )
+    free_text = " ".join(part.text for part in parts if isinstance(part, ConversationalReplyPart))
     if protected_assertion(free_text) is not None:
         return _clarify(decision, customer_message, "unsupported_critical_claim")
     untargeted_text = " ".join(
@@ -342,14 +318,8 @@ def finalize_reply(
             ):
                 continue
             if protected_assertion(part.text) is not None:
-                return _clarify(
-                    decision, customer_message, "unsupported_critical_claim"
-                )
-            if (
-                appointment_intake is not None
-                and undeclared_preference
-                and not part.targets
-            ):
+                return _clarify(decision, customer_message, "unsupported_critical_claim")
+            if appointment_intake is not None and undeclared_preference and not part.targets:
                 continue  # recognizable preference requests cannot bypass the durable counter
             if part.targets and (
                 appointment_intake is None
@@ -428,9 +398,7 @@ def finalize_reply(
         )
     )
     try:
-        validator = (
-            persona.validate_agentic_reply if agentic else persona.validate_reply
-        )
+        validator = persona.validate_agentic_reply if agentic else persona.validate_reply
         validator(
             customer_message,
             text,
@@ -445,9 +413,7 @@ def finalize_reply(
             "reply_text": text,
             "reply_parts": tuple(emitted_parts) if agentic else decision.reply_parts,
             "critical_claims": tuple(claims),
-            "knowledge_refs": tuple(
-                dict.fromkeys((*decision.knowledge_refs, *references))
-            ),
+            "knowledge_refs": tuple(dict.fromkeys((*decision.knowledge_refs, *references))),
             "uncertainty": decision.uncertainty if rendered else UncertaintyLevel.HIGH,
         }
     )
@@ -491,9 +457,7 @@ def _commercial_clarification(
         return None
     if rendered_categories or decision.critical_claims or decision.knowledge_refs:
         return None
-    if len(decision.reply_parts) != 1 or not isinstance(
-        decision.reply_parts[0], PhraseReplyPart
-    ):
+    if len(decision.reply_parts) != 1 or not isinstance(decision.reply_parts[0], PhraseReplyPart):
         return None
     phrase = decision.reply_parts[0].phrase
     choices = {
@@ -518,9 +482,7 @@ def _commercial_clarification(
     if any(fact.category is category for fact in context.knowledge):
         return None
     questions = {REPLY_PHRASES[key] for key in choices}
-    previous = next(
-        (t.body for t in reversed(context.history) if t.role == "ai_attendant"), ""
-    )
+    previous = next((t.body for t in reversed(context.history) if t.role == "ai_attendant"), "")
     if any(question in previous for question in questions):
         return None
     return REPLY_PHRASES[phrase]
@@ -532,8 +494,7 @@ def _price_clarification(decision, prices):
         part
         for part in decision.reply_parts
         if isinstance(part, ConversationalReplyPart)
-        and part.purpose
-        in {ConversationalPurpose.CLARIFICATION, ConversationalPurpose.QUESTION}
+        and part.purpose in {ConversationalPurpose.CLARIFICATION, ConversationalPurpose.QUESTION}
         and part.information_targets
         and not part.targets
         and protected_assertion(part.text) is None
