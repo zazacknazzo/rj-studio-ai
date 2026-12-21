@@ -19,7 +19,7 @@ from rj_studio_ai.livia_local.company_store import CompanyCapture, Settings
 from rj_studio_ai.livia_local.pipeline import Command, Pump, execute
 from rj_studio_ai.persistence import PersistenceUnavailable
 
-from . import identity, inbox, manual, readiness
+from . import identity, inbox, manual, readiness, suggestions
 from .cluster import credentials, provision_db
 from .operation import intervene, overview, reviewed_intervention, serve_gateway
 from .simulation import Simulator
@@ -380,6 +380,11 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
                     raise HTTPException(409)
                 return readiness.sample(target, remote)
 
+        @app.post("/api/real/inbox/suggest")
+        def suggest(request: Request, form: suggestions.Request):
+            with access(request, True) as (store, member):
+                return suggestions.create(store, member, form, request.state.inbox_expired)
+
         @app.post("/api/real/inbox/reply")
         def reception_reply(request: Request, form: manual.Reply):
             with access(request, True) as (store, member):
@@ -412,7 +417,16 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
 
     @app.post("/api/real/{action}")
     def real_control(action: str, request: Request, form: dict):
-        if action not in ("pause", "resume", "take", "return", "resolve"):
+        if action not in (
+            "pause",
+            "resume",
+            "take",
+            "return",
+            "resolve",
+            "manual",
+            "suggestions-on",
+            "suggestions-off",
+        ):
             raise HTTPException(404)
         with access(request, True) as (store, member):
             channel = None if rehearsal else getattr(store, "external_channel", None)
@@ -445,7 +459,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
                     or journal.policy_revoked
                 ):
                     raise HTTPException(409)
-                channel.state.local_control(action)
+                suggestions.control(channel.state, action)
             finally:
                 journal.lock.release()
             return present(store, member, store.view())

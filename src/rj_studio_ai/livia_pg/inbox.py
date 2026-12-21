@@ -377,8 +377,9 @@ def read(company, member, query, *, reviewer=None, live=False):
                     ).fetchall()
                     if pilot.includes(store.settings, p)
                 ]
+        assisted = getattr(journal, "manual_only", False)
         active = (
-            store.active()
+            (store.active(manual=True) if assisted else store.active())
             and (monthly is None or bool(monthly.get("available")))
             and (supervised or all(journal.permits_generation(p) for p in participants))
         )
@@ -397,7 +398,9 @@ def read(company, member, query, *, reviewer=None, live=False):
         )
         accepted = list(getattr(journal, "manual_accepted", {}).values())
         windows = {
-            p: bool(manual and active and store.eligible(OutboundMessage(sender, p, "")))
+            p: bool(
+                manual and active and store.eligible(OutboundMessage(sender, p, ""), manual=True)
+            )
             for p in participants
             if manual
         }
@@ -414,6 +417,7 @@ def read(company, member, query, *, reviewer=None, live=False):
                 windows,
                 revoked,
                 journal.control_revision,
+                getattr(store, "suggestion_version", 0),
                 profile,
                 active,
                 participants,
@@ -436,10 +440,13 @@ def read(company, member, query, *, reviewer=None, live=False):
                 sender,
             )
             data = (
-                history(db, query, params, active, revision, operator, reviewer)
+                history(db, query, params, active and not assisted, revision, operator, reviewer)
                 if query.conversation
-                else listing(db, query, params, active)
+                else listing(db, query, params, active and not assisted)
             )
+            if assisted and active:
+                for chat in [data["chat"]] if "chat" in data else data["items"]:
+                    chat["manual"] = True
             if (
                 live
                 and operator
@@ -463,6 +470,18 @@ def read(company, member, query, *, reviewer=None, live=False):
                     windows.get(address, False),
                     supervised,
                 )
+                if (
+                    not supervised
+                    and getattr(journal, "suggestions_enabled", False)
+                    and windows.get(address)
+                    and data["reply_mode"] in ("take", "ready")
+                    and (assisted or data["chat"]["paused"])
+                    and not data["chat"]["technical"]
+                    and data["latest"].startswith("m")
+                ):
+                    from .suggestions import offer
+
+                    offer(store, db, data, profile)
             return dict(
                 info,
                 **data,

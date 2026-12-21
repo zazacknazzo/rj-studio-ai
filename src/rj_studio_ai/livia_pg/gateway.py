@@ -205,7 +205,7 @@ def admitted(state, sent):
             or state.journal.audio_authorization
         ):
             return False
-        if state.journal.paused and s.installation_id:
+        if (state.journal.paused or state.journal.manual_only) and s.installation_id:
             # Reception is independent of paid generation. The store marks the
             # inbound suppressed in the same transaction, even across resume.
             from .recovery import installation_matches

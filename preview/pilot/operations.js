@@ -255,6 +255,16 @@ export function operate() {
     return `<section class="panel services"><h2>${real ? "Atendimento da empresa" : "Simulação da empresa"}</h2>
       <p>${paused ? "Ao retomar, a Lívia só responde a mensagens novas. As conversas assumidas continuam pausadas." : "A pausa interrompe as respostas automáticas em toda a empresa."}</p>
       <button class="tint" data-action="${real ? "real" : "automation"}">${paused ? "Retomar" : "Pausar"} ${real ? "na empresa" : "simulação"}</button>
+      ${
+        real?.assisted
+          ? `
+        <button data-service="${real.offline ? "manual" : "pause"}">${real.offline ? "Atender manualmente" : "Desligar envios e IA"}</button>
+        <p>${real.offline ? "Somente recepção. Envios e IA desligados." : real.paused ? "Modo manual. Assuma a conversa para responder." : "Respostas automáticas ligadas."}</p>
+        <h3>Sugestões da Lívia · ${real.suggestions ? "ativadas" : "desativadas"}</h3>
+        <p>Ao abrir a conversa em modo manual, a IA pode preparar uma resposta para a última mensagem recebida. Usa o limite mensal e exige revisão antes do envio.</p>
+        <button data-service="suggestions-${real.suggestions ? "off" : "on"}">${real.suggestions ? "Desativar" : "Ativar"} sugestões</button>`
+          : ""
+      }
       ${snapshot.summary && !real ? '<button data-action="summary">Ver resumo de mensagens</button>' : ""}
     </section>`;
   }
@@ -301,7 +311,7 @@ export function operate() {
           ${
             month
               ? `<p>${brl(month.reserved)} em reservas. O valor reservado pode ser diferente do gasto final.</p>
-          ${month.valid_until && month.valid_until - Date.now() <= 7*86400000 ? `<p class="error" role="alert">Revise tarifas e franquia. Validade até ${safe(new Date(month.valid_until).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }))} (Brasília).</p>` : ""}
+          ${month.valid_until && month.valid_until - Date.now() <= 7 * 86400000 ? `<p class="error" role="alert">Revise tarifas e franquia. Validade até ${safe(new Date(month.valid_until).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }))} (Brasília).</p>` : ""}
           ${month.alert || !month.available ? `<p class="error">${!month.available ? "Orçamento bloqueado. Confira o limite e as reservas." : safe(month.alert) + "% do limite reservado."}</p>` : ""}`
               : `<p>${snapshot.operational ? "Reservas e gastos ainda não confirmados." : "Sem cobrança nesta demonstração. Definir um limite não autoriza gastos."}</p>`
           }
@@ -572,6 +582,19 @@ export function operate() {
     const button = e.target.closest("button");
     if (!button) return;
     const action = button.dataset.action;
+    const service = button.dataset.service;
+    if (service && snapshot.real?.assisted && !snapshot.real.locked) {
+      if (sending || mode !== "normal" || e.detail > 1) return;
+      const detail = {
+        manual: "Permitir respostas da equipe e manter a Lívia pausada?",
+        pause: "Desligar os envios e a IA? As mensagens continuarão chegando.",
+        "suggestions-on":
+          "Ativar sugestões com a IA paga dentro do limite mensal?",
+        "suggestions-off": "Desativar as sugestões da Lívia?",
+      }[service];
+      if (detail && window.confirm(detail)) return submit("real", service);
+      return;
+    }
 
     if (
       ![
@@ -704,17 +727,23 @@ export function operate() {
         return;
       }
       if (action === "real") {
-        const op = snapshot.real.paused ? "resume" : "pause";
+        const op =
+          moduleId ||
+          (snapshot.real.paused
+            ? "resume"
+            : snapshot.real.assisted
+              ? "manual"
+              : "pause");
         const next = await request("real/" + op, {
           revision: snapshot.real.revision,
         });
         if (sequence === generation && main.isConnected) {
           adopt(next);
           announce(
-            action === "budget"
-              ? "Limite salvo."
+            moduleId
+              ? "Configuração atualizada."
               : next.real?.paused
-                ? "Atendimento pausado na empresa."
+                ? "Respostas automáticas pausadas."
                 : "Confira o estado atualizado do atendimento.",
           );
         }

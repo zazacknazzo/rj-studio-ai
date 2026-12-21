@@ -139,6 +139,7 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
         super().__init__(*args, **kwargs)
 
     def _state(self):
+        self.manual_only = self.suggestions_enabled = False
         self.price_review = None
         self.manual_attempts = {}
         self.manual_accepted = {}
@@ -154,7 +155,20 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
 
     def _after_entry(self, entry):
         kind = entry["kind"]
-        if kind == "ycloud_price_review":
+        if kind == "ycloud_operator_settings":
+            if (
+                self.persistent_policy is None
+                or self.policy_revoked
+                or entry.get("control_revision") != self.control_revision
+                or type(entry.get("manual_only")) is not bool
+                or type(entry.get("suggestions_enabled")) is not bool
+                or (self.manual_only and not entry["manual_only"] and not self.paused)
+            ):
+                raise WahaSafetyError("operator_settings_invalid")
+            self.manual_only = entry["manual_only"]
+            self.suggestions_enabled = entry["suggestions_enabled"]
+            self.control_revision += 1
+        elif kind == "ycloud_price_review":
             if (
                 self.price_review
                 or not self.paused

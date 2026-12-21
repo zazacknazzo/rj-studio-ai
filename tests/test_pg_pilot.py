@@ -892,3 +892,91 @@ def test_paused_reception(salon):
     assert post(lab, A, "stop-paused", "PARE") == 204
     assert hashlib.sha256(A.encode()).hexdigest() in lab.state.journal.revoked
     assert read(lab, conversation=items[0]["id"])["chat"]["paused"]
+
+
+@pytest.mark.parametrize("salon", ["single"], indirect=True)
+def test_manual_suggestions(salon):
+    lab = salon
+    j = lab.state.journal
+
+    def control(action):
+        res = lab.panel.post("/api/real/" + action, json={"revision": j.control_revision})
+        assert res.status_code == 200, res.text
+        return res.json()["real"]
+
+    control("pause")
+    assert control("suggestions-on")["offline"]
+    assert control("manual")["paused"]
+    assert not lab.state.store.active()
+    assert post(lab, A, "draft", "Quanto custa o corte?") == 204
+    drain(lab, 1)
+    ref = read(lab)["items"][0]["id"]
+
+    def chat():
+        return read(lab, conversation=ref)
+
+    def suggest(data):
+        return lab.panel.post(
+            "/api/real/inbox/suggest", json=dict(conversation=ref, cursor=data["cursor"])
+        )
+
+    first = chat()
+    assert first["suggestible"] and not first["chat"]["automatic"]
+    control("suggestions-off")
+    assert not chat().get("suggestible")
+    assert suggest(first).status_code == 409
+    control("suggestions-on")
+    assert suggest(first).status_code == 409
+    assert not lab.model.calls
+    fresh = chat()
+    result = suggest(fresh)
+    assert result.status_code == 200, result.text
+    assert chat()["suggestion"]["text"]
+    assert suggest(fresh).status_code == 409
+    assert suggest(chat()).status_code == 409
+    assert len(lab.model.calls) == 1 and not lab.sent
+    control("suggestions-off")
+    assert not chat()["suggestion"]
+    control("resume")
+    drain(lab, 1)
+    assert len(lab.model.calls) == 1 and not lab.sent
+    assert post(lab, A, "new-after", "Quanto custa o corte?") == 204
+    drain(lab, 1)
+    assert len(lab.model.calls) == 2 and len(lab.sent) == 1
+
+
+@pytest.mark.parametrize("salon", ["single"], indirect=True)
+def test_manually_reviewed_reply_while_paused(salon):
+    lab = salon
+    j = lab.state.journal
+    for action in ("manual", "suggestions-on"):
+        assert (
+            lab.panel.post("/api/real/" + action, json={"revision": j.control_revision}).status_code
+            == 200
+        )
+    assert post(lab, A, "in-manual", "Olá") == 204
+    ref = read(lab)["items"][0]["id"]
+
+    def current():
+        return dict(conversation=ref, cursor=read(lab, conversation=ref)["cursor"])
+
+    api = "/api/real/inbox/"
+    assert lab.panel.post(api + "suggest", json=current()).status_code == 200
+    assert (
+        lab.panel.post(
+            api + "action",
+            json=dict(current(), action="take", confirmed=True, operation=uuid4().hex),
+        ).status_code
+        == 200
+    )
+    chat = read(lab, conversation=ref)
+    assert chat["suggestion"] and chat["can_reply"]
+    reviewed = dict(current(), text="Texto revisado", confirmed=True, operation=uuid4().hex)
+    assert post(lab, A, "updated", "Tudo bem?") == 204
+    assert not read(lab, conversation=ref)["suggestion"]
+    assert lab.panel.post(api + "reply", json=reviewed).status_code == 409
+    assert not lab.sent
+    assert lab.panel.post(api + "reply", json=dict(reviewed, **current())).status_code == 200
+    assert not read(lab, conversation=ref)["suggestion"]
+    drain(lab, 1)
+    assert len(lab.sent) == 1 and len(lab.model.calls) == 1

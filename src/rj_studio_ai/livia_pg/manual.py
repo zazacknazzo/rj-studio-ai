@@ -72,7 +72,7 @@ def authorize_wire(store, permit, message, wire):
         or sha256(wire).hexdigest() != permit.digest
         or key in j.manual_attempts
         or store.pg.gate.store is not permit.company
-        or not store.eligible(message)
+        or not store.eligible(message, manual=True)
     ):
         raise HTTPException(409, "review_required")
     remote = store.witness.command("status")
@@ -112,7 +112,7 @@ def authorize_wire(store, permit, message, wire):
         or grant.get("policy") != j.persistent_policy
         or grant.get("revision") != remote["revision"]
         or grant.get("submissions") != remote["submissions"] + 1
-        or not store.eligible(message)
+        or not store.eligible(message, manual=True)
         or permit.expired()
     ):
         raise OutboundOutcomeUnknown("manual_grant_unverified")

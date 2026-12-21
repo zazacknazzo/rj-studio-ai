@@ -87,7 +87,7 @@ export async function request(path, body) {
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",
     redirect: "error",
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(path === "real/inbox/suggest" ? 30000 : 12000),
   });
   const data = await response.json().catch(() => null);
   verify();

@@ -81,7 +81,9 @@ const state = (c) =>
           ? "Aguardando equipe"
           : c.automatic
             ? "Com a Lívia"
-            : "Lívia indisponível";
+            : c.manual
+              ? "Atendimento manual"
+              : "Lívia indisponível";
 const panel = () => ({
   search: "",
   view: "all",
@@ -629,10 +631,50 @@ $("#act").onclick = (e) => {
   };
   modal.showModal();
 };
+const requestedSuggestions = new Set();
+let preparing = null;
+async function suggest() {
+  const key = thread?.suggestible;
+  if (
+    lab ||
+    !key ||
+    !thread.operator ||
+    !thread.live_control ||
+    !thread.active ||
+    document.hidden ||
+    find.value ||
+    draft.value ||
+    draft.dataset.review ||
+    sending ||
+    changing ||
+    pending ||
+    requestedSuggestions.has(key)
+  )
+    return;
+  requestedSuggestions.add(key);
+  preparing = key;
+  compose();
+  try {
+    const result = await request("real/inbox/suggest", {
+      conversation: selected,
+      cursor: thread.cursor,
+    });
+    if (!result.ready && key === thread?.suggestible)
+      announce("Sem sugestão segura para esta mensagem. Responda manualmente.");
+  } catch (e) {
+    if (e.message === "409") {
+      // Another tab or a changed conversation can invalidate this cursor.
+      if (thread?.suggestible === key) announce("Atualizando a conversa…");
+    } else if (thread?.suggestible === key)
+      announce("Sugestão indisponível. Você pode escrever a resposta.");
+  } finally {
+    if (preparing === key) preparing = null;
+    if (main.isConnected) schedule();
+  }
+}
 function offered() {
   const s = thread?.suggestion;
-  return lab &&
-    thread?.lab &&
+  return (lab ? thread?.lab : thread?.live_control && !thread.blocked) &&
     thread?.operator &&
     !draft.dataset.review &&
     s &&
@@ -696,6 +738,9 @@ function compose() {
   $("#dismiss").setAttribute("aria-label", title);
   draft.placeholder =
     s?.text ||
+    (preparing && preparing === data?.suggestible
+      ? "Lívia está preparando uma sugestão…"
+      : "") ||
     (lab
       ? "Mensagem"
       : data?.can_reply
@@ -798,7 +843,7 @@ function showThread(position, added = 0) {
     <strong>Última atividade</strong><p>${day(c.at)} às ${time(c.at)}</p>
     ${c.reason ? `<strong>Motivo da pendência</strong><p>${safe(reason(c))}</p>` : ""}
     ${c.since ? `<strong>Em espera</strong><p id="waiting">${wait(c.since)}</p>` : ""}
-    <strong>Atendimento da Lívia</strong><p>${c.paused || mine ? "Pausado nesta conversa" : c.pending ? "Aguardando a equipe" : c.automatic ? "Ativo" : "Indisponível"}</p>`;
+    <strong>Atendimento da Lívia</strong><p>${c.paused || mine ? "Pausado nesta conversa" : c.pending ? "Aguardando a equipe" : c.automatic ? "Ativo" : c.manual ? "Modo manual" : "Indisponível"}</p>`;
   renderHistory(position, added);
 }
 
@@ -1079,6 +1124,7 @@ async function sync(run, more) {
     if (result) {
       markVisible();
       compose();
+      suggest();
     }
   } catch (e) {
     if (run !== epoch || !main.isConnected) return;

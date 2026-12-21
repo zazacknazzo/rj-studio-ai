@@ -66,7 +66,13 @@ def overview(channel, *, include_messages=True):
         response_mode=profile["document"]["personality"]["response_mode"],
         price_style=profile["document"]["personality"]["price_style"],
         revision=report["control_revision"],
-        paused=report["paused"],
+        paused=report["paused"] or getattr(state.journal, "manual_only", False),
+        offline=report["paused"],
+        assisted=bool(
+            getattr(state.store.settings, "installation_id", None)
+            and not pilot.supervised(state.store.settings)
+        ),
+        suggestions=getattr(state.journal, "suggestions_enabled", False),
         active=report["egress"] and not unsafe,
         uncertain=max(int(unsafe), report["uncertain_deliveries"]),
         pending=report["human_conversations"],

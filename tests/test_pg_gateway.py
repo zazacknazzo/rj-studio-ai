@@ -685,7 +685,7 @@ def test_manual_reply(pair, monkeypatch):
             manual.send(company, who, form.model_copy(update=changes), lambda value=expired: value)
     assert not grants and not state.sender.api.sent
     with monkeypatch.context() as ctx:
-        ctx.setattr(state.store, "eligible", lambda message: False)
+        ctx.setattr(state.store, "eligible", lambda message, *, manual=False: False)
         with pytest.raises(HTTPException):
             manual.send(company, actor, form, lambda: False)
     assert not grants

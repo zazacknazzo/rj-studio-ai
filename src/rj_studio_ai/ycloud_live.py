@@ -229,8 +229,10 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
                         in receipts
                     )
                 )
-            kwargs["suppress_generation"] = self.journal.paused or (
-                self.pg is not None and not self.pg.permitted()
+            kwargs["suppress_generation"] = (
+                self.journal.paused
+                or self.journal.manual_only
+                or (self.pg is not None and not self.pg.permitted())
             )
             if pilot.supervised(self.settings):
                 with self._connect() as db:
@@ -243,7 +245,9 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             inbound_id
         )
 
-    def active(self):
+    def active(self, *, manual=False):
+        if not manual and getattr(self.journal, "manual_only", False):
+            return False
         if getattr(self.settings, "installation_id", None):
             from rj_studio_ai.livia_pg.recovery import installation_matches
 
@@ -345,11 +349,11 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
                     return None
         return super().claim_next_delivery(**kwargs)
 
-    def eligible(self, message):
+    def eligible(self, message, *, manual=False):
         now = datetime.now(UTC)
         s = self.settings
         if (
-            not self.active()
+            not self.active(manual=manual)
             or message.sender_address != s.ycloud_phone
             or not self.allows_customer(message.recipient_address)
             or not self.journal.permits_generation(message.recipient_address)
@@ -898,6 +902,8 @@ def create_ycloud_app(
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store, app.state.journal = store, journal
+    app.state.suggestion_generator = generator
+    app.state.suggestion_context = context
     app.state.account_diagnostics = diagnostics
     if pilot.supervised(s):
         app.state.probe_account = probe_account
