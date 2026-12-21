@@ -4,7 +4,7 @@
 
 ## Operação
 
-Abrir http://127.0.0.1:4185/ no Mac e entrar como operador. Em **Conexões** usar **Pausar na empresa** e conferir a confirmação. **Retomar na empresa** vale para entradas novas. Para uma conversa usar **Assumir**, conferir o nome e o histórico, revisar antes de enviar, resolver a pendência se houver e devolver. Manter o celular disponível. Nunca reenviar uma saída incerta. Conferir o telefone após indisponibilidade, inclusive acima de cinco minutos. Controles da conversa continuam valendo após pausa global. Se o operador não puder devolver o atendimento, manter a pausa e cobrir pelo celular.
+Abrir http://127.0.0.1:4185/ no Mac e entrar como operador. Após intervenção pelo celular, conferir o histórico, escolher **Assumir** se aparecer e **Devolver à Lívia** para liberar a conversa. Em **Conexões** usar **Pausar na empresa** e conferir a confirmação. **Retomar na empresa** vale para entradas novas. Para uma conversa usar **Assumir**, conferir o nome e o histórico, revisar antes de enviar, resolver a pendência se houver e devolver. Manter o celular disponível. Nunca reenviar uma saída incerta. Conferir o telefone após indisponibilidade, inclusive acima de cinco minutos. Controles da conversa continuam valendo após pausa global. Se o operador não puder devolver o atendimento, manter a pausa e cobrir pelo celular.
 
 ## Autoridade e saída
 
