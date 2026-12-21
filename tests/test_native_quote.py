@@ -68,7 +68,7 @@ def test_verified_sum_reaches_the_compact_model_request_and_preserves_free_wordi
         max_output_tokens=1024,
         optimize_native=True,
     )
-    prompt = req["input"][0]["content"][0]["text"]
+    prompt = req["input"][1]["content"]
     assert "Total a partir de R$ 50,15" in prompt
     assert "O valor varia conforme o tamanho" in prompt
     assert not req["store"]
@@ -90,17 +90,14 @@ def test_verified_sum_reaches_the_compact_model_request_and_preserves_free_wordi
         ("Entrega expressa por R$ 18,90.", "wrong_price_variant"),
     ],
 )
-def test_wrong_price_is_rebuilt_from_approved_items_only(draft, reason):
+def test_wrong_price_goes_to_review_without_rewriting(draft, reason):
     result = finish(draft)
-    assert not result.handoff and draft not in result.reply_text
-    assert "Total a partir de R$ 50,15." in result.reply_text
-    assert "conforme o tamanho" in result.reply_text
-    assert "verificar a disponibilidade" in result.reply_text
+    assert result.handoff and draft not in result.reply_text
     saved = []
     trace_recorder(SimpleNamespace(trace=lambda *args: saved.append(args[-1])), "test")(
         1, CTX, result, None
     )
-    assert saved[0]["guard_code"] == reason and saved[0]["quote_rebuilt"] is True
+    assert saved[0]["guard_code"] == reason and saved[0]["quote_rebuilt"] is False
     assert draft not in str(saved) and "guard_code" not in result.model_dump()
 
 

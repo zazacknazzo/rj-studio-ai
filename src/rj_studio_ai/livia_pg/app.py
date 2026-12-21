@@ -260,7 +260,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
             rows = data["reviews"]["conexoes"]
             confirmation = rows[-1]
             rows[0][1] = "Configurado para teste privado."
-            rows[-3][1] = "Modelo configurado · áudio bloqueado na janela privada."
+            rows[-3][1] = "GPT-6 Luna · áudio bloqueado na janela privada."
             rows[-2][1] = "Sem confirmação de autorização."
             journal = channel.state.journal
             # Never wait on the channel journal while holding the company lock.
@@ -273,7 +273,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None):
                     )
                     if channel.state.store.settings.ycloud_operation_mode == "continuous":
                         rows[0][1] = "WhatsApp real · texto restrito"
-                        rows[-3][1] = "Modelo configurado · áudio bloqueado"
+                        rows[-3][1] = "GPT-6 Luna · áudio bloqueado"
                         rows[-2][1] = "Ativa" if active else "Pausada ou bloqueada"
                         data["real"] = overview(channel, include_messages=False)
                         if channel.state.store.settings.installation_id:

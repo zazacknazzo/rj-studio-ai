@@ -19,3 +19,15 @@ Corrigido, 19 passaram na repetição focada incluindo esse caso. Decodificador
 com prlimit depende do Linux. Worker local 34 passaram antes de atualizar o hash
 da revisão de preço. Ruff passou. Próxima verificação
 `npm test --prefix infra/waha-authority`. Falta integrar contexto, UI e captura.
+
+CP2 • CP1 remoto 63ee559d5a63e15dec4a8aff576b5f588f337d9f.
+Publicação da empresa, histórico agrupado, contrato nativo e veto sem reconstrução.
+Worker local 34 passaram. Mac PG real descartável e HTTP sintético, 38 testes
+de produto, contexto, preço e gateway passaram. Repetição de contexto e preço 28.
+Cinco turnos no painel manual com cinco reservas, cinco chamadas simuladas
+e igualdade inclusive na revisão DOM do Chrome e captura YCloud. Nenhuma
+inferência paga. Teste de dump esperava o nome fixo do contêiner M1, falhou
+e passou ao apontar docker exec ao contêiner descartável. Suíte PG em curso.
+Reproduzir com PG e ponte local, CHROMIUM e NODE_PATH para Playwright
+`LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 .venv/bin/pytest -s tests/test_pg_pilot.py::test_luna_turns`.
+Pendente acesso isolado e CI.

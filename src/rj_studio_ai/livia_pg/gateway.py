@@ -34,12 +34,20 @@ from .studio import Published, budget, integrations
 from .ycloud import migrate_channel
 
 
+class MigrationRequired(ValueError):
+    pass
+
+
 class ChannelSettings(YCloudSettings):
     # An upgraded audience uses a new revision over the original financial ledger.
     ledger_owner: str | None = Field(default=None, repr=False, exclude=True)
     audience_epoch: int = Field(default=0, strict=True, ge=0, le=2147483647)
     general_inbound: bool = Field(default=False, strict=True)
     supervised_pilot: bool = Field(default=False, strict=True)
+    llm_input_token_budget: int = Field(default=32768, ge=1, le=128000)
+    conversation_context_history_token_budget: int = Field(default=10000, ge=1)
+    conversation_context_maximum_messages: int = Field(default=60, ge=1, le=500)
+    # Accepted for reading existing installation files. Never selects another renderer.
     allow_native_replies: bool = Field(default=False, strict=True)
     installation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     monthly_brl: int | None = Field(default=None, strict=True, ge=1, le=50)
@@ -145,6 +153,8 @@ def _settings(folder):
             key.startswith("_") or key not in ChannelSettings.model_fields for key in values
         ):
             raise ValueError()
+        if values.get("openai_model", "gpt-6-luna") != "gpt-6-luna":
+            raise MigrationRequired("luna_policy_migration_required")
         s = ChannelSettings(
             _env_file=None,
             ycloud_state=folder / "state",
@@ -152,6 +162,8 @@ def _settings(folder):
             **values,
         )
         return s
+    except MigrationRequired:
+        raise
     except (TypeError, ValueError, UnicodeError):
         raise ValueError("invalid_private_channel") from None
 
@@ -232,6 +244,9 @@ def create_gateway(root: Path, stores: dict):
             continue
         try:
             settings = _settings(folder)
+        except MigrationRequired:
+            status[key] = "Migração para Luna necessária"
+            continue
         except (ValueError, OSError):
             status[key] = "invalid"
             continue

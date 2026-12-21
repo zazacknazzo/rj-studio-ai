@@ -311,12 +311,14 @@ class MessageResponder:
             self._record_metric(claim, generated.metric, deadline)
         except TransientGenerationError as error:
             self._record_metric(claim, error.metric, deadline)
+            if context.business_name is not None:
+                return self._complete_failure(claim, message, deadline, transient=True)
             return self._handle_generation_failure(
                 message, claim, deadline, error, safe_permanent_failure=safe_permanent_failure
             )
         except GenerationFailure as error:
             self._record_metric(claim, error.metric, deadline)
-            if safe_permanent_failure:
+            if safe_permanent_failure or context.business_name is not None:
                 return self._complete_failure(claim, message, deadline)
             self._release_for_retryable_failure(claim, deadline)
             raise RetryableWebhookError("Generation provider is unavailable") from error

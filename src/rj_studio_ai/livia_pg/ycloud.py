@@ -79,7 +79,6 @@ class SealedChannel:
 
         require_gate(profile, gate)
         self.gate = gate
-        self.allow_native = gate.restricted and getattr(settings, "allow_native_replies", False)
         self.journal = journal
         self.profile = profile
         self.db = open_store_session(dsn, ycloud=True)
@@ -155,7 +154,7 @@ class SealedChannel:
                 raise WahaSafetyError("ycloud_storage_unavailable") from None
 
     def get(self):
-        return self.profile.snapshot(allow_native=self.allow_native)
+        return self.profile.snapshot()
 
     def trace(self, scope, inbound_id, data):
         if scope != self.journal.scope:

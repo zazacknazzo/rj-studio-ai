@@ -128,6 +128,7 @@ def native_factual_violation(text, facts, *, published=False, quote=None):
         return "unavailable_operational_confirmation"
     if _UNIVERSAL_SAFETY.search(value):
         return "unsafe_universal_technical_claim"
+    facts = tuple(facts)
     approved = [
         normalized(f.statement)
         for f in facts
@@ -142,6 +143,10 @@ def native_factual_violation(text, facts, *, published=False, quote=None):
     proposed_money = _money(value)
     if not proposed_money <= approved_money or any(amount is None for _, amount in proposed_money):
         return "unsupported_monetary_amount"
+    if published:
+        issue = _published_claim_error(value, facts, quote)
+        if issue:
+            return issue
     if any(match.group() not in "\n".join(approved) for match in _WORD_MONEY.finditer(value)):
         return "unsupported_monetary_amount"
     for pattern in (_INSTALLMENTS, _PERCENT):
@@ -155,4 +160,60 @@ def native_factual_violation(text, facts, *, published=False, quote=None):
         for pattern in _PAYMENT_TERMS
     ):
         return "unsupported_payment_term"
+    return None
+
+
+def _published_claim_error(text, facts, quote):
+    """A price in another row is not evidence for the named service."""
+    from rj_studio_ai.salon_knowledge import _terms
+
+    statements = [normalized(f.statement) for f in facts if f.status == "approved"]
+    if re.search(r"\b(?:dou|consigo|temos|garanto|faco|concedo) (?:um )?desconto\b", text):
+        return "unsupported_discount"
+    for duration in re.findall(r"\b\d+\s*(?:dias?|semanas?|meses|minutos?|horas?)\b", text):
+        if not any(duration in s for s in statements):
+            return "unsupported_duration"
+    if not _money(text):
+        return None
+    prices = [f for f in facts if f.status == "approved" and f.category == "price"]
+    labels = [_terms(f.topic) | _terms(f.statement.split(":")[0]) for f in prices]
+    for clause in re.split(r"(?<=[.!?;])\s+|\n", text):
+        money = _money(clause)
+        if not money:
+            continue
+        if _TOTAL.search(clause):
+            if quote is None:
+                return "unverified_total"
+            continue
+        keys = _terms(clause)
+        scores = [len(label & keys) for label in labels]
+        evidence = [
+            normalized(f.statement)
+            for f, score in zip(prices, scores, strict=True)
+            if score and score == max(scores)
+        ]
+        if (
+            evidence
+            and not money <= set().union(*map(_money, evidence))
+            and not (quote and len(money) > 1)
+        ):
+            # Two separately named services in the same clause may each have a price.
+            return "wrong_price_variant"
+        if len(evidence) == 1:
+            from rj_studio_ai.native_quote import _items
+
+            items = _items(evidence[0])
+            if items:
+                options = [(_terms(i.label) & keys, i) for i in items]
+                matches = [i for hit, i in options if not any(hit < other for other, _ in options)]
+                if (
+                    len(matches) == 1
+                    and len(money) == 1
+                    and ("brl", matches[0].amount) not in money
+                ):
+                    return "wrong_price_variant"
+                if any(i.minimum for i in matches) and not re.search(
+                    r"\b(a partir de|desde|no minimo)\b", clause
+                ):
+                    return "missing_minimum_qualifier"
     return None

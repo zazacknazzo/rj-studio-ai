@@ -101,7 +101,14 @@ class Pump:
         context = VersionedContext(
             store=store,
             salon_knowledge=store.profile,
-            limits=ConversationContextLimits(use_history_for_knowledge=True),
+            limits=ConversationContextLimits(
+                maximum_prior_messages=60,
+                history_token_budget=10000,
+                total_input_token_budget=32768,
+                use_history_for_knowledge=True,
+            )
+            if getattr(store, "native_conversation", False)
+            else ConversationContextLimits(use_history_for_knowledge=True),
         )
         responder = MessageResponder(
             store=store,

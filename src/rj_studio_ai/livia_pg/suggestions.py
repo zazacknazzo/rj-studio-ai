@@ -3,6 +3,7 @@
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from rj_studio_ai.conversation_context import ConversationContextTooLarge
 from rj_studio_ai.domain import InboundMessage
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.grounding import finalize_reply
@@ -106,7 +107,7 @@ def create(company, member, form, expired):
         token = institution.set(company.profile.name)
         try:
             text = draft(state, InboundMessage("ycloud", *row), data["latest"])
-        except GenerationFailure:
+        except (GenerationFailure, ConversationContextTooLarge):
             raise HTTPException(503, "suggestion_unavailable") from None
         finally:
             institution.reset(token)

@@ -12,7 +12,27 @@ psycopg = pytest.importorskip("psycopg")
 pytestmark = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="local PG only")
 
 
-def test_product(tmp_path):
+def test_product(tmp_path, monkeypatch):
+    import json
+
+    from rj_studio_ai.livia_pg.simulation import Simulator
+
+    proposals = iter(
+        [
+            "Atendemos das 9h às 17h.",
+            "A visita custa R$ 50,00.",
+            "Qual transporte?",
+            "Ainda vou conferir.",
+            "Preciso conferir.",
+        ]
+    )
+
+    def exchange(self, request):
+        self.store.reserve()
+        self.last_request = json.loads(request.content)
+        return self.response(next(proposals))
+
+    monkeypatch.setattr(Simulator, "exchange", exchange)
     from rj_studio_ai.livia_pg.app import ORIGIN, create_app
     from rj_studio_ai.livia_pg.cluster import credentials, owner
 
@@ -89,7 +109,7 @@ def test_product(tmp_path):
         assert post("config", action="publish", revision=2, document=doc)["active"] == 2
         event = uuid4().hex
         assert "17h" in chat("Qual o horário?", event)
-        sent = client.app.state.pumps[a["key"]].model.last_request["instructions"]
+        sent = client.app.state.pumps[a["key"]].model.last_request["input"][0]["content"][0]["text"]
         assert "Fale com calma" in sent
         assert "Aurora" in sent and "salão" not in sent and "RJ Studio" not in sent
         assert "Não se apresente espontaneamente" in sent

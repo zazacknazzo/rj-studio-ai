@@ -534,7 +534,7 @@ def test_isolated_approval_cannot_be_granted_by_panel(pair, monkeypatch):
 
 
 @pytest.mark.parametrize("pair", ["native"], indirect=True)
-def test_native_approval_is_private_and_company_scoped(pair):
+def test_legacy_flag_does_not_switch_company_renderer(pair):
     from rj_studio_ai.livia_pg.studio import Change, Document, Voice
 
     app, stores, _ = pair
@@ -542,12 +542,12 @@ def test_native_approval_is_private_and_company_scoped(pair):
     for key, child in app.state.channels.items():
         profile = stores[key].profile
         profile.change("operator", Change(action="publish", revision=1, document=doc))
-        assert profile.snapshot()["document"]["personality"]["response_mode"] == "constrained"
+        assert profile.snapshot()["document"]["personality"]["response_mode"] == "llm"
         snapshot = child.state.store.pg.get()
         assert snapshot["id"] == 2
         voice = snapshot["document"]["personality"]
-        assert voice["response_mode"] == ("llm" if key == "A" else "constrained")
-        assert voice["price_style"] == ("conversational" if key == "A" else "catalog")
+        assert voice["response_mode"] == "llm"
+        assert voice["price_style"] == "conversational"
 
 
 @pytest.mark.parametrize("pair", ["isolated"], indirect=True)

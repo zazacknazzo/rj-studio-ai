@@ -188,6 +188,13 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
         self.suppress_unstarted_generations()
         return result
 
+    def load_recent_context_history(self, **kwargs):
+        if self.pg is not None:
+            from .livia_pg.history import visible_history
+
+            return visible_history(self, **kwargs)
+        return super().load_recent_context_history(**kwargs)
+
     def _connect(self, timeout_seconds=None):
         if self.pg is None:
             return super()._connect(timeout_seconds)
