@@ -29,3 +29,14 @@ após uma negativa sobre foto. Corrigida a primeira. Para a segunda, manter o
 bloqueio da soma sem comprovação e cotar individualmente. Repetição PG em curso.
 Próximo comando com PG descartável e Chrome configurados
 `LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 .venv/bin/pytest tests/test_pg_pilot.py -k luna`.
+
+## CP3
+
+CP2 remoto 36230289b3c696b5ae4ba000fff4213c3cf865ba. Passaram 174 testes
+focados no Mac e Ruff. A instância privada vazia carregou publicação local 3,
+voz SHA-256 canônica a88a0328399ca7e00796e207b53f8c87a642264ca7021258dd08f89cc4a70f43
+após reinício. A publicação comercial permaneceu intocada. Sem avaliação
+linguística paga. Procedimento e regressão do CP2 em
+[Conversa](../specs/LIVIA-CONVERSA.md). Conferir resultados PG e CI da ponta
+no PR antes de integração. Para retomar, verificar `git fetch origin && git
+status -sb && git rev-parse HEAD '@{u}'` e reproduzir o comando do CP2.
