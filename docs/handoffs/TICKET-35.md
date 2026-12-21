@@ -57,3 +57,7 @@ CP51-5 · CP51-4 confirmado 867e143. [Avaliação, pesquisa, resultados e revers
     python -m ruff check .
 
 study51 requer a publicação privada no Mac, não leva dados a outro serviço. Os demais testes acima são sintéticos. O controle de porta distingue a candidata. A reprodução privada de 15 pares fica no Mac. Próximo passo, verificar abertura pelo atalho e conversa vazia no navegador, mantendo a espera pela avaliação do proprietário. A V5 original continua na ponta anterior 61b197a, em worktree independente. Não usar o SHA do checkpoint como substituto de verificar a ponta pública.
+
+### Encerramento local da entrega V5.1
+
+CP51-5 confirmado em 91c50f9. Verifiquei a assinatura do novo .app, parei somente o processo da candidata e executei o atalho no Mac. O processo subiu na porta 58767, abriu o navegador e o estado confirmou V5.1, gpt-6-luna, zero turnos, tarifa válida e dois pares armazenados ao todo, de revisões distintas. Nenhum débito pela abertura. Acesso e dados permanecem locais. Branch sem merge. Conferir o SHA final por `git ls-remote origin refs/heads/codex/livia-v5-luna`. Para retomada após confirmar exclusividade, primeiro reproduzir os 150 testes do comando focado de CP51-5, depois avaliar as correções e votos humanos que vierem a existir. Sem autorização de promoção ou de lote.
