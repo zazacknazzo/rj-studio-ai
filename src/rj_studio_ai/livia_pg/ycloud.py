@@ -14,6 +14,7 @@ from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.livia_persona import institution
 from rj_studio_ai.waha_safety import WahaSafetyError
 
+from . import pilot
 from .driver import Transaction, migrate, open_store_session
 
 
@@ -176,7 +177,11 @@ class ChannelResponder(MessageResponder):
         if (settings.ycloud_operation_mode == "private" or self._store.pg.gate.restricted) and (
             message.provider != "ycloud"
             or message.recipient_address != settings.ycloud_phone
-            or settings.ycloud_participants != (message.customer_address,)
+            or not pilot.includes(settings, message.customer_address)
+            or (
+                pilot.supervised(settings)
+                and not self._store.journal.permits_generation(message.customer_address)
+            )
             or (
                 settings.ycloud_operation_mode == "private"
                 and not settings.ycloud_authorized_at

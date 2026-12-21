@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 
+from . import pilot
+
 
 def installation_matches(store):
     journal = store.journal
@@ -39,6 +41,11 @@ def manual_blocked(db, journal):
 
 def reconciled(store, remote, *, activating=False):
     journal = store.journal
+    if pilot.supervised(store.settings) and (
+        not pilot.valid(store.settings)
+        or remote.get("pilot_roster") != pilot.roster(store.settings, journal.scope)
+    ):
+        return False
     if not installation_matches(store):
         return False
     budget = journal.monthly_budget_status() or {}

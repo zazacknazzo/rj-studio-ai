@@ -26,6 +26,7 @@ from rj_studio_ai.domain import DeliveryStatusReceived, HumanMessageObserved, In
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.inbound_events import validated_event_time
 from rj_studio_ai.knowledge_versions import KnowledgeVersions, LiveKnowledge
+from rj_studio_ai.livia_pg import pilot
 from rj_studio_ai.operational_intelligence import (
     MessageBatchingMixin,
     VersionedContext,
@@ -410,7 +411,7 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
         with self.journal.lock:
             self.journal.refresh()
             if self.pg is not None:
-                return self.settings.ycloud_participants == (customer,)
+                return pilot.includes(self.settings, customer)
             return customer in self.settings.ycloud_participants or bool(
                 self.settings.ycloud_operation_mode == "continuous"
                 and self.journal.audience_authorization
@@ -631,6 +632,8 @@ def create_ycloud_app(
             raise ValueError("private_ycloud_configuration_required")
         settings = YCloudSettings(_env_file=None, **json.loads(path.read_text()))
     s = settings
+    if pilot.supervised(s) and (not pilot.valid(s) or pg_dsn is None or not gate.restricted):
+        raise ValueError("supervised_installation_required")
     continuous = s.ycloud_operation_mode == "continuous"
     if continuous:
         s.waha_monthly_budget_required = True
@@ -669,6 +672,8 @@ def create_ycloud_app(
         "authorized_at": s.ycloud_authorized_at.isoformat(),
         "authorized_until": s.ycloud_authorized_until.isoformat(),
     }
+    if pilot.supervised(s):
+        scope.update(supervised="v1", waba=s.ycloud_waba_id)
     installation = getattr(s, "installation_id", None)
     if installation:
         if not continuous or pg_dsn is None or not gate.restricted:
@@ -691,7 +696,7 @@ def create_ycloud_app(
             or (not s.free_service_verified and not installation)
             or journal.audience_authorization
             or journal.audio_authorization
-            or len(s.ycloud_participants) != 1
+            or not pilot.valid(s)
         ):
             journal.close()
             lease.close()
@@ -1046,7 +1051,7 @@ def create_ycloud_app(
         if store.pg is not None:
             from rj_studio_ai.livia_pg.recovery import installation_matches
 
-            if not continuous or not installation_matches(store):
+            if pilot.supervised(s) or not continuous or not installation_matches(store):
                 raise HTTPException(409, "automatic_recovery_unavailable_for_pilot")
         body = await request.json()
         with journal.lock:

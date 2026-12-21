@@ -8,6 +8,7 @@ from contextlib import AsyncExitStack, ExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import anyio
 import httpx
 import psycopg
 from fastapi import FastAPI, Request, Response
@@ -22,9 +23,11 @@ from rj_studio_ai.providers.base import (
     InvalidWebhookSignature,
     ProviderWebhookRequest,
 )
+from rj_studio_ai.providers.waha import _unique_object, is_waha_opt_out
 from rj_studio_ai.providers.ycloud import YCloudAdapter
 from rj_studio_ai.ycloud_live import YCloudSettings, create_ycloud_app
 
+from . import pilot
 from .cluster import provision_db
 from .store import PgStore
 from .studio import Published, budget, integrations
@@ -32,6 +35,7 @@ from .ycloud import migrate_channel
 
 
 class ChannelSettings(YCloudSettings):
+    supervised_pilot: bool = Field(default=False, strict=True)
     allow_native_replies: bool = Field(default=False, strict=True)
     installation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     monthly_brl: int | None = Field(default=None, strict=True, ge=1, le=50)
@@ -132,7 +136,7 @@ def _settings(folder):
     if path.stat().st_mode & 0o077:
         raise PermissionError("private_channel_file_required")
     try:
-        values = json.loads(path.read_bytes())
+        values = json.loads(path.read_bytes(), object_pairs_hook=_unique_object)
         if not isinstance(values, dict) or any(
             key.startswith("_") or key not in ChannelSettings.model_fields for key in values
         ):
@@ -169,7 +173,7 @@ def _valid(s):
             s.ycloud_webhook_secret,
             s.ycloud_phone,
             s.ycloud_waba_id,
-            len(s.ycloud_participants) == 1,
+            pilot.valid(s),
             s.ycloud_phone not in s.ycloud_participants,
             s.ycloud_authorized_at.utcoffset() is not None,
             s.ycloud_authorized_until.utcoffset() is not None,
@@ -223,6 +227,8 @@ def create_gateway(root: Path, stores: dict):
         scope = tuple(
             (field, getattr(settings, field))
             for field in (
+                "installation_id",
+                "ycloud_witness_url",
                 "ycloud_phone",
                 "ycloud_webhook_secret",
                 "waha_journal_key",
@@ -330,11 +336,27 @@ def create_gateway(root: Path, stores: dict):
                 if isinstance(event, InboundMessageReceived):
                     s = channels[key].state.store.settings
                     sent = event.metadata.message_occurred_at if event.metadata else None
-                    if (
-                        s.ycloud_participants != (event.customer_address,)
-                        or sent is None
-                        or not admitted(channels[key].state, sent)
-                    ):
+                    state = channels[key].state
+                    if not pilot.includes(s, event.customer_address) or sent is None:
+                        continue
+                    accepted = await anyio.to_thread.run_sync(admitted, state, sent)
+                    if not accepted and pilot.supervised(s):
+                        # Never silently acknowledge a concurrent transient reservation.
+                        def unavailable(journal=state.journal, inbound=event, stamp=sent):
+                            with journal.lock:
+                                journal.refresh()
+                                if is_waha_opt_out(inbound.body):
+                                    journal.change("revoke", participant=inbound.customer_address)
+                                return bool(
+                                    not journal.paused
+                                    and journal.admission_after
+                                    and journal.admission_after < stamp <= datetime.now(UTC)
+                                    and datetime.now(UTC) - stamp <= timedelta(minutes=5)
+                                )
+
+                        if await anyio.to_thread.run_sync(unavailable):
+                            return Response(status_code=503)
+                    if not accepted:
                         if s.installation_id:
                             ignored = True
                         continue
