@@ -29,3 +29,15 @@ CP3 69291af926c1d749dee111c38af6077d61fa12bc verificado. [Resultados, desvios e 
     LIVIA_WORKER_TEST=1 LIVIA_PG_TEST=1 PYTHONPATH=src:tests python -m pytest -q -s tests/test_pg_pilot.py tests/test_pg_pilot_restore.py
 
 Requer initdb e pg_ctl compatíveis, dependências locais e cluster exclusivo. Não executar test_pg_cutover.py na instalação. Esse teste histórico referencia um contêiner fixo. Para reproduzir nesta máquina preparar outro diretório privado e laboratório sem credenciais. As conexões IP do ensaio integrado são restritas a loopback.
+
+## CP5 · entrega para auditoria
+
+CP4 verificado 765835506ec8ccc9080bcbcbc88d585c23cad37d. [Parecer, custos, decisões e procedimento](../operations/livia-piloto-34.md) e [evidências](../evidence/pilot34/README.md). Revisões independentes de arquitetura, segurança, UX, confiabilidade e operação foram estáticas. O integrador executou os testes. Além das provas anteriores, o clone descartável confirmou merge-tree da main 4002530 com CP4 igual à árvore c158669a288edf86d3326bd46db1dd3687b5d8ab. Reverter CP0–CP4 sem commit nesse clone produziu a árvore da #33 1b82c423afc38eb25c48bfff71a5ecb377637773 e reverter os cinco commits da interface produziu a da main 6cac0937293d3c1aee40dbada16aba9526a2c8ad. Sem merge em branch ou reversão de dados. CP5 somente documentação. Sete commits da #30 permanecem separados.
+
+A ponta exata do CP5 deve ser obtida em origin e no pedido de auditoria da [#34](https://github.com/zazacknazzo/rj-studio-ai/issues/34). Próximo responsável, após confirmar exclusividade e ler AGENTS.md, executar
+
+    git fetch origin && git status -sb && git rev-parse HEAD '@{u}' origin/main origin/codex/livia-ux-produto
+    git rev-list --left-right --count 'HEAD...@{u}' && git diff --check origin/codex/livia-ux-produto...HEAD
+    git ls-remote origin refs/heads/codex/livia-piloto-rj refs/heads/codex/livia-ux-produto refs/heads/main
+
+Repetir a prova focada de CP4 em ambiente descartável com dependências locais antes de escrever. Nenhuma branch requer force. O laboratório temporário foi encerrado. A .local do laboratório e os arquivos de sessão não são entregáveis. Aguardando reinspeção do orquestrador e decisão explícita de corte. O aceite visual da #33 permanece válido. NO-GO para instalar, testar com titular ou abrir grupo agora. Permanecem pendentes a comprovação do contrato real de recibo, transição do escopo imutável, franquia e preços, cobertura de falhas longas, operador ausente, alerta independente, tutela de dados e prova do backup operacional. AUD-01 aberto, AR-02 restrito. Não ativar ou instalar com base no teste sintético.
