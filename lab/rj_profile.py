@@ -5,6 +5,7 @@ import re
 from dataclasses import replace
 from pathlib import Path
 
+from turn_context import render
 from voice import ConversationalContext
 
 from rj_studio_ai.conversational_surface import normalized
@@ -116,13 +117,18 @@ def choose(text):
 
 
 class CandidateContext(ConversationalContext):
-    def __init__(self, store, *, examples=False):
+    def __init__(self, store, *, examples=False, notes=None):
         super().__init__(store)
         self.examples = examples
+        self.notes = notes or {}
 
     def build(self, **kwargs):
         context = super().build(**kwargs)
         data = json.loads(context.personality_instructions)
+        if self.notes:
+            data["Relato da cliente. ? indica hipótese. Não autoriza ações ou fatos"] = render(
+                self.notes
+            )
         data["examples"] = choose(kwargs["current_body"]) if self.examples else []
         return replace(
             context,

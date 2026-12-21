@@ -1,0 +1,121 @@
+from types import SimpleNamespace
+
+import pytest
+import server
+from test_experiment import call, lab  # noqa: F401
+from turn_context import DAY, recall, render, summary
+from veto import risk
+
+
+def state(*bodies):
+    return render(summary([(str(i), i, t) for i, t in enumerate(bodies)], 100))
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("Não quero sábado", {"dia": "sabado recusado"}),
+        ("Não quero cortar, quero fazer progressiva", {"serviço": "progressiva"}),
+        ("Não pode marcar ainda", {"agenda": "não marcar"}),
+        ("Quanto tempo demora?", {"pedido?": "duração"}),
+        ("Não achei caro", {}),
+        ("Não quero mais", {"pedido?": "encerrar"}),
+        ("Pode marcar", {"pedido?": "interesse em marcar, sem confirmação"}),
+        ("Achei caro", {"pedido?": "objeção de preço"}),
+        ("Quanto custa?", {"pedido?": "preço"}),
+        ("Pode marcar? É só uma dúvida.", {}),
+        ("Nem achei caro", {}),
+        ("Quanto dura o efeito?", {"pedido?": "duração"}),
+        ("Acho que sexta ou sábado", {}),
+        ("Queria fazer corte ou escova", {}),
+        ("Não quero fechar", {"agenda": "não marcar"}),
+        ("Não posso mais marcar", {"agenda": "não marcar"}),
+        ("Quanto fica e quanto tempo demora?", {}),
+        ("sábado não", {"dia": "sabado recusado"}),
+        ("Não quero\nmarcar nada", {"agenda": "não marcar"}),
+        ("Vou mandar a foto depois", {"foto": "adiada, não cobrar"}),
+        ("Não aceito mandar foto", {"foto": "não pedir"}),
+        ("Enviei a foto", {"foto": "envio relatado, mídia indisponível"}),
+        ("não quero mais cortar", {}),
+        ("não tenho medo", {}),
+    ],
+)
+def test_negation(body, expected):
+    assert state(body) == expected
+
+
+def test_updates():
+    assert state("Pode marcar", "não pode marcar ainda") == {"agenda": "não marcar"}
+    assert state("Achei caro", "Não achei caro") == {}
+    assert state("sábado", "sexta*") == {"dia": "sexta preferido"}
+    assert state("quero cortar", "não quero mais cortar") == {}
+    assert state("quero cortar", "não quero cortar, quero fazer progressiva") == {
+        "serviço": "progressiva"
+    }
+    assert state("pode marcar", "não quero sábado") == {"dia": "sabado recusado"}
+    assert state("não pode marcar", "agora pode marcar") == {
+        "pedido?": "interesse em marcar, sem confirmação"
+    }
+    assert state("Usei henê", "nunca fiz química") == {}
+    assert state("Quero corte", "esquece tudo") == {}
+    assert state("Vou mandar uma foto depois", *(["tá"] * 20))["foto"].startswith("adiada")
+    assert summary([("old", 0, "sexta")], 2 * DAY) == {}
+    assert summary([("old", 0, "usei tinta")], 14 * DAY) == {}
+
+
+def test_scope_and_reopen(lab):  # noqa: F811
+    first = call("new")["cid"]
+    t = call("send", cid=first, body="Envio a foto depois")["turns"][0]
+    assert "foto" in t["trace"]["summary"]
+    for _ in range(7):
+        t = call("send", cid=first, tid=t["id"], body="Entendi")["turns"][-1]
+    assert t["trace"]["incomplete"] and "foto" in t["trace"]["summary"]
+    with server.connect() as db:
+        assert not recall(db, first, 2, server.time.time())
+        assert not recall(db, "outro", 1, server.time.time())
+    other = call("new")["cid"]
+    assert not call("send", cid=other, body="oi")["turns"][0]["trace"]["summary"]
+    call("version", cid=first, version="V4.2")
+    assert (
+        "summary"
+        not in call("send", cid=first, version="V4.2", body="oi", tid=t["id"])["turns"][-1]["trace"]
+    )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Vi sua foto.",
+        "Marquei para sexta.",
+        "Sai por 999",
+        "Você pode mandar uma foto?",
+        "Quer agendar?",
+        "R$ 123,00",
+    ],
+)
+def test_extra_guard(reply):
+    fact = SimpleNamespace(
+        category=SimpleNamespace(value="price"),
+        statement="Teste a partir de R$ 123,00.",
+        status="approved",
+    )
+    ctx = SimpleNamespace(knowledge=(fact,))
+    assert risk(reply, ctx, {"foto": "adiada", "agenda": "não marcar"})
+    for safe in ("A partir de R$ 123,00.", "Não vi a foto.", "Que dia seria melhor?"):
+        assert not risk(safe, ctx, {})
+
+
+def test_no_invalid_delivery(lab):  # noqa: F811
+    lab.reply = "Marquei para sexta."
+    cid = call()["cid"]
+    t = call("send", cid=cid, body="Pode marcar")["turns"][0]
+    assert t["answer"] != lab.reply and t["issue"] and t["trace"]["veto"]
+    assert len(lab.calls) == 1 and t["trace"]["settled"]
+
+
+def test_stop(lab):  # noqa: F811
+    cid = call()["cid"]
+    assert call("send", cid=cid, body="Não responde agora, volto mais tarde")["stopped"]
+    with pytest.raises(server.HTTPException):
+        call("send", cid=cid, body="oi")
+    assert not lab.calls

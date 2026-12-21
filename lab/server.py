@@ -19,8 +19,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from rates import LUNA, PRICES, Model, estimate_microusd
+from turn_context import recall, render
+from veto import risk
 from voice import PROFILES, ConversationalContext, conversational_voice
 
+from rj_studio_ai.conversational_surface import normalized
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.livia_local.pipeline import Command, Pump, execute, institution
 from rj_studio_ai.livia_local.state import LocalStore, Profile
@@ -125,7 +128,8 @@ def connect():
     answers text, unique(cid,tid,body));
  create table if not exists ballots(pid text, reviewer text, flip integer,
     winner text, scores text, primary key(pid,reviewer));
- create table if not exists origins(tid text primary key, at real, revision integer);
+ create table if not exists origins(tid text primary key, at real,
+ revision integer,profile text);
 
  create table if not exists chats(id text primary key,name text,version text,parent text);
  create table if not exists chat_models(
@@ -134,6 +138,8 @@ def connect():
  cost integer default 0,calls integer default 0,metric text,trace text,ms integer,
  vote integer default 0,ideal text default '',answer text,issue text);
  """)
+    if "profile" not in {r[1] for r in db.execute("pragma table_info(origins)")}:
+        db.execute("alter table origins add column profile text")
     return db
 
 
@@ -202,6 +208,11 @@ class Meter(OpenAIReplyGenerator):
             result = super().generate(message, context=context, remaining_budget=remaining_budget)
             metric = result.metric
             self.trace["proposal"] = result.decision.model_dump(mode="json")
+            if "revision" in self.trace and (
+                issue := risk(result.decision.reply_text, context, self.trace["summary"])
+            ):
+                self.trace["veto"] = issue
+                raise GenerationFailure("invalid_structured_decision", metric)
             return result
         except GenerationFailure as e:
             metric = e.metric
@@ -361,7 +372,12 @@ def stopped(db, cid):
 
 
 def optout(body):
-    return any(
+    return bool(
+        re.search(
+            r"\b(?:nao respond[ae] (?:agora|mais)|nao quero mais receber mensagens?)\b",
+            normalized(body),
+        )
+    ) or any(
         is_waha_opt_out(x)
         or re.fullmatch(
             r"(?:pause|pausa|pare|stop|não me chame mais|não responda mais)"
@@ -400,13 +416,18 @@ def send(db, cid, version, body, key, **kw):
     before = folder / (tid + ".sqlite")
     backup(path, before)
     db.execute("insert into turns(id,chat,version,body) values(?,?,?,?)", (tid, cid, version, body))
-    db.execute("insert into origins values(?,?,?)", (tid, time.time(), store.profile.version))
+    db.execute(
+        "insert into origins values(?,?,?,?)", (tid, time.time(), store.profile.version, version)
+    )
     meter = Meter(db, tid, key, **kw)
     pump = Pump(store)
     responder = pump.processing.responder
     if version == "V5":
         meter.trace["revision"] = rj_profile.REVISION
-        responder._context_builder = rj_profile.CandidateContext(store)
+        notes = recall(db, cid, store.profile.version, time.time())
+        meter.trace["summary"] = render(notes)
+        meter.trace["sources"] = {k: [v.source, v.expires, v.evidence] for k, v in notes.items()}
+        responder._context_builder = rj_profile.CandidateContext(store, notes=notes)
     elif version in PROFILES:
         responder._context_builder = ConversationalContext(store)
     responder._processing_total_seconds = 25.0
@@ -495,7 +516,8 @@ def fork(db, chat, turns, a):
             (tid, new, "Contexto", old["body"], old["answer"]),
         )
         db.execute(
-            "insert into origins select ?,at,revision from origins where tid=?", (tid, old["id"])
+            "insert into origins select ?,at,revision,profile from origins where tid=?",
+            (tid, old["id"]),
         )
     return new
 
@@ -554,7 +576,7 @@ def generate_pair(db, a, s, body, history, key, pid):
                     (copy, clone, "Contexto", t["body"], t["answer"]),
                 )
                 db.execute(
-                    "insert into origins select ?,at,revision from origins where tid=?",
+                    "insert into origins select ?,at,revision,profile from origins where tid=?",
                     (copy, t["id"]),
                 )
         send(db, clone, version, body, key, model=LUNA)
