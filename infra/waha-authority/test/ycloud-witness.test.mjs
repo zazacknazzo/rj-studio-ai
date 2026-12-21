@@ -484,3 +484,41 @@ test('broken pilot configuration never prevents signed emergency or pause',async
     assert.equal((await (await send('emergency')).json()).revoked,true);
   } finally {await mf.dispose();}
 });
+test('migrate under pause',async()=>{
+  const mf=fixture(Date.now()+60000,{INGRESS_MODE:'authority',INSTALLATION_ID:'1'.repeat(32),
+    INSTALLATION_SCOPE:'a'.repeat(64), COMPANY_BRL:'30'});
+  const send=(action,extra={},role='operator')=>mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  try {
+    const p=policy(), grant={policy:p,expected_revision:0,carry:{models:0,submissions:0,microbrl:0},retired:[]};
+    assert.equal((await send('activate')).status,409);
+    assert.equal((await send('configure',{...grant,policy:{...p,scope:'b'.repeat(64)}})).status,409);
+    const result=await (await send('configure',grant)).json();
+    assert.equal(result.monthly_ai_budget.limit_microbrl,30000000);
+    assert.equal(result.monthly_ai_budget.reserved_microbrl,0);
+    const bind={policy_id:p.id,expected_revision:1,period:result.monthly_ai_budget.period,used:27};
+    assert.equal((await send('activate',bind)).status,409);
+    assert.equal((await send('authorize_audience')).status,409);
+    assert.equal((await send('bind_service_allowance',bind,'runtime')).status,403);
+    assert.equal((await send('bind_service_allowance',bind)).status,200);
+    assert.equal((await send('bind_service_allowance',{...bind,used:0,expected_revision:2})).status,409);
+    assert.equal((await send('activate',bind)).status,200);
+    assert.equal((await send('model',reserve(1),'runtime')).status,200);
+    assert.equal((await send('consume',reserve(1),'runtime')).status,200);
+    const a=await (await send('pause')).json();
+    const args={expected_revision:a.revision,models:1,submissions:1,period:bind.period,policy_id:p.id,limit:30000000,reserved:a.monthly_ai_budget.reserved_microbrl};
+    assert.equal((await send('migrate_luna',args,'runtime')).status,403);
+    assert.equal((await send('migrate_luna',{...args,reserved:0})).status,409);
+    const r=await send('migrate_luna',args);
+    assert.equal(r.status,200);
+    const b=await r.json();
+    assert.deepEqual(b.monthly_ai_budget,a.monthly_ai_budget);
+    assert.deepEqual(b.service,a.service);
+    assert.equal(b.active,false);
+    assert.equal((await send('migrate_luna',args)).status,409);
+    assert.equal((await send('activate',bind)).status,200);
+    const req={...reserve(2,100,20),amount_microbrl:420};
+    assert.equal((await send('model',{...req,identity:identity(1)},'runtime')).status,409);
+    assert.equal((await send('model',req,'runtime')).status,200);
+    assert.equal((await send('consume',req,'runtime')).status,200);
+  } finally {await mf.dispose();}
+});

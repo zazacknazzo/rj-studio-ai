@@ -54,10 +54,10 @@ class OpenAIReplyGenerator:
         self.model = model
         self.reasoning_effort = reasoning_effort
         self.max_output_tokens = max_output_tokens
-        self._client_factory = client_factory or (lambda: httpx.AsyncClient(trust_env=False))
-        self._configuration = (
-            f"effort={reasoning_effort};tier=default;max_output_tokens={max_output_tokens}"
+        self._client_factory = client_factory or (
+            lambda: httpx.AsyncClient(trust_env=False)
         )
+        self._configuration = f"effort={reasoning_effort};tier=default;max_output_tokens={max_output_tokens}"
 
     def is_configured(self) -> bool:
         return bool(self._api_key.strip())
@@ -94,21 +94,39 @@ class OpenAIReplyGenerator:
             else:
                 data = response.json()
                 usage = Usage.from_response(data)
-                if data.get("model") != self.model or data.get("service_tier") != "default":
+                if (
+                    data.get("model") != self.model
+                    or data.get("service_tier") != "default"
+                ):
                     error_code = "invalid_provider_response"
                 elif response_status(data) != "completed":
                     error_code = "provider_incomplete"
                 else:
                     proposal = response_decision_proposal(data)
+                    clarification = None
+                    if (
+                        context.business_name is not None
+                        and context.response_mode == "llm"
+                        and isinstance(proposal, dict)
+                    ):
+                        clarification = proposal.pop("clarification", None)
                     if context.response_mode == "llm":
                         proposal = native_proposal(proposal)
                     decision = validate_llm_decision(
                         proposal,
                         allowed_knowledge_refs={
-                            fact.id for fact in context.knowledge if fact.status == "approved"
+                            fact.id
+                            for fact in context.knowledge
+                            if fact.status == "approved"
                         },
                         allow_unverified_prose=context.response_mode == "llm",
                     )
+                    if isinstance(clarification, str) and 0 < len(clarification) <= 180:
+                        from rj_studio_ai.grounding import QuotedDecision
+
+                        decision = QuotedDecision(
+                            **decision.model_dump(), clarification=clarification
+                        )
         except (TimeoutError, httpx.TimeoutException):
             error_type, error_code = GenerationTimeout, "provider_timeout"
         except httpx.HTTPError:

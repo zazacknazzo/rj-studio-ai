@@ -176,6 +176,34 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
             self.manual_only = entry["manual_only"]
             self.suggestions_enabled = entry["suggestions_enabled"]
             self.control_revision += 1
+        elif kind == "ycloud_luna_migration":
+            if (
+                not self.paused
+                or self.unresolved
+                or self.policy_revoked
+                or self.price_review
+                or not self.manual_only
+                or self.audience_authorization
+                or not self.monthly_budget
+                or not self.persistent_policy
+                or self.monthly_budget["profile"] != LEGACY_PROFILE
+                or self.persistent_policy["monthly_budget"]["profile"] != LEGACY_PROFILE
+                or self.confirmations.keys() - self.credits.keys()
+                or entry
+                != dict(
+                    kind=kind,
+                    policy_id=self.persistent_policy["id"],
+                    control_revision=self.control_revision,
+                    calls=self.calls,
+                    profile=PROFILE,
+                )
+            ):
+                raise WahaSafetyError("invalid_luna_migration")
+            self.monthly_budget = dict(self.monthly_budget, profile=PROFILE)
+            self.persistent_policy = dict(
+                self.persistent_policy, monthly_budget=self.monthly_budget
+            )
+            self.control_revision += 1
         elif kind == "ycloud_price_review":
             if (
                 self.price_review

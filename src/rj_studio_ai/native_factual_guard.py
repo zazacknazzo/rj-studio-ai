@@ -89,8 +89,17 @@ _PENDING_SLOT = re.compile(
     r"\b(?:verificar|checar|consultar|confirmar) se (?:temos|ha) "
     r"(?:horarios?|vagas?)(?: disponiveis| disponivel)?\b"
     r"|\b(?:horario|agendamento) (?:ainda )?nao esta confirmado\b"
+    r"|\b(?:ver|verificar|checar|consultar|confirmar|saber|conferir|olhar) "
+    r"(?:(?:se|quando) (?:temos|tem|ha|existe) )?(?:um |uma |os |as |o |a )?"
+    r"(?:horarios?|vagas?) disponive(?:l|is)\b"
+    r"|\b(?:ver|conferir|olhar|saber) se temos (?:horario|vaga)\b"
+    r"|\b(?:ver|consultar|checar|verificar|conferir) (?:qual|quais) "
+    r"(?:horarios?|vagas?) (?:temos|tem|esta|estao) disponive(?:l|is)\b"
+    r"|\b(?:horario|vaga|agendamento) (?:ainda )?nao (?:foi|esta) (?:confirmad[oa]|reservad[oa])\b"
 )
-_TOTAL = re.compile(r"\b(?:total|juntos|juntas|somando|soma|os dois|as duas|combinados)\b")
+_TOTAL = re.compile(
+    r"\b(?:total|ao todo|juntos|juntas|somando|soma|os dois|as duas|combinados)\b"
+)
 _FLOOR = re.compile(r"\b(?:a partir de|no minimo|desde)\s*$")
 
 
@@ -99,7 +108,9 @@ def _quote_error(value, quote, approved_money):
         if currency != "brl":
             continue
         before = re.split(r"[.!?;\n]", value[: match.start()])[-1][-80:]
-        total = _TOTAL.search(before) is not None
+        total = _TOTAL.search(before) is not None or bool(
+            re.match(r"\s+(?:no total|ao todo|juntos|juntas)\b", value[match.end() :])
+        )
         if amount == quote.total and not total:
             return "unlabeled_total"
         if total and amount != quote.total:
@@ -111,7 +122,9 @@ def _quote_error(value, quote, approved_money):
         ):
             return "wrong_price_variant"
         minimum = (
-            quote.minimum if total else any(i.minimum and amount == i.amount for i in quote.items)
+            quote.minimum
+            if total
+            else any(i.minimum and amount == i.amount for i in quote.items)
         )
         if minimum and not _FLOOR.search(before):
             return "missing_minimum_qualifier"
@@ -136,22 +149,47 @@ def native_factual_violation(text, facts, *, published=False, quote=None):
         and f.category in {SalonKnowledgeCategory.PRICE, SalonKnowledgeCategory.POLICY}
     ]
     approved_money = {amount for statement in approved for amount in _money(statement)}
+    if published and quote is not None and hasattr(quote, "bounds"):
+        # Only the pair of verified endpoints, together in a labelled total, is additive.
+        for clause in re.split(r"(?<=[.!?;])\s+|\n", value):
+            totals = _TOTAL.search(clause)
+            if not totals or not _money(clause):
+                continue
+            tail = clause[totals.end() :]
+            interval = re.search(
+                rf"r\$\s*({_NUMBER})\s+(?:a|ate|e)\s*(?:r\$\s*)?({_NUMBER})", tail
+            )
+            if not interval or tuple(map(_amount, interval.groups())) != quote.bounds:
+                return "incorrect_total"
+            if _money(tail[: interval.start()] + tail[interval.end() :]):
+                return "incorrect_total"
+            value = value.replace(
+                clause, clause[: totals.start()] + " " + tail[interval.end() :], 1
+            )
+        quote = None
     if published and quote is not None:
         if issue := _quote_error(value, quote, approved_money):
             return issue
         approved_money.add(("brl", quote.total))
     proposed_money = _money(value)
-    if not proposed_money <= approved_money or any(amount is None for _, amount in proposed_money):
+    if not proposed_money <= approved_money or any(
+        amount is None for _, amount in proposed_money
+    ):
         return "unsupported_monetary_amount"
     if published:
         issue = _published_claim_error(value, facts, quote)
         if issue:
             return issue
-    if any(match.group() not in "\n".join(approved) for match in _WORD_MONEY.finditer(value)):
+    if any(
+        match.group() not in "\n".join(approved)
+        for match in _WORD_MONEY.finditer(value)
+    ):
         return "unsupported_monetary_amount"
     for pattern in (_INSTALLMENTS, _PERCENT):
         proposed = {_amount(m[1]) for m in pattern.finditer(value)}
-        supported = {_amount(m[1]) for statement in approved for m in pattern.finditer(statement)}
+        supported = {
+            _amount(m[1]) for statement in approved for m in pattern.finditer(statement)
+        }
         if not proposed <= supported or None in proposed:
             return "unsupported_payment_term"
     if any(
@@ -168,9 +206,13 @@ def _published_claim_error(text, facts, quote):
     from rj_studio_ai.salon_knowledge import _terms
 
     statements = [normalized(f.statement) for f in facts if f.status == "approved"]
-    if re.search(r"\b(?:dou|consigo|temos|garanto|faco|concedo) (?:um )?desconto\b", text):
+    if re.search(
+        r"\b(?:dou|consigo|temos|garanto|faco|concedo) (?:um )?desconto\b", text
+    ):
         return "unsupported_discount"
-    for duration in re.findall(r"\b\d+\s*(?:dias?|semanas?|meses|minutos?|horas?)\b", text):
+    for duration in re.findall(
+        r"\b\d+\s*(?:dias?|semanas?|meses|minutos?|horas?)\b", text
+    ):
         if not any(duration in s for s in statements):
             return "unsupported_duration"
     if not _money(text):
@@ -179,20 +221,46 @@ def _published_claim_error(text, facts, quote):
     # Separate names from conditions. Common phrases such as "varia conforme"
     # cannot associate a monetary claim with a different service.
     labels = [
-        _terms(re.split(r":| custam? | por | r\$", normalized(f.statement), maxsplit=1)[0])
+        _terms(
+            re.split(r":| custam? | por | r\$", normalized(f.statement), maxsplit=1)[0]
+        )
         for f in prices
     ]
+    from rj_studio_ai.native_quote import _items, service_terms
+
+    for label, fact in zip(labels, prices, strict=True):
+        if ";" not in fact.statement:
+            for item in _items(fact.statement):
+                label.update(_terms(item.label))
     for clause in re.split(r"(?<=[.!?;])\s+|\n", text):
         money = _money(clause)
         if not money:
+            continue
+        # Check independently priced clauses even when joined by a comma or "e".
+        parts = re.split(r"(?<=\d)(?:,\s*(?:e )?| e )(?=[a-z])", clause)
+        if len(parts) > 1 and all(
+            _money(part)
+            and (
+                _TOTAL.search(part)
+                or any(service_terms(part) & label for label in labels)
+            )
+            for part in parts
+        ):
+            for part in parts:
+                if error := _published_claim_error(part, facts, quote):
+                    return error
             continue
         if _TOTAL.search(clause):
             if quote is None:
                 return "unverified_total"
             continue
-        keys = _terms(clause)
+        keys = service_terms(clause)
         scores = [
-            (len(label & keys), bool(label) and label <= keys, len(_terms(f.topic) & keys))
+            (
+                len(label & keys),
+                bool(label) and label <= keys,
+                len(_terms(f.topic) & keys),
+            )
             for label, f in zip(labels, prices, strict=True)
         ]
         if not any(score[0] or score[2] for score in scores):
@@ -207,7 +275,11 @@ def _published_claim_error(text, facts, quote):
         if (
             evidence
             and not money <= set().union(*map(_money, evidence))
-            and not (quote and len(money) > 1)
+            and not (
+                quote
+                and len(money) > 1
+                and all(service_terms(i.label) & keys for i in quote.items)
+            )
         ):
             # Two separately named services in the same clause may each have a price.
             return "wrong_price_variant"
@@ -218,8 +290,6 @@ def _published_claim_error(text, facts, quote):
         ):
             return "ambiguous_service_price"
         if len(evidence) == 1:
-            from rj_studio_ai.native_quote import _items
-
             items = _items(evidence[0])
             if items:
                 interval = re.search(
@@ -229,10 +299,17 @@ def _published_claim_error(text, facts, quote):
                 )
                 if interval and ";" in evidence[0]:
                     amounts = [i.amount for i in items]
-                    if (_amount(interval[1]), _amount(interval[2])) != (min(amounts), max(amounts)):
+                    if (_amount(interval[1]), _amount(interval[2])) != (
+                        min(amounts),
+                        max(amounts),
+                    ):
                         return "unsupported_price_range"
                 options = [(_terms(i.label) & keys, i) for i in items]
-                matches = [i for hit, i in options if not any(hit < other for other, _ in options)]
+                matches = [
+                    i
+                    for hit, i in options
+                    if not any(hit < other for other, _ in options)
+                ]
                 if (
                     len(matches) == 1
                     and len(money) == 1
