@@ -1,0 +1,5 @@
+# #35 · Lívia V5 Luna
+
+Origin https://github.com/zazacknazzo/rj-studio-ai.git · base 4c233ecfb596ee0bcbd7013bb5753cf2474dd468 · codex/livia-v5-luna. Um escritor por vez, integrador desta sessão. Na retomada coordenar exclusividade, conferir git fetch origin, git status -sb, git worktree list, git rev-parse HEAD '@{u}' e git rev-list --left-right --count 'HEAD...@{u}'. Preservar divergências. Consultar SHA da ponta com git ls-remote origin refs/heads/codex/livia-v5-luna. Sem merge, #29, ativação, envio, contato de cliente, instalação, Acer, Worker ou VPS. #30 isolada. #34 CP15 conferido em f29d2fc. AUD-01 aberto, AR-02 restrito.
+
+CP0 · [Base](../evals/livia35/BASE.md) e [ADR](../decisions/0041-livia-laboratorio.md). Python 3.14 em ambiente próprio com pip install -e '.[dev]' 'psycopg[binary]' tiktoken. 38 testes passaram em python -m pytest lab tests/test_openai_runtime.py. P2 reproduzida offline. Não iniciar o servidor deste checkpoint na porta da V4.2. Próxima ação após reproduzir os testes, isolar CP1 e testar correções e votos com transporte falso. Sem autorização para lote. Divisão definida antes de ajustar, 70 dev e 30 reserva por famílias.

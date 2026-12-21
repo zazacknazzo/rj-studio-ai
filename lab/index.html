@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><link rel="icon" href="data:,"><title>Lívia · Laboratório</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #edf3ef;
+      color: #163b33;
+      font:
+        15px -apple-system,
+        BlinkMacSystemFont,
+        sans-serif;
+      display: grid;
+      place-items: center;
+      height: 100dvh;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 290px 1fr;
+      background: white;
+      width: min(1250px, 96vw);
+      height: 94dvh;
+      box-shadow: 0 12px 50px #1e49351a;
+      border-radius: 22px;
+      overflow: hidden;
+    }
+    aside,
+    section {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+    }
+    aside {
+      padding: 24px 18px;
+      gap: 14px;
+      border-right: 1px solid #dce6df;
+    }
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    small,
+    .sub {
+      color: #59726b;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    strong {
+      font-size: 16px;
+    }
+    button,
+    select,
+    input,
+    textarea {
+      font: inherit;
+      padding: 10px 14px;
+      border: 1px solid #d6e3dc;
+      border-radius: 12px;
+      background: white;
+      color: inherit;
+      cursor: pointer;
+    }
+    button:hover,
+    select:hover {
+      background: #edf6f0;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    input,
+    textarea {
+      cursor: text;
+      min-width: 0;
+      resize: none;
+      flex: 1;
+      width: 100%;
+    }
+    .primary {
+      background: #086953;
+      color: white;
+      border: 0;
+      font-weight: 600;
+    }
+    .primary:hover {
+      background: #105543;
+    }
+    .row,
+    header,
+    footer {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header,
+    footer {
+      padding: 16px 20px;
+      flex-wrap: wrap;
+    }
+    .avatar {
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      width: 44px;
+      height: 44px;
+      background: #186653;
+      color: white;
+      font: italic 27px Georgia;
+    }
+    .grow {
+      flex: 1;
+    }
+    #list,
+    #feed {
+      overflow: auto;
+      flex: 1;
+    }
+    #list button {
+      text-align: left;
+      display: block;
+      width: 100%;
+      border: 0;
+      margin-bottom: 6px;
+      overflow-wrap: anywhere;
+    }
+    #list .active {
+      background: #def3e8;
+      color: #105643;
+    }
+    #feed {
+      background-color: #efeae1;
+      background-image: radial-gradient(#d8d2c488 1px, transparent 1px);
+      background-size: 17px 17px;
+      padding: 22px clamp(12px, 5%, 65px);
+    }
+    .bubble {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      max-width: 80%;
+      background: white;
+      border-radius: 3px 15px 15px;
+      padding: 12px 16px;
+      box-shadow: 0 1px 2px #24433520;
+      line-height: 1.45;
+      width: fit-content;
+      margin: 9px 0;
+    }
+    summary {
+      cursor: pointer;
+      font-size: 13px;
+      padding-top: 4px;
+    }
+    .comparison {
+      border-top: 1px solid #e4ece9;
+      margin-top: 8px;
+      color: #196854;
+    }
+    .comparison blockquote {
+      margin: 8px 0 3px;
+      padding: 8px 12px;
+      border-left: 3px solid #76b59d;
+      background: #f1f6f4;
+      color: #284c41;
+      font-size: 14px;
+    }
+    .mine {
+      margin-left: auto;
+      background: #d7f9cb;
+      border-radius: 15px 3px 15px 15px;
+    }
+    .tools {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+    }
+    .tools button {
+      font-size: 13px;
+      padding: 6px 10px;
+      border: 0;
+    }
+    .tools .active {
+      background: #16634d;
+      color: white;
+    }
+    #empty {
+      max-width: 400px;
+      margin: 12vh auto 0;
+      text-align: center;
+      background: #fffefa;
+      padding: 26px;
+      border-radius: 18px;
+      line-height: 1.5;
+    }
+    #empty p,
+    dialog p {
+      margin: 10px 0 16px;
+    }
+    dialog {
+      border: 0;
+      border-radius: 18px;
+      padding: 24px;
+      width: min(420px, 95vw);
+      color: inherit;
+    }
+    dialog::backdrop {
+      background: #153a3666;
+    }
+    dialog .row {
+      margin-top: 18px;
+      justify-content: flex-end;
+    }
+    #stats {
+      background: #f3f8f5;
+      padding: 14px;
+      border-radius: 12px;
+    }
+    progress {
+      width: 100%;
+      accent-color: #0d785e;
+      height: 8px;
+    }
+    #info {
+      padding: 8px 18px;
+      text-align: center;
+      background: #f8faf9;
+      font-size: 13px;
+    }
+    #mobile {
+      display: none;
+    }
+    #notice {
+      color: #993818;
+      font-size: 14px;
+    }
+    #notice:not(:empty) {
+      padding: 10px;
+    }
+    #send {
+      border-radius: 50%;
+      width: 46px;
+      height: 46px;
+      font-size: 22px;
+    }
+    #model {
+      background: #ebf7f0;
+      border-color: #c0dfcf;
+      color: #145a46;
+      font-weight: 600;
+    }
+    #status {
+      font-size: 12px;
+    }
+    #draft {
+      border-radius: 20px;
+      line-height: 22px;
+    }
+    @media (max-width: 760px) {
+      main {
+        width: 100vw;
+        height: 100dvh;
+        border-radius: 0;
+        display: flex;
+      }
+      section {
+        flex: 1;
+      }
+      aside {
+        display: none;
+      }
+      main.menu aside {
+        display: flex;
+        width: 100%;
+      }
+      main.menu section {
+        display: none;
+      }
+      #mobile {
+        display: block;
+      }
+      header,
+      footer {
+        padding: 10px;
+        gap: 7px;
+      }
+      header button,
+      select {
+        font-size: 13px;
+        padding: 7px;
+      }
+      #version {
+        max-width: 44%;
+      }
+      #reset {
+        font-size: 12px;
+      }
+      .avatar {
+        display: none;
+      }
+      .bubble {
+        max-width: 94%;
+      }
+      #empty {
+        margin-top: 6vh;
+      }
+    }
+  </style>
+  <main>
+    <aside>
+      <div class="row">
+        <div class="avatar">L</div>
+        <div>
+          <h2>Lívia</h2>
+          <small>Laboratório · RJ Studio</small>
+        </div>
+      </div>
+      <button class="primary" id="new">＋ Nova cliente</button
+      ><small>CONVERSAS LOCAIS</small>
+      <div id="list"></div>
+      <div id="stats"></div>
+      <button id="key">Configurar OpenAI</button
+      ><small
+        >Somente neste Mac · Sem WhatsApp<br />Use apenas dados
+        fictícios.</small
+      >
+    </aside>
+    <section>
+      <header>
+        <button id="mobile">☰</button><span class="avatar">L</span>
+        <div class="grow">
+          <strong>Lívia</strong>
+          <div id="status"></div>
+        </div>
+        <select id="model" aria-label="Modelo da OpenAI" title="Modelo para a próxima mensagem">
+          <option value="gpt-6-luna">Luna</option>
+          <option value="gpt-6.1-sol">Sol</option>
+        </select>
+        <select id="version" aria-label="Versão">
+          <option>Baseline</option>
+          <option value="V1">V1 · Comercial</option>
+          <option value="V2">V2 · Descoberta</option>
+          <option value="V3">V3 · Conversa</option>
+          <option value="V3.1">V3.1 · Escuta</option>
+          <option value="V4">V4 · Ritmo</option>
+          <option value="V4.1">V4.1 · Natural</option>
+          <option value="V4.2">V4.2 · Salão</option></select
+        ><button id="reset">Reiniciar</button>
+      </header>
+      <div id="info"></div>
+      <div id="feed"></div>
+      <div id="notice" role="status"></div>
+      <footer>
+        <textarea
+          rows="1"
+          maxlength="1000"
+          placeholder="Escreva como cliente…"
+          id="draft"
+        ></textarea
+        ><button class="primary" id="send" aria-label="Enviar">➤</button>
+      </footer>
+    </section>
+  </main>
+  <dialog>
+    <h3></h3>
+    <p class="sub"></p>
+    <div id="field"></div>
+    <div class="row">
+      <button id="cancel">Cancelar</button
+      ><button class="primary" id="ok">Salvar</button>
+    </div>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      dlg = document.querySelector("dialog"),
+      main = document.querySelector("main"),
+      modelName = (id) => ({"gpt-6-luna": "Luna", "gpt-6.1-sol": "Sol"})[id] || "—",
+      money = (n) => "R$ " + (n / 1e6).toFixed(4).replace(".", ","),
+      el = (tag, text, cls = "") => {
+        let e = document.createElement(tag);
+        e.className = cls;
+        e.textContent = text;
+        return e;
+      },
+      btn = (t, f, c) => {
+        let b = el("button", t, c);
+        b.onclick = f;
+        return b;
+      };
+    let s,
+      chat,
+      busy = false;
+    async function post(path, data) {
+      let r = await fetch("/" + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!r.ok) throw Error((await r.json()).detail || "Falha local");
+      return r.json();
+    }
+    async function act(op = "state", extra = {}) {
+      if (busy) return;
+      busy = true;
+      $("model").disabled = $("version").disabled = true;
+      $("notice").textContent = op === "send" ? "Lívia está digitando…" : "";
+      let old = s?.cid;
+      try {
+        s = await post("api", {
+          op,
+          cid: old || "",
+          version: $("version").value,
+          model: $("model").value,
+          ...extra,
+        });
+        if (old !== s.cid) history.replaceState(null, "", "#" + s.cid);
+        if (old !== s.cid || op === "send") $("draft").value = "";
+        $("notice").textContent = "";
+        draw();
+        return true;
+      } catch (e) {
+        $("notice").textContent = e.message;
+      } finally {
+        $("model").disabled = $("version").disabled = false;
+        if (chat) {
+          $("model").value = chat.model;
+          $("version").value = chat.version;
+        }
+        busy = false;
+      }
+    }
+    function modal(title, help, type, value, save, label = "Salvar") {
+      dlg.querySelector("h3").textContent = title;
+      dlg.querySelector("p").textContent = help;
+      let f = el(type === "area" ? "textarea" : "input", "");
+      if (type === "area") f.rows = 5;
+      else f.type = type;
+      f.value = value;
+      f.autocomplete = "off";
+      f.maxLength = type === "text" ? 40 : 1000;
+      $("field").replaceChildren(f);
+      $("ok").textContent = label;
+      $("ok").onclick = async () => {
+        try {
+          $("ok").disabled = true;
+          await save(f.value.trim());
+          dlg.close();
+        } catch (e) {
+          dlg.querySelector("p").textContent = e.message;
+        } finally {
+          $("ok").disabled = false;
+        }
+      };
+      dlg.onclose = () => {
+        f.value = "";
+        $("field").replaceChildren();
+      };
+      dlg.showModal();
+      f.focus();
+    }
+    $("cancel").onclick = () => dlg.close();
+    $("key").onclick = () =>
+      modal(
+        "Conectar à OpenAI",
+        "Cole uma chave de API com acesso ao modelo. Ela será verificada na OpenAI e salva em arquivo privado neste Mac, fora do Git. O envio inclui o histórico selecionado e os fatos relevantes.",
+        "password",
+        "",
+        async (v) => {
+          await post("key", v);
+          await act();
+        },
+        "Verificar e salvar",
+      );
+    $("new").onclick = () =>
+      modal(
+        "Nova cliente",
+        "Escolha um nome fictício para esta conversa.",
+        "text",
+        "",
+        (v) => act("new", { body: v }),
+        "Criar",
+      );
+    $("mobile").onclick = () => main.classList.add("menu");
+    $("reset").onclick = () => act("new", { body: chat.name });
+    $("model").onchange = () => act("model");
+    $("version").onchange = () => act("version");
+    function draw() {
+      main.classList.remove("menu");
+      chat = s.chats.find((c) => c.id === s.cid);
+      $("version").value = chat.version;
+      $("model").value = chat.model;
+      $("status").textContent = s.ready
+        ? "OpenAI · " + chat.model
+        : "OpenAI desconectada";
+      $("list").replaceChildren(
+        ...s.chats.map((c) => {
+          let b = btn(
+            c.name,
+            () => act("state", { cid: c.id }),
+            c.id === s.cid ? "active" : "",
+          );
+          b.append(
+            el(
+              "div",
+              c.version +
+                " · " +
+                c.id.slice(0, 6) +
+                (c.parent ? " · repetição" : ""),
+              "sub",
+            ),
+          );
+          return b;
+        }),
+      );
+      let total = (k) => s.turns.reduce((n, t) => n + (t[k] || 0), 0),
+        bar = el("progress", "");
+      bar.max = s.cap || 1;
+      bar.value = s.used;
+      $("stats").replaceChildren(
+        el("b", "Orçamento do laboratório"),
+        bar,
+        el("div", money(s.used) + " de " + money(s.cap), "sub"),
+        el("small", "Estimativa com margem + reservas"),
+      );
+      $("info").textContent =
+        chat.name +
+        " · " +
+        money(total("cost")) +
+        " · " +
+        total("calls") +
+        " chamada(s) · " +
+        chat.id.slice(0, 6);
+      let feed = $("feed");
+      feed.replaceChildren();
+      if (!s.turns.length) {
+        let box = el("div", "");
+        box.id = "empty";
+        box.append(
+          el(
+            "h3",
+            s.ready
+              ? "Converse como " + chat.name
+              : "Conecte a OpenAI para começar",
+          ),
+          el(
+            "p",
+            s.ready
+              ? "A versão selecionada vale para a próxima mensagem. Você pode repetir um turno sem perder o original."
+              : "A chave anterior expirou. Adicione uma chave válida apenas para este laboratório.",
+            "sub",
+          ),
+        );
+        if (!s.ready)
+          box.append(btn("Configurar chave", $("key").onclick, "primary"));
+        feed.append(box);
+      }
+      for (let t of s.turns) {
+        let m = t.metric,
+          tid = t.id;
+        feed.append(el("div", t.body, "bubble mine"));
+        let b = el("div", t.answer || "Turno interrompido", "bubble");
+        feed.append(b);
+        if (t.version === "Contexto") {
+          b.append(el("div", "Contexto anterior", "sub"));
+          continue;
+        }
+        b.append(
+          el(
+            "div",
+            t.version +
+              " · " +
+              modelName(m.model || t.trace.model) +
+              " · " +
+              (t.ms / 1000).toFixed(2) +
+              " s · " +
+              money(t.cost) +
+              (t.trace.settled ? "" : " reservado"),
+            "sub",
+          ),
+        );
+        let d = el("details", "");
+        d.append(
+          el("summary", "Métricas do turno"),
+          el(
+            "small",
+            `Entrada ${m.input_tokens ?? "—"} · saída ${m.output_tokens ?? "—"} · cache ${m.cached_input_tokens ?? "—"} · gravação ${m.cache_write_tokens ?? "—"} · raciocínio ${m.reasoning_tokens ?? "—"} · modelo ${m.latency_ms ?? "—"} ms · chamadas ${t.calls} · fatos ${t.trace.facts?.length ?? "—"} · histórico ${t.trace.history ?? "—"} · instruções ${t.trace.developer_bytes ?? "—"} bytes`,
+          ),
+        );
+        if (t.trace.estimated_cost_microusd != null) {
+          d.append(el("div", "Estimativa da API US$ " +
+            (t.trace.estimated_cost_microusd / 1e6).toFixed(6).replace(".", ",") +
+            " · cache 30 min · orçamento com margem de R$ 12/US$", "sub"));
+        } else if (t.cost && t.trace.settled) {
+          d.append(el("div", "Estimativa anterior com gravação de cache de 12 h", "sub"));
+        }
+        b.append(d);
+        if (t.original) {
+          let comparison = el("details", "", "comparison");
+          comparison.append(
+            el("summary", "Comparar com " + t.original.version + " · " + modelName(t.original.model)),
+            el("blockquote", t.original.answer),
+          );
+          b.append(comparison);
+        }
+        if (m.error_code || t.issue)
+          b.append(
+            el(
+              "div",
+              [m.error_code, t.issue].filter(Boolean).join(" · "),
+              "sub",
+            ),
+          );
+        let tools = el("div", "", "tools");
+        for (let v of [1, -1])
+          tools.append(
+            btn(
+              v === 1 ? "Gostei" : "Não gostei",
+              () =>
+                act("rate", { tid, vote: t.vote === v ? 0 : v, body: t.ideal }),
+              t.vote === v ? "active" : "",
+            ),
+          );
+        tools.append(
+          btn(t.ideal ? "Editar ideal" : "Resposta ideal", () =>
+            modal(
+              "Resposta ideal",
+              "Esta anotação fica no laboratório e não entra no prompt.",
+              "area",
+              t.ideal,
+              (body) => act("rate", { tid, vote: t.vote, body }),
+            ),
+          ),
+          btn("Repetir daqui", async () => {
+            if (await act("retry", { tid })) {
+              $("draft").value = t.body;
+              $("draft").focus();
+            }
+          }),
+        );
+        feed.append(tools);
+      }
+      let last = s.turns.at(-1);
+      $("send").disabled =
+        !s.ready || !s.valid || s.used >= s.cap || !!last?.issue;
+      if (!s.valid)
+        $("notice").textContent =
+          "Tarifas vencidas. Revise antes de continuar.";
+      else if (last?.issue)
+        $("notice").textContent =
+          "Atendimento interrompido. Repita o turno ou reinicie a conversa.";
+      feed.scrollTop = feed.scrollHeight;
+    }
+    $("send").onclick = () => {
+      let body = $("draft").value.trim();
+      if (body) act("send", { body, tid: s.turns.at(-1)?.id || "" });
+    };
+    $("draft").onkeydown = (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        $("send").click();
+      }
+    };
+    async function openConversation() {
+      const wanted = location.hash.slice(1);
+      const direct = /^[a-f0-9]{32}$/.test(wanted);
+      if (busy) return;
+      const loaded = await act("state", { cid: direct ? wanted : "" });
+      if (!loaded && !s && direct) await act();
+    }
+    window.addEventListener("hashchange", openConversation);
+    openConversation();
+  </script>
+</html>

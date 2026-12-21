@@ -33,6 +33,7 @@ from rj_studio_ai.providers.openai_contract import (
 
 class OpenAIReplyGenerator:
     provider = "openai"
+    supported_models = ("gpt-6.1-sol",)
 
     def __init__(
         self,
@@ -44,7 +45,7 @@ class OpenAIReplyGenerator:
         client_factory: Callable[[], httpx.AsyncClient] | None = None,
     ) -> None:
         if (
-            model != "gpt-6.1-sol"
+            model not in self.supported_models
             or reasoning_effort not in {"low", "medium"}
             or type(max_output_tokens) is not int
             or not 1 <= max_output_tokens <= MAX_OUTPUT_TOKENS
