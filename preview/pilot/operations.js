@@ -167,7 +167,7 @@ export function operate() {
     if (r.paused)
       return [
         "Lívia pausada",
-        "A resposta automática está pausada em toda a empresa.",
+        "As mensagens continuam chegando em Conversas. As respostas automáticas estão pausadas.",
       ];
     if (!known())
       return ["Atendimento não confirmado", "Atualize a fila antes de agir."];

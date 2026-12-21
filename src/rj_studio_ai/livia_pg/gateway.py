@@ -197,14 +197,22 @@ def admitted(state, sent):
     with state.journal.lock:
         state.journal.refresh()
         cutoff = state.journal.admission_after
+        if (
+            not cutoff
+            or not cutoff < sent <= now
+            or now - sent > timedelta(minutes=5)
+            or state.journal.audience_authorization
+            or state.journal.audio_authorization
+        ):
+            return False
+        if state.journal.paused and s.installation_id:
+            # Reception is independent of paid generation. The store marks the
+            # inbound suppressed in the same transaction, even across resume.
+            from .recovery import installation_matches
+
+            return not state.journal.policy_revoked and installation_matches(state.store)
         return bool(
-            cutoff
-            and cutoff < sent <= now
-            and now - sent <= timedelta(minutes=5)
-            and state.store.active()
-            and not state.journal.audience_authorization
-            and not state.journal.audio_authorization
-            and (state.journal.monthly_budget_status() or {}).get("available")
+            state.store.active() and (state.journal.monthly_budget_status() or {}).get("available")
         )
 
 

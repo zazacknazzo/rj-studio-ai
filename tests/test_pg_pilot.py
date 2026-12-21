@@ -850,3 +850,45 @@ def test_price_review(salon):
     assert new.pop("valid_until") > old.pop("valid_until")
     assert new == old
     assert lab.ops.post("/ops/activate").status_code == 200
+
+
+@pytest.mark.parametrize("salon", ["single", "list"], indirect=True)
+def test_paused_reception(salon):
+    lab = salon
+    assert lab.ops.post("/ops/pause").status_code == 200
+    witness = lab.state.store.witness
+    before = witness.command("status")
+    assert not before["active"]
+    for _ in range(2):
+        assert post(lab, A, "while-paused", "Qual o horário?") == 204
+    assert post(lab, "+15559990000", "foreign", "Fora do piloto") == 204
+    assert post(lab, A, "foreign-account", "Não exibir", wabaId="foreign") == 204
+    items = read(lab)["items"]
+    assert len(items) == 1
+    chat = read(lab, conversation=items[0]["id"])
+    assert [i["text"] for i in chat["items"]] == ["Qual o horário?"]
+    assert not chat["active"] and not chat["chat"]["automatic"]
+    drain(lab, 1)
+    with lab.state.store._connect() as db:
+        assert db.execute("SELECT state,attempt_count FROM message_processing").fetchall() == [
+            ("suppressed", 0)
+        ]
+    for resource in (lab.state.store, lab.state.journal, lab.state.lease):
+        resource.close()
+    lab.boot()
+    assert not lab.state.store.active()
+    assert len(read(lab, conversation=items[0]["id"])["items"]) == 1
+    assert lab.ops.post("/ops/activate").status_code == 200
+    assert post(lab, A, "while-paused", "Qual o horário?") == 204
+    drain(lab, 1)
+    after = witness.command("status")
+    assert not lab.sent and not lab.model.calls
+    for k in ("models", "submissions", "monthly_ai_budget"):
+        assert before[k] == after[k]
+    assert post(lab, A, "fresh", "Quanto custa o corte?") == 204
+    drain(lab, 1)
+    assert len(lab.sent) == len(lab.model.calls) == 1
+    assert lab.ops.post("/ops/pause").status_code == 200
+    assert post(lab, A, "stop-paused", "PARE") == 204
+    assert hashlib.sha256(A.encode()).hexdigest() in lab.state.journal.revoked
+    assert read(lab, conversation=items[0]["id"])["chat"]["paused"]
