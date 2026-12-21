@@ -12,7 +12,7 @@ def installation_matches(store):
     if not policy or not store.pg.gate.restricted or not store.pg.permitted():
         return False
     # This host-only approval is deliberately outside the transferable state.
-    path = Path("/run/livia-approvals") / journal.scope
+    path = Path("/run/livia-approvals") / pilot.approval(store.settings, journal.scope)
     try:
         return (
             not path.is_symlink()
@@ -41,9 +41,8 @@ def manual_blocked(db, journal):
 
 def reconciled(store, remote, *, activating=False):
     journal = store.journal
-    if pilot.supervised(store.settings) and (
-        not pilot.valid(store.settings)
-        or remote.get("pilot_roster") != pilot.roster(store.settings, journal.scope)
+    if not pilot.matches(store.settings, journal.scope, remote) or (
+        pilot.supervised(store.settings) and not pilot.valid(store.settings)
     ):
         return False
     if not installation_matches(store):

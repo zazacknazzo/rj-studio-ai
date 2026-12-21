@@ -292,7 +292,9 @@ class YCloudSender(OutboundMessageSender):
             result = response.json()
             if not isinstance(result, dict):
                 raise OutboundOutcomeUnknown("ycloud_invalid_receipt")
-            if getattr(self.store.settings, "supervised_pilot", False):
+            if getattr(self.store.settings, "supervised_pilot", False) or getattr(
+                self.store.settings, "general_inbound", False
+            ):
                 expected = {
                     "from": message.sender_address,
                     "to": message.recipient_address,

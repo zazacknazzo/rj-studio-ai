@@ -84,6 +84,13 @@ export class YCloudGate {
   async fetch(request) {
     const c=await request.json();
     const now=this.now();
+    const next=c.next_audience;
+    let digest;
+    if (c.action==='transition' && next && Array.isArray(next.roster)) {
+      const fields=['audience-v1',this.env.INSTALLATION_SCOPE,next.channel,next.epoch,next.mode,...next.roster];
+      const hash=await crypto.subtle.digest('SHA-256',encode.encode(fields.join(':')));
+      digest=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
+    }
     return this.ctx.storage.transaction(async tx => {
       let state=await tx.get('state') || {active:false, models:0, submissions:0, highWater:0};
       state.revision ??= 0;
@@ -101,9 +108,31 @@ export class YCloudGate {
       const isolated=this.env.INGRESS_MODE==='authority';
       let pilotGrant;
       const stopping=c.operator && ['pause','emergency'].includes(c.action);
+      const previous=state.audience_revision;
+      const pinned=state.policy && state.policy.scope===this.env.INSTALLATION_SCOPE &&
+        state.limit_microbrl===ceiling && ceiling>0 && ceiling<=30000000;
+      if (c.action==='transition') {
+        if (!isolated || !c.operator || !pinned || state.revoked || state.active || !state.service ||
+            this.env.PILOT_ROSTER!==undefined || (!previous && state.pilot_roster) ||
+            c.expected_revision!==state.revision || c.policy_id!==state.policy.id ||
+            c.previous!==(previous?.digest ?? state.policy.scope) ||
+            !digest || digest!==next.digest || next.epoch!==(previous?.epoch ?? 0)+1 ||
+            !/^[a-f0-9]{64}$/.test(next.channel) || (previous && next.channel!==previous.channel) ||
+            !['list','inbound'].includes(next.mode) || !next.roster.length || next.roster.length>10 ||
+            (next.mode==='inbound' && next.roster.length!==1) ||
+            !next.roster.every((v,i)=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v) &&
+              (!i || v>next.roster[i-1]))) return new Response('',{status:409});
+        state.audience_revision=next;
+        state.pilot_roster=next.roster;
+        state.revision++;
+        c.action='status';
+      }
+      const revision=state.audience_revision;
+      if (['activate','model','consume','manual'].includes(c.action) &&
+          c.audience_scope!==revision?.digest) return new Response('',{status:409});
       if (!stopping && (this.env.PILOT_ROSTER!==undefined || state.pilot_roster || c.participant!==undefined)) {
         let people;
-        try { people=JSON.parse(this.env.PILOT_ROSTER); }
+        try { people=revision ? revision.roster : JSON.parse(this.env.PILOT_ROSTER); }
         catch { return new Response('',{status:409}); }
         if (!isolated || !Array.isArray(people) || people.length<1 || people.length>10 ||
             !people.every(p=>typeof p==='string' && /^[a-f0-9]{64}$/.test(p)) ||
@@ -112,7 +141,9 @@ export class YCloudGate {
           return new Response('',{status:409});
         state.pilot_roster=people.sort();
         if (['model','consume','manual'].includes(c.action)) {
-          if (!people.includes(c.participant) || c.scope!==this.env.INSTALLATION_SCOPE ||
+          if ((revision?.mode==='inbound' ? !/^[a-f0-9]{64}$/.test(c.participant) : !people.includes(c.participant)) ||
+              c.scope!==this.env.INSTALLATION_SCOPE ||
+              (c.action==='consume' && (await tx.get('model:'+c.identity))?.audience_scope!==revision?.digest) ||
               (c.action==='consume' &&
                 (await tx.get('model:'+c.identity))?.participant!==c.participant))
             return new Response('',{status:409});
@@ -288,6 +319,7 @@ export class YCloudGate {
           budget[counter]++;
         } else if (c.action==='transcribe') return new Response('',{status:409});
         await tx.put(key, {digest:c.digest, consumedAt:now,...(pilotGrant||{}),
+          ...(revision ? {audience_scope:revision.digest} : {}),
           ...(state.policy && c.action==='model' ? {policy_id:c.policy_id,period:month,
             reservation:{input_tokens:c.input_tokens,output_tokens:c.output_tokens,
                          amount_microbrl:c.amount_microbrl}} : {})});

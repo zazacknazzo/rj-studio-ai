@@ -284,6 +284,7 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
                     state not in {"completed", "suppressed"}
                     or error
                     not in {
+                        "provider_authentication",
                         "provider_timeout",
                         "provider_connection",
                         "provider_rate_limit",
@@ -295,7 +296,7 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
                     return
                 possible = c.execute(
                     "SELECT COUNT(*) FROM outbound_deliveries d WHERE d.provider='ycloud' "
-                    "AND d.state IN ('sending','unknown','failed')"
+                    "AND d.state IN ('pending','retryable','sending','unknown','failed')"
                 ).fetchone()[0]
             if not possible:
                 journal.retire_finished_unknown_model(identity)
@@ -390,7 +391,7 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             if s.ycloud_operation_mode == "continuous"
             else s.ycloud_authorized_until,
         )
-        if self.journal.audience_authorization:
+        if self.journal.audience_authorization or pilot.general(s):
             # A customer's authenticated request permits this service reply, never
             # a marketing opt-in inferred from the owner's commercial approval.
             source = max(
@@ -406,7 +407,8 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             consent = ConsentEvidence(
                 s.ycloud_phone,
                 message.recipient_address,
-                "customer-inbound:" + self.journal.audience_authorization["id"],
+                "customer-inbound:"
+                + (self.journal.audience_authorization or self.journal.persistent_policy)["id"],
                 source,
                 source + timedelta(hours=24),
             )
@@ -695,7 +697,9 @@ def create_ycloud_app(
         "authorized_at": s.ycloud_authorized_at.isoformat(),
         "authorized_until": s.ycloud_authorized_until.isoformat(),
     }
-    if pilot.supervised(s):
+    if getattr(s, "audience_epoch", 0):
+        scope["participants"] = [s.ledger_owner]
+    elif pilot.supervised(s):
         scope.update(supervised="v1", waba=s.ycloud_waba_id)
     installation = getattr(s, "installation_id", None)
     if installation:
@@ -1439,6 +1443,7 @@ def create_ycloud_app(
                 witness.command(
                     "activate",
                     operator=True,
+                    **pilot.binding(s, journal.scope),
                     **({"policy_id": witness.policy_id} if continuous else {}),
                 )
                 journal.change("resume")

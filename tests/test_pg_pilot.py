@@ -28,7 +28,8 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def salon(tmp_path, monkeypatch):
+def salon(tmp_path, monkeypatch, request):
+    single = getattr(request, "param", None) == "single"
     import socket
     from contextlib import ExitStack
 
@@ -139,18 +140,18 @@ def salon(tmp_path, monkeypatch):
             retired = path / "provider/b1/control/provider-retired"
             retired.parent.mkdir(parents=True)
             retired.touch()
-            config = path / "channel.json"
+            config = lab.config = path / "channel.json"
             config.write_text(
                 json.dumps(
                     dict(
-                        supervised_pilot=True,
+                        supervised_pilot=not single,
                         installation_id="a" * 32,
                         monthly_brl=30,
                         free_service_verified=True,
                         ycloud_operation_mode="continuous",
                         ycloud_phone=live.SENDER,
                         ycloud_waba_id=live.WABA,
-                        ycloud_participants=[A, B, C],
+                        ycloud_participants=[A] if single else [A, B, C],
                         ycloud_webhook_secret=live.SECRET,
                         ycloud_api_key="synthetic",
                         openai_api_key="synthetic",
@@ -213,7 +214,7 @@ def salon(tmp_path, monkeypatch):
                     INSTALLATION_ID=s.installation_id,
                     INSTALLATION_SCOPE=j.scope,
                     COMPANY_BRL="30",
-                    PILOT_ROSTER=json.dumps(pilot.roster(s, j.scope)),
+                    **({} if single else {"PILOT_ROSTER": json.dumps(pilot.roster(s, j.scope))}),
                     RUNTIME_KEY=s.ycloud_witness_runtime_key,
                     OPERATOR_KEY=s.ycloud_witness_operator_key,
                 )
@@ -702,3 +703,122 @@ def test_expiry(salon, monkeypatch):
     assert not lab.sent and not lab.model.calls
     assert lab.ops.post("/ops/pause").status_code == 200
     assert lab.ops.post("/ops/activate").status_code == 409
+
+
+@pytest.mark.parametrize("salon", ["single"], indirect=True)
+def test_migrate_in_place(salon):
+    from rj_studio_ai.livia_pg import gateway, pilot
+    from rj_studio_ai.providers.base import OutboundOutcomeUnknown
+
+    lab = salon
+    assert post(lab, A, "first", "Corte") == 204
+    drain(lab, 1)
+    assert len(lab.sent) == 1
+    origin = lab.state.journal.scope
+
+    def switch(epoch, people, general=False):
+        assert lab.ops.post("/ops/pause").status_code == 200
+        old = lab.state.store
+        w = old.witness
+        before = w.command("status")
+        data = json.loads(lab.config.read_text())
+        data.update(
+            ledger_owner=A,
+            audience_epoch=epoch,
+            supervised_pilot=not general,
+            general_inbound=general,
+            ycloud_participants=people,
+        )
+        candidate = gateway.ChannelSettings(**data)
+        revision = pilot.transition(old, candidate)
+        # Crash before config replacement. Old runtime cannot resume or submit.
+        assert not w.command("status")["active"]
+        assert lab.ops.post("/ops/activate").status_code == 409
+        with pytest.raises(OutboundOutcomeUnknown):
+            w.command(
+                "activate",
+                operator=True,
+                policy_id=w.policy_id,
+                **pilot.binding(old.settings, origin),
+            )
+        for resource in (old, lab.state.journal, lab.state.lease):
+            resource.close()
+        lab.config.write_text(json.dumps(data))
+        lab.boot()
+        assert lab.state.journal.scope == origin
+        assert lab.ops.post("/ops/activate").status_code == 409
+        proof = lab.proof.parent / revision["digest"]
+        proof.write_text(lab.proof.read_text())
+        proof.chmod(0o600)
+        assert lab.ops.post("/ops/activate").status_code == 200
+        after = w.command("status")
+        for k in ("policy", "models", "submissions", "service", "monthly_ai_budget"):
+            assert before[k] == after[k]
+
+    switch(1, [A, B])
+    assert post(lab, A, "first", "Corte") == 204
+    assert post(lab, B, "second", "Fazem luzes?") == 204
+    drain(lab, 2)
+    assert [m["to"] for m in lab.sent] == [A, B]
+    assert post(lab, B, "stop", "PARE") == 204
+    switch(2, [A], True)
+    assert not lab.state.journal.permits_generation(B)
+    assert post(lab, C, "third", "Corte") == 204
+    drain(lab, 1)
+    assert [m["to"] for m in lab.sent] == [A, B, C]
+    assert len(read(lab)["items"]) == 3
+    switch(3, [A])
+    assert post(lab, C, "fourth", "Luzes") == 204
+    drain(lab, 1)
+    assert len(lab.sent) == 3 and len(read(lab)["items"]) == 1
+    assert not lab.state.journal.permits_generation(B)
+    with lab.state.store._connect() as db:
+        assert db.execute("SELECT count(*) FROM conversations").fetchone()[0] == 3
+
+
+@pytest.mark.parametrize("salon", ["single"], indirect=True)
+def test_expired_key_retains_reserve(salon, monkeypatch):
+    from dataclasses import replace
+
+    from test_ycloud_continuity import timeout_metric
+
+    from rj_studio_ai.generation import GenerationFailure
+
+    lab = salon
+
+    def expired(*args, **kwargs):
+        raise GenerationFailure(
+            "provider_authentication",
+            replace(timeout_metric(), error_code="provider_authentication"),
+        )
+
+    monkeypatch.setattr(lab.model, "generate", expired)
+    assert post(lab, A, "expired", "Corte") == 204
+    drain(lab, 1)
+    j = lab.state.journal
+    assert j.unresolved and not lab.sent
+    amount = j.monthly_budget_status()["reserved_microbrl"]
+    assert lab.ops.post("/ops/pause").status_code == 200
+    lab.state.store.recover_finished_unknown_model()
+    assert j.unresolved
+    participant = lab.panel.get("/api/state").json()["real"]["participant"]
+    assert (
+        lab.panel.post(
+            "/api/real/take",
+            json=dict(
+                conversation_id=participant["conversation_id"],
+                revision=participant["revision"],
+                operation=uuid4().hex,
+            ),
+        ).status_code
+        == 200
+    )
+    for resource in (lab.state.store, j, lab.state.lease):
+        resource.close()
+    lab.boot()
+    j = lab.state.journal
+    assert j.paused and not j.unresolved and not lab.sent
+    assert j.monthly_budget_status()["reserved_microbrl"] == amount > 0
+    assert lab.ops.post("/ops/activate").status_code == 200
+    drain(lab, 1)
+    assert not lab.sent

@@ -364,6 +364,19 @@ def read(company, member, query, *, reviewer=None, live=False):
             not pilot.valid(store.settings) or member["company"] != store.pg.gate.binding[0]
         ):
             raise HTTPException(403)
+        if pilot.general(store.settings):
+            with store._connect() as db:
+                participants = [
+                    p
+                    for (p,) in db.execute(
+                        "SELECT DISTINCT c.customer_address FROM conversations c "
+                        "JOIN messages m ON m.conversation_id=c.id "
+                        "WHERE c.provider='ycloud' AND m.direction='inbound' "
+                        "AND m.recipient_address=?",
+                        (sender,),
+                    ).fetchall()
+                    if pilot.includes(store.settings, p)
+                ]
         active = (
             store.active()
             and (monthly is None or bool(monthly.get("available")))

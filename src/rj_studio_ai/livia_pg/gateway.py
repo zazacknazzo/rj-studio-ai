@@ -35,6 +35,10 @@ from .ycloud import migrate_channel
 
 
 class ChannelSettings(YCloudSettings):
+    # An upgraded audience uses a new revision over the original financial ledger.
+    ledger_owner: str | None = Field(default=None, repr=False, exclude=True)
+    audience_epoch: int = Field(default=0, strict=True, ge=0, le=2147483647)
+    general_inbound: bool = Field(default=False, strict=True)
     supervised_pilot: bool = Field(default=False, strict=True)
     allow_native_replies: bool = Field(default=False, strict=True)
     installation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
@@ -268,7 +272,7 @@ def create_gateway(root: Path, stores: dict):
                     sender=settings.ycloud_phone,
                     waba_id=settings.ycloud_waba_id,
                     participants=settings.ycloud_participants,
-                    # No commercial audience or audio authorization in a private test.
+                    customer_allowed=lambda customer, s=settings: pilot.includes(s, customer),
                     audio_enabled=lambda: False,
                 )
                 child = create_ycloud_app(
