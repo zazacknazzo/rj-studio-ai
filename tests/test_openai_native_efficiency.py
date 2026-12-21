@@ -29,7 +29,7 @@ def wire(ctx, optimized=True):
     return response_request(
         MESSAGE,
         ctx,
-        model="gpt-6.1-sol",
+        model="gpt-6-luna",
         reasoning_effort="low",
         max_output_tokens=1024,
         optimize_native=optimized,
@@ -97,7 +97,7 @@ def test_runtime_decodes_compact_native_response_without_changing_advisory_hando
         return httpx.Response(
             200,
             json={
-                "model": "gpt-6.1-sol",
+                "model": "gpt-6-luna",
                 "service_tier": "default",
                 "status": "completed",
                 "output": [

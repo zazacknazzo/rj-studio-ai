@@ -19,8 +19,8 @@ class Form(BaseModel):
 
 
 class Voice(Form):
-    response_mode: Literal["constrained", "llm"] = "constrained"
-    price_style: Literal["catalog", "conversational"] = "catalog"
+    response_mode: Literal["constrained", "llm"] = "llm"
+    price_style: Literal["catalog", "conversational"] = "conversational"
     tone: Literal["acolhedor", "elegante", "direto", "adaptavel"] = "adaptavel"
     length: Literal["curta", "adaptavel", "detalhada"] = "adaptavel"
     emojis: Literal["nenhum", "poucos", "adaptavel"] = "nenhum"
@@ -127,12 +127,11 @@ class Published(Profile):
         self.version = active["version"]
         self.revision = state["revision"]
 
-    def snapshot(self, *, allow_native=False):
+    def snapshot(self):
         with self.store.journal.lock:
             document = self.document.model_dump(mode="json")
-            # Simulators and channels without private approval keep the plan renderer.
-            if not allow_native:
-                document["personality"].update(response_mode="constrained", price_style="catalog")
+            # Old renderer flags are historical metadata, never a generation route.
+            document["personality"].update(response_mode="llm", price_style="conversational")
             return dict(id=self.version, document=document, business=self.name)
 
     def read(self, db):

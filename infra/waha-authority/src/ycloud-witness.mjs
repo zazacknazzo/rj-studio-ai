@@ -104,6 +104,8 @@ export class YCloudGate {
       const ceiling=cap===undefined ? 50000000 :
         (/^([1-9]|[1-4][0-9]|50)$/.test(cap) ? Number(cap)*1000000 : 0);
       const month=budgetPeriod(now);
+      const luna=state.policy?.monthly_budget?.profile==='openai-luna-20261221-brl50-v1';
+      const usageProfile=luna?'openai-luna-20261221-confirmed-v1':'openai-sol-20261202-confirmed-v1';
       let budget=await tx.get('month:'+month) || {models:0,submissions:0,reserved_microbrl:0};
       const isolated=this.env.INGRESS_MODE==='authority';
       let pilotGrant;
@@ -112,7 +114,7 @@ export class YCloudGate {
       const pinned=state.policy && state.policy.scope===this.env.INSTALLATION_SCOPE &&
         state.limit_microbrl===ceiling && ceiling>0 && ceiling<=30000000;
       if (c.action==='review_prices') {
-        const review={sha256:'12badd689a4519c902070d5af095ee1c7fc1ba41e383838557c395c6b688151b',valid_until:Date.UTC(2027,0,21)};
+        const review={sha256:luna?'a5c4cb3bfc5915b2f374893e2c657441f92c4c3ebfbbe2c46893a9da785a4305':'12badd689a4519c902070d5af095ee1c7fc1ba41e383838557c395c6b688151b',valid_until:Date.UTC(2027,0,21)};
         if (!isolated || !c.operator || !pinned || state.active || state.revoked || !state.service ||
             state.price_review || c.policy_id!==state.policy.id || c.expected_revision!==state.revision ||
             c.period!==month || c.service_total!==budget.submissions+
@@ -256,10 +258,10 @@ export class YCloudGate {
         // Financial settlement is allowed while paused/revoked/expired. It never
         // changes activation, policy, model counters or one-shot tombstones.
         const item=await tx.get('model:'+c.identity);
-        const actual=item && confirmedCost(c.usage,item);
+        const actual=item && confirmedCost(c.usage,item,luna);
         if (!state.policy || c.policy_id!==state.policy.id || !item ||
             !item.reservation || item.digest!==c.digest || item.policy_id!==c.policy_id ||
-            c.profile!=='openai-sol-20261202-confirmed-v1' || actual===null ||
+            c.profile!==usageProfile || actual===null ||
             actual>item.reservation.amount_microbrl)
           return new Response('',{status:409});
         usageSettlement={identity:c.identity,digest:item.digest,profile:c.profile,period:item.period,
@@ -321,7 +323,8 @@ export class YCloudGate {
             if (!Number.isInteger(c.input_tokens) || c.input_tokens<0 || c.input_tokens>128000 ||
                 !Number.isInteger(c.output_tokens) || c.output_tokens<1 || c.output_tokens>8192)
               return new Response('',{status:409});
-            const amount=(c.input_tokens*5+c.output_tokens*10)*12;
+            const amount=(luna ? Math.ceil((c.input_tokens+c.output_tokens*2)/4)
+                               : c.input_tokens*5+c.output_tokens*10)*12;
             if (c.amount_microbrl!==amount || budget.reserved_microbrl+amount>ceiling)
               return new Response('',{status:409});
             budget.reserved_microbrl+=amount;
@@ -342,7 +345,7 @@ export class YCloudGate {
       return Response.json({...state,
         ...(isolated ? {manual_version:1} : {}),
         ...(pilotGrant ? {pilot_grant:pilotGrant} : {}),
-        usage_settlement_profile:'openai-sol-20261202-confirmed-v1',
+        usage_settlement_profile:usageProfile,
         ...(usageSettlement ? {usage_settlement:usageSettlement} : {}),
         active:state.active && !state.revoked && (state.policy
           ? now<(state.price_review?.valid_until ?? state.policy.monthly_budget.valid_until) : now<Number(this.env.DEADLINE_MS)),
@@ -363,7 +366,7 @@ function canonical(value) {
   if (value===null || typeof value!=='object') return JSON.stringify(value);
   return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}';
 }
-function confirmedCost(usage,item) {
+function confirmedCost(usage,item,luna) {
   const keys=['input_tokens','output_tokens','total_tokens','cached_input_tokens',
               'cache_write_tokens','reasoning_tokens'];
   if (!usage || !item.reservation || Object.keys(usage).sort().join(',')!==keys.sort().join(',') ||
@@ -373,6 +376,8 @@ function confirmedCost(usage,item) {
       usage.cached_input_tokens+usage.cache_write_tokens>usage.input_tokens ||
       usage.reasoning_tokens>usage.output_tokens) return null;
   const uncached=usage.input_tokens-usage.cached_input_tokens-usage.cache_write_tokens;
+  if (luna) return Math.ceil((uncached*100+usage.cached_input_tokens*10+
+                              usage.cache_write_tokens*125+usage.output_tokens*500)/1000)*12;
   return Math.ceil((uncached*20+usage.cached_input_tokens+usage.cache_write_tokens*50+
                     usage.output_tokens*100)/10)*12;
 }
@@ -388,7 +393,8 @@ function validPolicy(p,now) {
       Boolean(prior.calls)!==(prior.source_sha256!=='0'.repeat(64))) return false;
   const expected={version:1,id:p.id,scope:p.scope,operation_mode:'continuous',audience:'allowlist',
     approved_at:p.approved_at,joint_rollback_accepted:true,monthly_model_cap:1000,monthly_submission_cap:1000,
-    prior_reservations:prior,monthly_budget:{version:1,profile:'openai-sol-20261202-brl50-v1',limit_microbrl:50000000,
+    prior_reservations:prior,monthly_budget:{version:1,profile:p.monthly_budget?.profile==='openai-luna-20261221-brl50-v1'
+        ? 'openai-luna-20261221-brl50-v1' : 'openai-sol-20261202-brl50-v1',limit_microbrl:50000000,
                     configured_at:p.approved_at,valid_until:Date.UTC(2027,0,2)}};
   return p.approved_at>=Date.UTC(2026,11,2) && now<Date.UTC(2027,0,2) && canonical(p)===canonical(expected);
 }

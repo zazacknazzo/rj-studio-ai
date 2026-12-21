@@ -839,7 +839,7 @@ def test_price_review(salon):
 
     lab = salon
     store = lab.state.store
-    evidence = Path("docs/operations/prices-20261221.json").read_bytes()
+    evidence = Path("docs/operations/prices-luna-20261221.json").read_bytes()
     assert post(lab, A, "fee", "Corte") == 204
     drain(lab, 1)
     old = store.journal.monthly_budget_status()
@@ -987,3 +987,190 @@ def test_manually_reviewed_reply_while_paused(salon):
     assert not read(lab, conversation=ref)["suggestion"]
     drain(lab, 1)
     assert len(lab.sent) == 1 and len(lab.model.calls) == 1
+
+
+@pytest.mark.parametrize("salon", ["single"], indirect=True)
+def test_luna_turns(salon, monkeypatch):
+    """Synthetic publication, genuine adapter, panel, ledger and captured transport."""
+    from pathlib import Path
+    from threading import Thread
+    from time import sleep
+
+    import uvicorn
+
+    from rj_studio_ai.livia_pg import suggestions
+    from rj_studio_ai.livia_pg.simulation import Simulator
+    from rj_studio_ai.providers.openai import OpenAIReplyGenerator
+
+    lab = salon
+    doc = dict(
+        personality=json.loads(Path("knowledge/rj-studio-conversa-v6.json").read_text()),
+        items=[
+            dict(
+                category="price",
+                topic="corte feminino masculino",
+                statement="Corte feminino: R$ 44,00. Corte masculino: R$ 33,00.",
+            ),
+            dict(
+                category="price",
+                topic="progressiva",
+                statement="Progressiva: curto, R$ 110,00; longo, R$ 160,00.",
+            ),
+        ],
+    )
+    assert (
+        lab.panel.post(
+            "/api/config", json=dict(action="publish", revision=1, document=doc)
+        ).status_code
+        == 200
+    )
+    pairs = [
+        ("oi", "Oii! Tudo bem?"),
+        ("quero marcar um corte e progressiva", "Qual dia seria bom pra você?"),
+        (
+            "quanto fica?",
+            "Só a progressiva varia de R$ 110 a R$ 160 conforme o comprimento.\n"
+            "E seu cabelo tá em que altura?",
+        ),
+        ("corte feminino e progressiva em cabelo longo", "Os dois juntos ficam R$ 204."),
+        ("mas queria sábado", "Sábado de manhã ou à tarde fica melhor pra você?"),
+    ]
+    calls, accepted, history = [], [], []
+
+    def exchange(request):
+        payload = json.loads(request.content)
+        assert payload["model"] == "gpt-6-luna" and payload["store"] is False
+        assert payload["reasoning"] == {"effort": "low"}
+        assert [x["content"] for x in payload["input"] if x["role"] != "developer"] == history
+        prefix = payload["input"][0]["content"][0]["text"]
+        assert "110,00" in prefix and "44,00" in prefix
+        assert not calls or calls[0] == prefix
+        calls.append(prefix)
+        return Simulator.response(pairs[len(calls) - 1][1])
+
+    adapter = OpenAIReplyGenerator(
+        api_key="synthetic",
+        client_factory=lambda: httpx.AsyncClient(
+            transport=httpx.MockTransport(exchange), trust_env=False
+        ),
+    )
+    lab.model.generate = adapter.generate
+    finalize = suggestions.finalize_reply
+
+    def observe(proposal, **kwargs):
+        final = finalize(proposal, **kwargs)
+        assert not final.handoff and final.reply_text == proposal.reply_text
+        accepted.append(final.reply_text)
+        return final
+
+    monkeypatch.setattr(suggestions, "finalize_reply", observe)
+    for action in ("manual", "suggestions-on"):
+        assert (
+            lab.panel.post(
+                "/api/real/" + action, json=dict(revision=lab.state.journal.control_revision)
+            ).status_code
+            == 200
+        )
+    api = "/api/real/inbox/"
+    for i, (customer, text) in enumerate(pairs):
+        history.append(customer)
+        assert post(lab, A, "luna-" + str(i), customer) == 204
+        ref = read(lab)["items"][0]["id"]
+
+        def cursor(ref=ref):
+            return dict(conversation=ref, cursor=read(lab, conversation=ref)["cursor"])
+
+        assert lab.panel.post(api + "suggest", json=cursor()).json() == {"ready": True}
+        if not i:
+            assert (
+                lab.panel.post(
+                    api + "action",
+                    json=dict(cursor(), action="take", confirmed=True, operation=uuid4().hex),
+                ).status_code
+                == 200
+            )
+        draft = read(lab, conversation=ref)["suggestion"]["text"]
+        if i == 2:
+            server = uvicorn.Server(
+                uvicorn.Config(
+                    lab.ui,
+                    host="127.0.0.1",
+                    port=59679,
+                    lifespan="off",
+                    access_log=False,
+                    proxy_headers=False,
+                )
+            )
+            thread = Thread(target=server.run, daemon=True)
+            thread.start()
+            try:
+                for _ in range(100):
+                    if server.started:
+                        break
+                    sleep(0.05)
+                subprocess.run(
+                    ["node", "checks/livia/luna.cjs"],
+                    input=json.dumps(dict(password=lab.password, expected=draft)),
+                    text=True,
+                    check=True,
+                    timeout=40,
+                )
+            finally:
+                server.should_exit = True
+                thread.join(10)
+        else:
+            assert (
+                lab.panel.post(
+                    api + "reply",
+                    json=dict(cursor(), text=draft, confirmed=True, operation=uuid4().hex),
+                ).status_code
+                == 200
+            )
+        assert len(lab.sent) == len(calls) == lab.state.journal.calls == i + 1
+        assert accepted[-1] == draft == text == lab.sent[-1]["text"]["body"]
+        print(
+            json.dumps(
+                dict(
+                    input=history,
+                    proposal=text,
+                    validated=accepted[-1],
+                    panel=draft,
+                    captured=lab.sent[-1]["text"]["body"],
+                ),
+                ensure_ascii=False,
+            )
+        )
+        history.append(text)
+
+
+def test_automatic_luna_keeps_literal_batch_and_single_call(salon):
+    from rj_studio_ai.livia_pg.simulation import Simulator
+    from rj_studio_ai.providers.openai import OpenAIReplyGenerator
+
+    lab = salon
+    calls = []
+    replies = ["Quando você consegue vir?", "Pode mandar depois do trabalho, sem pressa."]
+
+    def exchange(request):
+        wire = json.loads(request.content)
+        calls.append([m["content"] for m in wire["input"] if m["role"] != "developer"])
+        assert wire["model"] == "gpt-6-luna" and not wire["store"]
+        return Simulator.response(replies[len(calls) - 1])
+
+    lab.model.generate = OpenAIReplyGenerator(
+        api_key="synthetic",
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(exchange)),
+    ).generate
+    first = "O corte é da minha mãe"
+    second = "pra mim só a escova"
+    last = "Tô no serviço, pode ser mais tarde a foto?"
+    assert post(lab, A, "first", first) == 204
+    assert post(lab, A, "second", second) == 204
+    drain(lab, 1)
+    assert post(lab, A, "last", last) == 204
+    drain(lab, 1)
+    assert calls == [[first + "\n" + second], [first + "\n" + second, replies[0], last]]
+    assert [x["text"]["body"] for x in lab.sent] == replies
+    assert post(lab, A, "stop", "PARE") == 204
+    drain(lab, 1)
+    assert lab.state.journal.calls == len(calls) == len(lab.sent) == 2

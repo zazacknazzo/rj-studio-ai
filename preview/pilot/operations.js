@@ -198,8 +198,8 @@ export function operate() {
     if (integrated()) return channelStatus();
     const paused = snapshot.counts.paused;
     return `<aside class="status summary-state ${mode === "offline" || !snapshot.ready ? "inactive" : ""}">
-    <h2><i></i>${mode === "offline" ? "Sem conexão" : snapshot.paused ? "Simulação pausada" : "Demonstração"}</h2>
-    <p>Mensagens fictícias, sem envio pelo WhatsApp.</p>
+    <h2><i></i>${mode === "offline" ? "Sem conexão" : snapshot.paused ? "Simulação pausada" : snapshot.interactive ? "GPT-6 Luna" : "Demonstração"}</h2>
+    <p>${snapshot.interactive ? "Teste privado com autorização de custo antes da primeira mensagem. WhatsApp desconectado." : "Mensagens fictícias, sem envio pelo WhatsApp."}</p>
     <dl><div><dt>Com a Lívia</dt><dd>${active()}</dd></div>
     <div><dt>Pausadas</dt><dd>${paused}</dd></div></dl>
     <a href="#conexoes">Ver conexão ${icon("right")}</a></aside>`;
@@ -303,7 +303,13 @@ export function operate() {
         </section>
         ${companyTools()}
         ${
-          budget || month
+          snapshot.interactive
+            ? `<section class="panel services">
+                <h2>Teste privado com Luna</h2>
+                <p>${snapshot.interactive.approved ? "Autorizado nesta sessão" : "Aguardando autorização"} · ${snapshot.interactive.remaining} tentativas restantes.</p>
+                <p>O teto de R$ 1 inclui falhas e continua valendo após reiniciar. O consumo real depende dos tokens usados.</p>
+              </section>`
+            : budget || month
             ? `<section class="panel services">
           <h2>Orçamento mensal</h2>
           <p>${period ? safe(period) + " · " : ""}Horário de São Paulo</p>
@@ -320,7 +326,7 @@ export function operate() {
             : ""
         }
         ${
-          selection
+          selection && !snapshot.interactive
             ? `<section class="panel services"><h2>Recursos da empresa</h2>
           <p>Selecionar um recurso não ativa a conexão nem autoriza envios.</p>
           <div class="modules">${Object.entries(modules)
@@ -350,8 +356,8 @@ export function operate() {
     return `<div class="compose">
     <label for="${action}">${customer ? (snapshot.company && !current ? "Novo cliente de teste" : "Cliente de teste") : "Sua resposta manual"}</label>
     <textarea autocomplete="off" rows="2" maxlength="1000" id="${action}" placeholder="${customer ? "Ex. Qual o horário de atendimento?" : "Escreva sua resposta…"}">${safe(drafts[action])}</textarea>
-    <div><small>Demonstração · sem envio pelo WhatsApp</small>
-      <button class="primary" data-action="${action}">${customer ? "Simular mensagem" : "Responder"}</button></div>
+    <div><small>${snapshot.interactive ? "GPT-6 Luna · " + snapshot.interactive.remaining + " tentativas restantes" : "Simulação sem API"} · sem WhatsApp</small>
+      <button class="primary" data-action="${action}">${customer ? (snapshot.interactive ? "Conversar com Luna" : "Simular mensagem") : "Responder"}</button></div>
   </div>`;
   }
   function starter() {
@@ -695,6 +701,18 @@ export function operate() {
       const input = document.getElementById(action);
       if (!input.value.trim()) return input.focus();
       command.text = input.value.trim();
+    }
+    if (action === "customer" && snapshot.interactive) {
+      if (!snapshot.interactive.remaining) {
+        announce("Limite de teste atingido.");
+        return;
+      }
+      if (!snapshot.interactive.approved) {
+        if (!window.confirm(
+          "Autorizar o teste privado com GPT-6 Luna nesta sessão? O histórico de teste e o perfil publicado serão enviados à OpenAI com a chave de testes do Mac. Até R$ 1 no total nesta instância, incluindo falhas. Sem envio pelo WhatsApp. Use só dados fictícios."
+        )) return;
+        command.confirmed = true;
+      }
     }
     const route = location.hash;
     sending = true;

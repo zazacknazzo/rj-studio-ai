@@ -26,6 +26,15 @@ class Item:
 
 
 def _items(statement):
+    if ";" in statement and ":" in statement:
+        service, cells = statement.split(":", 1)
+        parts = []
+        for cell in cells.rstrip(".").split(";"):
+            label, comma, amount = cell.strip().partition(",")
+            if not comma or not amount.strip().lower().startswith("r$"):
+                return ()
+            parts.append(f"{service} {label.removeprefix('cabelo ')}: {amount.strip()}.")
+        statement = " ".join(parts)
     price, separator, condition = statement.partition(". O valor varia ")
     if separator and (price.count("R$") != 1 or re.search(r"[\d$%]", condition)):
         return ()
@@ -78,13 +87,6 @@ class CombinedQuote:
         )
 
 
-def _distinct(groups):
-    return [
-        group - set().union(*(other for j, other in enumerate(groups) if j != i))
-        for i, group in enumerate(groups)
-    ]
-
-
 def combined_quote(facts, history, message):
     """Customer turns select labels. Only current, approved price rows supply money."""
     prices = [
@@ -95,24 +97,36 @@ def combined_quote(facts, history, message):
         and not f.requires_human_consultation
         and not f.mandatory_policy_ids
     ]
-    if not 2 <= len(prices) <= 4:
-        return None
+    # Arithmetic is independent from prompt selection. Only a joint request
+    # with unambiguous labels can authorize a total. Do not infer a category.
     turns = [normalized(message)] + [
         normalized(turn.body) for turn in reversed(history) if turn.role == "customer"
     ]
-    unique = _distinct([_terms(f.topic) for f in prices])
-    # Require one joint request. A later change or a separate single-service
-    # question must not silently accumulate old purchases.
+    names = [_terms(f.statement.split(":")[0].split(" custa")[0]) for f in prices]
+    pending = set()
     for turn in turns:
         if _ALTERNATIVE.search(turn) or re.search(
             r"\d+\s*x\b|\b(?:duas|dois|tres|quatro|[2-9])\s+(?!junt[oa]s?\b)\w+", turn
         ):
             return None
-        hits = [bool(_terms(turn) & tag) for tag in unique]
-        if all(hits):
+        hits = [i for i, terms in enumerate(names) if terms & _terms(turn)]
+        if hits:
+            # Prefer a more specific service name over a strict subset.
+            hits = [
+                i
+                for i in hits
+                if not any(names[i] < names[j] and names[j] <= _terms(turn) for j in hits)
+            ]
+            if len(hits) == 1 and not any(len(_items(prices[i].statement)) > 1 for i in hits):
+                return None
+            if len(hits) == 1:
+                # Clarifications may specify one of the jointly requested variants.
+                pending.update(hits)
+                continue
+            if not pending.issubset(hits) or not 2 <= len(hits) <= 4:
+                return None
+            prices = [prices[i] for i in hits]
             break
-        if any(hits):
-            return None
     else:
         return None
     chosen = []
@@ -125,11 +139,20 @@ def combined_quote(facts, history, message):
             continue
         # A short customer answer may disambiguate a table, but an assistant
         # suggestion or a value echoed in history never selects an option.
-        distinct = _distinct([_terms(i.label) for i in options])
+        labels = [_terms(i.label) for i in options]
+        common = set.intersection(*labels)
+        variants = [keys - common for keys in labels]
+        matches = []
         for prior in turns:
             if _ALTERNATIVE.search(prior):
                 return None
-            matches = [i for i, keys in zip(options, distinct, strict=True) if _terms(prior) & keys]
+            keys = _terms(prior)
+            found = [v for v in variants if v and v <= keys]
+            matches = [
+                i
+                for i, v in zip(options, variants, strict=True)
+                if v in found and not any(v < other for other in found)
+            ]
             if matches:
                 break
         if len(matches) != 1:

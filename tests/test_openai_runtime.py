@@ -29,7 +29,7 @@ def test_openai_runtime_selection_and_approved_defaults():
     settings = Settings(_env_file=None, llm_provider="openai", openai_api_key="synthetic-key")
     generator = generator_from_settings(settings)
     assert generator.is_configured()
-    assert settings.openai_model == "gpt-6.1-sol"
+    assert settings.openai_model == "gpt-6-luna"
     assert settings.openai_reasoning_effort == "low"
     assert settings.openai_max_output_tokens == 1024
 
@@ -74,7 +74,7 @@ def message(body="Oi", identifier="first"):
 
 def response_data(decision=None):
     return {
-        "model": "gpt-6.1-sol",
+        "model": "gpt-6-luna",
         "service_tier": "default",
         "status": "completed",
         "usage": {

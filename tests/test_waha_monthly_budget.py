@@ -51,16 +51,17 @@ def test_carry_preserves_prior_usage_and_every_root(live):
     assert safety.persistent_policy["caps"]["calls"] == 100
 
 
-def test_preflight_reservation_prevents_crossing_fifty_reais(live):
+def test_preflight_reservation_prevents_crossing_company_cap(live):
     _, safety, _, authority, *_ = live
     configure(safety, authority)
-    safety.reserve(input_tokens=0, output_tokens=416_666, model=MODEL)
+    safety.company_limit = 5_000_004
+    safety.reserve(input_tokens=0, output_tokens=833_333, model=MODEL)
     safety.settle(known=True)
     before = safety.path.read_bytes(), authority.path.read_bytes()
     with pytest.raises(GenerationFailure, match="monthly_budget_exhausted"):
         safety.reserve(input_tokens=0, output_tokens=1, model=MODEL)
     assert (safety.path.read_bytes(), authority.path.read_bytes()) == before
-    assert safety.monthly_budget_status()["reserved_microbrl"] == 49_999_920
+    assert safety.monthly_budget_status()["reserved_microbrl"] == 5_000_004
 
 
 def test_month_boundary_uses_sao_paulo_and_keeps_lifetime_usage(live):
@@ -123,9 +124,11 @@ def test_concurrent_calls_cannot_spend_one_reservation_twice(live):
     _, safety, _, authority, *_ = live
     configure(safety, authority)
 
+    safety.company_limit = 5_000_004
+
     def attempt(_):
         try:
-            safety.reserve(input_tokens=0, output_tokens=416_666, model=MODEL)
+            safety.reserve(input_tokens=0, output_tokens=833_333, model=MODEL)
             safety.settle(known=True)
             return True
         except GenerationFailure:

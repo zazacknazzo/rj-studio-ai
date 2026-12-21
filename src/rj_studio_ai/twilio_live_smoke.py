@@ -166,7 +166,7 @@ class TwilioLiveSmoke:
             "callback_urls": self._callback_urls(),
             "isolated_fresh_database": self._isolated_database(),
             "frozen_candidate": self._settings.llm_provider == "openai"
-            and self._settings.openai_model == "gpt-6.1-sol"
+            and self._settings.openai_model == "gpt-6-luna"
             and self._settings.openai_reasoning_effort == "low"
             and self._settings.openai_max_output_tokens == 1024
             and self._settings.whatsapp_provider == "twilio"
@@ -424,7 +424,7 @@ def main(argv=None):
         settings = Settings(
             _env_file=args.env_file,
             llm_provider="openai",
-            openai_model="gpt-6.1-sol",
+            openai_model="gpt-6-luna",
             openai_reasoning_effort="low",
             openai_max_output_tokens=1024,
             whatsapp_provider="twilio",

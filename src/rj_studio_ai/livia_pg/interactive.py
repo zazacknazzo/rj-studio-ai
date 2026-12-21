@@ -1,0 +1,89 @@
+"""Opt-in, operator-driven Responses access for a single isolated Mac company."""
+
+import json
+from datetime import UTC, datetime
+
+import httpx
+
+from rj_studio_ai.generation import GenerationFailure
+from rj_studio_ai.providers.openai import OpenAIReplyGenerator
+from rj_studio_ai.providers.openai_contract import response_request
+from rj_studio_ai.waha_monthly_budget import (
+    MODEL,
+    PRICE_VALID_UNTIL,
+    microbrl,
+    reservation_cost,
+)
+
+# The existing PG counter includes failed attempts. Never reset it on restart.
+CAP_MICROBRL = 1_000_000
+MAX_INPUT = 32768
+MAX_OUTPUT = 1024
+MAX_ATTEMPTS = CAP_MICROBRL // microbrl(reservation_cost(MAX_INPUT, MAX_OUTPUT))
+
+
+class InteractiveAccess:
+    def __init__(self, company, operator, key_reader):
+        self.company = company
+        self.operator = operator
+        self.key_reader = key_reader
+        self.session = None
+        self.pending = set()
+
+    def remaining(self, store):
+        return max(0, min(store.settings.limit, MAX_ATTEMPTS) - store.used)
+
+    def admit(self, store, member, session, operation, confirmed):
+        if (
+            store.channel != "simulation-" + self.company
+            or member["email"] != self.operator
+            or member["company"] != self.company
+            or member["role"] != "operator"
+            or not self.remaining(store)
+            or not store.available()
+            or (session != self.session and not confirmed)
+        ):
+            raise ValueError("interactive_authorization_required")
+        self.session = session
+        self.pending.add(operation)
+
+    def generator(self, store):
+        access = self
+
+        class Authorized:
+            def is_configured(self):
+                return True
+
+            def generate(self, message, *, context, remaining_budget):
+                with store.journal.lock:
+                    identity = message.provider_message_id
+                    if (
+                        identity not in access.pending
+                        or not access.remaining(store)
+                        or store.channel != "simulation-" + access.company
+                        or not store.available()
+                        or context.knowledge_version != store.profile.version
+                        or datetime.now(UTC).timestamp() * 1000 >= PRICE_VALID_UNTIL
+                    ):
+                        raise GenerationFailure("interactive_authorization_required")
+                    access.pending.remove(identity)
+                    wire = response_request(
+                        message,
+                        context,
+                        model=MODEL,
+                        reasoning_effort="low",
+                        max_output_tokens=MAX_OUTPUT,
+                        optimize_native=True,
+                    )
+                    if len(json.dumps(wire, ensure_ascii=False).encode()) + 1024 > MAX_INPUT:
+                        raise GenerationFailure("interactive_context_limit")
+                    try:
+                        adapter = OpenAIReplyGenerator(api_key=access.key_reader())
+                        store.reserve()
+                    except (OSError, ValueError, httpx.HTTPError):
+                        raise GenerationFailure("interactive_unavailable") from None
+                    return adapter.generate(
+                        message, context=context, remaining_budget=remaining_budget
+                    )
+
+        return Authorized()

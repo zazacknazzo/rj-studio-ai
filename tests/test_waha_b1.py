@@ -333,7 +333,7 @@ class FixtureGenerator:
             decision,
             GenerationMetric(
                 provider="openai",
-                model="gpt-6.1-sol",
+                model="gpt-6-luna",
                 configuration="OFFLINE_FIXTURE",
                 latency_ms=1,
                 input_tokens=100,
@@ -520,7 +520,7 @@ def test_human_request_uses_core_and_suppresses_following_turn(tmp_path, monkeyp
                 ),
                 GenerationMetric(
                     provider="openai",
-                    model="gpt-6.1-sol",
+                    model="gpt-6-luna",
                     configuration="OFFLINE_FIXTURE",
                     latency_ms=1,
                     input_tokens=10,

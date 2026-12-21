@@ -62,21 +62,16 @@ class VersionedContext(ConversationContextBuilder):
         snapshot = self._salon_knowledge.snapshot()
         business = "business" in snapshot
         voice = Personality.model_validate(snapshot["document"]["personality"])
-        native = business and voice.response_mode == "llm"
-        frozen = SnapshotKnowledge(snapshot["document"]["facts"], link_prices=native)
+        frozen = SnapshotKnowledge(snapshot["document"]["facts"])
+        if business:
+            from rj_studio_ai.providers.openai_contract import published_context
+
+            return published_context(
+                self._store, self._limits, snapshot, voice, frozen.load(), **kwargs
+            )
         context = ConversationContextBuilder(
             store=self._store, salon_knowledge=frozen, limits=self._limits
-        ).build(**kwargs, separate_topics=native)
-        if business:
-            return replace(
-                context,
-                business_name=snapshot["business"],
-                knowledge_version=snapshot["id"],
-                personality_version=snapshot["id"],
-                response_mode=voice.response_mode,
-                price_style=voice.price_style,
-                personality_instructions=voice.model_dump_json(),
-            )
+        ).build(**kwargs)
         query = kwargs["current_body"]
         if not any(label in normalized(query) for label in ("curto", "medio", "longo")):
             query = next(

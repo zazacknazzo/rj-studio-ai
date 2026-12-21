@@ -219,13 +219,14 @@ def test_monthly_reservation_denies_before_paid_model_http(continuous):
     assert configure(app).status_code == 200
     journal = app.state.journal
     journal.change("resume")
+    journal.company_limit = 2_500_008
     for _ in range(5):
         journal.reserve(input_tokens=128000, output_tokens=8192, model=MODEL)
         journal.settle(known=True)
     journal.reserve(input_tokens=111411, output_tokens=1, model=MODEL)
     journal.settle(known=True)
     before = journal.path.read_bytes()
-    assert journal.monthly_budget_status()["reserved_microbrl"] == 49_999_980
+    assert journal.monthly_budget_status()["reserved_microbrl"] == 2_500_008
     with pytest.raises(GenerationFailure, match="monthly_budget_exhausted"):
         journal.reserve(input_tokens=0, output_tokens=1, model=MODEL)
     assert journal.path.read_bytes() == before and not model.calls
@@ -279,6 +280,8 @@ def test_concurrent_reservations_remain_serialized(continuous):
     configure(app)
     journal = app.state.journal
     journal.change("resume")
+
+    journal.company_limit = 2_500_008
 
     def attempt(_):
         try:
@@ -480,7 +483,7 @@ def test_lower_company_ceiling_blocks_before_reservation(continuous):
     assert status["alert_percent"] == 80
     before = journal.calls
     with pytest.raises(GenerationFailure):
-        journal.reserve(input_tokens=10000, output_tokens=100, model=MODEL)
+        journal.reserve(input_tokens=60000, output_tokens=100, model=MODEL)
     assert journal.calls == before
     journal.company_limit = status["reserved_microbrl"]
     status = journal.monthly_budget_status()

@@ -60,7 +60,7 @@ def main():
             request = response_request(
                 message,
                 context,
-                model="gpt-6.1-sol",
+                model="gpt-6-luna",
                 reasoning_effort="low",
                 max_output_tokens=1024,
                 optimize_native=optimized,

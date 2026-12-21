@@ -54,11 +54,11 @@ def build(
     )
     channel = SealedChannel.__new__(SealedChannel)
     channel.profile, channel.allow_native = profile, approved
-    assert profile.snapshot()["document"]["personality"]["response_mode"] == "constrained"
+    assert profile.snapshot()["document"]["personality"]["response_mode"] == "llm"
     builder = VersionedContext(
         store=store,
         salon_knowledge=LiveKnowledge(channel),
-        limits=limits or ConversationContextLimits(use_history_for_knowledge=True),
+        limits=limits or ConversationContextLimits(total_input_token_budget=32768),
     )
     return builder.build(inbound_message_id=1, current_body=message)
 
@@ -70,7 +70,7 @@ def test_company_native_contract_links_service_alias_and_keeps_veto():
     prompt = decision_instructions(context, compact_native=True)
     assert "Empresa de teste" in prompt and "RJ Studio" not in prompt
     assert "reply_text" in prompt and "reply_parts" not in prompt
-    assert "17,00" in prompt and "34,00" not in prompt
+    assert "17,00" in prompt and "34,00" in prompt
     for amount, reject in [(17, False), (34, True)]:
         proposal = native_proposal(
             dict(
@@ -96,11 +96,10 @@ def test_company_native_contract_links_service_alias_and_keeps_veto():
 def test_old_or_unapproved_profiles_and_ambiguous_links():
     from rj_studio_ai.livia_pg.studio import Voice
 
-    assert Voice().response_mode == "constrained"
-    ctx = build(approved=False)
-    assert ctx.response_mode == "constrained" and "reply_parts" in decision_instructions(ctx)
-    for sample in [ctx, build(ambiguous=True), build(message="Olá")]:
-        assert "17,00" not in decision_instructions(sample)
+    assert Voice().response_mode == "llm"
+    for sample in [build(approved=False), build(ambiguous=True), build(message="Olá")]:
+        assert sample.response_mode == "llm"
+        assert "17,00" in decision_instructions(sample)
 
 
 def customer(body):
@@ -138,9 +137,9 @@ def test_short_answer_keeps_the_other_service_and_previous_topics_in_the_actual_
     )
     prompt = request["input"][0]["content"][0]["text"]
     assert [x["content"] for x in request["input"][1:]] == [x.body for x in HISTORY] + ["Premium"]
-    assert prompt.index("12,00") < prompt.index("17,00") < prompt.index("34,00")
+    assert all(prompt.count(x) == 1 for x in ["12,00", "17,00", "34,00"])
     assert prompt.count("12,00") == 1
-    assert "última pergunta" in prompt and "retratação" in prompt
+    assert prompt == decision_instructions(build(extra=OPTIONS))
     assert {f.id for f in ctx.knowledge}.isdisjoint(f.id for f in ctx.recent_knowledge)
     assert request["store"] is False
 
@@ -165,59 +164,26 @@ def test_recent_prices_do_not_validate_a_different_service_or_leak_from_assistan
         message="Premium", history=(customer("Olá"), assistant("E a entrega?")), extra=OPTIONS
     )
     assert not ctx.recent_knowledge
-    assert "17,00" not in decision_instructions(ctx)
+    assert "17,00" in decision_instructions(ctx)
 
 
-def test_implicit_price_uses_nearest_customer_topic_and_respects_context_limits():
-    from rj_studio_ai.conversation_context import _current_message_cost, _knowledge_cost, _turn_cost
+def test_excess_publication_fails_before_io_and_history_is_cut_by_exchange():
+    from rj_studio_ai.conversation_context import ConversationContextTooLarge
 
-    history = HISTORY[:2] + (customer("Preciso do expresso"), assistant("Temos entrega."))
-    ctx = build(message="E o valor?", history=history)
-    assert any("17,00" in f.statement for f in ctx.knowledge)
-    assert all("34,00" not in f.statement for f in ctx.knowledge)
-    assert any("34,00" in f.statement for f in ctx.recent_knowledge)
-    limits = ConversationContextLimits(total_input_token_budget=960, use_history_for_knowledge=True)
-    ctx = build(message="Premium", history=HISTORY, extra=OPTIONS, limits=limits)
-    assert any("12,00" in f.statement for f in ctx.knowledge)
-    assert ctx.history[-1].body == HISTORY[-1].body
-    assert (
-        _current_message_cost("Premium")
-        + sum(map(_turn_cost, ctx.history))
-        + _knowledge_cost(ctx.knowledge)
-        + _knowledge_cost(ctx.recent_knowledge)
-        <= 560
+    with pytest.raises(ConversationContextTooLarge):
+        build(history=HISTORY, limits=ConversationContextLimits(total_input_token_budget=960))
+    ctx = build(
+        history=HISTORY,
+        limits=ConversationContextLimits(total_input_token_budget=32768, history_token_budget=220),
     )
-    assert not ctx.recent_knowledge
+    assert [t.body for t in ctx.history] == [t.body for t in HISTORY[2:]]
+    assert ctx.history_may_be_incomplete
 
 
-def test_context_is_scoped_to_visible_customer_turns_and_native_mode():
-    for limits in [
-        ConversationContextLimits(),
-        ConversationContextLimits(history_token_budget=1, use_history_for_knowledge=True),
-    ]:
-        ctx = build(message="Premium", history=HISTORY, extra=OPTIONS, limits=limits)
-        assert not ctx.recent_knowledge
-    assert not build(
-        message="Premium", history=HISTORY, extra=OPTIONS, approved=False
-    ).recent_knowledge
-    assert not build(message="Premium", extra=OPTIONS).recent_knowledge
-
-
-def test_short_topic_and_price_question_do_not_select_unrelated_facts():
-    extra = (
-        dict(category="service", topic="bebida moagem pó", statement="Temos bebidas."),
-        dict(category="price", topic="bebida moagem", statement="Bebidas por R$ 9,00."),
-        dict(category="other", topic="onde fica endereço", statement="Aqui."),
-    )
-    history = (customer("Encomendas"), assistant("Posso ajudar?"))
-    for msg in ("E o pó?", "PO\u0301"):
-        ctx = build(message=msg, history=history, extra=extra)
-        assert any("9,00" in f.statement for f in ctx.knowledge)
-        assert not any("34,00" in f.statement for f in ctx.knowledge)
-    ctx = build(message="E quanto fica?", history=history, extra=extra)
-    assert [f.statement for f in ctx.knowledge] == ["Encomendas por R$ 34,00."]
-    ctx = build(message="Onde fica?", history=history, extra=extra)
-    assert [f.statement for f in ctx.knowledge] == ["Aqui."]
+def test_all_approved_facts_stay_available_across_paraphrases():
+    reference = build().knowledge
+    for msg in ("E de preço, dá pra ter uma ideia?", "ah, deixa", "PO\u0301", "Olá"):
+        assert build(message=msg, history=HISTORY).knowledge == reference
 
 
 def test_record_separates_current_evidence_and_continuity_without_copying_the_dialogue():
@@ -230,6 +196,6 @@ def test_record_separates_current_evidence_and_continuity_without_copying_the_di
     )
     recorder(1, ctx, None, None)
     (trace,) = traces
-    assert trace["recent_topic_ids"] == [f.id for f in ctx.recent_knowledge]
+    assert "recent_topic_ids" not in trace
     assert [f["id"] for f in trace["selected_facts"]] == [f.id for f in ctx.knowledge]
-    assert all(turn.body not in str(trace) for turn in HISTORY)
+    assert HISTORY[0].body not in str(trace)

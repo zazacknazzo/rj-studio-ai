@@ -13,17 +13,16 @@ from threading import RLock
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.persistence import PersistenceUnavailable, SqliteConversationStore
 from rj_studio_ai.waha_monthly_budget import (
-    INPUT_MICROUSD_PER_TOKEN,
     LIMIT_MICROBRL,
     MAX_INPUT_TOKENS,
     MODEL,
-    OUTPUT_MICROUSD_PER_TOKEN,
     PROFILE,
     MonthlyBudgetError,
     VerifiedBudgetClock,
     configuration,
     microbrl,
     period,
+    reservation_cost,
     validate_configuration,
 )
 
@@ -296,7 +295,7 @@ class WahaSafetyJournal:
                 at < self.budget_last_at
                 or at >= self.monthly_budget["valid_until"]
                 or entry["budget_period"] != month
-                or entry["budget_profile"] != PROFILE
+                or entry["budget_profile"] != self.monthly_budget["profile"]
                 or entry["microbrl"] != microbrl(entry["microusd"])
             ):
                 raise MonthlyBudgetError("monthly_budget_invalid_reservation")
@@ -349,6 +348,8 @@ class WahaSafetyJournal:
             reason = str(error)
         month = period(at) if at is not None else period(self.budget_last_at)
         reserved = self.budget_months.get(month, 0)
+        if self.monthly_budget["profile"] != PROFILE:
+            reason = "luna_policy_migration_required"
         if reason is None and reserved >= LIMIT_MICROBRL:
             reason = "monthly_budget_exhausted"
         return {
@@ -358,7 +359,7 @@ class WahaSafetyJournal:
             "reserved_microbrl": reserved,
             "remaining_microbrl": max(0, LIMIT_MICROBRL - reserved),
             "billing_actual_microbrl": None,
-            "profile": PROFILE,
+            "profile": self.monthly_budget["profile"],
             "usd_brl_ceiling": 10,
             "fees_margin_percent": 20,
             "valid_until": self.monthly_budget["valid_until"],
@@ -400,10 +401,10 @@ class WahaSafetyJournal:
     def reserve(self, *, input_tokens, output_tokens, model=None):
         with self.lock:
             self.refresh()
-            # Versioned project-approved 2026-10-02 rates, conservative cache-write
-            # price for every input token. This is an estimate, not current billing.
+            if self.monthly_budget and self.monthly_budget["profile"] != PROFILE:
+                raise GenerationFailure("luna_policy_migration_required")
             tokens = input_tokens + output_tokens
-            microusd = (input_tokens * 5 + 1) // 2 + output_tokens * 10
+            microusd = reservation_cost(input_tokens, output_tokens)
             extra = {}
             if self.monthly_budget is not None:
                 try:
@@ -419,10 +420,6 @@ class WahaSafetyJournal:
                         or at >= self.monthly_budget["valid_until"]
                     ):
                         raise MonthlyBudgetError("monthly_budget_model_prices_or_clock_unverified")
-                    microusd = (
-                        input_tokens * INPUT_MICROUSD_PER_TOKEN
-                        + output_tokens * OUTPUT_MICROUSD_PER_TOKEN
-                    )
                     amount = microbrl(microusd)
                     if self.budget_months.get(month, 0) + amount > min(
                         LIMIT_MICROBRL, getattr(self, "company_limit", LIMIT_MICROBRL)

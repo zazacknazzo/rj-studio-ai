@@ -38,13 +38,13 @@ class OpenAIReplyGenerator:
         self,
         *,
         api_key: str,
-        model: str = "gpt-6.1-sol",
+        model: str = "gpt-6-luna",
         reasoning_effort: str = "low",
         max_output_tokens: int = MAX_OUTPUT_TOKENS,
         client_factory: Callable[[], httpx.AsyncClient] | None = None,
     ) -> None:
         if (
-            model != "gpt-6.1-sol"
+            model != "gpt-6-luna"
             or reasoning_effort not in {"low", "medium"}
             or type(max_output_tokens) is not int
             or not 1 <= max_output_tokens <= MAX_OUTPUT_TOKENS

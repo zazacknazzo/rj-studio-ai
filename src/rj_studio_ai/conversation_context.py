@@ -218,7 +218,7 @@ def _trim_history(
 
 def _turn_from_record(record: MessageRecord) -> ConversationTurn:
     if record.direction == "inbound":
-        return ConversationTurn(role="customer", body=record.body)
+        return ConversationTurn(role="customer", body=record.body, source=record.source)
     if record.direction == "outbound":
         return ConversationTurn(role="ai_attendant", body=record.body, source=record.source)
     raise ValueError("Stored Conversation history has an unsupported Message direction")

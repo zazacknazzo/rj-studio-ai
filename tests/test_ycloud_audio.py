@@ -190,7 +190,10 @@ def test_audio_ack_is_unpaid_then_transcript_enters_model_history_and_delivers_o
         maximum_age=timedelta(days=30),
         maximum_messages=12,
     )
-    assert any(r.body == "[Áudio transcrito] " + job["transcript"] for r in history.records)
+    if store.pg is not None:
+        assert any(r.body == job["transcript"] and r.source == "audio" for r in history.records)
+    else:
+        assert any(r.body == "[Áudio transcrito] " + job["transcript"] for r in history.records)
     budget = app.state.journal.monthly_budget_status()
     assert budget["transcriptions_reserved"] == 1 and budget["models_reserved"] == 2
     assert (
@@ -310,8 +313,9 @@ def test_audio_cannot_spend_remaining_text_budget_or_bypass_human_pause(audio):
     for _ in range(5):
         journal.reserve(input_tokens=128000, output_tokens=8192, model=MODEL)
         journal.settle(known=True)
+    journal.company_limit = 2_500_000
     remaining = journal.monthly_budget_status()["remaining_microbrl"]
-    journal.reserve(input_tokens=(remaining - 100000 - 120) // 60, output_tokens=1, model=MODEL)
+    journal.reserve(input_tokens=(remaining - 100000 - 6) // 3, output_tokens=1, model=MODEL)
     journal.settle(known=True)
     before = journal.monthly_budget_status()["reserved_microbrl"]
     post(TestClient(app), voice())

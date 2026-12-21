@@ -19,6 +19,7 @@ from .driver import Transaction, current_schema, open_store_session
 
 
 class PgStore(CompanyStore):
+    native_conversation = True
     _telnyx_egress_quarantined = True
     _telnyx_request_signer = None
     _active = None
@@ -45,6 +46,11 @@ class PgStore(CompanyStore):
         except BaseException:
             self.close()
             raise
+
+    def load_recent_context_history(self, **kwargs):
+        from .history import visible_history
+
+        return visible_history(self, **kwargs)
 
     def initialize(self):
         with self._connect() as db:

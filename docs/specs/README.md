@@ -79,3 +79,5 @@ Use exactly one lifecycle value in each spec: `Status: draft`, `Status: approved
 - [Transporte Telnyx explícito](V1-telnyx-live-transport.md): continuação autorizada
   em 29/11; HTTP real disponível por construção explícita, sem ativação/runtime.
 - [Lívia S3 · isolamento local](LIVIA-S3.md)
+
+- [V6 Conversa da Lívia](LIVIA-CONVERSA.md)
