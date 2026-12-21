@@ -66,6 +66,7 @@ def test_prose_survives_verbatim(customer, text):
     [
         ("Me passa pra uma pessoa", "Em que posso ajudar?"),
         ("Tem vaga?", "Já reservei pra você."),
+        ("Tem vaga?", "Ainda não tenho uma vaga confirmada, mas reservei pra você."),
         ("viu a foto?", "Analisei sua foto."),
         ("quanto sai o corte feminino?", "O corte feminino custa R$ 62."),
         ("E pra amanhã?", "Conferi a agenda e tem vaga."),

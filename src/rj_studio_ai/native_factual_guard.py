@@ -90,6 +90,7 @@ def _money(text):
 # Exact expressions for checking availability, never a general exception for
 # sentences containing a question or a negation.
 _PENDING_SLOT = re.compile(
+    r"\b(?:ainda )?nao (?:tenho|temos) (?:uma? )?(?:vaga confirmada|horario confirmado)\b|"
     r"\b(?:verificar|checar|consultar|confirmar) se (?:temos|ha) "
     r"(?:horarios?|vagas?)(?: disponiveis| disponivel)?\b"
     r"|\b(?:horario|agendamento) (?:ainda )?nao esta confirmado\b"

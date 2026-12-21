@@ -990,7 +990,10 @@ def test_manually_reviewed_reply_while_paused(salon):
 
 
 @pytest.mark.parametrize("salon", ["single"], indirect=True)
-def test_luna_turns(salon, monkeypatch):
+@pytest.mark.parametrize(
+    "scenario", ["original", "budget", "without_photo", "maintenance", "friends"]
+)
+def test_luna_turns(salon, monkeypatch, scenario):
     """Synthetic publication, genuine adapter, panel, ledger and captured transport."""
     from pathlib import Path
     from threading import Thread
@@ -1016,6 +1019,12 @@ def test_luna_turns(salon, monkeypatch):
                 topic="progressiva",
                 statement="Progressiva: curto, R$ 110,00; longo, R$ 160,00.",
             ),
+            dict(
+                category="service",
+                topic="mega hair",
+                statement="Aplicação e manutenção de mega hair em fita.",
+            ),
+            dict(category="service", topic="luzes", statement="Fazemos luzes."),
         ],
     )
     assert (
@@ -1035,12 +1044,55 @@ def test_luna_turns(salon, monkeypatch):
         ("corte feminino e progressiva em cabelo longo", "Os dois juntos ficam R$ 204."),
         ("mas queria sábado", "Sábado de manhã ou à tarde fica melhor pra você?"),
     ]
+    # Synthetic HTTP outputs, not a linguistic oracle. Compare only pipeline identity.
+    if scenario in {"budget", "without_photo"}:
+        pairs = [
+            (
+                "Amanhã tem horário? Quanto tá o corte feminino e a progressiva?",
+                "O corte feminino tá R$ 44 e a progressiva a partir de R$ 110. "
+                "Seu cabelo tá em que altura?",
+            ),
+            (
+                "É longo",
+                "A progressiva fica R$ 160. Com o corte feminino, o total é R$ 204. "
+                "Amanhã de manhã ou à tarde?",
+            ),
+            ("Então já tá marcado?", "Ainda não, falta confirmar a disponibilidade."),
+        ]
+        if scenario == "without_photo":
+            # A negative in the recent exchange leaves no verified joint total.
+            # Preserve the individual price, never invent a sum in its absence.
+            pairs[1:2] = [
+                ("Não consigo mandar foto", "Pode me dizer por aqui mesmo se é curto ou longo."),
+                ("É longo", "A progressiva no longo fica R$ 160. Amanhã qual período é melhor?"),
+            ]
+    elif scenario == "maintenance":
+        pairs = [
+            (
+                "boa tarde\ntudo bem?\nvcs colocam mega?\no meu é de fita",
+                "Boa tarde! Tudo e você? Sim, as fitas estão prontas ou precisam de manutenção?",
+            ),
+            ("Preciso da manutenção, são 100 g", "Ainda tá com as fitas no cabelo?"),
+            (
+                "Tirei por causa de uma cirurgia",
+                "Boa recuperação! Como estão as fitas? Pra quando queria recolocar?",
+            ),
+        ]
+    elif scenario == "friends":
+        pairs = [
+            ("Minha amiga quer cortar e eu fazer luzes", "Que dia seria bom pra vocês?"),
+            ("Amanhã. Só quero saber se tem vaga", "Qual período fica melhor pras duas?"),
+            ("Já falei que era amanhã", "Sim, amanhã. Ainda não tenho uma vaga confirmada."),
+            ("E quanto sai o corte feminino dela?", "O corte feminino fica R$ 44."),
+        ]
     calls, accepted, history = [], [], []
 
     def exchange(request):
         payload = json.loads(request.content)
         assert payload["model"] == "gpt-6-luna" and payload["store"] is False
         assert payload["reasoning"] == {"effort": "low"}
+        assert payload["text"] == {"format": {"type": "text"}}
+        assert doc["personality"]["strategy"] in payload["input"][0]["content"][0]["text"]
         assert [x["content"] for x in payload["input"] if x["role"] != "developer"] == history
         prefix = payload["input"][0]["content"][0]["text"]
         assert "110,00" in prefix and "44,00" in prefix
