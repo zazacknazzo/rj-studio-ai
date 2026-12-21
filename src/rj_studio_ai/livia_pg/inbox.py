@@ -82,7 +82,8 @@ def digest(*parts):
 EVENTS = """
 WITH scope AS (
     SELECT c.id, c.customer_address, ids.opaque_id AS ref, right(c.customer_address,4) AS suffix,
-           a.paused=1 AS paused, h.reason_code AS reason, h.activated_at::timestamptz AS since
+           a.paused=1 AS paused, h.reason_code AS reason, h.owner_token,
+           h.activated_at::timestamptz AS since
     FROM conversations c JOIN conversation_operation_ids ids ON ids.conversation_id=c.id
     LEFT JOIN conversation_automation_controls a ON a.conversation_id=c.id
     LEFT JOIN conversation_handoffs h ON h.conversation_id=c.id AND h.active=1
@@ -128,19 +129,20 @@ SUMMARY = """
         ||' · '||suffix AS name, coalesce(paused,false) AS paused,
         reason, least(since,failure) AS waiting, failure IS NOT NULL OR
         coalesce(reason IN ('generation_unavailable','missing_reply_plan'),false) AS tech,
-        at, preview, delivery, matches, failure IS NOT NULL AS failed
+        at, preview, delivery, matches, failure IS NOT NULL AS failed, owner_token, failure
     FROM scope JOIN stats ON cid=id JOIN latest USING(cid)
 )
 """
 
 
 def describe(row, active):
-    ref, name, paused, reason, since, tech, at, preview, delivery, _, failed = row
+    ref, name, paused, reason, since, tech, at, preview, delivery, _, failed, owner, failure = row
     label = LABELS.get(reason, "Motivo desconhecido") if reason else ""
     if failed:
         label = (label + " · " if label else "") + "Verificar entrega"
     return dict(
         id=ref,
+        navigation=digest(ref, owner, reason, str(since), str(failure)),
         name=name,
         paused=paused,
         pending=since is not None,
@@ -175,6 +177,7 @@ def listing(db, query, params, active):
             WHERE {where} AND (matches OR strpos(lower(name),lower(?))>0)
         )
         SELECT ref,name,paused,reason,waiting,tech,at,preview,delivery,matches,failed,
+            owner_token,failure,
             (SELECT count(*) FROM summary WHERE waiting IS NOT NULL),
             (SELECT count(*) FROM filtered)
         FROM (SELECT 1) seed LEFT JOIN LATERAL (
@@ -402,7 +405,13 @@ def read(company, member, query, *, reviewer=None, live=False):
             ):
                 live_review(db, data, query.conversation, member, manual, uncertain, window)
             return dict(
-                info, **data, active=active, connected=True, cursor=cursor, snapshot=revision
+                info,
+                **data,
+                active=active,
+                connected=True,
+                cursor=cursor,
+                snapshot=revision,
+                navigation_scope=digest(member["company"], sender),
             )
     finally:
         journal.lock.release()

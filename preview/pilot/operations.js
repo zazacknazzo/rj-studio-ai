@@ -1,6 +1,7 @@
 // The pilot keeps the S3 command, admission and reviewed-thread contracts.
 import {
   announce,
+  sessionFingerprint,
   request,
   main,
   nav,
@@ -206,7 +207,7 @@ export function operate() {
   function home() {
     const first = known() && priority.items[0];
     const top = first
-      ? `<a class="first-task" href="/inbox.html#mais-antiga">
+      ? `<a class="first-task" data-open="${safe(first.id)}" data-episode="${safe(first.navigation)}" data-company="${safe(priority.company)}" data-scope="${safe(priority.navigation_scope)}" href="/inbox.html#mais-antiga">
       <span class="task-label">Maior espera ${wait(Date.parse(first.since))}</span>
       <strong>${safe(first.name)}</strong>
       <span>${safe(first.reason === "Motivo desconhecido" ? first.preview : reason(first))}</span>
@@ -225,8 +226,8 @@ export function operate() {
         ? recent.items
             .slice(0, 4)
             .map(
-              (item, i) =>
-                `<a class="row" data-recent="${i}" href="/inbox.html#abrir">
+              (item) =>
+                `<a class="row" data-open="${safe(item.id)}" data-company="${safe(recent.company)}" data-scope="${safe(recent.navigation_scope)}" href="/inbox.html#abrir">
         <span class="avatar" aria-hidden="true">${safe(item.name.slice(-2))}</span>
         <span class="summary"><strong>${safe(item.name)}</strong>
         <span class="excerpt">${safe(item.preview)}</span></span>
@@ -540,12 +541,33 @@ export function operate() {
   });
 
   document.addEventListener("click", (e) => {
-    const selected = e.target.closest("[data-recent]");
-    if (selected && recent?.items[selected.dataset.recent])
-      sessionStorage.setItem(
-        "livia.open",
-        recent.items[selected.dataset.recent].id,
-      );
+    const link = e.target.closest("a[data-open]");
+    if (
+      link &&
+      !e.defaultPrevented &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey &&
+      !e.altKey
+    ) {
+      e.preventDefault();
+      const target = {
+        ...link.dataset,
+        hash: link.hash,
+        until: Date.now() + 30000,
+      };
+      sessionFingerprint()
+        .then((session) => {
+          if (!link.isConnected) return;
+          sessionStorage.setItem(
+            "livia.open",
+            JSON.stringify({ ...target, session }),
+          );
+          location.assign(link.href);
+        })
+        .catch(() => announce("Não foi possível verificar a sessão."));
+      return;
+    }
     const button = e.target.closest("button");
     if (!button) return;
     const action = button.dataset.action;

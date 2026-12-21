@@ -1,4 +1,13 @@
-import { main, request, safe, leave, signedIn, announce, icon } from "./ui.js";
+import {
+  sessionFingerprint,
+  main,
+  request,
+  safe,
+  leave,
+  signedIn,
+  announce,
+  icon,
+} from "./ui.js";
 
 const $ = (s) => document.querySelector(s);
 const small = matchMedia("(max-width:850px)");
@@ -83,9 +92,44 @@ const panel = () => ({
 const panels = [panel(), { ...panel(), view: "queue" }];
 let entry = location.hash,
   autoSelect = true;
-const requested =
-  entry === "#abrir" ? sessionStorage.getItem("livia.open") : null;
+let requested;
+try {
+  requested = JSON.parse(sessionStorage.getItem("livia.open"));
+} catch {
+  // Older shortcuts held only a conversation id.
+}
 sessionStorage.removeItem("livia.open");
+function matchesShortcut(item, data) {
+  return (
+    requested?.hash === entry &&
+    requested.session === sessionKey &&
+    requested.until > Date.now() &&
+    requested.company === data.company &&
+    !!data.navigation_scope &&
+    requested.scope === data.navigation_scope &&
+    !!item.id &&
+    item.id === requested.open &&
+    (!queue ||
+      (item.pending &&
+        !!item.navigation &&
+        item.navigation === requested.episode))
+  );
+}
+function shortcut() {
+  return ["#abrir", "#mais-antiga"].includes(entry) && location.hash === entry;
+}
+function finishShortcut(valid) {
+  autoSelect = false;
+  if (!valid) {
+    panelNow().selected = null;
+    startThread(null);
+    announce(
+      "Não foi possível confirmar a conversa. Escolha novamente na lista.",
+    );
+  }
+  entry = "";
+  history.replaceState(null, "", queue ? "#pendencias" : "#conversas");
+}
 let queue = false,
   opened = false,
   details = !narrow.matches;
@@ -914,6 +958,7 @@ async function sync(run, more) {
     }
     if (run !== epoch || !main.isConnected) return;
     if (!list.connected) {
+      if (shortcut()) finishShortcut(false);
       purge();
       p.list = list;
       listView();
@@ -924,21 +969,13 @@ async function sync(run, more) {
       (entry === "#mais-antiga" || entry === "#abrir") &&
       location.hash === entry
     ) {
-      const item =
-        entry === "#mais-antiga"
-          ? list.items[0]
-          : list.items.find((c) => c.id === requested);
+      const item = list.items.find((c) => matchesShortcut(c, list));
       if (item) {
+        p.list = list;
+        listView();
         p.selected = item.id;
         startThread(item.id);
-      } else if (!queue) {
-        autoSelect = false;
-        announce(
-          "A conversa não está mais na lista recente. Use a busca para encontrá-la.",
-        );
-      }
-      entry = "";
-      history.replaceState(null, "", queue ? "#pendencias" : "#conversas");
+      } else finishShortcut(false);
     } else if (
       autoSelect &&
       !queue &&
@@ -963,7 +1000,7 @@ async function sync(run, more) {
       thread?.cursor &&
       thread.chat.id === selected &&
       thread.snapshot === list.snapshot;
-    const result = reuse
+    let result = reuse
       ? thread
       : opened
         ? await page(
@@ -985,9 +1022,17 @@ async function sync(run, more) {
       throw new Error("409");
     }
     if (result && !result.connected) {
+      if (shortcut()) finishShortcut(false);
       purge();
       banner("Canal indisponível");
       return;
+    }
+    if (result && shortcut()) {
+      const valid =
+        matchesShortcut(result.chat, result) &&
+        list.snapshot === result.snapshot;
+      finishShortcut(valid);
+      if (!valid) result = null;
     }
     if (result && list.snapshot !== result.snapshot) throw new Error("409");
     if (result !== thread || list !== p.list) remember();
@@ -1037,6 +1082,10 @@ async function sync(run, more) {
     }
   } catch (e) {
     if (run !== epoch || !main.isConnected) return;
+    if (shortcut()) {
+      finishShortcut(false);
+      listView();
+    }
     connected = false;
     controls();
     $("#send").disabled = true;
@@ -1092,7 +1141,17 @@ $("#queue").onclick = () => {
   else location.hash = "pendencias";
 };
 $("#all").onclick = () => (location.hash = "conversas");
-window.addEventListener("hashchange", navigate);
+window.addEventListener("hashchange", () => {
+  requested = null;
+  entry = location.hash;
+  if (shortcut()) {
+    autoSelect = false;
+    panels.forEach((p) => {
+      p.selected = null;
+    });
+  }
+  navigate();
+});
 $("#alert").onclick = () => schedule();
 $("#filter").onchange = $("#search").oninput = () => {
   const p = panelNow();
@@ -1419,11 +1478,7 @@ document.addEventListener("keydown", (e) => {
 async function initialize() {
   const token = sessionStorage.getItem("livia.pilot");
   if (!signedIn || !token) return location.replace("/");
-  const hash = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(token),
-  );
-  sessionKey = Array.from(new Uint8Array(hash)).join("-");
+  sessionKey = await sessionFingerprint();
   try {
     const saved = JSON.parse(sessionStorage.getItem("livia.drafts") || "null");
     if (saved?.sessionKey === sessionKey) {

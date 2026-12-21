@@ -165,3 +165,13 @@ const paths = {
 export function icon(name) {
   return `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`;
 }
+
+export async function sessionFingerprint() {
+  verify();
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(ticket),
+  );
+  verify();
+  return Array.from(new Uint8Array(hash)).join("-");
+}
