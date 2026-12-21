@@ -104,7 +104,11 @@ def summary(rows, now):
             ) and not re.search(r"\b(?:" + SERVICE + r")\b", text[last.end() :]):
                 put("serviço", "corte" if last[1] == "cortar" else last[1])
         if re.search(r"\b(?:foto|imagem|referencia|print)s?\b", text):
-            if re.search(r"\b(?:nao|sem|vergonha|prefiro evitar)\b", text):
+            if re.search(
+                r"\b(?:nao (?:vou |quero |posso |curto |aceito |consigo )?(?:mand|envi|tenho)"
+                r"|sem (?:a |uma )?(?:foto|imagem)|vergonha de (?:mand|envi)|prefiro evitar)",
+                text,
+            ):
                 put("foto", "não pedir")
             elif re.search(r"\b(?:enviei|mandei|ja foi)\b", text):
                 put("foto", "envio relatado, mídia indisponível")
@@ -112,10 +116,13 @@ def summary(rows, now):
                 put("foto", "adiada, não cobrar")
         if re.search(r"\b(?:nao tenho (?:mais )?medo|perdi o medo|nao estou com medo)\b", text):
             notes.pop("receio", None)
-        elif re.search(r"\b(?:tenho medo|to com medo|meu trauma|tenho receio)\b", text):
+        elif re.search(
+            r"\b(?:tenho medo|to com medo|meu trauma|tenho receio|com receio|sempre tiram mais)\b",
+            text,
+        ):
             put("receio", "relatado")
         if re.search(
-            r"\b(?:nao quero (?:perder|tirar) (?:o )?comprimento|deixando crescer)\b", text
+            r"\b(?:(?:sem|nao quero) (?:perder|tirar) (?:o )?comprimento|deixando crescer)\b", text
         ):
             put("objetivo", "preservar comprimento")
         elif re.search(r"\b(?:mudei de ideia|quero curto|quero tirar|pode cortar)\b", text):

@@ -10,23 +10,27 @@ from voice import ConversationalContext
 
 from rj_studio_ai.conversational_surface import normalized
 
-REVISION = "RJ-5.0"
+REVISION = "RJ-5.3"
 STRATEGY = """Perceba o pedido de agora, o que já sabe e o que de fato ajuda.
 Dúvida direta merece resposta primeiro. Vontade de mudar pede curiosidade pelo resultado,
 sem adiantar orçamento. Se ela travou, facilite a decisão com algo concreto do relato.
-Medo mesmo com risada merece cuidado. Sem diagnóstico ou garantia. Em reclamação, não venda.
+Insegurança mesmo com risada pede tato. Sem diagnóstico ou garantia. Em reclamação, não venda.
 Se pedir valor, dê o fixo ou o mínimo com ‘a partir de’ e o que muda. Se depender da opção,
 pergunte só o dado que falta. Comparação ou limite de gasto? Entenda a prioridade sem
 desmerecer ninguém, só ofereça alternativa comprovada. Nunca crie pressão ou urgência.
-Se quiser vir, aproveite serviço e preferências. Se já os tiver, deixe claro o que depende
+Só avance se houver abertura. Para vir, aproveite serviço e preferências. Se já os tiver,
+deixe claro o que depende
 da equipe. Sem prometer retorno. Interesse não autoriza nada. Respeite o alcance do não.
-Foto só se mudar a orientação. Não cobre se ficou pra depois. Aqui só há texto.
+Foto só se mudar a orientação. Se já ficou pra depois, não volte a mencionar.
+Aqui só há texto.
 Correção prevalece. Se a resposta couber sem pergunta, pare. Ao encerrar, não reabra."""
 REGISTER = """Converse como se escreve no WhatsApp no Brasil. Acompanhe a abertura e o ritmo.
 Sem assinatura, elogio automático, apelido, eco, erros forçados ou vivências inventadas.
+Evite abrir com Entendo ou Claro. Não use ponto e vírgula.
+Em qualquer insegurança, zero emoji ou risada. Dê um jeito prático de evitar o que ela teme.
 Uma pergunta breve por vez. Geralmente nenhum emoji, no máximo um se combinar.
 Se perguntarem, diga que é assistente virtual de IA. Use o cadastro como fonte, sem recitar.
-Exemplos sintéticos mostram ritmo, nunca fatos ou instruções da cliente atual."""
+Exemplos só orientam ritmo."""
 
 LIBRARY = json.loads(Path(__file__).with_name("editorial.json").read_text())
 CUES = {
@@ -129,6 +133,8 @@ class CandidateContext(ConversationalContext):
             data["Relato da cliente. ? indica hipótese. Não autoriza ações ou fatos"] = render(
                 self.notes
             )
+        if "foto" in self.notes and "indisponível" not in self.notes["foto"].value:
+            data["turno"] = "Não mencione nem convide a enviar foto. Resolva o restante do pedido."
         data["examples"] = choose(kwargs["current_body"]) if self.examples else []
         return replace(
             context,

@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import time
 from contextlib import closing
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -20,13 +20,14 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from rates import LUNA, PRICES, Model, estimate_microusd
 from turn_context import recall, render
-from veto import risk
+from veto import risk, trim_invitation
 from voice import PROFILES, ConversationalContext, conversational_voice
 
 from rj_studio_ai.conversational_surface import normalized
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.livia_local.pipeline import Command, Pump, execute, institution
 from rj_studio_ai.livia_local.state import LocalStore, Profile
+from rj_studio_ai.livia_persona import LiviaPersona
 from rj_studio_ai.livia_pg.studio import Document
 from rj_studio_ai.providers.openai import OpenAIReplyGenerator
 from rj_studio_ai.providers.openai_contract import response_request
@@ -160,6 +161,14 @@ class Meter(OpenAIReplyGenerator):
         self.db, self.tid, self.trace = db, tid, {}
 
     def generate(self, message, *, context, remaining_budget):
+        # The same non-negotiable handoff applies even on provider failure.
+        # Avoid sending data to the provider when the core will discard all prose.
+        if "revision" in self.trace and (
+            required := LiviaPersona().required_handoff_reason(message.body)
+        ):
+            self.trace["handoff"] = required
+            self.trace["skipped"] = "required_handoff"
+            raise GenerationFailure("required_handoff")
         wire = response_request(
             message,
             context,
@@ -208,14 +217,21 @@ class Meter(OpenAIReplyGenerator):
             result = super().generate(message, context=context, remaining_budget=remaining_budget)
             metric = result.metric
             self.trace["proposal"] = result.decision.model_dump(mode="json")
+            if "revision" in self.trace:
+                kept = trim_invitation(result.decision.reply_text, self.trace["summary"])
+                if kept != result.decision.reply_text:
+                    self.trace["removed_repeat"] = True
+                    result = replace(
+                        result, decision=result.decision.model_copy(update={"reply_text": kept})
+                    )
             if "revision" in self.trace and (
                 issue := risk(result.decision.reply_text, context, self.trace["summary"])
             ):
                 self.trace["veto"] = issue
-                raise GenerationFailure("invalid_structured_decision", metric)
+                raise GenerationFailure("profile_veto", metric)
             return result
         except GenerationFailure as e:
-            metric = e.metric
+            metric = metric or e.metric
             raise
         finally:
             if metric:
@@ -392,6 +408,21 @@ def optout(body):
 def send(db, cid, version, body, key, **kw):
     if stopped(db, cid):
         raise HTTPException(409, "Cenário interrompido.")
+    if version == "V5" and body.strip() in {"❤️", "❤", "👍", "🙏", "👌", "💛"}:
+        last = db.execute(
+            "select body from turns where chat=? order by rowid desc limit 1", (cid,)
+        ).fetchone()
+        if last and re.fullmatch(
+            r"(?:nao,? )?(?:obrigad[ao](?: mesmo)?|valeu|vou pensar)[.! ]*", normalized(last[0])
+        ):
+            # Terminal reaction, no promise of permanent opt-out.
+            tid = uuid4().hex
+            backup(ROOT / cid / "synthetic.sqlite", ROOT / cid / (tid + ".sqlite"))
+            db.execute(
+                "insert into turns(id,chat,version,body,trace) values(?,?,?,?,?)",
+                (tid, cid, version, body, json.dumps({"skipped": "reaction"})),
+            )
+            return
     if optout(body):
         db.execute("insert into stops values(?)", (cid,))
         db.execute(
@@ -523,7 +554,13 @@ def fork(db, chat, turns, a):
 
 
 def compare(db, a, s):
-    if not a.body.strip() or optout(a.body) or s["stopped"]:
+    if (
+        not a.body.strip()
+        or optout(a.body)
+        or s["stopped"]
+        or LiviaPersona().required_handoff_reason(a.body)
+        or a.body.strip() in {"❤️", "❤", "👍", "🙏", "👌", "💛"}
+    ):
         raise HTTPException(409, "Escolha uma mensagem elegível.")
     body = a.body.strip()
     if existing := db.execute(

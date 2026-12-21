@@ -26,6 +26,8 @@ def alive():
 
 
 def main(action):
+    if action not in {"start", "stop", "restart", "serve"}:
+        raise SystemExit("Ação desconhecida.")
     if action in ("stop", "restart") and alive():
         os.kill(int(pidfile.read_text()), 15)
         for _ in range(320):

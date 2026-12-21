@@ -54,3 +54,29 @@ def risk(text, context, notes):
         if amount in floors and not _FLOOR.search(value[: m.start()]):
             return "missing_floor"
     return None
+
+
+def trim_invitation(text, notes):
+    """Only drop a standalone, trailing photo request after a complete sentence.
+
+    Do not split on decimals. Preserve all qualifications, warnings and numbers.
+    The retained response still goes through the full native verifier.
+    """
+    if not notes.get("foto", "").startswith(("adiada", "não pedir", "envio relatado")):
+        return text
+    match = re.fullmatch(
+        r"(.+[.!?])\s+((?:pode |voce pode |se quiser,? pode |me )?"
+        r"(?:me )?(?:manda|mandar|envia|enviar) (?:uma |a |sua )?(?:foto|imagem|referencia)"
+        r"\b[^.?!;:\n$%0-9]{0,155}[?.!]?)",
+        normalized(text),
+        re.S,
+    )
+    if not match or len(text) != len(normalized(text)):
+        return text
+    if re.search(
+        r"\b(?:valor|prec\w*|varia\w*|custo|depende|condi\w*|risco|cuidado|"
+        r"avali\w*|obrigat\w*|agend\w*|marc\w*|confirm\w*|pag\w*|se nao|mas|porem)\b",
+        match[2],
+    ):
+        return text
+    return text[: match.end(1)]

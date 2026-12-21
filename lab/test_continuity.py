@@ -119,3 +119,48 @@ def test_stop(lab):  # noqa: F811
     with pytest.raises(server.HTTPException):
         call("send", cid=cid, body="oi")
     assert not lab.calls
+
+
+def test_handoff_before_call_and_no_reaction(lab):  # noqa: F811
+    cid = call()["cid"]
+    t = call("send", cid=cid, body="Meu cabelo quebrou ao pentear")["turns"][0]
+    assert t["calls"] == 0 and t["issue"] and t["trace"]["handoff"] == "alleged_damage"
+    assert not lab.calls
+    other = call("new")["cid"]
+    tid = call("send", cid=other, body="Não, obrigada mesmo")["turns"][0]["id"]
+    reaction = call("send", cid=other, tid=tid, body="❤️")["turns"][-1]
+    assert len(lab.calls) == 1 and not reaction["answer"]
+    assert call("send", cid=other, tid=reaction["id"], body="Oi de novo")["turns"][-1]["calls"] == 1
+
+
+def test_separate_clauses():
+    n = state("sem perder o comprimento. te envio a foto quando voltar")
+    assert n["foto"].startswith("adiada") and n["objetivo"] == "preservar comprimento"
+
+
+def test_drop_only_separate_invitation():
+    from veto import trim_invitation
+
+    notes = {"foto": "adiada, não cobrar"}
+    price = "O serviço custa a partir de R$ 321,50. O valor varia conforme o comprimento."
+    invitation = "Pode mandar a foto quando chegar em casa, se quiser."
+    assert trim_invitation(price + " " + invitation, notes) == price
+    for text in (
+        price,
+        invitation,
+        price + " Pode mandar a foto para avaliar o valor.",
+        "O preço depende da foto. Pode mandar a foto? O valor varia.",
+    ):
+        assert trim_invitation(text, notes) == text
+    assert trim_invitation(price + " " + invitation, {}) == price + " " + invitation
+
+
+def test_optional_media_clause_with_other_request(lab):  # noqa: F811
+    lab.reply = (
+        "O comprimento depende do que você prefere. "
+        "Pode enviar uma imagem mais tarde, se ajudar a mostrar o estilo."
+    )
+    cid = call()["cid"]
+    t = call("send", cid=cid, body="A foto vai depois. E o comprimento?")["turns"][0]
+    assert t["answer"] == lab.reply.split(". ")[0] + "."
+    assert t["trace"]["removed_repeat"] and not t["issue"]
