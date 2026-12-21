@@ -254,3 +254,18 @@ def test_agenda_remains_if_only_reference(salon):  # noqa: F811
         server.send(db, state["cid"], "V5.2", "então posso ir?", "double")
         last = server.state(db, state["cid"])["turns"][-1]
         assert last["trace"]["repeated_policy"] and last["answer"] == salon.reply
+
+
+def test_numbers_are_bound_before_generation(salon):  # noqa: F811
+    import re
+
+    salon.reply = "."
+    salon.offers = ["P11"]
+    with closing(server.connect()) as db:
+        t = simulate(db, salon, "V5.2", ["quanto são as luzes?"])["turns"][0]
+        fields = salon.calls[0]["text"]["format"]["schema"]["properties"]
+        pattern = fields["reply_text"]["pattern"]
+        assert re.fullmatch(pattern, "Se quiser só pensar, tudo bem.")
+        assert not re.fullmatch(pattern, "R$ 79")
+        assert not re.fullmatch(pattern, "São 95.")
+        assert "480" in t["answer"] and not t["issue"]

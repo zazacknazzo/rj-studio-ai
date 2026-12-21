@@ -124,6 +124,9 @@ def compose(wire, ctx, *, revised):
     }
     schema["required"].append(field)
     if revised:
+        # Numeric commercial details belong to the reviewed reference channel.
+        # Native controls remain mandatory even with schema-constrained decoding.
+        schema["properties"]["reply_text"]["pattern"] = r"^[^0-9$]+$"
         # The decision precedes the optional complement in the generated schema.
         schema["properties"] = {field: schema["properties"][field], **schema["properties"]}
         schema["required"] = list(schema["properties"])

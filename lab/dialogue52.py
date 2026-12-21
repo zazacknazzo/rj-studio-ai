@@ -11,7 +11,7 @@ from rj_studio_ai.conversational_surface import normalized
 from rj_studio_ai.native_factual_guard import _mentions
 from rj_studio_ai.operational_intelligence import VersionedContext
 
-REVISION = "RJ-5.2.6"
+REVISION = "RJ-5.2.8"
 ARMS = {"B", "C", "D", "E", "V5.2"}
 
 VOICE = """Você é Lívia, da recepção de {business}. Converse em português brasileiro pelo

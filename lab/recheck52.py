@@ -11,9 +11,10 @@ from trajectory51 import offline, sandbox
 def recheck():
     changes = {}
     panel = metrics52.read()
+    assert sum(k.startswith("bound-F-") for k in panel) == 26
     seen = calls = 0
     for name, turns in panel.items():
-        if not name.startswith("ready-F-"):
+        if not name.startswith("bound-F-"):
             continue
         with sandbox() as double, server.connect() as db:
             cid = server.create(db, "Replay", "V5.2")
@@ -35,16 +36,7 @@ def recheck():
                 assert len(double.calls) - before == t["calls"]
                 if t["calls"]:
                     calls += 1
-                    # Earlier displayed text may change after a safety fix, never the
-                    # publication, instructions, schema, current body or order of roles.
-                    wire = double.calls[-1]
-                    expected = trace["wire"]
-                    assert wire["input"][0] == expected["input"][0]
-                    assert wire["input"][-1] == expected["input"][-1]
-                    assert [r["role"] for r in wire["input"]] == [
-                        r["role"] for r in expected["input"]
-                    ]
-                    assert dict(wire, input=None) == dict(expected, input=None)
+                    assert double.calls[-1] == trace["wire"]
                 if result["answer"] != t["answer"]:
                     changes[name + "/" + str(i + 1)] = result["answer"]
                 assert result["issue"] == t["issue"]
