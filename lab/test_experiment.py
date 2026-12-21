@@ -30,8 +30,15 @@ class Double(ResponsesDouble):
             )
             .json()
         )
+        fields = wire["text"]["format"]["schema"]["properties"]
+        extra = {}
+        if "precos" in fields:
+            extra["precos"] = getattr(self, "offers", [])
+        if "mudancas" in fields:
+            extra["mudancas"] = getattr(self, "changes", [])
         data["output"][0]["content"][0]["text"] = json.dumps(
             dict(
+                **extra,
                 intents=["other"],
                 next_action="answer_only",
                 reply_text=self.reply,
@@ -114,7 +121,7 @@ def test_blind_paired(lab):
     assert len(lab.calls) == 3
     assert call("pairs")["pairs"][0] == pair
     vote = dict(pid=pair["pid"], scores=[[4] * 6, [5] * 6], winner="empate")
-    assert set(call("judge", **vote)["pairs"][0]["versions"]) == {"V5", "V5.1"}
+    assert set(call("judge", **vote)["pairs"][0]["versions"]) == {"V5.1", "V5.2"}
     with pytest.raises(server.HTTPException):
         call("judge", **vote)
     assert call("pairs", reviewer="fundadora")["pairs"][0]["versions"] is None

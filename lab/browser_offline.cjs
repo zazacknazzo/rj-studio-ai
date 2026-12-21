@@ -28,7 +28,7 @@ import server
 from test_experiment import Double, setup
 
 root = Path(sys.argv[1]).resolve()
-assert root.is_dir() and root.name.startswith("livia51-browser-")
+assert root.is_dir() and root.name.startswith("livia52-browser-")
 server.ROOT = root
 assert server.resources() == root
 server.HOST = "127.0.0.1:" + sys.argv[2]
@@ -62,7 +62,7 @@ const offline = async () => {
 };
 
 async function verify(browser, width, height) {
-  const scratch = mkdtempSync(join(tmpdir(), "livia51-browser-"));
+  const scratch = mkdtempSync(join(tmpdir(), "livia52-browser-"));
   const child = spawn(python, ["-B", "-u", "-c", runServer, scratch, String(port)], {
     cwd: __dirname,
     env: {
@@ -123,14 +123,14 @@ async function verify(browser, width, height) {
     };
     const one = await api("new", () => p.goto(origin + "/#nova"));
     assert.equal(one.turns.length, 0);
-    assert.equal(await loc("html").getAttribute("data-lab"), "livia-5.1");
-    assert.equal(await p.inputValue("#version"), "V5.1");
-    assert.deepEqual(await loc("#version option").allTextContents(), ["V5.1", "V5", "V4.2"]);
+    assert.equal(await loc("html").getAttribute("data-lab"), "livia-5.2");
+    assert.equal(await p.inputValue("#version"), "V5.2");
+    assert.deepEqual(await loc("#version option").allTextContents(), ["V5.2", "V5.1", "V5", "V4.2"]);
     assert.equal(await p.inputValue("#model"), "gpt-6-luna");
     assert(await loc("#draft").evaluate((n) => n === document.activeElement));
     const first = await send("Oi\nqueria mudar meu corte");
     assert.equal(first.turns.length, 1);
-    assert.equal(first.turns[0].version, "V5.1");
+    assert.equal(first.turns[0].version, "V5.2");
     assert.equal(first.turns[0].calls, 1);
     assert.equal(first.turns[0].answer, "Como você quer que fique?");
     await api("feedback", btn("Boa"));
@@ -171,7 +171,7 @@ async function verify(browser, width, height) {
       await loc(".choice label").nth(winner).click();
       const voted = await api("judge", btn("Votar e revelar versões"));
       const v = voted.pairs[0];
-      assert.deepEqual(v.versions.slice().sort(), ["V5", "V5.1"]);
+      assert.deepEqual(v.versions.slice().sort(), ["V5.1", "V5.2"]);
       assert.equal(v.winner, ["A", "empate", "B"][winner]);
       assert.deepEqual(v.scores.flat(), Array(12).fill(index + 1));
       return v;
@@ -188,15 +188,13 @@ async function verify(browser, width, height) {
     assert.deepEqual(persisted.pairs[0], owner);
     await api("pairs", () => view("results"));
     assert((await loc("#sheet").innerText()).includes("4,00/5"));
-    assert.deepEqual(await loc("#sheet .cards h3").allTextContents(), ["V5.1", "V5"]);
+    assert.deepEqual(await loc("#sheet .cards h3").allTextContents(), ["V5.2", "V5.1"]);
     await view("chat");
     await select("version", "V5");
     assert.equal((await reload()).chats[0].version, "V5");
     await select("version", "V4.2");
     assert.equal((await reload()).turns.length, 2);
-    await p.selectOption("#model", "gpt-6.1-sol");
-    await api("model", btn("Usar Sol"));
-    assert.equal((await reload()).chats[0].model, "gpt-6.1-sol");
+    assert.equal(await loc("#model option").count(), 1);
     const branch = await api("retry", () => button("Ramificar daqui").last().click());
     assert.notEqual(branch.cid, first.cid);
     assert.equal(branch.turns.length, 1);
@@ -204,17 +202,17 @@ async function verify(browser, width, height) {
     await p.waitForFunction(() => document.querySelector("#draft").value === "Só as pontas");
     const v4 = await api("send", click("#send"));
     assert.equal(v4.turns[1].version, "V4.2");
-    assert.equal(v4.turns[1].metric.model, "gpt-6.1-sol");
+    assert.equal(v4.turns[1].metric.model, "gpt-6-luna");
     assert.equal(v4.turns[1].trace.history, 2);
-    assert.equal(v4.turns[1].original.version, "V5.1");
+    assert.equal(v4.turns[1].original.version, "V5.2");
     const deep = await api("retry", btn("Ramificar daqui"));
     assert.equal(deep.turns.length, 0);
     const reset = await api("new", click("#reset"));
     assert.notEqual(reset.cid, deep.cid);
     assert.equal(reset.turns.length, 0);
     assert.equal(await p.inputValue("#version"), "V4.2");
-    await select("version", "V5.1");
-    await select("model", "gpt-6-luna");
+    await select("version", "V5.2");
+
     await view("reviews");
     await btn("Excluir")();
     await api("erase", btn("Excluir avaliação"));
@@ -229,12 +227,12 @@ async function verify(browser, width, height) {
     if (width <= 920) await click("#mobile")();
     await click("#new")();
     const clean = await api("new", btn("Criar conversa"));
-    assert.equal(clean.chats[0].version, "V5.1");
+    assert.equal(clean.chats[0].version, "V5.2");
     assert.equal(clean.chats[0].model, "gpt-6-luna");
     assert.equal(clean.turns.length, 0);
     assert.equal(await loc("#send").isDisabled(), false);
     const checks = await offline();
-    assert.deepEqual(checks.models, [...Array(4).fill("gpt-6-luna"), "gpt-6.1-sol"]);
+    assert.deepEqual(checks.models, [...Array(4).fill("gpt-6-luna"), "gpt-6-luna"]);
     assert(!checks.leaked);
     assert.deepEqual(errors, []);
     const layout = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);

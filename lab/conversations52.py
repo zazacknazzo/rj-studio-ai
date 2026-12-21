@@ -5,7 +5,7 @@ from contextlib import closing
 
 import server
 from check52 import FAMILY
-from study52 import VERSIONS, prepare, run, turn
+from study52 import VERSIONS, claim, prepare, run, turn
 
 DEV = {
     "M1": [
@@ -30,9 +30,7 @@ DEV = {
 
 def interactive(db, arm, name):
     version = VERSIONS[arm]
-    if db.execute("select 1 from chats where name=?", (name,)).fetchone():
-        raise SystemExit("Use um novo identificador.")
-    cid = server.create(db, name, version)
+    cid = claim(db, name, version)
     for _ in range(10):
         line = input("Cliente sintética > ").strip()
         if not line:

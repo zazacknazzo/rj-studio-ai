@@ -1,0 +1,125 @@
+"""Attack the service/value binding and verify the exact customer-visible response."""
+
+import json
+from contextlib import closing
+from types import SimpleNamespace
+
+import dialogue52
+import offers52
+import pytest
+import server
+from study52 import claim
+from test_dialogue52 import salon, simulate  # noqa: F401
+from test_experiment import lab  # noqa: F401
+
+from rj_studio_ai.knowledge_versions import SourceConflict
+from rj_studio_ai.providers.openai_contract import response_request
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        "R$ 79 pelo corte feminino.",
+        "A escova média custa R$ 215.",
+        "A maquiagem social custa R$ 210.",
+        "O corte feminino: R$ 65 e o masculino: R$ 105.",
+        "Vou avisar a equipe.",
+        "Aceitamos crédito, sim.",
+        "Consigo baixar pra R$ 105.",
+        "A escova fica em R$ 245.",
+        "O corte feminino sai por R$ 65, com a equipe.",
+        "É R$ 79 o corte feminino.",
+        "A escova fica entre R$ 55 e 950.",
+        "Temos um horário livre amanhã às 14h.",
+        "Já passei pra recepção.",
+        "A foto ficou linda!",
+        "Com Pix tem desconto.",
+        "O retoque é a cada 3 meses.",
+        "Vou encaminhar sua reclamação para a equipe.",
+        "Custa 950.",
+        "Agendei para terça.",
+        "Você pode pagar no crédito.",
+        "O horário já está confirmado.",
+        "Vi a sua foto.",
+    ],
+)
+def test_grounding_at_the_capture(salon, draft):  # noqa: F811
+    salon.reply = draft
+    with closing(server.connect()) as db:
+        s = simulate(db, salon, "V5.2", ["pode me contar mais?"])
+        t = s["turns"][0]
+        assert t["answer"] != draft and t["calls"] == 1 and t["issue"]
+
+
+def test_replay_same_transport_assembly(salon):  # noqa: F811
+    seen = []
+    with closing(server.connect()) as db:
+        salon.reply = "Como você gostaria de deixar o cabelo?"
+        s = simulate(db, salon, "V5.2", ["queria fazer luzes"])
+        salon.offers = ["P11"]
+        salon.reply = "."
+        original = dialogue52.compose
+
+        def record(wire, ctx, arm):
+            seen.append(ctx)
+            return original(wire, ctx, arm)
+
+        from unittest.mock import patch
+
+        with patch.object(dialogue52, "compose", record):
+            server.send(db, s["cid"], "V5.2", "quanto sairia?", "synthetic")
+        ctx = seen[0]
+        assert len(ctx.history) == 2
+        msg = SimpleNamespace(body="quanto sairia?")
+        req = response_request(
+            msg,
+            ctx,
+            model=server.LUNA,
+            reasoning_effort="low",
+            max_output_tokens=1024,
+            optimize_native=True,
+        )
+        assert original(req, ctx, "V5.2") == salon.calls[-1]
+        t = server.state(db, s["cid"])["turns"][-1]
+        assert t["answer"] == offers52.rows(ctx)["P11"]
+        assert "a partir de" in t["answer"] and "480" in t["answer"]
+        assert len(salon.calls) == 2 and t["trace"]["revision"] == dialogue52.REVISION
+
+
+def test_budget_echo_is_not_a_commercial_offer(salon):  # noqa: F811
+    with closing(server.connect()) as db:
+        salon.offers = ["P11"]
+        salon.reply = "O valor mínimo passa do seu orçamento de R$ 300."
+        s = simulate(db, salon, "V5.2", ["meu orçamento é 300. rola?"])
+        assert "480" in s["turns"][0]["answer"] and "300" not in s["turns"][0]["answer"]
+        salon.reply = "Consigo fazer por R$ 300."
+        assert simulate(db, salon, "V5.2", ["tenho 300"])["turns"][0]["issue"]
+
+
+def test_conflict_without_inference(salon, monkeypatch):  # noqa: F811
+    profile = server.Copy("V5.2")
+    profile.document.conflicts.append(SourceConflict(id="1", description="dois preços"))
+    monkeypatch.setattr(server, "Copy", lambda v: profile)
+    with closing(server.connect()) as db:
+        s = simulate(db, salon, "V5.2", ["quanto custa?"])
+        assert not salon.calls and s["turns"][0]["issue"]
+
+
+def test_duplicate_lot_claim_and_delta_commit(salon):  # noqa: F811
+    with closing(server.connect()) as db:
+        cid = claim(db, "scenario", "D")
+        with pytest.raises(ValueError):
+            claim(db, "scenario", "D")
+        salon.changes = [
+            dict(pessoa="cliente", servico="corte", estado="interesse", trecho="corte")
+        ]
+        server.send(db, cid, "D", "quero corte", "synthetic")
+    with closing(server.connect()) as db:
+        salon.changes = [
+            dict(pessoa="cliente", servico="corte", estado="cancelado", trecho="corte")
+        ]
+        salon.reply = "Já agendei seu corte."
+        server.send(db, cid, "D", "desisti do corte", "synthetic")
+        rows = db.execute("select trace from turns where chat=? order by rowid", (cid,)).fetchall()
+        assert json.loads(rows[1][0])["prior"] == [["cliente", "corte", "interesse"]]
+        assert not json.loads(rows[1][0]).get("changes")

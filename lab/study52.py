@@ -59,7 +59,14 @@ def populate(db, cid, version, prefix):
             for line in prefix:
                 double.reply = PREFIX[line]
                 # Only the visible prefix is shared, never artificial model notes.
-                server.send(fake, cid, version, line, "synthetic", client_factory=double.client)
+                server.send(
+                    fake,
+                    cid,
+                    "B" if version in {"E", "V5.2"} else version,
+                    line,
+                    "synthetic",
+                    client_factory=double.client,
+                )
                 t = fake.execute("select * from turns order by rowid desc limit 1").fetchone()
                 if t["answer"] != PREFIX[line] or t["issue"]:
                     raise ValueError((line, t["answer"]))
@@ -96,11 +103,19 @@ def turn(db, version, cid, line):
     return t
 
 
-def run(db, arm, name, lines, *, replay=False):
-    version = VERSIONS[arm]
+def claim(db, name, version):
+    db.execute("BEGIN IMMEDIATE")
     if db.execute("select 1 from chats where name=?", (name,)).fetchone():
+        db.rollback()
         raise ValueError("Já iniciado. Inspecione o diário antes de repetir.")
     cid = server.create(db, name, version)
+    db.commit()
+    return cid
+
+
+def run(db, arm, name, lines, *, replay=False):
+    version = VERSIONS[arm]
+    cid = claim(db, name, version)
     print(name, version, flush=True)
     if replay and len(lines) > 1:
         populate(db, cid, version, lines[:-1])

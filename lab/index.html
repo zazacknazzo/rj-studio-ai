@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="pt-BR" data-lab="livia-5.1">
+<html lang="pt-BR" data-lab="livia-5.2">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <link rel="icon" href="data:," />
-    <title>Lívia V5.1 · Laboratório RJ Studio</title>
+    <title>Lívia V5.2 · Laboratório RJ Studio</title>
     <style>
       :root {
         color-scheme: light;
@@ -843,7 +843,7 @@
       <div class="row brand">
         <div class="logo" aria-hidden="true">L</div>
         <div>
-          <strong>Lívia<span class="edition">V5.1</span></strong>
+          <strong>Lívia<span class="edition">V5.2</span></strong>
           <small>RJ Studio · Laboratório</small>
         </div>
         <button id="hide" class="mobile" aria-label="Fechar menu">Fechar</button>
@@ -854,7 +854,7 @@
       <div id="stats"></div>
     </aside>
     <main>
-      <nav aria-label="Laboratório Lívia V5.1">
+      <nav aria-label="Laboratório Lívia V5.2">
         <button id="mobile" aria-label="Abrir histórico e orçamento" class="mobile">
           <svg
             aria-hidden="true"
@@ -875,7 +875,7 @@
           Comparar<span class="wide"> A/B</span>
         </button>
         <button id="resultsNav">Resultados</button>
-        <span class="local"><i class="dot"></i>Laboratório local · Sem WhatsApp</span>
+        <span class="local"><i class="dot"></i>Dados fictícios · Sem WhatsApp</span>
       </nav>
       <div id="notice" role="status"></div>
       <section id="chat" aria-label="Conversa de teste">
@@ -886,13 +886,13 @@
           </div>
           <div class="row picker">
             <select id="version" aria-label="Versão da Lívia" title="Versão para o próximo envio">
-              <option selected>V5.1</option>
+              <option selected>V5.2</option>
+              <option>V5.1</option>
               <option>V5</option>
               <option>V4.2</option>
             </select>
             <select id="model" aria-label="Modelo da OpenAI" title="Modelo para o próximo envio">
               <option value="gpt-6-luna">Luna</option>
-              <option value="gpt-6.1-sol">Sol · referência</option>
             </select>
             <button id="reset" title="Manter o original e começar uma conversa vazia">
               Reiniciar
@@ -929,8 +929,8 @@
             <div class="label" id="emptyLabel"></div>
             <h1>Converse com a Lívia</h1>
             <p>
-              Escreva como uma cliente do salão. Use Comparar para testar as duas versões com
-              a mesma mensagem.
+              Use apenas dados fictícios. Os preços e o endereço são de teste. Em Comparar,
+              avalie duas respostas sem ver qual versão escreveu cada uma.
             </p>
           </div>
           <div id="thread" class="content" role="log" aria-label="Histórico da conversa"></div>
@@ -996,8 +996,8 @@
       "use strict";
       const $ = (id) => document.getElementById(id);
       const LUNA = "gpt-6-luna";
-      const CANDIDATE = "V5.1";
-      const A_B = [CANDIDATE, "V5"];
+      const CANDIDATE = "V5.2";
+      const A_B = [CANDIDATE, "V5.1"];
       const modelName = (id) => ({ [LUNA]: "Luna", "gpt-6.1-sol": "Sol" })[id] || "—";
       const money = (n, d = 4) => "R$ " + ((n || 0) / 1e6).toFixed(d).replace(".", ",");
       const decimal = (n) => n.toFixed(2).replace(".", ",");
@@ -1134,7 +1134,7 @@
           return "Conversa interrompida. Reinicie para testar outro cenário.";
         if (!state.ready) return "Conexão com a OpenAI indisponível. Confira a configuração local.";
         if (!state.valid) return "Tarifas vencidas. Revise o orçamento antes de continuar.";
-        if (state.used >= state.cap) return "Saldo experimental esgotado.";
+        if (state.available <= 0) return "Saldo experimental esgotado.";
         return "";
       }
       function sync(data) {
@@ -1146,7 +1146,7 @@
         $("title").textContent = chat.name + " · " + chat.id.slice(0, 6);
         const count = sum(state.turns, "calls");
         $("info").textContent =
-          money(sum(state.turns, "cost")) +
+          (chat.version === CANDIDATE ? state.revision + " · " : "") + money(sum(state.turns, "cost")) +
           " · " +
           count +
           (count === 1 ? " chamada" : " chamadas");
@@ -1168,27 +1168,23 @@
         });
         $("list").replaceChildren(...list);
         const bar = el("progress");
-        bar.max = state.cap || 1;
-        bar.value = state.used;
+        bar.max = state.mission_cap || 1;
+        bar.value = state.mission;
         bar.setAttribute("aria-label", "Consumo do orçamento experimental");
         $("stats").replaceChildren(
           el(
             "div",
             "row between",
-            "Saldo de testes",
-            el("b", "", money(state.cap - state.used, 4)),
+            "Disponível na missão",
+            el("b", "", money(state.available, 4)),
           ),
           bar,
-          el("small", "", money(state.used) + " de " + money(state.cap, 2) + " usados"),
-          el("small", "", "Estimativas com margem e reservas."),
+          el("small", "", money(state.mission) + " de " + money(state.mission_cap, 2) + " usados"),
+          el("small", "", "Inclui lotes, testes manuais e reservas."),
         );
         const reason = blockReason();
         $("send").disabled = $("draft").disabled = !!reason;
-        $("blocked").textContent =
-          reason ||
-          (chat.model !== LUNA
-            ? "Sol selecionado. O próximo envio usa a tarifa mais alta da referência."
-            : "");
+        $("blocked").textContent = reason;
       }
       async function act(op = "state", extra = {}) {
         if (busy) return false;
@@ -1359,7 +1355,7 @@
           return box;
         }
         const line = [
-          t.version,
+          tr.revision || t.version,
           modelName(m.model || tr.model),
           seconds(t.ms),
           money(t.cost) + (!tr.settled && t.cost ? " reservado" : ""),
@@ -1604,7 +1600,7 @@
         const form = el(
           "form",
           "card stack",
-          el("h2", "", "Novo par com Luna · V5 e V5.1"),
+          el("h2", "", "Novo par com Luna · V5.1 e V5.2"),
           text(
             "As duas versões recebem a mesma mensagem e o mesmo histórico da conversa " +
               chat.name +
@@ -1656,7 +1652,7 @@
         sheet.replaceChildren(
           el("h1", "", "Comparação cega"),
           text(
-            "Luna · V5 e V5.1 em ordem aleatória. Vote para revelar as versões. Cada pessoa vota uma vez por par. Só consulte o outro perfil depois que os dois votarem.",
+            "Luna · V5.1 e V5.2 em ordem aleatória. Vote para revelar as versões. Cada pessoa vota uma vez por par. Só consulte o outro perfil depois que os dois votarem.",
             "small",
           ),
           chooseReviewer(),
@@ -1695,7 +1691,7 @@
         );
         section.append(
           text(
-            "Só os pares de V5 e V5.1 da revisão atual entram nas notas. Os anteriores ficam no histórico.",
+            "Só os pares de V5.1 e V5.2 da revisão atual entram nas notas. Os anteriores ficam no histórico.",
             "small",
           ),
         );
@@ -1853,25 +1849,13 @@
         name.placeholder = "Nome fictício ou cenário";
         modal(
           "Nova conversa",
-          "Comece sem histórico, com V5.1 e Luna. O nome serve apenas para organizar seus testes.",
+          "Comece sem histórico, com V5.2 e Luna. O nome serve apenas para organizar seus testes.",
           [field("Nome opcional", name)],
           () => act("new", { body: name.value.trim(), version: CANDIDATE, model: LUNA }),
           "Criar conversa",
         );
       };
       $("reset").onclick = () => act("new", { body: chat.name });
-      $("model").onchange = () => {
-        const model = $("model").value;
-        if (model === LUNA) return act("model", { model });
-        $("model").value = chat.model;
-        modal(
-          "Usar Sol como referência?",
-          "A próxima mensagem e as seguintes usarão Sol nesta conversa. A tarifa é mais alta. Você pode voltar para Luna a qualquer momento.",
-          [],
-          () => act("model", { model }),
-          "Usar Sol",
-        );
-      };
       $("version").onchange = () => act("version", { version: $("version").value });
       $("draft").oninput = resize;
       $("draft").onkeydown = (e) => {

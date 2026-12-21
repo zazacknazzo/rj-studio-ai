@@ -4,12 +4,14 @@ import json
 import re
 from dataclasses import replace
 
-from rj_studio_ai.conversation_context import ConversationContextLimits
+import offers52
+
+from rj_studio_ai.conversation_context import ConversationContextLimits, ConversationContextTooLarge
 from rj_studio_ai.conversational_surface import normalized
 from rj_studio_ai.native_factual_guard import _mentions
 from rj_studio_ai.operational_intelligence import VersionedContext
 
-REVISION = "RJ-5.2.0"
+REVISION = "RJ-5.2.1"
 ARMS = {"B", "C", "D", "E", "V5.2"}
 
 VOICE = """Você é Lívia, da recepção de {business}. Converse em português brasileiro pelo
@@ -68,16 +70,24 @@ class Context:
         ctx = self.builder.build(**kwargs)
         doc = self.profile.document
         if any(not c.resolved or not c.resolution.strip() for c in doc.conflicts):
-            raise ValueError("unresolved publication")
+            raise ConversationContextTooLarge("unresolved publication")
         approved = {f.id: f for f in doc.facts if f.status == "approved"}
         if any(not set(f.mandatory_policy_ids) <= approved.keys() for f in approved.values()):
-            raise ValueError("missing policy")
+            raise ConversationContextTooLarge("missing policy")
+        if (
+            sum(len(f.context_text().encode()) for f in approved.values()) > 18000
+            or ctx.response_mode != "llm"
+            or not ctx.business_name
+        ):
+            raise ConversationContextTooLarge("review publication")
         return replace(ctx, knowledge=tuple(approved.values()), recent_knowledge=())
 
 
 def compose(wire, ctx, arm):
     if ctx.response_mode != "llm" or not ctx.business_name:
         raise ValueError("published native profile required")
+    if arm in ("E", "V5.2"):
+        return offers52.compose(wire, ctx, revised=arm == "V5.2")
     facts = [
         f.context_text() if f.requires_human_consultation or f.mandatory_policy_ids else f.statement
         for f in ctx.knowledge

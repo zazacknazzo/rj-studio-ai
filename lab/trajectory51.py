@@ -75,8 +75,9 @@ def check_wire(wire, prior, body, trace):
         if content
     ]
     assert visible[-1] == ("user", body)
-    assert visible[:-1] == expected[-12:] and len(visible) - 1 == trace["history"]
-    assert bool(trace["incomplete"]) == (len(expected) > 12)
+    limit = 20 if trace.get("arm") == "V5.2" else 12
+    assert visible[:-1] == expected[-limit:] and len(visible) - 1 == trace["history"]
+    assert bool(trace["incomplete"]) == (len(expected) > limit)
 
 
 def exercise(case, version, adaptive, totals):
@@ -185,6 +186,6 @@ if __name__ == "__main__":
     sys.addaudithook(offline)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--group", required=True, choices=("dev", "reserva"))
-    parser.add_argument("--version", default="V5.1", choices=("V5.1", "V5"))
+    parser.add_argument("--version", default="V5.1", choices=("V5.1", "V5", "V5.2"))
     args = parser.parse_args()
     print(json.dumps(run(args.group, args.version), indent=2))

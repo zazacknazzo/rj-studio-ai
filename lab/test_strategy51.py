@@ -42,11 +42,11 @@ def test_price_scope():
 
 
 def test_one_wire_per_turn(lab):  # noqa: F811
-    st = call("new")
+    st = call("new", version="V5.1")
     assert st["chats"][0]["version"] == "V5.1"
     for text in ("oi", "quero fazer luzes e corte, talvez escova", "na verdade só corte"):
         prev = st["turns"][-1]["id"] if st["turns"] else ""
-        st = call("send", cid=st["cid"], body=text, tid=prev)
+        st = call("send", cid=st["cid"], body=text, tid=prev, version="V5.1")
         turn = st["turns"][-1]
         trace = turn["trace"]
         assert "proposal" not in trace

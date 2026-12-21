@@ -18,6 +18,7 @@ import delta52
 import dialogue52
 import historical
 import interests
+import offers52
 import price_pairs
 import rj_profile
 import salon52
@@ -195,6 +196,8 @@ class Meter(OpenAIReplyGenerator):
     def _native_proposal(self, proposal):
         if self.trace.get("arm") == "D" and isinstance(proposal, dict):
             self.changes = delta52.supported(proposal.pop("mudancas", []), self.current)
+        if self.trace.get("arm") in ("E", "V5.2") and isinstance(proposal, dict):
+            self.offers = proposal.pop("precos", [])
         return super()._native_proposal(proposal)
 
     def _submit(self, wire, context, remaining_budget, message):
@@ -268,6 +271,16 @@ class Meter(OpenAIReplyGenerator):
             result = super()._submit(wire, context, remaining_budget, message)
             metric = result.metric
             self.trace["proposal"] = result.decision.model_dump(mode="json")
+            if arm in ("E", "V5.2"):
+                self.trace["offers"] = self.offers
+                try:
+                    decision = offers52.assemble(
+                        result.decision, self.offers, context, message.body
+                    )
+                except ValueError as error:
+                    self.trace["veto"] = str(error)
+                    raise GenerationFailure("profile_veto", metric) from error
+                result = replace(result, decision=decision)
             if "revision" in self.trace:
                 kept = trim_invitation(result.decision.reply_text, self.trace["summary"])
                 if kept != result.decision.reply_text:
@@ -286,7 +299,10 @@ class Meter(OpenAIReplyGenerator):
             notes = self.trace.get("summary", {})
             if (self.trace.get("plan") or arm) and (
                 price_pairs.mismatch(result.decision.reply_text, context)
-                or (arm and dialogue52.wrong_service(result.decision.reply_text, context))
+                or (
+                    arm in {"B", "C", "D"}
+                    and dialogue52.wrong_service(result.decision.reply_text, context)
+                )
             ):
                 self.trace["veto"] = "wrong_table_option"
                 raise GenerationFailure("profile_veto", metric)
@@ -377,7 +393,7 @@ def state(db, cid):
         )
     ]
     if not chats:
-        return state(db, create(db, "Cliente", "V5.1"))
+        return state(db, create(db, "Cliente", "V5.2"))
     cid = cid or chats[0]["id"]
     chat = next((c for c in chats if c["id"] == cid), None)
     if not chat:
@@ -418,6 +434,8 @@ def state(db, cid):
         turns=turns,
         cid=cid,
         ready=(resources() / "key").exists(),
+        revision=dialogue52.REVISION,
+        mission_cap=MISSION_CAP,
         **budget(db),
     )
 
@@ -440,9 +458,9 @@ class Action(BaseModel):
     ] = "state"
     model: Model = LUNA
     cid: str = Field(default="", pattern="^([a-f0-9]{32})?$")
-    version: Literal["Baseline", "V1", "V2", "V3", "V3.1", "V4", "V4.1", "V4.2", "V5", "V5.1"] = (
-        "V5.1"
-    )
+    version: Literal[
+        "Baseline", "V1", "V2", "V3", "V3.1", "V4", "V4.1", "V4.2", "V5", "V5.1", "V5.2"
+    ] = "V5.2"
     body: str = Field(default="", max_length=1000)
     tid: str = Field(default="", pattern="^([a-f0-9]{32})?$")
     vote: Literal[-1, 0, 1] = 0
@@ -708,9 +726,9 @@ def compare(db, a, s):
     pid = uuid4().hex
     db.execute(
         "insert into comparisons values(?,?,?,?,?,NULL)",
-        (pid, a.cid, a.tid, body, json.dumps(history[-6:])),
+        (pid, a.cid, a.tid, body, json.dumps(history[-10:])),
     )
-    db.execute("insert into pair_revisions values(?,?)", (pid, strategy51.REVISION))
+    db.execute("insert into pair_revisions values(?,?)", (pid, dialogue52.REVISION))
     before = db.execute("select coalesce(sum(calls),0) from turns").fetchone()[0]
     try:
         generate_pair(db, a, s, body, history, key, pid)
@@ -727,7 +745,7 @@ def compare(db, a, s):
 
 def generate_pair(db, a, s, body, history, key, pid):
     answers = {}
-    versions = ["V5", "V5.1"]
+    versions = ["V5.1", "V5.2"]
     secrets.SystemRandom().shuffle(versions)
     for version in versions:
         clone = uuid4().hex
@@ -782,12 +800,12 @@ def pairs(db, a):
         b = db.execute(
             "select * from ballots where pid=? and reviewer=?", (r["pid"], a.reviewer)
         ).fetchone()
-        versions = ["V5.1", "V5"] if b["flip"] else ["V5", "V5.1"]
         answers = json.loads(r["answers"])
+        versions = sorted(answers, reverse=bool(b["flip"]))
         result.append(
             dict(
                 pid=r["pid"],
-                current=r["revision"] == strategy51.REVISION,
+                current=r["revision"] == dialogue52.REVISION,
                 revision=(r["revision"] or "anterior") if b["winner"] else None,
                 body=r["body"],
                 history=json.loads(r["history"]),
@@ -804,6 +822,8 @@ def pairs(db, a):
 @app.post("/api")
 def api(a: Action):
     with lock, closing(connect()) as db:
+        if resources() != ROOT and a.model != LUNA:
+            raise HTTPException(403, "Apenas Luna nesta missão.")
         cid = a.cid
         body = a.body.strip()
         if a.op in ("judge", "pairs"):
