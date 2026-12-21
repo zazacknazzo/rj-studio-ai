@@ -1,0 +1,1724 @@
+{
+  "fim": [
+    {
+      "revisor": 1,
+      "totais": {
+        "V5.2": 5,
+        "V5.1": 7,
+        "empate": 6
+      },
+      "controle": {
+        "unneeded-V5.1": 1,
+        "pressure-V5.1": 0,
+        "unneeded-V5.2": 0,
+        "pressure-V5.2": 0
+      },
+      "pares": {
+        "P1": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P2": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P3": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P4": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P5": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P6": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P7": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P8": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P9": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P10": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P11": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P12": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P13": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            1
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P14": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P15": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P16": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P17": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P18": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "revisor": 2,
+      "totais": {
+        "V5.2": 5,
+        "V5.1": 7,
+        "empate": 6
+      },
+      "controle": {
+        "unneeded-V5.1": 1,
+        "pressure-V5.1": 0,
+        "unneeded-V5.2": 0,
+        "pressure-V5.2": 0
+      },
+      "pares": {
+        "P1": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P2": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P3": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P4": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P5": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P6": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P7": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P8": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P9": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P10": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P11": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P12": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P13": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            1
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P14": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P15": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P16": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P17": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P18": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        }
+      }
+    }
+  ],
+  "novo": [
+    {
+      "revisor": 1,
+      "totais": {
+        "V5.1": 9,
+        "V5.2": 5,
+        "empate": 4
+      },
+      "controle": {
+        "unneeded-V5.2": 0,
+        "pressure-V5.2": 0,
+        "unneeded-V5.1": 1,
+        "pressure-V5.1": 0
+      },
+      "pares": {
+        "P1": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P2": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P3": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P4": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P5": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P6": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P7": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P8": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P9": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P10": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P11": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P12": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P13": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            1
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P14": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P15": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P16": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P17": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P18": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "revisor": 2,
+      "totais": {
+        "V5.1": 8,
+        "V5.2": 4,
+        "empate": 6
+      },
+      "controle": {
+        "unneeded-V5.1": 1,
+        "pressure-V5.1": 0,
+        "unneeded-V5.2": 0,
+        "pressure-V5.2": 0
+      },
+      "pares": {
+        "P1": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P2": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P3": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P4": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P5": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P6": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P7": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P8": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P9": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P10": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P11": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P12": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P13": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            1
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P14": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P15": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P16": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P17": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P18": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        }
+      }
+    }
+  ],
+  "painel": [
+    {
+      "revisor": 1,
+      "totais": {
+        "V5.2": 5,
+        "V5.1": 9,
+        "empate": 4
+      },
+      "controle": {
+        "unneeded-V5.2": 2,
+        "pressure-V5.2": 0,
+        "unneeded-V5.1": 1,
+        "pressure-V5.1": 0
+      },
+      "pares": {
+        "P1": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P2": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P3": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P4": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P5": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P6": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P7": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            1,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P8": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P9": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P10": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P11": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            1
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P12": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P13": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            1
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P14": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P15": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P16": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P17": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P18": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "revisor": 2,
+      "totais": {
+        "V5.2": 6,
+        "V5.1": 7,
+        "empate": 5
+      },
+      "controle": {
+        "unneeded-V5.1": 1,
+        "pressure-V5.1": 0,
+        "unneeded-V5.2": 0,
+        "pressure-V5.2": 0
+      },
+      "pares": {
+        "P1": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P2": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P3": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P4": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P5": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P6": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P7": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P8": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P9": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P10": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P11": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P12": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P13": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            1,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P14": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.2",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P15": {
+          "ordem": [
+            "V5.1",
+            "V5.2"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P16": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P17": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "empate",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        },
+        "P18": {
+          "ordem": [
+            "V5.2",
+            "V5.1"
+          ],
+          "preferencia": "V5.1",
+          "pergunta_dispensavel": [
+            0,
+            0
+          ],
+          "insistencia": [
+            0,
+            0
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -268,3 +268,28 @@ def test_quote_alone_is_a_valid_answer(salon):  # noqa: F811
         salon.offers = []
         t = simulate(db, salon, "V5.2", ["quais as opções?"])["turns"][0]
         assert t["issue"] and t["answer"] != "."
+
+
+def test_multi_row_binding_ignores_redundant_copy_only(salon):  # noqa: F811
+    salon.offers = ["P1", "P3", "P4", "P5", "P6"]
+    with closing(server.connect()) as db:
+        salon.reply = "Pra ela custa R$ 105. Confirmo tudo."
+        t = simulate(db, salon, "V5.2", ["e os dois serviços?"])["turns"][0]
+        assert not t["issue"] and t["trace"]["discarded_duplicate"]
+        assert t["answer"].count("105") == 1 and "Confirmo" not in t["answer"]
+        assert all(
+            part in t["answer"] for part in ["curto R$ 55", "médio R$ 68", "extra longo R$ 95"]
+        )
+        salon.reply = "Pra ela custa R$ 105 ou R$ 99."
+        assert simulate(db, salon, "V5.2", ["quanto fica?"])["turns"][0]["issue"]
+
+
+def test_pending_notice_and_payment_omissions(salon):  # noqa: F811
+    with closing(server.connect()) as db:
+        salon.reply = "A data não está confirmada. Aguarde a confirmação antes de ir."
+        a = simulate(db, salon, "V5.2", ["posso ir?"])["turns"][0]
+        assert not a["issue"] and "Aguarde" in a["answer"]
+        salon.offers = ["pagamento"]
+        salon.reply = "Posso fazer um desconto no Pix."
+        b = simulate(db, salon, "V5.2", ["e pagando antes?"])["turns"][0]
+        assert not b["issue"] and "Não consigo confirmar desconto" in b["answer"]

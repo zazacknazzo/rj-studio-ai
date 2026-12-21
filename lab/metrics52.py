@@ -29,6 +29,7 @@ GROUPS = (
     "short",
     "bound",
     "full",
+    "render",
 )
 
 
@@ -42,7 +43,7 @@ def read():
                   order by t.rowid"""):
             name = r["name"]
             if not re.fullmatch(
-                r"(?:first|dev|adaptive|final|release|rc|ready|check|short|bound|full)-[A-F]-(?:P\d+|[HM]\d+)",
+                r"(?:first|dev|adaptive|final|release|rc|ready|check|short|bound|full|render)-[A-F]-(?:P\d+|[HM]\d+)",
                 name,
             ):
                 raise ValueError("unreviewed dataset")

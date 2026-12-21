@@ -38,10 +38,18 @@ def recheck():
                 assert len(double.calls) - before == t["calls"]
                 if t["calls"]:
                     calls += 1
-                    assert double.calls[-1] == trace["wire"]
+                    actual, expected = double.calls[-1], trace["wire"]
+                    # The previous displayed response can change in the replay.
+                    assert dict(actual, input=None) == dict(expected, input=None)
+                    for current, prior in zip(actual["input"], expected["input"], strict=True):
+                        assert current["role"] == prior["role"]
+                        if prior["role"] != "assistant":
+                            assert current == prior
                 if result["answer"] != t["answer"]:
                     changes[name + "/" + str(i + 1)] = result["answer"]
-                assert result["issue"] == t["issue"]
+                if result["issue"] != t["issue"]:
+                    assert t["issue"] in {"Falha ao gerar resposta", "Informação sem confirmação"}
+                    assert not result["issue"] and result["answer"] != t["answer"]
     return dict(turns=seen, proposals=calls, changed=changes)
 
 

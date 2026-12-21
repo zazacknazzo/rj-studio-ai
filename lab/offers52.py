@@ -152,15 +152,26 @@ def compose(wire, ctx, *, revised):
     return wire
 
 
-def condition(text):
-    """Publish a conditional rate, never classify a customer's hair from a description."""
-    match = re.fullmatch(
-        r"(Escova(?: progressiva)?) para cabelo (.+?) fica em (R\$ [\d.,]+)\.", text
-    )
-    if not match:
-        return text
-    service, category, amount = match.groups()
-    return f"Se for {category}, a {service.lower()} fica em {amount}."
+def lines(selected):
+    """Coalesce consecutive alternatives from one table without inferring a band."""
+    from itertools import groupby
+
+    def table(row):
+        hit = re.fullmatch(
+            r"(Escova(?: progressiva)?) para cabelo (.+?) fica em (R\$ [\d.,]+)\.", row
+        )
+        return (hit[1], hit[2], hit[3]) if hit else (None, row, None)
+
+    for label, group in groupby(map(table, selected), key=lambda entry: entry[0]):
+        values = list(group)
+        if not label:
+            yield from (entry[1] for entry in values)
+        elif len(values) == 1:
+            _, size, amount = values[0]
+            yield f"Se for {size}, a {label.lower()} fica em {amount}."
+        else:
+            options = [f"{size} {amount}" for _, size, amount in values]
+            yield f"{label} por comprimento, " + ", ".join(options[:-1]) + " e " + options[-1] + "."
 
 
 def policy_boundary(text, refs):
@@ -187,6 +198,10 @@ def policy_boundary(text, refs):
         value,
     ):
         return "A equipe precisa confirmar em qual faixa de comprimento se encaixa."
+    # Replace the entire ambiguous denial with approved pending policy. Never pass
+    # an alleged confirmation or suppress a mandatory handoff.
+    if "agenda" in refs and "nao esta confirmad" in value and "aguarde a confirmacao" in value:
+        return refs["agenda"] + " Aguarde a confirmação antes de ir."
     if "agenda" in refs and re.fullmatch(
         r"(?:a )?(?:disponibilidade|reserva|vaga)(?: e a reserva)? (?:ainda nao esta|"
         r"precisam? ser) confirmad[ao]s?(?: pela equipe)?[.!]?|"
@@ -237,9 +252,19 @@ def assemble(decision, keys, ctx, body="", *, revised=True, audit=None):
         and "pagamento" in keys
         and re.search(r"\b(?:cartao|credito|debito|dinheiro|pix|cadastro)\b", normalized(free))
     ):
-        free = ""
+        free = "Não consigo confirmar desconto." if "desconto" in normalized(free) else ""
         if audit is not None:
             audit["policy_replaced"] = True
+    # Discard a redundant optional gloss as a unit. Never emit a numeric claim
+    # from that field or use it to choose a reference. Unknown amounts still veto.
+    if revised and keys and (mentions := list(_mentions(normalized(free)))):
+        selected_money = {
+            (c, v) for k in keys for _, c, v in _mentions(normalized(offers[k])) if v is not None
+        }
+        if all((c, v) in selected_money for _, c, v in mentions):
+            free = ""
+            if audit is not None:
+                audit["discarded_duplicate"] = True
     if issue := unsupported(free, ctx, body):
         raise ValueError(issue)
     # The same published notice is often selected on each turn of one exchange.
@@ -251,7 +276,11 @@ def assemble(decision, keys, ctx, body="", *, revised=True, audit=None):
         keys = [k for k in keys if k != "agenda"]
         if audit is not None:
             audit["repeated_policy"] = True
-    selected = [condition(offers[k]) if revised else offers[k] for k in dict.fromkeys(keys)]
+    selected = [offers[k] for k in dict.fromkeys(keys)]
+    if revised:
+        selected = list(lines(selected))
+        if selected and free.endswith(":"):
+            free = free[:-1].rstrip() + "."
     text = " ".join(dict.fromkeys(selected + [free])).strip()
     if not text or len(text) > 800:
         raise ValueError("invalid_surface")

@@ -1,3 +1,17 @@
+# Laboratório isolado · #36
+
+Use `../env/bin/python lab/control.py start` nesta worktree para abrir a Lívia V5.2 com Luna em [127.0.0.1:58769](http://127.0.0.1:58769/#nova). O atalho privado foi gerado para esta instalação. Os comandos stop, restart e serve afetam apenas o processo desta pasta. Use sempre dados fictícios. O perfil é o cadastro 5201 em salon52.py. As versões antigas continuam acessíveis pelo seletor do laboratório no mesmo cadastro de teste.
+
+O diretório privado irmão tem modo 0700. O link shared aponta para os recursos experimentais privados já autorizados. A aplicação usa a chave, o teto e o contador, nunca os diálogos do laboratório anterior. O contador soma o uso de V5.2 do aplicativo e dos lotes. Não duplique ou substitua esse estado. Sem saldo, link, tarifa vigente ou reserva suficiente, a API fica indisponível.
+
+**Comparar** cria duas respostas em ordem aleatória no mesmo contexto. Cada uma custa uma chamada quando elegível. O voto revela os lados, admite empate e não aprova uma implantação. **Correções** guarda voto, edição e motivo localmente. Editar desfaz a aprovação anterior. Ramificar preserva a conversa original. Não há envio a clientes, agenda, análise de mídia ou aprendizado automático com as correções.
+
+[Handoff e comandos](../docs/handoffs/TICKET-36.md) · [Resultados](../docs/evals/livia36/README.md) · [Arquitetura](../docs/decisions/0042-livia-conversacao.md)
+
+## Histórico de outras worktrees
+
+As portas, fontes, modelos e comandos abaixo descrevem versões anteriores.
+
 # Laboratório isolado · #35
 
 Executar na raiz da worktree com Python 3.14 e dependências do handoff. O diretório privado irmão, modo 0700, contém o estado do novo servidor e o link local shared para os recursos experimentais já autorizados (publicação, chave, teto e contador legado). Não copiar para Git. Usar python lab/control.py start, stop ou restart. Apenas loopback na porta 58767. O atalho abre uma conversa nova. As originais V4.2 e V5 permanecem independentes. A entrada abre V5.1 com Luna. [Diagnóstico e limites da candidata](../docs/evals/livia35/v51/README.md).
