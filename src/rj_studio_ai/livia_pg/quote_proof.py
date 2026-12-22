@@ -44,8 +44,55 @@ def _index(sources):
     return lookup
 
 
+def _variant_check(totals, sources):
+    """Expose the selected labels. Check overlapping labels only on a single quoted choice."""
+    items = [part for group in totals for part in group["parts"]]
+    counts = Counter()
+    for item in items:
+        counts[item["service"]] += item["qty"]
+    question = sources.get("customer", "")
+    for part in items:
+        service = part["service"]
+        variants = Price.model_validate(sources[service]["price"]).variants
+        chosen = next((v for v in variants if v.id == part["id"]), None)
+        if chosen is None:
+            continue
+        part["variant"] = chosen.name
+        if counts[service] != 1 or not isinstance(question, str):
+            continue
+        # Match whole names longest first. A shorter name inside a longer name
+        # is not an independent mention. Do not infer a label from a paraphrase.
+        names = {v.name.casefold(): v for v in variants}
+        pattern = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+        labels = re.compile(r"(?<!\w)(?:" + pattern + r")(?!\w)")
+        hits = labels.findall(question.casefold())
+        if not hits:
+            # A follow-up may only ask to split the total. Use a unique prior
+            # label from the customer's own words, never an assistant guess.
+            hits = list(
+                {
+                    label
+                    for key, text in sources.items()
+                    if key.startswith("history:") and isinstance(text, str)
+                    for label in labels.findall(text.casefold())
+                }
+            )
+        if len(hits) != 1 or hits[0] == chosen.name.casefold():
+            continue
+        exact = names[hits[0]]
+        a, b = sorted((chosen.name.casefold(), hits[0]), key=len)
+        if not re.search(r"(?<!\w)" + re.escape(a) + r"(?!\w)", b):
+            continue
+        part["literal_match"] = dict(id=exact.id, name=exact.name, cents=exact.cents)
+        return (
+            "A variante calculada só coincide em parte com a fala. Confira literal_match "
+            "e recalcule pelo nome exato. Não use o total anterior. Se há dúvida, esclareça."
+        )
+    return None
+
+
 def price_proof(
-    groups: list[list[str]], sources: dict, proposal: str
+    groups: list[list[str]], sources: dict, proposal: str, *, totals_only: bool = False
 ) -> tuple[dict | None, str | None]:
     """Check the author's explicitly quoted amounts. Leave meaning to the auditor."""
     # Planning a possible basket is not itself a price claim. Never turn
@@ -71,6 +118,8 @@ def price_proof(
         brl = f"R$ {total // 100}" + (f",{total % 100:02d}" if total % 100 else "")
         totals.append(dict(parts=parts, minimum=minimum, total_cents=total, brl=brl))
     proof = dict(currency="BRL", groups=totals)
+    if conflict := _variant_check(totals, sources):
+        return proof, conflict
     expected = Counter(t["total_cents"] for t in totals)
     quoted = Counter()
     for prefix in _BRL.finditer(proposal):
@@ -89,10 +138,11 @@ def price_proof(
             if (k == "customer" or k.startswith("history:")) and isinstance(text, str)
             for m in _NUMBER.finditer(text)
         }
-        # A separately mentioned component can be verified when it is an
-        # actual unit in the calculation (not any other published amount).
-        # The author still owns wording. The auditor checks attribution.
-        units = {part["unit_cents"] for group in totals for part in group["parts"]}
+        # A unit is not a group total. Only an itemized quote (or a legacy
+        # caller without a declared scope) can use unit prices independently.
+        units = set()
+        if not totals_only:
+            units = {part["unit_cents"] for group in totals for part in group["parts"]}
         # When discussing affordability, a difference is not a second fee.
         # Verify the arithmetic here. Only Luna 2 can judge whether the
         # reported number is actually a budget or a competing offer.

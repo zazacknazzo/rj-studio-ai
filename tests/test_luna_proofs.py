@@ -110,3 +110,51 @@ def test_distinct_literal_options_and_partial_withdrawal():
     fake = env | dict(pedido=a | dict(alternativas=["sábado às 15h"]))
     held, _ = turn([fake, fake], msg)
     assert not held["final"] and "appointment" not in held
+
+
+def test_time_and_stale_basket_do_not_prompt_for_an_unsolicited_price():
+    draft = dict(
+        valores="sem_preco",
+        message="Você consegue depois das 16?",
+        calculo=[["cut"]],
+        pedido=None,
+    )
+    row, calls = turn([draft, draft | dict(calculo=[])], "Quero cortar, só depois das 16.")
+    feedback = json.loads(calls[2]["input"][-1]["content"])
+    assert "price_proof" not in feedback
+    assert "deixe calculo vazio" in feedback["correction"][0]["reason"]
+    assert row["final"] == draft["message"] and row["reaudit"]["approved"]
+    bad = draft | dict(message="Fica R$ 30.")
+    row, calls = turn([bad, bad], "Quanto fica o corte?")
+    assert row["status"] == "review" and not row["final"]
+    assert "price_proof" in json.loads(calls[2]["input"][-1]["content"])
+
+
+def test_explicit_quote_with_missing_currency_receives_the_verified_amount():
+    draft = dict(valores="total", message="Fica 150.", calculo=[["cut"]], pedido=None)
+    fixed = draft | dict(message="Fica R$ 100.")
+    row, calls = turn([draft, fixed], "Quanto fica o corte?")
+    feedback = json.loads(calls[2]["input"][-1]["content"])
+    assert feedback["price_proof"]["groups"][0]["total_cents"] == 10000
+    assert row["final"] == fixed["message"] and row["reaudit"]["approved"]
+
+
+@pytest.mark.parametrize("scope", ["total", "comparacao_pedida"])
+def test_quoted_components_require_an_itemized_request_or_their_own_group(scope):
+    draft = dict(
+        valores=scope,
+        message="R$ 170 ao todo. A escova é R$ 70.",
+        calculo=[["cut", "dry"]],
+        pedido=None,
+    )
+    full = draft | dict(message="Os dois ficam R$ 170.")
+    row, calls = turn([draft, full], "Até 200 consigo fazer os dois?")
+    assert len(calls) == 4 and row["final"] == full["message"]
+    assert row["calculation"]["original"]["error"]
+    assert row["reaudit"]["approved"]
+    asked = draft | dict(valores="separados_a_pedido")
+    row, calls = turn([asked], "E quanto é só a escova, de tudo isso?")
+    assert len(calls) == 2 and row["final"] == asked["message"]
+    options = draft | dict(valores="comparacao_pedida", calculo=[["cut", "dry"], ["dry"]])
+    row, calls = turn([options], "Quanto fica os dois ou só a escova?")
+    assert len(calls) == 2 and row["final"] == options["message"]

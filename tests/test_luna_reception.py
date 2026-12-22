@@ -20,7 +20,11 @@ def attempt(*orders):
     def call(purpose, wire):
         calls.append(wire)
         if purpose in ("generation", "correction"):
-            return json.dumps(dict(message=TEXT, pedido=orders[len(calls) // 2])), None
+            order = orders[len(calls) // 2]
+            if order is not None:
+                order = {"alternativas": []} | order
+            envelope = dict(valores="sem_preco", calculo=[], pedido=order, message=TEXT)
+            return json.dumps(envelope), None
         return json.dumps(dict(company="x", version="9", claims=[], approved=True)), None
 
     result = run_turn(
@@ -82,10 +86,40 @@ def test_no_handoff_for_missing_invented_or_assistant_only_details(bad):
         assert not body["evidence"]["sources"]["capabilities"]["operations"]
 
 
+def test_price_intent_is_required_only_on_the_author_wire():
+    row, calls = attempt(None)
+    schema = calls[0]["text"]["format"]["schema"]
+    assert list(schema["properties"]) == ["valores", "calculo", "pedido", "message"]
+    assert schema["required"] == list(schema["properties"])
+    intent = schema["properties"]["valores"]
+    assert "default" not in intent
+    assert set(intent["enum"]) == {
+        "sem_preco",
+        "total",
+        "separados_a_pedido",
+        "comparacao_pedida",
+    }
+    assert "valores" not in calls[1]["text"]["format"]["schema"]["properties"]
+    assert "sem_preco" not in str(calls[1])
+    assert row["final"] == TEXT
+
+
 def test_only_corrected_valid_request_is_retained():
-    row, calls = attempt(ORDER | dict(dia="sábado"), ORDER)
+    bad = ORDER | dict(dia="sábado", periodo="pela manhã", alternativas=["x" * 130])
+    row, calls = attempt(bad, ORDER)
     assert row["appointment"]["preferred_day"] == "Sexta"
     assert len(calls) == 4 and row["final"] == row["correction"]
+    feedback = json.loads(calls[2]["input"][-1]["content"])
+    (error,) = feedback["correction"]
+    assert error["category"] == "pedido"
+    assert error["trechos_invalidos"] == ["sábado", "pela manhã", "x" * 120]
+    assert "trechos_invalidos" not in calls[2]["instructions"]
+    before, after = [json.loads(w["input"][0]["content"]) for w in calls[1::2]]
+    assert "pedido" not in before
+    assert not before["evidence"]["sources"]["capabilities"]["operations"]
+    assert after["pedido"] == row["appointment"]
+    assert after["evidence"]["sources"]["capabilities"]["operations"] == ["pending_appointment"]
+    assert "trechos_invalidos" not in str(after)
 
 
 def test_audit_source_required_by_wire_and_by_server():
@@ -94,6 +128,14 @@ def test_audit_source_required_by_wire_and_by_server():
     schema = calls[1]["text"]["format"]["schema"]
     assert list(schema["properties"])[-1] == "approved"
     proof, unknown = schema["$defs"]["Claim"]["anyOf"]
+    for variant in (proof, unknown):
+        assert list(variant["properties"]) == [
+            "excerpt",
+            "category",
+            "references",
+            "reason",
+            "status",
+        ]
     assert set(proof["properties"]["status"]["enum"]) == {"supported", "contradicted"}
     assert proof["properties"]["references"]["minItems"] == 1
     assert unknown["properties"]["status"]["enum"] == ["unsupported"]

@@ -107,3 +107,45 @@ def test_difference_has_to_match_the_total_and_a_customer_number():
     assert price_proof([["cut", "long"]], sources, "R$ 170, passa R$ 21 do limite.")[1]
     assert price_proof([["cut", "long"]], CAT, "R$ 170, passa R$ 20 do limite.")[1]
     assert price_proof([["cut", "long"]], sources, "O total é R$ 20.")[1]
+
+
+def test_nested_variant_names_are_not_interchangeable():
+    cat = {
+        "service:brush": dict(
+            id="brush",
+            availability="available",
+            price=dict(
+                kind="variant",
+                variants=[
+                    dict(id="exact", name="Longo", cents=7000),
+                    dict(id="range", name="Longo a extra longo", cents=8000),
+                    dict(id="extra", name="Extra longo", cents=9000),
+                ],
+            ),
+        ),
+        **CAT,
+    }
+    basket = ["cut", "hand", "foot"]
+    talk = cat | dict(customer="corte e escova no cabelo LONGO, mão e pé pra minha mãe")
+    proof, error = price_proof([basket + ["range"]], talk, "R$ 270")
+    assert error and "literal_match" in error
+    part = proof["groups"][0]["parts"][-1]
+    assert part["variant"] == "Longo a extra longo"
+    assert part["literal_match"] == dict(id="exact", name="Longo", cents=7000)
+    assert not price_proof([basket + ["exact"]], talk, "R$ 260")[1]
+    for label, code, price in [
+        ("Extra longo", "extra", "R$ 90"),
+        ("Longo a extra longo", "range", "R$ 80"),
+    ]:
+        context = cat | dict(customer=label)
+        assert price_proof([["exact"]], context, "R$ 70")[1]
+        assert not price_proof([[code]], context, price)[1]
+    multiple = cat | dict(customer="uma no longo e outra no extra longo")
+    assert not price_proof([["exact", "extra"]], multiple, "R$ 160")[1]
+    history = cat | {"history:0": "cabelo longo", "customer": "e separado?"}
+    assert price_proof([["range"]], history, "R$ 80")[1]
+    assert not price_proof([["exact"]], history, "R$ 70")[1]
+    changed = history | {"customer": "agora é extra longo"}
+    assert not price_proof([["extra"]], changed, "R$ 90")[1]
+    assert not price_proof([["range"]], history | {"history:2": "extra longo"}, "R$ 80")[1]
+    assert not price_proof([["range"]], cat | {"assistant": "longo"}, "R$ 80")[1]
