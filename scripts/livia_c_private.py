@@ -65,7 +65,16 @@ def main():
         action="store_true",
         help="Somente com nova verba autorizada e LIVIA_TEST_API_KEY de teste",
     )
+    parser.add_argument(
+        "--limit-brl",
+        type=int,
+        choices=range(1, 11),
+        default=1,
+        help="Teto acumulado autorizado da cópia privada, em reais",
+    )
     args = parser.parse_args()
+    if args.limit_brl != 1 and not args.interactive:
+        parser.error("--limit-brl exige --interactive")
     os.umask(0o077)
     if cluster.LOCAL["host"] != "127.0.0.1" or cluster.LOCAL["port"] != 56442:
         raise SystemExit("Exige PostgreSQL isolado em LIVIA_PG_PORT=56442")
@@ -77,7 +86,9 @@ def main():
     if args.interactive:
         if not os.environ.get("LIVIA_TEST_API_KEY"):
             raise SystemExit("Credencial de teste ausente")
-        access = InteractiveAccess(company, email, lambda: os.environ["LIVIA_TEST_API_KEY"])
+        access = InteractiveAccess(
+            company, email, lambda: os.environ["LIVIA_TEST_API_KEY"], limit_brl=args.limit_brl
+        )
     uvicorn.run(
         app.create_app(ROOT, interactive=access),
         host="127.0.0.1",

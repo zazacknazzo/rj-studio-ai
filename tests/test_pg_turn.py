@@ -93,7 +93,7 @@ def test_turn(tmp_path, monkeypatch):
     password = secrets.token_urlsafe(18)
     with TestClient(create_app(root), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
         login(*(root / "admin.txt").read_text().splitlines())
-        post("admin/company", name="Teste", limit=20, paused=False, summary=True)
+        post("admin/company", name="Teste", limit=200, paused=False, summary=True)
         key = client.get("/api/admin").json()["companies"][0]["key"]
         for role in ["operator", "reader"]:
             post(
@@ -158,12 +158,14 @@ def test_turn(tmp_path, monkeypatch):
 
     # Same database, explicit session, intercepted provider. Free simulations must
     # neither spend test money nor restore already reserved paid attempts.
-    from rj_studio_ai.livia_pg.interactive import MAX_ATTEMPTS, InteractiveAccess
+    from rj_studio_ai.livia_pg.interactive import RESERVE_MICROBRL, InteractiveAccess
     from rj_studio_ai.providers.openai import OpenAIReplyGenerator
 
     paid = []
 
     async def intercepted(self, payload, remaining_budget):
+        if not paid:
+            assert 10 < remaining_budget <= 24
         paid.append(payload)
         output = prose
         if "text" in payload:
@@ -175,12 +177,14 @@ def test_turn(tmp_path, monkeypatch):
 
     monkeypatch.setattr(OpenAIReplyGenerator, "_request", intercepted)
     for count in [0, 2]:
-        access = InteractiveAccess(key, "operator@local.test", lambda: "synthetic")
+        access = InteractiveAccess(key, "operator@local.test", lambda: "synthetic", limit_brl=10)
         with TestClient(
             create_app(root, interactive=access), base_url=ORIGIN, headers={"Origin": ORIGIN}
         ) as client:
             login("operator@local.test", password)
-            assert get()["interactive"] == dict(remaining=MAX_ATTEMPTS - count, approved=False)
+            assert access.max_attempts * RESERVE_MICROBRL <= 10_000_000
+            assert (access.max_attempts + 1) * RESERVE_MICROBRL > 10_000_000
+            assert get()["interactive"] == dict(remaining=95 - count, approved=False, limit_brl=10)
             if not count:
                 assert (
                     client.post(
@@ -200,3 +204,11 @@ def test_turn(tmp_path, monkeypatch):
                 data = post("diagnosis", ticket=trial["messages"][0]["diagnosis"])
                 assert data["turn"]["final"] == prose
                 assert data["summary"]["turns"] == 1
+
+
+@pytest.mark.parametrize("limit", [True, 1.0, 0, -1, 11, "10"])
+def test_invalid_private_allowance(limit):
+    from rj_studio_ai.livia_pg.interactive import InteractiveAccess
+
+    with pytest.raises(ValueError, match="private_limit"):
+        InteractiveAccess("company", "operator@local.test", lambda: "synthetic", limit_brl=limit)

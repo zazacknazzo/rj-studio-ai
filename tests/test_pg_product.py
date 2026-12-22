@@ -274,7 +274,7 @@ def test_interactive_requires_explicit_session_and_keeps_attempts(tmp_path, monk
             data = c.get("/api/state").json()
             assert data["model"] == "gpt-6-luna"
             assert data["interactive"] == dict(
-                remaining=interactive.MAX_ATTEMPTS - count, approved=False
+                remaining=interactive.MAX_ATTEMPTS - count, approved=False, limit_brl=1
             )
             command = dict(
                 action="customer",

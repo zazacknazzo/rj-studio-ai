@@ -39,7 +39,8 @@ revisão editorial. A edição seguinte exige iniciar outro teste.
   A ambiguidade mantém a reserva sem repetir a inferência. Preços e conversão
   seguem o [perfil existente](../../src/rj_studio_ai/waha_monthly_budget.py).
   Catálogos e históricos que excedem o limite do pedido real bloqueiam a chamada.
-  Custo faturado, qualidade e latência reais seguem sem medição nesta missão.
+  O diagnóstico estima o custo com os tokens recebidos. Sem retorno de uso,
+  o valor permanece pendente. O teste pontual não mede qualidade populacional.
 
 ## Teste privado no Mac
 
@@ -70,12 +71,19 @@ webhook e só tem captura sintética.
 4. Em Serviços, Revisar publicação e Confirmar publicação na cópia. Conferir
    Personalidade e Conhecimento juntos. Histórico permite republicar a versão
    anterior. Tratar conflito recarregando e comparando as alterações.
-5. Só após nova autorização experimental e verificação das tarifas, iniciar
-   essa mesma cópia com --interactive e LIVIA_TEST_API_KEY de teste no processo.
-   O operador precisa confirmar a sessão e usar dados fictícios. Teto técnico
-   de R$ 1 na instância, com até R$ 0,42 reservados por turno, incluindo falhas.
-   O teto não constitui autorização. As simulações identificadas no novo contador
-   não consomem saldo real. Tentativas antigas continuam descontadas.
+5. Para teste interativo com autorização específica e tarifas vigentes, usar
+   --interactive e LIVIA_TEST_API_KEY de teste no processo. O padrão interativo
+   é R$ 1. Apenas na cópia privada autorizada para R$ 10, usar
+   --interactive --limit-brl 10. Sem --interactive, a simulação continua gratuita.
+   Confirmar a sessão e usar somente dados fictícios. A cópia interativa dispõe
+   de 25 segundos por turno dentro dos 30 segundos do processamento exclusivo.
+   Ausência de auditoria válida retém a resposta sem nova tentativa automática.
+6. A reserva conservadora de R$ 0,104448 por chamada limita a cópia de R$ 10 a
+   95 tentativas, ou menos se o limite da empresa for inferior. Cada turno C usa
+   até quatro chamadas. Geração e correção exigem espaço para a auditoria seguinte.
+   Falhas contam, inclusive com custo incerto. Reiniciar não restaura a verba.
+   O contador desconta somente simulações identificadas. Não recriar a base nem
+   somar limites de cópias. A validade das tarifas também limita o uso.
 
 ## Integração futura e reversão
 

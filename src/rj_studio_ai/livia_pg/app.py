@@ -4,6 +4,7 @@ import fcntl
 import sqlite3
 from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 
@@ -85,7 +86,10 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
                 pump = Pump(
                     store,
                     model=Simulator(store),
-                    responder_type=StudioResponder,
+                    # Allow up to four serial calls inside the 30 s generation lease.
+                    responder_type=partial(StudioResponder, processing_total_seconds=25)
+                    if store.interactive
+                    else StudioResponder,
                     sender=CompanyCapture(store),
                     generator=store.interactive.generator(store) if store.interactive else None,
                 )
@@ -276,6 +280,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
             tokens_in += inputs
             tokens_out += outputs
             data["interactive"] = dict(
+                limit_brl=store.interactive.limit_brl,
                 remaining=store.interactive.remaining(store),
                 approved=store.interactive.session == member.get("session"),
             )

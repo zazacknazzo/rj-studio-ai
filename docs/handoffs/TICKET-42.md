@@ -55,3 +55,22 @@ ponta e [procedimento de integração e reversão](../decisions/0042-livia-c.md)
 Próximo comando em ambiente descartável com workerd local instalado
 
     LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_PG_PORT=56442 .venv/bin/pytest tests/test_pg_turn.py tests/test_luna_channel.py tests/test_luna_finance.py
+
+## CP5 · Teste privado autorizado
+
+CP4 remoto 920de464db9a5fdca0763201c51602e6ef7adb44 com CI aprovada. Nova
+autorização de R$ 10 acumulados somente para o teste interativo desta cópia.
+O servidor recebe o teto na inicialização. Sem essa opção o teto interativo
+continua R$ 1. Sem modo interativo só há simulação. Quatro tentativas reservadas
+nos dois turnos fictícios de verificação. O primeiro expirou durante a auditoria
+e ficou retido com custo parcial. Não repetir. Aumentado somente o prazo privado
+para 25 s. O segundo teve aprovação sem alegações materiais, preservação literal
+e uma captura local em fila, com 3632 ms de processamento e R$ 0,003120 estimados.
+Sem dados para inferir qualidade ou falsos positivos reais. Não zerar o contador
+ao retomar. Sem verba para campanha, cliente ou operação comercial.
+
+Reproduzir sem custo em banco de teste com o adaptador interceptado
+
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=56442 .venv/bin/pytest tests/test_pg_turn.py tests/test_pg_product.py tests/test_luna_c.py
+
+Consultar o [procedimento privado](../decisions/0042-livia-c.md) e a CI do PR.
