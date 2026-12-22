@@ -74,3 +74,13 @@ Reproduzir sem custo em banco de teste com o adaptador interceptado
     LIVIA_PG_TEST=1 LIVIA_PG_PORT=56442 .venv/bin/pytest tests/test_pg_turn.py tests/test_pg_product.py tests/test_luna_c.py
 
 Consultar o [procedimento privado](../decisions/0042-livia-c.md) e a CI do PR.
+
+## CP6 · Teste de concorrência do Worker local
+
+CP5 remoto b147f68dbbdc36aac7d5631d2fd3d88920c582da. Os 33 casos do comando
+acima passaram, três deles em repetição após indisponibilidades locais. A CI
+offline passou. No teste do Miniflare o corpo da concessão ficou indisponível
+ao aguardar a resposta concorrente. Ler cada corpo assim que ele chega,
+mantendo os dois pedidos paralelos, a exigência de um 200 e um 409 e todas as
+conferências do recibo. Sem mudança no Worker ou no fluxo de produto.
+Reproduzir com npm test --prefix infra/waha-authority e consultar a CI do PR.

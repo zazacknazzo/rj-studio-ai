@@ -580,9 +580,15 @@ test('Luna C binds four grants to one turn, one participant and one submission',
     for (const [index,purpose] of stages.entries()) {
       const item={purpose,digest:identity(index+11)};
       if (index) assert.equal((await model({...item,participant:people[1]})).status,409);
-      const grants=await Promise.all([model(item),model(item)]);
+      // Drain each Miniflare response as it resolves, before awaiting its peer.
+      const requestGrant=async()=>{
+        const response=await model(item);
+        const body=await response.text();
+        return {status:response.status,body};
+      };
+      const grants=await Promise.all([requestGrant(),requestGrant()]);
       assert.deepEqual(grants.map(r=>r.status).sort(),[200,409]);
-      const granted=await grants.find(r=>r.status===200).json();
+      const granted=JSON.parse(grants.find(r=>r.status===200).body);
       assert.deepEqual(granted.model_grant,{...item,identity:base.identity});
       assert.equal((await send('consume',base)).status,409);
       assert.equal((await settle({digest:item.digest})).status,409);
