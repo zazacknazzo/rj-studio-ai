@@ -136,6 +136,70 @@ def test_automation_has_one_author_and_never_retries_audit(salon, monkeypatch, c
 
 
 @pytest.mark.parametrize("salon", ["single"], indirect=True)
+@pytest.mark.parametrize("truncated", ["generation", "audit"])
+def test_incomplete_output_uses_correction_and_reaudit_once(salon, truncated):
+    lab = salon
+    publish(lab)
+    calls = []
+    purposes = ["generation", "audit", "correction", "reaudit"]
+    incoming = "Quero uma escova"
+    partial = "RASCUNHO_INCOMPLETO"
+
+    def exchange(request):
+        wire = json.loads(request.content)
+        purpose = purposes[len(calls)]
+        calls.append(wire)
+        assert wire["store"] is False and wire["max_output_tokens"] == 1024
+        assert partial not in str(wire) and not lab.sent
+        schema = wire["text"]["format"]["name"]
+        if purpose in {"generation", "correction"}:
+            assert schema == "reception"
+            text = rejected if purpose == "generation" else approved
+            result = dict(valores="sem_preco", calculo=[], pedido=None, message=text)
+        else:
+            data = json.loads(wire["input"][0]["content"])
+            evidence = data["evidence"]
+            assert evidence["sources"]["customer"] == incoming
+            result = dict(company=evidence["company"], version=evidence["version"])
+            if purpose == "audit" and truncated == "generation":
+                assert schema == "factual_sources"
+                assert "history" in data and "proposal" not in data
+                result.update(references=["customer"])
+            else:
+                assert schema == "factual_audit"
+                assert data["proposal"] == (approved if purpose == "reaudit" else rejected)
+                result.update(approved=True, claims=[])
+        if purpose == truncated:
+            data = Simulator.response(partial).json()
+            data.update(status="incomplete", incomplete_details={"reason": "max_output_tokens"})
+            data["usage"].update(input_tokens=500, output_tokens=1024, total_tokens=1524)
+        else:
+            data = Simulator.response(json.dumps(result)).json()
+            data["usage"].update(input_tokens=500, output_tokens=25, total_tokens=525)
+        return httpx.Response(200, json=data)
+
+    lab.model.infer = OpenAIReplyGenerator(
+        api_key="synthetic",
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(exchange)),
+    ).infer
+    for _ in range(2):
+        assert post(lab, A, "incomplete", incoming) == 204
+        drain(lab, 1)
+        assert len(calls) == 4
+        assert [msg["text"]["body"] for msg in lab.sent] == [approved]
+    remote = lab.state.store.witness.command("status")
+    assert remote["models"] == lab.state.journal.calls == 4
+    assert remote["submissions"] == 1
+    with lab.state.store._connect() as db:
+        (payload,) = db.execute("SELECT payload FROM livia_channel_traces").fetchone()
+        trace = json.loads(payload)
+        assert trace["status"] == "approved"
+        assert [s["purpose"] for s in trace["stages"]] == purposes
+        assert trace["stages"][purposes.index(truncated)]["output_tokens"] == 1024
+        assert not db.execute("SELECT 1 FROM conversation_handoffs WHERE active=1").fetchone()
+
+
+@pytest.mark.parametrize("salon", ["single"], indirect=True)
 @pytest.mark.parametrize("case", ["ok", "repair", "invalid", "publish"])
 def test_manual_suggestion_uses_same_contract_without_authorizing_delivery(salon, case):
     lab = salon

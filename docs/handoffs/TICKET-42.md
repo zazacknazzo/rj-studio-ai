@@ -156,3 +156,21 @@ A retirada de uma acompanhante pode gerar, na mesma resposta, o recálculo e a
 atualização da pendência. A conferência de horários permanece humana. Verificar
 sua persistência na caixa de entrada após cada alteração. Em ambiente isolado,
 executar os testes de test_quote_proof, test_luna_proofs e test_luna_appointment_channel.
+
+## Recuperação de uma saída incompleta
+
+Quando o provedor confirma o esgotamento de tokens e o uso é verificável, a
+primeira tentativa pode aproveitar as etapas de correção já previstas. O limite
+continua em quatro chamadas por entrada, cada uma com sua autorização e seu
+recibo. Se a primeira geração terminou incompleta, a conferência inicial apenas
+identifica fontes pertinentes ao pedido. Essa etapa só aceita identificadores
+da base e da conversa atual. Se faltou o primeiro parecer, a proposta sem
+parecer é descartada. Em ambos os caminhos o Luna 1 redige de novo, o Luna 2
+confere integralmente a nova proposta e só o texto aprovado pode sair.
+
+As regras de prazo, saldo, escopo, revisão da publicação, atendimento humano e
+mensagens posteriores continuam valendo. Filtro de conteúdo, dados inválidos,
+tempo esgotado ou uso incerto não acionam essa recuperação. Uma segunda
+interrupção encerra o turno. A mudança vale para novas entradas. O diagnóstico
+registra a etapa incompleta sem armazenar texto parcial. Para reproduzir, execute
+os testes de test_luna_c e test_luna_channel com o canal local descrito acima.

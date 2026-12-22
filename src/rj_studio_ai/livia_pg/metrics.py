@@ -26,12 +26,12 @@ def _tally(rows):
         review = row.get("review") or {}
         counts["severe"] += review.get("severe") is True
         original = row.get("original")
-        if not original:
+        if not original and not row.get("correction"):
             continue
-        counts["originals"] += 1
+        counts["originals"] += bool(original)
         corrected = bool(row.get("correction"))
         counts["corrections"] += corrected
-        first = review.get("original")
+        first = review.get("original") if original else None
         counts["reviewed"] += first in LABELS
         counts["raw_errors"] += first in ERRORS
         counts["raw_unsupported"] += first == "unsupported"
