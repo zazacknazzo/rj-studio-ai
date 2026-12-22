@@ -1,5 +1,6 @@
 """PostgreSQL storage for the exact YCloudStore accepted by the strict transport."""
 
+import json
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
@@ -11,17 +12,23 @@ from psycopg import sql
 
 from rj_studio_ai.application import MessageResponder, RetryableWebhookError
 from rj_studio_ai.channel_lifecycle import apply_pending_lifecycle
+from rj_studio_ai.conversation_context import ConversationContextTooLarge
+from rj_studio_ai.generation import GenerationFailure, GenerationTimeout
 from rj_studio_ai.generation_pause import apply_pending_human_pauses
 from rj_studio_ai.grounding import finalize_reply
+from rj_studio_ai.handoff import HandoffReason
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.livia_persona import institution
 from rj_studio_ai.llm_decision import Intent, PlainReply
+from rj_studio_ai.luna_finance import paid_call
 from rj_studio_ai.native_factual_guard import CORRECTIONS
+from rj_studio_ai.providers.base import OutboundOutcomeUnknown
 from rj_studio_ai.waha_safety import WahaSafetyError
-from rj_studio_ai.ycloud_policy import logical_identity
+from rj_studio_ai.ycloud_policy import call_key, logical_identity
 
 from . import pilot
 from .driver import Transaction, migrate, open_store_session
+from .luna import run_turn
 
 
 def migrate_channel(db):
@@ -178,7 +185,7 @@ class SealedChannel:
 _correction = ContextVar("pending_correction", default=None)
 
 
-def current_turn(store, claim, message, version, *, reserved=False):
+def current_turn(store, claim, message, version, *, reserved=False, allow_initial=False):
     from .recovery import installation_matches
 
     journal = store.journal
@@ -186,8 +193,8 @@ def current_turn(store, claim, message, version, *, reserved=False):
         journal.refresh()
         first = journal.model_reservations.get(logical_identity(message.provider_message_id))
         if (
-            not first
-            or first["revision"] != journal.control_revision
+            (not first and (not allow_initial or reserved))
+            or (first and first["revision"] != journal.control_revision)
             or journal.paused
             or journal.manual_only
             or journal.policy_revoked
@@ -227,7 +234,149 @@ def current_turn(store, claim, message, version, *, reserved=False):
             )
 
 
+def supports_audit(store, remote=None):
+    """A previous Worker would silently charge the generation key for every purpose."""
+    if remote is None:
+        try:
+            remote = store.witness.command("status")
+        except OutboundOutcomeUnknown:
+            return False
+    return (
+        remote.get("purpose_version") == 1
+        and remote.get("active") is True
+        and remote.get("revoked") is False
+        and (remote.get("policy") or {}).get("id") == store.witness.policy_id
+    )
+
+
+def channel_turn(store, generator, snapshot, context, message, deadline, eligible):
+    from .turn import inputs
+
+    last = None
+
+    def call(purpose, wire):
+        nonlocal last
+
+        def infer():
+            return generator.generator.generator.infer(wire, deadline.work_budget())
+
+        if deadline.work_budget() < 1:
+            raise GenerationTimeout("provider_timeout")
+        try:
+            result = paid_call(
+                generator, message, purpose, wire, infer, gate=store.pg.gate, eligible=eligible
+            )
+            last = result[1]
+            return result
+        except GenerationFailure as exc:
+            last = exc.metric
+            raise
+
+    result = run_turn(
+        **inputs(snapshot, context, message, store.pg.gate.binding[0]),
+        call=call,
+        source="real",
+        current=lambda: eligible(False),
+    )
+    return result, last
+
+
+def audited_submission(store, db, provider_id, body):
+    """Fence publication and new inbound messages again after the one-shot witness I/O."""
+    journal = store.journal
+    identity = logical_identity(provider_id)
+    initial = journal.model_reservations.get(identity, {})
+    if initial.get("purpose") != "generation":
+        return "catalog" not in store.pg.profile.snapshot()
+    if initial["revision"] != journal.control_revision:
+        return False
+    end = "reaudit" if call_key(identity, "correction") in journal.model_reservations else "audit"
+    if call_key(identity, end) not in journal.credits:
+        return False
+    row = db.execute(
+        "SELECT t.payload FROM messages m JOIN livia_channel_traces t ON t.inbound_id=m.id "
+        "WHERE m.provider='ycloud' AND m.provider_message_id=? AND m.direction='inbound' "
+        "AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.conversation_id=m.conversation_id "
+        "AND n.direction='inbound' AND n.id>coalesce((SELECT max(member_id) "
+        "FROM waha_message_batches WHERE leader_id=m.id),m.id))",
+        (provider_id,),
+    ).fetchone()
+    if not row:
+        return False
+    trace = json.loads(row[0])
+    return (
+        trace.get("knowledge_version") == store.pg.profile.version
+        and trace.get("status") == "approved"
+        and trace.get("digest") == sha256(body.encode()).hexdigest()
+    )
+
+
 class ChannelResponder(MessageResponder):
+    def _hold(self, claim, reason=None):
+        from .turn import hold
+
+        with self._store._connect() as db:
+            hold(db, claim, reason)
+
+    def _complete_failure(self, claim, message, deadline, *, transient=False):
+        if "catalog" in self._store.pg.get():
+            return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
+        return super()._complete_failure(claim, message, deadline, transient=transient)
+
+    def _generate_and_complete(self, message, claim, deadline, safe_permanent_failure=False):
+        store = self._store
+        snapshot = store.pg.get()
+        if "catalog" not in snapshot:
+            return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
+
+        from .turn import required
+
+        def eligible(reserved):
+            return current_turn(
+                store, claim, message, snapshot["id"], reserved=reserved, allow_initial=True
+            )
+
+        if claim.attempt_count != 1 or not claim.owner_token or not eligible(False):
+            return self._hold(claim)
+        reason = required(message.body)
+        if reason:
+            return self._hold(claim, reason)
+        if not supports_audit(store):
+            return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
+        try:
+            context = self._build_context(claim, message, deadline)
+        except ConversationContextTooLarge:
+            return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
+        if context.knowledge_version != snapshot["id"] or not store.generation_channel_is_available(
+            inbound_message_id=claim.inbound_message_id, lock_timeout=deadline.remaining_budget()
+        ):
+            return self._hold(claim)
+
+        result, metric = channel_turn(
+            store, self._generator, snapshot, context, message, deadline, eligible
+        )
+        self._record_metric(claim, metric, deadline)
+        with store.journal.lock, store.pg.fence():
+            if not eligible(False):
+                return self._hold(claim)
+            # Persist only the delivery proof and accounting. Rejected text stays in memory.
+            text = result["final"]
+            store.pg.trace(
+                store.journal.scope,
+                claim.inbound_message_id,
+                dict(
+                    knowledge_version=snapshot["id"],
+                    status=result["status"],
+                    digest=sha256(text.encode()).hexdigest() if text else None,
+                    stages=result["stages"],
+                ),
+            )
+            if result["status"] == "review":
+                return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
+            if not text or result["status"] != "approved" or deadline.work_budget() <= 0:
+                return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
+            return super()._complete_owned_reply(claim, text, deadline)
+
     def _review_rejection(self, message, claim, context, deadline, generated, finalized):
         settings = self._store.settings
         reason = CORRECTIONS.get(finalized.guard_code)

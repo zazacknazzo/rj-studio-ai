@@ -397,6 +397,7 @@ export class YCloudGate {
       await tx.put('state', state);
       return Response.json({...state,
         ...(isolated ? {manual_version:1} : {}),
+        ...(isolated && luna ? {purpose_version:1} : {}),
         ...(pilotGrant ? {pilot_grant:pilotGrant} : {}),
         usage_settlement_profile:usageProfile,
         ...(stage>=0 && c.action==='model' ?

@@ -31,8 +31,8 @@ from .studio import (
     Published,
     budget,
     integrations,
-    migrate_studio,
 )
+from .turn import StudioResponder, install_diagnostics, migrate_private
 
 ORIGIN = "http://127.0.0.1:4185"
 FAILURES = (psycopg.Error, PersistenceUnavailable, OSError, sqlite3.Error)
@@ -73,7 +73,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
                 credentials(root, key)
             else:
                 marker.touch(mode=0o600, exist_ok=False)
-            dsn = provision_db(root, key, migrate_studio)
+            dsn = provision_db(root, key, migrate_private)
             store = PgStore(dsn, root / key, key, "simulation-" + key, settings)
             try:
                 store.profile = Published(store, company["name"], create)
@@ -85,6 +85,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
                 pump = Pump(
                     store,
                     model=Simulator(store),
+                    responder_type=StudioResponder,
                     sender=CompanyCapture(store),
                     generator=store.interactive.generator(store) if store.interactive else None,
                 )
@@ -239,6 +240,9 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
                 else member,
             )
 
+    if channels is None and rehearsal is None:
+        install_diagnostics(app, access)
+
     @app.get("/api/context")
     def context():
         # Only identifies the sign-in screen. Never use this to authorize actions.
@@ -364,6 +368,8 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
             data.update(chats=[], counts=dict(active=0, paused=0, pending=0), canStart=False)
             if "real" in data:
                 data["real"].pop("messages", None)
+        if writable and channels is None and rehearsal is None:
+            store.attach_diagnoses(data["chats"])
         return dict(
             data,
             operational=channels is not None,

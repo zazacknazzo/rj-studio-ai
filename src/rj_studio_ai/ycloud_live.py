@@ -452,7 +452,7 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             return None
         if not isinstance(message.submission_key, str) or not message.submission_key:
             return None
-        return c.execute(
+        current = c.execute(
             """
             SELECT inbound.provider_message_id FROM outbound_deliveries d
             JOIN messages outbound ON outbound.id=d.outbound_message_id
@@ -532,6 +532,12 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
                 started,
             ),
         ).fetchone()
+        if current and self.pg is not None:
+            from .livia_pg.ycloud import audited_submission
+
+            if not audited_submission(self, c, current[0], message.body):
+                return None
+        return current
 
     def authorize_delivery_submission(
         self, *, delivery_id, owner_token, message=None, now=None, http_request=None

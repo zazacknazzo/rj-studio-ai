@@ -93,7 +93,9 @@ class Capture:
 
 
 class Pump:
-    def __init__(self, store, *, model=None, sender=None, generator=None):
+    def __init__(
+        self, store, *, model=None, sender=None, generator=None, responder_type=MessageResponder
+    ):
         self.store = store
         self.stop = Event()
         self.thread = Thread(target=self.run, name="livia-local")
@@ -110,7 +112,7 @@ class Pump:
             if getattr(store, "native_conversation", False)
             else ConversationContextLimits(use_history_for_knowledge=True),
         )
-        responder = MessageResponder(
+        responder = responder_type(
             store=store,
             context_builder=context,
             generator=generator

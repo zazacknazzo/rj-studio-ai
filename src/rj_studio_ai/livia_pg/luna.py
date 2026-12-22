@@ -157,7 +157,8 @@ def run_turn(
                 row["status"] = "timeout"
             elif exc.error_code in {
                 "budget",
-                "ycloud_external_model_reservation_denied",
+                "monthly_budget_exhausted",
+                "monthly_model_cap_reached",
                 "monthly_budget_exceeded",
                 "interactive_context_limit",
             }:

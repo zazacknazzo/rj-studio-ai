@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from rj_studio_ai.conversation_context import ConversationContextTooLarge
+from rj_studio_ai.deadline import ExecutionDeadline
 from rj_studio_ai.domain import InboundMessage
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.grounding import finalize_reply
@@ -70,10 +71,43 @@ def offer(store, db, data, profile):
         data["suggestible"] = key
 
 
-def draft(state, message, identity):
+def draft(state, message, identity, *, expired, remote):
+    store = state.store
+    snapshot = store.pg.get()
     context = state.suggestion_context.build(
         inbound_message_id=int(identity[1:]), current_body=message.body, lock_timeout=3
     )
+    if "catalog" in snapshot:
+        from .turn import required
+        from .ycloud import channel_turn, supports_audit
+
+        if required(message.body) or not supports_audit(store, remote):
+            return None
+        version = snapshot["id"]
+        journal = store.journal
+        revision = journal.control_revision
+
+        def eligible(reserved):
+            journal.refresh()
+            return (
+                not expired()
+                and not journal.paused
+                and journal.suggestions_enabled
+                and journal.control_revision == revision
+                and journal.unresolved == reserved
+                and recovery.installation_matches(store)
+                and store.pg.profile.version == context.knowledge_version == version
+            )
+
+        # create() holds the journal lock from the signed cursor to cache insertion.
+        # Publication takes a separate lock and must be checked after every request.
+        deadline = ExecutionDeadline.start(total_seconds=15)
+        row, _ = channel_turn(
+            store, state.suggestion_generator, snapshot, context, message, deadline, eligible
+        )
+        if row["status"] != "approved" or not eligible(False) or deadline.work_budget() <= 0:
+            return None
+        return row["final"]
     generated = state.suggestion_generator.generate(message, context=context, remaining_budget=15)
     if generated.trusted_reply is not None:
         return generated.trusted_reply.body
@@ -104,7 +138,13 @@ def create(company, member, form, expired):
             raise HTTPException(409)
         token = institution.set(company.profile.name)
         try:
-            text = draft(state, InboundMessage("ycloud", *row), data["latest"])
+            text = draft(
+                state,
+                InboundMessage("ycloud", *row),
+                data["latest"],
+                expired=expired,
+                remote=remote,
+            )
         except (GenerationFailure, ConversationContextTooLarge):
             raise HTTPException(503, "suggestion_unavailable") from None
         finally:

@@ -11,6 +11,7 @@ import {
   safe,
   route,
 } from "./ui.js";
+import "./diagnosis.js";
 import { studio } from "./studio.js";
 const pending = (chat) => chat.pending;
 const queue = (list) =>
@@ -29,12 +30,13 @@ export function operate() {
     inicio: "Início",
     conversas: "Conversas",
     pendencias: "Pendências",
+    servicos: "Serviços",
     conhecimento: "Conhecimento",
     personalidade: "Personalidade",
     conexoes: "Conexões",
     mais: "Mais",
   };
-  const secondary = ["conhecimento", "personalidade", "conexoes"];
+  const secondary = ["servicos", "conhecimento", "personalidade", "conexoes"];
   let chats = [];
   let mode = "loading";
   let updated = Date.now();
@@ -310,7 +312,7 @@ export function operate() {
                 <p>O teto de R$ 1 inclui falhas e continua valendo após reiniciar. O consumo real depende dos tokens usados.</p>
               </section>`
             : budget || month
-            ? `<section class="panel services">
+              ? `<section class="panel services">
           <h2>Orçamento mensal</h2>
           <p>${period ? safe(period) + " · " : ""}Horário de São Paulo</p>
           <div class="amount"><strong>${limit ? brl(limit) + " de limite" : "Limite não definido"}</strong>
@@ -323,7 +325,7 @@ export function operate() {
           }
           ${snapshot.writable && !snapshot.operational ? '<button class="tint" data-action="budget">Definir limite</button>' : ""}</div>
         </section>`
-            : ""
+              : ""
         }
         ${
           selection && !snapshot.interactive
@@ -356,7 +358,7 @@ export function operate() {
     return `<div class="compose">
     <label for="${action}">${customer ? (snapshot.company && !current ? "Novo cliente de teste" : "Cliente de teste") : "Sua resposta manual"}</label>
     <textarea autocomplete="off" rows="2" maxlength="1000" id="${action}" placeholder="${customer ? "Ex. Qual o horário de atendimento?" : "Escreva sua resposta…"}">${safe(drafts[action])}</textarea>
-    <div><small>${snapshot.interactive ? "GPT-6 Luna · " + snapshot.interactive.remaining + " tentativas restantes" : "Simulação sem API"} · sem WhatsApp</small>
+    <div><small>${snapshot.interactive ? "GPT-6 Luna · " + snapshot.interactive.remaining + " tentativas restantes" : "Simulação sem API · falas ilustrativas"} · sem WhatsApp</small>
       <button class="primary" data-action="${action}">${customer ? (snapshot.interactive ? "Conversar com Luna" : "Simular mensagem") : "Responder"}</button></div>
   </div>`;
   }
@@ -399,8 +401,8 @@ export function operate() {
       </section>
       <section class="panel history"><h2>Histórico</h2>${chat.messages
         .map(
-          (m) =>
-            `<div class="bubble ${m.author === "Lívia" ? "reply" : m.author === "Você" ? "reply manual" : ""}"><strong>${safe(m.author)}</strong><p>${safe(m.text)}</p><time>${clock(m.at)}</time></div>`,
+          (m, index) =>
+            `<div class="bubble ${m.author === "Lívia" ? "reply" : m.author === "Você" ? "reply manual" : ""}"><strong>${safe(m.author)}</strong><p>${safe(m.text)}</p><time>${clock(m.at)}</time>${m.diagnosis ? `<button data-diagnosis="${index}">Diagnóstico</button>` : ""}</div>`,
         )
         .join("")}
           ${chat.processing ? '<small role="status">Processando mensagem…</small>' : ""}
@@ -468,7 +470,7 @@ export function operate() {
     }
     const intro = `<div class="heading"><h1>${pages[key]}</h1>
     ${key === "inicio" ? `<small>Atualizado às ${clock(updated)}</small>` : ""}</div>`;
-    if (key === "conhecimento" || key === "personalidade") {
+    if (["servicos", "conhecimento", "personalidade"].includes(key)) {
       studio(key, snapshot.writable, snapshot.configRevision);
       return;
     }
@@ -588,6 +590,12 @@ export function operate() {
     const button = e.target.closest("button");
     if (!button) return;
     const action = button.dataset.action;
+    if (button.dataset.diagnosis !== undefined) {
+      const info =
+        current?.messages[Number(button.dataset.diagnosis)]?.diagnosis;
+      if (info) window.liviaDiagnosis(info);
+      return;
+    }
     const service = button.dataset.service;
     if (service && snapshot.real?.assisted && !snapshot.real.locked) {
       if (sending || mode !== "normal" || e.detail > 1) return;
@@ -708,9 +716,12 @@ export function operate() {
         return;
       }
       if (!snapshot.interactive.approved) {
-        if (!window.confirm(
-          "Autorizar o teste privado com GPT-6 Luna nesta sessão? O histórico de teste e o perfil publicado serão enviados à OpenAI com a chave de testes do Mac. Até R$ 1 no total nesta instância, incluindo falhas. Sem envio pelo WhatsApp. Use só dados fictícios."
-        )) return;
+        if (
+          !window.confirm(
+            "Autorizar o teste privado com GPT-6 Luna nesta sessão? O histórico de teste e o perfil publicado serão enviados à OpenAI com a chave de testes do Mac. Cada turno da versão C faz até 4 chamadas, com reserva máxima de R$ 0,42 por turno. Até R$ 1 no total nesta instância, incluindo falhas. Sem envio pelo WhatsApp. Use só dados fictícios.",
+          )
+        )
+          return;
         command.confirmed = true;
       }
     }

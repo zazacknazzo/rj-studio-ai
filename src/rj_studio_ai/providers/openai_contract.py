@@ -446,6 +446,9 @@ def published_context(
         history = tuple(group) + history
     while True:
         ctx = replace(context, history=history, history_may_be_incomplete=omitted)
+        if "catalog" in snapshot:
+            # Both C adapters bound their actual wire before reserving a call.
+            return ctx
         wire = response_request(
             InboundMessage("", "", "", "", current_body),
             ctx,

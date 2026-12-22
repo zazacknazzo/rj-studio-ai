@@ -54,6 +54,25 @@ class InteractiveAccess:
             def is_configured(self):
                 return True
 
+            def infer_turn(self, message, purpose, wire, remaining_budget):
+                with store.journal.lock:
+                    if (
+                        message.provider_message_id not in access.pending
+                        or store.channel != "simulation-" + access.company
+                        or not store.available()
+                        or wire["max_output_tokens"] > MAX_OUTPUT
+                        or datetime.now(UTC).timestamp() * 1000 >= PRICE_VALID_UNTIL
+                        or not access.remaining(store)
+                        or len(json.dumps(wire, ensure_ascii=False).encode()) + 1024 > MAX_INPUT
+                    ):
+                        raise GenerationFailure("budget")
+                    try:
+                        adapter = OpenAIReplyGenerator(api_key=access.key_reader())
+                        store.reserve()
+                    except (OSError, ValueError, httpx.HTTPError):
+                        raise GenerationFailure("interactive_unavailable") from None
+                return adapter.infer(wire, remaining_budget)
+
             def generate(self, message, *, context, remaining_budget):
                 with store.journal.lock:
                     identity = message.provider_message_id

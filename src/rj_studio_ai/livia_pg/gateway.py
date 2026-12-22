@@ -109,6 +109,12 @@ class CompanyGate:
             def is_configured(inner):
                 return generator.is_configured()
 
+            def infer(inner, wire, remaining_budget):
+                with self.lock:
+                    if not self.permitted() or self.private_test:
+                        raise GenerationFailure("channel_disabled")
+                    return generator.infer(wire, remaining_budget)
+
             def generate(inner, *args, **kwargs):
                 with self.lock:
                     if not self.permitted():
