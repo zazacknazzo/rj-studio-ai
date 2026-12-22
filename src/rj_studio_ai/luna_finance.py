@@ -1,0 +1,93 @@
+"""Reserve exactly one Responses request in both ledgers of a continuous channel."""
+
+import json
+
+from .generation import GenerationFailure
+from .waha_monthly_budget import MODEL
+from .ycloud_policy import PURPOSES, YCloudModelReservation
+from .ycloud_usage import confirmed_usage, usage_cost
+
+
+def paid_call(budgeted, message, purpose, wire, invoke, *, gate, eligible=None):
+    """The caller owns the turn and decides what to do with the result. Never retry I/O."""
+    with budgeted.observing() as generator:
+        return _run(generator, message, purpose, wire, invoke, gate, eligible)
+
+
+def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
+    settings = budgeted.settings
+    journal = budgeted.journal
+    accounting = budgeted.reserve_external
+    if (
+        purpose not in PURPOSES
+        or not isinstance(accounting, YCloudModelReservation)
+        or not settings.installation_id
+        or settings.ycloud_operation_mode != "continuous"
+        or not gate.restricted
+        or gate.private_test
+        or wire.get("store") is not False
+        or wire.get("model") != MODEL
+        or settings.openai_model != MODEL
+        or type(wire.get("max_output_tokens")) is not int
+        or not 0 < wire["max_output_tokens"] <= settings.openai_max_output_tokens
+    ):
+        raise GenerationFailure("ycloud_unpriced_model_request")
+    input_bound = len(json.dumps(wire, ensure_ascii=False).encode()) + 1024
+    if input_bound > settings.llm_input_token_budget:
+        raise GenerationFailure("context_limit")
+    bounds = dict(input_tokens=input_bound, output_tokens=wire["max_output_tokens"], model=MODEL)
+    stage = YCloudModelReservation(
+        accounting.witness, defer_reconciliation=True, purpose=purpose, correction_check=eligible
+    )
+    with journal.lock:
+        if (
+            not journal.permits_generation(message.customer_address)
+            or (journal.manual_only and not journal.suggestions_enabled)
+            or (eligible and not eligible(False))
+        ):
+            raise GenerationFailure("generation_authorization_changed")
+        revision = journal.control_revision
+        stage.reserve_local(journal, message, **bounds)
+    try:
+        stage(message, **bounds)
+        with journal.lock:
+            journal.refresh()
+            if journal.control_revision != revision or journal.paused or journal.policy_revoked:
+                raise GenerationFailure("generation_authorization_changed")
+    except Exception:
+        # No provider I/O. A lost witness response may have consumed the grant.
+        # Keep the local reservation at full value and never reuse the key.
+        journal.settle(known=True)
+        raise GenerationFailure("ycloud_external_model_reservation_denied") from None
+
+    def settle(metric):
+        try:
+            usage_cost(
+                confirmed_usage(metric),
+                input_bound=input_bound,
+                output_bound=bounds["output_tokens"],
+            )
+        except ValueError:
+            journal.settle(known=False)
+            return False
+        journal.settle(known=True)
+        stage.confirm(journal, message, metric)
+        with journal.lock:
+            return stage.key(message) in journal.credits
+
+    try:
+        with gate.lock:
+            if not gate.permitted():
+                raise GenerationFailure("channel_disabled")
+            output, metric = invoke()
+    except GenerationFailure as error:
+        settle(error.metric)
+        if stage.key(message) in journal.finished_unknown_models:
+            stage.finish_unknown(journal, message, error)
+        raise
+    except BaseException:
+        journal.settle(known=False)
+        raise
+    if not settle(metric):
+        raise GenerationFailure("waha_usage_unverified", metric)
+    return output, metric

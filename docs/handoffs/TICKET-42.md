@@ -14,3 +14,14 @@ correção única, contrato e medição por etapa. Reproduzir com
 `.venv/bin/pytest tests/test_luna_c.py`. Próximo passo, integrar fluxo, cadastro,
 financeiro, avaliação e captura. Sem autorização paga herdada. Git CLI somente
 leitura, publicar via conector com SHA esperada e conferir árvore após fetch.
+
+## CP2
+
+CP1 remoto 7dee602ca3112c5b81ecb56d5a1ceecfa4d62872, 23 testes do contrato.
+Worker em cópia local e diário com quatro finalidades. 36 testes Node e
+7 de contabilização integrada com PG e workerd, incluindo perda de recibo
+e timeout, passaram nesta execução. 100 cenários de gabarito sintético,
+7 testes de métricas. Erros injetados para validar contadores, sem inferência real.
+Reproduzir no Mac com LIVIA_PG_PORT=56442 LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1
+`.venv/bin/pytest tests/test_luna_finance.py tests/test_luna_measurement.py`.
+Pendente integração do fluxo, UI e provas ponta a ponta.

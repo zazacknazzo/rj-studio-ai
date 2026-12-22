@@ -139,11 +139,24 @@ def validate_audience_authorization(value, policy):
         raise WahaSafetyError("ycloud_audience_authorization_invalid") from None
 
 
+PURPOSES = ("generation", "audit", "correction", "reaudit")
+
+
+def call_key(identity, purpose):
+    if purpose not in PURPOSES:
+        raise WahaSafetyError("ycloud_reservation_conflict")
+    return identity if purpose == "generation" else purpose + ":" + identity
+
+
 def model_key(item):
     """Local journal index only. Wire identity and the one delivery key never change."""
     identity = item["identity"]
     if not re.fullmatch("[a-f0-9]{64}", identity):
         raise WahaSafetyError("ycloud_reservation_conflict")
+    if "purpose" in item:
+        if "attempt" in item:
+            raise WahaSafetyError("ycloud_reservation_conflict")
+        return call_key(identity, item["purpose"])
     if "attempt" not in item:
         return identity
     if type(item["attempt"]) is not int or item["attempt"] != 2:
@@ -157,6 +170,26 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
     def __init__(self, *args, continuous_required=False, **kwargs):
         self.continuous_required = continuous_required
         super().__init__(*args, **kwargs)
+
+    def _sequence_valid(self, item, profile):
+        """Replay and admission enforce the same stage and prior receipt."""
+        previous = None
+        if "purpose" in item:
+            index = PURPOSES.index(item["purpose"])  # validated by model_key
+            if not index:
+                return profile == PROFILE
+            previous = PURPOSES[index - 1]
+        elif "attempt" not in item:
+            return True
+        key = call_key(item["identity"], previous) if previous else item["identity"]
+        prior = self.model_reservations.get(key)
+        return (
+            profile == PROFILE
+            and key in self.credits
+            and prior is not None
+            and prior.get("purpose") == previous
+            and prior["revision"] == self.control_revision
+        )
 
     def _state(self):
         self.manual_only = self.suggestions_enabled = False
@@ -328,14 +361,8 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
                 return
             item = entry["model_reservation"]
             identity = model_key(item)
-            if identity in self.model_reservations or (
-                "attempt" in item
-                and (
-                    item["identity"] not in self.credits
-                    or entry["budget_profile"] != PROFILE
-                    or self.model_reservations[item["identity"]].get("revision")
-                    != self.control_revision
-                )
+            if identity in self.model_reservations or not self._sequence_valid(
+                item, entry["budget_profile"]
             ):
                 raise WahaSafetyError("ycloud_reservation_conflict")
             if (
@@ -629,11 +656,8 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
             if model_reservation is not None:
                 if model_key(model_reservation) in self.model_reservations:
                     raise GenerationFailure("ycloud_model_already_reserved")
-                if "attempt" in model_reservation and (
-                    model_reservation["identity"] not in self.credits
-                    or self.model_reservations[model_reservation["identity"]]["revision"]
-                    != self.control_revision
-                    or self.manual_only
+                if not self._sequence_valid(model_reservation, PROFILE) or (
+                    "attempt" in model_reservation and self.manual_only
                 ):
                     raise GenerationFailure("ycloud_correction_denied")
                 expected = reservation_details(
@@ -642,6 +666,7 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
                     kwargs["input_tokens"],
                     kwargs["output_tokens"],
                     correction="attempt" in model_reservation,
+                    purpose=model_reservation.get("purpose"),
                 )
                 if model_reservation != expected:
                     raise GenerationFailure("ycloud_reservation_conflict")
@@ -718,13 +743,19 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
 class YCloudModelReservation:
     """Called after local durable reservation and strictly before paid model I/O."""
 
-    def __init__(self, witness, *, defer_reconciliation=False, correction_check=None):
+    def __init__(self, witness, *, defer_reconciliation=False, correction_check=None, purpose=None):
+        if purpose is not None and purpose not in PURPOSES:
+            raise ValueError("invalid_model_purpose")
+        self.purpose = purpose
         self.check = correction_check
         self.witness = witness
         self.defer_reconciliation = defer_reconciliation
 
     def key(self, message):
-        return ("2:" if self.check else "") + logical_identity(message.provider_message_id)
+        identity = logical_identity(message.provider_message_id)
+        if self.purpose:
+            return call_key(identity, self.purpose)
+        return ("2:" if self.check else "") + identity
 
     def prepare(self, journal):
         if not self.defer_reconciliation:
@@ -748,7 +779,8 @@ class YCloudModelReservation:
                 self.witness.policy_id,
                 bounds["input_tokens"],
                 bounds["output_tokens"],
-                correction=self.check is not None,
+                correction=self.check is not None and not self.purpose,
+                purpose=self.purpose,
             ),
         )
 
@@ -758,7 +790,10 @@ class YCloudModelReservation:
             journal.confirm_usage(self.key(message), usage)
         except (ValueError, KeyError):
             return  # Uncertain accounting keeps the entire reservation.
-        self.prepare(journal)
+        if self.purpose:
+            self.reconcile(journal, only=self.key(message))
+        else:
+            self.prepare(journal)
 
     def reconcile(self, journal, *, only=None):
         # Credit failures must not turn a valid model reply into a second model
@@ -784,7 +819,7 @@ class YCloudModelReservation:
                 result = self.witness.command(
                     "settle_model",
                     identity=item["identity"],
-                    **({"attempt": 2} if "attempt" in item else {}),
+                    **call_fields(item),
                     digest=item["digest"],
                     policy_id=item["policy_id"],
                     profile=item.get("usage_profile", USAGE_PROFILE),
@@ -812,7 +847,8 @@ class YCloudModelReservation:
             self.witness.policy_id,
             input_tokens,
             output_tokens,
-            correction=self.check is not None,
+            correction=self.check is not None and not self.purpose,
+            purpose=self.purpose,
         )
         if getattr(self.witness, "pilot_binding", None):
             from .livia_pg.pilot import current_generation, grant
@@ -822,7 +858,17 @@ class YCloudModelReservation:
                 raise ValueError("generation_authorization_changed")
         else:
             result = self.witness.command("model", **fields)
-        if self.check and (
+        if self.purpose:
+            if (
+                result.get("model_grant")
+                != {"identity": identity, "purpose": self.purpose, "digest": fields["digest"]}
+                or result.get("active") is not True
+                or result.get("revoked") is not False
+                or (result.get("policy") or {}).get("id") != self.witness.policy_id
+                or (self.check and not self.check(True))
+            ):
+                raise ValueError("generation_authorization_changed")
+        elif self.check and (
             result.get("correction_grant")
             != {"identity": identity, "attempt": 2, "digest": fields["digest"]}
             or not self.check(True)
@@ -830,13 +876,23 @@ class YCloudModelReservation:
             raise ValueError("generation_authorization_changed")
 
 
-def reservation_details(identity, policy_id, input_tokens, output_tokens, *, correction=False):
+def call_fields(item):
+    return {field: item[field] for field in ("attempt", "purpose") if field in item}
+
+
+def reservation_details(
+    identity, policy_id, input_tokens, output_tokens, *, correction=False, purpose=None
+):
     reservation = {
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
         "amount_microbrl": microbrl(reservation_cost(input_tokens, output_tokens)),
     }
-    if correction:
+    if purpose is not None:
+        if correction or purpose not in PURPOSES:
+            raise ValueError("invalid_model_purpose")
+        reservation["purpose"] = purpose
+    elif correction:
         reservation["attempt"] = 2
     digest = hashlib.sha256(json.dumps(reservation, sort_keys=True).encode()).hexdigest()
     return {**reservation, "identity": identity, "policy_id": policy_id, "digest": digest}
@@ -845,7 +901,7 @@ def reservation_details(identity, policy_id, input_tokens, output_tokens, *, cor
 def settlement_receipt(identity, item, actual):
     return {
         "identity": item["identity"],
-        **({"attempt": 2} if "attempt" in item else {}),
+        **call_fields(item),
         "digest": item["digest"],
         "profile": item.get("usage_profile", USAGE_PROFILE),
         "period": item["period"],

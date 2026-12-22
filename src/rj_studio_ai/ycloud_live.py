@@ -291,7 +291,8 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
                     return
                 identity, state, error = rows[0]
                 identity = logical_identity(identity)
-                if journal._last_model_identity == "2:" + identity:
+                last = journal.model_reservations.get(journal._last_model_identity)
+                if last and last["identity"] == identity:
                     identity = journal._last_model_identity
                 if (
                     state not in {"completed", "suppressed"}
