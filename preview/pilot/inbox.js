@@ -77,10 +77,12 @@ const state = (c) =>
       ? "Precisa de revisão"
       : c.paused
         ? "Pausada pela equipe"
-        : c.pending
-          ? "Aguardando equipe"
-          : c.automatic
-            ? "Com a Lívia"
+        : c.automatic
+          ? c.pending
+            ? "Com a Lívia · Horário a confirmar"
+            : "Com a Lívia"
+          : c.pending
+            ? "Aguardando equipe"
             : c.manual
               ? "Atendimento manual"
               : "Lívia indisponível";
@@ -459,8 +461,10 @@ function controls() {
       ? "Verificando se a ação foi concluída…"
       : data?.blocked
         ? "Confira o histórico com a equipe antes de resolver ou devolver."
-        : guidance[action] ||
-          "Atendimento com " + (data?.chat.owner || "a equipe") + ".",
+        : data?.chat.automatic && data.chat.pending && action === "take"
+          ? "A Lívia continua respondendo até você assumir."
+          : guidance[action] ||
+            "Atendimento com " + (data?.chat.owner || "a equipe") + ".",
   );
 }
 feed.addEventListener("scroll", () => {
@@ -603,7 +607,9 @@ $("#act").onclick = (e) => {
     ],
     resolve: [
       "Resolver pendência?",
-      "A pendência será encerrada. A conversa continuará pausada.",
+      data.appointment_only
+        ? "Isso encerra o pedido no painel. Não reserva horário nem envia mensagem. A conversa continuará pausada."
+        : "A pendência será encerrada. A conversa continuará pausada.",
       "Resolver",
     ],
     return: [
@@ -873,7 +879,7 @@ function showThread(position, added = 0) {
     <strong>Última atividade</strong><p>${day(c.at)} às ${time(c.at)}</p>
     ${c.reason ? `<strong>Motivo da pendência</strong><p>${safe(reason(c))}</p>` : ""}
     ${c.since ? `<strong>Em espera</strong><p id="waiting">${wait(c.since)}</p>` : ""}
-    <strong>Atendimento da Lívia</strong><p>${c.paused || mine ? "Pausado nesta conversa" : c.pending ? "Aguardando a equipe" : c.automatic ? "Ativo" : c.manual ? "Modo manual" : "Indisponível"}</p>`;
+    <strong>Atendimento da Lívia</strong><p>${c.paused || mine ? "Pausado nesta conversa" : c.automatic ? "Ativo" : c.pending ? "Aguardando a equipe" : c.manual ? "Modo manual" : "Indisponível"}</p>`;
   renderHistory(position, added);
 }
 

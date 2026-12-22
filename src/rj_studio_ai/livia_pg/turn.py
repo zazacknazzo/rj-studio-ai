@@ -90,7 +90,18 @@ def inputs(snapshot, context, message, company):
         dict(role="user" if t.role == "customer" else "assistant", content=t.body)
         for t in context.history
     ]
+    prior = context.appointment_intake
+    pending = None
+    if prior and prior.state == "handoff" and prior.request_kind == "interest":
+        pending = dict(
+            desired_service=prior.desired_service,
+            preferred_day=prior.preferred_day,
+            preferred_time=prior.preferred_time,
+            professional_preference=prior.professional_preference,
+            recorded_at=prior.updated_at.astimezone(ZoneInfo("America/Sao_Paulo")).isoformat(),
+        )
     return dict(
+        pending_request=pending,
         company=company,
         version=str(snapshot["id"]),
         voice=voice,
@@ -116,10 +127,11 @@ def booking(result, context):
         expected_last_inbound_message_id=prior.last_inbound_message_id if prior else None,
         episode_token=uuid4().hex,
         clarification_count=0,
+        pending_confirmation=True,
         awaiting_field=None,
         **result["appointment"],
     )
-    return dict(handoff_reason=HandoffReason.APPOINTMENT_INTEREST, appointment_intake=update)
+    return dict(appointment_intake=update)
 
 
 def required(body):

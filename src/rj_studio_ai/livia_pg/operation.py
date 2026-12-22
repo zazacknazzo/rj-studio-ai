@@ -1,6 +1,7 @@
 """Only company members receive real messages. Never serialize provider diagnostics wholesale."""
 
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from hashlib import sha256
 from threading import Thread
 
@@ -135,6 +136,26 @@ def reviewed_intervention(company, member, form, expired):
             raise HTTPException(409, "review_required")
         if expired():
             raise HTTPException(401)
+        if form.action == "resolve" and fresh.get("appointment_only"):
+            # The authenticated cursor binds this exact episode, participant, operator,
+            # and sealed DB revision. A human pause outlives completion of the request.
+            if not current["paused"] or current["handoff_active"] or fresh["blocked"]:
+                raise HTTPException(409, "review_required")
+            with store._connect() as db:
+                changed = db.execute(
+                    """
+                UPDATE appointment_intakes i SET state='released',updated_at=?
+                FROM conversation_operation_ids ids
+                WHERE i.conversation_id=ids.conversation_id AND ids.opaque_id=?
+                AND i.state='handoff' AND i.request_kind='interest'
+                AND NOT EXISTS(SELECT 1 FROM conversation_handoffs h
+                               WHERE h.conversation_id=i.conversation_id AND h.active=1)
+                """,
+                    (datetime.now(UTC).isoformat(), form.conversation),
+                ).rowcount
+                if changed != 1:
+                    raise HTTPException(409, "review_required")
+            return dict(operation=form.operation, applied=True)
         # Existing provider controls own the receipt, episode and future-only cutoff.
         args = dict(
             conversation_id=form.conversation,

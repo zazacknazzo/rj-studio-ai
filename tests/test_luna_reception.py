@@ -47,7 +47,7 @@ def test_only_spoken_text_and_customer_preferences_leave_the_exchange():
     assert row["appointment"]["professional_preference"] is None
     prior = SimpleNamespace(episode_token="released", last_inbound_message_id=1)
     args = booking(row, SimpleNamespace(appointment_intake=prior))
-    assert args["handoff_reason"] == "appointment_interest_collected"
+    assert not args.get("handoff_reason") and args["appointment_intake"].pending_confirmation
     assert args["appointment_intake"].expected_episode_token == "released"
     assert args["appointment_intake"].episode_token != "released"
     assert "privado" not in str(calls[1])

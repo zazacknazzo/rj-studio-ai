@@ -67,6 +67,8 @@ class AppointmentIntakeUpdate:
     agentic_surface: bool = False
     question_targets: tuple[PreferenceTarget, ...] = ()
     terminal_reason: HandoffReason | None = None
+    # A queued appointment can await staff confirmation without taking the chat.
+    pending_confirmation: bool = False
 
 
 def appointment_change_requested(customer_message: str) -> bool:

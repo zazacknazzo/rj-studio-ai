@@ -99,8 +99,8 @@ Luna 2. As preferências precisam de trechos das mensagens da cliente. Uma
 preferência inválida não concede a operação. A conferência humana é diferente
 de consultar a agenda. A equipe recebe a solicitação em Pendências na transação
 que vincula a saída aprovada ao episódio, pelo mecanismo de agendamento existente.
-O painel só mostra os detalhes ao operador durante esse episódio. Uma nova
-mensagem fica com a equipe até a devolução da conversa. As sugestões manuais
+O painel só mostra os detalhes ao operador durante esse episódio. A Lívia
+continua respondendo até a equipe assumir ou surgir uma pausa independente. As sugestões manuais
 continuam em texto e não abrem pedidos.
 
 A auditoria continua factual. O esquema exige fonte para suporte e contradição,
@@ -111,7 +111,7 @@ em PostgreSQL descartável e Worker local com Playwright já instalado, executar
 
     LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_PG_PORT=56444 python -m pytest tests/test_luna_reception.py tests/test_luna_appointment_channel.py tests/test_luna_channel.py tests/test_pg_turn.py
 
-Verificações locais incluíram o fluxo de pendência com bloqueio e devolução,
+Verificações locais incluíram o fluxo de pendência com intervenção e devolução,
 rejeição de reserva, correção auditada, orçamento, duplicatas, privacidade e
 versão concorrente. Usar a cópia de segurança anterior para reversão do código
 com o canal pausado, sem perder mensagens posteriores nem reinicializar os livros
@@ -125,3 +125,17 @@ Ela não prova o envio do pedido, uma vaga, a execução conjunta ou o preço de
 pacote. A reauditoria continua obrigatória em caso de correção. Validados 40 testes
 de contrato e integração e um turno fictício com os dois modelos na cópia privada.
 Reproduzir sem custo com o ambiente de teste anterior e os testes de recepção.
+
+### Continuidade após pedir confirmação de horário
+
+Uma preferência enviada para conferência aparece em Pendências, sem transferir o
+controle da conversa. Perguntas de acompanhamento mantêm o pedido aberto.
+Uma atualização aprovada substitui as preferências no mesmo pedido. A equipe
+assume, resolve e devolve a conversa em etapas distintas. Resolver não confirma
+uma vaga. As pausas humanas e os demais motivos de revisão continuam prioritários.
+
+Para um pedido legado entregue, a migração exige o canal restrito em pausa,
+um único participante e a revisão do episódio e de todas as entradas posteriores.
+O arquivo temporário reviewed-appointment.checkpoint junto ao diário deve conter
+o digest exato do banco revisado. Sem correspondência, o bloqueio é mantido.
+Remover esse arquivo após verificar a transição. Não reprocessar mensagens.

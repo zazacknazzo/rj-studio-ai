@@ -87,12 +87,42 @@ def seal_query(db):
     return sql.SQL(" UNION ALL ").join(fragments) + sql.SQL(" ORDER BY relation")
 
 
+def detach_delivered_appointment(db, customer, sender, now):
+    """Upgrade a previously delivered C request under the sealed writer lock.
+
+    Only detach the obsolete conversation stop. Keep the appointment, its proof,
+    historical deliveries and every previous processing decision intact.
+    """
+    return db.execute(
+        """
+        UPDATE conversation_handoffs h SET active=0,released_at=?
+        FROM appointment_intakes i JOIN conversations c ON c.id=i.conversation_id
+        JOIN messages m ON m.id=i.last_inbound_message_id AND m.conversation_id=c.id
+        JOIN livia_channel_traces t ON t.inbound_id=m.id
+        JOIN messages o ON o.in_reply_to_message_id=m.id AND o.direction='outbound'
+        JOIN outbound_deliveries d ON d.outbound_message_id=o.id
+        WHERE h.conversation_id=c.id AND h.active=1
+          AND h.reason_code='appointment_interest_collected'
+          AND i.request_kind='interest' AND i.state='handoff'
+          AND i.handoff_token=h.owner_token AND d.handoff_token=h.owner_token
+          AND c.provider='ycloud' AND c.customer_address=? AND m.recipient_address=?
+          AND d.provider_channel_id=m.recipient_address AND d.recipient_address=c.customer_address
+          AND t.payload::jsonb->>'status'='approved'
+          AND d.state IN ('delivered','read') AND d.status_conflict=0
+          AND NOT EXISTS(SELECT 1 FROM conversation_automation_controls a
+                         WHERE a.conversation_id=c.id AND a.paused=1)
+        """,
+        (now, customer, sender),
+    ).rowcount
+
+
 class SealedChannel:
     def __init__(self, dsn, journal, settings, profile, gate):
         from .gateway import require_gate
 
         require_gate(profile, gate)
         self.gate = gate
+        self.settings = settings
         self.journal = journal
         self.profile = profile
         self.db = open_store_session(dsn, ycloud=True)
@@ -130,6 +160,21 @@ class SealedChannel:
                 now = datetime.now(UTC).isoformat()
                 apply_pending_human_pauses(db, timestamp=now)
                 apply_pending_lifecycle(db, now)
+                s = self.settings
+                # One-off migration, opt in to exactly the reviewed checkpoint.
+                # Never release a future handoff on a routine restart.
+                review = self.journal.path.with_name("reviewed-appointment.checkpoint")
+                if (
+                    self.journal.paused
+                    and self.journal.db_digest
+                    and review.is_file()
+                    and review.read_text().strip() == self.journal.db_digest
+                    and self.gate.restricted
+                    and len(s.ycloud_participants) == 1
+                    and not pilot.supervised(s)
+                    and "catalog" in self.get()
+                ):
+                    detach_delivered_appointment(db, s.ycloud_participants[0], s.ycloud_phone, now)
             self.journal.change("boot")
 
     @contextmanager

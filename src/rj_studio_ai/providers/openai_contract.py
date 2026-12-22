@@ -416,6 +416,11 @@ def published_context(
     if any(not set(f.mandatory_policy_ids) <= ids for f in facts):
         raise ConversationContextTooLarge("incomplete_publication")
     context = ConversationContext(
+        appointment_intake=store.get_appointment_intake(
+            inbound_message_id=inbound_message_id, lock_timeout=lock_timeout
+        )
+        if "catalog" in snapshot
+        else None,
         history=(),
         knowledge=tuple(sorted(facts, key=lambda f: f.category.value != "policy")),
         knowledge_version=snapshot["id"],
