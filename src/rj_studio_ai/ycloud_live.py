@@ -291,7 +291,8 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
                     return
                 identity, state, error = rows[0]
                 identity = logical_identity(identity)
-                if journal._last_model_identity == "2:" + identity:
+                last = journal.model_reservations.get(journal._last_model_identity)
+                if last and last["identity"] == identity:
                     identity = journal._last_model_identity
                 if (
                     state not in {"completed", "suppressed"}
@@ -451,7 +452,7 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             return None
         if not isinstance(message.submission_key, str) or not message.submission_key:
             return None
-        return c.execute(
+        current = c.execute(
             """
             SELECT inbound.provider_message_id FROM outbound_deliveries d
             JOIN messages outbound ON outbound.id=d.outbound_message_id
@@ -531,6 +532,12 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
                 started,
             ),
         ).fetchone()
+        if current and self.pg is not None:
+            from .livia_pg.ycloud import audited_submission
+
+            if not audited_submission(self, c, current[0], message.body):
+                return None
+        return current
 
     def authorize_delivery_submission(
         self, *, delivery_id, owner_token, message=None, now=None, http_request=None
@@ -784,6 +791,9 @@ def create_ycloud_app(
     if store.pg is not None:
         from rj_studio_ai.livia_pg.ycloud import ChannelResponder
 
+        if continuous:
+            # Allow the full audited turn, with five seconds left before ownership expires.
+            store._generation_lease = timedelta(seconds=60)
         responder_type = ChannelResponder
         versions = store.pg
     else:
@@ -832,7 +842,9 @@ def create_ycloud_app(
             if continuous
             else None
         ),
-        processing_total_seconds=25.0 if continuous else 10.0,
+        processing_total_seconds=55.0
+        if continuous and store.pg is not None
+        else (25.0 if continuous else 10.0),
     )
     sender = YCloudSender(api, store=store)
     outbound = OutboundDeliveryExecutor(

@@ -19,11 +19,17 @@ from rj_studio_ai.waha_monthly_budget import (
 CAP_MICROBRL = 1_000_000
 MAX_INPUT = 32768
 MAX_OUTPUT = 1024
-MAX_ATTEMPTS = CAP_MICROBRL // microbrl(reservation_cost(MAX_INPUT, MAX_OUTPUT))
+RESERVE_MICROBRL = microbrl(reservation_cost(MAX_INPUT, MAX_OUTPUT))
+MAX_ATTEMPTS = CAP_MICROBRL // RESERVE_MICROBRL
 
 
 class InteractiveAccess:
-    def __init__(self, company, operator, key_reader):
+    def __init__(self, company, operator, key_reader, *, limit_brl=1):
+        # Local composition only. Changing the ceiling never clears earlier reservations.
+        if type(limit_brl) is not int or not 1 <= limit_brl <= 10:
+            raise ValueError("private_limit")
+        self.limit_brl = limit_brl
+        self.max_attempts = limit_brl * 1_000_000 // RESERVE_MICROBRL
         self.company = company
         self.operator = operator
         self.key_reader = key_reader
@@ -31,7 +37,9 @@ class InteractiveAccess:
         self.pending = set()
 
     def remaining(self, store):
-        return max(0, min(store.settings.limit, MAX_ATTEMPTS) - store.used)
+        with store._connect() as db:
+            free = db.execute("SELECT simulated FROM private_usage").fetchone()[0]
+        return max(0, min(store.settings.limit, self.max_attempts + free) - store.used)
 
     def admit(self, store, member, session, operation, confirmed):
         if (
@@ -39,7 +47,7 @@ class InteractiveAccess:
             or member["email"] != self.operator
             or member["company"] != self.company
             or member["role"] != "operator"
-            or not self.remaining(store)
+            or self.remaining(store) < (2 if "catalog" in store.profile.snapshot() else 1)
             or not store.available()
             or (session != self.session and not confirmed)
         ):
@@ -53,6 +61,31 @@ class InteractiveAccess:
         class Authorized:
             def is_configured(self):
                 return True
+
+            def infer_turn(self, message, purpose, wire, remaining_budget):
+                with store.journal.lock:
+                    if len(json.dumps(wire, ensure_ascii=False).encode()) + 1024 > MAX_INPUT:
+                        raise GenerationFailure("interactive_context_limit")
+                    if remaining_budget < 1:
+                        from rj_studio_ai.generation import GenerationTimeout
+
+                        raise GenerationTimeout("deadline_before_call")
+                    if (
+                        message.provider_message_id not in access.pending
+                        or store.channel != "simulation-" + access.company
+                        or not store.available()
+                        or wire["max_output_tokens"] > MAX_OUTPUT
+                        or datetime.now(UTC).timestamp() * 1000 >= PRICE_VALID_UNTIL
+                        or access.remaining(store)
+                        < (2 if purpose in {"generation", "correction"} else 1)
+                    ):
+                        raise GenerationFailure("budget")
+                    try:
+                        adapter = OpenAIReplyGenerator(api_key=access.key_reader())
+                        store.reserve()
+                    except (OSError, ValueError, httpx.HTTPError):
+                        raise GenerationFailure("interactive_unavailable") from None
+                return adapter.infer(wire, remaining_budget)
 
             def generate(self, message, *, context, remaining_budget):
                 with store.journal.lock:

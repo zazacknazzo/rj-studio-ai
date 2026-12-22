@@ -1,5 +1,6 @@
 """PostgreSQL storage for the exact YCloudStore accepted by the strict transport."""
 
+import json
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
@@ -11,17 +12,24 @@ from psycopg import sql
 
 from rj_studio_ai.application import MessageResponder, RetryableWebhookError
 from rj_studio_ai.channel_lifecycle import apply_pending_lifecycle
+from rj_studio_ai.conversation_context import ConversationContextTooLarge
+from rj_studio_ai.generation import GenerationFailure, GenerationTimeout
 from rj_studio_ai.generation_pause import apply_pending_human_pauses
 from rj_studio_ai.grounding import finalize_reply
+from rj_studio_ai.handoff import HandoffReason
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.livia_persona import institution
 from rj_studio_ai.llm_decision import Intent, PlainReply
+from rj_studio_ai.luna_finance import paid_call
 from rj_studio_ai.native_factual_guard import CORRECTIONS
+from rj_studio_ai.providers.base import OutboundOutcomeUnknown
 from rj_studio_ai.waha_safety import WahaSafetyError
-from rj_studio_ai.ycloud_policy import logical_identity
+from rj_studio_ai.ycloud_policy import call_key, logical_identity
 
 from . import pilot
 from .driver import Transaction, migrate, open_store_session
+from .live_diagnosis import protect
+from .luna import run_turn
 
 
 def migrate_channel(db):
@@ -79,12 +87,42 @@ def seal_query(db):
     return sql.SQL(" UNION ALL ").join(fragments) + sql.SQL(" ORDER BY relation")
 
 
+def detach_delivered_appointment(db, customer, sender, now):
+    """Upgrade a previously delivered C request under the sealed writer lock.
+
+    Only detach the obsolete conversation stop. Keep the appointment, its proof,
+    historical deliveries and every previous processing decision intact.
+    """
+    return db.execute(
+        """
+        UPDATE conversation_handoffs h SET active=0,released_at=?
+        FROM appointment_intakes i JOIN conversations c ON c.id=i.conversation_id
+        JOIN messages m ON m.id=i.last_inbound_message_id AND m.conversation_id=c.id
+        JOIN livia_channel_traces t ON t.inbound_id=m.id
+        JOIN messages o ON o.in_reply_to_message_id=m.id AND o.direction='outbound'
+        JOIN outbound_deliveries d ON d.outbound_message_id=o.id
+        WHERE h.conversation_id=c.id AND h.active=1
+          AND h.reason_code='appointment_interest_collected'
+          AND i.request_kind='interest' AND i.state='handoff'
+          AND i.handoff_token=h.owner_token AND d.handoff_token=h.owner_token
+          AND c.provider='ycloud' AND c.customer_address=? AND m.recipient_address=?
+          AND d.provider_channel_id=m.recipient_address AND d.recipient_address=c.customer_address
+          AND t.payload::jsonb->>'status'='approved'
+          AND d.state IN ('delivered','read') AND d.status_conflict=0
+          AND NOT EXISTS(SELECT 1 FROM conversation_automation_controls a
+                         WHERE a.conversation_id=c.id AND a.paused=1)
+        """,
+        (now, customer, sender),
+    ).rowcount
+
+
 class SealedChannel:
     def __init__(self, dsn, journal, settings, profile, gate):
         from .gateway import require_gate
 
         require_gate(profile, gate)
         self.gate = gate
+        self.settings = settings
         self.journal = journal
         self.profile = profile
         self.db = open_store_session(dsn, ycloud=True)
@@ -122,6 +160,21 @@ class SealedChannel:
                 now = datetime.now(UTC).isoformat()
                 apply_pending_human_pauses(db, timestamp=now)
                 apply_pending_lifecycle(db, now)
+                s = self.settings
+                # One-off migration, opt in to exactly the reviewed checkpoint.
+                # Never release a future handoff on a routine restart.
+                review = self.journal.path.with_name("reviewed-appointment.checkpoint")
+                if (
+                    self.journal.paused
+                    and self.journal.db_digest
+                    and review.is_file()
+                    and review.read_text().strip() == self.journal.db_digest
+                    and self.gate.restricted
+                    and len(s.ycloud_participants) == 1
+                    and not pilot.supervised(s)
+                    and "catalog" in self.get()
+                ):
+                    detach_delivered_appointment(db, s.ycloud_participants[0], s.ycloud_phone, now)
             self.journal.change("boot")
 
     @contextmanager
@@ -170,6 +223,12 @@ class SealedChannel:
                 "INSERT INTO livia_channel_traces VALUES (?,?)",
                 (inbound_id, canonical(data)),
             )
+            if data.get("private_c"):
+                db.execute("""UPDATE livia_channel_traces
+                    SET payload=(payload::jsonb - 'private_c')::text WHERE inbound_id IN (
+                    SELECT inbound_id FROM livia_channel_traces
+                    WHERE payload::jsonb->>'private_c' IS NOT NULL
+                    ORDER BY inbound_id DESC OFFSET 50)""")
 
     def close(self):
         self.db.close()
@@ -178,7 +237,7 @@ class SealedChannel:
 _correction = ContextVar("pending_correction", default=None)
 
 
-def current_turn(store, claim, message, version, *, reserved=False):
+def current_turn(store, claim, message, version, *, reserved=False, allow_initial=False):
     from .recovery import installation_matches
 
     journal = store.journal
@@ -186,8 +245,8 @@ def current_turn(store, claim, message, version, *, reserved=False):
         journal.refresh()
         first = journal.model_reservations.get(logical_identity(message.provider_message_id))
         if (
-            not first
-            or first["revision"] != journal.control_revision
+            (not first and (not allow_initial or reserved))
+            or (first and first["revision"] != journal.control_revision)
             or journal.paused
             or journal.manual_only
             or journal.policy_revoked
@@ -227,7 +286,170 @@ def current_turn(store, claim, message, version, *, reserved=False):
             )
 
 
+def supports_audit(store, remote=None):
+    """A previous Worker would silently charge the generation key for every purpose."""
+    if remote is None:
+        try:
+            remote = store.witness.command("status")
+        except OutboundOutcomeUnknown:
+            return False
+    return (
+        remote.get("purpose_version") == 1
+        and remote.get("active") is True
+        and remote.get("revoked") is False
+        and (remote.get("policy") or {}).get("id") == store.witness.policy_id
+    )
+
+
+def channel_turn(store, generator, snapshot, context, message, deadline, eligible, *, intake=False):
+    from .turn import inputs
+
+    last = None
+
+    def call(purpose, wire):
+        nonlocal last
+
+        def infer():
+            remaining = deadline.work_budget()
+            if remaining < 1:
+                raise GenerationTimeout("deadline_before_call")
+            return generator.generator.generator.infer(wire, remaining)
+
+        # Leave time for grant and for the mandatory audit. Don't reserve a
+        # new request if ownership is already about to expire.
+        if deadline.work_budget() < (8 if purpose in {"generation", "correction"} else 3):
+            raise GenerationTimeout("deadline_before_call")
+        try:
+            result = paid_call(
+                generator, message, purpose, wire, infer, gate=store.pg.gate, eligible=eligible
+            )
+            last = result[1]
+            return result
+        except GenerationFailure as exc:
+            last = exc.metric
+            raise
+
+    result = run_turn(
+        **inputs(snapshot, context, message, store.pg.gate.binding[0]),
+        call=call,
+        source="real",
+        current=lambda: eligible(False),
+        intake=intake,
+    )
+    return result, last
+
+
+def audited_submission(store, db, provider_id, body):
+    """Fence publication and new inbound messages again after the one-shot witness I/O."""
+    journal = store.journal
+    identity = logical_identity(provider_id)
+    initial = journal.model_reservations.get(identity, {})
+    if initial.get("purpose") != "generation":
+        return "catalog" not in store.pg.profile.snapshot()
+    if initial["revision"] != journal.control_revision:
+        return False
+    end = "reaudit" if call_key(identity, "correction") in journal.model_reservations else "audit"
+    if call_key(identity, end) not in journal.credits:
+        return False
+    row = db.execute(
+        "SELECT t.payload FROM messages m JOIN livia_channel_traces t ON t.inbound_id=m.id "
+        "WHERE m.provider='ycloud' AND m.provider_message_id=? AND m.direction='inbound' "
+        "AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.conversation_id=m.conversation_id "
+        "AND n.direction='inbound' AND n.id>coalesce((SELECT max(member_id) "
+        "FROM waha_message_batches WHERE leader_id=m.id),m.id))",
+        (provider_id,),
+    ).fetchone()
+    if not row:
+        return False
+    trace = json.loads(row[0])
+    return (
+        trace.get("knowledge_version") == store.pg.profile.version
+        and trace.get("status") == "approved"
+        and trace.get("digest") == sha256(body.encode()).hexdigest()
+    )
+
+
 class ChannelResponder(MessageResponder):
+    def _hold(self, claim, reason=None):
+        from .turn import hold
+
+        with self._store._connect() as db:
+            hold(db, claim, reason)
+
+    def _complete_failure(self, claim, message, deadline, *, transient=False):
+        if "catalog" in self._store.pg.get():
+            return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
+        return super()._complete_failure(claim, message, deadline, transient=transient)
+
+    def _generate_and_complete(self, message, claim, deadline, safe_permanent_failure=False):
+        store = self._store
+        snapshot = store.pg.get()
+        if "catalog" not in snapshot:
+            return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
+
+        from .turn import booking, required
+
+        def eligible(reserved):
+            return current_turn(
+                store, claim, message, snapshot["id"], reserved=reserved, allow_initial=True
+            )
+
+        if claim.attempt_count != 1 or not claim.owner_token or not eligible(False):
+            return self._hold(claim)
+        reason = required(message.body)
+        if reason:
+            return self._hold(claim, reason)
+        if not supports_audit(store):
+            return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
+        try:
+            context = self._build_context(claim, message, deadline)
+        except ConversationContextTooLarge:
+            store.pg.trace(
+                store.journal.scope,
+                claim.inbound_message_id,
+                dict(
+                    knowledge_version=snapshot["id"],
+                    status="context",
+                    digest=None,
+                    stages=[],
+                    private_c=protect(
+                        store, claim.inbound_message_id, dict(cost_microbrl=0, latency_ms=0)
+                    ),
+                ),
+            )
+            return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
+        if context.knowledge_version != snapshot["id"] or not store.generation_channel_is_available(
+            inbound_message_id=claim.inbound_message_id, lock_timeout=deadline.remaining_budget()
+        ):
+            return self._hold(claim)
+
+        result, metric = channel_turn(
+            store, self._generator, snapshot, context, message, deadline, eligible, intake=True
+        )
+        self._record_metric(claim, metric, deadline)
+        with store.journal.lock, store.pg.fence():
+            if not eligible(False):
+                return self._hold(claim)
+            if deadline.work_budget() <= 0:
+                result.update(status="timeout", final=None)
+            text = result["final"]
+            store.pg.trace(
+                store.journal.scope,
+                claim.inbound_message_id,
+                dict(
+                    knowledge_version=snapshot["id"],
+                    status=result["status"],
+                    digest=sha256(text.encode()).hexdigest() if text else None,
+                    stages=result["stages"],
+                    private_c=protect(store, claim.inbound_message_id, result),
+                ),
+            )
+            if result["status"] == "review":
+                return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
+            if not text or result["status"] != "approved" or deadline.work_budget() <= 0:
+                return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
+            return super()._complete_owned_reply(claim, text, deadline, **booking(result, context))
+
     def _review_rejection(self, message, claim, context, deadline, generated, finalized):
         settings = self._store.settings
         reason = CORRECTIONS.get(finalized.guard_code)

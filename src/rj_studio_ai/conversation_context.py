@@ -1,7 +1,7 @@
 """Bounded, privacy-minimized Conversation context for one generation attempt."""
 
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Literal
 
 from rj_studio_ai.appointment_intake import AppointmentIntake
@@ -41,6 +41,7 @@ class ConversationTurn:
     role: Literal["customer", "ai_attendant"]
     body: str
     source: str | None = None
+    at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,9 +220,13 @@ def _trim_history(
 
 def _turn_from_record(record: MessageRecord) -> ConversationTurn:
     if record.direction == "inbound":
-        return ConversationTurn(role="customer", body=record.body, source=record.source)
+        return ConversationTurn(
+            role="customer", body=record.body, source=record.source, at=record.at
+        )
     if record.direction == "outbound":
-        return ConversationTurn(role="ai_attendant", body=record.body, source=record.source)
+        return ConversationTurn(
+            role="ai_attendant", body=record.body, source=record.source, at=record.at
+        )
     raise ValueError("Stored Conversation history has an unsupported Message direction")
 
 

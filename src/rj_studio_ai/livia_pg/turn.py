@@ -1,0 +1,344 @@
+"""Bind C to the existing processing lease, private diagnostics and capture queue."""
+
+import json
+from copy import copy
+from datetime import UTC, datetime
+from typing import Literal
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException, Request
+from pydantic import Field
+
+from rj_studio_ai.application import MessageResponder
+from rj_studio_ai.appointment_intake import AppointmentIntakeUpdate, appointment_change_requested
+from rj_studio_ai.conversation_context import ConversationContextTooLarge
+from rj_studio_ai.generation import GenerationFailure
+from rj_studio_ai.handoff import HandoffReason
+from rj_studio_ai.livia_local.pipeline import Command
+from rj_studio_ai.livia_persona import LiviaPersona
+from rj_studio_ai.providers.waha import is_waha_opt_out
+
+from .luna import Record, encode, run_turn
+from .metrics import report
+from .studio import migrate_studio
+
+
+def migrate_private(db):
+    migrate_studio(db)
+    db.execute("""CREATE TABLE IF NOT EXISTS private_drafts (
+        conversation bigint PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+        revision bigint NOT NULL
+    )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS private_usage (
+        singleton int PRIMARY KEY CHECK(singleton=1), simulated bigint NOT NULL,
+        inputs bigint NOT NULL, outputs bigint NOT NULL
+    )""")
+    db.execute("INSERT INTO private_usage VALUES(1,0,0,0) ON CONFLICT DO NOTHING")
+    db.execute("""CREATE TABLE IF NOT EXISTS private_turns (
+        inbound bigint PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+        ticket text UNIQUE NOT NULL, version bigint NOT NULL, control bigint NOT NULL,
+        details text NOT NULL, review text
+    )""")
+
+
+class StudioCommand(Command):
+    draft_revision: int | None = Field(default=None, ge=1)
+
+
+def choose_draft(store, command, db):
+    revision = command.draft_revision
+    if (
+        command.action != "customer"
+        or command.id
+        or revision != store.profile.revision
+        or store.profile.draft.services is None
+    ):
+        raise ValueError("draft_changed")
+    db.execute(
+        "INSERT INTO private_drafts SELECT conversation_id,? FROM messages "
+        "WHERE provider_message_id=? AND direction='inbound'",
+        (revision, command.operation),
+    )
+
+
+def inputs(snapshot, context, message, company):
+    doc = snapshot["document"]
+    voice = dict(
+        doc["personality"],
+        examples=snapshot["dialogues"],
+        guidance=snapshot["guidance"],
+        business=snapshot["business"],
+    )
+    facts = {
+        f["id"]: f
+        for f in doc["facts"]
+        if f["category"] not in {"price", "service"} and f["status"] == "approved"
+    }
+
+    # Omit only empty optional fields. Keep every service, condition and price.
+    def compact(x):
+        if isinstance(x, dict):
+            return {k: compact(v) for k, v in x.items() if v not in (None, "", [])}
+        if isinstance(x, list):
+            return [compact(v) for v in x]
+        return x
+
+    facts.update({"service:" + s["id"]: compact(s) for s in snapshot["catalog"]})
+    facts["business"] = snapshot["business"]
+    history = [
+        dict(role="user" if t.role == "customer" else "assistant", content=t.body)
+        for t in context.history
+    ]
+    prior = context.appointment_intake
+    pending = None
+    if prior and prior.state == "handoff" and prior.request_kind == "interest":
+        pending = dict(
+            desired_service=prior.desired_service,
+            preferred_day=prior.preferred_day,
+            preferred_time=prior.preferred_time,
+            professional_preference=prior.professional_preference,
+            recorded_at=prior.updated_at.astimezone(ZoneInfo("America/Sao_Paulo")).isoformat(),
+        )
+    return dict(
+        pending_request=pending,
+        company=company,
+        version=str(snapshot["id"]),
+        voice=voice,
+        facts=facts,
+        history=history,
+        timestamps=[
+            t.at.astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m-%d %H:%M")
+            if t.at
+            else None
+            for t in context.history
+        ],
+        message=message.body,
+    )
+
+
+def booking(result, context):
+    """Use the existing transaction for message, token, pending intake and control."""
+    if result["status"] != "approved" or not result["final"] or not result.get("appointment"):
+        return {}
+    prior = context.appointment_intake
+    update = AppointmentIntakeUpdate(
+        expected_episode_token=prior.episode_token if prior else None,
+        expected_last_inbound_message_id=prior.last_inbound_message_id if prior else None,
+        episode_token=uuid4().hex,
+        clarification_count=0,
+        pending_confirmation=True,
+        awaiting_field=None,
+        **result["appointment"],
+    )
+    return dict(appointment_intake=update)
+
+
+def required(body):
+    if any(is_waha_opt_out(line) for line in body.splitlines()):
+        return HandoffReason.EXPLICIT_HUMAN_REQUEST
+    if appointment_change_requested(body):
+        return HandoffReason.APPOINTMENT_CHANGE
+    return LiviaPersona().required_handoff_reason(body)
+
+
+def hold(db, claim, reason):
+    now = datetime.now(UTC).isoformat()
+    changed = db.execute(
+        "UPDATE message_processing SET state='suppressed',owner_token=NULL,"
+        "lease_expires_at=NULL,updated_at=? WHERE state='processing' "
+        "AND inbound_message_id=? AND owner_token=?",
+        (now, claim.inbound_message_id, claim.owner_token),
+    ).rowcount
+    if changed and reason:
+        db.execute(
+            """INSERT INTO conversation_handoffs
+            (conversation_id,active,owner_token,reason_code,activated_at,released_at)
+            SELECT conversation_id,1,?,?,?,NULL FROM messages WHERE id=?
+            ON CONFLICT(conversation_id) DO UPDATE SET active=1,
+            owner_token=excluded.owner_token,reason_code=excluded.reason_code,
+            activated_at=excluded.activated_at,released_at=NULL
+            WHERE conversation_handoffs.active=0""",
+            (uuid4().hex, str(reason), now, claim.inbound_message_id),
+        )
+    return bool(changed)
+
+
+def owned(store, claim, version, control):
+    with store.journal.lock, store._connect() as db:
+        return (
+            store.delivery_enabled()
+            and store.revision == control
+            and (store.profile.version if version > 0 else -store.profile.revision) == version
+            and bool(
+                db.execute(
+                    """
+            SELECT 1 FROM message_processing p JOIN messages m ON m.id=p.inbound_message_id
+            LEFT JOIN conversation_automation_controls a ON a.conversation_id=m.conversation_id
+            LEFT JOIN conversation_handoffs h ON h.conversation_id=m.conversation_id
+            WHERE m.id=? AND p.state='processing' AND p.owner_token=? AND p.lease_expires_at>?
+            AND coalesce(h.active,0)=0 AND coalesce(a.paused,0)=0
+            AND p.automation_revision=coalesce(a.revision,0)
+            AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.conversation_id=m.conversation_id
+            AND n.direction='inbound' AND n.id>coalesce((SELECT max(member_id)
+            FROM waha_message_batches WHERE leader_id=m.id),m.id))""",
+                    (claim.inbound_message_id, claim.owner_token, datetime.now(UTC).isoformat()),
+                ).fetchone()
+            )
+        )
+
+
+class StudioResponder(MessageResponder):
+    def _generate_and_complete(self, message, claim, deadline, safe_permanent_failure=False):
+        store = self._store
+        with store.journal.lock, store._connect() as db:
+            draft = db.execute(
+                "SELECT revision FROM private_drafts d JOIN messages m "
+                "ON d.conversation=m.conversation_id WHERE m.id=?",
+                (claim.inbound_message_id,),
+            ).fetchone()
+            profile = store.profile
+            if draft:
+                if draft[0] != profile.revision or profile.draft.services is None:
+                    hold(db, claim, None)
+                    return None
+                profile = copy(profile)
+                profile.edition = profile.draft
+                profile.version = -profile.revision
+                profile.document = profile.edition.compile(datetime.now(UTC).isoformat())
+            snapshot = profile.snapshot()
+            control = store.revision
+        if "catalog" not in snapshot:
+            return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
+        version = snapshot["id"]
+
+        def current():
+            return owned(store, claim, version, control)
+
+        def call(purpose, wire):
+            if not store.available():
+                raise GenerationFailure("budget")
+            if store.interactive:
+                return self._generator.infer_turn(message, purpose, wire, deadline.work_budget())
+            return self._generator.infer(wire, deadline.work_budget())
+
+        reason = required(message.body)
+        source = "real" if store.interactive else "simulation"
+        row = dict(
+            source=source,
+            status="review" if reason else "technical",
+            version=str(version),
+            original=None,
+            correction=None,
+            final=None,
+            audit=None,
+            reaudit=None,
+            evidence={},
+            stages=[],
+            cost_microbrl=0,
+            latency_ms=0,
+        )
+        if not reason and claim.attempt_count == 1:
+            try:
+                if draft:
+                    builder = copy(self._context_builder)
+                    builder._salon_knowledge = profile
+                    context = builder.build(
+                        inbound_message_id=claim.inbound_message_id,
+                        current_body=message.body,
+                        lock_timeout=deadline.work_budget(),
+                    )
+                else:
+                    context = self._build_context(claim, message, deadline)
+                if context.knowledge_version == version:
+                    row = run_turn(
+                        **inputs(snapshot, context, message, store.channel),
+                        source=source,
+                        intake=True,
+                        call=call,
+                        current=current,
+                    )
+            except ConversationContextTooLarge:
+                row["status"] = "context"
+        with store.journal.lock, store._connect() as db:
+            if store.interactive:
+                store.interactive.pending.discard(message.provider_message_id)
+            if not current():
+                row.update(status="superseded", final=None)
+            elif deadline.work_budget() <= 0:
+                row.update(status="timeout", final=None)
+            result = None
+            if row["final"] is not None:
+                result = self._complete_owned_reply(
+                    claim, row["final"], deadline, **booking(row, context)
+                )
+            else:
+                if row["status"] != "superseded":
+                    reason = reason or HandoffReason.HUMAN_REVIEW_REQUIRED
+                else:
+                    reason = None
+                if not hold(db, claim, reason):
+                    return None
+            if source == "real":
+                db.execute(
+                    "UPDATE private_usage SET inputs=inputs+?, outputs=outputs+?",
+                    (
+                        sum(stage["input_tokens"] or 0 for stage in row["stages"]),
+                        sum(stage["output_tokens"] or 0 for stage in row["stages"]),
+                    ),
+                )
+            db.execute(
+                "INSERT INTO private_turns VALUES(?,?,?,?,?,NULL)",
+                (claim.inbound_message_id, uuid4().hex, version, control, encode(row)),
+            )
+            db.execute("""DELETE FROM private_turns WHERE inbound IN
+                (SELECT inbound FROM private_turns ORDER BY inbound DESC OFFSET 250)
+                AND NOT EXISTS (SELECT 1 FROM messages m JOIN outbound_deliveries d
+                ON d.outbound_message_id=m.id WHERE m.in_reply_to_message_id=inbound
+                AND d.state IN ('sending','pending','retryable','unknown'))""")
+            return result
+
+
+Label = Literal["correct", "incorrect", "unsupported", "unknown"]
+
+
+class Review(Record):
+    original: Label
+    correction: Label
+    claims: bool | None
+    severe: bool
+
+
+class Diagnosis(Record):
+    ticket: str = Field(pattern="^[0-9a-f]{32}$")
+    review: Review | None = None
+
+
+def install_diagnostics(app, access):
+    @app.post("/api/diagnosis")
+    def diagnosis(request: Request, form: Diagnosis):
+        with access(request, True) as (store, _), store._connect() as db:
+            if form.review:
+                db.execute(
+                    "UPDATE private_turns SET review=? WHERE ticket=?",
+                    (form.review.model_dump_json(), form.ticket),
+                )
+            rows = []
+            selected = None
+            for ticket, details, review, delivery in db.execute("""
+                SELECT t.ticket,t.details,t.review,d.state FROM private_turns t
+                LEFT JOIN messages m ON m.in_reply_to_message_id=t.inbound
+                LEFT JOIN outbound_deliveries d ON d.outbound_message_id=m.id"""):
+                row = json.loads(details)
+                if review:
+                    row["review"] = json.loads(review)
+                if row["final"] is not None and delivery != "accepted":
+                    row.update(
+                        final=None, status="superseded" if delivery == "cancelled" else "technical"
+                    )
+                rows.append(row)
+                if ticket == form.ticket:
+                    selected = row
+            if not selected:
+                raise HTTPException(404)
+            return dict(turn=selected, summary=report(rows)[selected["source"]])

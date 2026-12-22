@@ -58,7 +58,7 @@ def visible_history(store, *, inbound_message_id, maximum_age, maximum_messages,
             ),
         ).fetchall()
     selected = [
-        MessageRecord(d, body, source=source)
+        MessageRecord(d, body, source=source, at=datetime.fromisoformat(stamp))
         for d, stamp, body, source in rows[:maximum_messages]
         if stamp >= cutoff
     ]

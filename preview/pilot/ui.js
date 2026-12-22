@@ -151,6 +151,7 @@ const paths = {
     "M4 17a8 8 0 0 1-1-4V10a7 7 0 0 1 7-7h4a7 7 0 0 1 7 7v3a7 7 0 0 1-7 7H9l-6 2Z M8 10h8M8 14h5",
   pendencias:
     "M9 5H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-4M9 3h6v4H9zM8 14l3 3 5-6",
+  servicos: "M3 4h9l9 9-8 8-10-10ZM8 8a1 1 0 1 0 0.01 0",
   conhecimento: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14",
   personalidade: "M3 8h4m4 0h10M3 16h10m4 0h4M7 5h4v6H7zM13 13h4v6h-4z",
   conexoes:

@@ -11,7 +11,10 @@ import {
   announce,
 } from "./ui.js";
 
+import { catalog, describe, mountCatalog } from "./services.js";
+
 const labels = {
+  servicos: "Serviços",
   conhecimento: "Conhecimento",
   personalidade: "Personalidade",
 };
@@ -165,11 +168,12 @@ function render() {
   if (!visible()) return;
   const page = route();
   const persona = page === "personalidade";
+  const services = page === "servicos";
   main.innerHTML = `<div class="studio" id="${page}">
     <div class="heading"><h1>${labels[page]}</h1>
       <button data-action="versions">${icon("time")} Histórico</button>
     </div>
-    <p class="intro">${writable ? heading(persona) : "Somente leitura. Consulte o conteúdo em uso e as alterações salvas."}</p>
+    <p class="intro">${writable ? (services ? "Defina o que a Lívia pode oferecer e quanto cobrar." : heading(persona)) : "Somente leitura. Consulte o conteúdo em uso e as alterações salvas."}</p>
     <div class="versions">
       <span id="draft-status" role="status"></span>
       <button data-action="current">Ver conteúdo em uso</button>
@@ -179,18 +183,33 @@ function render() {
     <div id="conflict" ${conflict ? "" : "hidden"} class="hint" role="alert">O conteúdo mudou em outra sessão. Seu texto continua aqui. Compare as alterações antes de continuar.
       <button data-action="compare">Comparar alterações</button></div>
     <div class="${persona ? "studio-columns" : "knowledge"}">
-      ${persona ? personality() : knowledge()}
+      ${services ? catalog(draft, writable) : persona ? personality() : knowledge()}
     </div>
     <div class="publish-bar" hidden>
       <div><strong id="changed-areas"></strong>
-      <p>Personalidade e Conhecimento são publicados juntos.</p></div>
+      <p>Serviços, Personalidade e Conhecimento são publicados juntos.</p></div>
       <div class="publish-actions">
         ${writable ? '<button data-action="save">Salvar rascunho</button>' : ""}
         <button data-action="publish" class="primary">${writable ? "Revisar publicação" : "Ver alterações"}</button>
       </div>
     </div>
   </div>`;
-  if (!persona) showItems();
+  if (services)
+    mountCatalog(
+      draft,
+      active(),
+      writable,
+      (index, service) => {
+        draft.services ??= [];
+        if (index === null) draft.services.unshift(service);
+        else draft.services[index] = service;
+        focusAfter = `[data-catalog="edit"][data-index="${index ?? 0}"]`;
+        render();
+        announce("Alteração no rascunho. Salve ao terminar.");
+      },
+      guardForm,
+    );
+  else if (!persona) showItems();
   else if (!writable) {
     const settings = main.querySelector("fieldset");
     settings.disabled = false;
@@ -237,7 +256,8 @@ function sync() {
   if (!status) return;
   const changedVoice = different(draft.personality, active().personality);
   const changedItems = different(draft.items, active().items);
-  const unpublished = changedVoice || changedItems;
+  const changedServices = different(draft.services, active().services);
+  const unpublished = changedVoice || changedItems || changedServices;
   const unsaved = dirty();
   const text = unsaved
     ? "Alterações não salvas"
@@ -253,8 +273,11 @@ function sync() {
   const focused = document.activeElement;
   if (wasHidden && !bar.hidden && focused?.closest(".studio"))
     keepFieldVisible(focused);
-  bar.querySelector("#changed-areas").textContent =
-    changedVoice && changedItems
+  bar.querySelector("#changed-areas").textContent = changedServices
+    ? changedVoice || changedItems
+      ? "Alterações em várias áreas"
+      : "Serviços alterados"
+    : changedVoice && changedItems
       ? "Mudanças nas duas áreas"
       : changedVoice
         ? "Personalidade alterada"
@@ -275,6 +298,11 @@ function sync() {
   }
 }
 
+const turns = (e) => [e, ...(e.continuation || [])];
+const conversation = (e) =>
+  turns(e)
+    .map((t) => t.customer + " → " + t.response)
+    .join("\n");
 function personality() {
   const p = draft.personality;
   return `<section class="panel voice-settings">
@@ -295,15 +323,16 @@ function personality() {
     ${
       p.examples
         .map(
-          (
-            pair,
-            i,
-          ) => `<article class="record"><div><small>Cliente</small><p>${safe(pair.customer)}</p>
-    <small>Lívia</small><p>${safe(pair.response)}</p></div>
+          (pair, i) => `<article class="record"><div>${turns(pair)
+            .map(
+              (t) =>
+                `<small>Cliente</small><p>${safe(t.customer)}</p><small>Lívia</small><p>${safe(t.response)}</p>`,
+            )
+            .join("")}</div>
     ${writable ? `<button data-example="${i}" aria-label="Editar exemplo ${i + 1}">Editar</button>` : ""}</article>`,
         )
         .join("") ||
-      '<p>Mostre como responder a uma pergunta frequente. Guarde preços e condições em <a href="#conhecimento">Conhecimento</a>.</p>'
+      '<p>Mostre como responder a uma pergunta frequente. Guarde preços e condições em <a href="#servicos">Serviços</a>.</p>'
     }
     ${p.examples.length >= 12 ? "<p>Você já tem 12 exemplos. Edite ou remova um para incluir outro.</p>" : ""}
   </section><aside id="illustration"></aside>`;
@@ -315,6 +344,7 @@ function knowledge() {
       ${writable ? `<button class="primary" data-action="item-new" ${draft.items.length >= 100 ? "disabled" : ""}>${icon("add")} Adicionar</button>` : ""}
     </div>
     ${draft.items.length >= 100 ? "<p>Limite de 100 informações. Edite ou remova uma para incluir outra.</p>" : ""}
+    ${draft.services != null ? '<p>Edite preços e serviços em <a href="#servicos">Serviços</a>. Os registros antigos abaixo ficam apenas para revisão.</p>' : ""}
     <div class="filters">
       <label class="search">${icon("search")}<input id="search" type="search" placeholder="Buscar assunto ou preço" aria-label="Buscar no conhecimento" value="${safe(search)}"></label>
       <select id="filter" aria-label="Categoria"><option value="">Todas as categorias</option>${options(categories, group)}</select>
@@ -370,7 +400,7 @@ function showChanges(target, version) {
     p = target.personality;
   const format = (field, value) =>
     field === "examples"
-      ? value.map((e) => e.customer + " → " + e.response).join("\n")
+      ? value.map(conversation).join("\n")
       : ({ tone: tones, length: lengths, emojis }[field]?.[value] ?? value);
   const row = (name, from, to, selector) => `<section class="difference">
      <div><strong>${safe(name)}</strong>${selector && !version && writable ? `<button data-return="${selector}" aria-label="Alterar ${safe(name)}">Alterar</button>` : ""}</div>
@@ -417,6 +447,24 @@ function showChanges(target, version) {
         ),
       )
       .join("");
+  const services =
+    (target.services || [])
+      .map((s, i) => {
+        const old = base.services?.find((o) => o.id === s.id);
+        return different(s, old)
+          ? row(
+              s.name,
+              describe(old),
+              describe(s),
+              `[data-catalog='edit'][data-index='${i}']`,
+            )
+          : "";
+      })
+      .join("") +
+    (base.services || [])
+      .filter((s) => !target.services?.some((t) => t.id === s.id))
+      .map((s) => row(s.name, describe(s), "Removido"))
+      .join("");
   const optionsChanged =
     p.price_style !== base.personality.price_style ||
     p.response_mode !== base.personality.response_mode;
@@ -427,9 +475,13 @@ function showChanges(target, version) {
         ? "Revisar publicação"
         : "Alterações no rascunho",
     `
-    <p>Personalidade e Conhecimento são publicados juntos. ${version ? "Essa publicação também substitui o rascunho atual." : "Até a publicação, a Lívia continua usando o conteúdo anterior."}</p>
+    <p>Serviços, Personalidade e Conhecimento são publicados juntos. ${version ? "Essa publicação também substitui o rascunho atual." : "Até a publicação, a Lívia continua usando o conteúdo anterior."}</p>
     <div class="changes"><h3>Personalidade</h3>${voice || (!optionsChanged ? "<p>Sem alterações.</p>" : "")}
     ${optionsChanged ? "<p>O formato das respostas e dos preços pode mudar nesta publicação.</p>" : ""}
+    <h3>Serviços</h3>
+    ${base.services == null && target.services != null ? "<p>Somente os serviços ativos do catálogo serão usados. Os registros antigos de serviços e preços serão mantidos para revisão, fora das respostas.</p>" : ""}
+    ${base.services != null && target.services == null ? "<p>Restaura a versão anterior ao catálogo e os preços do Conhecimento.</p>" : ""}
+    ${services || "<p>Sem alterações nos serviços.</p>"}
     <h3>Conhecimento</h3>${content || (different(base.items, target.items) ? "<p>Ordem das informações alterada.</p>" : "<p>Sem alterações.</p>")}</div>
     <div class="decision"><button data-action="close" autofocus>${writable ? "Cancelar" : "Fechar revisão"}</button>
     ${writable ? `<button class="primary" id="apply">${version ? "Confirmar restauração" : "Confirmar publicação"}</button>` : ""}</div>`,
@@ -439,9 +491,11 @@ function showChanges(target, version) {
       (button.onclick = () => {
         dialog.close();
         focusAfter = button.dataset.return;
-        const page = focusAfter.startsWith("[data-item")
-          ? "conhecimento"
-          : "personalidade";
+        const page = focusAfter.startsWith("[data-catalog")
+          ? "servicos"
+          : focusAfter.startsWith("[data-item")
+            ? "conhecimento"
+            : "personalidade";
         if (page === "conhecimento") search = group = "";
         if (route() === page) render();
         else location.hash = page;
@@ -452,41 +506,7 @@ function showChanges(target, version) {
       save(version ? "restore" : "publish", Number(version));
 }
 
-function editRecord(example, index) {
-  const list = example ? draft.personality.examples : draft.items;
-  const record = list[index];
-  modal(
-    example
-      ? record
-        ? "Editar exemplo"
-        : "Novo exemplo"
-      : record
-        ? "Editar informação"
-        : "Adicionar informação",
-    `<form id="${example ? "example" : "item"}" class="stack" method="post">
-      ${
-        example
-          ? `
-        ${textField("customerExample", "Mensagem do cliente", record?.customer, 600, "Queria tirar uma dúvida", 2)}
-        ${textField("response", "Resposta da Lívia", record?.response, 800, "Claro! O que você gostaria de saber?")}`
-          : `${optionsField("category", "Categoria", categories, record?.category)}
-        <label>Título<input id="topic" name="topic" value="${safe(record?.topic)}" maxlength="100"
-          placeholder="Ex. Entrega expressa" required></label>
-        ${textField(
-          "statement",
-          "Informação",
-          record?.statement,
-          500,
-          "Inclua os detalhes e as condições que a Lívia pode compartilhar.",
-          5,
-        )}`
-      }
-      <small>Esta alteração fica no rascunho. Salve ou publique ao terminar.</small>
-      <button class="primary">${record ? "Aplicar ao rascunho" : "Adicionar"}</button>
-      ${record ? '<button type="button" class="danger" data-action="remove">Remover do rascunho</button>' : ""}
-    </form>`,
-  );
-  const form = dialog.querySelector("form");
+function guardForm(form) {
   let original;
   const changed = () => original !== JSON.stringify([...new FormData(form)]);
   form.addEventListener("input", () =>
@@ -521,6 +541,78 @@ function editRecord(example, index) {
     },
     { once: true },
   );
+  original = JSON.stringify([...new FormData(form)]);
+}
+
+function editRecord(example, index) {
+  const list = example ? draft.personality.examples : draft.items;
+  const record = list[index];
+  modal(
+    example
+      ? record
+        ? "Editar exemplo"
+        : "Novo exemplo"
+      : record
+        ? "Editar informação"
+        : "Adicionar informação",
+    `<form id="${example ? "example" : "item"}" class="stack" method="post">
+      ${
+        example
+          ? `
+        ${textField("customerExample", "Mensagem do cliente", record?.customer, 600, "Queria tirar uma dúvida", 2)}
+        ${textField("response", "Resposta da Lívia", record?.response, 800, "Claro! O que você gostaria de saber?")}
+        <button type="button" id="add-turn">${icon("add")} Continuar conversa</button>`
+          : `${optionsField("category", "Categoria", draft.services == null || record ? categories : { hours: categories.hours, policy: categories.policy, other: categories.other }, record?.category)}
+        <label>Título<input id="topic" name="topic" value="${safe(record?.topic)}" maxlength="100"
+          placeholder="Ex. Entrega expressa" required></label>
+        ${textField(
+          "statement",
+          "Informação",
+          record?.statement,
+          500,
+          "Inclua os detalhes e as condições que a Lívia pode compartilhar.",
+          5,
+        )}`
+      }
+      <small>Esta alteração fica no rascunho. Salve ou publique ao terminar.</small>
+      <button class="primary">${record ? "Aplicar ao rascunho" : "Adicionar"}</button>
+      ${record ? '<button type="button" class="danger" data-action="remove">Remover do rascunho</button>' : ""}
+    </form>`,
+  );
+  const form = dialog.querySelector("form");
+  if (example) {
+    const add = form.querySelector("#add-turn");
+    let serial = 0;
+    const update = () => {
+      add.disabled = form.querySelectorAll(".extra-turn").length >= 12;
+      form.dispatchEvent(new Event("input"));
+    };
+    const append = (t) => {
+      serial++;
+      const fieldset = document.createElement("fieldset");
+      fieldset.className = "stack extra-turn";
+      fieldset.innerHTML = `<legend>Continuação</legend>
+        ${textField("customer" + serial, "Mensagem do cliente", t?.customer, 600, "", 2)}
+        ${textField("response" + serial, "Resposta da Lívia", t?.response, 800, "", 2)}
+        <button type="button" class="danger">Remover turno</button>`;
+      fieldset
+        .querySelectorAll("textarea")
+        .forEach((el) => (el.required = true));
+      fieldset.querySelector("button").onclick = () => {
+        fieldset.remove();
+        update();
+        add.focus();
+      };
+      add.before(fieldset);
+      return fieldset;
+    };
+    record?.continuation?.forEach(append);
+    add.disabled = form.querySelectorAll(".extra-turn").length >= 12;
+    add.onclick = () => {
+      append().querySelector("textarea").focus();
+      update();
+    };
+  }
   form.querySelectorAll("textarea").forEach((input) => (input.required = true));
   if (!example) {
     const { category, topic, statement } = form.elements;
@@ -540,11 +632,16 @@ function editRecord(example, index) {
         "afterend",
         '<small id="price-hint">Use o mesmo nome do serviço para mostrar o preço e as condições juntos.</small>',
       );
-    if (!record && group) category.value = group;
+    if (
+      !record &&
+      group &&
+      [...category.options].some((o) => o.value === group)
+    )
+      category.value = group;
     category.onchange = update;
     update();
   }
-  original = JSON.stringify([...new FormData(form)]);
+  guardForm(form);
   form.querySelector("input, textarea, select").focus();
   form.onsubmit = (event) => {
     event.preventDefault();
@@ -586,7 +683,14 @@ function editRecord(example, index) {
         dialog,
       );
     }
-    if (record) list[index] = { ...record, ...next };
+    if (example) {
+      const extra = [...form.querySelectorAll(".extra-turn")].map((turn) => ({
+        customer: turn.elements[0].value.trim(),
+        response: turn.elements[1].value.trim(),
+      }));
+      if (extra.length) next.continuation = extra;
+    }
+    if (record) list[index] = next;
     else list.unshift(next);
     if (!record && !example) search = group = "";
     focusAfter = example
@@ -625,8 +729,11 @@ function inspect(doc) {
   return `<div class="inspect"><h3>Personalidade</h3>
     <p>${tones[p.tone]} · Resposta ${lengths[p.length].toLowerCase()} · Emojis · ${emojis[p.emojis]}</p>
     <p>${safe(p.strategy)}</p><p>${safe(p.expressions)}</p>
-    ${p.examples.map((e) => `<p>${safe(e.customer)} → ${safe(e.response)}</p>`).join("")}
+    ${p.examples.map((e) => `<p>${safe(conversation(e))}</p>`).join("")}
+    <h3>Serviços</h3>
+    ${doc.services?.map((s) => `<p>${safe(describe(s))}</p>`).join("") || "<p>Sem serviços cadastrados.</p>"}
     <h3>Conhecimento</h3>
+    ${doc.services != null ? "<p>Preços e serviços nesta seção são apenas registros antigos para revisão.</p>" : ""}
     ${doc.items.map((item) => `<p><small>${categories[item.category]}</small> · <b>${safe(item.topic)}</b><br>${safe(item.statement)}</p>`).join("") || "<p>Sem itens.</p>"}
   </div>`;
 }
@@ -678,7 +785,7 @@ async function save(action, version) {
         action === "save"
           ? "Rascunho salvo."
           : action === "publish"
-            ? "Personalidade e Conhecimento publicados."
+            ? "Serviços, Personalidade e Conhecimento publicados."
             : "Publicação restaurada.",
       );
     }
@@ -725,6 +832,7 @@ async function compare() {
 
 main.addEventListener("input", (event) => {
   if (!visible() || !state || !event.target.closest(".studio")) return;
+  if (route() === "servicos") return;
   const { id, value } = event.target;
   if (id === "search") {
     search = value;

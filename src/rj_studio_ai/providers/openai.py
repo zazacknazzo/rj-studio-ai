@@ -84,6 +84,21 @@ class OpenAIReplyGenerator:
             max_output_tokens=self.max_output_tokens,
             optimize_native=True,
         )
+        return self._exchange(payload, remaining_budget, context)
+
+    def infer(self, wire, remaining_budget):
+        """Return a single literal output and its usage, including auditor JSON."""
+        if (
+            not self.is_configured()
+            or wire.get("store") is not False
+            or wire["model"] != self.model
+        ):
+            raise GenerationFailure("provider_configuration")
+        if remaining_budget < 1:
+            raise GenerationTimeout("provider_timeout")
+        return self._exchange(wire, remaining_budget, None)
+
+    def _exchange(self, payload, remaining_budget, context):
         started = monotonic()
         data = None
         usage = None
@@ -100,6 +115,10 @@ class OpenAIReplyGenerator:
                     error_code = "invalid_provider_response"
                 elif response_status(data) != "completed":
                     error_code = "provider_incomplete"
+                elif context is None:
+                    decision = response_text(data)
+                    if not isinstance(decision, str):
+                        raise ValueError("missing_text")
                 elif context.business_name is not None and context.response_mode == "llm":
                     text = response_text(data)
                     if (
@@ -147,6 +166,8 @@ class OpenAIReplyGenerator:
         )
         if error_code:
             raise error_type(error_code, metric) from None
+        if context is None:
+            return decision, metric
         return GeneratedReply(decision=decision, metric=metric)
 
     @staticmethod

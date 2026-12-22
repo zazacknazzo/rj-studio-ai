@@ -2635,6 +2635,19 @@ class SqliteConversationStore:
                 return False
             handoff_token = uuid4().hex if handoff_reason is not None else None
             if appointment_intake is not None:
+                # The appointment and the right to speak have independent lifetimes.
+                # Only an actual conversation handoff owns a delivery token.
+                intake_token = handoff_token
+                if appointment_intake.pending_confirmation and handoff_token is None:
+                    if appointment_intake.request_kind != "interest" or not all(
+                        (
+                            appointment_intake.desired_service,
+                            appointment_intake.preferred_day,
+                            appointment_intake.preferred_time,
+                        )
+                    ):
+                        return False
+                    intake_token = uuid4().hex
                 existing = connection.execute(
                     "SELECT episode_token, last_inbound_message_id FROM appointment_intakes "
                     "WHERE conversation_id = ?",
@@ -2672,14 +2685,14 @@ class SqliteConversationStore:
                     (
                         conversation_id,
                         appointment_intake.episode_token,
-                        "handoff" if handoff_token is not None else "collecting",
+                        "handoff" if intake_token is not None else "collecting",
                         appointment_intake.desired_service,
                         appointment_intake.preferred_time,
                         appointment_intake.professional_preference,
                         appointment_intake.clarification_count,
-                        None if handoff_token is not None else appointment_intake.awaiting_field,
+                        None if intake_token is not None else appointment_intake.awaiting_field,
                         inbound_message_id,
-                        handoff_token,
+                        intake_token,
                         timestamp,
                         appointment_intake.preferred_day,
                         appointment_intake.request_kind,

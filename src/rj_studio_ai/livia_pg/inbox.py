@@ -17,7 +17,7 @@ from .recovery import manual_blocked
 
 LABELS = {
     **REASONS,
-    "appointment_interest_collected": "Agendamento",
+    "appointment_interest_collected": "Agendamento a confirmar",
     "appointment_change_requested": "Alteração de agendamento",
     "appointment_intake_limit": "Revisão de agendamento",
     "human_review_required": "Revisão humana",
@@ -83,11 +83,20 @@ def digest(*parts):
 EVENTS = """
 WITH scope AS (
     SELECT c.id, c.customer_address, ids.opaque_id AS ref, right(c.customer_address,4) AS suffix,
-           a.paused=1 AS paused, h.reason_code AS reason, h.owner_token,
-           h.activated_at::timestamptz AS since, c.customer_address=ANY(?::text[]) AS revoked
+           a.paused=1 AS paused, h.conversation_id IS NOT NULL AS has_handoff,
+           CASE WHEN i.conversation_id IS NOT NULL THEN 'appointment_interest_collected'
+                ELSE h.reason_code END AS reason,
+           coalesce(h.owner_token,i.handoff_token) AS owner_token,
+           coalesce(h.activated_at,i.updated_at)::timestamptz AS since,
+           c.customer_address=ANY(?::text[]) AS revoked
     FROM conversations c JOIN conversation_operation_ids ids ON ids.conversation_id=c.id
     LEFT JOIN conversation_automation_controls a ON a.conversation_id=c.id
     LEFT JOIN conversation_handoffs h ON h.conversation_id=c.id AND h.active=1
+    LEFT JOIN appointment_intakes i ON h.conversation_id IS NULL AND i.conversation_id=c.id
+      AND i.state='handoff' AND i.request_kind='interest'
+      AND EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id=c.id
+                  AND x.id=i.last_inbound_message_id AND x.direction='inbound'
+                  AND x.provider='ycloud' AND x.recipient_address=?)
     WHERE c.provider='ycloud' AND c.customer_address=ANY(?::text[])
     AND (a.channel_id IS NULL OR a.channel_id=?)
     AND (?::text IS NULL OR ids.opaque_id=?)
@@ -130,7 +139,9 @@ SUMMARY = """
         ||' · '||suffix AS name, coalesce(paused,false) AS paused,
         reason, least(since,failure) AS waiting, failure IS NOT NULL OR
         coalesce(reason IN ('generation_unavailable','missing_reply_plan'),false) AS tech,
-        at, preview, delivery, matches, failure IS NOT NULL AS failed, owner_token, failure, revoked
+        at, preview, delivery, matches, failure IS NOT NULL AS failed, owner_token, failure,
+        NOT coalesce(paused,false) AND NOT revoked AND NOT has_handoff
+            AND failure IS NULL AS automatable
     FROM scope JOIN stats ON cid=id JOIN latest USING(cid)
 )
 """
@@ -151,7 +162,7 @@ def describe(row, active):
         failed,
         owner,
         failure,
-        revoked,
+        automatable,
     ) = row
     label = LABELS.get(reason, "Motivo desconhecido") if reason else ""
     if failed:
@@ -168,7 +179,7 @@ def describe(row, active):
         at=at,
         preview=preview,
         delivery=delivery,
-        automatic=active and not (paused or since or revoked),
+        automatic=active and automatable,
     )
 
 
@@ -177,7 +188,7 @@ def listing(db, query, params, active):
     where = {
         "all": "true",
         "paused": "paused",
-        "auto": "NOT paused AND NOT revoked AND waiting IS NULL" if active else "false",
+        "auto": "automatable" if active else "false",
         "pending": "waiting IS NOT NULL",
         "queue": "waiting IS NOT NULL",
         "clients": "waiting IS NOT NULL AND NOT tech",
@@ -193,7 +204,7 @@ def listing(db, query, params, active):
             WHERE {where} AND (matches OR strpos(lower(name),lower(?))>0)
         )
         SELECT ref,name,paused,reason,waiting,tech,at,preview,delivery,matches,failed,
-            owner_token,failure,revoked,
+            owner_token,failure,automatable,
             (SELECT count(*) FROM summary WHERE waiting IS NOT NULL),
             (SELECT count(*) FROM filtered)
         FROM (SELECT 1) seed LEFT JOIN LATERAL (
@@ -214,6 +225,38 @@ def listing(db, query, params, active):
     )
 
 
+def pending_appointment(db, params):
+    """Only show the intake matching the current, in-scope appointment episode."""
+    row = db.execute(
+        EVENTS
+        + """
+        SELECT i.desired_service, i.preferred_day, i.preferred_time,
+               i.professional_preference, s.since, EXISTS (
+                   SELECT 1 FROM events e WHERE e.cid=s.id AND e.incoming
+                   AND e.seq>coalesce((SELECT max(member_id) FROM waha_message_batches
+                                      WHERE leader_id=i.last_inbound_message_id),
+                                     i.last_inbound_message_id)
+               )
+        FROM scope s JOIN appointment_intakes i
+          ON i.conversation_id=s.id AND i.handoff_token=s.owner_token
+        JOIN events m ON m.cid=s.id AND m.incoming AND m.seq=i.last_inbound_message_id
+        WHERE s.reason='appointment_interest_collected'
+          AND i.state='handoff' AND i.request_kind='interest'
+        """,
+        params,
+    ).fetchone()
+    if row:
+        return dict(
+            desired_service=row[0],
+            preferred_day=row[1],
+            preferred_time=row[2],
+            professional_preference=row[3],
+            forwarded_at=row[4],
+            follow_up=row[5],
+        )
+    return None
+
+
 def history(db, query, params, active, revision, operator, reviewer):
     row = db.execute(EVENTS + SUMMARY + "SELECT * FROM summary", (*params, "")).fetchone()
     if not row:
@@ -224,6 +267,10 @@ def history(db, query, params, active, revision, operator, reviewer):
     delta = False
     fingerprint = None
     if not query.after and not query.search:
+        if operator and row[3] == "appointment_interest_collected":
+            appointment = pending_appointment(db, params)
+            if appointment:
+                chat["appointment"] = appointment
         whole, prefix = db.execute(
             EVENTS
             + """
@@ -312,6 +359,11 @@ def live_review(db, data, ref, member, manual, uncertain, window, supervised=Fal
     action = None
     if not state["paused"] or (manual and not owner and not blocked):
         action = "take"
+    elif not state["handoff_active"] and data["chat"].get("appointment"):
+        # A pending appointment does not confer ownership or pause automation.
+        if mine and not blocked:
+            action = "resolve"
+            data["appointment_only"] = True
     elif not blocked and (not supervised or mine):
         action = "resolve" if state["handoff_active"] else "return"
     data.update(
@@ -430,6 +482,7 @@ def read(company, member, query, *, reviewer=None, live=False):
                 return dict(unchanged=True, cursor=cursor)
             params = (
                 revoked,
+                sender,
                 participants,
                 sender,
                 query.conversation,

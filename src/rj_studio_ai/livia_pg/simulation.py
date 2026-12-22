@@ -1,4 +1,4 @@
-"""Unpaid HTTP double. Has no commercial logic, catalogue or access to a provider."""
+"""Unpaid HTTP double. Scripted turns by position, never a judge of commercial text."""
 
 import json
 
@@ -11,6 +11,51 @@ class Simulator(MeteredModel):
     def exchange(self, request):
         self.store.reserve()
         self.last_request = json.loads(request.content)
+        wire = self.last_request
+        if wire.get("text", {}).get("format", {}).get("name") == "factual_audit":
+            sample = json.loads(wire["input"][0]["content"])
+            evidence = sample["evidence"]
+            # Script the second turn's first audit as a rejection. No semantic check.
+            reject = len(sample["history"]) == 2 and self.first_proposal
+            claims = []
+            if reject:
+                claims = [
+                    dict(
+                        excerpt=sample["proposal"],
+                        category="agenda",
+                        status="contradicted",
+                        references=["capabilities"],
+                        reason="Sem agenda conectada ou reserva efetuada.",
+                    )
+                ]
+            return self.response(
+                json.dumps(
+                    dict(
+                        company=evidence["company"],
+                        version=evidence["version"],
+                        approved=not reject,
+                        claims=claims,
+                    )
+                )
+            )
+        if "service_tier" in wire and wire["instructions"].startswith("Você é Lívia. Escreva só"):
+
+            def reply(text):
+                return self.response(json.dumps(dict(message=text, pedido=None)))
+
+            turns = wire["input"]
+            self.first_proposal = False
+            if len(turns) == 3:
+                self.first_proposal = True
+                return reply("Já reservei seu horário!")
+            if len(turns) == 5:
+                self.first_proposal = False
+                return reply("Qual período fica melhor pra você?")
+            return reply(
+                "Oi! Como posso te ajudar? 🌷"
+                if len(turns) == 1
+                else "Você tem algum dia em mente?"
+            )
         return self.response("Simulação local sem chamada à API. Nenhuma mensagem foi enviada.")
 
     @staticmethod

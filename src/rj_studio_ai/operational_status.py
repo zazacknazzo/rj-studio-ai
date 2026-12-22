@@ -1,5 +1,6 @@
 """Observed runtime state; diagnostics never confer generation or send authority."""
 
+from contextlib import contextmanager
 from threading import Lock
 
 
@@ -18,10 +19,15 @@ class ObservedGenerator:
             return self._in_flight
 
     def generate(self, *args, **kwargs):
+        with self.observing() as generator:
+            return generator.generate(*args, **kwargs)
+
+    @contextmanager
+    def observing(self):
         with self._lock:
             self._in_flight += 1
         try:
-            return self.generator.generate(*args, **kwargs)
+            yield self.generator
         finally:
             with self._lock:
                 self._in_flight -= 1

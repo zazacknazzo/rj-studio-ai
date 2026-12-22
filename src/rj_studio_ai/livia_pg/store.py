@@ -131,3 +131,73 @@ class PgStore(CompanyStore):
             address = f"+00000000{number:03d}"
             if address not in known:
                 return address
+
+    def reserve(self):
+        if not hasattr(self, "interactive") or self.interactive:
+            return super().reserve()
+        with self.journal.lock, self._connect() as db:
+            super().reserve()
+            db.execute("UPDATE private_usage SET simulated=simulated+1")
+
+    def attach_diagnoses(self, chats):
+        with self._connect() as db:
+            drafts = dict(
+                db.execute(
+                    "SELECT opaque_id,d.revision FROM private_drafts d "
+                    "JOIN conversation_operation_ids i "
+                    "ON i.conversation_id=d.conversation"
+                ).fetchall()
+            )
+            for chat in chats:
+                if chat["id"] in drafts:
+                    chat["draft_revision"] = drafts[chat["id"]]
+            tickets = dict(
+                db.execute("""
+                SELECT m.id,t.ticket FROM private_turns t JOIN messages m
+                ON m.id=t.inbound OR m.in_reply_to_message_id=t.inbound
+                """).fetchall()
+            )
+            if not tickets:
+                return
+            for chat in chats:
+                rows = db.execute(
+                    """
+                    SELECT m.id FROM messages m JOIN conversation_operation_ids ids
+                    ON ids.conversation_id=m.conversation_id
+                    LEFT JOIN outbound_deliveries d ON d.outbound_message_id=m.id
+                    WHERE ids.opaque_id=? AND (m.direction='inbound' OR d.state='accepted')
+                    ORDER BY m.created_at,m.id""",
+                    (chat["id"],),
+                ).fetchall()
+                messages = [m for m in chat["messages"] if m["author"] != "Você"]
+                for m, (key,) in zip(messages, rows, strict=True):
+                    if key in tickets:
+                        m["diagnosis"] = tickets[key]
+
+    def authorize_delivery_submission(self, **kwargs):
+        with self.journal.lock:
+            if hasattr(self, "interactive"):
+                with self._connect() as db:
+                    row = db.execute(
+                        """
+                        SELECT t.version,t.control FROM outbound_deliveries d
+                        JOIN messages m ON m.id=d.outbound_message_id
+                        JOIN private_turns t ON t.inbound=m.in_reply_to_message_id
+                        WHERE d.id=? AND d.owner_token=? AND d.state='sending'
+                        AND d.submission_started_at IS NULL""",
+                        (kwargs["delivery_id"], kwargs["owner_token"]),
+                    ).fetchone()
+                    if row and row != (
+                        self.profile.version if row[0] > 0 else -self.profile.revision,
+                        self.revision,
+                    ):
+                        db.execute(
+                            """
+                            UPDATE outbound_deliveries SET state='cancelled',
+                            owner_token=NULL,lease_expires_at=NULL,updated_at=?,
+                            safe_error_code='superseded_before_submission' WHERE id=?
+                            """,
+                            (datetime.now(UTC).isoformat(), kwargs["delivery_id"]),
+                        )
+                        return False
+            return super().authorize_delivery_submission(**kwargs)

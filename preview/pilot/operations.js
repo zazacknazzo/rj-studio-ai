@@ -11,6 +11,7 @@ import {
   safe,
   route,
 } from "./ui.js";
+import "./diagnosis.js";
 import { studio } from "./studio.js";
 const pending = (chat) => chat.pending;
 const queue = (list) =>
@@ -29,16 +30,17 @@ export function operate() {
     inicio: "Início",
     conversas: "Conversas",
     pendencias: "Pendências",
+    servicos: "Serviços",
     conhecimento: "Conhecimento",
     personalidade: "Personalidade",
     conexoes: "Conexões",
     mais: "Mais",
   };
-  const secondary = ["conhecimento", "personalidade", "conexoes"];
+  const secondary = ["servicos", "conhecimento", "personalidade", "conexoes"];
   let chats = [];
   let mode = "loading";
   let updated = Date.now();
-  let current, lastMenu;
+  let current, lastMenu, draftTest;
   const clock = (at) =>
     new Date(at).toLocaleTimeString("pt-BR", {
       hour: "2-digit",
@@ -288,6 +290,7 @@ export function operate() {
       <div class="feed">
         <section class="panel services">
           <h2>WhatsApp</h2>
+          ${real?.assisted && snapshot.writable ? '<button class="tint" data-action="live-diagnosis">Diagnóstico da Lívia</button>' : ""}
           ${
             snapshot.operational
               ? `<p>${real ? "O atendimento é restrito ao contato autorizado. Mensagens de áudio não são atendidas." : "Não conseguimos confirmar o canal. Atualize o estado ou peça ajuda à pessoa responsável."}</p>
@@ -306,11 +309,11 @@ export function operate() {
           snapshot.interactive
             ? `<section class="panel services">
                 <h2>Teste privado com Luna</h2>
-                <p>${snapshot.interactive.approved ? "Autorizado nesta sessão" : "Aguardando autorização"} · ${snapshot.interactive.remaining} tentativas restantes.</p>
-                <p>O teto de R$ 1 inclui falhas e continua valendo após reiniciar. O consumo real depende dos tokens usados.</p>
+                <p>${snapshot.interactive.approved ? "Autorizado nesta sessão" : "Aguardando autorização"} · ${snapshot.interactive.remaining} chamadas restantes.</p>
+                <p>O teto de ${brl(snapshot.interactive.limit_brl)} inclui falhas e continua valendo após reiniciar. O consumo real depende dos tokens usados.</p>
               </section>`
             : budget || month
-            ? `<section class="panel services">
+              ? `<section class="panel services">
           <h2>Orçamento mensal</h2>
           <p>${period ? safe(period) + " · " : ""}Horário de São Paulo</p>
           <div class="amount"><strong>${limit ? brl(limit) + " de limite" : "Limite não definido"}</strong>
@@ -323,7 +326,7 @@ export function operate() {
           }
           ${snapshot.writable && !snapshot.operational ? '<button class="tint" data-action="budget">Definir limite</button>' : ""}</div>
         </section>`
-            : ""
+              : ""
         }
         ${
           selection && !snapshot.interactive
@@ -353,10 +356,18 @@ export function operate() {
   function composer(action) {
     if (snapshot?.writable === false) return "";
     const customer = action === "customer";
+    if (
+      customer &&
+      current?.draft_revision &&
+      current.draft_revision !== snapshot.draftRevision
+    )
+      return '<p>O rascunho mudou. <a href="#conversas">Comece outro teste</a> com a nova revisão.</p>';
     return `<div class="compose">
+    ${customer && current?.draft_revision ? `<small>Teste do rascunho · revisão ${current.draft_revision}</small>` : ""}
+    ${customer && !current && snapshot.draftRevision ? `<label class="check"><input id="draft-test" type="checkbox" ${draftTest === snapshot.draftRevision ? "checked" : ""}> Testar rascunho salvo · revisão ${snapshot.draftRevision}</label>` : ""}
     <label for="${action}">${customer ? (snapshot.company && !current ? "Novo cliente de teste" : "Cliente de teste") : "Sua resposta manual"}</label>
     <textarea autocomplete="off" rows="2" maxlength="1000" id="${action}" placeholder="${customer ? "Ex. Qual o horário de atendimento?" : "Escreva sua resposta…"}">${safe(drafts[action])}</textarea>
-    <div><small>${snapshot.interactive ? "GPT-6 Luna · " + snapshot.interactive.remaining + " tentativas restantes" : "Simulação sem API"} · sem WhatsApp</small>
+    <div><small>${snapshot.interactive ? "GPT-6 Luna · " + snapshot.interactive.remaining + " chamadas restantes · teto " + brl(snapshot.interactive.limit_brl) : "Simulação sem API · falas ilustrativas"} · sem WhatsApp</small>
       <button class="primary" data-action="${action}">${customer ? (snapshot.interactive ? "Conversar com Luna" : "Simular mensagem") : "Responder"}</button></div>
   </div>`;
   }
@@ -399,8 +410,8 @@ export function operate() {
       </section>
       <section class="panel history"><h2>Histórico</h2>${chat.messages
         .map(
-          (m) =>
-            `<div class="bubble ${m.author === "Lívia" ? "reply" : m.author === "Você" ? "reply manual" : ""}"><strong>${safe(m.author)}</strong><p>${safe(m.text)}</p><time>${clock(m.at)}</time></div>`,
+          (m, index) =>
+            `<div class="bubble ${m.author === "Lívia" ? "reply" : m.author === "Você" ? "reply manual" : ""}"><strong>${safe(m.author)}</strong><p>${safe(m.text)}</p><time>${clock(m.at)}</time>${m.diagnosis ? `<button data-diagnosis="${index}">Diagnóstico</button>` : ""}</div>`,
         )
         .join("")}
           ${chat.processing ? '<small role="status">Processando mensagem…</small>' : ""}
@@ -468,7 +479,7 @@ export function operate() {
     }
     const intro = `<div class="heading"><h1>${pages[key]}</h1>
     ${key === "inicio" ? `<small>Atualizado às ${clock(updated)}</small>` : ""}</div>`;
-    if (key === "conhecimento" || key === "personalidade") {
+    if (["servicos", "conhecimento", "personalidade"].includes(key)) {
       studio(key, snapshot.writable, snapshot.configRevision);
       return;
     }
@@ -588,6 +599,13 @@ export function operate() {
     const button = e.target.closest("button");
     if (!button) return;
     const action = button.dataset.action;
+    if (action === "live-diagnosis") return window.liveDiagnosis();
+    if (button.dataset.diagnosis !== undefined) {
+      const info =
+        current?.messages[Number(button.dataset.diagnosis)]?.diagnosis;
+      if (info) window.liviaDiagnosis(info);
+      return;
+    }
     const service = button.dataset.service;
     if (service && snapshot.real?.assisted && !snapshot.real.locked) {
       if (sending || mode !== "normal" || e.detail > 1) return;
@@ -664,6 +682,8 @@ export function operate() {
     if (integrated() && ["inicio", "conexoes"].includes(route())) refresh();
   });
   window.addEventListener("input", (event) => {
+    if (event.target.id === "draft-test")
+      draftTest = event.target.checked ? snapshot.draftRevision : null;
     if (Object.hasOwn(drafts, event.target.id))
       drafts[event.target.id] = event.target.value;
   });
@@ -687,6 +707,8 @@ export function operate() {
       return;
     if (action === "customer") {
       command.admission = snapshot.admission;
+      if (!current && document.getElementById("draft-test")?.checked)
+        command.draft_revision = draftTest;
       if (snapshot.company && current) command.id = current.id;
     } else if (tool) {
       if (!snapshot.writable || (action === "summary" && !snapshot.summary))
@@ -708,9 +730,12 @@ export function operate() {
         return;
       }
       if (!snapshot.interactive.approved) {
-        if (!window.confirm(
-          "Autorizar o teste privado com GPT-6 Luna nesta sessão? O histórico de teste e o perfil publicado serão enviados à OpenAI com a chave de testes do Mac. Até R$ 1 no total nesta instância, incluindo falhas. Sem envio pelo WhatsApp. Use só dados fictícios."
-        )) return;
+        if (
+          !window.confirm(
+            `Autorizar o teste privado com GPT-6 Luna nesta sessão? O histórico de teste e o perfil selecionado serão enviados à OpenAI com a chave de testes do Mac. Cada turno da versão C faz até 4 chamadas, com reserva máxima de R$ 0,42 por turno. Até ${brl(snapshot.interactive.limit_brl)} no total nesta instância, incluindo falhas. Sem envio pelo WhatsApp. Use só dados fictícios.`,
+          )
+        )
+          return;
         command.confirmed = true;
       }
     }

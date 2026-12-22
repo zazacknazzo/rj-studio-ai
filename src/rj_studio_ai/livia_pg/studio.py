@@ -5,17 +5,19 @@ from hashlib import sha256
 from typing import Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from rj_studio_ai.knowledge_versions import ConversationExample, KnowledgeDocument, canonical
 from rj_studio_ai.livia_local.state import Profile
 from rj_studio_ai.salon_knowledge import _terms
 
-from .driver import migrate
+from .catalog import Form, Service, unique
 
 
-class Form(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+class Dialogue(ConversationExample):
+    continuation: list[ConversationExample] = Field(
+        default_factory=list, max_length=12, exclude_if=lambda turns: not turns
+    )
 
 
 class Voice(Form):
@@ -26,7 +28,7 @@ class Voice(Form):
     emojis: Literal["nenhum", "poucos", "adaptavel"] = "nenhum"
     strategy: str = Field(default="", max_length=1800)
     expressions: str = Field(default="", max_length=600)
-    examples: list[ConversationExample] = Field(default_factory=list, max_length=12)
+    examples: list[Dialogue] = Field(default_factory=list, max_length=12)
 
 
 class Item(Form):
@@ -39,8 +41,12 @@ class Document(Form):
     personality: Voice = Field(default_factory=Voice)
     items: list[Item] = Field(default_factory=list, max_length=100)
 
+    # Absent in historical editions. An explicit empty catalogue is meaningful.
+    services: list[Service] | None = Field(default=None, max_length=150)
+
     @model_validator(mode="after")
     def validate_topics(self):
+        unique(self.services or [])
         seen = set()
         for i in self.items:
             key = (i.category, i.topic.casefold())
@@ -52,6 +58,10 @@ class Document(Form):
     def compile(self, at):
         facts = []
         for item in self.items:
+            # In catalogue editions these are review proposals only, even during
+            # migration. Never feed unstructured duplicates into the runtime.
+            if self.services is not None and item.category in {"price", "service"}:
+                continue
             category = item.category
             ref = sha256(canonical(item.model_dump()).encode()).hexdigest()[:16]
             title = item.topic
@@ -71,7 +81,12 @@ class Document(Form):
                 )
             )
         return KnowledgeDocument.model_validate(
-            dict(personality=self.personality.model_dump(), facts=facts)
+            dict(
+                personality=self.personality.model_dump(
+                    exclude={"examples": {"__all__": {"continuation"}}}
+                ),
+                facts=facts,
+            )
         )
 
 
@@ -83,6 +98,9 @@ class Change(Form):
 
 
 def migrate_studio(db):
+    # Pure reception and appointment tests do not require the PostgreSQL driver.
+    from .driver import migrate
+
     migrate(db)
     db.execute("""
         CREATE TABLE IF NOT EXISTS company_budget (
@@ -123,7 +141,9 @@ class Published(Profile):
 
     def apply(self, state):
         active = next(v for v in state["versions"] if v["version"] == state["active"])
-        self.document = Document.model_validate(active["document"]).compile(active["at"])
+        self.draft = Document.model_validate(state["draft"])
+        self.edition = Document.model_validate(active["document"])
+        self.document = self.edition.compile(active["at"])
         self.version = active["version"]
         self.revision = state["revision"]
 
@@ -132,7 +152,15 @@ class Published(Profile):
             document = self.document.model_dump(mode="json")
             # Old renderer flags are historical metadata, never a generation route.
             document["personality"].update(response_mode="llm", price_style="conversational")
-            return dict(id=self.version, document=document, business=self.name)
+            profile = dict(id=self.version, document=document, business=self.name)
+            if self.edition.services is not None:
+                offered = [s for s in self.edition.services if s.status == "active"]
+                profile.update(
+                    catalog=[s.model_dump(exclude={"guidance", "status"}) for s in offered],
+                    guidance={s.id: s.guidance for s in offered if s.guidance},
+                    dialogues=[e.model_dump() for e in self.edition.personality.examples],
+                )
+            return profile
 
     def read(self, db):
         rev, active, draft = db.execute("SELECT revision,active,draft FROM editorial").fetchone()
@@ -165,7 +193,14 @@ class Published(Profile):
                         raise HTTPException(422)
                     doc = form.document
                 at = datetime.now(UTC).isoformat()
-                doc.compile(at)
+                if (
+                    form.action != "restore"
+                    and state["draft"]["services"] is not None
+                    and doc.services is None
+                ):
+                    # A client predating the catalogue must never erase it by omission.
+                    raise HTTPException(409)
+                compiled = doc.compile(at)
                 if form.action == "preview":
                     intro = {
                         "direto": "Posso ajudar?",
@@ -173,7 +208,8 @@ class Published(Profile):
                         "acolhedor": "Oi! Como posso te ajudar?",
                         "adaptavel": "Como posso ajudar?",
                     }
-                    sample = doc.items[0].statement if doc.items else intro[doc.personality.tone]
+                    facts = compiled.facts
+                    sample = facts[0].statement if facts else intro[doc.personality.tone]
                     return {"preview": "Exemplo ilustrativo · " + sample}
                 text = canonical(doc.model_dump())
                 active = state["active"]

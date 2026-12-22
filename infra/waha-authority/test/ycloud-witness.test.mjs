@@ -552,3 +552,66 @@ test('migrate under pause',async()=>{
     }
   } finally {await mf.dispose();}
 });
+
+test('Luna C binds four grants to one turn, one participant and one submission',async()=>{
+  const people=[identity(90),identity(91)];
+  const mf=fixture(Date.now()+60000,{INGRESS_MODE:'authority',INSTALLATION_ID:'1'.repeat(32),
+    INSTALLATION_SCOPE:'a'.repeat(64),COMPANY_BRL:'30',PILOT_ROSTER:JSON.stringify(people)});
+  const send=(action,extra={},role='runtime')=>
+    mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  try {
+    const p=policy();
+    p.monthly_budget.profile='openai-luna-20261221-brl50-v1';
+    const configured=await (await send('configure',{policy:p,expected_revision:0,
+      carry:{models:0,submissions:0,microbrl:0},retired:[]},'operator')).json();
+    const bind={policy_id:p.id,expected_revision:1,period:configured.monthly_ai_budget.period,used:0};
+    assert.equal((await send('bind_service_allowance',bind,'operator')).status,200);
+    assert.equal((await send('activate',bind,'operator')).status,200);
+    const base={...reserve(1,100,20),scope:p.scope,participant:people[0],amount_microbrl:420};
+    const model=fields=>send('model',{...base,...fields});
+    const proof={profile:'openai-luna-20261221-confirmed-v1',usage:{
+      input_tokens:10,output_tokens:2,total_tokens:12,cached_input_tokens:0,
+      cache_write_tokens:0,reasoning_tokens:0}};
+    const settle=fields=>send('settle_model',{...base,...fields,...proof});
+    for (const purpose of [null,2,'audit','correction','reaudit','editor','']) {
+      assert.equal((await model({purpose})).status,409);
+    }
+    const stages=['generation','audit','correction','reaudit'];
+    for (const [index,purpose] of stages.entries()) {
+      const item={purpose,digest:identity(index+11)};
+      if (index) assert.equal((await model({...item,participant:people[1]})).status,409);
+      // Drain each Miniflare response as it resolves, before awaiting its peer.
+      const requestGrant=async()=>{
+        const response=await model(item);
+        const body=await response.text();
+        return {status:response.status,body};
+      };
+      const grants=await Promise.all([requestGrant(),requestGrant()]);
+      assert.deepEqual(grants.map(r=>r.status).sort(),[200,409]);
+      const granted=JSON.parse(grants.find(r=>r.status===200).body);
+      assert.deepEqual(granted.model_grant,{...item,identity:base.identity});
+      assert.equal((await send('consume',base)).status,409);
+      assert.equal((await settle({digest:item.digest})).status,409);
+      assert.equal((await settle({...item,attempt:2})).status,409);
+      if (index<3) assert.equal((await model({purpose:stages[index+1]})).status,409);
+      const settled=await (await settle(item)).json();
+      assert.equal(settled.usage_settlement.purpose,purpose);
+      assert.equal(settled.monthly_ai_budget.reserved_microbrl,(index+1)*24);
+      assert.deepEqual((await (await settle(item)).json()).monthly_ai_budget,settled.monthly_ai_budget);
+      assert.equal((await model({attempt:2})).status,409);
+      assert.equal((await model({})).status,409);
+    }
+    const consume=()=>send('consume',base);
+    assert.deepEqual((await Promise.all([consume(),consume()])).map(r=>r.status).sort(),[200,409]);
+    const other={identity:identity(2),purpose:'generation'};
+    assert.equal((await model(other)).status,200);
+    await send('pause',{},'operator');
+    assert.equal((await settle(other)).status,200);
+    await send('activate',bind,'operator');
+    assert.equal((await model({...other,purpose:'audit'})).status,409);
+    const final=await (await send('status')).json();
+    assert.equal(final.models,5);
+    assert.equal(final.submissions,1);
+    assert.equal(final.monthly_ai_budget.reserved_microbrl,120);
+  } finally {await mf.dispose();}
+});

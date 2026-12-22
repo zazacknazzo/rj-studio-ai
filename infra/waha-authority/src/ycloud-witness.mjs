@@ -1,6 +1,12 @@
 // YCloud one-shot authority: legacy test or explicit continuous monthly policy.
 // Only hashes reach this witness. No messages, phones, API credentials or resets.
 const encode = new TextEncoder();
+// The first key is also the legacy one-shot identity. Neither protocol can
+// restart a turn owned by the other, even after a rollback or lost response.
+const purposes=['generation','audit','correction','reaudit'];
+function callKey(identity,purpose) {
+  return 'model:'+(purpose && purpose!=='generation' ? purpose+':' : '')+identity;
+}
 async function valid(request, body, key, maximum=2048) {
   if (!key || body.byteLength > maximum) return false;
   const supplied = request.headers.get('X-Livia-Signature') || '';
@@ -207,10 +213,14 @@ export class YCloudGate {
       }
       let usageSettlement;
       const correction=c.attempt===2;
+      const stage=purposes.indexOf(c.purpose);
+      if (c.purpose!==undefined && (stage<0 || !isolated || !luna || c.attempt!==undefined ||
+          !['model','settle_model'].includes(c.action) || typeof c.identity!=='string' ||
+          !/^[a-f0-9]{64}$/.test(c.identity))) return new Response('',{status:409});
       if (c.attempt!==undefined && (!correction || !isolated || !luna ||
           !['model','settle_model'].includes(c.action) || !/^[a-f0-9]{64}$/.test(c.identity)))
         return new Response('',{status:409});
-      const modelKey=(correction?'model:2:':'model:')+c.identity;
+      const modelKey=correction?'model:2:'+c.identity:callKey(c.identity,c.purpose);
       if (['pause','emergency'].includes(c.action) && c.operator) {
         state.active=false; state.revision++;
         if (c.action==='emergency') state.revoked=true;
@@ -282,11 +292,12 @@ export class YCloudGate {
         const isLuna=item?.tariff==='luna';
         const actual=item && confirmedCost(c.usage,item,isLuna);
         if (!state.policy || c.policy_id!==state.policy.id || !item ||
-            !item.reservation || item.digest!==c.digest || item.policy_id!==c.policy_id ||
+            item.purpose!==c.purpose || !item.reservation || item.digest!==c.digest || item.policy_id!==c.policy_id ||
             c.profile!==(isLuna?usageProfile:"openai-sol-20261202-confirmed-v1") || actual===null ||
             actual>item.reservation.amount_microbrl)
           return new Response('',{status:409});
-        usageSettlement={identity:c.identity,...(correction?{attempt:2}:{}),digest:item.digest,profile:c.profile,period:item.period,
+        usageSettlement={identity:c.identity,...(stage>=0?{purpose:c.purpose}:{}),
+          ...(correction?{attempt:2}:{}),digest:item.digest,profile:c.profile,period:item.period,
           actual_microbrl:actual,released_microbrl:item.reservation.amount_microbrl-actual};
         if (item.usage) {
           if (canonical(item.usage)!==canonical(c.usage)) return new Response('',{status:409});
@@ -325,11 +336,23 @@ export class YCloudGate {
             !/^[a-f0-9-]{32,64}$/.test(c.identity) || !/^[a-f0-9]{64}$/.test(c.digest))
           return new Response('', {status:409});
         // Never clear these records, including after pause/restart/activation.
-        if (correction) {
-          const first=await tx.get('model:'+c.identity);
-          if (!first?.usage || first.tariff!=='luna' || first.policy_id!==c.policy_id ||
-              first.revision!==state.revision || first.participant!==c.participant ||
-              first.audience_scope!==revision?.digest || await tx.get('consume:'+c.identity))
+        if (correction || stage>0) {
+          const priorPurpose=purposes[stage-1]; // undefined for a legacy attempt
+          const prior=await tx.get(callKey(c.identity,priorPurpose));
+          if (!prior?.usage || prior.purpose!==priorPurpose || prior.tariff!=='luna' ||
+              prior.policy_id!==c.policy_id || prior.revision!==state.revision ||
+              prior.participant!==c.participant || prior.audience_scope!==revision?.digest ||
+              await tx.get('consume:'+c.identity)) return new Response('',{status:409});
+        }
+        if (stage===0 && await tx.get('consume:'+c.identity)) return new Response('',{status:409});
+        if (c.action==='consume' && (await tx.get(callKey(c.identity)))?.purpose==='generation') {
+          // This is only a financial prerequisite. The caller must independently
+          // authorize the final text and delivery. A started correction voids the
+          // two-call path even when the correction never returns a usage receipt.
+          const corrected=await tx.get(callKey(c.identity,'correction'));
+          const last=await tx.get(callKey(c.identity,corrected?'reaudit':'audit'));
+          if (!last?.usage || last.revision!==state.revision || last.policy_id!==c.policy_id ||
+              last.participant!==c.participant || last.audience_scope!==revision?.digest)
             return new Response('',{status:409});
         }
         const key=c.action==='model'?modelKey:c.action+':'+c.identity;
@@ -364,6 +387,7 @@ export class YCloudGate {
         } else if (c.action==='transcribe') return new Response('',{status:409});
         await tx.put(key, {digest:c.digest, consumedAt:now,...(pilotGrant||{}),
           ...(revision ? {audience_scope:revision.digest} : {}),
+          ...(stage>=0 ? {purpose:c.purpose} : {}),
           ...(state.policy && c.action==='model' ? {policy_id:c.policy_id,period:month,
             ...(luna?{tariff:"luna",revision:state.revision}:{}),reservation:{input_tokens:c.input_tokens,output_tokens:c.output_tokens,
                          amount_microbrl:c.amount_microbrl}} : {})});
@@ -373,8 +397,11 @@ export class YCloudGate {
       await tx.put('state', state);
       return Response.json({...state,
         ...(isolated ? {manual_version:1} : {}),
+        ...(isolated && luna ? {purpose_version:1} : {}),
         ...(pilotGrant ? {pilot_grant:pilotGrant} : {}),
         usage_settlement_profile:usageProfile,
+        ...(stage>=0 && c.action==='model' ?
+            {model_grant:{identity:c.identity,digest:c.digest,purpose:c.purpose}} : {}),
         ...(correction && c.action==='model' ?
             {correction_grant:{identity:c.identity,digest:c.digest,attempt:2}} : {}),
         ...(usageSettlement ? {usage_settlement:usageSettlement} : {}),
