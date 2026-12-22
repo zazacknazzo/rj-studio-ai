@@ -12,7 +12,6 @@ from rj_studio_ai.livia_local.state import Profile
 from rj_studio_ai.salon_knowledge import _terms
 
 from .catalog import Form, Service, unique
-from .driver import migrate
 
 
 class Dialogue(ConversationExample):
@@ -99,6 +98,9 @@ class Change(Form):
 
 
 def migrate_studio(db):
+    # Pure reception and appointment tests do not require the PostgreSQL driver.
+    from .driver import migrate
+
     migrate(db)
     db.execute("""
         CREATE TABLE IF NOT EXISTS company_budget (
