@@ -116,3 +116,12 @@ rejeição de reserva, correção auditada, orçamento, duplicatas, privacidade 
 versão concorrente. Usar a cópia de segurança anterior para reversão do código
 com o canal pausado, sem perder mensagens posteriores nem reinicializar os livros
 de gastos. Não transferir credenciais, conversas ou bancos para o repositório.
+
+### Acréscimos ao pedido durante a coleta
+
+O gerador diferencia a oferta de serviço da disponibilidade de horário. O auditor
+recebe a capacidade de reunir vários serviços enquanto o pedido está em preparo.
+Ela não prova o envio do pedido, uma vaga, a execução conjunta ou o preço de um
+pacote. A reauditoria continua obrigatória em caso de correção. Validados 40 testes
+de contrato e integração e um turno fictício com os dois modelos na cópia privada.
+Reproduzir sem custo com o ambiente de teste anterior e os testes de recepção.

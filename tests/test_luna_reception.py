@@ -104,3 +104,48 @@ def test_audit_source_required_by_wire_and_by_server():
     data = dict(company="x", version="9", claims=[claim], approved=True)
     with pytest.raises(ValueError, match="missing_source"):
         verify(json.dumps(data), TEXT, evidence)
+
+
+def test_extra_service_while_collecting_is_not_a_time_slot_or_submission():
+    replies = iter(["Dá sim!", "Fazemos escova também. É pra você ou pra sua irmã?"])
+    audits = []
+
+    def call(purpose, wire):
+        if purpose in ("generation", "correction"):
+            if purpose == "correction":
+                feedback = json.loads(wire["input"][-1]["content"])
+                assert "serviço oferecido" in feedback["instruction"]
+                assert feedback["correction"][0]["reason"] == "Vaga sem prova"
+            return json.dumps(dict(pedido=None, message=next(replies))), None
+        payload = json.loads(wire["input"][0]["content"])
+        audits.append(payload)
+        facts = payload["evidence"]["sources"]
+        assert facts["capabilities"]["can_collect_multiple_services"]
+        assert not facts["capabilities"]["agenda"] and not facts["capabilities"]["operations"]
+        assert "pedido" not in payload and "privado" not in str(wire)
+        approved = purpose == "reaudit"
+        claim = dict(
+            excerpt=payload["proposal"],
+            category="serviço" if approved else "vaga",
+            references=["service:escova"] if approved else [],
+            status="supported" if approved else "unsupported",
+            reason="Serviço oferecido" if approved else "Vaga sem prova",
+        )
+        return json.dumps(dict(company="x", version="9", approved=approved, claims=[claim])), None
+
+    result = run_turn(
+        company="x",
+        version="9",
+        facts={"service:escova": {"availability": "available"}},
+        voice={"strategy": "privado"},
+        history=[
+            dict(role="user", content="Corte pra mim e pra minha irmã na quinta"),
+            dict(role="assistant", content="Qual período fica melhor?"),
+        ],
+        message="De manhã. Faz escova também?",
+        call=call,
+        intake=True,
+    )
+    assert len(audits) == 2 and result["status"] == "approved"
+    assert result["final"] == audits[-1]["proposal"] == result["correction"]
+    assert booking(result, None) == {}
