@@ -139,3 +139,20 @@ um único participante e a revisão do episódio e de todas as entradas posterio
 O arquivo temporário reviewed-appointment.checkpoint junto ao diário deve conter
 o digest exato do banco revisado. Sem correspondência, o bloqueio é mantido.
 Remover esse arquivo após verificar a transição. Não reprocessar mensagens.
+
+### Conferência de totais e atualização de pedidos
+
+O gerador propõe a composição dos valores junto da fala e das preferências.
+O cálculo local confere as somas propostas contra preços publicados em centavos,
+com quantidade, variante, valor inicial e diferença em relação a um valor citado.
+Ele não escolhe serviços, não decide se a cliente quer comprar e não edita o texto.
+A auditoria verifica o sentido dos valores, das condições, da composição e de cada
+operação. Uma soma certa sozinha não autoriza o envio. A auditoria referencia
+frases por número e o servidor extrai o trecho literal. A decisão, as referências,
+o escopo, o prazo e o orçamento continuam obrigatórios.
+
+O campo de horário pode incluir alternativas literais e mantém a ordem declarada.
+A retirada de uma acompanhante pode gerar, na mesma resposta, o recálculo e a
+atualização da pendência. A conferência de horários permanece humana. Verificar
+sua persistência na caixa de entrada após cada alteração. Em ambiente isolado,
+executar os testes de test_quote_proof, test_luna_proofs e test_luna_appointment_channel.
