@@ -40,7 +40,7 @@ export function operate() {
   let chats = [];
   let mode = "loading";
   let updated = Date.now();
-  let current, lastMenu;
+  let current, lastMenu, draftTest;
   const clock = (at) =>
     new Date(at).toLocaleTimeString("pt-BR", {
       hour: "2-digit",
@@ -355,7 +355,15 @@ export function operate() {
   function composer(action) {
     if (snapshot?.writable === false) return "";
     const customer = action === "customer";
+    if (
+      customer &&
+      current?.draft_revision &&
+      current.draft_revision !== snapshot.draftRevision
+    )
+      return '<p>O rascunho mudou. <a href="#conversas">Comece outro teste</a> com a nova revisão.</p>';
     return `<div class="compose">
+    ${customer && current?.draft_revision ? `<small>Teste do rascunho · revisão ${current.draft_revision}</small>` : ""}
+    ${customer && !current && snapshot.draftRevision ? `<label class="check"><input id="draft-test" type="checkbox" ${draftTest === snapshot.draftRevision ? "checked" : ""}> Testar rascunho salvo · revisão ${snapshot.draftRevision}</label>` : ""}
     <label for="${action}">${customer ? (snapshot.company && !current ? "Novo cliente de teste" : "Cliente de teste") : "Sua resposta manual"}</label>
     <textarea autocomplete="off" rows="2" maxlength="1000" id="${action}" placeholder="${customer ? "Ex. Qual o horário de atendimento?" : "Escreva sua resposta…"}">${safe(drafts[action])}</textarea>
     <div><small>${snapshot.interactive ? "GPT-6 Luna · " + snapshot.interactive.remaining + " tentativas restantes" : "Simulação sem API · falas ilustrativas"} · sem WhatsApp</small>
@@ -672,6 +680,8 @@ export function operate() {
     if (integrated() && ["inicio", "conexoes"].includes(route())) refresh();
   });
   window.addEventListener("input", (event) => {
+    if (event.target.id === "draft-test")
+      draftTest = event.target.checked ? snapshot.draftRevision : null;
     if (Object.hasOwn(drafts, event.target.id))
       drafts[event.target.id] = event.target.value;
   });
@@ -695,6 +705,8 @@ export function operate() {
       return;
     if (action === "customer") {
       command.admission = snapshot.admission;
+      if (!current && document.getElementById("draft-test")?.checked)
+        command.draft_revision = draftTest;
       if (snapshot.company && current) command.id = current.id;
     } else if (tool) {
       if (!snapshot.writable || (action === "summary" && !snapshot.summary))
@@ -718,7 +730,7 @@ export function operate() {
       if (!snapshot.interactive.approved) {
         if (
           !window.confirm(
-            "Autorizar o teste privado com GPT-6 Luna nesta sessão? O histórico de teste e o perfil publicado serão enviados à OpenAI com a chave de testes do Mac. Cada turno da versão C faz até 4 chamadas, com reserva máxima de R$ 0,42 por turno. Até R$ 1 no total nesta instância, incluindo falhas. Sem envio pelo WhatsApp. Use só dados fictícios.",
+            "Autorizar o teste privado com GPT-6 Luna nesta sessão? O histórico de teste e o perfil selecionado serão enviados à OpenAI com a chave de testes do Mac. Cada turno da versão C faz até 4 chamadas, com reserva máxima de R$ 0,42 por turno. Até R$ 1 no total nesta instância, incluindo falhas. Sem envio pelo WhatsApp. Use só dados fictícios.",
           )
         )
           return;

@@ -31,7 +31,9 @@ class InteractiveAccess:
         self.pending = set()
 
     def remaining(self, store):
-        return max(0, min(store.settings.limit, MAX_ATTEMPTS) - store.used)
+        with store._connect() as db:
+            free = db.execute("SELECT simulated FROM private_usage").fetchone()[0]
+        return max(0, min(store.settings.limit, MAX_ATTEMPTS + free) - store.used)
 
     def admit(self, store, member, session, operation, confirmed):
         if (

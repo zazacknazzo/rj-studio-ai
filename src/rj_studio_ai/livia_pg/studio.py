@@ -139,6 +139,7 @@ class Published(Profile):
 
     def apply(self, state):
         active = next(v for v in state["versions"] if v["version"] == state["active"])
+        self.draft = Document.model_validate(state["draft"])
         self.edition = Document.model_validate(active["document"])
         self.document = self.edition.compile(active["at"])
         self.version = active["version"]

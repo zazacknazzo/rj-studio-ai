@@ -159,6 +159,7 @@ def run_turn(
                 "budget",
                 "monthly_budget_exhausted",
                 "monthly_model_cap_reached",
+                "waha_budget_or_pause",
                 "monthly_budget_exceeded",
                 "interactive_context_limit",
             }:
@@ -188,7 +189,16 @@ def run_turn(
                 row["cost_microbrl"] += cost
 
     turns = [*history, dict(role="user", content=message)]
-    prompt = AUTHOR + "\n" + encode(dict(evidence=evidence, voice=voice))
+    # Customer content stays in its literal user role, outside higher-priority instructions.
+    company_data = {
+        **evidence,
+        "sources": {
+            key: value
+            for key, value in sources.items()
+            if key != "customer" and not key.startswith("history:")
+        },
+    }
+    prompt = AUTHOR + "\n" + encode(dict(evidence=company_data, voice=voice))
     try:
         for gen, slot, check in (
             ("generation", "original", "audit"),

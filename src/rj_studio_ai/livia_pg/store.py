@@ -132,8 +132,25 @@ class PgStore(CompanyStore):
             if address not in known:
                 return address
 
+    def reserve(self):
+        if not hasattr(self, "interactive") or self.interactive:
+            return super().reserve()
+        with self.journal.lock, self._connect() as db:
+            super().reserve()
+            db.execute("UPDATE private_usage SET simulated=simulated+1")
+
     def attach_diagnoses(self, chats):
         with self._connect() as db:
+            drafts = dict(
+                db.execute(
+                    "SELECT opaque_id,d.revision FROM private_drafts d "
+                    "JOIN conversation_operation_ids i "
+                    "ON i.conversation_id=d.conversation"
+                ).fetchall()
+            )
+            for chat in chats:
+                if chat["id"] in drafts:
+                    chat["draft_revision"] = drafts[chat["id"]]
             tickets = dict(
                 db.execute("""
                 SELECT m.id,t.ticket FROM private_turns t JOIN messages m
@@ -170,7 +187,10 @@ class PgStore(CompanyStore):
                         AND d.submission_started_at IS NULL""",
                         (kwargs["delivery_id"], kwargs["owner_token"]),
                     ).fetchone()
-                    if row and row != (self.profile.version, self.revision):
+                    if row and row != (
+                        self.profile.version if row[0] > 0 else -self.profile.revision,
+                        self.revision,
+                    ):
                         db.execute(
                             """
                             UPDATE outbound_deliveries SET state='cancelled',

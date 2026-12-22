@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from rj_studio_ai.livia_local import ASSETS
 from rj_studio_ai.livia_local.companies import Switch
 from rj_studio_ai.livia_local.company_store import CompanyCapture, Settings
-from rj_studio_ai.livia_local.pipeline import Command, Pump, execute
+from rj_studio_ai.livia_local.pipeline import Pump, execute
 from rj_studio_ai.persistence import PersistenceUnavailable
 
 from . import identity, inbox, manual, readiness, suggestions
@@ -32,7 +32,7 @@ from .studio import (
     budget,
     integrations,
 )
-from .turn import StudioResponder, install_diagnostics, migrate_private
+from .turn import StudioCommand, StudioResponder, choose_draft, install_diagnostics, migrate_private
 
 ORIGIN = "http://127.0.0.1:4185"
 FAILURES = (psycopg.Error, PersistenceUnavailable, OSError, sqlite3.Error)
@@ -269,13 +269,19 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
         )
         data["model"] = "gpt-6-luna"
         if store.interactive:
+            with store._connect() as db:
+                simulated, inputs, outputs = db.execute(
+                    "SELECT simulated,inputs,outputs FROM private_usage"
+                ).fetchone()
+            tokens_in += inputs
+            tokens_out += outputs
             data["interactive"] = dict(
                 remaining=store.interactive.remaining(store),
                 approved=store.interactive.session == member.get("session"),
             )
             data["reviews"]["conexoes"][-5:] = [
                 ["GPT-6 Luna", "Teste privado · sem WhatsApp"],
-                ["Tentativas", f"{store.used} reservadas, incluindo falhas."],
+                ["Tentativas", f"{store.used - simulated} reservadas, incluindo falhas."],
                 ["Uso medido", f"{tokens_in} tokens de entrada e {tokens_out} de saída."],
             ]
         channel = None if rehearsal else getattr(store, "external_channel", None)
@@ -370,6 +376,11 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
                 data["real"].pop("messages", None)
         if writable and channels is None and rehearsal is None:
             store.attach_diagnoses(data["chats"])
+            if (
+                store.profile.draft.services is not None
+                and store.profile.draft != store.profile.edition
+            ):
+                data["draftRevision"] = store.profile.revision
         return dict(
             data,
             operational=channels is not None,
@@ -497,7 +508,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
             return present(store, member, store.view())
 
     @app.post("/api/action")
-    def action(request: Request, command: Command):
+    def action(request: Request, command: StudioCommand):
         now = datetime.now(UTC)
         with access(request, True) as (store, member):
             if command.action == "customer" and (
@@ -513,6 +524,27 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
                         command.operation,
                         command.confirmed,
                     )
+                if command.draft_revision is not None:
+                    if (
+                        channels is not None
+                        or rehearsal
+                        or command.action != "customer"
+                        or command.id
+                    ):
+                        raise ValueError("private_only")
+                    with store._connect() as db:
+                        data = execute(store, command, now)
+                        choose_draft(store, command, db)
+                    return present(store, member, data)
+                if command.action == "customer" and command.id:
+                    with store._connect() as db:
+                        if db.execute(
+                            "SELECT 1 FROM private_drafts d "
+                            "JOIN conversation_operation_ids i ON i.conversation_id=d.conversation "
+                            "WHERE i.opaque_id=? AND d.revision<>?",
+                            (command.id, store.profile.revision),
+                        ).fetchone():
+                            raise ValueError("stale_draft")
                 return present(store, member, execute(store, command, now))
             except ValueError:
                 if store.interactive:

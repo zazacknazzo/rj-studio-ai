@@ -39,3 +39,19 @@ o bloqueio esperado de 22 testes G0. Repetidos pelo runner com proteção de red
 Reproduzir com .venv/bin/python scripts/check_telnyx_offline.py --python
 .venv/bin/python -- tests/test_g0_staging_smoke.py tests/test_luna_c.py
 tests/test_luna_measurement.py tests/test_published_prose.py.
+
+## CP4 · PR #43
+
+CP3 remoto 5324e67a99843181a7f963fa720f7eafeb45d3ab. Acrescentei teste privado
+do rascunho salvo com revisão fixa, proteção do papel de cliente nas instruções,
+contagens distintas de tentativas pagas e simuladas e prova da sessão com
+adaptador interceptado. Chrome com API real da cópia e PostgreSQL verificou
+cadastro, teste de rascunho, segunda auditoria, avaliação manual e publicação.
+A suíte direta no Mac teve 3022 aprovados, 133 ignorados, 22 erros G0 e uma
+falha de decodificação que depende de prlimit Linux. Os 22 passaram no runner
+isolado e o teste de áudio passou em Linux sem rede, mesmo código. Nova rodada
+focada com PG passou 65 testes. Sem chamada paga ou cliente. Consultar CI da
+ponta e [procedimento de integração e reversão](../decisions/0042-livia-c.md).
+Próximo comando em ambiente descartável com workerd local instalado
+
+    LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_PG_PORT=56442 .venv/bin/pytest tests/test_pg_turn.py tests/test_luna_channel.py tests/test_luna_finance.py

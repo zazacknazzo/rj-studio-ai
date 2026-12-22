@@ -69,13 +69,14 @@ def test_turn(tmp_path, monkeypatch):
         token = post("login", email=email, password=password)["token"]
         client.headers["authorization"] = "Bearer " + token
 
-    def send(text):
+    def send(text, **options):
         data = post(
             "action",
             action="customer",
             text=text,
             operation=uuid4().hex,
             admission=get()["admission"],
+            **options,
         )
         for _ in range(100):
             data = get()
@@ -123,9 +124,79 @@ def test_turn(tmp_path, monkeypatch):
         assert data["summary"]["detected"]["count"] == 1
         assert len(calls) == 4
         assert send("PARE")["pending"] and len(calls) == 4
+        unpublished = dict(SERVICE, name="Somente rascunho")
+        doc = dict(personality=VOICE, items=ITEMS, services=[unpublished])
+        post("config", action="save", revision=2, document=doc)
+        assert get()["draftRevision"] == 3
+        trial = send("Rascunho", draft_revision=3)
+        assert trial["draft_revision"] == 3 and "Somente rascunho" in str(calls[-1])
+        assert (
+            post("diagnosis", ticket=trial["messages"][0]["diagnosis"])["turn"]["version"] == "-3"
+        )
+        send("Ativo")
+        assert "Somente rascunho" not in str(calls[-1])
+        post("config", action="save", revision=3, document=doc)
+        assert (
+            client.post(
+                "/api/action",
+                json=dict(
+                    action="customer",
+                    id=trial["id"],
+                    operation=uuid4().hex,
+                    text="antigo",
+                    admission=get()["admission"],
+                ),
+            ).status_code
+            == 409
+        )
         login("reader@local.test", password)
         assert "diagnosis" not in str(get()["chats"])
         assert client.post("/api/diagnosis", json=dict(ticket=ticket)).status_code == 403
     with TestClient(create_app(root), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
         login("operator@local.test", password)
         assert post("diagnosis", ticket=ticket)["summary"]["raw_errors"]["count"] == 1
+
+    # Same database, explicit session, intercepted provider. Free simulations must
+    # neither spend test money nor restore already reserved paid attempts.
+    from rj_studio_ai.livia_pg.interactive import MAX_ATTEMPTS, InteractiveAccess
+    from rj_studio_ai.providers.openai import OpenAIReplyGenerator
+
+    paid = []
+
+    async def intercepted(self, payload, remaining_budget):
+        paid.append(payload)
+        output = prose
+        if "text" in payload:
+            evidence = json.loads(payload["input"][0]["content"])["evidence"]
+            output = json.dumps(
+                dict(company=evidence["company"], version="2", approved=True, claims=[])
+            )
+        return Simulator.response(output)
+
+    monkeypatch.setattr(OpenAIReplyGenerator, "_request", intercepted)
+    for count in [0, 2]:
+        access = InteractiveAccess(key, "operator@local.test", lambda: "synthetic")
+        with TestClient(
+            create_app(root, interactive=access), base_url=ORIGIN, headers={"Origin": ORIGIN}
+        ) as client:
+            login("operator@local.test", password)
+            assert get()["interactive"] == dict(remaining=MAX_ATTEMPTS - count, approved=False)
+            if not count:
+                assert (
+                    client.post(
+                        "/api/action",
+                        json=dict(
+                            action="customer",
+                            text="oi",
+                            operation=uuid4().hex,
+                            admission=get()["admission"],
+                        ),
+                    ).status_code
+                    == 409
+                )
+                assert not paid
+                trial = send("Teste da sessão", confirmed=True)
+                assert len(paid) == 2 and "text" not in paid[0] and "text" in paid[1]
+                data = post("diagnosis", ticket=trial["messages"][0]["diagnosis"])
+                assert data["turn"]["final"] == prose
+                assert data["summary"]["turns"] == 1

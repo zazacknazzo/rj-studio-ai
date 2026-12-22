@@ -70,7 +70,11 @@ function summary(s) {
     ${rate("Erros detectados", s.detected)}${rate("Erros que passaram", s.missed)}
     ${rate("Falsos bloqueios", s.false_blocks)}${rate("Cobertura de alegações", s.claim_coverage)}
     ${rate("Correções bem-sucedidas", s.fixed)}${rate("Erros após correção", s.final_errors)}
+    ${rate("Erros na reauditoria que passaram", s.reaudit_missed)}
+    ${rate("Falsos bloqueios na reauditoria", s.reaudit_false_blocks)}
+    ${rate("Saídas sem evidência", s.final_unsupported)}
     ${rate("Preservação literal", s.literal)}
+    <p>${s.delivered} capturadas · ${s.retained} retidas · média por turno ${cost(s.cost_per_turn_microbrl)}</p>
     <p>${s.corrections} correções · ${s.human_review} revisões humanas · ${s.severe} graves</p>
     <p>${s.technical} falhas técnicas · ${s.timeout} por tempo · ${s.budget} por limite</p>
     <p>p50 ${s.latency_p50_ms} ms · p95 ${s.latency_p95_ms} ms · total ${cost(s.cost_microbrl)}</p>
@@ -90,7 +94,7 @@ window.liviaDiagnosis = async (ticket, review) => {
     modal(
       "Diagnóstico da Lívia",
       `<div class="diagnosis">
-      <p>${t.source === "simulation" ? "Simulação · sem API" : "GPT-6 Luna · custo estimado"} · Versão ${safe(t.version)} · ${states[t.status]}</p>
+      <p>${t.source === "simulation" ? "Simulação · sem API" : "GPT-6 Luna · custo estimado"} · ${Number(t.version) < 0 ? "Rascunho " + Math.abs(Number(t.version)) : "Versão " + safe(t.version)} · ${states[t.status]}</p>
       <p><b>${t.stages.length} etapas · ${t.latency_ms} ms · ${cost(t.cost_microbrl)}</b></p>
       ${v.severe ? '<p role="alert">Erro grave registrado. Revise antes de liberar o piloto.</p>' : ""}
       <div class="turn-grid">

@@ -1,6 +1,7 @@
 """Bind C to the existing processing lease, private diagnostics and capture queue."""
 
 import json
+from copy import copy
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
@@ -13,6 +14,7 @@ from rj_studio_ai.appointment_intake import appointment_change_requested
 from rj_studio_ai.conversation_context import ConversationContextTooLarge
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.handoff import HandoffReason
+from rj_studio_ai.livia_local.pipeline import Command
 from rj_studio_ai.livia_persona import LiviaPersona
 from rj_studio_ai.providers.waha import is_waha_opt_out
 
@@ -23,11 +25,40 @@ from .studio import migrate_studio
 
 def migrate_private(db):
     migrate_studio(db)
+    db.execute("""CREATE TABLE IF NOT EXISTS private_drafts (
+        conversation bigint PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+        revision bigint NOT NULL
+    )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS private_usage (
+        singleton int PRIMARY KEY CHECK(singleton=1), simulated bigint NOT NULL,
+        inputs bigint NOT NULL, outputs bigint NOT NULL
+    )""")
+    db.execute("INSERT INTO private_usage VALUES(1,0,0,0) ON CONFLICT DO NOTHING")
     db.execute("""CREATE TABLE IF NOT EXISTS private_turns (
         inbound bigint PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
         ticket text UNIQUE NOT NULL, version bigint NOT NULL, control bigint NOT NULL,
         details text NOT NULL, review text
     )""")
+
+
+class StudioCommand(Command):
+    draft_revision: int | None = Field(default=None, ge=1)
+
+
+def choose_draft(store, command, db):
+    revision = command.draft_revision
+    if (
+        command.action != "customer"
+        or command.id
+        or revision != store.profile.revision
+        or store.profile.draft.services is None
+    ):
+        raise ValueError("draft_changed")
+    db.execute(
+        "INSERT INTO private_drafts SELECT conversation_id,? FROM messages "
+        "WHERE provider_message_id=? AND direction='inbound'",
+        (revision, command.operation),
+    )
 
 
 def inputs(snapshot, context, message, company):
@@ -94,7 +125,7 @@ def owned(store, claim, version, control):
         return (
             store.delivery_enabled()
             and store.revision == control
-            and store.profile.version == version
+            and (store.profile.version if version > 0 else -store.profile.revision) == version
             and bool(
                 db.execute(
                     """
@@ -116,8 +147,22 @@ def owned(store, claim, version, control):
 class StudioResponder(MessageResponder):
     def _generate_and_complete(self, message, claim, deadline, safe_permanent_failure=False):
         store = self._store
-        with store.journal.lock:
-            snapshot = store.profile.snapshot()
+        with store.journal.lock, store._connect() as db:
+            draft = db.execute(
+                "SELECT revision FROM private_drafts d JOIN messages m "
+                "ON d.conversation=m.conversation_id WHERE m.id=?",
+                (claim.inbound_message_id,),
+            ).fetchone()
+            profile = store.profile
+            if draft:
+                if draft[0] != profile.revision or profile.draft.services is None:
+                    hold(db, claim, None)
+                    return None
+                profile = copy(profile)
+                profile.edition = profile.draft
+                profile.version = -profile.revision
+                profile.document = profile.edition.compile(datetime.now(UTC).isoformat())
+            snapshot = profile.snapshot()
             control = store.revision
         if "catalog" not in snapshot:
             return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
@@ -151,7 +196,16 @@ class StudioResponder(MessageResponder):
         )
         if not reason and claim.attempt_count == 1:
             try:
-                context = self._build_context(claim, message, deadline)
+                if draft:
+                    builder = copy(self._context_builder)
+                    builder._salon_knowledge = profile
+                    context = builder.build(
+                        inbound_message_id=claim.inbound_message_id,
+                        current_body=message.body,
+                        lock_timeout=deadline.work_budget(),
+                    )
+                else:
+                    context = self._build_context(claim, message, deadline)
                 if context.knowledge_version == version:
                     row = run_turn(
                         **inputs(snapshot, context, message, store.channel),
@@ -178,6 +232,14 @@ class StudioResponder(MessageResponder):
                     reason = None
                 if not hold(db, claim, reason):
                     return None
+            if source == "real":
+                db.execute(
+                    "UPDATE private_usage SET inputs=inputs+?, outputs=outputs+?",
+                    (
+                        sum(stage["input_tokens"] or 0 for stage in row["stages"]),
+                        sum(stage["output_tokens"] or 0 for stage in row["stages"]),
+                    ),
+                )
             db.execute(
                 "INSERT INTO private_turns VALUES(?,?,?,?,?,NULL)",
                 (claim.inbound_message_id, uuid4().hex, version, control, encode(row)),
