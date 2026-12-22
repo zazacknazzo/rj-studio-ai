@@ -158,3 +158,82 @@ def test_quoted_components_require_an_itemized_request_or_their_own_group(scope)
     options = draft | dict(valores="comparacao_pedida", calculo=[["cut", "dry"], ["dry"]])
     row, calls = turn([options], "Quanto fica os dois ou só a escova?")
     assert len(calls) == 2 and row["final"] == options["message"]
+
+
+@pytest.mark.parametrize("scope", ["consulta_atual", "consulta_do_pedido"])
+def test_consultation_with_open_request_grants_no_operation(scope):
+    request = dict(
+        desired_service="corte",
+        preferred_day="sexta",
+        preferred_time="cedo",
+        professional_preference=None,
+    )
+    data = dict(
+        escopo=scope,
+        valores="total",
+        calculo=[["dry"]],
+        message="Só a escova fica R$ 70.",
+        pedido=dict(servicos=["escova"], dia="sexta", periodo="cedo", profissional=None),
+    )
+    row, calls = turn([data], "E só a escova?", pending=request)
+    assert row["final"] == data["message"] and "appointment" not in row
+    schema = calls[0]["text"]["format"]["schema"]
+    assert schema["required"][0] == "escopo"
+    assert schema["properties"]["escopo"]["type"] == "string"
+    audit = json.loads(calls[1]["input"][0]["content"])
+    assert "pedido" not in audit
+    assert not audit["evidence"]["sources"]["capabilities"]["operations"]
+    assert audit["evidence"]["sources"]["existing_request"] == request
+
+
+def test_failed_change_can_be_reclassified_without_reusing_the_old_total():
+    request = dict(
+        desired_service="corte",
+        preferred_day="sexta",
+        preferred_time="cedo",
+        professional_preference=None,
+    )
+    wrong = dict(
+        escopo="alterar_pedido",
+        valores="total",
+        calculo=[["cut", "dry"]],
+        message="Fica R$ 170.",
+        pedido=dict(
+            servicos=["o corte e uma escova"], dia="sexta", periodo="cedo", profissional=None
+        ),
+    )
+    fresh = dict(
+        escopo="consulta_atual",
+        valores="total",
+        calculo=[["dry"]],
+        message="Fica R$ 70.",
+        pedido=None,
+    )
+    row, calls = turn([wrong, fresh], "Quanto é uma escova?", pending=request)
+    assert row["final"] == fresh["message"] and "appointment" not in row
+    assert row["stages"][0]["validation"] == dict(appointment=True, price=False)
+    assert "R$ 170" not in str(calls[2]["input"])
+    assert not json.loads(calls[3]["input"][0]["content"])["evidence"]["sources"]["capabilities"][
+        "operations"
+    ]
+    row, _ = turn([wrong, wrong], "Quanto é uma escova?", pending=request)
+    assert row["status"] == "review" and "appointment" not in row
+
+
+def test_explicit_update_is_still_validated_and_bound_to_the_proposal():
+    request = dict(
+        desired_service="corte",
+        preferred_day="sexta",
+        preferred_time="cedo",
+        professional_preference=None,
+    )
+    change = dict(
+        escopo="alterar_pedido",
+        valores="sem_preco",
+        calculo=[],
+        message="Vou pedir pra equipe conferir os dois.",
+        pedido=dict(servicos=["corte", "escova"], dia="sexta", periodo="cedo", profissional=None),
+    )
+    row, calls = turn([change], "Inclui a escova na sexta, por favor.", pending=request)
+    assert row["appointment"] == request | dict(desired_service="corte · escova")
+    assert json.loads(calls[1]["input"][0]["content"])["pedido"] == row["appointment"]
