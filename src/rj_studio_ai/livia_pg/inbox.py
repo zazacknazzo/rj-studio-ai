@@ -17,7 +17,7 @@ from .recovery import manual_blocked
 
 LABELS = {
     **REASONS,
-    "appointment_interest_collected": "Agendamento",
+    "appointment_interest_collected": "Agendamento a confirmar",
     "appointment_change_requested": "Alteração de agendamento",
     "appointment_intake_limit": "Revisão de agendamento",
     "human_review_required": "Revisão humana",
@@ -214,6 +214,38 @@ def listing(db, query, params, active):
     )
 
 
+def pending_appointment(db, params):
+    """Only show the intake owned by this active, in-scope handoff."""
+    row = db.execute(
+        EVENTS
+        + """
+        SELECT i.desired_service, i.preferred_day, i.preferred_time,
+               i.professional_preference, s.since, EXISTS (
+                   SELECT 1 FROM events e WHERE e.cid=s.id AND e.incoming
+                   AND e.seq>coalesce((SELECT max(member_id) FROM waha_message_batches
+                                      WHERE leader_id=i.last_inbound_message_id),
+                                     i.last_inbound_message_id)
+               )
+        FROM scope s JOIN appointment_intakes i
+          ON i.conversation_id=s.id AND i.handoff_token=s.owner_token
+        JOIN events m ON m.cid=s.id AND m.incoming AND m.seq=i.last_inbound_message_id
+        WHERE s.reason='appointment_interest_collected'
+          AND i.state='handoff' AND i.request_kind='interest'
+        """,
+        params,
+    ).fetchone()
+    if row:
+        return dict(
+            desired_service=row[0],
+            preferred_day=row[1],
+            preferred_time=row[2],
+            professional_preference=row[3],
+            forwarded_at=row[4],
+            follow_up=row[5],
+        )
+    return None
+
+
 def history(db, query, params, active, revision, operator, reviewer):
     row = db.execute(EVENTS + SUMMARY + "SELECT * FROM summary", (*params, "")).fetchone()
     if not row:
@@ -224,6 +256,10 @@ def history(db, query, params, active, revision, operator, reviewer):
     delta = False
     fingerprint = None
     if not query.after and not query.search:
+        if operator and row[3] == "appointment_interest_collected":
+            appointment = pending_appointment(db, params)
+            if appointment:
+                chat["appointment"] = appointment
         whole, prefix = db.execute(
             EVENTS
             + """

@@ -84,3 +84,35 @@ ao aguardar a resposta concorrente. Ler cada corpo assim que ele chega,
 mantendo os dois pedidos paralelos, a exigência de um 200 e um 409 e todas as
 conferências do recibo. Sem mudança no Worker ou no fluxo de produto.
 Reproduzir com npm test --prefix infra/waha-authority e consultar a CI do PR.
+
+## Recepção comercial no Mac · 22/12/2026
+
+Base local do piloto C conferida contra 4e4ae73, incluindo as correções operacionais
+de diagnóstico, prazo, controle de versão e fontes feitas no Mac após esse commit.
+O perfil publicado fica no painel. O arquivo de personalidade de referência não
+substitui Knowledge ou o catálogo. Usar o publicador com revisão e conferir o
+documento anterior inteiro, alterando apenas a personalidade.
+
+Na automação e na cópia privada, Luna 1 escreve uma mensagem livre e pode propor
+um pedido interno no mesmo retorno. O texto da mensagem chega sem edição ao
+Luna 2. As preferências precisam de trechos das mensagens da cliente. Uma
+preferência inválida não concede a operação. A conferência humana é diferente
+de consultar a agenda. A equipe recebe a solicitação em Pendências na transação
+que vincula a saída aprovada ao episódio, pelo mecanismo de agendamento existente.
+O painel só mostra os detalhes ao operador durante esse episódio. Uma nova
+mensagem fica com a equipe até a devolução da conversa. As sugestões manuais
+continuam em texto e não abrem pedidos.
+
+A auditoria continua factual. O esquema exige fonte para suporte e contradição,
+o verificador local mantém as checagens de escopo, trecho e coerência. Falhas
+técnicas retêm a resposta. Não há chamadas adicionais, mudança nos tetos ou
+reenvio. A captura offline é uma simulação, sem prova de fluência. Para reproduzir
+em PostgreSQL descartável e Worker local com Playwright já instalado, executar
+
+    LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_PG_PORT=56444 python -m pytest tests/test_luna_reception.py tests/test_luna_appointment_channel.py tests/test_luna_channel.py tests/test_pg_turn.py
+
+Verificações locais incluíram o fluxo de pendência com bloqueio e devolução,
+rejeição de reserva, correção auditada, orçamento, duplicatas, privacidade e
+versão concorrente. Usar a cópia de segurança anterior para reversão do código
+com o canal pausado, sem perder mensagens posteriores nem reinicializar os livros
+de gastos. Não transferir credenciais, conversas ou bancos para o repositório.

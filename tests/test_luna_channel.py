@@ -41,12 +41,14 @@ def adapter(lab, case):
         wire = json.loads(request.content)
         calls.append(wire)
         assert wire["store"] is False
-        if "text" not in wire:
+        if wire.get("text", {}).get("format", {}).get("name") != "factual_audit":
             result = (
                 rejected
                 if case == "invalid" or (case == "repair" and len(calls) == 1)
                 else approved
             )
+            if "text" in wire:
+                result = json.dumps(dict(message=result, pedido=None))
         else:
             data = json.loads(wire["input"][0]["content"])
             assert data["evidence"]["version"] == "2"
@@ -72,7 +74,9 @@ def adapter(lab, case):
                 result = "{}"
             if case == "publish":
                 publish(lab)
-        return Simulator.response(result)
+        data = Simulator.response(result).json()
+        data["usage"].update(input_tokens=500, output_tokens=25, total_tokens=525)
+        return httpx.Response(200, json=data)
 
     lab.model.infer = OpenAIReplyGenerator(
         api_key="synthetic",

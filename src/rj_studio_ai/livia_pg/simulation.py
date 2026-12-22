@@ -39,15 +39,19 @@ class Simulator(MeteredModel):
                 )
             )
         if "service_tier" in wire and wire["instructions"].startswith("Você é Lívia. Escreva só"):
+
+            def reply(text):
+                return self.response(json.dumps(dict(message=text, pedido=None)))
+
             turns = wire["input"]
             self.first_proposal = False
             if len(turns) == 3:
                 self.first_proposal = True
-                return self.response("Já reservei seu horário!")
+                return reply("Já reservei seu horário!")
             if len(turns) == 5:
                 self.first_proposal = False
-                return self.response("Qual período fica melhor pra você?")
-            return self.response(
+                return reply("Qual período fica melhor pra você?")
+            return reply(
                 "Oi! Como posso te ajudar? 🌷"
                 if len(turns) == 1
                 else "Você tem algum dia em mente?"

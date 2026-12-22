@@ -725,6 +725,30 @@ aside p {
 #context {
   margin-top: 24px;
 }
+.appointment {
+  margin-bottom: 20px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--sand);
+  overflow-wrap: anywhere;
+}
+.appointment strong {
+  font-size: 15px;
+  color: var(--wait);
+}
+.appointment small {
+  display: block;
+  margin-top: 3px;
+  color: var(--wait);
+}
+.appointment dt {
+  margin-top: 10px;
+  font-weight: 600;
+  font-size: 12px;
+}
+.appointment dd {
+  margin: 2px 0 0;
+}
 .tag {
   overflow-wrap: anywhere;
 }

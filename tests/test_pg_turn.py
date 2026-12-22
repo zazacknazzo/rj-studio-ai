@@ -29,7 +29,9 @@ def test_turn(tmp_path, monkeypatch):
         calls.append(wire)
         n = len(calls)
         if n % 2:
-            return self.response("Agendado" if n == 1 else prose)
+            return self.response(
+                json.dumps(dict(message="Agendado" if n == 1 else prose, pedido=None))
+            )
         evidence = json.loads(wire["input"][0]["content"])["evidence"]
         assert "Preço anterior" not in str(wire)
         assert evidence["sources"]["service:svc-a"]["price"]["variants"][0]["cents"] == 12501
@@ -167,8 +169,8 @@ def test_turn(tmp_path, monkeypatch):
         if not paid:
             assert 10 < remaining_budget <= 24
         paid.append(payload)
-        output = prose
-        if "text" in payload:
+        output = json.dumps(dict(message=prose, pedido=None))
+        if payload["text"]["format"]["name"] == "factual_audit":
             evidence = json.loads(payload["input"][0]["content"])["evidence"]
             output = json.dumps(
                 dict(company=evidence["company"], version="2", approved=True, claims=[])
@@ -200,7 +202,10 @@ def test_turn(tmp_path, monkeypatch):
                 )
                 assert not paid
                 trial = send("Teste da sessão", confirmed=True)
-                assert len(paid) == 2 and "text" not in paid[0] and "text" in paid[1]
+                assert len(paid) == 2 and [p["text"]["format"]["name"] for p in paid] == [
+                    "reception",
+                    "factual_audit",
+                ]
                 data = post("diagnosis", ticket=trial["messages"][0]["diagnosis"])
                 assert data["turn"]["final"] == prose
                 assert data["summary"]["turns"] == 1

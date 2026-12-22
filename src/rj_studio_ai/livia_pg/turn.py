@@ -5,12 +5,13 @@ from copy import copy
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, Request
 from pydantic import Field
 
 from rj_studio_ai.application import MessageResponder
-from rj_studio_ai.appointment_intake import appointment_change_requested
+from rj_studio_ai.appointment_intake import AppointmentIntakeUpdate, appointment_change_requested
 from rj_studio_ai.conversation_context import ConversationContextTooLarge
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.handoff import HandoffReason
@@ -95,8 +96,30 @@ def inputs(snapshot, context, message, company):
         voice=voice,
         facts=facts,
         history=history,
+        timestamps=[
+            t.at.astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m-%d %H:%M")
+            if t.at
+            else None
+            for t in context.history
+        ],
         message=message.body,
     )
+
+
+def booking(result, context):
+    """Use the existing transaction for message, token, pending intake and control."""
+    if result["status"] != "approved" or not result["final"] or not result.get("appointment"):
+        return {}
+    prior = context.appointment_intake
+    update = AppointmentIntakeUpdate(
+        expected_episode_token=prior.episode_token if prior else None,
+        expected_last_inbound_message_id=prior.last_inbound_message_id if prior else None,
+        episode_token=uuid4().hex,
+        clarification_count=0,
+        awaiting_field=None,
+        **result["appointment"],
+    )
+    return dict(handoff_reason=HandoffReason.APPOINTMENT_INTEREST, appointment_intake=update)
 
 
 def required(body):
@@ -219,6 +242,7 @@ class StudioResponder(MessageResponder):
                     row = run_turn(
                         **inputs(snapshot, context, message, store.channel),
                         source=source,
+                        intake=True,
                         call=call,
                         current=current,
                     )
@@ -233,7 +257,9 @@ class StudioResponder(MessageResponder):
                 row.update(status="timeout", final=None)
             result = None
             if row["final"] is not None:
-                result = self._complete_owned_reply(claim, row["final"], deadline)
+                result = self._complete_owned_reply(
+                    claim, row["final"], deadline, **booking(row, context)
+                )
             else:
                 if row["status"] != "superseded":
                     reason = reason or HandoffReason.HUMAN_REVIEW_REQUIRED

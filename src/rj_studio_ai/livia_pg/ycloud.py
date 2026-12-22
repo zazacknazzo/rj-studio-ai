@@ -256,7 +256,7 @@ def supports_audit(store, remote=None):
     )
 
 
-def channel_turn(store, generator, snapshot, context, message, deadline, eligible):
+def channel_turn(store, generator, snapshot, context, message, deadline, eligible, *, intake=False):
     from .turn import inputs
 
     last = None
@@ -289,6 +289,7 @@ def channel_turn(store, generator, snapshot, context, message, deadline, eligibl
         call=call,
         source="real",
         current=lambda: eligible(False),
+        intake=intake,
     )
     return result, last
 
@@ -341,7 +342,7 @@ class ChannelResponder(MessageResponder):
         if "catalog" not in snapshot:
             return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
 
-        from .turn import required
+        from .turn import booking, required
 
         def eligible(reserved):
             return current_turn(
@@ -378,7 +379,7 @@ class ChannelResponder(MessageResponder):
             return self._hold(claim)
 
         result, metric = channel_turn(
-            store, self._generator, snapshot, context, message, deadline, eligible
+            store, self._generator, snapshot, context, message, deadline, eligible, intake=True
         )
         self._record_metric(claim, metric, deadline)
         with store.journal.lock, store.pg.fence():
@@ -402,7 +403,7 @@ class ChannelResponder(MessageResponder):
                 return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
             if not text or result["status"] != "approved" or deadline.work_budget() <= 0:
                 return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
-            return super()._complete_owned_reply(claim, text, deadline)
+            return super()._complete_owned_reply(claim, text, deadline, **booking(result, context))
 
     def _review_rejection(self, message, claim, context, deadline, generated, finalized):
         settings = self._store.settings

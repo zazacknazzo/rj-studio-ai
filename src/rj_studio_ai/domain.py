@@ -309,6 +309,7 @@ class MessageRecord:
     direction: str
     body: str
     source: str | None = None
+    at: datetime | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
