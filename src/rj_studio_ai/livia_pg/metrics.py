@@ -82,6 +82,7 @@ def _tally(rows):
         severe=counts["severe"],
         human_review=counts["review"],
         technical=counts["technical"],
+        context=counts["context"],
         timeout=counts["timeout"],
         budget=counts["budget"],
         superseded=counts["superseded"],

@@ -20,6 +20,7 @@ const states = {
   technical: "Falha técnica",
   timeout: "Tempo esgotado",
   budget: "Limite atingido",
+  context: "Contexto excedido",
   superseded: "Turno superado",
 };
 const verdict = {
@@ -141,6 +142,67 @@ window.liviaDiagnosis = async (ticket, review) => {
         });
       };
     if (review) announce("Avaliação salva");
+  } catch (e) {
+    announce(explain(e));
+  }
+};
+
+window.liveDiagnosis = async () => {
+  try {
+    const { turns } = await request("real/diagnosis");
+    const delivery = {
+      pending: "Em fila",
+      sending: "Enviando",
+      accepted: "Aceita pela YCloud, aguardando entrega",
+      delivered: "Entregue",
+      read: "Lida",
+      failed: "Falhou",
+      cancelled: "Cancelada",
+      unknown: "Entrega incerta",
+      conflict: "Confirmações divergentes",
+      retryable: "Pendente",
+    };
+    const literal = (value) =>
+      '<p class="literal">' + safe(value ?? "—") + "</p>";
+    function block(t, i) {
+      const at = new Date(t.at).toLocaleString("pt-BR");
+      const state = t.status === "approved" ? "Aprovada" : states[t.status];
+      const causes = {
+        scope: "Empresa ou versão divergente",
+        schema: "Formato inválido",
+        excerpt: "Trecho diferente da proposta",
+        category: "Categoria ausente",
+        source: "Referência inexistente",
+        missing_source: "Referência ausente",
+        reason: "Justificativa ausente",
+        decision: "Decisão incompatível com as alegações",
+      };
+      const receipt = delivery[t.delivery] ?? "Sem confirmação de envio";
+      return `<details ${i === 0 ? "open" : ""}><summary>${safe(at)} · ${safe(state)} · ${safe(receipt)}</summary>
+        <p>Versão ${safe(t.version)} · ${t.latency_ms} ms · ${cost(t.cost_microbrl)} estimado</p>
+        ${t.audit_error ? '<p role="alert">Parecer inválido · ' + safe(causes[t.audit_error] ?? "Erro de contrato") + "</p>" : ""}
+        <h3>Mensagem recebida</h3>${literal(t.message)}
+        <div class="turn-grid">
+          <section><h3>Luna 1 · original</h3>${literal(t.original)}</section>
+          <section><h3>Luna 2 · fatos</h3>${decision(t.audit)}</section>
+          ${
+            t.correction
+              ? `<section><h3>Correção</h3>${literal(t.correction)}</section>
+          <section><h3>Reauditoria</h3>${decision(t.reaudit)}</section>`
+              : ""
+          }
+          <section><h3>Resposta final</h3>${literal(t.final ?? "Sem resposta liberada")}</section>
+          <section><h3>Custo e latência</h3>${t.stages.map((x) => `<p>${stages[x.purpose]} · ${x.latency_ms} ms · ${cost(x.cost_microbrl)}${x.attempted ? "" : " · sem chamada"}</p>`).join("")}</section>
+        </div></details>`;
+    }
+    modal(
+      "Diagnóstico da Lívia",
+      `<div class="diagnosis">
+      <p>WhatsApp restrito · últimos 50 turnos da Arquitetura C · uso privado</p>
+      <button type="button" id="refresh-turns">Atualizar diagnóstico</button>
+      ${turns.length ? turns.map(block).join("") : "<p>Nenhum turno da Arquitetura C até agora.</p>"}</div>`,
+    );
+    dialog.querySelector("#refresh-turns").onclick = window.liveDiagnosis;
   } catch (e) {
     announce(explain(e));
   }

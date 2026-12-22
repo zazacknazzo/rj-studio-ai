@@ -28,6 +28,7 @@ from rj_studio_ai.ycloud_policy import call_key, logical_identity
 
 from . import pilot
 from .driver import Transaction, migrate, open_store_session
+from .live_diagnosis import protect
 from .luna import run_turn
 
 
@@ -177,6 +178,12 @@ class SealedChannel:
                 "INSERT INTO livia_channel_traces VALUES (?,?)",
                 (inbound_id, canonical(data)),
             )
+            if data.get("private_c"):
+                db.execute("""UPDATE livia_channel_traces
+                    SET payload=(payload::jsonb - 'private_c')::text WHERE inbound_id IN (
+                    SELECT inbound_id FROM livia_channel_traces
+                    WHERE payload::jsonb->>'private_c' IS NOT NULL
+                    ORDER BY inbound_id DESC OFFSET 50)""")
 
     def close(self):
         self.db.close()
@@ -258,10 +265,15 @@ def channel_turn(store, generator, snapshot, context, message, deadline, eligibl
         nonlocal last
 
         def infer():
-            return generator.generator.generator.infer(wire, deadline.work_budget())
+            remaining = deadline.work_budget()
+            if remaining < 1:
+                raise GenerationTimeout("deadline_before_call")
+            return generator.generator.generator.infer(wire, remaining)
 
-        if deadline.work_budget() < 1:
-            raise GenerationTimeout("provider_timeout")
+        # Leave time for grant and for the mandatory audit. Don't reserve a
+        # new request if ownership is already about to expire.
+        if deadline.work_budget() < (8 if purpose in {"generation", "correction"} else 3):
+            raise GenerationTimeout("deadline_before_call")
         try:
             result = paid_call(
                 generator, message, purpose, wire, infer, gate=store.pg.gate, eligible=eligible
@@ -346,6 +358,19 @@ class ChannelResponder(MessageResponder):
         try:
             context = self._build_context(claim, message, deadline)
         except ConversationContextTooLarge:
+            store.pg.trace(
+                store.journal.scope,
+                claim.inbound_message_id,
+                dict(
+                    knowledge_version=snapshot["id"],
+                    status="context",
+                    digest=None,
+                    stages=[],
+                    private_c=protect(
+                        store, claim.inbound_message_id, dict(cost_microbrl=0, latency_ms=0)
+                    ),
+                ),
+            )
             return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
         if context.knowledge_version != snapshot["id"] or not store.generation_channel_is_available(
             inbound_message_id=claim.inbound_message_id, lock_timeout=deadline.remaining_budget()
@@ -359,7 +384,8 @@ class ChannelResponder(MessageResponder):
         with store.journal.lock, store.pg.fence():
             if not eligible(False):
                 return self._hold(claim)
-            # Persist only the delivery proof and accounting. Rejected text stays in memory.
+            if deadline.work_budget() <= 0:
+                result.update(status="timeout", final=None)
             text = result["final"]
             store.pg.trace(
                 store.journal.scope,
@@ -369,6 +395,7 @@ class ChannelResponder(MessageResponder):
                     status=result["status"],
                     digest=sha256(text.encode()).hexdigest() if text else None,
                     stages=result["stages"],
+                    private_c=protect(store, claim.inbound_message_id, result),
                 ),
             )
             if result["status"] == "review":

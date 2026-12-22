@@ -64,6 +64,12 @@ class InteractiveAccess:
 
             def infer_turn(self, message, purpose, wire, remaining_budget):
                 with store.journal.lock:
+                    if len(json.dumps(wire, ensure_ascii=False).encode()) + 1024 > MAX_INPUT:
+                        raise GenerationFailure("interactive_context_limit")
+                    if remaining_budget < 1:
+                        from rj_studio_ai.generation import GenerationTimeout
+
+                        raise GenerationTimeout("deadline_before_call")
                     if (
                         message.provider_message_id not in access.pending
                         or store.channel != "simulation-" + access.company
@@ -72,7 +78,6 @@ class InteractiveAccess:
                         or datetime.now(UTC).timestamp() * 1000 >= PRICE_VALID_UNTIL
                         or access.remaining(store)
                         < (2 if purpose in {"generation", "correction"} else 1)
-                        or len(json.dumps(wire, ensure_ascii=False).encode()) + 1024 > MAX_INPUT
                     ):
                         raise GenerationFailure("budget")
                     try:

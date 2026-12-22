@@ -791,6 +791,9 @@ def create_ycloud_app(
     if store.pg is not None:
         from rj_studio_ai.livia_pg.ycloud import ChannelResponder
 
+        if continuous:
+            # Allow the full audited turn, with five seconds left before ownership expires.
+            store._generation_lease = timedelta(seconds=60)
         responder_type = ChannelResponder
         versions = store.pg
     else:
@@ -839,7 +842,9 @@ def create_ycloud_app(
             if continuous
             else None
         ),
-        processing_total_seconds=25.0 if continuous else 10.0,
+        processing_total_seconds=55.0
+        if continuous and store.pg is not None
+        else (25.0 if continuous else 10.0),
     )
     sender = YCloudSender(api, store=store)
     outbound = OutboundDeliveryExecutor(

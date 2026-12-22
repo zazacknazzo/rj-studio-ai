@@ -290,6 +290,7 @@ export function operate() {
       <div class="feed">
         <section class="panel services">
           <h2>WhatsApp</h2>
+          ${real?.assisted && snapshot.writable ? '<button class="tint" data-action="live-diagnosis">Diagnóstico da Lívia</button>' : ""}
           ${
             snapshot.operational
               ? `<p>${real ? "O atendimento é restrito ao contato autorizado. Mensagens de áudio não são atendidas." : "Não conseguimos confirmar o canal. Atualize o estado ou peça ajuda à pessoa responsável."}</p>
@@ -598,6 +599,7 @@ export function operate() {
     const button = e.target.closest("button");
     if (!button) return;
     const action = button.dataset.action;
+    if (action === "live-diagnosis") return window.liveDiagnosis();
     if (button.dataset.diagnosis !== undefined) {
       const info =
         current?.messages[Number(button.dataset.diagnosis)]?.diagnosis;

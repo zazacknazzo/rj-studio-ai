@@ -101,7 +101,7 @@ def draft(state, message, identity, *, expired, remote):
 
         # create() holds the journal lock from the signed cursor to cache insertion.
         # Publication takes a separate lock and must be checked after every request.
-        deadline = ExecutionDeadline.start(total_seconds=15)
+        deadline = ExecutionDeadline.start(total_seconds=25)
         row, _ = channel_turn(
             store, state.suggestion_generator, snapshot, context, message, deadline, eligible
         )

@@ -74,7 +74,16 @@ def inputs(snapshot, context, message, company):
         for f in doc["facts"]
         if f["category"] not in {"price", "service"} and f["status"] == "approved"
     }
-    facts.update({"service:" + s["id"]: s for s in snapshot["catalog"]})
+
+    # Omit only empty optional fields. Keep every service, condition and price.
+    def compact(x):
+        if isinstance(x, dict):
+            return {k: compact(v) for k, v in x.items() if v not in (None, "", [])}
+        if isinstance(x, list):
+            return [compact(v) for v in x]
+        return x
+
+    facts.update({"service:" + s["id"]: compact(s) for s in snapshot["catalog"]})
     facts["business"] = snapshot["business"]
     history = [
         dict(role="user" if t.role == "customer" else "assistant", content=t.body)
@@ -214,7 +223,7 @@ class StudioResponder(MessageResponder):
                         current=current,
                     )
             except ConversationContextTooLarge:
-                pass
+                row["status"] = "context"
         with store.journal.lock, store._connect() as db:
             if store.interactive:
                 store.interactive.pending.discard(message.provider_message_id)

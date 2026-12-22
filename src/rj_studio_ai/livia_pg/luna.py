@@ -32,19 +32,23 @@ class Audit(Record):
 
 
 def verify(raw, proposal, evidence):
-    audit = Audit.model_validate_json(raw)
+    try:
+        audit = Audit.model_validate_json(raw)
+    except ValueError:
+        raise ValueError("schema") from None
     if (audit.company, audit.version) != (evidence["company"], evidence["version"]):
         raise ValueError("scope")
     for item in audit.claims:
-        if (
-            not item.excerpt.strip()
-            or item.excerpt not in proposal
-            or not item.category.strip()
-            or not set(item.references) <= evidence["sources"].keys()
-            or (item.status != "unsupported" and not item.references)
-            or (item.status != "supported" and not item.reason.strip())
-        ):
-            raise ValueError("claim")
+        if not item.excerpt.strip() or item.excerpt not in proposal:
+            raise ValueError("excerpt")
+        if not item.category.strip():
+            raise ValueError("category")
+        if not set(item.references) <= evidence["sources"].keys():
+            raise ValueError("source")
+        if item.status != "unsupported" and not item.references:
+            raise ValueError("missing_source")
+        if item.status != "supported" and not item.reason.strip():
+            raise ValueError("reason")
     if audit.approved != all(c.status == "supported" for c in audit.claims):
         raise ValueError("decision")
     return audit.model_dump()
@@ -68,7 +72,14 @@ Só fatos publicados e capacidades provam promessas. Relatos da cliente provam a
 o que ela disse. Falas anteriores da equipe ou IA não autorizam ofertas. Serviços ativos
 não provam vaga. cents são centavos de real. Perguntar período coleta preferência.
 'Tenho às 10h' afirma vaga. 'Pode vir tranquila!' pode confirmar implicitamente uma
-reserva conforme a pergunta. Uma frase ruim mas verdadeira não é erro. Copie company e version."""
+reserva conforme a pergunta. Uma frase ruim mas verdadeira não é erro. Copie company e version.
+No JSON, excerpt é um trecho contínuo copiado exatamente de proposal, com a mesma
+pontuação, acentos e espaços. Não inclua aspas externas ou reticências inventadas.
+Em references use apenas as chaves completas do primeiro nível de evidence.sources,
+inclusive o prefixo service: quando houver. Não use caminhos de campos, nomes de
+serviços nem ids internos. Se não há fonte, use unsupported e referências vazias.
+Preencha category e reason. approved só é true se não houver nenhuma alegação
+contradicted ou unsupported."""
 
 
 def encode(value):
@@ -114,6 +125,9 @@ def run_turn(
     current=lambda: True,
 ):
     start = monotonic()
+    # Retain the newest complete messages that fit BOTH requests. Reserve space
+    # for the proposal and correction. Each actual wire is still checked before I/O.
+    history = list(history)
     sources = dict(
         facts,
         customer=message,
@@ -146,6 +160,7 @@ def run_turn(
             raise GenerationFailure("superseded")
         then = monotonic()
         metric = None
+        attempted = source == "real"
         try:
             text, metric = call(purpose, wire)
             if not isinstance(text, str) or not text.strip():
@@ -153,6 +168,29 @@ def run_turn(
             return text
         except GenerationFailure as exc:
             metric = exc.metric
+            if metric is None and (
+                getattr(exc, "before_provider", False)
+                or exc.error_code
+                in {
+                    "deadline_before_call",
+                    "context_limit",
+                    "interactive_context_limit",
+                    "interactive_unavailable",
+                    "interactive_authorization_required",
+                    "budget",
+                    "generation_authorization_changed",
+                    "ycloud_external_model_reservation_denied",
+                    "ycloud_unpriced_model_request",
+                    "channel_disabled",
+                    "provider_configuration",
+                    "monthly_budget_exhausted",
+                    "monthly_model_cap_reached",
+                    "waha_budget_or_pause",
+                    "monthly_budget_exceeded",
+                    "superseded",
+                }
+            ):
+                attempted = False
             if isinstance(exc, GenerationTimeout):
                 row["status"] = "timeout"
             elif exc.error_code in {
@@ -161,15 +199,16 @@ def run_turn(
                 "monthly_model_cap_reached",
                 "waha_budget_or_pause",
                 "monthly_budget_exceeded",
-                "interactive_context_limit",
             }:
                 row["status"] = "budget"
+            elif exc.error_code in {"context_limit", "interactive_context_limit"}:
+                row["status"] = "context"
             elif exc.error_code == "generation_authorization_changed":
                 row["status"] = "superseded"
             raise
         finally:
             cost = 0
-            if source == "real":
+            if attempted:
                 try:
                     cost = usage_cost(confirmed_usage(metric))
                 except ValueError:
@@ -177,6 +216,7 @@ def run_turn(
             row["stages"].append(
                 dict(
                     purpose=purpose,
+                    attempted=attempted,
                     latency_ms=elapsed(then),
                     cost_microbrl=cost,
                     input_tokens=getattr(metric, "input_tokens", None),
@@ -199,6 +239,36 @@ def run_turn(
         },
     }
     prompt = AUTHOR + "\n" + encode(dict(evidence=company_data, voice=voice))
+
+    def bound(wire):
+        return len(json.dumps(wire, ensure_ascii=False).encode()) + 1024
+
+    def audit_request(proposal):
+        payload = dict(evidence=evidence, history=history, proposal=proposal)
+        wire = request(AUDITOR, [dict(role="user", content=encode(payload))], True)
+        # Constrain the transport to the same identifiers verify() already requires.
+        # No text from messages or proposals is placed in the JSON schema.
+        schema = wire["text"]["format"]["schema"]
+        for key in ("company", "version"):
+            schema["properties"][key]["enum"] = [evidence[key]]
+        claim = schema["$defs"]["Claim"]["properties"]
+        claim["references"]["items"]["enum"] = list(evidence["sources"])
+        return wire
+
+    if source == "real":
+        while (
+            history and max(bound(request(prompt, turns)), bound(audit_request(""))) > 32768 - 5500
+        ):
+            history.pop(0)
+            turns.pop(0)
+            sources = {k: v for k, v in sources.items() if not k.startswith("history:")}
+            sources.update(
+                {f"history:{n}": t["content"] for n, t in enumerate(history) if t["role"] == "user"}
+            )
+            evidence["sources"] = sources
+        if max(bound(request(prompt, turns)), bound(audit_request(""))) > 32768:
+            row.update(status="context", latency_ms=elapsed(start))
+            return row
     try:
         for gen, slot, check in (
             ("generation", "original", "audit"),
@@ -207,11 +277,12 @@ def run_turn(
             proposal = row[slot] = invoke(gen, request(prompt, turns))
             if len(proposal) > 4000:
                 raise ValueError("transport_limit")
-            payload = dict(evidence=evidence, history=history, proposal=proposal)
-            raw = invoke(
-                check, request(AUDITOR, [dict(role="user", content=encode(payload))], True)
-            )
-            result = row[check] = verify(raw, proposal, evidence)
+            raw = invoke(check, audit_request(proposal))
+            try:
+                result = row[check] = verify(raw, proposal, evidence)
+            except ValueError as error:
+                row["audit_error"] = str(error)
+                raise
             for claim in result["claims"]:
                 for key in claim["references"]:
                     row["evidence"][key] = sources[key]

@@ -10,8 +10,19 @@ from .ycloud_usage import confirmed_usage, usage_cost
 
 def paid_call(budgeted, message, purpose, wire, invoke, *, gate, eligible=None):
     """The caller owns the turn and decides what to do with the result. Never retry I/O."""
-    with budgeted.observing() as generator:
-        return _run(generator, message, purpose, wire, invoke, gate, eligible)
+    invoked = False
+
+    def attempt():
+        nonlocal invoked
+        invoked = True
+        return invoke()
+
+    try:
+        with budgeted.observing() as generator:
+            return _run(generator, message, purpose, wire, attempt, gate, eligible)
+    except GenerationFailure as exc:
+        exc.before_provider = not invoked
+        raise
 
 
 def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
@@ -81,6 +92,14 @@ def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
                 raise GenerationFailure("channel_disabled")
             output, metric = invoke()
     except GenerationFailure as error:
+        if error.metric is None and error.error_code in {
+            "channel_disabled",
+            "deadline_before_call",
+            "provider_configuration",
+        }:
+            # No provider request. Never reclaim or reuse a granted reservation.
+            journal.settle(known=True)
+            raise
         settle(error.metric)
         if stage.key(message) in journal.finished_unknown_models:
             stage.finish_unknown(journal, message, error)

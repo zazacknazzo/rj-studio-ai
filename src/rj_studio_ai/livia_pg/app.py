@@ -247,6 +247,15 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
     if channels is None and rehearsal is None:
         install_diagnostics(app, access)
 
+    if channels is not None and rehearsal is None:
+
+        @app.get("/api/real/diagnosis")
+        def live_diagnosis(request: Request):
+            from .live_diagnosis import recent
+
+            with access(request, True) as (store, _):
+                return dict(turns=recent(store))
+
     @app.get("/api/context")
     def context():
         # Only identifies the sign-in screen. Never use this to authorize actions.
