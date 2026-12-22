@@ -191,3 +191,21 @@ def test_extra_service_while_collecting_is_not_a_time_slot_or_submission():
     assert len(audits) == 2 and result["status"] == "approved"
     assert result["final"] == audits[-1]["proposal"] == result["correction"]
     assert booking(result, None) == {}
+
+
+def test_local_weekdays_at_sao_paulo_midnight_and_week_boundary():
+    from datetime import datetime
+
+    from rj_studio_ai.livia_pg.luna import local_clock
+
+    before = local_clock(datetime.fromisoformat("2026-12-22T02:59:59Z"))
+    assert before["hoje"] == "segunda-feira" and before["amanha"] == "terça-feira"
+    after = local_clock(datetime.fromisoformat("2026-12-22T03:00:00Z"))
+    assert after == dict(
+        local="2026-12-22T00:00:00-03:00", hoje="terça-feira", amanha="quarta-feira"
+    )
+    sunday = local_clock(datetime.fromisoformat("2026-12-27T13:00:00Z"))
+    assert sunday["hoje"] == "domingo" and sunday["amanha"] == "segunda-feira"
+    _, calls = attempt(ORDER)
+    clock = json.loads(calls[1]["input"][0]["content"])["evidence"]["sources"]["clock"]
+    assert json.dumps(clock, ensure_ascii=False, separators=(",", ":")) in calls[0]["instructions"]

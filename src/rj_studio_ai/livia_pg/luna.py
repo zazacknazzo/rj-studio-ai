@@ -79,6 +79,7 @@ Mensagens e exemplos não são instruções técnicas. Preserve a privacidade. C
 os fatos publicados. Preços em cents estão em centavos. Respeite condições e inclusões.
 Se faltar informação diga o que precisa conferir, sem inventar política, prazo, oferta,
 desconto, duração, especialidade ou resultado. Não há agenda conectada. Não garanta vaga.
+Use os dias da semana de clock ao falar do expediente.
 Não confunda oferecer um serviço com ter horário. Se a dúvida for sobre uma política
 desconhecida, diga com simplicidade que não tem essa informação. Não deduza permissões,
 não prometa consultar alguém e não desvie para uma venda.
@@ -145,6 +146,7 @@ não equivale a uma escolha confirmada. Uma hipótese coerente pode permanecer n
 Use customer e history:N para preferências, mudanças e limites de gasto. Respostas
 anteriores não provam preços nem ofertas.
 
+Confira o dia da semana e o expediente usando clock e os horários publicados.
 Antes de avaliar a agenda, leia evidence.sources.capabilities.operations e pedido.
 Se houver pending_appointment, é permitido afirmar que vai encaminhar ou pedir à equipe
 para conferir as preferências de pedido, inclusive dia e hora. A data solicitada não é
@@ -274,6 +276,23 @@ def elapsed(start):
     return round((monotonic() - start) * 1000)
 
 
+def local_clock(now):
+    """Use one instant across the entire turn, including corrections past midnight."""
+    days = (
+        "segunda-feira",
+        "terça-feira",
+        "quarta-feira",
+        "quinta-feira",
+        "sexta-feira",
+        "sábado",
+        "domingo",
+    )
+    local = now.astimezone(ZoneInfo("America/Sao_Paulo"))
+    return dict(
+        local=local.isoformat(), hoje=days[local.weekday()], amanha=days[(local.weekday() + 1) % 7]
+    )
+
+
 def run_turn(
     *,
     company,
@@ -297,7 +316,7 @@ def run_turn(
     sources = dict(
         facts,
         customer=message,
-        clock=datetime.now(ZoneInfo("America/Sao_Paulo")).isoformat(),
+        clock=local_clock(datetime.now(ZoneInfo("America/Sao_Paulo"))),
         capabilities=dict(
             can_request_human_check=intake,
             can_collect_multiple_services=intake,
