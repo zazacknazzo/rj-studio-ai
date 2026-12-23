@@ -14,12 +14,14 @@ from .agenda_catalog import append_services, offers
 from .agenda_rules import (
     STATUS,
     Availability,
+    blocks_staff,
     conflict,
     incompatible,
     intersects,
     outside,
     require,
     service_item,
+    simultaneous,
     validate_staff,
     window,
 )
@@ -37,6 +39,13 @@ def migrate(db):
             seq bigserial UNIQUE, kind text NOT NULL, id text NOT NULL, body jsonb NOT NULL,
             PRIMARY KEY(kind,id), CHECK (kind IN ('staff','customers','visits','grants','blocks'))
         );
+        ALTER TABLE agenda_control ADD COLUMN IF NOT EXISTS pairs jsonb NOT NULL DEFAULT '[]';
+        ALTER TABLE agenda_control ADD COLUMN IF NOT EXISTS pairs_version bigint NOT NULL DEFAULT 1;
+        CREATE UNIQUE INDEX IF NOT EXISTS agenda_unique_conversation
+          ON agenda_records ((body->>'conversation')) WHERE kind='customers';
+        CREATE TABLE IF NOT EXISTS agenda_block_history (
+            seq bigserial PRIMARY KEY, body jsonb NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS agenda_receipts (
             actor text NOT NULL, operation text NOT NULL, digest text NOT NULL,
             result jsonb NOT NULL, PRIMARY KEY(actor,operation)
@@ -48,7 +57,8 @@ def manager(store, email, zone="America/Sao_Paulo"):
     ZoneInfo(zone)
     with store._connect() as db:
         db.execute(
-            "INSERT INTO agenda_control VALUES(1,?,?,1) ON CONFLICT DO NOTHING",
+            "INSERT INTO agenda_control(singleton,manager,zone,revision) VALUES(1,?,?,1) "
+            "ON CONFLICT DO NOTHING",
             (email.lower(), zone),
         )
 
@@ -91,10 +101,12 @@ class Book:
         # Every competing writer acquires this company row before reading any occupation,
         # grant, receipt or editorial version. The transaction also uses PgStore's witness.
         row = db.execute(
-            "SELECT manager,zone,revision FROM agenda_control" + (" FOR UPDATE" if lock else "")
+            "SELECT manager,zone,revision,pairs,pairs_version FROM agenda_control"
+            + (" FOR UPDATE" if lock else "")
         ).fetchone()
         allowed(row)
-        self.owner, zone, self.revision = row
+        self.owner, zone, self.revision, pairs, self.pairs_version = row
+        self.state["pairs"] = {tuple(p) for p in pairs}
         self.now = datetime.now(ZoneInfo(zone))
         self.services = {s["id"]: s for s in offers(self.profile.edition)}
         for group, key, body in db.execute("SELECT kind,id,body FROM agenda_records ORDER BY seq"):
@@ -110,6 +122,15 @@ class Book:
         self.rights = {r["staff"]: r for r in grant.get("rights", [])}
         self.full = self.manager or self.ai
         self.publication = None
+        self.block_history = []
+        if not self.ai:
+            self.block_history = [
+                event
+                for (event,) in db.execute(
+                    "SELECT body FROM agenda_block_history ORDER BY seq DESC"
+                )
+                if self.manager or (not event["all"] and self.can(event["staff"], "read"))
+            ]
 
     def can(self, staff, right):
         return (
@@ -163,6 +184,21 @@ class Book:
         ]
         return visits, customers
 
+    def visible_blocks(self):
+        # A closure is stored once per day so a professional added later also observes it.
+        for b in self.state["blocks"].values():
+            safe = b if self.manager else {k: v for k, v in b.items() if k not in {"actor", "at"}}
+            if b.get("all"):
+                for staff in self.state["staff"]:
+                    if self.can(staff, "read"):
+                        yield dict(
+                            safe,
+                            staff=staff,
+                            reason=b["reason"] if self.manager else "Salão fechado",
+                        )
+            elif self.can(b["staff"], "read"):
+                yield safe
+
     def snapshot(self):
         visits, customers = self.visible()
         return dict(
@@ -173,6 +209,10 @@ class Book:
             now=self.now.hour * 60 + self.now.minute,
             publication=self.profile.version,
             services=list(self.services.values()),
+            pairs=[
+                list(p) for p in sorted(self.state["pairs"]) if all(k in self.services for k in p)
+            ],
+            pairsVersion=self.pairs_version,
             staff=[
                 dict(
                     s,
@@ -186,7 +226,8 @@ class Book:
             grants=list(self.state["grants"].values()) if self.manager else [],
             customers=customers,
             visits=visits,
-            blocks=[b for b in self.state["blocks"].values() if self.can(b["staff"], "read")],
+            blocks=list(self.visible_blocks()),
+            blockHistory=self.block_history,
         )
 
     def put(self, group, key, body):
@@ -218,6 +259,24 @@ class Book:
             self.publication = append_services(self.db, self.profile, self.actor, f.newServices)
         return self.put("staff", data["id"], data)
 
+    def pairs(self, f):
+        allowed(self.manager)
+        if f.version != self.pairs_version:
+            conflict("As combinações mudaram. Confira a lista antes de salvar.")
+        pairs = {tuple(sorted(p)) for p in f.pairs}
+        require(
+            len(pairs) == len(f.pairs)
+            and all(a in self.services and b in self.services and a != b for a, b in pairs),
+            "Use pares diferentes de serviços publicados, sem repetições.",
+        )
+        self.pairs_version = self.db.execute(
+            "UPDATE agenda_control SET pairs=?::jsonb,pairs_version=pairs_version+1 "
+            "RETURNING pairs_version",
+            (canonical(sorted(pairs)),),
+        ).fetchone()[0]
+        self.state["pairs"] = pairs
+        return {"version": self.pairs_version}
+
     def grant(self, f):
         allowed(self.manager and f.email != self.owner)
         version = edited(self.state["grants"].get(f.email), f.version)
@@ -239,39 +298,115 @@ class Book:
         data = f.model_dump(exclude={"op", "key"})
         return self.put("grants", f.email, dict(data, version=version))
 
+    def record_block(self, action, blocks):
+        first = blocks[0]
+        event = dict(
+            first,
+            day=min(b["day"] for b in blocks),
+            until=max(b["day"] for b in blocks),
+            count=len(blocks),
+            actor=self.actor,
+            at=self.now.isoformat(),
+            action=action,
+            all=first.get("all", False),
+            kind=first.get("kind", "Bloqueio"),
+        )
+        self.db.execute(
+            "INSERT INTO agenda_block_history(body) VALUES(?::jsonb)", (canonical(event),)
+        )
+        self.block_history.insert(0, event)
+
     def block(self, f):
-        allowed(self.can(f.staff, "block"))
-        require(f.staff in self.state["staff"], "Escolha uma profissional.")
+        if f.all:
+            allowed(self.manager)
+            require(f.staff is None, "Para fechar o salão, selecione toda a equipe.")
+        else:
+            require(f.staff, "Escolha uma profissional.")
+            allowed(self.can(f.staff, "block"))
+            require(f.staff in self.state["staff"], "Escolha uma profissional.")
         start = date.fromisoformat(f.day)
         count = (date.fromisoformat(f.until or f.day) - start).days + 1
         require(f.end > f.start and 1 <= count <= 366, "Revise o intervalo do bloqueio.")
         days = {(start + timedelta(days=i)).isoformat() for i in range(count)}
         data = f.model_dump(exclude={"op", "key", "until"})
+        data.update(series=uuid4().hex, actor=self.actor, at=self.now.isoformat())
         for visit in self.state["visits"].values():
             if visit["day"] not in days or visit["status"] == "cancelled":
                 continue
             for item in visit["items"]:
-                if item["staff"] == f.staff and intersects(data, item):
+                if blocks_staff(data, item["staff"]) and intersects(data, item):
                     label = span_label(dict(item, day=visit["day"]))
                     conflict(f"Há atendimento em {label}. Remarque antes de bloquear.")
         if any(
-            b["staff"] == f.staff and b["day"] in days and intersects(data, b)
+            (f.all or blocks_staff(b, f.staff)) and b["day"] in days and intersects(data, b)
             for b in self.state["blocks"].values()
         ):
             conflict("Já há um bloqueio nesse período.")
-        ids = []
+        created = []
         for day in sorted(days):
             key = uuid4().hex
-            self.put("blocks", key, dict(data, day=day, id=key))
-            ids.append(key)
-        return dict(id=ids[0], ids=ids)
+            block = dict(data, day=day, id=key)
+            self.put("blocks", key, block)
+            created.append(block)
+        self.record_block("block", created)
+        return dict(id=created[0]["id"], ids=[b["id"] for b in created])
 
     def unblock(self, f):
         block = self.state["blocks"].get(f.id)
-        allowed(block and self.can(block["staff"], "block"))
-        self.db.execute("DELETE FROM agenda_records WHERE kind='blocks' AND id=?", (f.id,))
-        del self.state["blocks"][f.id]
-        return {"id": f.id}
+        allowed(block)
+        selected = [block]
+        if f.series and block.get("series"):
+            selected = [
+                b for b in self.state["blocks"].values() if b.get("series") == block["series"]
+            ]
+        for b in selected:
+            allowed(self.manager if b.get("all") else self.can(b["staff"], "block"))
+        for b in selected:
+            self.db.execute("DELETE FROM agenda_records WHERE kind='blocks' AND id=?", (b["id"],))
+            del self.state["blocks"][b["id"]]
+        self.record_block("unblock", selected)
+        return {"id": f.id, "ids": [b["id"] for b in selected]}
+
+    def ensure_unlinked(self, conversation):
+        allowed(
+            self.db.execute(
+                "SELECT 1 FROM conversation_operation_ids WHERE opaque_id=?", (conversation,)
+            ).fetchone()
+        )
+        if any(c["conversation"] == conversation for c in self.state["customers"].values()):
+            conflict("Esta conversa já tem uma ficha vinculada.")
+
+    def link(self, f):
+        old = self.state["customers"].get(f.id)
+        allowed(self.manager and old)
+        version = edited(old, f.version)
+        if old["conversation"]:
+            conflict("Esta ficha já tem uma conversa vinculada.")
+        self.ensure_unlinked(f.conversation)
+
+        # Customer identifiers are selected by staff, never inferred. Refuse even
+        # an explicit selection when the review screen cannot distinguish two cards.
+        def reference(customer):
+            return max(
+                (
+                    (v["day"], v["start"], self.state["staff"][v["items"][0]["staff"]]["name"])
+                    for v in self.state["visits"].values()
+                    if v["customer"] == customer and v["status"] != "cancelled"
+                ),
+                default=None,
+            )
+
+        def contact(c):
+            return c["name"].casefold(), "".join(filter(str.isdigit, c["phone"]))
+
+        if any(
+            other["id"] != f.id
+            and contact(other) == contact(old)
+            and reference(other["id"]) == reference(f.id)
+            for other in self.state["customers"].values()
+        ):
+            conflict("Há fichas sem distinção suficiente. Confira os cadastros antes de vincular.")
+        return self.put("customers", f.id, dict(old, conversation=f.conversation, version=version))
 
     def customer(self, f):
         customers = self.state["customers"]
@@ -282,20 +417,13 @@ class Book:
         version = edited(old, f.version)
         conversation = (old or {}).get("conversation")
         if "conversation" in f.model_fields_set:
-            allowed(self.full)
+            # Editing contact details must never assign, replace or clear ownership.
+            allowed(self.full and not old)
             conversation = f.conversation
+            if conversation:
+                self.ensure_unlinked(conversation)
         if self.ai:
             allowed(conversation and not old)
-        if conversation:
-            allowed(
-                self.db.execute(
-                    "SELECT 1 FROM conversation_operation_ids WHERE opaque_id=?", (conversation,)
-                ).fetchone()
-            )
-            if any(
-                c["id"] != f.id and c["conversation"] == conversation for c in customers.values()
-            ):
-                conflict("Esta conversa já tem uma ficha vinculada.")
         key = f.id or uuid4().hex
         return self.put(
             "customers",
@@ -319,11 +447,12 @@ class Book:
         if f.id:
             allowed(old and all(self.can(i["staff"], "write") for i in old["items"]))
             if self.ai:
-                allowed(self.linked(f.conversation, old["sender"] or old["customer"]))
+                allowed(old["sender"] in (None, old["customer"]))
+                allowed(self.linked(f.conversation, old["customer"]))
                 allowed(old["status"] in {"booked", "pending", "confirmed"})
                 allowed(
                     (old["day"], old["start"])
-                    >= (self.now.date().isoformat(), self.now.hour * 60 + self.now.minute)
+                    > (self.now.date().isoformat(), self.now.hour * 60 + self.now.minute)
                 )
         edited(old, f.version)
         if old and old["status"] == "cancelled":
@@ -350,6 +479,31 @@ class Book:
         return self.save_visit(
             dict(old, status=f.status), f"{STATUS[old['status']]} → {STATUS[f.status]}"
         )
+
+    def openings(self, f):
+        staff = self.state["staff"]
+        requested = f.staff if f.staff is not None else [k for k in staff if self.can(k, "write")]
+        allowed(all(k in staff and self.can(k, "write") for k in requested))
+        allowed(not f.customer or f.customer in {c["id"] for c in self.visible()[1]})
+        today = self.now.date().isoformat()
+        if f.day < today:
+            return {"alternatives": []}
+        start = f.start
+        if f.day == today:
+            start = max(start, self.now.hour * 60 + self.now.minute + 1)
+        availability = Availability(self.state, f.customer)
+        alternatives = []
+        for key in dict.fromkeys(requested):
+            person = staff[key]
+            items = [
+                dict(s, staff=person["id"], start=0, end=s["minutes"])
+                for s in person["skills"]
+                if s["service"] in self.services and (not f.service or s["service"] == f.service)
+            ]
+            option = availability.next_opening(f.day, person, items, start)
+            if option:
+                alternatives.append(option)
+        return {"alternatives": sorted(alternatives, key=lambda o: o["start"])}
 
     def visit(self, f):
         old = self.previous(f)
@@ -385,6 +539,13 @@ class Book:
                 not any(incompatible(item, other) for other in items),
                 "Escolha profissionais diferentes ou horários consecutivos.",
             )
+            require(
+                all(
+                    not intersects(item, other) or simultaneous(item, other, self.state["pairs"])
+                    for other in items
+                ),
+                "Estes serviços não podem ocorrer juntos. Escolha horários consecutivos.",
+            )
             items.append(item)
         items.sort(key=lambda i: i["start"])
         span = window(items)
@@ -393,10 +554,13 @@ class Book:
         if f.op == "slots":
             return {"alternatives": availability.slots(f.day, items, self.now)}
         require(f.customer, "Escolha uma cliente.")
-        if self.ai:
-            allowed(
-                (f.day, span["start"])
-                >= (self.now.date().isoformat(), self.now.hour * 60 + self.now.minute)
+        if (f.day, span["start"]) <= (
+            self.now.date().isoformat(),
+            self.now.hour * 60 + self.now.minute,
+        ):
+            conflict(
+                "Esse horário já passou. Escolha um horário futuro.",
+                availability.slots(f.day, items, self.now),
             )
         problem = availability.check(f.day, items, f.fit)
         if problem:
@@ -432,6 +596,35 @@ class Book:
             visit, f"{special}{before}{span_label(visit)} · {labels} · {STATUS[f.status]}"
         )
 
+    def authorize_receipt(self, f, result):
+        # The idempotency key refers to a past command, not a permanent access grant.
+        if self.manager:
+            return
+        if f.op in {"visit", "status"}:
+            visit = self.state["visits"].get(result["id"])
+            allowed(visit and all(self.can(i["staff"], "write") for i in visit["items"]))
+            if self.ai:
+                allowed(visit["sender"] in (None, visit["customer"]))
+                allowed(self.linked(f.conversation, visit["customer"]))
+        elif f.op == "customer":
+            if self.ai:
+                allowed(self.linked(f.conversation, result["id"]))
+            else:
+                allowed(result["id"] in {c["id"] for c in self.visible()[1]})
+        elif f.op == "block":
+            allowed(not f.all and self.can(f.staff, "block"))
+        elif f.op == "unblock":
+            allowed(
+                any(
+                    e["action"] == "unblock"
+                    and e["id"] in result.get("ids", [result["id"]])
+                    and self.can(e["staff"], "block")
+                    for e in self.block_history
+                )
+            )
+        else:
+            allowed(False)
+
     def apply(self, f):
         allowed(self.writable)
         if self.ai:
@@ -440,11 +633,15 @@ class Book:
             "staff": self.staff,
             "grant": self.grant,
             "customer": self.customer,
+            "pairs": self.pairs,
+            "link": self.link,
             "block": self.block,
             "unblock": self.unblock,
             "visit": self.visit,
             "status": self.status,
         }
+        if f.op == "next":
+            return self.openings(f)
         if f.op == "slots":
             return self.visit(f)
         digest = sha256(canonical(f.model_dump(exclude_unset=True)).encode()).hexdigest()
@@ -455,6 +652,7 @@ class Book:
         if previous:
             if previous[0] != digest:
                 conflict("Esta operação já foi usada. Confira a agenda antes de tentar de novo.")
+            self.authorize_receipt(f, previous[1])
             return previous[1]
         result = handlers[f.op](f)
         self.db.execute(
@@ -488,7 +686,7 @@ def execute(store, member, payload, *, ai=False):
         if book.publication:
             store.profile.apply(book.publication)
             return dict(snapshot(store, member), result=result)
-        if form.op == "slots":
+        if form.op in {"slots", "next"}:
             return result
         return dict(book.snapshot(), result=result)
 

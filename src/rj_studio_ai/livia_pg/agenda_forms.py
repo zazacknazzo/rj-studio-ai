@@ -42,6 +42,28 @@ class Customer(Contact, Edit):
     conversation: Ref | None = None
 
 
+class Link(Operation):
+    op: Literal["link"]
+    id: Ref
+    version: int = Field(ge=1)
+    conversation: Ref
+
+
+class Pairs(Operation):
+    op: Literal["pairs"]
+    version: int = Field(ge=1)
+    pairs: list[Annotated[list[Ref], Field(min_length=2, max_length=2)]] = Field(max_length=1000)
+
+
+class NextOpening(Operation):
+    op: Literal["next"]
+    day: Day
+    start: Minute = 0
+    staff: list[Ref] | None = Field(default=None, max_length=500)
+    service: Ref | None = None
+    customer: Ref | None = None
+
+
 class RequestItem(Form):
     staff: Ref
     staffVersion: int | None = Field(default=None, ge=1)
@@ -77,7 +99,9 @@ class Interval(Form):
 
 class Block(Interval, Operation):
     op: Literal["block"]
-    staff: Ref
+    staff: Ref | None = None
+    all: bool = False
+    kind: Literal["Ausência", "Feriado", "Férias", "Folga", "Pausa", "Bloqueio"] = "Bloqueio"
     day: Day
     until: Day | None = None
     reason: str = Field(min_length=1, max_length=200)
@@ -86,6 +110,7 @@ class Block(Interval, Operation):
 class Unblock(Operation):
     op: Literal["unblock"]
     id: Ref
+    series: bool = False
 
 
 class Skill(Form):
@@ -130,14 +155,24 @@ class Grant(Operation):
 
 command = TypeAdapter(
     Annotated[
-        Customer | Visit | ChangeStatus | Block | Unblock | Staff | Grant, Field(discriminator="op")
+        Customer
+        | Link
+        | Pairs
+        | NextOpening
+        | Visit
+        | ChangeStatus
+        | Block
+        | Unblock
+        | Staff
+        | Grant,
+        Field(discriminator="op"),
     ]
 )
 
 
 def parse(data):
     form = command.validate_python(data)
-    if isinstance(form, Visit | Block):
+    if isinstance(form, Visit | Block | NextOpening):
         for day in [form.day, getattr(form, "until", None)]:
             if day and not 1900 <= date.fromisoformat(day).year < 9999:
                 raise ValueError()

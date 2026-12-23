@@ -65,6 +65,10 @@ def intersects(a, b):
     return a["start"] < b["end"] and b["start"] < a["end"]
 
 
+def blocks_staff(block, staff):
+    return block.get("all", False) or block["staff"] == staff
+
+
 def fits_wait(a, b):
     """A second appointment must fit in its entirety, not just its occupied edges."""
     return a["start"] + a["waitStart"] <= b["start"] and b["end"] <= a["start"] + a["waitEnd"]
@@ -74,6 +78,11 @@ def incompatible(a, b):
     return (
         a["staff"] == b["staff"] and intersects(a, b) and not (fits_wait(a, b) or fits_wait(b, a))
     )
+
+
+def simultaneous(a, b, pairs):
+    """An approved customer combination never implies a free professional."""
+    return a["staff"] != b["staff"] and tuple(sorted((a["service"], b["service"]))) in pairs
 
 
 def outside(staff, weekday, item):
@@ -95,6 +104,7 @@ def shift(items, delta):
 class Availability:
     def __init__(self, state, customer, ignore=None):
         self.staff = state["staff"]
+        self.pairs = state["pairs"]
         self.customer = customer
         self.blocks = {}
         self.visits = {}
@@ -112,7 +122,7 @@ class Availability:
             if problem:
                 return problem
             if any(
-                b["staff"] == item["staff"] and intersects(item, b)
+                blocks_staff(b, item["staff"]) and intersects(item, b)
                 for b in self.blocks.get(day, ())
             ):
                 return f"A agenda de {staff['name']} está bloqueada nesse horário."
@@ -121,13 +131,55 @@ class Availability:
             if not intersects(v, span):
                 continue
             if self.customer == v["customer"]:
-                return "A cliente já tem outra visita nesse horário."
+                # A gap between services is still part of the customer's visit.
+                # Only a specific pair of overlapping services permits an exception.
+                overlaps = [(i, o) for i in items for o in v["items"] if intersects(i, o)]
+                if not overlaps or not all(simultaneous(i, o, self.pairs) for i, o in overlaps):
+                    return "A cliente já tem outra visita incompatível nesse horário."
             if fit:
                 continue
             for item in items:
                 if any(incompatible(item, other) for other in v["items"]):
                     name = self.staff[item["staff"]]["name"]
                     return f"{name} já tem atendimento nesse horário."
+        return None
+
+    def boundaries(self, day, person, services):
+        """Additional candidate starts for breaks, waits or visits off the 15-minute grid."""
+        points = {pause["end"] for pause in person["breaks"]}
+        points.update(b["end"] for b in self.blocks.get(day, ()) if blocks_staff(b, person["id"]))
+        for visit in self.visits.get(day, ()):
+            if self.customer == visit["customer"]:
+                for other in visit["items"]:
+                    points.add(other["end"])
+                    # A compatible service may start overlapping after a gap.
+                    points.update(other["start"] - (s["end"] - s["start"]) + 1 for s in services)
+                points.add(visit["end"])
+            for item in visit["items"]:
+                if item["staff"] == person["id"]:
+                    points.add(item["end"])
+                    if item["waitEnd"]:
+                        points.add(item["start"] + item["waitStart"])
+                    # The new service can itself release a wait around an existing booking.
+                    points.update(item["end"] - s["waitEnd"] for s in services if s["waitEnd"])
+        return points
+
+    def next_opening(self, day, person, services, start):
+        if not services or date.fromisoformat(day).isoweekday() not in person["days"]:
+            return None
+        start = max(start, person["start"])
+        points = self.boundaries(day, person, services) | {start}
+        for minute in sorted(p for p in points if start <= p < person["end"]):
+            for item in services:
+                candidate = dict(item, start=minute, end=minute + item["end"] - item["start"])
+                if not self.check(day, [candidate]):
+                    return dict(
+                        day=day,
+                        start=minute,
+                        end=candidate["end"],
+                        staff=person["id"],
+                        service=item["service"],
+                    )
         return None
 
     def slots(self, day, items, now):
@@ -141,15 +193,18 @@ class Availability:
             minimum = max(self.staff[i["staff"]]["start"] - i["start"] + original for i in items)
             maximum = min(self.staff[i["staff"]]["end"] - i["end"] + original for i in items)
             if target == now.date():
-                minimum = max(minimum, now.hour * 60 + now.minute)
+                minimum = max(minimum, now.hour * 60 + now.minute + 1)
             if offset == 0:
                 minimum = max(minimum, start)
-            # Include a specifically requested non-quarter time, then resume on the grid.
-            points = list(range((minimum + 14) // 15 * 15, maximum + 1, 15))
-            if offset == 0 and start % 15 and minimum <= start <= maximum:
-                points.insert(0, start)
-            for minute in points:
-                iso = target.isoformat()
+            if maximum < minimum:
+                continue
+            iso = target.isoformat()
+            points = set(range((minimum + 14) // 15 * 15, maximum + 1, 15))
+            points.add(minimum)
+            for item in items:
+                edges = self.boundaries(iso, self.staff[item["staff"]], [item])
+                points.update(t - item["start"] + original for t in edges)
+            for minute in sorted(t for t in points if minimum <= t <= maximum):
                 if not self.check(iso, shift(items, minute - original)):
                     alternatives.append(dict(day=iso, start=minute))
                     if len(alternatives) == 5:

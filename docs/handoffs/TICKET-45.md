@@ -129,3 +129,16 @@ Computer Use em leitura mostrou grade, filtros, ausências, feriados e preferên
 Demais implementações em curso. Próxima ação no ambiente dedicado
 
     LIVIA_PG_PORT=56446 bash scripts/ci_agenda.sh .venv/bin/python
+
+## CP6 · Motor e restrições
+
+CP5 remoto 27fc2a67224f0112f6a7ebb8a973044f9a058e36 conferido, job
+agenda-postgres verde na base. Busca minuto a minuto nos limites de ocupação,
+proteção de passado, pares por empresa, vínculo conferido pela gerência,
+fechamentos da equipe e permissões revalidadas. Ruff e prova de busca com
+1.000 comparações passaram. O Docker ficou indisponível durante a prova inicial.
+No Mac o novo PostgreSQL 17.12 roda exclusivamente em 127.0.0.1:56447.
+A primeira carga do painel foi concluída. Suíte PostgreSQL em andamento.
+A seguir, integrar a conversa e as telas que consomem as operações.
+
+    LIVIA_PG_PORT=56447 LIVIA_PG_TEST=1 .venv/bin/python -m pytest tests/test_agenda_pg.py
