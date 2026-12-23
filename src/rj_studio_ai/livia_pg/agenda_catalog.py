@@ -1,5 +1,6 @@
 """Only the published edition may back a reservation."""
 
+import re
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
@@ -8,6 +9,7 @@ from pydantic import ValidationError
 from rj_studio_ai.knowledge_versions import canonical
 
 from .catalog import Price, Service
+from .crm_values import _plain
 from .studio import Document
 
 
@@ -20,12 +22,14 @@ def offers(edition):
     for service in edition.services or []:
         if service.status != "active" or service.availability != "available":
             continue
+        aliases = [name.strip() for name in re.split(r"[,;/|\n]", service.synonyms) if name.strip()]
         p = service.price
         if p.kind == "variant":
             for option in p.variants:
                 yield dict(
                     id=f"{service.id}:{option.id}",
                     name=f"{service.name} · {option.name}",
+                    aliases=[f"{name} {option.name}" for name in [service.name, *aliases]],
                     cents=option.cents,
                     price=brl(option.cents),
                     minutes=service.minutes,
@@ -43,8 +47,27 @@ def offers(edition):
         else:
             price = "Sob avaliação"
         yield dict(
-            id=service.id, name=service.name, price=price, cents=cents, minutes=service.minutes
+            id=service.id,
+            name=service.name,
+            aliases=aliases,
+            price=price,
+            cents=cents,
+            minutes=service.minutes,
         )
+
+
+def mentions(text, services):
+    """Longest exact published term at each position. Never pick between shared aliases."""
+    by_name = {}
+    for position, service in enumerate(services):
+        for name in (service["name"], *service.get("aliases", [])):
+            by_name.setdefault(_plain(name), {})[position] = service
+    if not by_name:
+        return
+    terms = "|".join(re.escape(k) for k in sorted(by_name, key=len, reverse=True))
+    for match in re.finditer(r"\b(?:" + terms + r")\b", text):
+        choices = by_name[match[0]]
+        yield match, next(iter(choices.values())) if len(choices) == 1 else None
 
 
 def append_services(db, profile, actor, additions):

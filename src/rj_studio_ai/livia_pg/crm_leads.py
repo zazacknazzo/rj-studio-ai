@@ -11,7 +11,8 @@ from pydantic import Field
 from rj_studio_ai.knowledge_versions import canonical
 
 from .agenda import allowed, edited
-from .agenda_chat import _day, _has, _plain, _third_party
+from .agenda_catalog import mentions
+from .agenda_chat import _day, _plain, _third_party
 from .agenda_forms import Day, Edit, Ref
 from .agenda_rules import require
 
@@ -134,12 +135,36 @@ def scheduled(db, visit, old):
             put(db, dict(item, visit=visit["id"], version=item["version"] + 1))
 
 
+def callback(text):
+    """An explicit contact request is not a request for appointment times."""
+    return re.search(
+        r"\b(?:me (?:liga|ligue|chama|chame|avisa|avise|retorna|retorne|retornar)|"
+        r"(?:quero|peco|aguardo) (?:um )?retorno|pode (?:me )?(?:ligar|chamar|retornar))\b",
+        text,
+    ) and not re.search(r"\b(?:nao (?:precisa|quero|me)|dispenso|desisti|pare)\b", text)
+
+
+def interests(text, services):
+    """Scope uncertainty to the coordinated clause, retaining clear prior interests."""
+    selected = {}
+    for clause in re.split(r"[,!.;\n]|\bmas\b", text):
+        for match, service in mentions(clause, services):
+            if not service:
+                continue
+            if re.search(
+                r"\b(?:nao|nem|talvez|acho|quem sabe|se|sem|desisti)\b", clause[: match.start()]
+            ):
+                continue
+            selected[service["id"]] = service
+    return list(selected.values())
+
+
 def observe(db, customer, body, services, now):
     text = _plain(body)
     if _third_party(text, services):
         return
     current = active(db, customer)
-    selected = [s for s in services if _has(text, s["name"])]
+    selected = interests(text, services)
     if re.search(
         r"\b(?:nao (?:precisa|quero|desejo|me)|dispenso|cancele) "
         r"(?:(?:mais|me|de|um|o) )*(?:liga[rme]?|cham[ae]r?|retorn[ao]r?)\b",
@@ -147,7 +172,8 @@ def observe(db, customer, body, services, now):
     ):
         for service, item in current.items():
             if item["stage"] != "requested" or (
-                selected and not any(s["id"] == service for s in selected)
+                any(mentions(text, services))
+                and not any(s and s["id"] == service for _, s in mentions(text, services))
             ):
                 continue
             put(
@@ -161,29 +187,37 @@ def observe(db, customer, body, services, now):
                 ),
             )
         return
-    if re.search(r"\b(?:nao|nem|talvez|cancelar|desisti|remarcar|confirmar|meus horarios)\b", text):
+    if re.search(r"\b(?:cancelar|desisti|remarcar|confirmar|meus horarios)\b", text):
         return
-    callback = re.search(
-        r"\b(?:me (?:liga|ligue|chama|chame|avisa|avise|retorna|retorne|retornar)|"
-        r"(?:quero|peco|aguardo) (?:um )?retorno|pode (?:me )?(?:ligar|chamar|retornar))\b",
+    from . import memory
+
+    call = callback(text)
+    commercial = re.search(
+        r"\b(?:quero|queria|interesse|quanto|custa|preco|valor|orcamento|gostaria|fazer|tem|"
+        r"marcar|agendar|disponibilidade|amanha|hoje|vaga)\b",
         text,
     )
+    if not (commercial or call) and memory._reference(text):
+        # Identifying last time's service is not a new lead.
+        return
     objection = re.search(r"\b(?:achei caro|muito caro|fora do meu orcamento|ficou caro)\b", text)
-    if not selected and (callback or objection) and len(current) == 1:
+    if (
+        not selected
+        and not any(mentions(text, services))
+        and (call or objection)
+        and len(current) == 1
+    ):
         selected = [s for s in services if s["id"] in current]
     for service in selected:
         key = service["id"]
         old = current.get(key)
-        if old and not callback and not objection:
+        if old and not call and not objection:
             continue
         if (
             not old
-            and not callback
-            and not re.search(
-                r"\b(?:quero|interesse|quanto|custa|preco|valor|orcamento|gostaria|fazer|tem|"
-                r"marcar|agendar|disponibilidade|amanha|hoje|vaga)\b|\?",
-                text,
-            )
+            and not call
+            and not commercial
+            and "?" not in text
             and text.strip(" .!") != _plain(service["name"])
         ):
             continue
@@ -205,7 +239,7 @@ def observe(db, customer, body, services, now):
                 visit=None,
             )
         )
-        if callback:
+        if call:
             item.update(
                 actionVersion=item["version"] + 1,
                 callbackAt=int(now.timestamp() * 1000),

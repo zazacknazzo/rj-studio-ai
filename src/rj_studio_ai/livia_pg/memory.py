@@ -461,13 +461,13 @@ def _remember(db, opaque, inbound):
         if old and old[1] >= stamp:
             late += 1
             continue
-        if old and old[2]:
-            continue
         revoke = fact.pop("revoke", False)
+        if old and old[2] and not revoke:
+            continue
         if old and (not revoke or _plain(old[3]) == _plain(fact["value"])):
             db.execute(
                 """UPDATE care_memory SET state='inactive',version=version+1,allowed=false,
-                   reviewed_at=? WHERE id=? AND state='active'""",
+                   reviewed_at=? WHERE id=? AND state IN ('active','corrected')""",
                 (stamp, old[0]),
             )
         if not revoke:
@@ -588,7 +588,20 @@ _NO_VECTOR = "SELECT NULL::text AS id, NULL::bigint AS ranking WHERE false"
 
 def search(db, customer, query, vector, *, status=None):
     """Internal lookup only. No route accepts an arbitrary search scope or a vector."""
-    args = (query[:600], customer)
+    # Portuguese stemming does not link derivatives such as seco/ressecado.
+    # Expand only in the retrieval query. A related term never proves a visit.
+    import re
+
+    from .crm_values import _plain
+
+    terms = query[:600]
+    for pattern, expansion in (
+        (r"\b(?:res)?sec(?:[oa]s?|ad[oa]s?|amento)\b", "ressecado seco ressecamento"),
+        (r"\b(?:colacao|diploma|formatura)\b", "formatura diploma colação"),
+    ):
+        if re.search(pattern, _plain(terms)):
+            terms += " " + expansion
+    args = (terms, customer)
     if vector and _vectors(db):
         try:
             with db._db.transaction():
@@ -670,7 +683,8 @@ def _reference(query):
         re.search(
             r"\b(?:aquel[ae]s?|antes|anterior|ultima vez|lembra|repetir|mesm[oa]|"
             r"igual|fiz|feito|fizeram|ocasiao|de novo|outra vez|como ficou|pintei|"
-            r"estava|tratamos|qual era|lembro|fiquei|cortei|usei|tinha)\b",
+            r"estava|tratamos|(?:como|qual|que) (?:era|foi)|lembro|fiquei|cortei|"
+            r"usei|tinha|escolhi|comprei|cuidaram|retornei)\b",
             _plain(query),
         )
     )
@@ -680,7 +694,7 @@ def enrich(store, inbound_id, args):
     """Attach only authorized, current data. Never alter an offer or a booking."""
     from . import crm, memory_extract
 
-    if not getattr(store, "agenda_demo", False):
+    if not getattr(store, "agenda_enabled", getattr(store, "agenda_demo", False)):
         return None
     query = args["message"]
     with store._connect() as db:
@@ -708,7 +722,6 @@ def enrich(store, inbound_id, args):
             "list",
             "confirm_name",
             "need_name",
-            "price",
         }:
             return None
         historical = _reference(query)
@@ -742,7 +755,11 @@ def enrich(store, inbound_id, args):
         if historical:
             found = search(db, person, query, vector)
             visits = {}
-            for _, title, detail, kind, _, receipt, *_ in found:
+            # If lexical search and the independent multilingual encoder
+            # both match, discard weaker single-modality distractors. Keep
+            # all competing corroborated visits, however old.
+            corroborated = [r for r in found if r[5] and r[7] and r[8]]
+            for _, title, detail, kind, _, receipt, *_ in corroborated or found:
                 if kind == "episode" and receipt and receipt["id"] not in visits:
                     visits[receipt["id"]] = dict(
                         day=receipt["day"],

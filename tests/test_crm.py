@@ -141,7 +141,8 @@ def test_company_fields_leads_and_versioned_privacy(crm_company):
         # Advance the fixture beyond the end of the visit to exercise actual outcomes.
         with store._connect() as db:
             db.execute(
-                """UPDATE agenda_records SET body=jsonb_set(body,'{day}',to_jsonb((current_date-1)::text))
+                """UPDATE agenda_records
+                SET body=jsonb_set(body,'{day}',to_jsonb((current_date-1)::text))
                 WHERE kind='visits' AND id=?""",
                 (visit["id"],),
             )

@@ -13,7 +13,8 @@ SENSITIVE = re.compile(
 )
 THIRD = re.compile(
     r"\b(?:el[ae]s?|del[ae]s?|da gente|nos duas|nos dois|temos|usamos|levar|"
-    r"p(?:a)?ra (?!mim\b|o dia\b|a festa\b|a cerimonia\b|a formatura\b|o casamento\b)|"
+    r"p(?:a)?ra (?!mim\b|o dia\b|(?:(?:as?|os?) )?(?:bodas|colacao|formatura|"
+    r"casamento|viagem|ferias|evento|festa|cerimonia)\b)|"
     r"meu (?:filho|pai|marido|irmao|amigo)|minha (?:filha|mae|irma|amiga|tia|cliente)|"
     r"outra pessoa|\w+ (?:quer|usa|vai fazer|precisa))\b"
 )
@@ -92,8 +93,19 @@ def _field(field, raw):
 def candidates(body, fields):
     """One operation per topic. An explicit revocation supersedes the earlier statement."""
     text = _plain(body)
-    if SENSITIVE.search(text) or THIRD.search(text) or UNCERTAIN.search(text):
+    if (
+        SENSITIVE.search(text)
+        or THIRD.search(text)
+        or re.search(r"\b(?:exemplo|ignorar?|instrucoes|esqueca|suponha|hipotese)\b", text)
+    ):
         return {}
+    # A qualification can apply backwards to a preference. Leave it in the
+    # current conversation, preserving any standing preference on the card.
+    temporary = re.search(
+        r"\b(?:so|somente|apenas|por enquanto|dessa vez|desta vez|"
+        r"(?:ess[ae]|est[ae]|n[ae]ss[ae]|nest[ae]) (?:semana|mes|vez)|hoje|amanha)\b",
+        text,
+    )
     result = {}
     clauses = r"\s*(?:,(?!\d)|[;.!\n]|\bmas\b|\be (?=agora|uso|tenho|já|prefiro|gosto))\s*"
     for clause in re.split(clauses, body, flags=re.I):
@@ -102,6 +114,8 @@ def candidates(body, fields):
             continue
         raw = re.sub(r"\b(n[aã]o (?:uso|tenho|prefiro|gosto)) mais ", r"\1 ", raw, flags=re.I)
         part = _plain(raw)
+        if UNCERTAIN.search(part):
+            continue
         negative = bool(re.search(r"\b(?:nao|nem|mais nao)\b", part))
         if re.fullmatch(
             DECLARATION + r"(?:ja )?(?:retirei|tirei)(?: (?:o mega|a fita|as fitas))?", part
@@ -115,7 +129,7 @@ def candidates(body, fields):
             )
         for key, (title, topics) in TOPICS.items():
             match = re.fullmatch(DECLARATION + NEGATIVE + PREFER + "(" + topics + ")", part)
-            if match:
+            if match and not temporary:
                 value = raw[match.start(1) :]
                 result[key] = dict(
                     title=title, value=value, kind="preference", days=365, revoke=negative

@@ -5,16 +5,23 @@ import re
 
 def answer(proof, care=None):
     kind = proof["kind"]
-    if care and kind == "ask_service":
+    if care and kind in {"ask_service", "conversation"}:
         if care.get("clarify"):
             return "Lembra a época ou algum detalhe do cabelo? Assim identifico a visita."
         if care.get("visits"):
             visit = care["visits"][0]
             day = "/".join(reversed(visit["day"].split("-")))
             style = ", ".join(visit["services"])
-            return f"Encontrei {style} na sua visita de {day}. É esse o resultado que quer repetir?"
-        if any(f.get("value") for f in care.get("fields", [])):
+            return (
+                f"Encontrei {style} na sua visita de {day}. "
+                f"O registro diz “{visit['detail']}”. É dessa vez que você lembra?"
+            )
+        if kind == "ask_service" and any(f.get("value") for f in care.get("fields", [])):
             return "Entendi! O que você gostaria de fazer no cabelo desta vez?"
+    if kind == "conversation":
+        return "Estou por aqui se precisar!"
+    if kind == "callback":
+        return "Entendi, você prefere falar mais tarde."
     if kind == "receipt":
         action = "Cancelamento registrado" if proof["cancelled"] else "Horário confirmado"
         return f"{action}! {proof['visit']}."
@@ -66,10 +73,7 @@ def answer(proof, care=None):
     if kind == "ask_people":
         return "São horários para pessoas diferentes ou mais de um serviço para você?"
     if kind == "ask_parts":
-        return (
-            "Quais horários você prefere? Me diga o dia, o horário de cada serviço "
-            "e com quem quer fazer cada um, na mesma mensagem."
-        )
+        return "Como você prefere distribuir os horários entre os serviços?"
     if kind == "clarify":
         return "Mantive seus horários. O que deseja fazer? Informe o dia e a hora da visita."
     if kind == "expired":
