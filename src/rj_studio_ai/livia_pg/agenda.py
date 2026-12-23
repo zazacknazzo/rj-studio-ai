@@ -485,6 +485,15 @@ class Book:
     def status(self, f):
         old = self.previous(f)
         allowed(not self.ai or f.status in {"confirmed", "cancelled"})
+        if f.status in {"active", "done", "missed"}:
+            limit = old["end" if f.status == "done" else "start"]
+            require(
+                (old["day"], limit)
+                <= (self.now.date().isoformat(), self.now.hour * 60 + self.now.minute),
+                "Aguarde o fim da visita para finalizar."
+                if f.status == "done"
+                else "Aguarde o horário marcado para registrar presença ou falta.",
+            )
         if old["status"] == f.status:
             return {"id": old["id"]}
         return self.save_visit(
@@ -573,6 +582,10 @@ class Book:
                 "Esse horário já passou. Escolha um horário futuro.",
                 availability.slots(f.day, items, self.now),
             )
+        require(
+            f.status in {"booked", "pending", "confirmed"},
+            "A visita futura só pode ficar agendada, a confirmar ou confirmada.",
+        )
         problem = availability.check(f.day, items, f.fit)
         if problem:
             conflict(problem, availability.slots(f.day, items, self.now))

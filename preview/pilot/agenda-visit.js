@@ -156,7 +156,13 @@ function reception(ctx) {
     const can = changeable(v);
     const repeat = !v.partial && v.items.every((i) => person(i.staff)?.write);
     const actions = Object.entries(status).filter(
-      ([k]) => k !== "cancelled" && k !== v.status,
+      ([k]) =>
+        k !== "cancelled" &&
+        k !== v.status &&
+        (!["done", "missed", "active"].includes(k) ||
+          v.day < ctx.data.today ||
+          (v.day === ctx.data.today &&
+            ctx.data.now >= (k === "done" ? v.end : v.start))),
     );
     show(
       "Agendamento",
@@ -272,7 +278,7 @@ function reception(ctx) {
     const c = newClient ? null : client(d.customer);
 
     const statusOptions = Object.entries(status)
-      .filter(([k]) => k !== "cancelled")
+      .filter(([k]) => ["booked", "pending", "confirmed"].includes(k))
       .map(([k, v]) => option(k, v, d.status))
       .join("");
     show(
