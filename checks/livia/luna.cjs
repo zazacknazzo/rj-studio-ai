@@ -16,12 +16,18 @@ const root = "http://127.0.0.1:59679";
     await p.locator("a[data-open]").first().click();
     await p.waitForSelector(".hintbar:not([hidden])");
     assert.equal(await p.getAttribute("#draft", "placeholder"), expected);
-    await p.click("#send");
-    assert.equal(await p.textContent(".reply-preview"), expected);
+    await p.press("#draft", "Enter");
+    assert.equal(await p.inputValue("#draft"), "");
+    assert.equal(await p.locator("dialog[open]").count(), 0);
     const receipt = p.waitForResponse(r => r.url().endsWith("/inbox/reply"));
-    await p.click("dialog .primary");
-    assert.equal((await receipt).status(), 200);
-    console.log("DOM, revisão e envio idênticos", JSON.stringify(expected));
+    await p.click("#send");
+    const response = await receipt;
+    assert.equal(response.status(), 200);
+    const form = response.request().postDataJSON();
+    assert.equal(form.text, expected);
+    assert.match(form.suggestion_revision, /^[a-f0-9]{64}$/);
+    assert.equal(await p.locator("dialog[open]").count(), 0);
+    console.log("Sugestão idêntica enviada com a seta", JSON.stringify(expected));
   } finally {
     await browser.close();
   }

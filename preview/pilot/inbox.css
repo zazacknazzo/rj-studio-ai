@@ -864,6 +864,8 @@ aside p {
 }
 .composer .box textarea {
   display: block;
+  border-radius: 0;
+  font-size: 16px;
   width: 100%;
   resize: none;
   background: transparent;
@@ -876,11 +878,24 @@ aside p {
   field-sizing: content;
 }
 .composer .box textarea::placeholder {
-  color: #4b665c;
+  color: #36574b;
   opacity: 1;
 }
 .composer .box:has(.hintbar:not([hidden])) {
   background: #f1f8f3;
+  border-color: #8bb3a3;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .composer .box,
+  .composer .go {
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      scale 120ms ease;
+  }
+  .composer .go:enabled:active {
+    scale: 0.94;
+  }
 }
 .hintbar {
   display: flex;

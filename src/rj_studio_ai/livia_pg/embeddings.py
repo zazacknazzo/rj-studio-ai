@@ -5,8 +5,10 @@ from hashlib import file_digest
 from pathlib import Path
 
 REVISION = "2c4055b12046f11709e9df2c122e59ffbdc2f900"
+# Public LFS object digests at REVISION, checked on download and before encoding.
+VOCABULARY_SHA256 = "b60b6b43406a48bf3638526314f3d232d97058bc93472ff2de930d43686fa441"
 FILES = {
-    "tokenizer.json": "b60b6b43406a48bf3638526314f3d232d97058bc93472ff2de930d43686fa441",
+    "tokenizer.json": VOCABULARY_SHA256,
     "onnx/model_quantized.onnx": "66fc00f5f29afcaff34092e1bdd20008ca3918265a82fb9695a551e510cc4ebc",
 }
 DIRECTORY = Path(__file__).resolve().parents[3] / ".local" / "embeddings"

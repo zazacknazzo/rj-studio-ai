@@ -92,6 +92,8 @@ def edit(book, form, key):
         item.update(action="", due=None)
     if old and all(item[k] == old[k] for k in ("service", "action", "due", "stage")):
         item["actionVersion"] = old.get("actionVersion", old["version"])
+        if "callbackAt" in old:
+            item["callbackAt"] = old["callbackAt"]
     put(book.db, item)
 
 
@@ -129,14 +131,35 @@ def scheduled(db, visit):
 
 def observe(db, customer, body, services, now):
     text = _plain(body)
-    if _third_party(text, services) or re.search(
-        r"\b(?:nao|nem|talvez|cancelar|desisti|remarcar|confirmar|meus horarios)\b", text
-    ):
+    if _third_party(text, services):
         return
     current = active(db, customer)
     selected = [s for s in services if _has(text, s["name"])]
+    if re.search(
+        r"\b(?:nao (?:precisa|quero|desejo|me)|dispenso|cancele) "
+        r"(?:(?:mais|me|de|um|o) )*(?:liga[rme]?|cham[ae]r?|retorn[ao]r?)\b",
+        text,
+    ):
+        for service, item in current.items():
+            if item["stage"] != "requested" or (
+                selected and not any(s["id"] == service for s in selected)
+            ):
+                continue
+            put(
+                db,
+                dict(
+                    item,
+                    version=item["version"] + 1,
+                    stage="quoted" if item["cents"] is not None else "interest",
+                    action="",
+                    due=None,
+                ),
+            )
+        return
+    if re.search(r"\b(?:nao|nem|talvez|cancelar|desisti|remarcar|confirmar|meus horarios)\b", text):
+        return
     callback = re.search(
-        r"\b(?:me (?:liga|ligue|chama|chame|avisa|avise|retorna|retorne)|"
+        r"\b(?:me (?:liga|ligue|chama|chame|avisa|avise|retorna|retorne|retornar)|"
         r"(?:quero|peco|aguardo) (?:um )?retorno|pode (?:me )?(?:ligar|chamar|retornar))\b",
         text,
     )
@@ -150,6 +173,7 @@ def observe(db, customer, body, services, now):
             continue
         if (
             not old
+            and not callback
             and not re.search(
                 r"\b(?:quero|interesse|quanto|custa|preco|valor|orcamento|gostaria|fazer|tem|"
                 r"marcar|agendar|disponibilidade|amanha|hoje|vaga)\b|\?",
@@ -179,6 +203,7 @@ def observe(db, customer, body, services, now):
         if callback:
             item.update(
                 actionVersion=item["version"] + 1,
+                callbackAt=int(now.timestamp() * 1000),
                 stage="requested",
                 action="Retornar sobre " + service["name"],
                 due=_day(text, now.date()) or now.date().isoformat(),

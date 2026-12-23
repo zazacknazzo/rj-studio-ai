@@ -4,8 +4,7 @@ import re
 
 from fastapi import HTTPException
 
-from .agenda_chat import _plain
-from .crm_fields import checked
+from .crm_values import _plain, checked
 
 SENSITIVE = re.compile(
     r"\b(?:gravidez|gravid[ao]|gestante|quimio\w*|cancer|doenc\w*|alerg\w*|"

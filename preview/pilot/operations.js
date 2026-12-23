@@ -12,6 +12,7 @@ import {
   route,
 } from "./ui.js";
 import "./diagnosis.js";
+import { desk } from "./care.js";
 import { studio } from "./studio.js";
 const pending = (chat) => chat.pending;
 const queue = (list) =>
@@ -27,6 +28,14 @@ export function operate() {
   const drafts = { customer: "", manual: "" };
 
   let agenda;
+  const care = desk(async () => {
+    const generation = ++sequence;
+    const next = await request("state");
+    if (generation !== sequence) return;
+    adopt(next);
+    mode = "normal";
+    render();
+  });
   const standardPages = {
     inicio: "Início",
     conversas: "Conversas",
@@ -263,9 +272,14 @@ export function operate() {
         real?.assisted
           ? `
         <button data-service="${real.offline ? "manual" : "pause"}">${real.offline ? "Atender manualmente" : "Desligar envios e IA"}</button>
-        <p>${real.offline ? "Somente recepção. Envios e IA desligados." : real.paused ? "Modo manual. Assuma a conversa para responder." : "Respostas automáticas ligadas."}</p>
+        <p>${real.offline ? "Somente recepção. Envios e IA desligados." : real.paused ? "Modo manual. Assuma a conversa para responder." : "Respostas automáticas ligadas."}</p>`
+          : ""
+      }
+      ${
+        (real?.suggestions_supported ?? real?.assisted)
+          ? `
         <h3>Sugestões da Lívia · ${real.suggestions ? "ativadas" : "desativadas"}</h3>
-        <p>Ao abrir a conversa em modo manual, a IA pode preparar uma resposta para a última mensagem recebida. Usa o limite mensal e exige revisão antes do envio.</p>
+        <p>Ao abrir uma conversa elegível, a Lívia pode preparar uma resposta para a última mensagem recebida. Usa o limite mensal e exige revisão antes do envio.</p>
         <button data-service="suggestions-${real.suggestions ? "off" : "on"}">${real.suggestions ? "Desativar" : "Ativar"} sugestões</button>`
           : ""
       }
@@ -449,6 +463,10 @@ export function operate() {
         ? path
         : "inicio";
     if (key !== "agenda") agenda?.leave();
+    const reception =
+      snapshot?.queue &&
+      ["inicio", "pendencias", "conversas", "clientes"].includes(key);
+    if (!reception) care.leave();
     if (integrated() && ["conversas", "pendencias"].includes(key)) {
       location.replace(destination(key));
       return;
@@ -462,8 +480,15 @@ export function operate() {
       )
       .join("");
     if (menu !== lastMenu) {
+      const returnToNav =
+        nav.contains(document.activeElement) &&
+        document.activeElement.getAttribute("href");
       nav.innerHTML = menu;
       lastMenu = menu;
+      if (returnToNav)
+        [...nav.children]
+          .find((a) => a.getAttribute("href") === returnToNav)
+          ?.focus({ preventScroll: true });
     }
     if (!snapshot) {
       main.innerHTML =
@@ -480,6 +505,10 @@ export function operate() {
       `<b>${safe(snapshot.company)}</b>${icon("usuarios")}`;
     document.title =
       (current?.name || pages[key]) + " · Lívia · " + snapshot.company;
+    if (reception) {
+      care.open(key, id, snapshot, mode);
+      return;
+    }
     if (key === "agenda") {
       if (!agenda) {
         main.innerHTML = '<p role="status">Abrindo agenda…</p>';
@@ -630,7 +659,13 @@ export function operate() {
       return;
     }
     const service = button.dataset.service;
-    if (service && snapshot.real?.assisted && !snapshot.real.locked) {
+    if (
+      service &&
+      (snapshot.real?.assisted ||
+        (service.startsWith("suggestions-") &&
+          snapshot.real?.suggestions_supported)) &&
+      !snapshot.real.locked
+    ) {
       if (sending || mode !== "normal" || e.detail > 1) return;
       const detail = {
         manual: "Permitir respostas da equipe e manter a Lívia pausada?",
@@ -899,10 +934,22 @@ export function operate() {
     if (data.agenda) {
       pages = data.restricted
         ? { agenda: "Agenda" }
-        : { inicio: "Início", agenda: "Agenda", ...standardPages };
+        : {
+            inicio: "Início",
+            agenda: "Agenda",
+            conversas: "Conversas",
+            pendencias: "Pendências",
+            clientes: "Clientes",
+            ...standardPages,
+          };
       document.body.classList.add("agenda-enabled");
+      document.body.classList.toggle("care-enabled", Boolean(data.queue));
       if (!location.hash || data.restricted)
-        history.replaceState(null, "", "/#agenda");
+        history.replaceState(
+          null,
+          "",
+          data.queue ? "/#pendencias" : "/#agenda",
+        );
     }
     snapshot = data;
     chats = data.chats;

@@ -92,7 +92,7 @@ def populate(store):
     technique = field(
         "Técnica", "choice", "Método de extensão em uso", options=["Fita", "Queratina", "Microlink"]
     )
-    amount = field("Quantidade", "number", "Quantidade em gramas")
+    amount = field("Quantidade (g)", "number", "Quantidade em gramas")
     birthday = field("Aniversário", "birthday", "Lembrar o aniversário, se a cliente quiser")
     save(
         "field",

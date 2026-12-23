@@ -201,15 +201,20 @@ class Review(Form):
     value: str | None = Field(default=None, min_length=1, max_length=240)
 
 
-def _profile(db, customer):
+def _profile(db, customer, ids=None):
     _purge(db, customer)
     rows = db.execute(
         """SELECT c.id,c.version,c.title,c.value,c.kind,c.state,c.recorded_at,c.expires_at,
-        c.allowed,c.visit,m.body,c.edited_by FROM care_memory c
+        c.allowed AND (c.kind<>'field' OR coalesce(
+            f.body->>'visibility'='care' AND (f.body->>'use')::boolean
+            AND (f.body->>'version')::bigint=c.field_version,false)),
+        c.visit,m.body,c.edited_by FROM care_memory c
         LEFT JOIN messages m ON m.id=c.inbound
+        LEFT JOIN crm_fields f ON c.kind='field' AND f.id=c.topic
         WHERE c.customer=? AND c.state NOT IN ('deleted','expired')
+        AND c.expires_at>clock_timestamp() AND (?=1 OR c.id=ANY(?::text[]))
         ORDER BY c.recorded_at DESC, c.id LIMIT 150""",
-        (customer,),
+        (customer, ids is None, ids or []),
     )
     memories = []
     for (
@@ -318,7 +323,49 @@ def _exists(db, customer):
     )
 
 
+class Lookup(Form):
+    customer: Ref
+    query: str = Field(min_length=1, max_length=300)
+
+
 def install(app, access):
+    @app.post("/api/memory/search")
+    def lookup(request: Request, form: Lookup):
+        from . import crm
+
+        with access(request) as (store, member), store._connect() as db:
+            agenda.allowed(not agenda.restricted(store, member))
+            customer = form.customer
+            if not _exists(db, customer):
+                raise HTTPException(404, "Ficha indisponível.")
+            profile = crm._profile(db, customer)
+            agenda.allowed(
+                not profile.get("identityReview") and profile.get("kind", "customer") == "customer"
+            )
+            start = perf_counter()
+            rebuild(store, customer=customer, limit=8)
+            vector = embeddings.encode(form.query) if _vectors(db) else None
+            result = dict(results=[], semantic=False, ambiguous=False)
+            rows = search(db, customer, form.query, vector, status=result)
+            visits = set()
+            matches = _profile(db, customer, [row[0] for row in rows])["memories"]
+            current = {item["id"]: item for item in matches if item["allowed"]}
+            for uid, _, _, kind, _, receipt, *_ in rows:
+                if uid not in current:
+                    continue
+                visit = None
+                if kind == "episode" and receipt:
+                    visit = dict(
+                        id=receipt["id"],
+                        day=receipt["day"],
+                        services=[i["name"] for i in receipt["items"][:5]],
+                    )
+                    visits.add(visit["id"])
+                result["results"].append(dict(current[uid], visit=visit))
+            result["ambiguous"] = len(visits) > 1
+            _metric(db, "lookup", start, not result["semantic"])
+            return result
+
     @app.get("/api/memory/{customer}")
     def profile(request: Request, customer: Ref):
         with access(request) as (store, member), store._connect() as db:
@@ -422,8 +469,26 @@ def observe(db, opaque, inbound):
         with db._db.transaction():
             _remember(db, opaque, inbound)
     except Exception:
+        # Preserve the inbound even when a malformed optional fact cannot be recorded.
         failed = True
     _metric(db, "extract", start, failed)
+
+
+_VERIFIED = """
+        LEFT JOIN agenda_records v ON v.kind='visits' AND v.id=m.visit
+            AND v.body->>'status'='done' AND v.body->>'customer'=m.customer
+            AND coalesce(v.body->>'sender',m.customer)=m.customer
+            AND (v.body->>'day')::date <=
+                (now() AT TIME ZONE (SELECT zone FROM agenda_control))::date
+        LEFT JOIN crm_profiles p ON p.id=m.customer
+"""
+_ALLOWED = """
+        m.allowed AND m.expires_at>clock_timestamp() AND m.state IN ('active','corrected')
+        AND m.kind IN ('episode','preference','temporary')
+        AND coalesce(p.body->>'kind','customer')='customer'
+        AND coalesce(p.body->>'identityReview','false')='false'
+        AND (m.kind<>'episode' OR v.id IS NOT NULL)
+"""
 
 
 def rebuild(store, *, customer=None, limit=500, force=False):
@@ -435,11 +500,10 @@ def rebuild(store, *, customer=None, limit=500, force=False):
         if customer:
             _purge(db, customer)
         rows = db.execute(
-            """
+            f"""
             SELECT m.id,m.version,m.title,m.value FROM care_memory m
             LEFT JOIN memory_embeddings e USING(id)
-            WHERE m.state IN ('active','corrected') AND m.allowed AND m.expires_at>now()
-              AND m.kind IN ('episode','preference','temporary')
+            {_VERIFIED} WHERE {_ALLOWED}
               AND (? IS NULL OR m.customer=?)
               AND (?=1 OR e.version IS DISTINCT FROM m.version OR e.model<>?)
             ORDER BY m.recorded_at DESC,m.id LIMIT ?""",
@@ -453,10 +517,9 @@ def rebuild(store, *, customer=None, limit=500, force=False):
                 _metric(db, "embedding", start, True)
                 break
             written += db.execute(
-                """INSERT INTO memory_embeddings(id,version,model,embedding)
-                SELECT id,version,?,?::vector FROM care_memory
-                WHERE id=? AND version=? AND state IN ('active','corrected')
-                  AND allowed AND expires_at>clock_timestamp()
+                f"""INSERT INTO memory_embeddings(id,version,model,embedding)
+                SELECT m.id,m.version,?,?::vector FROM care_memory m {_VERIFIED}
+                WHERE m.id=? AND m.version=? AND {_ALLOWED}
                 ON CONFLICT(id) DO UPDATE SET model=excluded.model,
                   version=excluded.version,embedding=excluded.embedding""",
                 (embeddings.REVISION, vector, uid, version),
@@ -474,16 +537,12 @@ _SEARCH = """
         FROM unnest(tsvector_to_array(to_tsvector('portuguese',?))) term
     ), eligible AS MATERIALIZED (
         SELECT m.*,v.body AS receipt FROM care_memory m
-        LEFT JOIN agenda_records v ON v.kind='visits' AND v.id=m.visit
-            AND v.body->>'status'='done' AND v.body->>'customer'=m.customer
-            AND coalesce(v.body->>'sender',m.customer)=m.customer
-            AND (v.body->>'day')::date <=
-                (now() AT TIME ZONE (SELECT zone FROM agenda_control))::date
-        WHERE m.customer=? AND m.allowed AND m.expires_at>clock_timestamp()
-            AND m.state IN ('active','corrected') AND m.kind IN ('episode','preference','temporary')
-            AND (m.kind<>'episode' OR v.id IS NOT NULL)
+{verified}
+        WHERE m.customer=? AND {allowed}
     ), lexical AS (
-        SELECT id, row_number() OVER (ORDER BY ts_rank_cd(words,terms) DESC,id) AS ranking
+        SELECT id, row_number() OVER (
+            ORDER BY ts_rank_cd(words,terms) DESC,recorded_at DESC,id
+        ) AS ranking
         FROM eligible CROSS JOIN query WHERE words @@ terms
     ), semantic AS (
         {semantic}
@@ -502,24 +561,30 @@ _VECTOR = """
     FROM (SELECT e.id,x.embedding <=> ?::vector AS distance
         FROM eligible e JOIN memory_embeddings x USING(id)
         WHERE x.version=e.version AND x.model=?) distances
-    WHERE distance<=0.65
+    WHERE distance<=0.66
 """
 _NO_VECTOR = "SELECT NULL::text AS id, NULL::bigint AS ranking WHERE false"
 
 
-def search(db, customer, query, vector):
+def search(db, customer, query, vector, *, status=None):
     """Internal lookup only. No route accepts an arbitrary search scope or a vector."""
     args = (query[:600], customer)
     if vector and _vectors(db):
         try:
             with db._db.transaction():
-                return db.execute(
-                    _SEARCH.format(semantic=_VECTOR), (*args, vector, embeddings.REVISION)
+                found = db.execute(
+                    _SEARCH.format(verified=_VERIFIED, allowed=_ALLOWED, semantic=_VECTOR),
+                    (*args, vector, embeddings.REVISION),
                 ).fetchall()
+                if status is not None:
+                    status["semantic"] = True
+                return found
         except Exception:
             # Missing or invalid extension. Roll back only the optional query.
             pass
-    return db.execute(_SEARCH.format(semantic=_NO_VECTOR), args).fetchall()
+    return db.execute(
+        _SEARCH.format(verified=_VERIFIED, allowed=_ALLOWED, semantic=_NO_VECTOR), args
+    ).fetchall()
 
 
 def _safe_history(db, person, opaque, args):

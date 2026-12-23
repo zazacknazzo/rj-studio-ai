@@ -102,9 +102,16 @@ def test_progressive_review_restart_replay_and_tenant(memory_company):
         for member in (PRO, READER):
             login(c, member, password)
             read(c, person, 403)
+            assert (
+                c.post("/api/memory/search", json=dict(customer=person, query="oi")).status_code
+                == 403
+            )
             edit(c, person, items["Técnica"], "delete", expected=403)
         login(c, OTHER, password)
         read(c, person, 404)
+        assert (
+            c.post("/api/memory/search", json=dict(customer=person, query="oi")).status_code == 404
+        )
         edit(c, person, items["Técnica"], "delete", expected=404)
         other = next(pump.store for k, pump in c.app.state.pumps.items() if k != key)
         with other._connect() as db:
@@ -244,11 +251,17 @@ def test_hybrid_rrf_reindex_ambiguity_and_real_visit(memory_company, monkeypatch
             message = QUESTIONS[0][0]
             with store._connect() as db:
                 assert not memory.search(db, person, message, None)
+            lookup = demo.post("memory/search", customer=person, query=message)
+            assert lookup["semantic"] and not lookup["ambiguous"]
+            assert lookup["results"][0]["id"] == ids[0]
+            assert lookup["results"][0]["visit"]["services"] == ["Penteado de noiva"]
+            assert "ANOTAÇÃO" not in str(lookup)
             _, reply = demo.send(message, ref)
             assert "Penteado de noiva" in reply
             assert "ANOTAÇÃO" not in reply and "RESERVADO" not in reply
             with store._connect() as db:
                 memory.seed(db, person, *EPISODES[0], visit=visit(db, person, "Segunda", ago=280))
+            assert demo.post("memory/search", customer=person, query=message)["ambiguous"]
             _, reply = demo.send(message, ref)
             assert "detalhe" in reply and "Penteado" not in reply
         with store._connect() as db:
@@ -376,3 +389,44 @@ def test_partial_messages_correction_refusal_and_episode(memory_company):
         memory.enrich(store, mid, args)
         assert args["facts"]["care_context"]["clarify"]
         assert "visits" not in args["facts"]["care_context"]
+
+
+def test_agenda_base_upgrade_and_readback(tmp_path):
+    import psycopg
+
+    from rj_studio_ai.livia_pg import agenda, agenda_chat, cluster, driver, turn
+
+    def baseline(db):
+        turn.migrate_private(db)
+        agenda.migrate(db)
+        agenda_chat.migrate(db)
+
+    def upgrade(db):
+        baseline(db)
+        crm.migrate(db)
+        memory.migrate(db)
+
+    folder = tmp_path / "migration"
+    dsn = cluster.provision_db(folder, "migration", baseline)
+    role = psycopg.sql.Identifier(cluster.credentials(folder, "migration")[0])
+    try:
+        with psycopg.connect(dsn) as db:
+            assert not db.execute("SELECT to_regclass('public.care_memory')").fetchone()[0]
+            db.execute("""INSERT INTO agenda_records(kind,id,body) VALUES
+                ('customers','person','{"name":"Bia Lima","version":2}'),
+                ('visits','visit','{"customer":"person","status":"done","version":4}')""")
+            prior = db.execute("SELECT * FROM agenda_records ORDER BY seq").fetchall()
+        for migrate in (upgrade, upgrade, baseline):
+            assert cluster.provision_db(folder, "migration", migrate) == dsn
+            with psycopg.connect(dsn) as db:
+                assert driver.current_schema(db)
+                assert db.execute("SELECT * FROM agenda_records ORDER BY seq").fetchall() == prior
+                assert not db.execute("SELECT 1 FROM care_memory").fetchone()
+                if SEMANTIC:
+                    assert db.execute(
+                        "SELECT extversion FROM pg_extension WHERE extname='vector'"
+                    ).fetchone()
+    finally:
+        with cluster.owner() as db:
+            db.execute(psycopg.sql.SQL("DROP DATABASE {}").format(role))
+            db.execute(psycopg.sql.SQL("DROP ROLE {}").format(role))

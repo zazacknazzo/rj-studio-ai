@@ -11,7 +11,7 @@ from test_agenda_chat import Reception
 from test_agenda_pg import CLIENT, MANAGER, OTHER, PRO, READER, client, login, post
 from test_agenda_pg import company as pg_company
 
-from rj_studio_ai.livia_pg import crm
+from rj_studio_ai.livia_pg import agenda_chat, crm
 
 crm_company = pg_company
 
@@ -63,6 +63,25 @@ def test_oi_declared_name_quote_booking_restart(tmp_path):
         assert "13h00" in demo.send("Meus horários", chat)[1]
         assert read(c)["customers"] == [saved]
         assert len(demo.agenda()["visits"]) == 1
+        # Recheck the same receipt across a profile edit, then an identity edit.
+        store = next(iter(c.app.state.pumps.values())).store
+        with store._connect() as db:
+            receipt = db.execute(
+                "SELECT inbound FROM agenda_dialog WHERE state->>'receipt' IS NOT NULL LIMIT 1"
+            ).fetchone()[0]
+            assert agenda_chat.current_delivery(db, receipt)
+        other = write(c, "profile", id=saved["id"], version=saved["version"], note="Conferido")
+        with store._connect() as db:
+            assert agenda_chat.current_delivery(db, receipt)
+        write(
+            c,
+            "profile",
+            id=saved["id"],
+            version=other["customers"][0]["version"],
+            name="Eliane Souza",
+        )
+        with store._connect() as db:
+            assert not agenda_chat.current_delivery(db, receipt)
 
 
 def test_company_fields_leads_and_versioned_privacy(crm_company):
@@ -153,3 +172,128 @@ def test_classification_link_and_third_party(crm_company):
         (linked,) = read(c)["customers"]
         assert linked["id"] == customer and linked["conversation"] == chat
         assert not demo.agenda()["visits"]
+
+
+def test_memory_correction_concurrent_edit_and_identity(crm_company):
+    from rj_studio_ai.livia_pg import assist, memory
+
+    root, password, _, _, key = crm_company
+    with client(root) as c:
+        login(c, MANAGER, password)
+        store = c.app.state.pumps[key].store
+        quantity = write(
+            c,
+            "field",
+            name="Quantidade",
+            type="number",
+            purpose="Gramas de cabelo",
+            visibility="care",
+            ask=True,
+            fill=True,
+            use=True,
+        )["result"]["id"]
+        chat = assist.seed(store, "Tenho 100 g")
+        (row,) = read(c)["customers"]
+        assert row["values"] == {quantity: "100"}
+        first = dict(id=row["id"], version=row["version"])
+        corrected = write(c, "profile", **first, values={quantity: "120"})["customers"][0]
+        with store._connect() as db:
+            assert memory.values(db, row["id"]) == {quantity: "120"}
+            assert not crm.overrides(db, row["id"])
+        (item,) = c.get("/api/memory/" + row["id"]).json()["memories"]
+        assert item["state"] == "corrected" and item["value"] == "120"
+        c.post(
+            "/api/memory",
+            json=dict(id=item["id"], customer=row["id"], version=item["version"], action="delete"),
+        ).raise_for_status()
+        write(
+            c, "profile", 409, id=row["id"], version=corrected["version"], values={quantity: "100"}
+        )
+        (fresh,) = read(c)["customers"]
+        assert not fresh["values"]
+        write(c, "profile", id=fresh["id"], version=fresh["version"], name="Ana Helena")
+        demo = Reception(c)
+        demo.send("Meu nome é Joana Santos", chat, hold=True)
+        (blocked,) = read(c)["customers"]
+        assert blocked["name"] == "Ana Helena" and blocked["identityReview"]
+        with store._connect() as db:
+            assert not crm.person(db, chat)
+        queue = demo.state()["queue"]["items"]
+        assert len([r for r in queue if r["kind"] == "identity" and r["status"] == "open"]) == 1
+        write(c, "profile", 422, id=blocked["id"], version=blocked["version"])
+        write(c, "profile", id=blocked["id"], version=blocked["version"], verified=True)
+        with store._connect() as db:
+            assert crm.person(db, chat) == row["id"]
+
+
+def test_dedup_relink_and_opt_out(crm_company):
+    from rj_studio_ai.livia_pg import assist
+
+    root, password, _, day, key = crm_company
+    with client(root) as c:
+        login(c, MANAGER, password)
+        store = c.app.state.pumps[key].store
+        demo = Reception(c)
+        chat = assist.seed(store, "Consegue me retornar hoje sobre a manutenção?", since=15)
+        (contact,) = read(c)["customers"]
+        (urgent,) = demo.state()["queue"]["items"]
+        assert urgent["reason"] == "Pediu retorno" and urgent["urgent"]
+        demo.post(
+            "tasks",
+            op="create",
+            key=uuid4().hex,
+            customer=contact["id"],
+            reason="Conferir material",
+            due=day,
+        )
+        customer = post(c, "customer", **CLIENT)["result"]["id"]
+        write(c, "link", id=customer, version=1, conversation=chat)
+        assert {i["customer"] for i in demo.state()["queue"]["items"]} == {customer}
+        cmd = dict(
+            customer=customer, service="cut", stage="maintenance", action="Conferir corte", due=day
+        )
+        (lead,) = write(c, "lead", **cmd)["customers"][0]["leads"]
+        task = next(r for r in demo.state()["queue"]["items"] if r["kind"] == "lead")
+        demo.post("tasks", op="done", key=uuid4().hex, id=task["id"], version=task["version"])
+        write(c, "lead", **cmd, id=lead["id"], version=lead["version"], objection="Preço")
+        rows = demo.state()["queue"]["items"]
+        assert len([r for r in rows if r["kind"] == "lead"]) == 1
+        assert not any(r["status"] == "open" and r["kind"] == "lead" for r in rows)
+        demo.send("PARE", chat, hold=True)
+        assert all(
+            r["kind"] == "manual" or r["status"] != "open" for r in demo.state()["queue"]["items"]
+        )
+
+
+def test_concurrent_return_does_not_hide_new_intervention():
+    from datetime import UTC, datetime
+
+    from rj_studio_ai.livia_pg.tasks import _signals
+
+    now = datetime.now(UTC)
+    stamp = int(now.timestamp() * 1000)
+    lead = dict(
+        id="service",
+        version=1,
+        callbackAt=stamp,
+        stage="requested",
+        name="Corte",
+        priority="Pediu retorno",
+        action="Retornar",
+        due=now.date().isoformat(),
+    )
+    person = dict(id="card", leads=[lead])
+    chat = dict(
+        id="conversation",
+        issue=dict(since=stamp),
+        pending=True,
+        messages=[dict(author="Cliente", text="Me liga hoje sobre o corte", at=stamp)],
+    )
+    (same,) = list(_signals(person, chat, now))
+    assert same["urgent"] and same["kind"] == "return"
+    chat["messages"].append(
+        dict(author="Cliente", text="Preciso falar com a recepção", at=stamp + 1)
+    )
+    old, new = list(_signals(person, chat, now))
+    assert not old["urgent"] and old["kind"] == "return"
+    assert new["urgent"] and new["kind"] == "chat"

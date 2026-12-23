@@ -463,8 +463,10 @@ function controls() {
         ? "Confira o histórico com a equipe antes de resolver ou devolver."
         : data?.chat.automatic && data.chat.pending && action === "take"
           ? "A Lívia continua respondendo até você assumir."
-          : guidance[action] ||
-            "Atendimento com " + (data?.chat.owner || "a equipe") + ".",
+          : offered() && action === "take"
+            ? reason(data.chat) || "Conversa com a equipe"
+            : guidance[action] ||
+              "Atendimento com " + (data?.chat.owner || "a equipe") + ".",
   );
 }
 feed.addEventListener("scroll", () => {
@@ -637,7 +639,7 @@ $("#act").onclick = (e) => {
   };
   modal.showModal();
 };
-const requestedSuggestions = new Set();
+const requestedSuggestions = new Map();
 let preparing = null;
 async function suggest() {
   const key = thread?.suggestible;
@@ -654,10 +656,10 @@ async function suggest() {
     sending ||
     changing ||
     pending ||
-    requestedSuggestions.has(key)
+    requestedSuggestions.get(key) === thread.cursor
   )
     return;
-  requestedSuggestions.add(key);
+  requestedSuggestions.set(key, thread.cursor);
   preparing = key;
   compose();
   try {
@@ -710,7 +712,8 @@ function canSend() {
   return (
     connected &&
     replyAvailable() &&
-    drafts.get(selected)?.uncertain !== draft.value.trim() &&
+    drafts.get(selected)?.uncertain !==
+      (offered()?.text || draft.value).trim() &&
     !sending &&
     !changing &&
     !pending &&
@@ -739,6 +742,12 @@ function compose() {
     suggestionShown = s.revision;
   } else if (!s && suggestionShown === null) suggestionShown = "";
   $("#edit").hidden = editing;
+  draft.setAttribute(
+    "aria-label",
+    s
+      ? "Sugestão da Lívia. Digite para começar outra resposta."
+      : "Escrever uma resposta",
+  );
   const title = editing ? "Descartar edição" : "Dispensar sugestão";
   $("#dismiss").title = title;
   $("#dismiss").setAttribute("aria-label", title);
@@ -767,13 +776,14 @@ function compose() {
                 other: "Outra pessoa assumiu esta conversa.",
                 window:
                   "Já se passaram 24 horas. Aguarde uma nova mensagem do cliente.",
-                ready:
-                  "WhatsApp · Enter para revisar · Shift + Enter para nova linha",
+                ready: s
+                  ? "A seta envia a sugestão. Digite para escrever do zero."
+                  : "Enter para revisar · Shift + Enter para nova linha",
               }[data.reply_mode] || "Rascunho nesta aba",
     );
   }
   if (find.value) write($("#channel"), "Feche a busca para voltar à conversa.");
-  check.hidden = !data?.chat.pending || !!find.value;
+  check.hidden = !data?.chat.pending || !!find.value || !!s;
   if (data?.chat.pending) {
     const detail =
       data.suggestion?.verify ||
@@ -798,12 +808,19 @@ function compose() {
   ) {
     check.hidden = false;
     check.textContent =
-      "A conversa mudou. Confira o histórico e descarte a sugestão antes de escrever uma nova resposta.";
+      "A conversa mudou. Mantivemos seu texto. Confira a última mensagem antes de continuar.";
+    write($(".hintbar span"), "Texto a revisar");
+    $("#edit").hidden = false;
+    write($("#edit"), "Revisei");
+  } else {
+    write($("#edit"), "Editar");
   }
   $("#send").hidden = !replyAvailable() || !!find.value;
   $("#send").disabled = !reviewed() || !canSend();
   $("#send").title = !lab
-    ? "Revisar e enviar pelo WhatsApp"
+    ? s
+      ? "Enviar sugestão pelo WhatsApp"
+      : "Revisar e enviar pelo WhatsApp"
     : s
       ? "Revisar sugestão na simulação"
       : "Revisar resposta na simulação";
@@ -1336,6 +1353,18 @@ feed.onclick = (e) => {
   if (e.target.closest(".more")) schedule(0, "feed");
 };
 $("#edit").onclick = () => {
+  if (
+    draft.dataset.review &&
+    draft.dataset.review !== thread?.suggestion?.revision
+  ) {
+    if (!connected || !reviewed()) return latest();
+    // The operator has reviewed the changes and now owns this text.
+    dismissed.add(draft.dataset.review);
+    delete draft.dataset.review;
+    draft.oninput();
+    draft.focus();
+    return;
+  }
   const s = offered();
   if (!s || !connected) return;
   draft.dataset.review = s.revision;
@@ -1378,21 +1407,15 @@ function confirmReply() {
     text: offer?.text || draft.value,
     confirmed: true,
     operation: crypto.randomUUID().replaceAll("-", ""),
+    ...(offer && !simulation ? { suggestion_revision: offer.revision } : {}),
   };
   if (
     new TextEncoder().encode(form.text).length > 6500 ||
     new TextEncoder().encode(JSON.stringify(form)).length > 8192
   )
     return announce("Texto muito extenso. Reduza a mensagem.");
-  modal.innerHTML = `<h2 id="return-title">${simulation ? "Revisar simulação" : "Enviar pelo WhatsApp?"}</h2>
-    <p>Para <strong>${safe(thread.chat.name)}</strong> · ${safe(thread.company)}</p>
-    <div class="reply-preview" tabindex="0" dir="auto"></div>
-    <p>${simulation ? "Só você verá esta resposta nesta aba. Nada será enviado ao WhatsApp." : "A Lívia continuará pausada nesta conversa."}</p>
-    <div class="line"><button autofocus>Cancelar</button><button class="primary">${simulation ? "Simular envio" : "Enviar agora"}</button></div>`;
-  modal.querySelector(".reply-preview").textContent = form.text;
-  modal.querySelector("button").onclick = () => modal.close();
-  modal.querySelector(".primary").onclick = async () => {
-    modal.close();
+  const submit = async () => {
+    if (modal.open) modal.close();
     if (
       !main.isConnected ||
       simulation !== lab ||
@@ -1411,6 +1434,7 @@ function confirmReply() {
     try {
       const result = await request("real/inbox/reply", form);
       if (!verifyReceipt(result, form)) throw new Error("unknown");
+      if (offer) dismissed.add(offer.revision);
       if (selected === form.conversation && draft.value === form.text) {
         drafts.delete(form.conversation);
         problem();
@@ -1428,7 +1452,15 @@ function confirmReply() {
           e.detail !== "authority_unavailable";
         if (uncertain) {
           const current = drafts.get(form.conversation);
-          if (current?.text === form.text) {
+          if (offer) {
+            dismissed.add(offer.revision);
+            drafts.set(form.conversation, {
+              ...current,
+              text: current?.text || "",
+              uncertain: form.text.trim(),
+            });
+            persistDrafts();
+          } else if (current?.text === form.text) {
             current.uncertain = form.text.trim();
             persistDrafts();
           }
@@ -1453,6 +1485,17 @@ function confirmReply() {
       }
     }
   };
+  // The green arrow accepts an unchanged, reviewed suggestion in one click.
+  // Hand-written and edited messages keep the existing confirmation.
+  if (offer && !simulation) return submit();
+  modal.innerHTML = `<h2 id="return-title">${simulation ? "Revisar simulação" : "Enviar pelo WhatsApp?"}</h2>
+    <p>Para <strong>${safe(thread.chat.name)}</strong> · ${safe(thread.company)}</p>
+    <div class="reply-preview" tabindex="0" dir="auto"></div>
+    <p>${simulation ? "Só você verá esta resposta nesta aba. Nada será enviado ao WhatsApp." : "A Lívia continuará pausada nesta conversa."}</p>
+    <div class="line"><button autofocus>Cancelar</button><button class="primary">${simulation ? "Simular envio" : "Enviar agora"}</button></div>`;
+  modal.querySelector(".reply-preview").textContent = form.text;
+  modal.querySelector("button").onclick = () => modal.close();
+  modal.querySelector(".primary").onclick = submit;
   modal.showModal();
 }
 $("#send").onclick = confirmReply;

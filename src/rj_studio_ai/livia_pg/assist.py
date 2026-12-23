@@ -18,7 +18,7 @@ from rj_studio_ai.providers.waha import is_waha_opt_out
 from . import agenda, agenda_chat_double, crm, memory
 from .inbox import digest
 from .luna import run_turn
-from .turn import inputs
+from .turn import inputs, required
 
 
 def seed(store, text, *, since=0, reason="human_review_required", history=(), attempt=1):
@@ -87,6 +87,11 @@ def _example(body, care):
     if "antes do casamento" in text:
         return "Lembra em que mês foi ou algum detalhe do cabelo que você quer repetir?"
     if "manutenção" in text:
+        if any(
+            f.get("title") == "Situação atual" and f.get("value") == "Já retirou"
+            for f in care.get("facts", [])
+        ):
+            return "Oi! Sobre a manutenção, em que dia você consegue vir pra gente avaliar?"
         if any("fita" in str(f.get("value", "")).lower() for f in care.get("fields", [])):
             return "Oi! Sobre a manutenção, você ainda está com as fitas ou já retirou?"
         return "Oi! Vamos combinar sua manutenção? Que dia fica melhor pra você?"
@@ -195,14 +200,20 @@ def decorate(store, member, chats, *, refresh=False):
                       WHERE (stage->>'attempted')::boolean
                       OR t.details::jsonb->>'source'='simulation'
                       OR t.details::jsonb->>'status'='review'),
-                    a.operator_id
+                    a.operator_id, EXISTS (
+                      SELECT 1 FROM messages outbox JOIN outbound_deliveries d
+                      ON d.outbound_message_id=outbox.id
+                      WHERE outbox.conversation_id=c.id AND (d.state IN ('failed','unknown')
+                      OR d.status_conflict=1
+                      OR (d.state='sending' AND d.submission_started_at IS NOT NULL)))
                 FROM conversation_operation_ids i JOIN conversations c ON i.conversation_id=c.id
                 JOIN messages m ON m.conversation_id=c.id
                 JOIN message_processing p ON p.inbound_message_id=m.id
                 LEFT JOIN waha_message_batches b ON b.member_id=m.id
                 LEFT JOIN private_turns t ON t.inbound=coalesce(b.leader_id,m.id)
-                LEFT JOIN LATERAL (SELECT operator_id FROM automation_operation_receipts
-                  WHERE conversation_id=c.id ORDER BY expected_revision DESC LIMIT 1) a ON true
+                LEFT JOIN conversation_automation_controls ctl ON ctl.conversation_id=c.id
+                LEFT JOIN automation_operation_receipts a ON a.conversation_id=c.id
+                  AND a.action='pause' AND a.expected_revision=ctl.revision-1
                 WHERE i.opaque_id=ANY(?::text[]) AND m.direction='inbound' AND m.provider=?
                 ORDER BY c.id,m.id DESC""",
                 ([chat["id"] for chat in chats], store.batching_provider),
@@ -216,12 +227,20 @@ def decorate(store, member, chats, *, refresh=False):
             latest = records.get(ref)
             if not messages or not latest or latest[3] != store.channel:
                 continue
-            mid, provider_id, customer, channel, body, at, state, attempts, owner = latest
+            mid, provider_id, customer, channel, body, at, state, attempted, owner, blocked = latest
             if ref not in keys:
                 keys[ref] = (memory.fingerprint(db, ref), crm.person(db, ref))
             valid, person = keys[ref]
             key = digest(
-                store.channel, ref, customer, mid, store.profile.version, revision, zone, valid
+                store.channel,
+                ref,
+                customer,
+                mid,
+                [(m["at"], m["author"], m["text"]) for m in messages],
+                store.profile.version,
+                revision,
+                zone,
+                valid,
             )
             until = datetime.fromisoformat(at) + timedelta(hours=24)
             mode = "ready" if chat["manual"] else "take"
@@ -233,7 +252,7 @@ def decorate(store, member, chats, *, refresh=False):
             ):
                 mode = "other"
                 chat["action"] = None
-            if not store.delivery_enabled() or (not chat["action"] and mode != "other"):
+            if blocked or not store.delivery_enabled() or (not chat["action"] and mode != "other"):
                 mode = "blocked"
             elif now >= until:
                 mode = "window"
@@ -257,9 +276,12 @@ def decorate(store, member, chats, *, refresh=False):
                 or messages[-1]["author"] != "Cliente"
                 or messages[-1]["text"] != body
                 or state != "suppressed"
-                or attempts
+                # A pre-inference hold is eligible. Never retry an audited veto
+                # or reuse a model reservation for the same incoming message.
+                or attempted
                 or not person
                 or body.lstrip().casefold().startswith("[foto]")
+                or required(body)
                 or store.interactive
                 or not store.available()
                 or store.profile.edition.services is None

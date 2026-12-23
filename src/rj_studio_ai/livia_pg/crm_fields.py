@@ -1,10 +1,8 @@
 """Company-defined collection permissions. Internal values never enter model context."""
 
-import re
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import HTTPException
 from pydantic import Field
 
 from rj_studio_ai.knowledge_versions import canonical
@@ -13,6 +11,7 @@ from .agenda import edited
 from .agenda_forms import Edit, Ref
 from .agenda_rules import require
 from .catalog import Name
+from .crm_values import checked as checked
 
 Value = Annotated[str, Field(max_length=500)]
 
@@ -66,29 +65,6 @@ def define(book, form, key):
         "ON CONFLICT (id) DO UPDATE SET body=excluded.body",
         (key, canonical(body)),
     )
-
-
-def checked(field, value):
-    """A year is optional. Day/month stays day/month; never infer a birth year."""
-    if not value:
-        return ""
-    if field["type"] == "choice":
-        require(value in field["options"], "Confira a opção escolhida.")
-    elif field["type"] == "number":
-        require(re.fullmatch(r"-?\d{1,12}(?:[,.]\d{1,6})?", value), "Informe um número.")
-    elif field["type"] == "birthday":
-        try:
-            match = re.fullmatch(r"(\d{1,2})/(\d{1,2})(?:/(\d{4}))?", value)
-            if not match:
-                raise ValueError()
-            day, month, year = match.groups()
-            birth = date(int(year or 2000), int(month), int(day))
-            if year and (birth > date.today() or birth.year < 1900):
-                raise ValueError()
-            value = birth.strftime("%d/%m/%Y" if year else "%d/%m")
-        except ValueError:
-            raise HTTPException(422, "Use dia/mês ou dia/mês/ano válidos.") from None
-    return value
 
 
 def manual_values(existing, changes, definitions, visible):

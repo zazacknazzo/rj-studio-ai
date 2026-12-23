@@ -6,12 +6,12 @@ Only an audited, delivered offer can be selected. Models see facts, never comman
 
 import json
 import re
-import unicodedata
 from datetime import date, timedelta
 
 from fastapi import HTTPException
 
 from . import agenda
+from .crm_values import _plain as _plain
 
 
 def migrate(db):
@@ -38,6 +38,10 @@ def current_delivery(db, inbound):
     if not row or not row[0]:
         return False
     proof, opaque, care_snapshot = row
+    from . import crm
+
+    if not crm.person(db, opaque):
+        return False
     if care_snapshot:
         from . import memory
 
@@ -59,16 +63,12 @@ def current_delivery(db, inbound):
         db.execute(
             """SELECT 1 FROM agenda_records v JOIN agenda_records c
         ON c.kind='customers' AND c.id=coalesce(v.body->>'sender',v.body->>'customer')
+        JOIN agenda_dialog d ON d.inbound=?
+            AND d.state->'owner'=jsonb_build_array(c.id,c.body->'version')
         WHERE v.kind='visits' AND v.id=? AND v.body->>'version'=?
         AND c.body->>'conversation'=?""",
-            (receipt.get("id"), str(receipt.get("version")), opaque),
+            (inbound, receipt.get("id"), str(receipt.get("version")), opaque),
         ).fetchone()
-    )
-
-
-def _plain(text):
-    return "".join(
-        c for c in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(c)
     )
 
 

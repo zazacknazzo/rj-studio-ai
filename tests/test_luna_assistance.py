@@ -74,6 +74,48 @@ def test_suggestion_after_factual_veto(salon):
     assert lab.sent[0]["to"] == A and lab.sent[0]["text"]["body"] == approved
 
 
+def test_suggestion_stays_with_its_owner_and_expires_after_mobile_reply(salon):
+    from inbox_lab import login
+    from test_pg_pilot import B
+
+    lab = salon
+    calls = adapter(lab, "ok")
+    enable(lab)
+    assert post(lab, A, "hold", "Quero falar com uma pessoa") == 204
+    drain(lab, 1)
+    assert post(lab, A, "more", "Queria combinar o período") == 204
+    drain(lab, 1)
+    ref = read(lab)["items"][0]["id"]
+    assert lab.panel.post(API + "suggest", json=form(lab, ref)).json() == {"ready": True}
+    control(lab, ref, "take")
+    preview = read(lab, conversation=ref)["suggestion"]
+    draft = dict(
+        form(lab, ref),
+        text=preview["text"],
+        suggestion_revision=preview["revision"],
+        operation=uuid4().hex,
+        confirmed=True,
+    )
+    assert post(lab, B, "other", "Quero falar com uma pessoa") == 204
+    drain(lab, 1)
+    other = read(lab)["items"][0]["id"]
+    assert other != ref
+    assert lab.panel.post(API + "reply", json=draft).status_code == 409
+    control(lab, other, "take")
+    assert lab.panel.post(API + "reply", json=draft | form(lab, other)).status_code == 409
+    assert read(lab, conversation=ref)["suggestion"] == preview
+    login(lab.panel, "bia@aurora.test", lab.password)
+    assert not read(lab, conversation=ref)["suggestion"]
+    assert lab.panel.post(API + "reply", json=draft | form(lab, ref)).status_code == 409
+    login(lab.panel, "ana@aurora.test", lab.password)
+    draft.update(form(lab, ref))
+    assert post(lab, A, "phone", "Já respondi.", "smb.message.echoes") == 204
+    assert not read(lab, conversation=ref)["suggestion"]
+    assert lab.panel.post(API + "reply", json=draft).status_code == 409
+    assert lab.panel.post(API + "reply", json=draft | form(lab, ref)).status_code == 409
+    assert len(calls) == 2 and not lab.sent
+
+
 @pytest.mark.parametrize("salon", ["single"], indirect=True)
 def test_general_assistance_after_processing_attempt(salon, monkeypatch):
     """Switch the same synthetic channel to general inbound with a new local grant."""

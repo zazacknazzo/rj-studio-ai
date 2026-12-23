@@ -82,7 +82,16 @@ def person(db, opaque):
 
 
 def active_services(db, person_id):
-    return set(crm_leads.active(db, person_id))
+    services = set(crm_leads.active(db, person_id))
+    bookings = db.execute(
+        """SELECT DISTINCT i->>'service' FROM agenda_records r
+        CROSS JOIN LATERAL jsonb_array_elements(r.body->'items') i
+        CROSS JOIN agenda_control a WHERE r.kind='visits' AND r.body->>'customer'=?
+        AND r.body->>'status' IN ('booked','pending','confirmed','active')
+        AND (r.body->>'day')::date >= (now() AT TIME ZONE a.zone)::date""",
+        (person_id,),
+    )
+    return services.union(k for (k,) in bookings)
 
 
 def overrides(db, person_id):
@@ -101,7 +110,11 @@ def _values(db, key, profile, definitions, internal=False):
 def context(db, person_id):
     """Return only configured collection cues and authorized structured facts."""
     profile = _profile(db, person_id)
-    if not person_id or profile.get("kind", "customer") != "customer":
+    if (
+        not person_id
+        or profile.get("identityReview")
+        or profile.get("kind", "customer") != "customer"
+    ):
         return {}
     definitions = {f["id"]: f for f in fields(db)}
     values = _values(db, person_id, profile, definitions)
@@ -230,7 +243,7 @@ def relink(db, conversation, customer):
         return
     if memory := _memory(db):
         memory.unlink(db, old)
-    occupied = active_services(db, customer)
+    occupied = crm_leads.active(db, customer)
     for service, item in crm_leads.active(db, old).items():
         if service not in occupied:
             crm_leads.put(db, dict(item, customer=customer, version=item["version"] + 1))

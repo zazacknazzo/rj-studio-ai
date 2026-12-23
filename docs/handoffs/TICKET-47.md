@@ -64,3 +64,22 @@ Usar Postgres descartável com pgvector 0.8.2 e requisitos do job agenda-postgre
 
     .venv/bin/python scripts/livia_memory_model.py
     LIVIA_PG_PORT=56448 LIVIA_SEMANTIC_TEST=1 bash scripts/ci_agenda.sh .venv/bin/python
+
+## CP3 · Recepção integrada
+
+CP2 remoto conferido 938c9127b60532eb2a3f9f2c5e7b44091bb602e6. [Job PG](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51417199768/job/158876197917)
+passou 188/188 sem skips em 301,11 s. Workerd verde. O job offline parou na
+triagem de segredos. Verificado independentemente o SHA-256 público de
+tokenizer.json no arquivo e no manifesto LFS da revisão fixada. Registrada só
+a fingerprint desse achado histórico. Nova varredura local de 200 commits sem
+achados. Ruff, format, pip check e sintaxe JavaScript passaram neste lote.
+CRM, histórico, oportunidades, campos, retornos, fila e sugestão integrados na
+casca da Agenda. Inspeção Chrome e WebKit em cinco larguras, toque emulado.
+Corrigidos resumo vertical a 320 e 390, contraste e peso do texto, primeira
+seleção, reordenação, foco e perda da primeira letra no WebKit. A confirmar
+após os ajustes finais. Agente validou 5/5 adicionais de cadastro e fila,
+testou revalidação de recibo ao mudar titular. Em curso provas de UX, CI
+da nova ponta, pacote do Mac e galeria. Custo externo zero, captura local.
+Próxima reprodução após verificar igualdade com a origem
+
+    LIVIA_PG_PORT=56448 LIVIA_PG_TEST=1 LIVIA_SEMANTIC_TEST=1 .venv/bin/python -m pytest tests/test_crm.py tests/test_care_tasks.py tests/test_memory_pg.py

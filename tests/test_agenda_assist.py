@@ -1,5 +1,6 @@
 """Captured private operator journey, including concurrent writes and ambiguous confirmations."""
 
+import json
 import os
 import secrets
 from uuid import uuid4
@@ -32,6 +33,26 @@ def test_assisted_reception(tmp_path, monkeypatch):
         photo = assist.seed(desk.store, "[Foto] Ficou assim")
         closed = assist.seed(desk.store, "Tem horário?", since=1441)
         stopped = assist.seed(desk.store, "PARE")
+        human = assist.seed(desk.store, "Quero falar com uma pessoa")
+        veto = assist.seed(desk.store, "Consegue me ajudar com a manutenção?")
+        with desk.store._connect() as db:
+            db.execute(
+                """INSERT INTO private_turns
+                   SELECT m.id,?,1,1,?,NULL FROM messages m
+                   JOIN conversation_operation_ids i USING(conversation_id) WHERE i.opaque_id=?""",
+                (
+                    uuid4().hex,
+                    json.dumps(
+                        dict(
+                            status="review",
+                            source="simulation",
+                            stages=[dict(attempted=True)] * 4,
+                            final=None,
+                        )
+                    ),
+                    veto,
+                ),
+            )
 
         def chat(ref=ref):
             return next(c for c in desk.state()["chats"] if c["id"] == ref)
@@ -45,6 +66,10 @@ def test_assisted_reception(tmp_path, monkeypatch):
             assert client.post("/api/action", json=cmd).status_code == 409
 
         assert not chat(photo)["suggestion"]
+        assert not chat(human)["suggestion"]
+        assert not chat(veto)["suggestion"]
+        desk.send("Posso passar amanhã?", veto, hold=True)
+        assert chat(veto)["suggestion"]
         assert chat(closed)["reply_mode"] == "window"
         assert chat(stopped)["reply_mode"] == "optout"
         assert chat()["reply_mode"] == "take"
@@ -63,9 +88,10 @@ def test_assisted_reception(tmp_path, monkeypatch):
         with desk.store._connect() as db:
             person = crm.person(db, ref)
             assert person
-            memory.seed(db, person, "Preferência", "À tarde", kind="preference")
+            memory.seed(db, person, "Situação atual", "Já retirou", kind="temporary", days_ago=0)
         stale(send)
         assert chat()["suggestion"]["revision"] != preview["revision"]
+        assert "avaliar" in chat()["suggestion"]["text"]
         send = command("manual", text=chat()["suggestion"]["text"])
         desk.post(
             "action",

@@ -1,0 +1,38 @@
+"""Shared validation and text normalization without loading PostgreSQL or a store."""
+
+import re
+import unicodedata
+from datetime import date
+
+from fastapi import HTTPException
+
+from .agenda_rules import require
+
+
+def _plain(text):
+    return "".join(
+        c for c in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(c)
+    )
+
+
+def checked(field, value):
+    """A year is optional. Day/month stays day/month; never infer a birth year."""
+    if not value:
+        return ""
+    if field["type"] == "choice":
+        require(value in field["options"], "Confira a opção escolhida.")
+    elif field["type"] == "number":
+        require(re.fullmatch(r"-?\d{1,12}(?:[,.]\d{1,6})?", value), "Informe um número.")
+    elif field["type"] == "birthday":
+        try:
+            match = re.fullmatch(r"(\d{1,2})/(\d{1,2})(?:/(\d{4}))?", value)
+            if not match:
+                raise ValueError()
+            day, month, year = match.groups()
+            birth = date(int(year or 2000), int(month), int(day))
+            if year and (birth > date.today() or birth.year < 1900):
+                raise ValueError()
+            value = birth.strftime("%d/%m/%Y" if year else "%d/%m")
+        except ValueError:
+            raise HTTPException(422, "Use dia/mês ou dia/mês/ano válidos.") from None
+    return value

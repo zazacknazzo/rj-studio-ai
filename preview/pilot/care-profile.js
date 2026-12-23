@@ -1,0 +1,258 @@
+import {
+  main,
+  dialog,
+  modal,
+  feedback,
+  request,
+  explain,
+  safe as s,
+  icon,
+  announce,
+} from "./ui.js";
+
+const money = (v) =>
+  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
+    v / 100,
+  );
+const time = (n) =>
+  String(Math.floor(n / 60)).padStart(2, "0") +
+  ":" +
+  String(n % 60).padStart(2, "0");
+const day = (val) => val?.slice(0, 10).split("-").reverse().join("/") || "";
+const status = {
+  booked: "Agendado",
+  pending: "A confirmar",
+  confirmed: "Confirmado",
+  active: "Em atendimento",
+  done: "Finalizado",
+  missed: "Falta",
+  cancelled: "Cancelado",
+};
+const text = (title, msg) =>
+  msg
+    ? `<div class="care-fact"><dt>${s(title)}</dt><dd>${s(msg)}</dd></div>`
+    : "";
+const kind = {
+  customer: "Cliente",
+  supplier: "Fornecedor",
+  spam: "Spam",
+  personal: "Pessoal",
+};
+let viewed;
+function memoryRows(items) {
+  return (
+    items
+      .map(
+        (
+          m,
+        ) => `<button class="care-record" data-care="memory" data-key="${m.id}">
+    <span><small>${s(m.title)} · ${day(m.recorded_at)}</small><b>${s(m.value)}</b><small>${s(m.confidence)} · ${m.state === "inactive" ? "Desativada" : m.allowed ? "Disponível para a Lívia" : "Somente equipe"}</small></span>${icon("right")}</button>`,
+      )
+      .join("") || "<p>Nenhuma memória disponível.</p>"
+  );
+}
+function memories(target, p, data, current) {
+  viewed = { id: p.id, rows: data.memories };
+  target.innerHTML = `<h3>Memórias</h3><form class="care-lookup"><label class="care-find">${icon("search")}<input required type="search" maxlength="220" aria-label="Buscar no histórico" placeholder="Ex. Antes do casamento"></label><button>Buscar</button></form>
+   <p role="status">${data.semantic ? "" : "Busca por significado indisponível. Você ainda pode consultar o histórico."}</p><div class="care-results">${memoryRows(data.memories)}</div>`;
+  const form = target.querySelector("form"),
+    input = form.querySelector("input"),
+    out = target.querySelector(".care-results"),
+    note = target.querySelector("[role=status]");
+  let seq = 0;
+  input.oninput = () => {
+    seq++;
+    if (!input.value)
+      request("memory/" + encodeURIComponent(p.id))
+        .then((next) => {
+          if (current() && !input.value) memories(target, p, next, current);
+        })
+        .catch((err) => (note.textContent = explain(err)));
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const term = input.value.trim(),
+      ticket = ++seq;
+    if (!term) return;
+    note.textContent = "Buscando no histórico…";
+    try {
+      const r = await request("memory/search", { customer: p.id, query: term });
+      if (!current() || ticket !== seq) return;
+      note.textContent = r.ambiguous
+        ? "Há mais de uma possibilidade. Confirme com a cliente."
+        : r.semantic
+          ? "Resultados para a conversa"
+          : "Busca apenas por texto.";
+      viewed = { id: p.id, rows: r.results };
+      out.innerHTML = memoryRows(
+        r.results.map((hit) =>
+          hit.visit
+            ? {
+                ...hit,
+                title:
+                  hit.title + " · Visita realizada em " + day(hit.visit.day),
+              }
+            : hit,
+        ),
+      );
+    } catch (err) {
+      if (current() && ticket === seq) note.textContent = explain(err);
+    }
+  };
+}
+export function memoryAction(person, key, reload) {
+  const m = viewed?.id === person.id && viewed.rows.find((x) => x.id === key);
+  if (!m) return;
+  const active = m.state !== "inactive";
+  function show(confirm) {
+    modal(
+      confirm ? "Excluir memória?" : m.title,
+      confirm
+        ? `<p>O texto e o índice desta memória serão removidos. A conversa e a visita de origem serão preservadas.</p>
+        <div class="decision"><button data-back autofocus>Voltar</button><button class="danger" data-change="delete">Excluir memória</button></div>`
+        : `<form class="stack"><label>Informação<textarea required maxlength="240" rows="3" ${active ? "" : "readonly"}>${s(m.value)}</textarea></label>
+        <dl class="care-facts">${text("Origem", m.source)}${text("Registrada em", day(m.recorded_at))}${text("Validade", day(m.expires_at))}${text("Confiança", m.confidence)}</dl>
+        <div class="care-choices">${
+          active
+            ? `<button type="button" data-change="${m.allowed ? "restrict" : "allow"}">${m.allowed ? "Restringir à equipe" : "Permitir uso pela Lívia"}</button>
+        <button type="button" data-change="deactivate">Desativar</button>`
+            : ""
+        }
+        <button type="button" class="danger" data-remove>Excluir</button></div>
+        <div class="decision"><button type="button" data-action="close">Fechar</button>${active ? '<button type="submit" class="primary">Salvar correção</button>' : ""}</div></form>`,
+    );
+    const change = async (action) => {
+      const box = dialog.querySelector("textarea");
+      const payload = {
+        id: key,
+        customer: person.id,
+        version: m.version,
+        action,
+      };
+      if (action === "correct") payload.value = box.value.trim();
+      const buttons = [...dialog.querySelectorAll("button")];
+      buttons.forEach((b) => (b.disabled = true));
+      try {
+        await request("memory", payload);
+        if (buttons[0].isConnected) {
+          dialog.close();
+          announce("Memória atualizada.");
+          await reload();
+        }
+      } catch (err) {
+        if (buttons[0].isConnected)
+          feedback(err.detail || explain(err), dialog);
+      } finally {
+        buttons.forEach((b) => (b.disabled = false));
+      }
+    };
+    dialog
+      .querySelector("[data-back]")
+      ?.addEventListener("click", () => show(false));
+    dialog
+      .querySelector("[data-remove]")
+      ?.addEventListener("click", () => show(true));
+    dialog
+      .querySelectorAll("[data-change]")
+      .forEach((b) => (b.onclick = () => change(b.dataset.change)));
+    dialog.querySelector("form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      change("correct");
+    });
+  }
+  show(false);
+}
+
+export function customerDetail({
+  p,
+  badge,
+  q,
+  tab,
+  act,
+  link,
+  chat,
+  tasks,
+  current,
+}) {
+  const tabs = ["Resumo", "Visitas", "Oportunidades", "Memórias"];
+  const grid = `<div class="care-person">
+   <div class="care-id">${badge(p, "big")}<div><h2>${s(p.name || "Contato sem nome")}</h2><small>${s(p.phone)} · ${p.provisional ? "Cadastro incompleto" : kind[p.kind]}</small></div></div>
+   <div class="care-tools">${act("profile", "Editar", "edit", 'class="care-outline"')}
+   ${p.conversation ? link("#conversas/" + p.conversation, "Conversa", "conversas") : ""}
+   ${p.provisional ? act("link", "Vincular ficha", "conexoes") : p.kind === "customer" ? link("#agenda/marcar/" + p.id, "Agendar", "agenda", "care-primary") : ""}</div></div>
+   <div class="care-tabs">${tabs.map((t) => act("tab", t, "", `data-key="${t}" aria-pressed="${tab === t}"`)).join("")}</div>`;
+  const leads = p.leads
+    .map(
+      (l) => `<div class="care-record"><span>
+    <small>${s(l.priority)} · ${s(l.origin)}</small><b>${s(l.name)}${l.cents !== null ? " · " + money(l.cents) : ""}</b>
+    ${l.objection ? `<p>${s(l.objection)}</p>` : ""}
+    ${l.action ? `<p>${s(l.action)} ${l.due ? "· " + day(l.due) : ""}</p>` : ""}</span>
+    ${l.visit ? link("#agenda/visita/" + l.visit, "Ver visita", "agenda") : act("lead", "Editar", "edit", `data-key="${l.id}"`)}</div>`,
+    )
+    .join("");
+  const practical = `<section><div class="care-between"><h3>Atendimento</h3>${p.kind === "customer" ? act("create", "Nova tarefa", "add") : ""}</div>
+   ${p.identityReview ? '<p class="care-warning">A conversa trouxe outro nome. Confira a titular em Editar.</p>' : ""}
+   ${tasks.length ? link("#pendencias/" + p.id, s(tasks[0].reason), "pendencias") : ""}
+   <dl class="care-facts">${text("Resumo", p.summary)}${text("Preferências", p.preferences)}${text("Origem", p.origin)}
+    ${q.crm.fields
+      .filter((f) => f.visibility === "care")
+      .map((f) => text(f.name, p.values[f.id]))
+      .join("")}</dl></section>`;
+  const internal = q.crm.fields
+    .filter((f) => f.visibility === "internal")
+    .map((f) => text(f.name, p.values[f.id]))
+    .join("");
+  const body =
+    tab === "Resumo"
+      ? `${practical}<section data-visits><h3>Próxima visita</h3><p>Buscando horários…</p></section>
+    ${leads ? `<section><h3>Oportunidades</h3>${leads}</section>` : ""}
+    ${p.note || internal ? `<section class="care-private"><h3>Somente equipe</h3><p>${s(p.note)}</p><dl class="care-facts">${internal}</dl></section>` : ""}
+    ${chat ? `<section><h3>Última mensagem</h3><p>${s(chat.messages.at(-1)?.text)}</p>${link("#conversas/" + p.conversation, "Ver conversa", "right")}</section>` : ""}`
+      : tab === "Oportunidades"
+        ? `<section><div class="care-between"><h3>Interesses</h3>${p.kind === "customer" ? act("lead", "Nova oportunidade", "add") : ""}</div>${leads || "<p>Nenhum interesse registrado.</p>"}</section>`
+        : tab === "Memórias"
+          ? "<section data-memory><p>Buscando memórias…</p></section>"
+          : "<section data-visits><p>Buscando visitas…</p></section>";
+  async function load() {
+    if (!current()) return;
+    const target = main.querySelector("[data-visits],[data-memory]");
+    if (!target) return;
+    try {
+      if (tab === "Memórias") {
+        const data = await request("memory/" + encodeURIComponent(p.id));
+        if (current()) memories(target, p, data, current);
+      } else {
+        const data = await request("agenda");
+        if (!current()) return;
+        const visits = data.visits
+          .filter((v) => v.customer === p.id)
+          .sort((a, b) => a.day.localeCompare(b.day) || a.start - b.start);
+        const upcoming = (v) =>
+          !["cancelled", "missed", "done"].includes(v.status) &&
+          (v.day > data.today || (v.day === data.today && v.end > data.now));
+        const cards = (list) =>
+          list
+            .map(
+              (
+                v,
+              ) => `<a class="care-record" href="#agenda/visita/${v.id}"><span><small>${day(v.day)} · ${time(v.start)} – ${time(v.end)} · ${status[v.status]}</small>
+         <b>${v.items.map((x) => s(x.name)).join(" + ")}</b><small>${v.items.map((x) => s(data.staff.find((st) => st.id === x.staff)?.name)).join(" · ")}</small></span>${icon("right")}</a>`,
+            )
+            .join("") || "<p>Nenhuma visita.</p>";
+        target.innerHTML =
+          tab === "Resumo"
+            ? `<h3>Próxima visita</h3>${cards(visits.filter(upcoming).slice(0, 1))}`
+            : `<h3>Próximas visitas</h3>${cards(visits.filter(upcoming))}<h3>Histórico</h3>${cards(visits.filter((v) => !upcoming(v)).reverse())}`;
+      }
+    } catch (e) {
+      if (!current()) return;
+      target.innerHTML = `<p role="alert">${s(explain(e))}</p><button>Tentar novamente</button>`;
+      target.querySelector("button").onclick = load;
+    }
+  }
+  queueMicrotask(load);
+  return (
+    grid +
+    `<div class="care-profile" data-scroll="profile-${p.id}-${tab}">${body}</div>`
+  );
+}

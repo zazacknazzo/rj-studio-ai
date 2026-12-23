@@ -98,6 +98,9 @@ def _signals(person, chat, now):
             kind="identity",
         )
         return
+    items = (chat or {}).get("messages", [])
+    ask = next((m for m in reversed(items) if m["author"] == "Cliente"), None)
+    issue = (chat or {}).get("issue") or {}
     requested = False
     for lead in person["leads"]:
         if not lead["action"] or lead["stage"] not in (
@@ -108,7 +111,12 @@ def _signals(person, chat, now):
         ):
             continue
         call = lead["stage"] == "requested"
-        requested |= call
+        # An old commercial callback must never hide a new operational incident.
+        # Coalesce only a callback derived from this exact inbound.
+        same = call and ask and lead.get("callbackAt") == ask["at"]
+        if same and issue.get("resolved"):
+            continue
+        requested |= bool(same)
         yield _new(
             "lead:" + lead["id"] + ":" + str(lead.get("actionVersion", lead["version"])),
             cid,
@@ -116,16 +124,11 @@ def _signals(person, chat, now):
             lead["action"],
             lead["due"] or lead["at"][:10],
             kind="return" if call else "lead",
-            urgent=bool(call and chat and chat["pending"]),
+            urgent=bool(same and chat["pending"]),
         )
-    if not chat or not chat["messages"] or chat.get("draft_revision"):
+    if not chat or not ask:
         return
-    items = chat["messages"]
     last = items[-1]
-    ask = next((m for m in reversed(items) if m["author"] == "Cliente"), None)
-    if not ask:
-        return
-    issue = chat.get("issue") or {}
     pending = chat["pending"]
     stamp = issue.get("since", ask["at"]) if pending else ask["at"]
     at = datetime.fromtimestamp(stamp / 1000, now.tzinfo)
@@ -167,6 +170,7 @@ def _signals(person, chat, now):
     elif (
         not issue.get("resolved")
         and last["author"] == "Cliente"
+        and not requested
         and not chat["processing"]
         and (photo or callback or ("?" in txt and now - at >= timedelta(minutes=5)))
     ):
@@ -284,6 +288,8 @@ def _change(db, form, rows, people, now, actor, owners):
         elif form.op == "later":
             require(form.due, "Escolha uma data.")
             row["due"] = form.due
+            if "owner" in form.model_fields_set:
+                row["owner"] = form.owner
             event = "Adiada para " + due.strftime("%d/%m/%Y")
         else:
             require(not row["source"].startswith("chat:"), "Assuma e resolva pela conversa.")
