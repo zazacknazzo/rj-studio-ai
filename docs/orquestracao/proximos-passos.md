@@ -76,6 +76,7 @@ O agente assume trabalho. A empresa configura, supervisiona e resolve exceções
 | --- | --- |
 | V3, retornos automáticos, campanhas, funil configurável, Kanban e pontuação | Após comprovar uso e demanda. Distinguir tarefa sugerida de permissão para contatar alguém. |
 | Planilha de cadastros e [conversas antigas](../funcionalidades-futuras/README.md) | Tratar separadamente. Exigir origem, identidade, revisão e regras de importação sem efeitos automáticos. |
+| [Lívia no site das empresas](../funcionalidades-futuras/README.md#002--lívia-no-site-das-empresas) | Após validar o atendimento no RJ, comparar o chat com o acesso direto ao WhatsApp. Medir custo, conversão e continuidade da conversa. |
 | Terceiro Luna para memória, modo de observação, assistente interno e busca livre | Medir lacunas reais da extração, utilidade, custo e risco antes de adicionar outro modelo ou interface. |
 | [#29](https://github.com/zazacknazzo/rj-studio-ai/issues/29), [#30](https://github.com/zazacknazzo/rj-studio-ai/issues/30), [#32](https://github.com/zazacknazzo/rj-studio-ai/issues/32), feedback supervisionado e roteamento de modelos | Reavaliar com diálogos representativos e custo real. Evitar reativar uma branch experimental por inércia. |
 | Áudio e imagem em escala, integrações, aquisição, atribuição, módulos setoriais e V7 | Planejar por demanda após a V2. Não transformar o [roadmap original](../ROADMAP.md) em uma ordem automática para o executor. |
