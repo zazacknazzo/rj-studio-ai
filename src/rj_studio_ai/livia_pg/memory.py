@@ -660,7 +660,8 @@ def _safe_history(db, person, opaque, args):
     if hidden:
         from zoneinfo import ZoneInfo
 
-        cutoff = max(hidden).astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m-%d %H:%M")
+        zone = ZoneInfo(args.get("zone", "America/Sao_Paulo"))
+        cutoff = max(hidden).astimezone(zone).strftime("%Y-%m-%d %H:%M")
         times = args.get("timestamps", [])
         offset = next(
             (

@@ -62,7 +62,11 @@ def choose_draft(store, command, db):
     )
 
 
-def inputs(snapshot, context, message, company):
+def inputs(snapshot, context, message, company, *, desk=None):
+    zone = "America/Sao_Paulo"
+    if desk is not None:
+        with desk._connect() as db:
+            zone = db.execute("SELECT zone FROM agenda_control").fetchone()[0]
     doc = snapshot["document"]
     voice = dict(
         doc["personality"],
@@ -98,19 +102,18 @@ def inputs(snapshot, context, message, company):
             preferred_day=prior.preferred_day,
             preferred_time=prior.preferred_time,
             professional_preference=prior.professional_preference,
-            recorded_at=prior.updated_at.astimezone(ZoneInfo("America/Sao_Paulo")).isoformat(),
+            recorded_at=prior.updated_at.astimezone(ZoneInfo(zone)).isoformat(),
         )
     return dict(
         pending_request=pending,
+        zone=zone,
         company=company,
         version=str(snapshot["id"]),
         voice=voice,
         facts=facts,
         history=history,
         timestamps=[
-            t.at.astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m-%d %H:%M")
-            if t.at
-            else None
+            t.at.astimezone(ZoneInfo(zone)).strftime("%Y-%m-%d %H:%M") if t.at else None
             for t in context.history
         ],
         message=message.body,
@@ -262,7 +265,9 @@ class StudioResponder(MessageResponder):
                 else:
                     context = self._build_context(claim, message, deadline)
                 if context.knowledge_version == version:
-                    kwargs = inputs(snapshot, context, message, store.channel)
+                    kwargs = inputs(
+                        snapshot, context, message, store.channel, desk=store if scheduled else None
+                    )
                     if scheduled:
                         from . import memory
                         from .agenda_chat import prepare

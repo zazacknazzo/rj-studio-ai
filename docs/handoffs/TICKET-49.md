@@ -7,7 +7,7 @@ conferir git rev-list --left-right --count 'HEAD...@{u}'. Sem força.
 Base conferida do PR #48 em 55ded52fa4aa092180e7ce143e84ad2744092251
 inclui #46 d7e12e37edc8819ca77a3f1e018007dbdb96657c. Orquestração na
 main 994d6a7. Especificação V2 §8. Somente dados fictícios, captura e
-Worker local. Sem verba, contato, deploy, instalação comercial ou merge.
+Worker local. Verba apenas no CP6. Sem contato com clientes, deploy, alteração comercial ou merge.
 Salon Soft oficial, AUD-01 aberto, AR-02 restrito. Reversão local por cópia
 separada, preservando a escrita posterior.
 
@@ -139,6 +139,27 @@ e o decodificador Linux requer prlimit. No [primeiro ciclo Linux](https://github
 passaram 3.109 com 37 omissões na instalação sem psycopg e 250/250 na
 seleção dedicada, além do Worker. Usar os números da ponta no PR.
 Os escopos sobrepostos não são uma contagem de testes únicos.
+
+## CP6 · Ensaio real e correção de falhas de contexto
+
+[Resultados e limites do ensaio](../evidence/operacao49/LUNAS.md).
+Uma autorização nova de até R$ 9 consumida em 23/12/2026. Vinte entradas,
+36 inferências, 17 capturas literais. Estimativa de R$ 0,136368, reserva
+de R$ 3,760128. Sem repetição paga. Reter as evidências brutas em privado.
+O painel do Mac continua em simulação gratuita. Não usar a autorização
+desta rodada para outra sessão, sugestão ou teste de canal.
+
+Roteiro interrompido em uma retenção. O PostgreSQL confirmou ausência
+de inferência e entrega no sétimo turno. A recepção sintética registrou o
+pedido. Continuamos somente os treze turnos seguintes na mesma base.
+Ajustados o relatório de supressão, o denominador editorial e o limite de
+capacidade. Conferir o fuso do salão, o registro de retorno e os nomes das
+profissionais também na entrega. Sem migração de esquema.
+
+Regressões na seleção obrigatória test_luna_rehearsal49. Na repetição
+sem chave, 20 entradas, 19 capturas, 1 retenção prevista, zero falha
+automática, duas cotações verificadas e uma visita cancelada. A prova paga
+mediu uma versão em correção. Não classificá-la como validação final.
 
 Próxima verificação somente leitura
 

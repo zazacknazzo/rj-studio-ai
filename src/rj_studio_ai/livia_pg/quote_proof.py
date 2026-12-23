@@ -15,6 +15,17 @@ def _cents(match):
     return 100 * int(match[1].replace(".", "")) + int(match[2] or 0)
 
 
+def amounts(text):
+    """Explicit BRL amounts, never substrings or rounded malformed decimals."""
+    values = []
+    for prefix in _BRL.finditer(text):
+        amount = _NUMBER.match(text, prefix.end())
+        if not amount:
+            return None
+        values.append(_cents(amount))
+    return values
+
+
 def _index(sources):
     """Resolve only unambiguous published IDs, including cross-service variant IDs."""
     lookup = {}
@@ -121,12 +132,10 @@ def price_proof(
     if conflict := _variant_check(totals, sources):
         return proof, conflict
     expected = Counter(t["total_cents"] for t in totals)
-    quoted = Counter()
-    for prefix in _BRL.finditer(proposal):
-        amount = _NUMBER.match(proposal, prefix.end())
-        if not amount:
-            return proof, "Use R$ e formato brasileiro em cada preço citado."
-        quoted[_cents(amount)] += 1
+    values = amounts(proposal)
+    if values is None:
+        return proof, "Use R$ e formato brasileiro em cada preço citado."
+    quoted = Counter(values)
     if expected - quoted:
         return proof, "Ajuste os valores na fala aos totais calculados, com R$ em cada preço."
     # A quoted budget or competitor's price is not a published price. Pass it to

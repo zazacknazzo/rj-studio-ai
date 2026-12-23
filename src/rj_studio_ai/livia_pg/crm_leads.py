@@ -15,6 +15,7 @@ from .agenda_catalog import mentions
 from .agenda_chat import _day, _plain, _third_party
 from .agenda_forms import Day, Edit, Ref
 from .agenda_rules import require
+from .quote_proof import amounts
 
 REASONS = {
     "interest": "Perguntou sobre o serviço",
@@ -252,6 +253,17 @@ def observe(db, customer, body, services, now):
         put(db, dict(item, version=item["version"] + 1, at=now.isoformat()))
 
 
+def quoted_in(body, service, prices):
+    """A single fixed quote is unambiguous even when the subject is implicit."""
+    if len(prices) == 1 and service["cents"]:
+        return amounts(body) == [service["cents"]]
+    if not re.search(r"(?<!\w)" + re.escape(_plain(service["name"])) + r"(?!\w)", _plain(body)):
+        return False
+    if service["cents"]:
+        return service["cents"] in (amounts(body) or ())
+    return bool(re.search(re.escape(service["price"]) + r"(?!\w|[.,]\d)", body, re.I))
+
+
 def accepted(db, delivery, services):
     """Price inquiry is not a quote. Require the accepted, audited price reply."""
     row = db.execute(
@@ -276,7 +288,7 @@ def accepted(db, delivery, services):
             if price != {"name": service["name"], "price": service["price"]}:
                 continue
             item = current.get(service["id"])
-            if not item or item["visit"] or not all(v in row[2] for v in price.values()):
+            if not item or item["visit"] or not quoted_in(row[2], service, row[1]["prices"]):
                 continue
             stage = "quoted" if item["stage"] == "interest" else item["stage"]
             put(

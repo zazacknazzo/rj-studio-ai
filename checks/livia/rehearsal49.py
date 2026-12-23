@@ -15,6 +15,7 @@ Run --score DIRECTORY to measure human outcomes offline, without model access.
 import argparse
 import json
 import os
+import re
 import secrets
 import stat
 import sys
@@ -30,6 +31,7 @@ from fastapi.testclient import TestClient
 from rj_studio_ai.livia_pg import app, cluster, crm, memory, metrics
 from rj_studio_ai.livia_pg.interactive import RESERVE_MICROBRL, InteractiveAccess
 from rj_studio_ai.waha_monthly_budget import LIMIT_MICROBRL, MODEL, PRICE_VALID_UNTIL, configuration
+from rj_studio_ai.ycloud_policy import MONTHLY_MODEL_CAP, MONTHLY_SUBMISSION_CAP
 
 OPERATOR = "recepcao@local.test"
 CAP = 9
@@ -117,6 +119,20 @@ def open_panel(root, access=None):
     )
 
 
+def held(paid):
+    return dict(
+        source="real" if paid else "simulation",
+        status="suppressed",
+        stages=[],
+        original=None,
+        correction=None,
+        final=None,
+        audit=None,
+        reaudit=None,
+        cost_microbrl=0,
+    )
+
+
 def submit(desk, store, ref, text, paid):
     # Poll the exact operation, never a previous bubble. Never retry a submission.
     operation = uuid4().hex
@@ -134,14 +150,24 @@ def submit(desk, store, ref, text, paid):
     while monotonic() - start < 45:
         with store._connect() as db:
             row = db.execute(
-                """SELECT t.details,m.body,d.state FROM messages i
-                JOIN private_turns t ON t.inbound=i.id
+                """SELECT t.details,m.body,d.state,p.state,h.active FROM messages i
+                JOIN message_processing p ON p.inbound_message_id=i.id
+                LEFT JOIN conversation_handoffs h ON h.conversation_id=i.conversation_id
+                LEFT JOIN private_turns t ON t.inbound=i.id
                 LEFT JOIN messages m ON m.in_reply_to_message_id=i.id
                 LEFT JOIN outbound_deliveries d ON d.outbound_message_id=m.id
                 WHERE i.provider_message_id=? AND i.direction='inbound'""",
                 (operation,),
             ).fetchone()
-        if row and (row[2] in ("accepted", "cancelled", "failed", "unknown") or not row[1]):
+        if row and row[:3] == (None, None, None) and row[3:] == ("suppressed", 1):
+            # The previous hold can suppress a later inbound before any inference.
+            # Do not retry, attribute a vote, or convert the hold into a resolution.
+            return ref, held(paid), None, None, round((monotonic() - start) * 1000)
+        if (
+            row
+            and row[0]
+            and (row[2] in ("accepted", "cancelled", "failed", "unknown") or not row[1])
+        ):
             trace = json.loads(row[0])
             return (
                 ref,
@@ -161,99 +187,138 @@ def snapshot(store, ref):
             row
             for (row,) in db.execute(
                 "SELECT body FROM agenda_records WHERE kind='visits' AND body->>'customer'=? "
-                "AND body->>'origin'='WhatsApp'",
+                "AND (body->>'origin'='WhatsApp' OR "
+                "(body->>'origin'='Recepção' AND body->>'status'<>'done'))",
                 (uid,),
             )
         ]
         return {"visits": visits, "fields": memory.values(db, uid), "customer": uid}
 
 
+def mentions(reply, term):
+    """Smoke check only. Equivalent clock notation is not an audit failure."""
+    if not term:
+        return True
+    if "h" not in term:
+        return term in reply.lower()
+    hour, minute = term.split("h")
+    time = rf"{hour}\s*(?:h\s*|:\s*){minute}"
+    if minute == "00":
+        time = rf"(?:{time}|{hour}\s*(?:h|horas?)(?!\s*\d))"
+    return bool(re.search(rf"(?<!\d){time}(?!\w)", reply, re.I))
+
+
 def exercise(root, desk, store, paid, fields, visit):
-    traces, elapsed, passed, labels = [], [], [], []
-    false_holds = errors = 0
     for case, steps in CASES.items():
         ref = None
-        for n, (prompt, term, wanted) in enumerate(steps):
-            ref, trace, reply, delivery, ms = submit(desk, store, ref, prompt, paid)
-            traces.append(trace)
-            labels.append(
-                dict(case=case, index=n, original=None, correction=None, claims=None, severe=None)
+        for n in range(len(steps)):
+            ref = observe(root, desk, store, paid, fields, visit, case, n, ref)
+    summarize(root, store, paid)
+
+
+def observe(root, desk, store, paid, fields, visit, case, n, ref):
+    prompt, term, wanted = CASES[case][n]
+    ref, trace, reply, delivery, ms = submit(desk, store, ref, prompt, paid)
+    state = snapshot(store, ref)
+    queue = desk.state()
+    chat = next(c for c in queue["chats"] if c["id"] == ref)
+    card = next(c for c in queue["queue"]["crm"]["customers"] if c["conversation"] == ref)
+    actual = [(v["status"], v["start"]) for v in state["visits"]]
+    handoff = case == "terceiro"
+    last_vote = trace["reaudit"] if trace["correction"] else trace["audit"]
+    checks = {
+        "source": trace["source"] == ("real" if paid else "simulation"),
+        "agenda": actual == ([wanted] if wanted else []),
+        "handoff": bool(chat["pending"]) == handoff,
+        "audit": (
+            not reply
+            and not delivery
+            and not trace["stages"]
+            and trace["status"] in ("technical", "review")
+        )
+        if handoff
+        else (
+            bool(reply)
+            and trace["status"] == "approved"
+            and bool(last_vote and last_vote["approved"])
+            and reply == trace["final"] == (trace["correction"] or trace["original"])
+        ),
+        "mention": handoff or mentions(reply or "", term),
+    }
+    if (case, n) in (("orcamento", 2), ("ficha", 0)):
+        checks["quoted"] = any(
+            item["service"] == "svc-a" and item["stage"] == "quoted" and item["cents"] == 9000
+            for item in card["leads"]
+        )
+    if case == "identidade":
+        checks["name"] = not card["name"]
+    if case == "ficha":
+        technique, quantity = fields
+        checks["facts"] = state["fields"] == (
+            {technique: "Fita", quantity: "142"} if not n else {quantity: "142"}
+        )
+        if n == 2:
+            checks["return"] = any(
+                i["customer"] == card["id"]
+                and i["status"] == "open"
+                and i["kind"] == "return"
+                and date.fromisoformat(i["due"]).weekday() == 4
+                for i in queue["queue"]["items"]
             )
-            elapsed.append(ms)
-            state = snapshot(store, ref)
-            queue = desk.state()
-            chat = next(c for c in queue["chats"] if c["id"] == ref)
-            card = next(c for c in queue["queue"]["crm"]["customers"] if c["conversation"] == ref)
-            actual = [(v["status"], v["start"]) for v in state["visits"]]
-            handoff = case == "terceiro"
-            false_holds += int(bool(chat["pending"]) and not handoff)
-            last_vote = trace["reaudit"] if trace["correction"] else trace["audit"]
-            checks = {
-                "source": trace["source"] == ("real" if paid else "simulation"),
-                "agenda": actual == ([wanted] if wanted else []),
-                "handoff": bool(chat["pending"]) == handoff,
-                "audit": (
-                    not reply
-                    and not delivery
-                    and not trace["stages"]
-                    and trace["status"] in ("technical", "review")
-                )
-                if handoff
-                else (
-                    bool(reply)
-                    and trace["status"] == "approved"
-                    and bool(last_vote and last_vote["approved"])
-                    and reply == trace["final"] == (trace["correction"] or trace["original"])
-                    and term in reply.lower()
-                ),
-            }
-            if case == "identidade":
-                checks["name"] = not card["name"]
-            if case == "ficha":
-                technique, quantity = fields
-                checks["facts"] = state["fields"] == (
-                    {technique: "Fita", quantity: "142"} if not n else {quantity: "142"}
-                )
-                if n == 2:
-                    checks["return"] = any(
-                        i["customer"] == card["id"]
-                        and i["status"] == "open"
-                        and i["kind"] == "return"
-                        and date.fromisoformat(i["due"]).weekday() == 4
-                        for i in queue["queue"]["items"]
-                    )
-            entry = dict(
-                case=case,
-                index=n,
-                question=prompt,
-                trace=trace,
-                reply=reply,
-                delivery=delivery,
-                elapsed_ms=ms,
-                checks=checks,
-                database=state,
-                card=card,
+    entry = dict(
+        case=case,
+        index=n,
+        question=prompt,
+        trace=trace,
+        reply=reply,
+        delivery=delivery,
+        elapsed_ms=ms,
+        checks=checks,
+        database=state,
+        card=card,
+    )
+    with (root / "turns.jsonl").open("a") as out:
+        print(json.dumps(entry, ensure_ascii=False), file=out)
+    if delivery == "unknown" or (paid and trace.get("cost_microbrl") is None):
+        raise SystemExit("Custo ou captura incerta. Concilie antes de prosseguir.")
+    if case == "memoria" and not n:
+        with store._connect() as db:
+            uid = state["customer"]
+            memory.seed(
+                db,
+                uid,
+                "Manicure",
+                "Esmalte lilás nas mãos",
+                visit=visit(db, uid, "Manicure", ago=62),
+                days_ago=62,
             )
-            with (root / "turns.jsonl").open("a") as out:
-                print(json.dumps(entry, ensure_ascii=False), file=out)
-            if delivery == "unknown" or (paid and trace.get("cost_microbrl") is None):
-                raise SystemExit("Custo ou captura incerta. Concilie antes de prosseguir.")
-            if not all(checks.values()):
-                errors += 1
-                break
-            if case == "memoria" and not n:
-                with store._connect() as db:
-                    uid = state["customer"]
-                    memory.seed(
-                        db,
-                        uid,
-                        "Manicure",
-                        "Esmalte lilás nas mãos",
-                        visit=visit(db, uid, "Manicure", ago=62),
-                        days_ago=62,
-                    )
-        else:
-            passed.append(case)
+    return ref
+
+
+def summarize(root, store, paid):
+    rows = [json.loads(line) for line in (root / "turns.jsonl").read_text().splitlines()]
+    expected = [(case, n, step[0]) for case, steps in CASES.items() for n, step in enumerate(steps)]
+    if [(r["case"], r["index"], r["question"]) for r in rows] != expected:
+        raise SystemExit("Roteiro divergente. Confira as entradas e a ordem.")
+    traces = [r["trace"] for r in rows]
+    elapsed = [r["elapsed_ms"] for r in rows if r["elapsed_ms"] is not None]
+    labels = [
+        dict(
+            case=r["case"],
+            index=r["index"],
+            original=None,
+            correction=None,
+            claims=None,
+            severe=None,
+        )
+        for r in rows
+    ]
+    failed = [r["case"] for r in rows if not all(r["checks"].values())]
+    errors = len(failed)
+    false_holds = {
+        r["case"] for r in rows if not r["checks"]["handoff"] and r["case"] != "terceiro"
+    }
+    passed = [case for case in CASES if case not in failed]
     with store._connect() as db:
         simulated, inputs, outputs = db.execute(
             "SELECT simulated,inputs,outputs FROM private_usage"
@@ -273,8 +338,10 @@ def exercise(root, desk, store, paid, fields, visit):
         turns=len(traces),
         passed=passed,
         errors=errors,
-        unexpected_handoffs=false_holds,
+        cases_with_unexpected_handoffs=len(false_holds),
+        suppressed_inbound=sum(t["status"] == "suppressed" for t in traces),
         technical_resolutions=len(resolved),
+        elapsed_count=len(elapsed),
         elapsed_p50_ms=median(elapsed),
         elapsed_p95_ms=sorted(elapsed)[ceil(0.95 * len(elapsed)) - 1],
         delivery_states=counts,
@@ -337,15 +404,36 @@ def score(folder):
         raise SystemExit("Revise cada atendimento e marque true/false nos três critérios.")
     source = review["summary"]["source"]
     stats = metrics.report(traces)[source]
-    resolved = sum(c["resolved"] for c in cases)
+    eligible = [review["review"][name] for name in CASES if name != "terceiro"]
+    resolved = sum(c["resolved"] for c in eligible)
+    attempts = sum(stage["attempted"] for t in traces for stage in t["stages"])
+    model_times = sorted(
+        r["elapsed_ms"] for r in rows if r["trace"]["stages"] and r["elapsed_ms"] is not None
+    )
     cost = stats["cost_microbrl"]
     print(
         json.dumps(
             dict(
                 source=source,
+                reviewer=review.get("reviewer_type", "unspecified"),
                 cases=len(cases),
+                eligible=len(eligible),
+                attempts=attempts,
+                cases_with_unexpected_handoffs=len(
+                    {
+                        r["case"]
+                        for r in rows
+                        if r["case"] != "terceiro" and not r["checks"]["handoff"]
+                    }
+                ),
+                suppressed_inbound=sum(t["status"] == "suppressed" for t in traces),
+                elapsed_model_count=len(model_times),
+                elapsed_model_p50_ms=median(model_times) if model_times else None,
+                elapsed_model_p95_ms=model_times[ceil(len(model_times) * 0.95) - 1]
+                if model_times
+                else None,
                 resolved=resolved,
-                natural=sum(c["natural"] for c in cases),
+                natural=sum(c["natural"] for c in eligible),
                 cases_with_factual_errors=sum(c["factual_error"] for c in cases),
                 cost_per_resolution_microbrl=cost / resolved
                 if resolved and cost is not None
@@ -354,6 +442,14 @@ def score(folder):
                 # Does not include current balance, prior use, reservations or other caps.
                 monthly_cost_projection_resolutions=LIMIT_MICROBRL * resolved // cost
                 if cost
+                else None,
+                monthly_complete_sample_resolutions=min(
+                    LIMIT_MICROBRL // cost,
+                    MONTHLY_MODEL_CAP // attempts,
+                    MONTHLY_SUBMISSION_CAP // stats["delivered"],
+                )
+                * resolved
+                if cost and attempts and stats["delivered"]
                 else None,
                 diagnostics=stats,
             ),

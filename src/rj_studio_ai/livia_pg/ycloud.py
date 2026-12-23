@@ -324,8 +324,8 @@ def channel_turn(
     from .turn import inputs
 
     last = None
-    args = inputs(snapshot, context, message, store.pg.gate.binding[0])
     desk = getattr(store.pg, "desk", None)
+    args = inputs(snapshot, context, message, store.pg.gate.binding[0], desk=desk)
     token = None
     if desk:
         with store._connect() as db:

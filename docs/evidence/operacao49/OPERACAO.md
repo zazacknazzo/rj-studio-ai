@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Fila, sugestões, passagem de turno, CRM e agenda visual | Avaliação pessoal e treinamento local | Validar equipe, permissões e aparelho físico em homologação. |
 | Memória, episódios e exclusão | Homologação com campos autorizados | Aprovar finalidade e retenção de cada campo, acesso da equipe e amostra independente ampliada. |
-| Conversa livre, venda e factualidade | Ensaios com captura | Medir ambos os Lunas reais e revisar atendimento, recusas e custos. |
+| Conversa livre, venda e factualidade | Ensaios com captura | [Rodada real](LUNAS.md) com 2/5 resoluções completas. Validar os ajustes com modelos reais e aprovação da equipe. |
 | Entrada YCloud e confirmação humana | Caminho técnico exercitado em isolamento | Conferir autoridade, janela, catálogo e teste supervisionado. A equipe registra e confirma no Salon Soft. |
 | Agenda interna autônoma | Somente homologação | Reconciliar toda a agenda futura e escolher um único escritor. A integração não sincroniza o Salon Soft. |
 | Operação online | Planejamento e validação privada | Hospedagem, domínio, acesso protegido, restauração, alertas e aceite do proprietário. |
@@ -52,7 +52,7 @@ A política inicial local vence em **02/01/2027 às 00h UTC**. O código reconhe
 
 - O canal limita 1.000 chamadas e 1.000 submissões por período. Duas chamadas por turno simples permitem no máximo 500 turnos, quatro com correção e nova auditoria permitem 250. Sugestões consomem o mesmo teto. Descontar os usos anteriores, inclusive as submissões humanas e a franquia do serviço. Cada conversa pode ter vários turnos.
 - No envelope de 32.768 entradas e 1.024 saídas, a reserva máxima é R$ 0,104448 por chamada. Sem contar devoluções, R$ 30 suportam 287 chamadas, 143 turnos simples ou 71 corrigidos. R$ 50 suportam 478 chamadas, 239 simples ou 119 corrigidos. São exemplos de laboratório. O menor entre orçamento disponível, reserva por chamada, cota do modelo, franquia, prazo e permissão do canal prevalece. Medir o custo por atendimento resolvido com uso confirmado e avaliação humana.
-- **Única autorização financeira pendente para o ensaio isolado** — até R$ 9 novos, exclusivamente dados sintéticos, dois Lunas, seis diálogos, 20 turnos e até 80 chamadas com reserva máxima total de R$ 8,35584. Sem WhatsApp, deploy ou verba reaproveitada. Se expirar a tarifa, rever a política antes do teste. O proprietário mantém a decisão comercial separada.
+- A autorização de R$ 9 foi consumida em [um ensaio isolado](LUNAS.md) com 20 entradas e 36 chamadas. Uso estimado de R$ 0,136368 e reserva máxima das chamadas realizadas de R$ 3,760128. Sem outra autorização para uso pago. A decisão comercial continua com o proprietário.
 
 ### Repetição segura
 

@@ -6,7 +6,7 @@ Only an audited, delivered offer can be selected. Models see facts, never comman
 
 import json
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
 
@@ -48,6 +48,8 @@ def current_delivery(db, inbound):
 
         if care_snapshot[0] != opaque or not memory.unchanged(db, care_snapshot):
             return False
+    if proof.get("kind") == "callback" and proof.get("recorded"):
+        return proof == callback_proof(db, opaque, inbound)
     if proof.get("kind") != "receipt":
         if proof.get("kind") in {"options", "check", "need_name", "confirm_name", "list", "which"}:
             return bool(
@@ -60,16 +62,29 @@ def current_delivery(db, inbound):
             )
         return True
     receipt = proof.get("saved") or {}
-    return bool(
-        db.execute(
-            """SELECT 1 FROM agenda_records v JOIN agenda_records c
+    current = db.execute(
+        """SELECT v.body FROM agenda_records v JOIN agenda_records c
         ON c.kind='customers' AND c.id=coalesce(v.body->>'sender',v.body->>'customer')
         JOIN agenda_dialog d ON d.inbound=?
             AND d.state->'owner'=jsonb_build_array(c.id,c.body->'version')
         WHERE v.kind='visits' AND v.id=? AND v.body->>'version'=?
         AND c.body->>'conversation'=?""",
-            (inbound, receipt.get("id"), str(receipt.get("version")), opaque),
-        ).fetchone()
+        (inbound, receipt.get("id"), str(receipt.get("version")), opaque),
+    ).fetchone()
+    if not current:
+        return False
+    # A team member may have been renamed while the models were running.
+    team = dict(db.execute("SELECT id,body->>'name' FROM agenda_records WHERE kind='staff'"))
+    return all(i["staff"] in team for i in current[0]["items"]) and (
+        proof["visit"] == visit_label(current[0], team)
+    )
+
+
+def visit_label(visit, team):
+    """Use the same public names as the offered slots, including split visits."""
+    return " + ".join(
+        f"{i['name']} em {_label(visit['day'], i['start'])} com {team[i['staff']]}"
+        for i in visit["items"]
     )
 
 
@@ -138,9 +153,28 @@ def _bound(visit, customer):
     )
 
 
-def _visit_label(visit):
-    names = " + ".join(item["name"] for item in visit["items"])
-    return names + " em " + _label(visit["day"], visit["start"])
+def callback_proof(db, opaque, inbound):
+    """Only expose a date for a CRM request recorded by this exact event."""
+    from . import crm, crm_leads
+    from .desk import occurrence
+
+    stamp, provider = db.execute(
+        "SELECT created_at,provider FROM messages WHERE id=? AND direction='inbound'",
+        (inbound,),
+    ).fetchone()
+    event = occurrence(db, inbound) if provider == "ycloud" else datetime.fromisoformat(stamp)
+    customer = crm.person(db, opaque)
+    if event and customer:
+        dates = {
+            lead["due"]
+            for lead in crm_leads.active(db, customer).values()
+            if lead["stage"] == "requested"
+            and lead["action"]
+            and lead.get("callbackAt") == int(event.timestamp() * 1000)
+        }
+        if len(dates) == 1 and (due := dates.pop()):
+            return dict(kind="callback", recorded=True, due=due)
+    return dict(kind="callback", recorded=False)
 
 
 def _extra_time(text):
@@ -155,33 +189,62 @@ def _extra_time(text):
 
 
 def supported(proof, proposal, claims):
-    """An omitted or reordered alternative must never become an invisible grant."""
+    return proof_error(proof, proposal, claims) is None
+
+
+def proof_error(proof, proposal, claims):
+    """Only the author can repair a draft. Never grant an invisible choice."""
     kind = proof["kind"]
     if (
         kind in {"check", "receipt", "price", "conflict"}
+        or proof.get("recorded")
         or proof.get("visits")
         or proof.get("options")
     ) and not any("agenda_proof" in claim["references"] for claim in claims):
-        return False
+        return "Deixe explícito o fato de agenda_proof a conferir, sem citar a fonte interna."
+
     text = _plain(proposal)
-    if kind != "receipt" and re.search(
-        r"\b(confirmei|reservei|agendei|marquei|cancelei|remarquei|cancelamento registrado|"
-        r"(horario|reserva|visita|agendamento) (?:ja )?(?:foi |esta )?"
-        r"(?:marcad|agendad|reservad|confirmad|cancelad)[oa])\b",
-        text,
+    if kind == "price" and len(proof["prices"]) == 1:
+        from .quote_proof import amounts
+
+        label = proof["prices"][0]["price"]
+        if (
+            label.startswith("R$")
+            and len(expected := amounts(label) or []) == 1
+            and amounts(proposal) != expected
+        ):
+            return "Informe o valor único publicado em prices, em reais com R$."
+    if kind == "list" and any(visit not in proposal for visit in proof["visits"]):
+        return "Inclua cada visita de visits inteira, com a respectiva profissional."
+    confirmed_list = (
+        kind == "list"
+        and bool(proof.get("visits"))
+        and proof.get("statuses") == ["confirmed"] * len(proof["visits"])
+    )
+    if kind != "receipt" and (
+        re.search(
+            r"\b(confirmei|reservei|agendei|marquei|cancelei|remarquei|cancelamento registrado)\b",
+            text,
+        )
+        or re.search(
+            r"\b(?:horario|reserva|visita|agendamento) (?:ja )?(?:foi |esta )?"
+            r"(?:marcad|agendad|reservad|confirmad|cancelad)[oa]\b",
+            text,
+        )
+        and (not confirmed_list or "cancel" in text)
     ):
-        return False
+        return "Não anuncie uma gravação sem recibo. Descreva só a consulta."
     if kind == "receipt":
         if not proof.get("saved") or proof["visit"] not in proposal:
-            return False
+            return "Inclua visit exatamente como consta no recibo."
         if proof["cancelled"] and ("cancel" not in text or "horario confirmado" in text):
-            return False
+            return "Indique que a visita foi cancelada."
         if re.search(r"\b(cancelad[oa]|cancelei|cancelamento)\b", text) and not proof["cancelled"]:
-            return False
+            return "Este recibo não é um cancelamento."
     if kind in {"check", "receipt"}:
         visit = proof["visit"]
         if proposal.count(visit) != 1 or _extra_time(proposal.replace(visit, "")):
-            return False
+            return "Copie visit uma única vez. Não acrescente outros números, datas ou horários."
     if kind == "check":
         intended, opposite = ("cancel", "confirm") if proof["cancel"] else ("confirm", "cancel")
         if (
@@ -190,9 +253,10 @@ def supported(proof, proposal, claims):
             or opposite in text
             or re.search(r"\b(?:remarc\w*|reagend\w*|trocar|alterar|mudar|ou|nao)\b", text)
         ):
-            return False
+            verb = "cancelar" if proof["cancel"] else "confirmar"
+            return f"Pergunte se quer {verb} a visita, sem negação ou outra ação."
     if kind == "confirm_name" and (proof["name"] not in proposal or "?" not in proposal):
-        return False
+        return "Use exatamente o nome informado e faça uma pergunta."
     if kind == "options" and proof["options"]:
         # The surrounding language is free. Each selectable line and its
         # position must agree exactly, with no additional or duplicate slots.
@@ -200,11 +264,13 @@ def supported(proof, proposal, claims):
         lines = [line.strip() for line in proposal.splitlines()]
         visible = [line for line in lines if line in labels]
         if visible != labels or len(set(labels)) != len(labels):
-            return False
+            return "Inclua TODAS as opções do bloco, uma por linha, na ordem e sem marcadores."
         context = " ".join(line for line in lines if line not in labels)
         if proof["service"] not in context or _extra_time(context.replace(proof["service"], "")):
-            return False
-    return True
+            return (
+                "Inclua service literalmente. Deixe datas e números somente nas linhas de opções."
+            )
+    return None
 
 
 def _repeated_service(text, services):
@@ -256,10 +322,14 @@ def _third_party(text, services=()):
         r"\b(?:para|pra|pro)\s+(?:mim|hoje|amanha|depois de amanha|"
         r"(?:o )?dia \d{1,2}(?:/\d{1,2})?|(?:as? )?\d+(?:(?:h|:|/)\d*)?|"
         r"(?:a )?(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)|"
-        r"(?:a )?(?:manha|tarde|noite)|(?:remarcar|confirmar|cancelar|marcar|fazer|agendar))\b",
+        r"(?:a )?(?:manha|tarde|noite)|"
+        r"(?:remarcar|confirmar|cancelar|marcar|fazer|agendar|cortar))\b",
         " ",
         text,
     )
+    # Impersonal negation is not the subject of a third-party request.
+    # Leave every other clause intact, in particular the actual beneficiary.
+    rest = re.sub(r"\bnao precisa (?=(?:mais )?me\b)", "", rest)
     return bool(
         re.search(
             r"\b(para|pra|pro|pras|pros|levar|acompanhante|outra pessoa|tambem vai|"
@@ -563,6 +633,9 @@ class CaptureTurn:
             conflict=True,
         )
 
+    def visit_label(self, visit):
+        return visit_label(visit, {s["id"]: s["name"] for s in self.view["staff"]})
+
     def proof(self, receipt):
         for visit in self.view["visits"]:
             if (
@@ -573,10 +646,19 @@ class CaptureTurn:
                 return dict(
                     kind="receipt",
                     saved=receipt,
-                    visit=_visit_label(visit),
+                    visit=self.visit_label(visit),
                     cancelled=visit["status"] == "cancelled",
                 )
         return dict(kind="expired")
+
+    def visit_list(self):
+        return self.remember(
+            dict(
+                kind="list",
+                visits=[self.visit_label(v) for v in self.future],
+                statuses=[v["status"] for v in self.future],
+            )
+        )
 
     def consult(self, body):
         text = _normalize_time(_plain(body.strip()))
@@ -589,7 +671,7 @@ class CaptureTurn:
         from . import crm_leads, memory
 
         if crm_leads.callback(text):
-            return dict(kind="callback")
+            return callback_proof(self.db, self.opaque, self.inbound)
         uncertain = re.search(r"\b(nao|nem|talvez|se|mas|exceto|menos|ou)\b", text)
         if _repeated_service(text, self.view["services"]):
             return dict(kind="ask_people")
@@ -721,9 +803,12 @@ class CaptureTurn:
                     offer=prior["offer"],
                     versions=prior["versions"],
                 )
-        if prior.get("receipt") and (
-            prior["repeated"] or re.fullmatch(r"(?:deu certo|conseguiu|ficou marcado)[!?. ]*", text)
-        ):
+        checking = re.fullmatch(r"(?:deu certo|conseguiu|ficou marcado)[!?. ]*", text)
+        if checking and self.customer and not prior.get("receipt"):
+            # Reception may have intervened. Read the current owner's schedule,
+            # never infer a write or revive an older offer from chat history.
+            return self.visit_list()
+        if prior.get("receipt") and (prior["repeated"] or checking):
             return self.remember(
                 self.proof(prior["receipt"]), receipt=prior["receipt"], continue_offer=True
             )
@@ -746,7 +831,7 @@ class CaptureTurn:
             r"quando (?:eu )?vou (?:ai|ao salao)|qual (?:o )?dia (?:eu )?marquei)",
             text,
         ) and (not services or not (day or start is not None)):
-            return self.remember(dict(kind="list", visits=[_visit_label(v) for v in self.future]))
+            return self.visit_list()
         # "Fiquei agendada?" refers to a current booking, even though "fiquei"
         # can also introduce a past episode. Prefer the authoritative list above.
         if memory._reference(text) and not day and start is None:
@@ -983,7 +1068,8 @@ class CaptureTurn:
                     ]
         if len(matches) != 1:
             return self.remember(
-                dict(kind="which", visits=[_visit_label(v) for v in self.future]), change=actions[0]
+                dict(kind="which", visits=[self.visit_label(v) for v in self.future]),
+                change=actions[0],
             )
         target = matches[0]
         if target["sender"] and target["sender"] != target["customer"]:
@@ -996,7 +1082,7 @@ class CaptureTurn:
                 **version,
                 status="cancelled" if cancel else "confirmed",
             )
-            proof = dict(kind="check", cancel=cancel, visit=_visit_label(target))
+            proof = dict(kind="check", cancel=cancel, visit=self.visit_label(target))
             return self.remember(
                 proof, choices=[command], offer=proof, versions=self.versions([command])
             )
@@ -1040,7 +1126,7 @@ class CaptureTurn:
             ],
         )
         options = [(slot, command) for slot in self.slots(command)]
-        return self.offer(options, _visit_label(target), moving=True)
+        return self.offer(options, self.visit_label(target), moving=True)
 
     def slots(self, command):
         return self.run(**dict(command, op="slots"))["alternatives"]
@@ -1061,12 +1147,14 @@ class CaptureTurn:
             ]
             labels.append(dict(time=" + ".join(parts)))
             choices.append(selected)
+        from . import crm
+
         proof = dict(
             kind="options",
             moving=moving,
             service=service,
             options=labels,
-            needs_name=not self.customer,
+            needs_name=not (self.customer or crm.declared_name(self.db, self.opaque)),
             conflict=conflict,
         )
         return self.remember(

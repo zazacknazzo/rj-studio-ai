@@ -21,6 +21,9 @@ def answer(proof, care=None):
     if kind == "conversation":
         return "Estou por aqui se precisar!"
     if kind == "callback":
+        if proof.get("recorded"):
+            day = "/".join(reversed(proof["due"].split("-")))
+            return f"Anotei seu pedido de retorno para {day}."
         return "Entendi, você prefere falar mais tarde."
     if kind == "receipt":
         action = "Cancelamento registrado" if proof["cancelled"] else "Horário confirmado"

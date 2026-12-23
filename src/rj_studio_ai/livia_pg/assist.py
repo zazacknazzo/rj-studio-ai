@@ -125,7 +125,7 @@ def _simulated(store, inbound, message):
         salon_knowledge=store.profile,
         limits=ConversationContextLimits(total_input_token_budget=32768),
     ).build(inbound_message_id=inbound, current_body=message.body)
-    args = inputs(frozen, context, message, store.channel)
+    args = inputs(frozen, context, message, store.channel, desk=store)
     memory.enrich(store, inbound, args)
 
     def call(purpose, wire):
