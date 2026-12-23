@@ -66,6 +66,8 @@ O agente assume trabalho. A empresa configura, supervisiona e resolve exceções
 
 **Economia e alternativa.** Na [referência de preços](custos-infra.md), com franquia intacta, 2.000 respostas de Serviço entregues por número no Brasil e sem outras isenções, o excedente de 1.000 custa US$ 6,80. Esse é o máximo evitável nesse exemplo, antes de hospedagem, operação e suporte adicionais. Separar a franquia do provedor, o teto interno de IA e o volume contratado. A proposta para o plano de R$ 249 ainda em estudo inclui acompanhar as cotas por número, cobrir pela API as respostas incluídas até o teto autorizado e oferecer excedente aprovado ou encaminhamento humano ao atingir o limite comercial. Na [coexistência](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users), o envio manual diretamente pelo aplicativo oficial continua gratuito. Exigir pausa, conferência do histórico e conciliação das entregas incertas antes de transferir o atendimento. Validar margem com faturas reais e revisar antes de vender.
 
+**Quando voltar ao tema · 23/12/2026.** O proprietário vai medir a média mensal e pretende reconsiderar o roteamento se o volume ficar muito acima de 3.500 mensagens. Para comparar custos, o orquestrador sugere medir por número e mês as respostas que a Lívia enviaria pela API, separando mensagens recebidas, envios manuais pelo aplicativo e isenções. Distinguir demanda estimada de entregas faturadas. Comparar a média e o mês de pico apenas com totais agregados. As 3.500 são referência de revisão. A franquia comercial sugerida de 2.000 continua em estudo. Nenhum volume autoriza troca automática de canal.
+
 ## Depois da validação
 
 | Tema | Quando reabrir |
