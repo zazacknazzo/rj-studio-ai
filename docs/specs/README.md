@@ -1,6 +1,6 @@
 # Version Specifications
 
-- [V2 · Agenda, CRM e memória](V2.md) · #45 aprovada em homologação.
+- [V2 · Agenda, CRM e memória](V2.md) · approved · [Agenda #45](https://github.com/zazacknazzo/rj-studio-ai/issues/45) e [CRM, memória e Pendências #47](https://github.com/zazacknazzo/rj-studio-ai/issues/47) em homologação isolada.
 - [Lívia · S2](LIVIA-S2.md) · integração local da issue 23.
 - [Lívia · S0 e S1](LIVIA-S0-S1.md) · preparação local e prévia comum da issue 22.
 - [V1 inbound audio](V1-inbound-audio.md): owner authorized on2026-12-07;
