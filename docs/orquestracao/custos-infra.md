@@ -51,6 +51,19 @@ Referências para planejar esforço técnico depois de preparar o pacote Linux. 
 
 ¹ Coluna separada. Supõe participação aprovada, uma WABA de cliente por empresa na mesma conta e plano mensal. Não inclui mensagens. Com dólar hipotético de R$ 5,50, a 11ª WABA eleva o custo fixo do grupo em R$ 1.650/mês, média de R$ 150 por conta, antes de tributos. Dez empresas podem consumir mais ou menos de dez canais. Checar alternativas contratuais e margem antes de prometer preço.
 
+## Janela de 24 horas e cobrança do WhatsApp
+
+**Conferência de 23/12/2026.** A [página comercial em português](https://business.whatsapp.com/products/platform-pricing?lang=pt_BR) ainda apresenta respostas de serviço e utilidade como gratuitas. Para o orçamento, prevalece a atualização datada de **01/10/2026** no [histórico técnico da Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing), confirmada pela [documentação de cobrança da YCloud](https://docs.ycloud.com/pt/documentation/pricing-and-billing/whatsapp-pricing-and-billing). Revisar na data do piloto e conciliar com a fatura da conta.
+
+| Evento | Regra para a Lívia |
+| --- | --- |
+| Cliente manda mensagem | A entrada é gratuita. Cada nova mensagem da cliente abre ou renova 24 horas para responder livremente pela API. O saldo mensal é independente dessa janela. |
+| Lívia ou recepção responde pela API | Texto livre de atendimento conta como Serviço, inclusive com IA externa. As primeiras 1.000 entregas de Serviço por número no mês têm franquia gratuita. A partir da 1.001ª há cobrança, salvo outra isenção. Modelos de Utilidade têm cobrança própria, inclusive dentro das 24 horas. |
+| Equipe usa o [aplicativo WhatsApp Business em coexistência](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users) | Resposta enviada diretamente pelo aplicativo continua gratuita e não renova a janela da API. Distinguir do envio manual pelo painel da Lívia, que usa a API. |
+| Entrada por anúncio elegível de Clique para o WhatsApp | Se a pessoa inicia pelo anúncio no Android ou iOS e a empresa responde pela API dentro de 24 horas, a primeira resposta elegível pode abrir até sete dias de isenção. Continua valendo o limite de 24 horas para texto livre. Não presumir esse benefício para links comuns ou tráfego do Google Ads. |
+
+**Conferência por número.** Contar entregas por categoria e mês no fuso da conta. Cruzar o extrato do provedor com os recibos e as marcações de preço disponíveis. Separar entradas, saídas no aplicativo, franquia, entradas gratuitas por anúncio e entregas pagas. Sete números com 900 respostas de Serviço cada podem ter tarifa de Serviço zero. Uma franquia ociosa de outro número não cobre um excesso. Os limites internos da Lívia sobre submissões e chamadas de IA continuam separados da cobrança da Meta.
+
 ## Inteligência e WhatsApp
 
 - **Exemplo operacional.** Dez atendimentos por dia, três respostas por atendimento e 30 dias dão 900 respostas. Duas chamadas por resposta exigem 1.800 chamadas antes das correções e sugestões. A [política documentada da candidata](https://github.com/zazacknazzo/rj-studio-ai/blob/bcac182646cc3ba49e4867f46143509ab4eaf5d7/docs/evidence/operacao49/OPERACAO.md) tem teto de 1.000 chamadas e 1.000 submissões por período. São no máximo 500 respostas simples ou 250 com quatro chamadas. Saldo financeiro, franquia já usada e vencimento podem reduzir o limite. Confirmar o perfil instalado antes de **01/01/2027 às 21h de Brasília**. A existência de revisão opcional não prova renovação.
