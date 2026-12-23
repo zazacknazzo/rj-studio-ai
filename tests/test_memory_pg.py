@@ -281,6 +281,7 @@ def test_hybrid_rrf_reindex_ambiguity_and_real_visit(memory_company, monkeypatch
             inbound = latest(db, ref)
         memory.enrich(store, inbound, args)
         assert args["facts"]["care_context"]["visits"][0]["title"] == "Formatura"
+        assert args["facts"]["care_context"]["visits"][0]["detail"] == EPISODES[1][1]
         assert "ANOTAÇÃO" not in str(args)
 
 
@@ -338,7 +339,7 @@ def test_partial_messages_correction_refusal_and_episode(memory_company):
         now = datetime.now(UTC) - timedelta(seconds=45)
 
         def send(text, offset):
-            stamp = now + timedelta(seconds=offset)
+            stamp = now + timedelta(seconds=offset) if offset is not None else datetime.now(UTC)
             operation = uuid4().hex
             event = InboundMessageReceived(
                 store.batching_provider,
@@ -350,8 +351,9 @@ def test_partial_messages_correction_refusal_and_episode(memory_company):
                     operation, EventOrigin.CUSTOMER, stamp, message_occurred_at=stamp
                 ),
             )
+            # All arrive now. Source times can differ, including out-of-order events.
             store.record_webhook_events(
-                (event,), now=stamp, require_message_provenance=True, suppress_generation=True
+                (event,), require_message_provenance=True, suppress_generation=True
             )
 
         send("fita", 1)
@@ -389,6 +391,33 @@ def test_partial_messages_correction_refusal_and_episode(memory_company):
         memory.enrich(store, mid, args)
         assert args["facts"]["care_context"]["clarify"]
         assert "visits" not in args["facts"]["care_context"]
+
+        # Distinct inbound IDs do not protect a late event predating the erasure.
+        item = next(m for m in read(c, person)["memories"] if m["title"] == "Quantidade")
+        edit(c, person, item, "delete")
+        send("Tenho 100 g", 9)
+        with store._connect() as db:
+            assert quantity not in memory.values(db, person)
+            result, received = db.execute(
+                """SELECT e.result, to_char(m.created_at::timestamptz AT TIME ZONE
+                'America/Sao_Paulo','YYYY-MM-DD HH24:MI') FROM memory_events e
+                JOIN messages m ON m.id=e.inbound WHERE e.inbound=?""",
+                (latest(db, ref),),
+            ).fetchone()
+            assert result == "late"
+        send("Tenho 120 g", None)
+        with store._connect() as db:
+            assert memory.values(db, person)[quantity] == "120"
+            mid = latest(db, ref)
+        args = dict(
+            message="Tenho 120 g",
+            facts={},
+            history=[dict(role="user", content="Tenho 100 g")],
+            timestamps=[received],
+        )
+        memory.enrich(store, mid, args)
+        assert not args["history"]
+        assert "120" in str(args["facts"]) and "100" not in str(args["facts"])
 
 
 def test_agenda_base_upgrade_and_readback(tmp_path):

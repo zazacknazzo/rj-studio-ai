@@ -83,3 +83,24 @@ da nova ponta, pacote do Mac e galeria. Custo externo zero, captura local.
 Próxima reprodução após verificar igualdade com a origem
 
     LIVIA_PG_PORT=56448 LIVIA_PG_TEST=1 LIVIA_SEMANTIC_TEST=1 .venv/bin/python -m pytest tests/test_crm.py tests/test_care_tasks.py tests/test_memory_pg.py
+
+## CP4 · Recibos e eventos atrasados
+
+CP3 remoto 27b87192b6a6133694bce507cebd80b9939247b6. [CI verde](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51418676581).
+PG e workerd integrados 193/193 em 272,12 s. Offline 3.109 passaram e
+27 foram pulados em 445,04 s, incluindo testes condicionados ao PG.
+Fixtures verdes. Uma execução integral local foi interrompida pelo reinício do
+aplicativo Codex e não conta como aprovação. Conferidos origin 0/0 e retomada
+no PG isolado. Reproduzida a substituição de Queratina por Microlink quando
+a entrega de uma fala antiga chegava depois. Corrigido o uso da data de
+origem também na montagem do contexto. Repetição de memória e concorrência
+35/35 em 79,19 s. [Amostra e limitações](../evals/V2/README.md). Para
+confirmação perdida, a escrita privada agora pode ser consultada com o
+recibo da operação exata. Testes de assistência e fila 3/3 no Mac.
+[Provas de canal](../evidence/crm47/CANAL.md). Sem envio ou custo externo.
+
+Em progresso no worktree, revisão do vínculo e da troca de titular,
+reativação após erro de classificação, formulários acessíveis, abertura
+privada pelo Finder, galeria e provas no Mac. Reproduzir na cópia de testes
+
+    LIVIA_PG_PORT=56448 LIVIA_PG_TEST=1 LIVIA_SEMANTIC_TEST=1 .venv/bin/python -m pytest -ra tests/test_memory*.py tests/test_agenda_assist.py tests/test_care_tasks.py

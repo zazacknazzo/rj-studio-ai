@@ -275,6 +275,17 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
         memory.install(app, access)
         tasks.install(app, access)
 
+        @app.post("/api/action/check")
+        def check_capture(request: Request, command: StudioCommand):
+            if command.action != "manual":
+                raise HTTPException(409)
+            with access(request, True) as (store, member), store._connect() as db:
+                row = db.execute(
+                    "SELECT digest FROM agenda_receipts WHERE actor=? AND operation=?",
+                    (member["email"], "reception:" + command.operation),
+                ).fetchone()
+                return {"captured": bool(row and row[0] == assist.digest(command.model_dump()))}
+
     if channels is None and rehearsal is None:
         install_diagnostics(app, access)
 

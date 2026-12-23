@@ -391,10 +391,19 @@ def _remember(db, opaque, inbound):
     person = crm.person(db, opaque)
     if not person:
         return
+    # messages.created_at dates ingestion. A late notification must retain
+    # the original message time, including after an erasure or a correction.
     row = db.execute(
-        """SELECT m.body,m.created_at::timestamptz,m.conversation_id
+        """SELECT m.body,r.message_occurred_at::timestamptz,m.conversation_id
         FROM messages m JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
-        WHERE i.opaque_id=? AND m.id=? AND m.direction='inbound'""",
+        JOIN conversations c ON c.id=m.conversation_id
+        JOIN inbound_event_receipts r ON r.provider=m.provider
+            AND r.provider_message_id=m.provider_message_id AND r.channel_id=m.recipient_address
+            AND r.customer_address=c.customer_address
+        WHERE i.opaque_id=? AND m.id=? AND m.direction='inbound'
+        AND r.message_occurred_at::timestamptz<=least(r.occurred_at::timestamptz,
+                                                     r.received_at::timestamptz)
+        ORDER BY r.id LIMIT 1""",
         (opaque, inbound),
     ).fetchone()
     if not row:
@@ -402,18 +411,19 @@ def _remember(db, opaque, inbound):
     body, stamp, conversation = row
     recorded = db.execute(
         """INSERT INTO memory_events(inbound,customer,stamp,result)
-           SELECT ?,?,?,'ignored' WHERE NOT EXISTS
+           SELECT ?,?,?,CASE WHEN EXISTS
            (SELECT 1 FROM memory_events WHERE customer=? AND (stamp,inbound)>(?,?))
-           ON CONFLICT DO NOTHING RETURNING inbound""",
+           THEN 'late' ELSE 'ignored' END
+           ON CONFLICT DO NOTHING RETURNING result""",
         (inbound, person, stamp, person, stamp, inbound),
     ).fetchone()
-    if not recorded:
+    if not recorded or recorded[0] == "late":
         return
     _purge(db, person)
     previous = db.execute(
-        """SELECT m.body,m.direction,e.customer FROM messages m
+        """SELECT m.body,m.direction,e.customer,e.result FROM messages m
            LEFT JOIN memory_events e ON e.inbound=m.id
-           WHERE m.conversation_id=? AND m.id<? AND m.created_at::timestamptz
+           WHERE m.conversation_id=? AND m.id<? AND coalesce(e.stamp,m.created_at::timestamptz)
            BETWEEN ?::timestamptz-interval '2 minutes' AND ?::timestamptz
            AND NOT EXISTS (SELECT 1 FROM human_message_context h
                  WHERE h.conversation_id=m.conversation_id
@@ -421,7 +431,7 @@ def _remember(db, opaque, inbound):
            ORDER BY m.id DESC LIMIT 1""",
         (conversation, inbound, stamp, stamp),
     ).fetchone()
-    if previous and previous[1:] == ("inbound", person):
+    if previous and previous[1:] == ("inbound", person, "ignored"):
         fragment = previous[0].strip(" .!")
         if memory_extract.FRAGMENT.fullmatch(_plain(fragment)):
             body = fragment + " " + body
@@ -435,29 +445,39 @@ def _remember(db, opaque, inbound):
         for f in crm.fields(db)
         if f["id"] not in overrides and (not f["services"] or services.intersection(f["services"]))
     ]
-    saved = 0
+    saved = late = 0
     facts = memory_extract.candidates(body, fields)
     facts.update(memory_extract.episode(db, person, body))
     for topic, fact in facts.items():
+        # A delayed duplicate can have a new provider ID. An erasure or review
+        # supersedes all prior messages, even ones newer than the original fact.
         old = db.execute(
-            """SELECT id,recorded_at,edited_by,value FROM care_memory
+            """SELECT id,greatest(recorded_at,
+                   CASE WHEN state='expired' THEN expires_at ELSE reviewed_at END),
+                   edited_by,value FROM care_memory
                WHERE customer=? AND topic=? ORDER BY recorded_at DESC LIMIT 1""",
             (person, topic),
         ).fetchone()
-        if old and (old[1] >= stamp or old[2]):
+        if old and old[1] >= stamp:
+            late += 1
+            continue
+        if old and old[2]:
             continue
         revoke = fact.pop("revoke", False)
         if old and (not revoke or _plain(old[3]) == _plain(fact["value"])):
             db.execute(
-                """UPDATE care_memory SET state='inactive',version=version+1,allowed=false
-                   WHERE id=? AND state='active'""",
-                (old[0],),
+                """UPDATE care_memory SET state='inactive',version=version+1,allowed=false,
+                   reviewed_at=? WHERE id=? AND state='active'""",
+                (stamp, old[0]),
             )
         if not revoke:
             _insert(db, person, topic, stamp=stamp, inbound=inbound, **fact)
             saved += 1
-    if saved:
-        db.execute("UPDATE memory_events SET result='saved' WHERE inbound=?", (inbound,))
+    if late or saved:
+        db.execute(
+            "UPDATE memory_events SET result=? WHERE inbound=?",
+            ("late" if late else "saved", inbound),
+        )
     _purge(db, person)
 
 
@@ -596,7 +616,8 @@ def _safe_history(db, person, opaque, args):
     current = values(db, person).keys() - crm.overrides(db, person)
     rows = db.execute(
         """
-        SELECT coalesce(m.reviewed_at, m.recorded_at),m.state,m.allowed,m.kind,m.topic,
+        SELECT greatest(m.reviewed_at, m.recorded_at,x.created_at::timestamptz),
+               m.state,m.allowed,m.kind,m.topic,
                m.customer,m.expires_at<=now()
         FROM care_memory m LEFT JOIN messages x ON x.id=m.inbound
         LEFT JOIN conversation_operation_ids i ON i.conversation_id=x.conversation_id
@@ -612,6 +633,17 @@ def _safe_history(db, person, opaque, args):
         or owner != person
         or (kind == "field" and topic not in current)
     ]
+    # History is ordered by receipt. A delayed source may otherwise return
+    # through a later chat prompt even though the structured write was blocked.
+    delayed = db.execute(
+        """SELECT max(m.created_at::timestamptz) FROM memory_events e
+        JOIN messages m ON m.id=e.inbound
+        JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
+        WHERE i.opaque_id=? AND e.result='late'""",
+        (opaque,),
+    ).fetchone()[0]
+    if delayed:
+        hidden.append(delayed)
     if hidden:
         from zoneinfo import ZoneInfo
 
@@ -710,11 +742,12 @@ def enrich(store, inbound_id, args):
         if historical:
             found = search(db, person, query, vector)
             visits = {}
-            for _, title, _, kind, _, receipt, *_ in found:
-                if kind == "episode" and receipt:
+            for _, title, detail, kind, _, receipt, *_ in found:
+                if kind == "episode" and receipt and receipt["id"] not in visits:
                     visits[receipt["id"]] = dict(
                         day=receipt["day"],
                         title=title,
+                        detail=detail,
                         services=[i["name"] for i in receipt["items"][:5]],
                     )
             # Multiple plausible matches never become a guessed appointment.

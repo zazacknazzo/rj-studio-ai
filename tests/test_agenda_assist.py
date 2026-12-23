@@ -103,8 +103,19 @@ def test_assisted_reception(tmp_path, monkeypatch):
         )
         stale(send)
         send = command("manual", text="Certo. Qual serviço?")
+
+        def captured(cmd):
+            result = client.post("/api/action/check", json=cmd)
+            assert result.status_code == 200
+            return result.json()["captured"]
+
+        assert not captured(send)
         for _ in range(2):
             desk.post("action", **send)
+        assert captured(send)
+        assert not captured(dict(send, id=photo))
+        assert not captured(dict(send, operation=uuid4().hex))
+        assert not captured(dict(send, text="Outra resposta"))
         stale(dict(send, text="Outra resposta"))
         assert sum(m["author"] == "Você" for m in chat()["messages"]) == 2
         assert len(chat(photo)["messages"]) == 1
