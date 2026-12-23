@@ -1,8 +1,8 @@
 # Da V2 em homologação à operação do RJ Studio
 
-[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D25](decisoes.md) · [Riscos e controles](operacao.md)
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D26](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Executar agora a [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49).** Começar pelas falhas da [auditoria](estado.md#auditoria-independente-de-23122026). Corrigir o fluxo completo, testar conversas inéditas e confrontar cada resposta com o que ficou gravado. Trabalhar a interface e a estabilização em paralelo. Entregar a versão corrigida no Mac com o perfil Recepção para avaliação do proprietário e auditoria independente.
+**Em análise · [entrega #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49).** O executor registrou o CP5. Auditar sobre a ponta remota com os casos da [revisão anterior](estado.md#auditoria-independente-de-23122026) e novas conversas. Confrontar cada resposta com o que ficou gravado. Avaliar a interface no perfil Recepção.
 
 A #49 termina com a candidata em PR e as provas de homologação. Registrar separadamente o que ainda depende de testes externos. O site, o acesso online e a entrada no RJ têm etapas próprias abaixo. As autorizações de #45 e #47 seguem limitadas à homologação.
 
@@ -28,6 +28,8 @@ A #49 termina com a candidata em PR e as provas de homologação. Registrar sepa
 **Em paralelo** · conferir o [prazo de tarifas e a capacidade de inferência](operacao.md). Um limite financeiro pode interromper o piloto mesmo com a aplicação saudável.
 
 ## 3. Site, aplicativo online e login
+
+**Planejamento preparado em paralelo.** Ver [arquitetura e alterações necessárias](infraestrutura.md), [comparativo de preços e escala](custos-infra.md) e [critérios para entrada e volta](implantacao.md). A próxima entrega técnica proposta é validar o pacote Linux e a recuperação com dados sintéticos. O acesso privado pode ser ensaiado antes da conclusão do site. Sem contratar ou publicar por conta da proposta.
 
 O proprietário quer abrir o site, entrar no aplicativo e testar o acesso de ponta a ponta. Separar a página pública da área autenticada. O Mac fica destinado ao desenvolvimento na arquitetura futura. Homologação isolada e produção devem ter dados, acessos e integrações próprios.
 

@@ -33,6 +33,8 @@
 
 ## Orçamento e unidade de consumo
 
+O [orçamento de infraestrutura](custos-infra.md) separa a hospedagem da inferência, mensagens e programa de parceiros. Conferir disponibilidade, renovação do servidor e limite de canais. O [ensaio de recuperação](implantacao.md) descreve a proposta para o acesso online. As medidas ainda precisam ser comprovadas no destino.
+
 Referências **históricas do piloto** para conferir na instalação, sem renovar permissões. O [ADR 0038](../decisions/0038-livia-installation.md) distingue o teto superior legado da aprovação efetiva de até R$ 30. O planejamento registrou por mês 1.000 reservas de modelo, 1.000 submissões e alertas de 80% e 100% no fuso de São Paulo. A franquia do canal tem apuração própria. Usar os limites vigentes mais restritivos.
 
 Na Arquitetura C, 1.000 reservas comportariam no máximo 500 turnos simples de duas chamadas, ou 250 turnos de quatro, se todo o saldo fosse dedicado a esse fluxo e nenhum outro limite incidisse. Não vender esse número como mensagens garantidas. Reservas conservadoras, consumo confirmado, fatura e custo de atendimento são medidas distintas.
