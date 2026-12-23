@@ -40,6 +40,9 @@ class MigrationRequired(ValueError):
 
 
 class ChannelSettings(YCloudSettings):
+    v2_manager: str | None = Field(default=None, pattern=r"^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$")
+    v2_zone: str = "America/Sao_Paulo"
+    v2_schedule: Literal["external", "internal"] = "external"
     openai_reasoning_effort: Literal["low"] = "low"
     # An upgraded audience uses a new revision over the original financial ledger.
     ledger_owner: str | None = Field(default=None, repr=False, exclude=True)
@@ -113,7 +116,11 @@ class CompanyGate:
                 with self.lock:
                     if not self.permitted() or self.private_test:
                         raise GenerationFailure("channel_disabled")
-                    return generator.infer(wire, remaining_budget)
+                    if pilot.draft_authority.get() is None:
+                        return generator.infer(wire, remaining_budget)
+                # A granted draft has no submission authority. Keep the check at dispatch,
+                # release only for provider I/O and revalidate before using the result.
+                return generator.infer(wire, remaining_budget)
 
             def generate(inner, *args, **kwargs):
                 with self.lock:
@@ -177,6 +184,10 @@ def _settings(folder):
 
 
 def _valid(s):
+    if getattr(s, "v2_manager", None) and (
+        not s.installation_id or s.ycloud_operation_mode != "continuous"
+    ):
+        return False
     if s.ycloud_operation_mode == "continuous" and (
         s.monthly_brl is None or (not s.free_service_verified and not s.installation_id)
     ):
@@ -209,7 +220,7 @@ def _valid(s):
     )
 
 
-def admitted(state, sent):
+def admitted(state, sent, customer=None):
     now = datetime.now(UTC)
     s = state.store.settings
     if s.ycloud_operation_mode == "private":
@@ -225,8 +236,15 @@ def admitted(state, sent):
             or state.journal.audio_authorization
         ):
             return False
+        # An in-flight draft never blocks its customer's own correction or PARE.
+        # The outstanding durable reservation still excludes other model calls.
+        drafting = False
+        if customer and state.journal.unresolved and pilot.supervised(s):
+            item = state.journal.model_reservations.get(state.journal._last_model_identity, {})
+            drafting = getattr(state.store, "drafting", {}).get(item.get("identity")) == customer
         if s.installation_id and (
-            state.journal.paused
+            drafting
+            or state.journal.paused
             or state.journal.manual_only
             or (state.journal.unresolved and not pilot.supervised(s))
         ):
@@ -310,9 +328,14 @@ def create_gateway(root: Path, stores: dict):
                     customer_allowed=lambda customer, s=settings: pilot.includes(s, customer),
                     audio_enabled=lambda: False,
                 )
+                migrate = migrate_channel
+                if settings.v2_manager:
+                    from .desk import provision
+
+                    migrate = provision
                 child = create_ycloud_app(
                     settings,
-                    pg_dsn=provision_db(root / key, "channel", migrate_channel),
+                    pg_dsn=provision_db(root / key, "channel", migrate),
                     profile=store.profile,
                     gate=gate,
                 )
@@ -378,7 +401,9 @@ def create_gateway(root: Path, stores: dict):
                     state = channels[key].state
                     if not pilot.includes(s, event.customer_address) or sent is None:
                         continue
-                    accepted = await anyio.to_thread.run_sync(admitted, state, sent)
+                    accepted = await anyio.to_thread.run_sync(
+                        admitted, state, sent, event.customer_address
+                    )
                     if not accepted and pilot.supervised(s):
                         # Never silently acknowledge a concurrent transient reservation.
                         def unavailable(journal=state.journal, inbound=event, stamp=sent):

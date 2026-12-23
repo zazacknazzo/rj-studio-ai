@@ -116,11 +116,22 @@ def detach_delivered_appointment(db, customer, sender, now):
     ).rowcount
 
 
+def seal(db, query):
+    digest = sha256()
+    counts = {}
+    for name, n, signature in db.execute(query):
+        counts[name] = n
+        digest.update(name.encode() + b"\x00" + signature)
+    return digest.hexdigest(), counts
+
+
 class SealedChannel:
     def __init__(self, dsn, journal, settings, profile, gate):
         from .gateway import require_gate
 
         require_gate(profile, gate)
+        self.desk = None
+        self._active = None
         self.gate = gate
         self.settings = settings
         self.journal = journal
@@ -145,12 +156,7 @@ class SealedChannel:
         return self.gate.lock
 
     def _seal(self):
-        digest = sha256()
-        counts = {}
-        for name, n, signature in self.db.execute(self._query):
-            counts[name] = n
-            digest.update(name.encode() + b"\x00" + signature)
-        return digest.hexdigest(), counts
+        return seal(self.db, self._query)
 
     def initialize(self):
         with self.journal.lock:
@@ -182,6 +188,11 @@ class SealedChannel:
         # Same prepare/commit/checkpoint ordering as WahaConversationStore. The
         # journal is kept outside PostgreSQL. A missing checkpoint blocks boot.
         with self.journal.lock:
+            if self._active is not None:
+                # Only this lock holder can join the active transaction. Agenda
+                # writes, CRM promotion and receipt have one journal checkpoint.
+                yield self._active
+                return
             self.journal.refresh()
             after = None
             try:
@@ -200,7 +211,11 @@ class SealedChannel:
                         "SELECT binding FROM livia_channel"
                     ).fetchall() != [(self.binding,)]:
                         raise WahaSafetyError("database_restore_or_tamper")
-                    yield tx
+                    self._active = tx
+                    try:
+                        yield tx
+                    finally:
+                        self._active = None
                     if tx.aborted:
                         raise psycopg.Rollback()
                     if tx.changed:
@@ -301,10 +316,43 @@ def supports_audit(store, remote=None):
     )
 
 
-def channel_turn(store, generator, snapshot, context, message, deadline, eligible, *, intake=False):
+def channel_turn(
+    store, generator, snapshot, context, message, deadline, eligible, *, intake=False, claim=None
+):
+    from . import memory
+    from .agenda_chat import prepare
     from .turn import inputs
 
     last = None
+    args = inputs(snapshot, context, message, store.pg.gate.binding[0])
+    desk = getattr(store.pg, "desk", None)
+    token = None
+    if desk:
+        with store._connect() as db:
+            (mid,) = db.execute(
+                "SELECT id FROM messages WHERE provider='ycloud' "
+                "AND provider_message_id=? AND direction='inbound' AND recipient_address=?",
+                (message.provider_message_id, desk.channel),
+            ).fetchone()
+        if claim and desk.own_agenda:
+            # A suggestion never receives a claim. Only a current inbound can write.
+            with store.journal.lock, store.pg.fence():
+                proof = prepare(desk, claim, message, lambda: eligible(False))
+            if not proof:
+                return None, None
+            args["facts"]["agenda_proof"] = proof
+            intake = False
+        token = memory.enrich(desk, mid, args)
+        if token:
+            active = eligible
+
+            def valid(reserved):
+                if not active(reserved):
+                    return False
+                with store._connect() as db:
+                    return memory.unchanged(db, token)
+
+            eligible = valid
 
     def call(purpose, wire):
         nonlocal last
@@ -330,12 +378,14 @@ def channel_turn(store, generator, snapshot, context, message, deadline, eligibl
             raise
 
     result = run_turn(
-        **inputs(snapshot, context, message, store.pg.gate.binding[0]),
+        **args,
         call=call,
         source="real",
         current=lambda: eligible(False),
         intake=intake,
     )
+    if token:
+        result["care_snapshot"] = token
     return result, last
 
 
@@ -352,7 +402,7 @@ def audited_submission(store, db, provider_id, body):
     if call_key(identity, end) not in journal.credits:
         return False
     row = db.execute(
-        "SELECT t.payload FROM messages m JOIN livia_channel_traces t ON t.inbound_id=m.id "
+        "SELECT t.payload,m.id FROM messages m JOIN livia_channel_traces t ON t.inbound_id=m.id "
         "WHERE m.provider='ycloud' AND m.provider_message_id=? AND m.direction='inbound' "
         "AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.conversation_id=m.conversation_id "
         "AND n.direction='inbound' AND n.id>coalesce((SELECT max(member_id) "
@@ -361,6 +411,21 @@ def audited_submission(store, db, provider_id, body):
     ).fetchone()
     if not row:
         return False
+    desk = getattr(store.pg, "desk", None)
+    if desk:
+        from . import memory
+        from .agenda_chat import current_delivery
+
+        if desk.own_agenda:
+            if not current_delivery(db, row[1]):
+                return False
+        else:
+            check = db.execute(
+                "SELECT details::jsonb->'care_snapshot' FROM private_turns WHERE inbound=?",
+                (row[1],),
+            ).fetchone()
+            if not check or not memory.unchanged(db, check[0]):
+                return False
     trace = json.loads(row[0])
     return (
         trace.get("knowledge_version") == store.pg.profile.version
@@ -397,6 +462,11 @@ class ChannelResponder(MessageResponder):
         if claim.attempt_count != 1 or not claim.owner_token or not eligible(False):
             return self._hold(claim)
         reason = required(message.body)
+        desk = getattr(store.pg, "desk", None)
+        if desk and desk.own_agenda and reason == HandoffReason.APPOINTMENT_CHANGE:
+            from rj_studio_ai.livia_persona import LiviaPersona
+
+            reason = LiviaPersona().required_handoff_reason(message.body)
         if reason:
             return self._hold(claim, reason)
         if not supports_audit(store):
@@ -424,8 +494,18 @@ class ChannelResponder(MessageResponder):
             return self._hold(claim)
 
         result, metric = channel_turn(
-            store, self._generator, snapshot, context, message, deadline, eligible, intake=True
+            store,
+            self._generator,
+            snapshot,
+            context,
+            message,
+            deadline,
+            eligible,
+            intake=True,
+            claim=claim,
         )
+        if result is None:
+            return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
         self._record_metric(claim, metric, deadline)
         with store.journal.lock, store.pg.fence():
             if not eligible(False):
@@ -433,6 +513,8 @@ class ChannelResponder(MessageResponder):
             if deadline.work_budget() <= 0:
                 result.update(status="timeout", final=None)
             text = result["final"]
+            if desk and text and result["status"] == "approved":
+                desk.remember(claim.inbound_message_id, result)
             store.pg.trace(
                 store.journal.scope,
                 claim.inbound_message_id,

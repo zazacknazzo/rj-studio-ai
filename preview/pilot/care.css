@@ -315,6 +315,8 @@
   font-weight: 600;
 }
 .care-next > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 500;
   color: var(--muted);
 }

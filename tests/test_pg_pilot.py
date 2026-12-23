@@ -144,6 +144,11 @@ def salon(tmp_path, monkeypatch, request):
             config.write_text(
                 json.dumps(
                     dict(
+                        **(
+                            {"v2_manager": "ana@aurora.test", "v2_schedule": request.param}
+                            if getattr(request, "param", None) in ("internal", "external")
+                            else {}
+                        ),
                         supervised_pilot=not single,
                         installation_id="a" * 32,
                         monthly_brl=30,

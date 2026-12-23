@@ -105,7 +105,7 @@ function reception(ctx) {
     };
   }
   function conversation(c, id) {
-    return ctx.data.manager && c?.conversation
+    return (ctx.data.manager || ctx.data.reception) && c?.conversation
       ? `<a class="ag-link" data-chat="${id || ""}" href="#conversas/${encodeURIComponent(c.conversation)}">${icon("conversas")} Abrir conversa</a>`
       : "";
   }
@@ -124,7 +124,7 @@ function reception(ctx) {
     }
     show(
       "Ficha da cliente",
-      `<div class="ag-flow"><div class="ag-summary"><strong>${safe(c.name)}</strong><p>${safe(c.phone)}</p>${conversation(c, from)}${ctx.data.manager ? `<a class="ag-link" id="ag-crm" href="#clientes/${c.id}">${icon("clientes")} Ficha completa</a>` : ""}${ctx.data.manager && !c.conversation ? `<button class="ag-link" id="ag-link-chat">${icon("conversas")} Vincular conversa</button>` : ""}</div><div><h3>Preferências</h3><p>${safe(c.preferences || "Nenhuma preferência informada.")}</p>${ctx.data.manager ? '<button class="ag-link" id="ag-update">Editar ficha</button>' : ""}</div>${group("Próximos horários", visits.filter(future))}${group("Histórico", visits.filter((v) => !future(v)).reverse())}</div>`,
+      `<div class="ag-flow"><div class="ag-summary"><strong>${safe(c.name)}</strong><p>${safe(c.phone)}</p>${conversation(c, from)}${ctx.data.manager || ctx.data.reception ? `<a class="ag-link" id="ag-crm" href="#clientes/${c.id}">${icon("clientes")} Ficha completa</a>` : ""}${(ctx.data.manager || ctx.data.reception) && !c.conversation ? `<button class="ag-link" id="ag-link-chat">${icon("conversas")} Vincular conversa</button>` : ""}</div><div><h3>Preferências</h3><p>${safe(c.preferences || "Nenhuma preferência informada.")}</p>${ctx.data.manager || ctx.data.reception ? '<button class="ag-link" id="ag-update">Editar ficha</button>' : ""}</div>${group("Próximos horários", visits.filter(future))}${group("Histórico", visits.filter((v) => !future(v)).reverse())}</div>`,
       `<button id="ag-back">Voltar</button>${writable().length ? '<button class="primary" id="ag-book">Agendar</button>' : ""}`,
     );
     on("#ag-update", () => editCustomer(c));

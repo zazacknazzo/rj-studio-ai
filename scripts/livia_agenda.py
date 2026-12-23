@@ -181,6 +181,7 @@ def seed(client, post):
         add(
             "grant",
             email=handle + "@livia.local",
+            reception=handle == "recepcao",
             home=staff[0] if handle == "helena" else None,
             rights=[
                 dict(

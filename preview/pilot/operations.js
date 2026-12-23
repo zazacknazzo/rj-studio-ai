@@ -130,7 +130,7 @@ export function operate() {
   }
 
   const integrated = () =>
-    snapshot?.operational === true || snapshot?.rehearsal === true;
+    !snapshot?.connectedCare && (snapshot?.operational === true || snapshot?.rehearsal === true);
   let priority,
     recent,
     pendingRead = false;
@@ -501,8 +501,9 @@ export function operate() {
       .querySelector(".demo")
       .setAttribute("aria-label", "Minha conta · " + snapshot.company);
     document.querySelector(".demo").dataset.company = snapshot.company;
-    document.querySelector(".demo").innerHTML =
-      `<b>${safe(snapshot.company)}</b>${icon("usuarios")}`;
+    const account = document.querySelector(".demo");
+    account.dataset.access = snapshot.reception ? "Recepção" : "";
+    account.innerHTML = `<b>${safe(account.dataset.access || snapshot.company)}</b>${icon("usuarios")}`;
     document.title =
       (current?.name || pages[key]) + " · Lívia · " + snapshot.company;
     if (reception) {
@@ -932,6 +933,13 @@ export function operate() {
   function adopt({ observedAt, ...data }) {
     updated = observedAt;
     if (data.agenda) {
+      if (snapshot?.queue && !data.queue) {
+        // Drop open dialogs, drafts and cached CRM data when a grant is revoked.
+        dialog.close();
+        main.replaceChildren();
+        location.reload();
+        return;
+      }
       pages = data.restricted
         ? { agenda: "Agenda" }
         : {
@@ -940,7 +948,7 @@ export function operate() {
             conversas: "Conversas",
             pendencias: "Pendências",
             clientes: "Clientes",
-            ...standardPages,
+            ...(data.reception ? {} : standardPages),
           };
       document.body.classList.add("agenda-enabled");
       document.body.classList.toggle("care-enabled", Boolean(data.queue));
@@ -956,7 +964,7 @@ export function operate() {
   }
   async function loadQueue(next, generation) {
     if (
-      !(next.operational || next.rehearsal) ||
+      next.connectedCare || !(next.operational || next.rehearsal) ||
       !["inicio", "conexoes"].includes(route())
     )
       return false;

@@ -524,6 +524,11 @@ def read(company, member, query, *, reviewer=None, live=False):
                     windows.get(address, False),
                     supervised,
                 )
+                if getattr(store.pg, "desk", None) and data["reply_mode"] == "other":
+                    from .agenda import manager_access
+
+                    if manager_access(store.pg.desk, member):
+                        data.update(action="take", recover=True)
                 if (
                     getattr(journal, "suggestions_enabled", False)
                     and (not supervised or "catalog" in snapshot)

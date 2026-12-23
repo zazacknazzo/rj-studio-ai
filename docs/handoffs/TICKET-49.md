@@ -45,3 +45,29 @@ que referia serviço ausente. Repetir com a fila já integrada.
 
 Próximo CP integra o caminho do canal e recepção. Restam migração,
 evidência de tela, ensaio sem verba e verificação de CI.
+
+## CP3 · Mesa operacional e atualização pausada
+
+Base do checkpoint 7df2705. Um único banco selado por canal para CRM,
+Agenda, memória e Pendências. Entrada assinada e confirmação humana
+externa por padrão. Ver ADR 0045. O modo próprio é explícito e restrito
+à homologação. A conta de recepção exige concessão, independente dos
+direitos por agenda. Sugestão fora da seção crítica com revalidação.
+Migração aditiva pelo comando prepare-v2 somente com instalação pausada.
+
+Reexecução local com PostgreSQL, pgvector, Worker local, MiniLM e
+transporte capturado, 46/46 em 211,03 s.
+
+    python -m pytest -ra tests/test_agenda_independente.py tests/test_integracao49.py tests/test_luna_desk49.py tests/test_luna_draft49.py tests/test_memory_dialog49.py tests/test_agenda_dialog49.py
+
+Revisões destacadas, 8/8 de concorrência e revogação e 2/2 do navegador
+integrado em Chrome. Migração detectou o bloqueio já mantido pelo emissor,
+distinção entre pausa e revogação e dois destinatários distintos na massa
+anterior. Reexecução corrigida de upgrade, 1/1. A CI exige o núcleo novo
+em ci_agenda.sh. Rodar também com Playwright e Chrome instalados.
+
+    python -m pytest -ra tests/test_connected_browser49.py
+    bash scripts/ci_agenda.sh .venv/bin/python
+
+Restam prova final do Mac, matriz, ensaio isolado e CI do PR. Não usar
+chave nem serviço remoto. Sem autorização para gasto.

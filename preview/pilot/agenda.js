@@ -225,6 +225,7 @@ function calendar(chats) {
         data &&
         !next.manager &&
         (data.manager ||
+          (data.reception && !next.reception) ||
           data.staff.some(
             (p) =>
               !next.staff.some(
@@ -339,7 +340,7 @@ function calendar(chats) {
     });
     const writable = members.find((p) => p.write);
     const blocking = members.find((p) => p.block);
-    main.innerHTML = `<div class="ag-top"><h1>Agenda</h1>
+    main.innerHTML = `<div class="ag-top"><h1>${data.externalAgenda ? "Salon Soft · confirmação humana" : "Agenda"}</h1>
  <button id="ag-view" aria-label="Exibição da agenda" title="Exibição da agenda"><svg viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h8m5 0h5"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="13.5" cy="17" r="2.5"/></svg></button>
  <button id="ag-search" aria-label="Buscar cliente">${icon("search")}<span>Buscar cliente</span></button>
  ${data.manager ? `<button id="ag-team" aria-label="Gerenciar equipe">${icon("usuarios")}<span>Equipe</span></button>` : ""}

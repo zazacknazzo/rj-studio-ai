@@ -164,13 +164,21 @@ def observe(store, db, inbound):
         "INSERT INTO crm_processed VALUES(?) ON CONFLICT DO NOTHING RETURNING inbound", (inbound,)
     ).fetchone():
         return
+    # Only the private simulator has editorial drafts. Channel events
+    # already passed authenticated ingress and the audience check.
+    draft_filter = (
+        ""
+        if hasattr(store, "company_key")
+        else (" AND NOT EXISTS(SELECT 1 FROM private_drafts d WHERE d.conversation=c.id)")
+    )
     row = db.execute(
         """SELECT i.opaque_id, c.customer_address, m.body, m.created_at, a.zone
         FROM messages m JOIN conversations c ON c.id=m.conversation_id
         JOIN conversation_operation_ids i ON i.conversation_id=c.id
         CROSS JOIN agenda_control a
         WHERE m.id=? AND m.direction='inbound' AND m.recipient_address=?
-        AND NOT EXISTS(SELECT 1 FROM private_drafts d WHERE d.conversation=c.id)""",
+        """
+        + draft_filter,
         (inbound, store.channel),
     ).fetchone()
     if not row or is_waha_opt_out(row[2]) or not store._contact_number(row[1]):
@@ -345,7 +353,7 @@ def _cards(book):
 def snapshot(store, member):
     with store._connect() as db:
         book = agenda.Book(store, db, member)
-        agenda.allowed(book.manager)
+        agenda.allowed(book.care)
         return dict(
             customers=list(_cards(book).values()),
             fields=fields(db),
@@ -436,7 +444,10 @@ def _save_profile(book, form, row):
             kwargs = dict(conversation=row["conversation"])
         else:
             kwargs = dict(id=form.id, version=row["agendaVersion"])
-        book.customer(Customer(op="customer", key=form.key, **kwargs, **contact.model_dump()))
+        book.customer(
+            Customer(op="customer", key=form.key, **kwargs, **contact.model_dump()),
+            from_profile=True,
+        )
         db.execute("UPDATE agenda_control SET revision=revision+1")
     if row["kind"] != updated["kind"] and updated["kind"] != "customer" and (memory := _memory(db)):
         memory.unlink(db, form.id)
@@ -454,7 +465,9 @@ def execute(store, member, payload):
         raise HTTPException(422, "Confira os dados e o tamanho dos campos.") from None
     with store._connect() as db:
         book = agenda.Book(store, db, member, lock=True)
-        agenda.allowed(book.manager)
+        agenda.allowed(book.care)
+        if isinstance(form, Definition):
+            agenda.allowed(book.manager)
         previous = db.execute(
             "SELECT digest,target FROM crm_receipts WHERE actor=? AND operation=?",
             (book.actor, form.key),

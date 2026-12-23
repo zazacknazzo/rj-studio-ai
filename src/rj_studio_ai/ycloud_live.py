@@ -207,6 +207,26 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             if self.pg is not None:
                 self.pg.close()
 
+    def _get_or_create_inbound(self, connection, message, timestamp):
+        inbound = super()._get_or_create_inbound(connection, message, timestamp)
+        if self.pg and self.pg.desk:
+            from .livia_pg import crm
+
+            crm.observe(self.pg.desk, connection, inbound)
+        return inbound
+
+    def finalize_delivery(self, **kwargs):
+        if not self.pg or not self.pg.desk:
+            return super().finalize_delivery(**kwargs)
+        from .livia_pg import crm_leads
+        from .livia_pg.agenda_catalog import offers
+
+        with self._connect() as db:
+            applied = super().finalize_delivery(**kwargs)
+            if applied:
+                crm_leads.accepted(db, kwargs["delivery_id"], offers(self.pg.profile.edition))
+            return applied
+
     def suppress_unstarted_generations(self):
         """Pause/boot never revives old, unstarted Customer work on activation."""
         with self.journal.lock, self._connect() as c:
@@ -779,6 +799,11 @@ def create_ycloud_app(
         if pilot.supervised(s):
             witness.pilot_store = store
         store.initialize()  # Sealed store always boots paused.
+        if pg_dsn and getattr(s, "v2_manager", None):
+            from .livia_pg.desk import ChannelDesk
+
+            store.pg.desk = ChannelDesk(store)
+            store.pg.desk.initialize()
         if continuous:
             store.recover_finished_unknown_model()
     except BaseException:

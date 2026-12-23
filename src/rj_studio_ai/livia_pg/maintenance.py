@@ -30,9 +30,77 @@ def prepare(path):
     return settings, raw
 
 
+def upgrade(store):
+    """Add operational tables to an intact, idle, exclusively leased channel."""
+    from psycopg import sql
+
+    from . import desk, ycloud
+
+    j = store.journal
+    pg = store.pg
+    with j.lock:
+        j.refresh()
+        if (
+            not j.paused
+            or pg._active is not None
+            or not recovery.reconciled(store, store.witness.command("status"), activating=True)
+        ):
+            raise ValueError("pause_and_reconcile_first")
+        with store._connect() as db:
+            if pilot.blocked(db, j):
+                raise ValueError("resolve_deliveries_first")
+            if db.execute("SELECT to_regclass('public.care_tasks')").fetchone()[0]:
+                return False
+        name = pg.db.info.dbname
+        with cluster.owner(name) as db, db.transaction():
+            db.execute("SET LOCAL lock_timeout='5s'")
+            db.execute("SET LOCAL search_path=public")
+            # open_store_session already owns the exclusive advisory lock.
+            if not db.execute(
+                "SELECT 1 FROM pg_locks WHERE pid=%s AND locktype='advisory' "
+                "AND classid=0 AND objid=405261 AND granted",
+                (pg.db.info.backend_pid,),
+            ).fetchone():
+                raise ValueError("writer_lease_lost")
+            old = ycloud.seal_query(db)
+            if ycloud.seal(db, old)[0] != j.db_digest:
+                raise ValueError("seal_mismatch")
+
+            def originals():
+                return [row for row in db.execute(old) if row[0] != "#ddl"]
+
+            previous = originals()
+            desk.migrate(db)
+            if previous != originals():
+                raise ValueError("original_data_changed")
+            query = ycloud.seal_query(db)
+            digest, counts = ycloud.seal(db, query)
+            added = set(counts) - {row[0] for row in previous} - {"#ddl"}
+            if "care_tasks" not in added:
+                raise ValueError("schema_incomplete")
+            for table in added:
+                db.execute(
+                    sql.SQL("GRANT SELECT,INSERT,UPDATE,DELETE ON {} TO {}").format(
+                        sql.Identifier(table), sql.Identifier(name)
+                    )
+                )
+            db.execute(
+                sql.SQL("GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(
+                    sql.Identifier(name)
+                )
+            )
+            j.append(dict(kind="prepare", digest=digest))
+        pg._query = query
+        if pg._seal()[0] != digest:
+            raise ValueError("post_commit_mismatch")
+        j.append(dict(kind="checkpoint", digest=digest))
+        j._state()
+        return True
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["inspect", "transition", "renew"])
+    parser.add_argument("action", choices=["inspect", "transition", "renew", "prepare-v2"])
     parser.add_argument("--service-total", type=int)
     parser.add_argument("--review", type=Path)
     args = parser.parse_args()
@@ -48,7 +116,10 @@ def main():
         remote = store.witness.command("status")
         if not state.journal.paused or remote["active"] or remote["revoked"]:
             raise ValueError("pause_first")
-        if args.action == "renew":
+        if args.action == "prepare-v2":
+            upgrade(store)
+            print("Schema verified. Channel remains paused.")
+        elif args.action == "renew":
             recovery.renew_prices(store, args.review.read_bytes(), service_total=args.service_total)
         elif args.action == "transition":
             settings, raw = prepare(path)

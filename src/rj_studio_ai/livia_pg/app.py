@@ -2,7 +2,7 @@
 
 import fcntl
 import sqlite3
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import UTC, datetime
 from functools import partial
 from hashlib import sha256
@@ -20,7 +20,7 @@ from rj_studio_ai.livia_local.company_store import CompanyCapture, Settings
 from rj_studio_ai.livia_local.pipeline import Pump, execute
 from rj_studio_ai.persistence import PersistenceUnavailable
 
-from . import identity, inbox, manual, readiness, suggestions
+from . import agenda, desk, identity, inbox, manual, readiness, suggestions
 from .cluster import credentials, provision_db
 from .operation import intervene, overview, reviewed_intervention, serve_gateway
 from .simulation import Simulator
@@ -46,7 +46,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
     def migrate_company(db):
         migrate_private(db)
         if agenda_demo:
-            from . import agenda, agenda_chat, crm, memory, tasks
+            from . import agenda_chat, crm, memory, tasks
 
             agenda.migrate(db)
             agenda_chat.migrate(db)
@@ -91,7 +91,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
             dsn = provision_db(root, key, migrate_company)
             store = PgStore(dsn, root / key, key, "simulation-" + key, settings)
             try:
-                store.agenda_demo = agenda_demo
+                store.agenda_enabled = store.agenda_demo = agenda_demo
                 store.profile = Published(store, company["name"], create)
                 if create and company["paused"]:
                     store.pause(True, store.admission())
@@ -233,7 +233,12 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
             or pump.store.channel != "simulation-" + key
         ):
             raise HTTPException(503)
-        with pump.store.journal.lock, accounts._connect() as db:
+        live = desk.workspace(pump.store) if channels is not None else None
+        with (
+            live.journal.lock if live else nullcontext(),
+            pump.store.journal.lock,
+            accounts._connect() as db,
+        ):
             marker = root / ("pending-" + key)
             if marker.exists() or marker.is_symlink():
                 raise HTTPException(503)
@@ -254,12 +259,45 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                     ).fetchone()
 
                 request.state.inbox_expired = expired
-            if (
-                agenda_demo
-                and request.url.path not in ("/api/agenda", "/api/state")
-                and agenda.restricted(pump.store, member)
-            ):
+            target = live or pump.store
+            path = request.url.path
+            if path == "/api/action" and live:
                 raise HTTPException(403)
+            if (agenda_demo or live) and request.url.path != "/api/agenda":
+                path = request.url.path
+                if agenda.restricted(target, member):
+                    agenda.allowed(path == "/api/state")
+                else:
+                    reception = not agenda.manager_access(target, member)
+                    if reception:
+                        agenda.allowed(
+                            path
+                            in {
+                                "/api/state",
+                                "/api/crm",
+                                "/api/tasks",
+                                "/api/tasks/transfer",
+                                "/api/action",
+                                "/api/action/check",
+                                "/api/memory",
+                                "/api/real/inbox/action",
+                                "/api/real/inbox/reply",
+                                "/api/real/inbox/receipt",
+                                "/api/real/inbox/suggest",
+                            }
+                            or path.startswith("/api/memory/")
+                        )
+                    # Pin the destination account until a reassignment commits.
+                    if path in {"/api/state", "/api/tasks", "/api/tasks/transfer", "/api/action"}:
+                        operators = [
+                            r["email"]
+                            for r in db.execute(
+                                "SELECT email FROM accounts WHERE company=%s AND role='operator' "
+                                "AND active ORDER BY email FOR SHARE",
+                                (key,),
+                            )
+                        ]
+                        member = dict(member, operators=operators, reception=reception)
             yield (
                 pump.store,
                 dict(member, session=identity._token(request))
@@ -267,17 +305,25 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                 else member,
             )
 
-    if agenda_demo:
-        from . import agenda, assist, crm, memory, tasks
+    if agenda_demo or channels is not None:
+        from . import assist, crm, memory, tasks
 
-        agenda.install(app, access, accounts)
-        crm.install(app, access)
-        memory.install(app, access)
-        tasks.install(app, access)
+        @contextmanager
+        def desk_access(request, write=False):
+            with access(request, write) as (store, member):
+                target = store if agenda_demo else desk.workspace(store)
+                if not target:
+                    raise HTTPException(403)
+                yield target, member
+
+        agenda.install(app, desk_access, accounts)
+        crm.install(app, desk_access)
+        memory.install(app, desk_access)
+        tasks.install(app, desk_access)
 
         @app.post("/api/action/check")
         def check_capture(request: Request, command: StudioCommand):
-            if command.action != "manual":
+            if not agenda_demo or command.action != "manual":
                 raise HTTPException(409)
             with access(request, True) as (store, member), store._connect() as db:
                 row = db.execute(
@@ -307,6 +353,28 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
 
     def present(store, member, data):
         writable = member["role"] == "operator"
+        if agenda_demo and member.get("reception"):
+            # No budget, publication, diagnostic, or infrastructure metadata on the desk.
+            with store._connect() as db:
+                drafts = assist.private_chats(db)
+            data["chats"] = [c for c in data["chats"] if c["id"] not in drafts]
+            active = sum(c["control"] == "auto" for c in data["chats"])
+            data["counts"] = dict(active=active, paused=len(data["chats"]) - active)
+            assist.decorate(store, member, data["chats"])
+            queue = tasks.snapshot(store, member, data["chats"])
+            data["counts"]["pending"] = queue["count"]
+            return dict(
+                agenda=True,
+                reception=True,
+                opened=data.get("opened"),
+                writable=True,
+                queue=queue,
+                company=store.profile.name,
+                **{
+                    k: data[k]
+                    for k in ("observedAt", "chats", "counts", "ready", "admission", "paused")
+                },
+            )
         # This listener is the offline environment, never a credential or webhook API.
         with store._connect() as db:
             tokens_in, tokens_out = db.execute(
@@ -457,7 +525,8 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
     @app.get("/api/state")
     def state(request: Request):
         with access(request) as (store, member):
-            if agenda_demo and agenda.restricted(store, member):
+            live = desk.workspace(store) if channels is not None else None
+            if (agenda_demo or live) and agenda.restricted(live or store, member):
                 return dict(
                     agenda=True,
                     restricted=True,
@@ -466,7 +535,20 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                     chats=[],
                     observedAt=datetime.now(UTC),
                 )
+            if live and member.get("reception"):
+                return live.present(
+                    member,
+                    dict(
+                        operational=True,
+                        company=store.profile.name,
+                        observedAt=datetime.now(UTC),
+                        writable=True,
+                        reception=True,
+                    ),
+                )
             data = present(store, member, store.view())
+            if live:
+                return live.present(member, data)
             if agenda_demo:
                 data["agenda"] = True
             return data
@@ -499,7 +581,37 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
         @app.post("/api/real/inbox/suggest")
         def suggest(request: Request, form: suggestions.Request):
             with access(request, True) as (store, member):
-                return suggestions.create(store, member, form, request.state.inbox_expired)
+                channel = getattr(store, "external_channel", None)
+                if (
+                    not channel
+                    or not channel.state.store.pg
+                    or "catalog" not in channel.state.store.pg.get()
+                ):
+                    return suggestions.create(store, member, form, request.state.inbox_expired)
+
+            # A slow Responses request must not pin the company or account for its lifetime.
+            # Re-enter the ordinary role, company, session and agenda checks at every stage.
+            def expired():
+                try:
+                    with access(request, True) as (current, actor):
+                        return (
+                            current is not store
+                            or actor != member
+                            or current.external_channel is not channel
+                            or request.state.inbox_expired()
+                        )
+                except HTTPException:
+                    return True
+
+            return suggestions.create(store, member, form, expired, concurrent=True)
+
+        @app.post("/api/real/inbox/receipt")
+        def receipt(request: Request, form: manual.Reply):
+            with access(request, True) as (store, member):
+                live = desk.workspace(store)
+                if not live:
+                    raise HTTPException(403)
+                return manual.receipt(live.store, member, form)
 
         @app.post("/api/real/inbox/reply")
         def reception_reply(request: Request, form: manual.Reply):
@@ -609,6 +721,8 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                         command.confirmed,
                     )
                 if command.draft_revision is not None:
+                    if member.get("reception"):
+                        raise HTTPException(403)
                     if (
                         channels is not None
                         or rehearsal

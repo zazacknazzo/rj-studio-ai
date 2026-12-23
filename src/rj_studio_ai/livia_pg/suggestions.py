@@ -81,6 +81,22 @@ def inbound(db, identity):
     ).fetchone()
 
 
+def _key(store, db, data, profile):
+    ref = data["chat"]["id"]
+    care = None
+    if getattr(store.pg, "desk", None) is not None:
+        from . import memory
+
+        facts = memory.fingerprint(db, ref)
+        if not facts:
+            return None
+        revision, zone = db.execute("SELECT revision,zone FROM agenda_control").fetchone()
+        care = (facts, revision, zone)
+    return inbox.digest(
+        store.journal.scope, ref, data["fingerprint"], profile, store.journal.control_revision, care
+    )
+
+
 def offer(store, db, data, profile):
     from .turn import required
 
@@ -93,13 +109,9 @@ def offer(store, db, data, profile):
         or not pilot.includes(store.settings, row[2])
     ):
         return
-    key = inbox.digest(
-        store.journal.scope,
-        data["chat"]["id"],
-        data["fingerprint"],
-        profile,
-        store.journal.control_revision,
-    )
+    key = _key(store, db, data, profile)
+    if not key:
+        return
     cached = getattr(store, "suggestions", {}).get(data["chat"]["id"])
     if cached and cached["revision"] == key:
         data["suggestion"] = cached
@@ -107,9 +119,32 @@ def offer(store, db, data, profile):
         data["suggestible"] = key
 
 
-def draft(state, message, identity, *, expired, remote):
+def _source(store, db, row, data, key):
+    """Re-read the sealed thread, including phone replies, delivery state and handoff.
+
+    A write on another thread advances the database seal. It does not change this
+    customer's evidence. The store still checks the entire seal on every connection.
+    """
+    ref = data["chat"]["id"]
+    sender = store.settings.ycloud_phone
+    accepted = list(store.journal.manual_accepted.values())
+    query = inbox.Query(conversation=ref)
+    params = ([], sender, [row[2]], sender, ref, ref, sender, sender, accepted, sender)
+    if (
+        pilot.recipient(db, store.settings, ref) != row[2]
+        or inbound(db, data["latest"]) != row
+        or inbox.automation_state(db, ref)["revision"] != data["control"]["revision"]
+    ):
+        return False
+    fresh = inbox.history(db, query, params, False, None, False, None)
+    return (
+        fresh["chat"]["navigation"] == data["chat"]["navigation"]
+        and _key(store, db, fresh, store.pg.profile.version) == key
+    )
+
+
+def draft(state, message, identity, *, expired, remote, snapshot, current, revision):
     store = state.store
-    snapshot = store.pg.get()
     context = state.suggestion_context.build(
         inbound_message_id=identity, current_body=message.body, lock_timeout=3
     )
@@ -121,26 +156,26 @@ def draft(state, message, identity, *, expired, remote):
             return None
         version = snapshot["id"]
         journal = store.journal
-        revision = journal.control_revision
-        sealed = journal.db_digest
 
         def eligible(reserved):
-            journal.refresh()
-            return (
-                not expired()
-                and not journal.paused
-                and journal.suggestions_enabled
-                and journal.control_revision == revision
-                and journal.db_digest == sealed
-                and journal.unresolved == reserved
-                and recovery.installation_matches(store)
-                and store.pg.profile.version == context.knowledge_version == version
-            )
+            with journal.lock:
+                journal.refresh()
+                if (
+                    expired()
+                    or journal.paused
+                    or not journal.suggestions_enabled
+                    or journal.control_revision != revision
+                    or journal.unresolved != reserved
+                    or not recovery.installation_matches(store)
+                    or store.pg.profile.version != context.knowledge_version
+                    or context.knowledge_version != version
+                ):
+                    return False
+                with store._connect() as db:
+                    return not pilot.blocked(db, journal) and current(db)
 
-        # create() holds the journal lock from the signed cursor to cache insertion.
-        # Publication takes a separate lock and must be checked after every request.
         deadline = ExecutionDeadline.start(total_seconds=25)
-        token = pilot.draft_authority.set((store, message, revision, sealed))
+        token = pilot.draft_authority.set((store, message, revision, current))
         try:
             row, _ = channel_turn(
                 store, state.suggestion_generator, snapshot, context, message, deadline, eligible
@@ -160,7 +195,7 @@ def draft(state, message, identity, *, expired, remote):
     return final.reply_text
 
 
-def create(company, member, form, expired):
+def create(company, member, form, expired, *, concurrent=False):
     channel = getattr(company, "external_channel", None)
     if not channel or member["role"] != "operator":
         raise HTTPException(403)
@@ -171,29 +206,60 @@ def create(company, member, form, expired):
     try:
         data = inbox.read(company, member, inbox.Query(conversation=form.conversation), live=True)
         key = data.get("suggestible")
-        if not key or not data["active"] or data["cursor"] != form.cursor:
+        snapshot = store.pg.get()
+        revision = j.control_revision
+        running = store.drafting = getattr(store, "drafting", {})
+        if (
+            not key
+            or not data["active"]
+            or data["cursor"] != form.cursor
+            or (concurrent and "catalog" not in snapshot)
+        ):
             raise HTTPException(409)
         with store._connect() as db:
             row = inbound(db, data["latest"])
-        remote = store.witness.command("status")
-        if not remote.get("active") or not recovery.reconciled(store, remote) or expired():
+
+        def current(db):
+            return _source(store, db, row, data, key)
+
+        identity = logical_identity(row[1])
+        if identity in running:
             raise HTTPException(409)
+        running[identity] = row[2]
         token = institution.set(company.profile.name)
+        # Legacy generators do not have per-purpose revalidation. Keep their lock.
+        if concurrent:
+            j.lock.release()
         try:
+            remote = store.witness.command("status")
+            with j.lock:
+                j.refresh()
+                if not remote.get("active") or not recovery.reconciled(store, remote) or expired():
+                    raise HTTPException(409)
             text = draft(
                 state,
                 InboundMessage("ycloud", *row[1:]),
                 row[0],
                 expired=expired,
                 remote=remote,
+                snapshot=snapshot,
+                current=current,
+                revision=revision,
             )
         except (GenerationFailure, ConversationContextTooLarge):
             raise HTTPException(503, "suggestion_unavailable") from None
         finally:
+            if concurrent:
+                j.lock.acquire()
             institution.reset(token)
+            running.pop(identity)
             store.suggestion_version = getattr(store, "suggestion_version", 0) + 1
         if not text or not text.strip() or len(text) > 4000 or expired():
             return {"ready": False}
+        if concurrent:
+            with store._connect() as db:
+                if not current(db):
+                    return {"ready": False}
         cache = store.suggestions = getattr(store, "suggestions", {})
         cache.pop(form.conversation, None)
         if len(cache) >= 100:
