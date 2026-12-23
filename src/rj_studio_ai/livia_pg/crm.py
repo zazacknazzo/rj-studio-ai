@@ -236,9 +236,20 @@ def promote(db, conversation):
     return uuid4().hex, 1
 
 
-def relink(db, conversation, customer):
+def relink(book, form):
     """Explicit manager action. History stays on its owner. No fact transfer by phone."""
-    old = _linked(db, conversation)
+    db, customer = book.db, form.id
+    old = _linked(db, form.conversation)
+    cards = _cards(book)
+    agenda.allowed(cards[customer]["kind"] == "customer")
+    source = cards.get(old)
+    # CP9 links anonymous conversations with no previous profile. A changed
+    # provisional card requires explicit review of both sides of the link.
+    if source and (source["kind"] != "customer" or source["identityReview"]):
+        conflict("Confira a classificação e a titular da conversa antes de vincular.")
+    reviewed = form.sourceId or form.sourceVersion or (source and source["version"] != 1)
+    if reviewed and (not source or form.sourceId != old or form.sourceVersion != source["version"]):
+        conflict("O contato da conversa mudou. Confira a ficha antes de vincular.")
     if not old:
         return
     if memory := _memory(db):

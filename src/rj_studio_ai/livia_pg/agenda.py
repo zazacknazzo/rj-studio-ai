@@ -408,7 +408,7 @@ class Book:
             conflict("Há fichas sem distinção suficiente. Confira os cadastros antes de vincular.")
         from . import crm
 
-        crm.relink(self.db, f.conversation, f.id)
+        crm.relink(self, f)
         return self.put("customers", f.id, dict(old, conversation=f.conversation, version=version))
 
     def customer(self, f):
@@ -467,7 +467,8 @@ class Book:
         return old
 
     def save_visit(self, visit, description):
-        previous = self.state["visits"].get(visit["id"], {}).get("items", [])
+        old = self.state["visits"].get(visit["id"])
+        previous = old["items"] if old else []
         entry = dict(
             at=self.now.isoformat(),
             actor=self.actor,
@@ -478,7 +479,7 @@ class Book:
         visit["version"] += 1
         from . import crm_leads
 
-        crm_leads.scheduled(self.db, visit)
+        crm_leads.scheduled(self.db, visit, old)
         return self.put("visits", visit["id"], visit)
 
     def status(self, f):

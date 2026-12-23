@@ -256,6 +256,8 @@ function calendar(chats) {
         draw();
         if (initial) showCurrentTime();
         const [, target, ref] = location.hash.split("/");
+        if (ref && ["visita", "marcar"].includes(target))
+          history.replaceState(null, "", "#agenda");
         if (
           ref &&
           target === "visita" &&

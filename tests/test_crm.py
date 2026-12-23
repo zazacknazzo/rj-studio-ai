@@ -155,6 +155,37 @@ def test_company_fields_leads_and_versioned_privacy(crm_company):
         write(c, "profile", 403, **data)
 
 
+@pytest.mark.parametrize("operation", ["cancel", "reassign"])
+def test_new_callback_survives_changes_to_previous_visit(crm_company, operation):
+    root, password, (staff, _), day, _ = crm_company
+    with client(root) as c:
+        login(c, MANAGER, password)
+        original = post(c, "customer", **CLIENT)["result"]["id"]
+        write(c, "lead", customer=original, service="cut", stage="interest")
+        booking = dict(day=day, items=[dict(staff=staff, service="cut", start=790)])
+        visit = post(c, "visit", customer=original, **booking)["visits"][0]
+        new = write(
+            c,
+            "lead",
+            customer=original,
+            service="cut",
+            stage="requested",
+            action="Ligar sobre outro corte",
+            due=day,
+        )["customers"][0]["leads"][0]
+        (task,) = Reception(c).state()["queue"]["items"]
+        if operation == "cancel":
+            post(c, "status", id=visit["id"], version=1, status="cancelled")
+        else:
+            other = post(c, "customer", **dict(CLIENT, name="Renata Luz"))["result"]["id"]
+            post(c, "visit", id=visit["id"], version=1, customer=other, **booking)
+        cards = {row["id"]: row for row in read(c)["customers"]}
+        fresh, previous = cards[original]["leads"]
+        assert fresh == new and not fresh["visit"]
+        assert previous["stage"] == ("cancelled" if operation == "cancel" else "lost")
+        assert Reception(c).state()["queue"]["items"] == [task]
+
+
 def test_classification_link_and_third_party(crm_company):
     root, password, _, _, _ = crm_company
     with client(root) as c:
@@ -165,10 +196,19 @@ def test_classification_link_and_third_party(crm_company):
         a, b = read(c)["customers"]
         assert a["id"] == customer and not a["leads"] and not b["leads"]
         assert b["provisional"] and b["conversation"] == chat
+        (pending,) = demo.state()["queue"]["items"]
+        link = dict(id=customer, version=1, conversation=chat, sourceId=b["id"])
         write(c, "profile", id=b["id"], version=1, kind="supplier")
         assert read(c)["customers"][1]["kind"] == "supplier"
+        assert demo.state()["queue"]["count"] == 0
+        write(c, "link", 409, **link, sourceVersion=2)
         write(c, "profile", id=b["id"], version=2, kind="customer")
-        write(c, "link", id=customer, version=1, conversation=chat)
+        (restored,) = demo.state()["queue"]["items"]
+        assert restored["id"] == pending["id"] and restored["status"] == "open"
+        write(c, "link", 409, **link, sourceVersion=1)
+        post(c, "link", 409, **link, sourceVersion=1)
+        write(c, "link", 409, id=customer, version=1, conversation=chat)
+        write(c, "link", **link, sourceVersion=3)
         (linked,) = read(c)["customers"]
         assert linked["id"] == customer and linked["conversation"] == chat
         assert not demo.agenda()["visits"]
@@ -259,6 +299,12 @@ def test_dedup_relink_and_opt_out(crm_company):
         rows = demo.state()["queue"]["items"]
         assert len([r for r in rows if r["kind"] == "lead"]) == 1
         assert not any(r["status"] == "open" and r["kind"] == "lead" for r in rows)
+        (latest,) = read(c)["customers"]
+        version = latest["version"]
+        for index, kind in enumerate(["personal", "customer"]):
+            write(c, "profile", id=customer, version=version + index, kind=kind)
+            rows = demo.state()["queue"]["items"]
+            assert next(r for r in rows if r["id"] == task["id"])["status"] == "done"
         demo.send("PARE", chat, hold=True)
         assert all(
             r["kind"] == "manual" or r["status"] != "open" for r in demo.state()["queue"]["items"]

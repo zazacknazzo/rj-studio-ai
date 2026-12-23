@@ -1,14 +1,20 @@
 import { safe } from "./ui.js";
 import { format, time } from "./agenda-grid.js";
 
-function recent(data, c) {
+export function recent(data, c) {
+  const staff = (v) =>
+    data.staff.find((s) => s.id === v.items[0].staff)?.name || "";
   const last = data.visits
     .filter((v) => v.customer === c.id && v.status !== "cancelled")
-    .sort((a, b) => a.day.localeCompare(b.day) || a.start - b.start)
+    .sort(
+      (a, b) =>
+        a.day.localeCompare(b.day) ||
+        a.start - b.start ||
+        (staff(a) > staff(b) ? 1 : staff(a) < staff(b) ? -1 : 0),
+    )
     .at(-1);
   if (!last) return "Sem visitas registradas";
-  const professional = data.staff.find((s) => s.id === last.items[0].staff);
-  return `${format(last.day)} · ${time(last.start)} · ${professional.name}`;
+  return `${format(last.day, { day: "numeric", month: "short", year: "numeric" })} · ${time(last.start)} · ${staff(last)}`;
 }
 
 export function label(data, c) {
@@ -105,6 +111,8 @@ export function linkConversation(ctx, c, back) {
           id: c.id,
           version: c.version,
           conversation: chat.id,
+          sourceId: chat.customer,
+          sourceVersion: chat.customerVersion,
         })
       )
         back();

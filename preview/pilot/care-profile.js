@@ -46,7 +46,7 @@ function memoryRows(items) {
         (
           m,
         ) => `<button class="care-record" data-care="memory" data-key="${m.id}">
-    <span><small>${s(m.title)} · ${day(m.recorded_at)}</small><b>${s(m.value)}</b><small>${s(m.confidence)} · ${m.state === "inactive" ? "Desativada" : m.allowed ? "Disponível para a Lívia" : "Somente equipe"}</small></span>${icon("right")}</button>`,
+    <span><small>${s(m.title)} · ${m.visit?.day ? "Visita realizada em " + day(m.visit.day) : day(m.recorded_at)}</small><b>${s(m.value)}</b><small>${s(m.confidence)} · ${m.state === "inactive" ? "Desativada" : m.allowed ? "Disponível para a Lívia" : "Somente equipe"}</small></span>${icon("right")}</button>`,
       )
       .join("") || "<p>Nenhuma memória disponível.</p>"
   );
@@ -84,17 +84,7 @@ function memories(target, p, data, current) {
           ? "Resultados para a conversa"
           : "Busca apenas por texto.";
       viewed = { id: p.id, rows: r.results };
-      out.innerHTML = memoryRows(
-        r.results.map((hit) =>
-          hit.visit
-            ? {
-                ...hit,
-                title:
-                  hit.title + " · Visita realizada em " + day(hit.visit.day),
-              }
-            : hit,
-        ),
-      );
+      out.innerHTML = memoryRows(r.results);
     } catch (err) {
       if (current() && ticket === seq) note.textContent = explain(err);
     }
@@ -112,6 +102,7 @@ export function memoryAction(person, key, reload) {
         <div class="decision"><button data-back autofocus>Voltar</button><button class="danger" data-change="delete">Excluir memória</button></div>`
         : `<form class="stack"><label>Informação<textarea required maxlength="240" rows="3" ${active ? "" : "readonly"}>${s(m.value)}</textarea></label>
         <dl class="care-facts">${text("Origem", m.source)}${text("Registrada em", day(m.recorded_at))}${text("Validade", day(m.expires_at))}${text("Confiança", m.confidence)}</dl>
+        ${m.visit?.id ? `<a class="care-link" href="#agenda/visita/${encodeURIComponent(m.visit.id)}" data-visit>${icon("agenda")}Ver visita de ${day(m.visit.day)}</a>` : ""}
         <div class="care-choices">${
           active
             ? `<button type="button" data-change="${m.allowed ? "restrict" : "allow"}">${m.allowed ? "Restringir à equipe" : "Permitir uso pela Lívia"}</button>
@@ -121,6 +112,9 @@ export function memoryAction(person, key, reload) {
         <button type="button" class="danger" data-remove>Excluir</button></div>
         <div class="decision"><button type="button" data-action="close">Fechar</button>${active ? '<button type="submit" class="primary">Salvar correção</button>' : ""}</div></form>`,
     );
+    dialog
+      .querySelector("[data-visit]")
+      ?.addEventListener("click", () => dialog.close());
     const change = async (action) => {
       const box = dialog.querySelector("textarea");
       const payload = {

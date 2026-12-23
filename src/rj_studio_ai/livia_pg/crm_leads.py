@@ -104,28 +104,33 @@ def public(lead, visits):
         lead = dict(lead, stage=stage, action="", due=None)
     return dict(
         lead,
-        priority=REASONS[lead["stage"]],
+        priority="Substituída por outra oportunidade"
+        if lead.get("superseded")
+        else REASONS[lead["stage"]],
         actionVersion=lead.get("actionVersion", lead["version"]),
     )
 
 
-def scheduled(db, visit):
+def scheduled(db, visit, old):
     # Bind only the beneficiary, never the phone owner or the person who made the request.
     customer = visit["customer"]
     services = {i["service"] for i in visit["items"]}
-    opened = active(db, customer)
+    # Changing a previous visit's status, time or notes cannot consume a
+    # subsequent callback for the same service. Only new pairings qualify.
+    before = {i["service"] for i in old["items"]} if old and old["customer"] == customer else set()
+    if old and old["customer"] == customer and services == before:
+        return
     for (item,) in db.execute("SELECT body FROM crm_leads WHERE body->>'visit'=?", (visit["id"],)):
         if item["service"] not in services or item["customer"] != customer:
             # A fresh request may already exist for this service. Keep its history distinct.
-            stage = "lost" if item["service"] in opened else item["stage"]
+            if item["service"] in active(db, item["customer"]):
+                item.update(stage="lost", superseded=True)
             put(
                 db,
-                dict(
-                    item, visit=None, stage=stage, version=item["version"] + 1, action="", due=None
-                ),
+                dict(item, visit=None, version=item["version"] + 1, action="", due=None),
             )
-    for key, item in opened.items():
-        if key in services:
+    for key, item in active(db, customer).items():
+        if key in services - before:
             put(db, dict(item, visit=visit["id"], version=item["version"] + 1))
 
 

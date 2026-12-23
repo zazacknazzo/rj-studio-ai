@@ -8,7 +8,6 @@ import {
   explain,
   feedback,
   modal,
-  route,
 } from "./ui.js";
 import { editProfile, editField, editLead, linkProfile } from "./crm-forms.js";
 import { customerDetail, memoryAction } from "./care-profile.js";
@@ -82,7 +81,8 @@ export function desk(refresh) {
     offline = false,
     busy = false,
     notice = "",
-    focusBack;
+    focusBack,
+    returnLink;
   let people,
     byChat,
     chats,
@@ -112,6 +112,15 @@ export function desk(refresh) {
     );
   }
   function draft(chat) {
+    const old = drafts.get(chat.id);
+    if (
+      old &&
+      !old.text &&
+      !old.uncertain &&
+      old.base !== chat.review &&
+      old.dismiss !== chat.suggestion?.revision
+    )
+      drafts.delete(chat.id);
     if (!drafts.has(chat.id))
       drafts.set(chat.id, { text: "", own: false, base: chat.review });
     return drafts.get(chat.id);
@@ -327,7 +336,7 @@ export function desk(refresh) {
   }
   function taskPill(t) {
     return `<button class="care-task" data-care="task" data-key="${t.id}">
-    ${i(t.kind === "photo" ? "photo" : "pendencias")}<span><b>${s(t.reason)}</b><small>${s(t.action)} · ${s(t.owner || "Equipe")} · ${t.due === q.today ? "Hoje" : day(t.due)}</small></span>${i("mais")}</button>`;
+    ${i(t.kind === "photo" ? "photo" : "pendencias")}<span><b>${s(t.reason)}</b><small>${t.status === "open" ? s(t.action) : t.status === "done" ? "Resolvida" : "Encerrada"} · ${s(t.owner || "Equipe")} · ${t.due === q.today ? "Hoje" : day(t.due)}</small></span>${i("mais")}</button>`;
   }
   function controls(chat) {
     if (!chat.action) return "";
@@ -340,8 +349,9 @@ export function desk(refresh) {
   function composer(chat) {
     const d = draft(chat),
       blocked = modes[chat.reply_mode];
-    if (blocked) return `<p class="care-warning">${s(blocked)}</p>`;
-    const stale = d.own && d.base !== chat.review;
+    if (blocked)
+      return `<div class="care-compose"><p class="care-warning">${s(blocked)}</p>${d.text ? `<label>Seu rascunho<textarea readonly>${s(d.text)}</textarea></label>` : ""}</div>`;
+    const stale = d.own && d.text && d.base !== chat.review;
     const suggest =
       !d.own && chat.suggestion && d.dismiss !== chat.suggestion.revision;
     const content = suggest ? chat.suggestion.text : d.text;
@@ -350,7 +360,7 @@ export function desk(refresh) {
     ${d.uncertain ? `<p class="care-warning" role="alert">Envio sem confirmação. Confira o histórico. ${act("check", "Conferir envio")}</p>` : ""}
     <div class="care-editor ${suggest ? "suggested" : ""}">
     ${suggest ? `<div class="care-caption"><b>${i("edit")}Sugestão da Lívia</b>${act("edit", "Editar")}${act("dismiss", "", "close", 'aria-label="Dispensar sugestão"')}</div>` : ""}
-    <div class="care-input"><textarea id="care-text" rows="1" maxlength="1000" aria-label="Mensagem para ${s(chat.name)}" placeholder="Escreva uma mensagem" ${busy ? "readonly" : ""}>${s(content)}</textarea>
+    <div class="care-input"><textarea id="care-text" rows="1" maxlength="1000" aria-label="Mensagem para ${s(chat.name)}" placeholder="Escreva uma mensagem" ${busy || d.uncertain ? "readonly" : ""}>${s(content)}</textarea>
     ${act("send", "", "send", `class="care-send" aria-label="Enviar resposta" ${!chat.can_reply || busy || stale || d.uncertain || !content.trim() ? "disabled" : ""}`)}</div></div>
     <div class="care-hint"><span>${chat.reply_mode === "take" ? "Assuma a conversa para responder." : suggest ? "Digite para começar outra mensagem." : "Somente nesta demonstração."}</span>
     ${act("simulate", "Simular mensagem")}</div></div>`;
@@ -363,7 +373,7 @@ export function desk(refresh) {
     ${tasks.length ? `<div class="care-tasks">${tasks.map(taskPill).join("")}</div>` : ""}
     ${
       !c
-        ? `<div class="care-history care-internal"><h2>${s(tasks[0]?.action || "Tarefa interna")}</h2><p>${s(p.summary || p.preferences || "Esta ficha ainda não tem conversa vinculada.")}</p>${tasks[0] ? act("task", "Ver tarefa", "pendencias", `data-key="${tasks[0].id}" class="care-primary"`) : ""}</div>`
+        ? `<div class="care-history care-internal"><h2>${s(tasks[0] && tasks[0].status !== "open" ? "Histórico da tarefa" : tasks[0]?.action || "Tarefa interna")}</h2><p>${s(p.summary || p.preferences || "Esta ficha ainda não tem conversa vinculada.")}</p>${tasks[0] ? act("task", "Ver tarefa", "pendencias", `data-key="${tasks[0].id}" class="care-primary"`) : ""}</div>`
         : `
     <div class="care-history" tabindex="0" aria-label="Histórico da conversa">
     ${story
@@ -391,6 +401,7 @@ export function desk(refresh) {
   function capture() {
     if (!active) return;
     for (const node of main.querySelectorAll("[data-scroll],.care-history")) {
+      if (!node.clientHeight) continue;
       const id = node.dataset.scroll || "thread:" + selected;
       positions.set(id, {
         top: node.scrollTop,
@@ -478,7 +489,7 @@ export function desk(refresh) {
         <div class="care-items" data-scroll="${page}-${st.filter}">${grouped(rows, st)}</div>
       </section>
       <section class="care-detail" aria-label="${p ? s(name(p)) : "Seleção"}">
-        ${detail ? `<div class="care-mobile">${link("#" + page, titles[page], "back")}</div>` : ""}
+        ${detail ? `<div class="care-mobile">${returnLink?.to === location.hash ? link(returnLink.href, returnLink.title, "back") : link("#" + page, titles[page], "back")}</div>` : ""}
         ${detail && p ? (clients ? customerDetail({ p, badge, q, tab: profileTab, act, link, chat: c, tasks: ts, version, current: () => version === epoch && active }) : thread(p, c, ts)) : blank(selected ? "Este registro mudou" : "Selecione uma pessoa", selected ? "Volte à lista para conferir." : "O histórico aparecerá aqui.")}
       </section>
     </div>`;
@@ -507,10 +518,10 @@ export function desk(refresh) {
     const move = page !== key || target !== id;
     if (move) {
       capture();
-      if (page === "clientes" && target !== id) profileTab = "Resumo";
+      if (key === "clientes" && id && states.clientes?.selected !== id)
+        profileTab = "Resumo";
+      if (returnLink?.to !== location.hash) returnLink = null;
 
-      if (page === "clientes" && key === "pendencias" && id)
-        states.pendencias = { query: "", filter: "today" };
       active = false;
       notice = "";
     }
@@ -532,6 +543,16 @@ export function desk(refresh) {
     if (!id && small.matches) states[page].selected = null;
     active = true;
     render();
+    if (move && selected && !small.matches) {
+      const chosen = main.querySelector(".care-items .is-current");
+      const list = main.querySelector(".care-items");
+      if (chosen && list) {
+        const cell = chosen.getBoundingClientRect(),
+          box = list.getBoundingClientRect();
+        if (cell.top < box.top || cell.bottom > box.bottom)
+          chosen.scrollIntoView({ block: "nearest" });
+      }
+    }
     if (move && !id && focusBack) {
       const el = $('[data-cell="' + CSS.escape(focusBack) + '"]');
       el?.focus({ preventScroll: true });
@@ -578,7 +599,8 @@ export function desk(refresh) {
        create
          ? `<label>Cliente<select name="customer" required autofocus>${opt("", "Escolha uma cliente")}${peopleList.map((x) => opt(x.id, name(x) + " · " + x.phone, p?.id)).join("")}</select></label>
       <label>O que precisa ser feito?<textarea name="reason" required maxlength="240" rows="2"></textarea></label>`
-         : `<p>${s(name(p))} · ${s(task.action)}</p>`
+         : `<p>${s(name(p))} · ${s(task.action)}</p>
+         ${canEdit && task.kind === "photo" ? '<p>Foto simulada. Registre a avaliação nas anotações internas da ficha.</p><button type="button" data-evaluate>Registrar avaliação na ficha</button>' : ""}`
      }
      ${
        create || canEdit
@@ -596,6 +618,11 @@ export function desk(refresh) {
     );
     const form = dialog.querySelector("form"),
       key = uid();
+    form.querySelector("[data-evaluate]")?.addEventListener("click", () => {
+      dialog.close();
+      editProfile(context(), p);
+      dialog.querySelector('[name="note"]')?.focus();
+    });
     form.onsubmit = async (e) => {
       e.preventDefault();
       if (busy) return;
@@ -620,7 +647,12 @@ export function desk(refresh) {
       try {
         await request("tasks", args);
         dialog.close();
-        announce("Tarefa atualizada.");
+        announce(create ? "Tarefa criada." : "Tarefa atualizada.");
+        if (create && page === "pendencias") {
+          states[page].filter = values.due > q.today ? "later" : "today";
+          states[page].query = "";
+          location.hash = launch("pendencias", values.customer);
+        }
         await refresh();
       } catch (err) {
         feedback(err.detail || explain(err), dialog);
@@ -668,7 +700,7 @@ export function desk(refresh) {
       const result = await request("action", op);
       success = true;
       if (action === "manual") drafts.delete(chat.id);
-      if (action === "take" && d.own && d.base === revision)
+      if (action === "take" && d.own && d.base === revision && !d.uncertain)
         d.base = result.chats.find((x) => x.id === chat.id)?.review;
       if (action === "customer" && !chat && location.hash === previous) {
         const fresh = result.chats.find((x) => x.id === result.opened);
@@ -761,6 +793,7 @@ export function desk(refresh) {
     if (e.target.id === "care-text") {
       const c = currentChat(),
         d = draft(c);
+      if (!d.text) d.base = c.review;
       d.text = e.target.value;
       d.own = true;
       autosize();
@@ -777,6 +810,20 @@ export function desk(refresh) {
   });
   main.addEventListener("click", async (e) => {
     if (!active) return;
+    const cross = e.target.closest(".care-detail a.care-link");
+    if (
+      cross &&
+      !cross.closest(".care-mobile") &&
+      selected &&
+      small.matches &&
+      /^#(clientes|conversas|pendencias)\//.test(cross.hash)
+    ) {
+      returnLink = {
+        to: cross.hash,
+        href: launch(page, selected),
+        title: titles[page],
+      };
+    }
     const cell = e.target.closest("[data-cell]");
     if (cell) {
       focusBack = cell.dataset.cell;
@@ -840,28 +887,28 @@ export function desk(refresh) {
         d.base = chat.review;
         return render();
       case "check": {
+        const pending = d.uncertain;
+        if (!pending) return;
+        busy = true;
+        render();
         try {
+          const receipt = await request("action/check", pending);
+          if (receipt.captured) {
+            drafts.delete(chat.id);
+            announce("Resposta confirmada no histórico.");
+          } else {
+            d.uncertain = null;
+            notice =
+              "Não há confirmação desta resposta. Confira o histórico antes de enviar.";
+          }
           await refresh();
         } catch {
           offline = true;
+        } finally {
+          busy = false;
           render();
-          return;
         }
-        const latest = chats.get(chat.id);
-        if (
-          latest?.messages.some(
-            (m) => m.author === "Você" && m.text === d.uncertain.text,
-          )
-        )
-          drafts.delete(chat.id);
-        else if (latest?.review === d.uncertain.review) {
-          d.uncertain = null;
-          notice =
-            "Nenhuma resposta encontrada. Revise seu texto antes de enviar.";
-        } else
-          notice =
-            "Confira a resposta no histórico antes de escrever novamente.";
-        return render();
+        return;
       }
       case "take":
       case "resolve":

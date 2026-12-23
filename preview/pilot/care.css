@@ -977,7 +977,7 @@ dialog .care-choices button {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-dialog .care-form label.ag-check {
+dialog :is(.care-form, .stack) label.ag-check {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1043,4 +1043,13 @@ dialog:has(.care-form) .decision {
 }
 .care .care-record:last-child {
   border-bottom: none;
+}
+
+body:has(main.care) #notice:not(:empty) {
+  top: 12px;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translateX(-50%);
+  pointer-events: none;
 }

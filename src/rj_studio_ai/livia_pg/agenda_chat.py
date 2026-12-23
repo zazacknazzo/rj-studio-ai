@@ -285,7 +285,9 @@ def _identity(body):
     if re.search(r"\bd[aeo] ", _plain(name)) and not re.search(r"\bmeu nome e ", _plain(body)):
         return None
     if re.search(
-        r"\b(nao|mas|se|ou|e|para|talvez|sim|pode|cancelar|quero|mim|confirmo)\b", _plain(name)
+        r"\b(nao|mas|se|ou|e|para|talvez|sim|pode|cancelar|quero|mim|confirmo|"
+        r"cliente|fornecedora?|aqui|dele|dela|mae|pai|irmao?|filh[ao]|amig[ao]|uma?)\b",
+        _plain(name),
     ):
         return None
     return name

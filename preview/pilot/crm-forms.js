@@ -1,3 +1,4 @@
+import { recent } from "./agenda-link.js";
 import {
   announce,
   dialog,
@@ -372,11 +373,13 @@ export function editLead(ctx, person, lead) {
   update();
 }
 
-export function linkProfile(ctx, person) {
+export async function linkProfile(ctx, person) {
   const list = ctx.crm.customers.filter(
     (p) => p.kind === "customer" && !p.conversation && !p.provisional,
   );
-  const describe = (p) => `${p.name || "Sem nome"} · ${p.phone}`;
+  const refs = new Map();
+  const describe = (p) =>
+    [p.name || "Sem nome", p.phone, refs.get(p.id)].filter(Boolean).join(" · ");
   modal(
     "Vincular ficha",
     `<div class="stack">
@@ -386,6 +389,19 @@ export function linkProfile(ctx, person) {
   );
   const box = dialog.querySelector("[data-options]");
   const search = dialog.querySelector("input");
+  box.setAttribute("role", "status");
+  box.textContent = "Conferindo visitas da Agenda…";
+  try {
+    const data = await request("agenda");
+    if (!box.isConnected || !dialog.open) return;
+    for (const item of list) refs.set(item.id, recent(data, item));
+  } catch (err) {
+    if (box.isConnected && dialog.open) {
+      box.innerHTML = `<p>${safe(explain(err))}</p><button type="button">Tentar novamente</button>`;
+      box.querySelector("button").onclick = () => linkProfile(ctx, person);
+    }
+    return;
+  }
   const clean = (text) =>
     text
       .toLowerCase()
@@ -417,6 +433,8 @@ export function linkProfile(ctx, person) {
       () => ({
         payload: {
           op: "link",
+          sourceId: person.id,
+          sourceVersion: person.version,
           id: target.id,
           version: target.version,
           conversation: person.conversation,

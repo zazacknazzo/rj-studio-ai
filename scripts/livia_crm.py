@@ -256,6 +256,32 @@ def populate(store):
                 due=(today + timedelta(days=delta)).isoformat(),
             ),
         )
+    # Include a completed errand so the history is useful on first launch.
+    chats = store.view()["chats"]
+    tasks.snapshot(
+        store,
+        actor,
+        chats,
+        tasks.Change(
+            op="create",
+            key=uuid4().hex,
+            customer=cards[14]["id"],
+            reason="Conferir o horário da prova de penteado",
+            owner="Recepção",
+            due=today.isoformat(),
+        ),
+    )
+    row = next(
+        t
+        for t in tasks.snapshot(store, actor, chats)["items"]
+        if t["customer"] == cards[14]["id"] and t["kind"] == "manual"
+    )
+    tasks.snapshot(
+        store,
+        actor,
+        chats,
+        tasks.Change(op="done", key=uuid4().hex, id=row["id"], version=row["version"]),
+    )
     (ROOT / "complete").touch()
 
 

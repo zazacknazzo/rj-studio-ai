@@ -234,7 +234,16 @@ def test_ambiguous_weekday_and_beneficiary_are_not_names_or_selections():
     ):
         assert _third_party(_plain(text), [dict(name="Corte")])
     assert not _third_party("horario de corte amanha", [dict(name="Corte")])
-    assert not _identity("Sou irmã da Maria")
+    for declaration in (
+        "Sou irmã da Maria",
+        "Sou cliente antiga",
+        "Sou de Salvador",
+        "Sou nova aqui",
+        "Sou a mãe dela",
+        "Eu sou uma cliente",
+    ):
+        assert not _identity(declaration)
+    assert _identity("Sou Ana Silva") == "Ana Silva"
     assert _identity("Meu nome é Ana da Silva") == "Ana da Silva"
 
 

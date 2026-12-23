@@ -212,7 +212,11 @@ def _sync(db, people, chats, now):
     for person in people.values():
         chat = chats.get(person["conversation"])
         if chat:
-            chat.update(customer=person["id"], name=person["name"] or chat["name"])
+            chat.update(
+                customer=person["id"],
+                customerVersion=person["version"],
+                name=person["name"] or chat["name"],
+            )
         if person["kind"] == "customer":
             for task in _signals(person, chat, now):
                 wanted[task["source"]] = task
@@ -220,16 +224,24 @@ def _sync(db, people, chats, now):
         if source not in rows:
             _save(db, task, "Criada", now)
             rows[source] = task
-        elif rows[source]["status"] == "open":
+        else:
             row = rows[source]
+            # An identity review or accidental reclassification temporarily
+            # hides a source. Restore it only if the very same signal still
+            # exists, never if somebody has already resolved the task.
+            restore = row["status"] == "cancelled" and row.pop("awaitingIdentity", False)
+            if restore:
+                row["status"] = "open"
+            if row["status"] != "open":
+                continue
             changed = {
                 key: task[key]
                 for key in ("customer", "reason", "action", "urgent", "kind")
                 if row[key] != task[key]
             }
-            if changed:
+            if changed or restore:
                 row.update(changed)
-                _save(db, row, "Pedido atualizado", now)
+                _save(db, row, "Cadastro conferido" if restore else "Pedido atualizado", now)
     for source, row in rows.items():
         if row["status"] != "open" or row["kind"] == "manual" or source in wanted:
             continue
@@ -238,6 +250,8 @@ def _sync(db, people, chats, now):
         # Resolution ends an episode. A new request gets a new source.
         resolved = chat and (chat.get("issue") or {}).get("resolved") and source.startswith("chat:")
         row["status"] = "done" if resolved else "cancelled"
+        if not resolved and p and (p["kind"] != "customer" or p.get("identityReview")):
+            row["awaitingIdentity"] = True
         _save(db, row, "Resolvida na conversa" if resolved else "Sem ação pendente", now)
     return {r["id"]: r for r in rows.values() if r["customer"] in people}
 

@@ -104,3 +104,37 @@ reativação após erro de classificação, formulários acessíveis, abertura
 privada pelo Finder, galeria e provas no Mac. Reproduzir na cópia de testes
 
     LIVIA_PG_PORT=56448 LIVIA_PG_TEST=1 LIVIA_SEMANTIC_TEST=1 .venv/bin/python -m pytest -ra tests/test_memory*.py tests/test_agenda_assist.py tests/test_care_tasks.py
+
+## CP5 · Identidade, visitas e cópia privada do Mac
+
+CP4 verificado em b89f4d684af83a24eb3a7f256ddef83c88a4915c. Revisão
+independente reproduziu perda do retorno comercial ao cancelar visita antiga,
+erro ao trocar titular e ocultação indevida da tarefa após corrigir classificação.
+Corrigidas associações de serviço e pessoa, restauração limitada a sinal ainda
+ativo e revisão da origem do vínculo nos dois formulários. Série CRM 8/8,
+outras três verificações focadas passaram (14 não selecionadas). Reproduzido
+e corrigido “Sou cliente antiga” como nome. Ruff, formatação, pip check,
+sintaxe JS e assinatura ad hoc passaram. Em andamento repetição ampliada e
+CI. Sem chamada paga, mudanças de instalação comercial ou envio externo.
+
+Chrome no banco de desenvolvimento confirmou foto → anotação, seta após
+assumir, perda de resposta após commit, indisponibilidade antes do commit com
+texto idêntico, preservação do rascunho, resolver com pausa, criar e resolver
+tarefa agrupada, memória → visita, retorno em celular. O roteiro inicial buscou
+o motivo secundário na linha da cliente. A conferência correta é na lista
+agrupada de tarefas do detalhe. Abertura após criação passou a focar essa
+cliente. Inspeção independente com axe-core 4.11.1 em 67 estados sem alertas,
+incluindo formulários e 320 × 405, teclado em Chrome e WebKit e árvore de
+acessibilidade. Sem VoiceOver, teclado físico de celular ou provedor pago.
+
+Atalho Lívia V2.app preparado em outputs da sessão. Instalação nova em
+Library/Application Support/Livia-CRM-47 da conta macOS, portas exclusivas
+4247 e 56449, Chrome temporário. Os dois processos foram parados e reabertos
+pelo lançador. Digest dos cadastros, fila, visitas, memórias e mensagens igual,
+45 fichas, 55 visitas, 7 conversas, 7 memórias, 7 oportunidades, 10 pessoas
+hoje, 6 sugestões, 12 tarefas abertas e uma resolvida. Nunca reinstalar sobre
+essa pasta. Pendentes galeria, inspeção final, abertura visível e CI do PR.
+Para reproduzir a verificação no Mac sem alterar a massa, com o usuário local
+
+    cd "$(osascript -e 'POSIX path of (path to library folder from user domain)')Application Support/Livia-CRM-47"
+    PYTHONPATH=src .venv/bin/python scripts/open_crm.py --verify
