@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from rj_studio_ai.livia_pg import agenda, app, cluster
 
-ROOT = cluster.ROOT / "agenda-45"
+ROOT = Path.home() / "Library/Application Support/Livia-Agenda-45/agenda-45"
 PORT = 4245
 MENU = [
     ("corte", "Corte", 30, 95),
@@ -251,8 +251,11 @@ if __name__ == "__main__":
         initialize()
     if not (ROOT / "ready").exists():
         raise SystemExit("Inicialização incompleta. Preserve a pasta e confira o diagnóstico.")
+    demo = app.create_app(ROOT, agenda_demo=True)
+    if not demo.state.pumps:
+        raise SystemExit("Empresa indisponível. Verifique o banco e a pasta privada do Mac.")
     uvicorn.run(
-        app.create_app(ROOT, agenda_demo=True),
+        demo,
         host="127.0.0.1",
         port=PORT,
         access_log=False,

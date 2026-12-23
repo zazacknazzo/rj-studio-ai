@@ -1,0 +1,422 @@
+import { main, icon, safe, request, announce, explain } from "./ui.js";
+import {
+  grid,
+  avatar,
+  format,
+  offset,
+  time,
+  minutes,
+  entries,
+} from "./agenda-grid.js";
+import { team } from "./agenda-team.js";
+import { reception } from "./agenda-visit.js";
+function calendar() {
+  const media = matchMedia("(max-width:759px)");
+  const root = document.createElement("dialog");
+  root.className = "ag-dialog";
+  root.setAttribute("aria-labelledby", "ag-title");
+  document.body.append(root);
+  let active = false,
+    data,
+    day,
+    filter,
+    week = false,
+    top = 0,
+    left = 0,
+    drag,
+    busy = false,
+    online = false,
+    pending,
+    gen = 0,
+    selected,
+    back,
+    loading = false,
+    focusKey;
+  const $ = (s) => main.querySelector(s);
+  const ctx = {
+    root,
+    show,
+    close: () => root.close(),
+    time,
+    minutes,
+    safe,
+    save,
+    get data() {
+      return data;
+    },
+    get day() {
+      return day;
+    },
+    go,
+    remember(id) {
+      back = id;
+    },
+  };
+  const desk = reception(ctx);
+  function show(title, body, footer = "") {
+    root.innerHTML = `<div class="ag-heading"><h2 id="ag-title">${safe(title)}</h2><button aria-label="Fechar">${icon("close")}</button></div><div class="ag-body">${body}</div><div role="alert" class="ag-error"></div><div class="ag-footer">${footer}</div>`;
+    root.querySelector(".ag-heading button").onclick = () => root.close();
+    if (!root.open) root.showModal();
+    root
+      .querySelector("[autofocus],.ag-heading button")
+      ?.focus({ preventScroll: true });
+    root.querySelector("[autofocus]")?.focus();
+  }
+  root.oncancel = (e) => {
+    if (busy) e.preventDefault();
+  };
+  root.onclose = () => {
+    if (!root.open) {
+      root.replaceChildren();
+      pending = null;
+      restoreFocus();
+    }
+  };
+  root.onclick = (e) => {
+    if (
+      !busy &&
+      e.target === root &&
+      e.clientX < root.getBoundingClientRect().left
+    )
+      root.close();
+  };
+  function notice(message, alternatives = [], choose) {
+    const box = root.querySelector(".ag-error");
+    if (!box) return;
+    box.innerHTML = safe(message);
+    if (choose && alternatives.length) {
+      box.insertAdjacentHTML(
+        "beforeend",
+        `<div>${alternatives.map((a) => `<button>${format(a.day)} · ${time(a.start)}</button>`).join("")}</div>`,
+      );
+      box
+        .querySelectorAll("button")
+        .forEach((b, i) => (b.onclick = () => choose(alternatives[i])));
+    }
+  }
+  async function save(payload, choose) {
+    if (busy) return false;
+    const hash = JSON.stringify(payload);
+    if (pending?.hash !== hash) pending = { hash, key: crypto.randomUUID() };
+    busy = true;
+    gen++;
+    root.inert = true;
+    try {
+      const update = await request("agenda", { ...payload, key: pending.key });
+      data = update;
+      online = true;
+      if (payload.op === "visit") {
+        day = payload.day;
+        week = false;
+        selected = update.result.id;
+        if (filter && !payload.items.some((i) => i.staff === filter))
+          filter = payload.items[0].staff;
+      }
+      root.close();
+      pending = null;
+      if (active) {
+        draw();
+        if (payload.op === "visit") reveal(selected);
+      }
+      announce(
+        {
+          visit: payload.id ? "Visita atualizada." : "Agendamento salvo.",
+          block: "Horário bloqueado.",
+          unblock: "Horário liberado.",
+          customer: "Ficha salva.",
+        }[payload.op] || "Alterações salvas.",
+      );
+      return true;
+    } catch (e) {
+      notice(
+        e.conflict?.message || e.detail || explain(e),
+        e.conflict?.alternatives,
+        choose,
+      );
+      return false;
+    } finally {
+      root.inert = false;
+      busy = false;
+    }
+  }
+  function capture() {
+    const el = $(".ag-scroll");
+    if (el) {
+      top = el.scrollTop;
+      left = el.scrollLeft;
+    }
+    if (main.contains(document.activeElement))
+      focusKey = document.activeElement.dataset.focus;
+  }
+  function restoreFocus() {
+    if (active && focusKey && !root.open)
+      main
+        .querySelector(`[data-focus="${CSS.escape(focusKey)}"]`)
+        ?.focus({ preventScroll: true });
+  }
+  function go(d, staff) {
+    capture();
+    day = d;
+    week = false;
+    filter = staff || "";
+    top = left = 0;
+    root.close();
+    draw(false);
+  }
+  function reveal(id) {
+    const el = $(`[data-visit="${CSS.escape(id)}"]`);
+    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (el) focusKey = el.dataset.focus;
+  }
+  async function refresh() {
+    if (!active || loading || busy || drag || document.hidden) return;
+    const seq = gen;
+    loading = true;
+    try {
+      const next = await request("agenda");
+      if (!active || seq !== gen || drag) return;
+      if (
+        !online ||
+        data?.revision !== next.revision ||
+        data?.now !== next.now ||
+        data?.publication !== next.publication ||
+        JSON.stringify(data?.staff) !== JSON.stringify(next.staff)
+      ) {
+        if (!day) {
+          day = next.today;
+          filter = next.home || (media.matches ? next.staff[0]?.id : "");
+        }
+        if (filter && !next.staff.some((p) => p.id === filter)) filter = "";
+        data = next;
+        online = true;
+        draw();
+        if (back) {
+          const id = back;
+          back = null;
+          desk.details(id);
+        }
+      }
+    } catch (e) {
+      if (!active || seq !== gen) return;
+      online = false;
+      if (data) {
+        $(".ag-note").textContent = "Sem conexão · tentando reconectar…";
+        return;
+      }
+      main.innerHTML =
+        '<div class="ag-loading">Não foi possível abrir a agenda. <button>Tentar novamente</button></div>';
+      $("button").onclick = refresh;
+    } finally {
+      loading = false;
+    }
+  }
+  function draw(keep = true) {
+    if (!active || !data) return;
+    if (keep) capture();
+    const mobile = media.matches;
+    const members = data.staff.filter((p) => !filter || p.id === filter);
+    const list = mobile && !filter;
+    const title = format(day, {
+      weekday: mobile ? "short" : "long",
+      day: "numeric",
+      month: mobile ? "short" : "long",
+      year: mobile ? undefined : "numeric",
+    });
+    const writable = members.find((p) => p.write);
+    const blocking = members.find((p) => p.block);
+    main.innerHTML = `<div class="ag-top"><h1>Agenda</h1>
+ <button id="ag-search" aria-label="Buscar cliente">${icon("search")}<span>Buscar cliente</span></button>
+ ${data.manager ? `<button id="ag-team" aria-label="Gerenciar equipe">${icon("usuarios")}<span>Equipe</span></button>` : ""}
+ ${blocking ? `<button id="ag-block" title="Bloquear horário" aria-label="Bloquear horário"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></button>` : ""}
+ ${writable ? `<button class="primary" id="ag-new" aria-label="Novo agendamento">${icon("add")}<span>Novo agendamento</span></button>` : ""}</div>
+ <div class="ag-tools"><button id="ag-today">Hoje</button><button id="ag-prev" aria-label="Voltar">${icon("back")}</button><button id="ag-next" aria-label="Avançar">${icon("right")}</button>
+ <button id="ag-date">${title}${icon("agenda")}</button>
+ <select aria-label="Filtrar equipe" id="ag-filter"><option value="">Toda a equipe</option>${data.staff.map((p) => `<option value="${p.id}" ${filter === p.id ? "selected" : ""}>${safe(p.name)}</option>`).join("")}</select>
+ <div class="ag-switch"><button aria-pressed="${!week}">Dia</button><button aria-pressed="${week}">Semana</button></div></div>
+ ${mobile ? `<div class="ag-people"><button data-p="" aria-pressed="${!filter}">${icon("usuarios")}Todos</button>${data.staff.map((p, i) => `<button data-p="${p.id}" aria-pressed="${filter === p.id}">${avatar(p, i)}${safe(p.name.split(" ")[0])}</button>`).join("")}</div>` : ""}
+ <div class="ag-note" role="status"></div><div class="ag-scroll"></div>`;
+    const sc = $(".ag-scroll");
+    if (members.length) grid(sc, data, day, members, week, mobile, list);
+    else
+      sc.innerHTML = `<p class="ag-loading">${data.manager ? "Cadastre profissionais em Equipe para começar." : "Nenhuma agenda atribuída. Fale com a gerência."}</p>`;
+    sc.scrollTop = top;
+    sc.scrollLeft = left;
+    const press = (s, f) => {
+      const b = $(s);
+      if (b) b.onclick = f;
+    };
+    const move = (d) => {
+      day = d;
+      draw();
+    };
+    press("#ag-prev", () => move(offset(day, week ? -7 : -1)));
+    press("#ag-next", () => move(offset(day, week ? 7 : 1)));
+    press("#ag-today", () => move(data.today));
+    press("#ag-date", () => {
+      show(
+        "Escolher data",
+        `<label>Data<input type="date" min="1900-01-01" max="9998-12-31" value="${day}" required></label>`,
+        '<button class="primary">Ver agenda</button>',
+      );
+      const el = root.querySelector("input");
+      root.querySelector(".primary").onclick = () => {
+        if (el.reportValidity()) {
+          root.close();
+          move(el.value);
+        }
+      };
+      el.showPicker?.();
+    });
+    $("#ag-filter").onchange = (e) => go(day, e.target.value);
+    main
+      .querySelectorAll("[data-p]")
+      .forEach((b) => (b.onclick = () => go(day, b.dataset.p)));
+    main.querySelectorAll(".ag-switch button").forEach(
+      (b, i) =>
+        (b.onclick = () => {
+          week = !!i;
+          top = left = 0;
+          draw(false);
+        }),
+    );
+    press("#ag-search", () => desk.search());
+    press("#ag-team", () => team(ctx));
+    press("#ag-block", () =>
+      team(ctx, "block", {
+        staff: blocking.id,
+        day,
+        start: blocking.start,
+        end: blocking.start + 60,
+      }),
+    );
+    press("#ag-new", () => {
+      const taken = entries(data, day, writable);
+      let t = Math.max(
+        day === data.today ? Math.ceil(data.now / 15) * 15 : 0,
+        writable.start,
+      );
+      while (
+        t < writable.end &&
+        taken.some((e) => e.start < t + 30 && e.end > t)
+      )
+        t += 15;
+      desk.create(writable.id, t >= writable.end ? writable.start : t);
+    });
+    sc.onclick = (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      const d = b.dataset;
+      focusKey = d.focus;
+      if (d.visit) {
+        selected = d.visit;
+        desk.details(d.visit);
+      } else if (d.day) go(d.day, filter || (mobile ? members[0]?.id : ""));
+      else if (d.unblock)
+        team(
+          ctx,
+          "block",
+          data.blocks.find((x) => x.id === d.unblock),
+        );
+      else if (d.slot) {
+        const p = members.find((x) => x.id === b.parentElement.dataset.staff);
+        if (p.write) desk.create(p.id, +d.slot);
+        else
+          team(ctx, "block", {
+            staff: p.id,
+            day,
+            start: +d.slot,
+            end: +d.slot + 30,
+          });
+      }
+    };
+    main.querySelectorAll("button,select").forEach((b) => {
+      const d = b.dataset;
+      d.focus =
+        b.id ||
+        [
+          d.visit,
+          d.item,
+          d.slot,
+          b.parentElement.dataset.staff,
+          d.day,
+          d.unblock,
+          d.p,
+          b.textContent,
+        ].join("/");
+    });
+    if (mobile)
+      $("[data-p][aria-pressed=true]")?.scrollIntoView({
+        inline: "nearest",
+        block: "nearest",
+      });
+    sc.ondragstart = (e) => {
+      const b = e.target.closest("[data-visit]");
+      if (!b) return;
+      drag = { id: b.dataset.visit, n: +b.dataset.item };
+      e.dataTransfer.setData("text/plain", "Visita");
+      e.dataTransfer.effectAllowed = "move";
+    };
+    function clear() {
+      sc.querySelector(".ag-preview")?.remove();
+    }
+    sc.ondragend = () => {
+      clear();
+      drag = null;
+    };
+    sc.ondragover = (e) => {
+      if (!drag) return;
+      const col = e.target.closest(".ag-col");
+      clear();
+      drag.to = null;
+      if (!col) return;
+      const p = members.find((x) => x.id === col.dataset.staff);
+      if (!p.write) return;
+      e.preventDefault();
+      const unit = +col.dataset.unit;
+      const t =
+        Math.floor((e.clientY - col.getBoundingClientRect().top) / unit / 15) *
+          15 +
+        Number(col.dataset.first);
+      const ghost = document.createElement("div");
+      ghost.className = "ag-preview";
+      ghost.textContent = `${time(t)} · ${p.name}`;
+      ghost.style.top = `${(t - col.dataset.first) * unit}px`;
+      col.append(ghost);
+      drag.to = { staff: p.id, start: t };
+    };
+    sc.ondrop = (e) => {
+      e.preventDefault();
+      clear();
+      if (drag?.to) desk.move(drag.id, drag.n, drag.to);
+      drag = null;
+    };
+    if (selected)
+      sc.querySelectorAll(`[data-visit="${CSS.escape(selected)}"]`).forEach(
+        (el) => el.classList.add("chosen"),
+      );
+    restoreFocus();
+  }
+  media.onchange = () => draw();
+  setInterval(refresh, 3500);
+  document.addEventListener("visibilitychange", refresh);
+  return {
+    open() {
+      if (active) return;
+      active = true;
+      main.classList.add("ag-main");
+      main.innerHTML =
+        '<p class="ag-loading" role="status">Carregando horários…</p>';
+      online = false;
+      refresh();
+    },
+    leave() {
+      if (!active) return;
+      capture();
+      gen++;
+      active = false;
+      root.close();
+      main.classList.remove("ag-main");
+    },
+  };
+}
+export { calendar };

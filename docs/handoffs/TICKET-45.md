@@ -28,3 +28,14 @@ Script de demonstração sem canais. UI e provas visuais em andamento. Não copi
 Próxima execução no cluster dedicado após verificar a ponta e a exclusividade
 
     LIVIA_PG_PORT=56445 LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_agenda*.py
+
+## CP2 · Agenda integrada
+CP1 remoto 9c858e13a4e83f6ea132549f677490d98a7638e1 conferido. Grade, ficha, edição,
+equipe e permissões. Chrome real com emulação de 1366, 1440, 820, 390 e 320.
+O primeiro reinício recusou a testemunha com dois links no diretório sincronizado.
+Pasta privada migrada para Application Support/Livia-Agenda-45 e login revalidado,
+sem enfraquecer a verificação. Corrigidos relógio e alinhamento da ação principal.
+Em curso provas integradas, inspeção pós-ajustes, revisão independente e roteiro.
+Antes de retomar conferir ponta e reproduzir
+
+    LIVIA_PG_PORT=56445 LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_agenda_pg.py
