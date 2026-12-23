@@ -2,9 +2,15 @@
 
 [Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D26](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Em análise · [entrega #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49).** O executor registrou o [CP6](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/docs/handoffs/TICKET-49.md) com ensaio de modelos reais e saída capturada. A autorização paga foi consumida. Auditar sobre a ponta remota com os casos da [revisão anterior](estado.md#auditoria-independente-de-23122026) e novas conversas. Confrontar cada resposta com o que ficou gravado. Avaliar a interface no perfil Recepção.
+**Homologação privada · [entrega #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49).** O [CP6](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/docs/handoffs/TICKET-49.md) recebeu [revisão independente](estado.md#auditoria-da-candidata-50). A autorização do ensaio pago foi consumida.
 
 A #49 termina com a candidata em PR e as provas de homologação. Registrar separadamente o que ainda depende de testes externos. O site, o acesso online e a entrada no RJ têm etapas próprias abaixo. As autorizações de #45 e #47 seguem limitadas à homologação.
+
+## Reteste da candidata 50
+
+1. Reproduzir os [três casos da revisão](estado.md#auditoria-da-candidata-50) sem inferências pagas. Priorizar consentimento para a visita inteira, depois interesses no CRM e resposta a horário exato. Demonstrar cada falha antes da correção e conferir os efeitos persistidos após o ajuste em banco descartável. Preservar os controles da [revisão anterior](estado.md#auditoria-independente-de-23122026).
+2. Fixar o commit e rodar os testes de integração. Conferir que uma alteração de redação nunca repete uma ação. Comparar conversa, ficha, orçamentos, pendências e agenda após reentrega e reinício.
+3. Após autorização específica para novo uso pago, testar os dois Lunas em diálogos inéditos com saída capturada e avaliação humana da recepção. Separar resolução completa, naturalidade, fidelidade aos dados e encaminhamento correto. Se o código mudar, separar os resultados por revisão.
 
 ## 1. Revisar a interface com a operação completa
 
