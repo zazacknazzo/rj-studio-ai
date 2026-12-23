@@ -126,8 +126,8 @@ function reception(ctx) {
     );
     on("#ag-update", () => editCustomer(c));
     on("#ag-back", () => (from ? details(from) : search()));
-    on("[data-chat]", () => ctx.remember(from));
-    on("#ag-book", () => create(writable()[0].id, 780, id));
+    on("[data-chat]", () => ctx.remember({ customer: id }));
+    on("#ag-book", () => ctx.newBooking(id));
     root
       .querySelectorAll("[data-history]")
       .forEach((b) => (b.onclick = () => details(b.dataset.history)));
@@ -206,8 +206,7 @@ function reception(ctx) {
     const versions = new Map(ctx.data.staff.map((p) => [p.id, p.version]));
     const newClient = typeof d.customer === "object";
     const c = newClient ? null : client(d.customer);
-    const first = d.items[0];
-    const selected = person(first.staff);
+
     const statusOptions = Object.entries(status)
       .filter(([k]) => k !== "cancelled")
       .map(([k, v]) => option(k, v, d.status))
@@ -219,13 +218,13 @@ function reception(ctx) {
  <section id="ag-customer">${c ? row(c.name, c.phone, 'id="ag-other" aria-label="Trocar cliente"') : newClient ? `${contact(d.customer)}<button id="ag-other" type="button" class="ag-link">Buscar existente</button>` : finder()}</section>
  <div id="ag-items"></div>
  <button class="ag-link" id="ag-add" type="button">${icon("add")} Adicionar serviço</button>
- <div class="ag-cost" id="ag-total"></div>
+
  <label>Observação interna<textarea name="note" rows="2" maxlength="1000" placeholder="Só a equipe vê esta nota">${safe(d.note)}</textarea></label>
  <details ${d.sender || d.fit ? "open" : ""}><summary>Outras opções</summary>
  <label>Quem pediu o horário<select name="sender"><option value="">A própria cliente</option>${ctx.data.customers.map((x) => option(x.id, x.name + " · " + x.phone, d.sender)).join("")}</select></label>
  ${writable().some((p) => p.fit) ? `<label class="ag-check"><input type="checkbox" name="fit" ${d.fit ? "checked" : ""}> Autorizar encaixe excepcional com meu nome</label>` : ""}
- ${!original && selected?.block ? '<button class="ag-link" type="button" id="ag-instead">Bloquear este horário</button>' : ""}</details></form>`,
-      `<button id="ag-back">${original ? "Voltar" : "Fechar"}</button><button class="primary" form="ag-editor">${original ? "Revisar" : "Salvar agendamento"}</button>`,
+ ${!original && writable().some((p) => p.block) ? '<button class="ag-link" type="button" id="ag-instead">Bloquear este horário</button>' : ""}</details></form>`,
+      `<div class="ag-cost" id="ag-total"></div><button id="ag-back">${original ? "Voltar" : "Fechar"}</button><button class="primary" form="ag-editor">${original ? "Revisar" : "Salvar agendamento"}</button>`,
     );
     const form = $("#ag-editor");
     function sync() {
@@ -257,10 +256,10 @@ function reception(ctx) {
     on("#ag-back", () => (original ? details(original.id) : ctx.close()));
     on("#ag-instead", () =>
       team(ctx, "block", {
-        staff: first.staff,
+        staff: d.items[0].staff,
         day: form.elements.day.value,
-        start: first.start,
-        end: first.start + 30,
+        start: d.items[0].start,
+        end: d.items[0].start + 30,
       }),
     );
     function compute() {
@@ -325,6 +324,8 @@ function reception(ctx) {
     }
     function update() {
       const items = compute();
+      if ($("#ag-instead"))
+        $("#ag-instead").hidden = !person(d.items[0].staff)?.block;
       root.querySelectorAll(".ag-meta span").forEach((el, j) => {
         const i = items[j];
         el.textContent = i.minutes
@@ -391,7 +392,10 @@ function reception(ctx) {
       submit();
     };
     if (review && form.checkValidity()) submit();
+    else if (review)
+      $(".ag-error").textContent =
+        "Confira a habilitação e o horário de cada serviço antes de remarcar.";
   }
-  return { search, create, details, move };
+  return { search, create, details, move, profile };
 }
 export { reception };

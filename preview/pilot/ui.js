@@ -142,6 +142,8 @@ export function announce(message) {
 }
 
 const paths = {
+  running: "M12 3a9 9 0 1 0 9 9M12 7v5l4 2M17 3h4v4",
+  finished: "M2 12l5 5L18 6m-7 9 2 2 9-9",
   agenda: "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2m-8 3h2",
   empresas: "M4 21V4h10v17M14 10h6v11H2M8 9h2m-2 4h2m-2 4h2",
   usuarios:

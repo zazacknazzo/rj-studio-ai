@@ -26,8 +26,8 @@ const marks = {
   booked: "agenda",
   pending: "time",
   confirmed: "check",
-  active: "time",
-  done: "check",
+  active: "running",
+  done: "finished",
   missed: "close",
   cancelled: "close",
 };
@@ -114,7 +114,7 @@ function card(e, p, list = false) {
     v.items.every((i) => (i.staff === p.id ? p.write : true)) &&
     !["done", "missed"].includes(v.status);
   return `<button class="ag-event ${v.status} ${size}" data-visit="${v.id}" data-item="${n}" draggable="${drag}" aria-label="${safe(label)}" title="${safe(label)}">
- <span class="ag-line"><b>${safe(person)}</b>${v.items.length > 1 ? icon("conexoes") : ""}${icon(marks[v.status])}</span>
+ <span class="ag-line">${size === "brief" ? `<span>${time(e.start)}</span>` : ""}<b>${safe(person)}</b>${v.items.length > 1 ? icon("conexoes") : ""}${icon(marks[v.status])}</span>
  <span class="ag-service">${safe(e.resume ? "Retorno · " + name : name)}${list ? " · " + safe(p.name) : ""}</span>
  <span class="ag-range">${range}</span><span class="ag-state">${status[v.status]}</span></button>`;
 }
@@ -192,6 +192,12 @@ function grid(target, data, day, staff, week, mobile, list) {
       events.push({ start: first, end: p.start, reason: "Fechado" });
     if (p.end < last)
       events.push({ start: p.end, end: last, reason: "Fechado" });
+    let nextOpening = day >= data.today;
+    const shortest = Math.min(
+      ...p.skills
+        .filter((skill) => data.services.some((s) => s.id === skill.service))
+        .map((skill) => skill.minutes),
+    );
     for (let t = first; t < last; t += 15) {
       if (events.some((e) => e.start < t + 15 && e.end > t)) continue;
       free++;
@@ -202,6 +208,17 @@ function grid(target, data, day, staff, week, mobile, list) {
       b.style.top = px(t);
       b.ariaLabel = `${p.name} às ${time(t)}`;
       b.textContent = `+ ${time(t)}`;
+      if (
+        nextOpening &&
+        p.write &&
+        (day !== data.today || t >= data.now) &&
+        t + shortest <= p.end &&
+        !events.some((e) => e.start < t + shortest && e.end > t)
+      ) {
+        nextOpening = false;
+        b.classList.add("ag-open");
+        b.textContent = "+ " + time(t) + " livre";
+      }
       col.append(b);
     }
     for (const e of events) {
@@ -214,6 +231,11 @@ function grid(target, data, day, staff, week, mobile, list) {
         b.style.width = `calc(${100 / e.count}% - 4px)`;
       }
     }
+    // Keep tab order chronological even with short visits between empty slots.
+    for (const b of Array.from(col.children).sort(
+      (a, b) => parseFloat(a.style.top) - parseFloat(b.style.top),
+    ))
+      col.append(b);
     if (current) {
       const line = document.createElement("div");
       line.className = "ag-now";

@@ -1057,3 +1057,77 @@
     font-size: 14px;
   }
 }
+.ag-main .ag-slot.ag-open {
+  color: var(--pine);
+  font-size: 12px;
+  letter-spacing: 0.1px;
+  background: #f6fbf7;
+  box-shadow: inset 0 0 0 1px #d6ebdf;
+}
+.ag-main .ag-slot.ag-open:hover {
+  background: var(--mint);
+}
+.ag-list .ag-event .ag-service {
+  white-space: normal;
+}
+.ag-main .ag-event .ag-line {
+  line-height: 1.25;
+}
+.ag-main .ag-event[draggable="true"] {
+  cursor: grab;
+}
+.ag-main .ag-event[draggable="true"]:active {
+  cursor: grabbing;
+}
+@media (max-width: 759px) {
+  .ag-main .ag-slot.ag-open {
+    font-size: 14px;
+  }
+  .ag-error {
+    max-height: 30dvh;
+    overflow: auto;
+  }
+  .ag-dialog .ag-heading {
+    padding-block: 6px;
+  }
+}
+.ag-footer:has(#ag-total) {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ag-footer #ag-total {
+  width: 100%;
+  padding: 0;
+  gap: 4px;
+}
+.ag-dialog .ag-link[hidden] {
+  display: none;
+}
+.ag-main .brief .ag-line {
+  max-width: 72%;
+  gap: 4px;
+}
+.ag-main .brief .ag-line > span {
+  font-size: 11px;
+  font-weight: 500;
+}
+.ag-main .brief .ag-service {
+  flex: 1;
+  max-width: none;
+}
+.ag-main .ag-event.brief {
+  padding-inline: 6px;
+}
+.ag-main .ag-event.brief svg {
+  width: 12px;
+}
+@media (max-height: 570px) {
+  .ag-dialog .ag-heading,
+  .ag-dialog .ag-footer,
+  .ag-dialog .ag-error {
+    padding-block: 5px;
+  }
+  .ag-dialog .ag-error {
+    max-height: 22dvh;
+  }
+}

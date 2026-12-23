@@ -47,7 +47,7 @@ function calendar() {
     get day() {
       return day;
     },
-    go,
+    newBooking,
     remember(id) {
       back = id;
     },
@@ -57,6 +57,17 @@ function calendar() {
     root.innerHTML = `<div class="ag-heading"><h2 id="ag-title">${safe(title)}</h2><button aria-label="Fechar">${icon("close")}</button></div><div class="ag-body">${body}</div><div role="alert" class="ag-error"></div><div class="ag-footer">${footer}</div>`;
     root.querySelector(".ag-heading button").onclick = () => root.close();
     if (!root.open) root.showModal();
+    const viewport = window.visualViewport;
+    if (viewport && media.matches) {
+      const resize = () => {
+        root.style.height = viewport.height + "px";
+        root.style.top = viewport.offsetTop + "px";
+        root.querySelector(":focus")?.scrollIntoView({ block: "nearest" });
+      };
+      resize();
+      viewport.onresize = resize;
+      viewport.onscroll = resize;
+    }
     root
       .querySelector("[autofocus],.ag-heading button")
       ?.focus({ preventScroll: true });
@@ -67,6 +78,11 @@ function calendar() {
   };
   root.onclose = () => {
     if (!root.open) {
+      if (window.visualViewport) {
+        window.visualViewport.onresize = window.visualViewport.onscroll = null;
+        root.style.removeProperty("height");
+        root.style.removeProperty("top");
+      }
       root.replaceChildren();
       pending = null;
       restoreFocus();
@@ -154,10 +170,31 @@ function calendar() {
         .querySelector(`[data-focus="${CSS.escape(focusKey)}"]`)
         ?.focus({ preventScroll: true });
   }
-  function go(d, staff) {
+  function newBooking(customer) {
+    const team = data.staff.filter((p) => p.write);
+    const professional = team.find((p) => p.id === filter) || team[0];
+    if (!professional) return;
+    const taken = entries(data, day, professional);
+    const duration = Math.min(...professional.skills.map((s) => s.minutes), 30);
+    let start = Math.max(
+      day === data.today ? Math.ceil(data.now / 15) * 15 : 0,
+      professional.start,
+    );
+    while (
+      start < professional.end &&
+      taken.some((e) => e.start < start + duration && e.end > start)
+    )
+      start += 15;
+    desk.create(
+      professional.id,
+      start >= professional.end ? professional.start : start,
+      customer,
+    );
+  }
+  function go(d, staff, retainWeek = false) {
     capture();
     day = d;
-    week = false;
+    if (!retainWeek) week = false;
     filter = staff || "";
     top = left = 0;
     root.close();
@@ -176,6 +213,23 @@ function calendar() {
       const next = await request("agenda");
       if (!active || seq !== gen || drag) return;
       if (
+        data &&
+        !next.manager &&
+        (data.manager ||
+          data.staff.some(
+            (p) =>
+              !next.staff.some(
+                (s) =>
+                  s.id === p.id &&
+                  (!p.write || s.write) &&
+                  (!p.block || s.block),
+              ),
+          ))
+      ) {
+        root.close();
+        back = selected = null;
+      }
+      if (
         !online ||
         data?.revision !== next.revision ||
         data?.now !== next.now ||
@@ -193,13 +247,18 @@ function calendar() {
         if (back) {
           const id = back;
           back = null;
-          desk.details(id);
+          if (id.customer) desk.profile(id.customer);
+          else desk.details(id);
         }
       }
     } catch (e) {
       if (!active || seq !== gen) return;
       online = false;
-      if (data) {
+      if (e.message === "403") {
+        root.close();
+        data = back = selected = null;
+      }
+      if (data && $(".ag-note")) {
         $(".ag-note").textContent = "Sem conexão · tentando reconectar…";
         return;
       }
@@ -236,6 +295,8 @@ function calendar() {
  ${mobile ? `<div class="ag-people"><button data-p="" aria-pressed="${!filter}">${icon("usuarios")}Todos</button>${data.staff.map((p, i) => `<button data-p="${p.id}" aria-pressed="${filter === p.id}">${avatar(p, i)}${safe(p.name.split(" ")[0])}</button>`).join("")}</div>` : ""}
  <div class="ag-note" role="status"></div><div class="ag-scroll"></div>`;
     const sc = $(".ag-scroll");
+    if (!online)
+      $(".ag-note").textContent = "Sem conexão · tentando reconectar…";
     if (members.length) grid(sc, data, day, members, week, mobile, list);
     else
       sc.innerHTML = `<p class="ag-loading">${data.manager ? "Cadastre profissionais em Equipe para começar." : "Nenhuma agenda atribuída. Fale com a gerência."}</p>`;
@@ -267,10 +328,10 @@ function calendar() {
       };
       el.showPicker?.();
     });
-    $("#ag-filter").onchange = (e) => go(day, e.target.value);
+    $("#ag-filter").onchange = (e) => go(day, e.target.value, true);
     main
       .querySelectorAll("[data-p]")
-      .forEach((b) => (b.onclick = () => go(day, b.dataset.p)));
+      .forEach((b) => (b.onclick = () => go(day, b.dataset.p, true)));
     main.querySelectorAll(".ag-switch button").forEach(
       (b, i) =>
         (b.onclick = () => {
@@ -289,19 +350,7 @@ function calendar() {
         end: blocking.start + 60,
       }),
     );
-    press("#ag-new", () => {
-      const taken = entries(data, day, writable);
-      let t = Math.max(
-        day === data.today ? Math.ceil(data.now / 15) * 15 : 0,
-        writable.start,
-      );
-      while (
-        t < writable.end &&
-        taken.some((e) => e.start < t + 30 && e.end > t)
-      )
-        t += 15;
-      desk.create(writable.id, t >= writable.end ? writable.start : t);
-    });
+    press("#ag-new", () => newBooking());
     sc.onclick = (e) => {
       const b = e.target.closest("button");
       if (!b) return;

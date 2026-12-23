@@ -254,6 +254,7 @@ if __name__ == "__main__":
     demo = app.create_app(ROOT, agenda_demo=True)
     if not demo.state.pumps:
         raise SystemExit("Empresa indisponível. Verifique o banco e a pasta privada do Mac.")
+    (ROOT.parent / "server.pid").write_text(str(os.getpid()))
     uvicorn.run(
         demo,
         host="127.0.0.1",
