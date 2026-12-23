@@ -1,16 +1,16 @@
 # Da V2 em homologação à operação do RJ Studio
 
-[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D24](decisoes.md) · [Riscos e controles](operacao.md)
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D25](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Próxima entrega pedida em 23/12/2026.** O responsável pelo produto vai revisar a experiência da V2 completa. Consolidar os ajustes com ele, auditar a entrega e avançar para o site, o acesso ao app e o teste de login. O destino é a V2 funcionando no RJ. A numeração V2.1–V2.7 mudou entre propostas. Usar os resultados abaixo para coordenar o trabalho.
+**Executar agora a [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49).** Começar pelas falhas da [auditoria](estado.md#auditoria-independente-de-23122026). Corrigir o fluxo completo, testar conversas inéditas e confrontar cada resposta com o que ficou gravado. Trabalhar a interface e a estabilização em paralelo. Entregar a versão corrigida no Mac com o perfil Recepção para avaliação do proprietário e auditoria independente.
 
-Este é um plano de produto. Os critérios de prova abaixo orientam as próximas missões. As autorizações de #45 e #47 seguem limitadas à homologação.
+A #49 termina com a candidata em PR e as provas de homologação. Registrar separadamente o que ainda depende de testes externos. O site, o acesso online e a entrada no RJ têm etapas próprias abaixo. As autorizações de #45 e #47 seguem limitadas à homologação.
 
 ## 1. Revisar a interface com a operação completa
 
 **Responsáveis** · proprietário e recepção avaliam, orquestrador registra e prioriza, executor implementa a missão acordada.
 
-- Usar a [candidata completa #48](https://github.com/zazacknazzo/rj-studio-ai/pull/48). Conferir **Pendências → sugestão → conversa → ficha → visita → retorno à fila**. Repetir em celular e computador, inclusive ao receber mensagem durante a edição.
+- Comparar a entrega da #49 com a [base #48](https://github.com/zazacknazzo/rj-studio-ai/pull/48). Conferir **Pendências → sugestão → conversa → ficha → visita → retorno à fila**. Repetir em celular e computador, inclusive ao receber mensagem durante a edição.
 - Comparar com a Agenda já aprovada. Rever também Início, Serviços, Personalidade, Conhecimento, Conexões, equipe, permissões, acesso e configuração inicial. Preservar a grade, a hora atual e o que já funciona.
 - Observar uma pessoa da recepção executando as tarefas sem instrução prévia. Confirmar se a função de recepção consegue trabalhar sem credenciais de gerência. Na demonstração de #48, os perfis além da gerência ainda têm as restrições da Agenda.
 - Para cada achado, registrar jornada, função, dispositivo, resultado esperado, observado, impacto, evidência e reteste. Corrigir primeiro aquilo que impede a operação, perde trabalho ou induz erro. Comparar antes e depois.

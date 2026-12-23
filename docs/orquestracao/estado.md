@@ -2,7 +2,9 @@
 
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)
 
-**A V2 integrada está disponível para avaliação local no Mac pelo PR #48.** Os dois PRs de produto continuam abertos nesta conferência. A próxima etapa é a revisão de interface e usabilidade pelo responsável pelo produto, acompanhada da correção e nova verificação das falhas encontradas. A situação ao vivo do WhatsApp do salão não foi verificada nesta atualização documental.
+**Prioridade atual · [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49) publicada, execução ainda sem evidência.** O Codex executor deve partir da V2 completa do [PR #48](https://github.com/zazacknazzo/rj-studio-ai/pull/48), corrigir a auditoria abaixo e integrar WhatsApp, inteligência, CRM, Pendências e Agenda com o login da recepção. Branch prevista `codex/livia-v2-integracao-operacional`. Conferir a base remota antes de começar.
+
+A versão disponível para avaliação local no Mac é a do PR #48. Os dois PRs de produto continuam abertos nesta conferência. A situação ao vivo do WhatsApp do salão não foi verificada. O Salon Soft segue como agenda oficial até a decisão de migração.
 
 ## Auditoria independente de 23/12/2026
 
