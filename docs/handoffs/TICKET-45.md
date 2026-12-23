@@ -114,3 +114,18 @@ A massa parte da data de inicialização e não traz os ensaios manuais. Não
 recriar sobre uma base existente. Para uma futura virada seguir o
 [plano de conferência e reversão](../decisions/0043-agenda.md). Aceite
 do proprietário e autorização comercial permanecem separados.
+
+## CP5 · Retomada de 23/12 e CI da agenda
+
+Ponta anterior 59f8d61969fad0d9681b915c8d786432f47defad conferida em origin e no
+PR aberto, main 5131d1e, divergência com upstream 0/0. Clone novo. Esta rodada
+usa instância descartável livia-agenda-46-hml, porta local 56446. Não tocar na
+instalação anterior nem nos canais. Novo job com psycopg, PostgreSQL 17.7,
+Miniflare local, suítes Luna e agenda, artefato JUnit e falha em qualquer skip.
+Bash -n e git diff --check passaram. Reexecução de test_round_trip em arquivo
+da base falhou no setup de admin durante saturação do Mac. Outra inicialização
+expirou aguardando lock de provisionamento. Executar em série e conferir a CI.
+Computer Use em leitura mostrou grade, filtros, ausências, feriados e preferências.
+Demais implementações em curso. Próxima ação no ambiente dedicado
+
+    LIVIA_PG_PORT=56446 bash scripts/ci_agenda.sh .venv/bin/python
