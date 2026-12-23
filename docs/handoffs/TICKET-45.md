@@ -39,3 +39,20 @@ Em curso provas integradas, inspeção pós-ajustes, revisão independente e rot
 Antes de retomar conferir ponta e reproduzir
 
     LIVIA_PG_PORT=56445 LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_agenda_pg.py
+
+## CP3 · Revisões e abertura no Mac
+CP2 remoto 41c91b1afe8494ce46d995ae3499144222e27b8a conferido.
+Corrigidos histórico entre agendas, intenção ambígua, comprovante superado na
+captura, foco e retorno da conversa, filtros, subtotal fixo e ícones compactos.
+Python 3.14.7 no Mac. Passaram 31 testes de PG e 13 de conversa com interseção.
+A regressão de confirmação após cancelamento falhou antes e passou depois.
+Chrome confirmou disputa em duas sessões, arraste, edição, visita composta,
+WhatsApp simulado até a ficha e volta, homônimos e três perfis.
+O atalho que lia Documents foi bloqueado pelo macOS. Cópia independente em
+Application Support/Livia-Agenda-45 aberta pelo Finder com login verificado.
+Testes gerais apontaram diretório sincronizado, fixture antiga sem draft e
+prlimit ausente. Com temporário nativo passaram 23 testes locais, corrigida
+fixture e passaram 22 testes de áudio em Linux sem rede. Suíte completa em
+reexecução. Próxima ação, validar o atalho e revisar evidências e PR.
+
+    .venv/bin/python scripts/open_agenda.py --verify

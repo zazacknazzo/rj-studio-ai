@@ -180,17 +180,32 @@ class PgStore(CompanyStore):
                 with self._connect() as db:
                     row = db.execute(
                         """
-                        SELECT t.version,t.control FROM outbound_deliveries d
+                        SELECT t.version,t.control,m.in_reply_to_message_id
+                        FROM outbound_deliveries d
                         JOIN messages m ON m.id=d.outbound_message_id
-                        JOIN private_turns t ON t.inbound=m.in_reply_to_message_id
+                        LEFT JOIN private_turns t ON t.inbound=m.in_reply_to_message_id
                         WHERE d.id=? AND d.owner_token=? AND d.state='sending'
                         AND d.submission_started_at IS NULL""",
                         (kwargs["delivery_id"], kwargs["owner_token"]),
                     ).fetchone()
-                    if row and row != (
-                        self.profile.version if row[0] > 0 else -self.profile.revision,
-                        self.revision,
-                    ):
+                    stale = (
+                        row
+                        and row[0] is not None
+                        and row[:2]
+                        != (
+                            self.profile.version if row[0] > 0 else -self.profile.revision,
+                            self.revision,
+                        )
+                    )
+                    if row and getattr(self, "agenda_demo", False):
+                        from .agenda_chat import current_delivery
+
+                        stale = (
+                            stale
+                            or row[0] is None
+                            or (row[0] > 0 and not current_delivery(db, row[2]))
+                        )
+                    if stale:
                         db.execute(
                             """
                             UPDATE outbound_deliveries SET state='cancelled',

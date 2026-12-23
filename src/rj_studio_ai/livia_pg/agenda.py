@@ -331,11 +331,12 @@ class Book:
         return old
 
     def save_visit(self, visit, description):
+        previous = self.state["visits"].get(visit["id"], {}).get("items", [])
         entry = dict(
             at=self.now.isoformat(),
             actor=self.actor,
             text=description,
-            scope=sorted({i["staff"] for i in visit["items"]}),
+            scope=sorted({i["staff"] for i in previous + visit["items"]}),
         )
         visit["history"] = [entry, *visit["history"]]
         visit["version"] += 1

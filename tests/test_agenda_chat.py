@@ -139,6 +139,9 @@ def test_round_trip(tmp_path):
         assert "não consegui salvar" in conflict and "17h30" in conflict
         assert "SEGREDO" not in conflict and "INTERNO" not in conflict
         assert demo.agenda()["visits"][0]["start"] == 960
+        assert "Mantive" in demo.send("Não quero cancelar", chat)[1]
+        assert "Confirmo" not in demo.send("Cancelar hoje", chat)[1]
+        assert "Confirmo" not in demo.send("Cancelar às 12h", chat)[1]
         _, cancel = demo.send("Quero cancelar meu horário", chat)
         cancel_accept = f"Confirmo {code(cancel)}"
         _, cancelled = demo.send(cancel_accept, chat)
@@ -304,3 +307,47 @@ def test_compound_offer_and_race(tmp_path):
         assert len(visits) == 1
         assert [i["start"] for i in visits[0]["items"]] == [780, 795]
         assert visits[0]["end"] == 840
+
+
+def test_reception_cancels_before_confirmation_delivery(tmp_path, monkeypatch):
+    from rj_studio_ai.livia_pg import turn
+
+    root = tmp_path / "test"
+    with TestClient(
+        create_app(root, agenda_demo=True), base_url=ORIGIN, headers={"Origin": ORIGIN}
+    ) as client:
+        demo = Reception(client)
+        demo.setup(root, secrets.token_urlsafe(18))
+        chat, offer = demo.send("Corte amanhã às 13h")
+        generate = turn.run_turn
+
+        def interrupt(**kwargs):
+            proof = kwargs["facts"]["agenda_proof"]
+            if proof["kind"] == "receipt":
+                demo.post(
+                    "agenda", op="status", key=uuid4().hex, **proof["saved"], status="cancelled"
+                )
+            return generate(**kwargs)
+
+        monkeypatch.setattr(turn, "run_turn", interrupt)
+        demo.post(
+            "action",
+            action="customer",
+            text=f"Confirmo {code(offer)}, meu nome é Ana Silva",
+            id=chat,
+            operation=uuid4().hex,
+            admission=demo.state()["admission"],
+        )
+        for _ in range(150):
+            with demo.store._connect() as db:
+                outcome = db.execute(
+                    "SELECT d.state,d.safe_error_code,d.submission_started_at FROM "
+                    "outbound_deliveries d JOIN messages m ON m.id=d.outbound_message_id "
+                    "WHERE m.body LIKE 'Horário confirmado%'"
+                ).fetchone()
+            if outcome and outcome[0] in ("accepted", "cancelled"):
+                break
+            time.sleep(0.05)
+        assert outcome == ("cancelled", "superseded_before_submission", None)
+        assert demo.agenda()["visits"][0]["status"] == "cancelled"
+        assert "Horário confirmado" not in str(demo.state()["chats"])

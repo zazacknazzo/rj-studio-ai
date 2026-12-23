@@ -213,6 +213,18 @@ def test_access_scope_and_hidden_history(company):
             post(c, "status", 403, id=visit["id"], version=1, status="cancelled")
         post(c, "block", 403, staff=hair, day=day, start=1000, end=1015, reason="Saída")
         post(c, "visit", day=day, **appointment(hair, 780))
+        login(c, MANAGER, password)
+        post(
+            c,
+            "visit",
+            id=other["id"],
+            version=1,
+            day=day,
+            **appointment(hair, 1000, other["customer"]),
+        )
+        login(c, PRO, password)
+        moved = next(v for v in get(c)["visits"] if v["id"] == other["id"])
+        assert not moved["history"]
         login(c, OTHER, password)
         assert not get(c)["staff"] and not get(c)["customers"]
         post(c, "status", 403, id=shared["id"], version=1, status="confirmed")

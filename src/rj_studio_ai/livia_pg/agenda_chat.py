@@ -31,6 +31,32 @@ def migrate(db):
     )""")
 
 
+def current_delivery(db, inbound):
+    """The audited proof is persisted with this inbound, including on receipt replay."""
+    row = db.execute(
+        """SELECT t.details::jsonb->'evidence'->'agenda_proof',i.opaque_id
+        FROM private_turns t JOIN messages m ON m.id=t.inbound
+        JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
+        WHERE t.inbound=?""",
+        (inbound,),
+    ).fetchone()
+    if not row or not row[0]:
+        return False
+    proof, opaque = row
+    if proof.get("kind") != "receipt":
+        return True
+    receipt = proof.get("saved") or {}
+    return bool(
+        db.execute(
+            """SELECT 1 FROM agenda_records v JOIN agenda_records c
+        ON c.kind='customers' AND c.id=coalesce(v.body->>'sender',v.body->>'customer')
+        WHERE v.kind='visits' AND v.id=? AND v.body->>'version'=?
+        AND c.body->>'conversation'=?""",
+            (receipt.get("id"), str(receipt.get("version")), opaque),
+        ).fetchone()
+    )
+
+
 def _plain(text):
     return "".join(
         c for c in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(c)
@@ -314,13 +340,34 @@ class CaptureTurn:
         # Choose among own future visits using the exact prior date + time, never by name.
         if not self.future:
             return None
+        actions = re.findall(
+            r"\b(remarcar|reagendar|cancelar|confirmar|alterar|mudar|trocar)\b", text
+        )
+        if len(actions) != 1 or re.search(r"\b(nao|nem|talvez|ou|se|mas|exceto|menos)\b", text):
+            return dict(kind="clarify")
         matches = self.future
         previous, sep, destination = text.partition(" para ")
         if sep or "cancelar" in text or "confirmar" in text:
             prior_day = _day(previous, date.fromisoformat(self.today))
             prior_start = _start(previous)
-            if prior_day and prior_start is not None:
-                matches = [v for v in matches if (v["day"], v["start"]) == (prior_day, prior_start)]
+            if re.search(r"\d+/", previous) and not prior_day:
+                return dict(kind="clarify")
+            if re.search(r"\d+[h:]", previous) and prior_start is None:
+                return dict(kind="clarify")
+            if prior_day:
+                matches = [v for v in matches if v["day"] == prior_day]
+            if prior_start is not None:
+                matches = [v for v in matches if v["start"] == prior_start]
+            for service in self.view["services"]:
+                if _has(previous, service["name"]):
+                    matches = [
+                        v for v in matches if any(i["service"] == service["id"] for i in v["items"])
+                    ]
+            for pro in self.view["staff"]:
+                if _has(previous, pro["name"].split()[0]):
+                    matches = [
+                        v for v in matches if any(i["staff"] == pro["id"] for i in v["items"])
+                    ]
         if len(matches) != 1:
             return dict(kind="which", visits=[_visit_label(v) for v in self.future])
         target = matches[0]

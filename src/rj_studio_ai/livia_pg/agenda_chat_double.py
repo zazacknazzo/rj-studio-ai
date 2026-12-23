@@ -49,6 +49,8 @@ def answer(proof):
             "Quais horários você prefere? Me diga o dia, o horário de cada serviço "
             "e com quem quer fazer cada um, na mesma mensagem."
         )
+    if kind == "clarify":
+        return "Mantive seus horários. O que deseja fazer? Informe o dia e a hora da visita."
     if kind == "expired":
         return "Me diga o serviço, dia e horário novamente ou peça “Meus horários”."
     return "Oi! Qual serviço, dia e horário? Por exemplo, “Corte amanhã às 13h”."
