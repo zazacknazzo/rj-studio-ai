@@ -40,7 +40,7 @@ FAILURES = (psycopg.Error, PersistenceUnavailable, OSError, sqlite3.Error)
 
 
 def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, agenda_demo=False):
-    if agenda_demo and (channels is not None or rehearsal or interactive):
+    if agenda_demo and (channels is not None or rehearsal):
         raise ValueError("Agenda exige captura isolada")
 
     def migrate_company(db):

@@ -223,7 +223,7 @@ class StudioResponder(MessageResponder):
             return self._generator.infer(wire, deadline.work_budget())
 
         reason = required(message.body)
-        scheduled = getattr(store, "agenda_demo", False) and not draft and not store.interactive
+        scheduled = getattr(store, "agenda_demo", False) and not draft
         if scheduled and reason == HandoffReason.APPOINTMENT_CHANGE:
             # Keep stop, risk and intervention policies ahead of any scheduling tool.
             reason = LiviaPersona().required_handoff_reason(message.body)
@@ -259,7 +259,7 @@ class StudioResponder(MessageResponder):
                     if scheduled:
                         from .agenda_chat import prepare
 
-                        proof = prepare(store, claim, message.body, current)
+                        proof = prepare(store, claim, message, current)
                         if proof:
                             kwargs["facts"]["agenda_proof"] = proof
                     if not scheduled or proof:

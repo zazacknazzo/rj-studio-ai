@@ -160,3 +160,19 @@ nativo 17.12 em 56447. Não reiniciar o Docker nem a instalação anterior.
 Próxima prova após concluir a revisão independente das conversas
 
     LIVIA_PG_TEST=1 LIVIA_PG_PORT=56447 .venv/bin/python -m pytest tests/test_agenda_chat.py
+
+## CP8 · Autonomia e comprovantes
+
+CP7 remoto de1f4b053a64827dba360c87720570a4a4e5eea9 conferido. O job integrado
+de CP6 expôs a expectativa antiga de simultaneidade irrestrita na captura.
+O teste agora exige recusa antes da autorização do par e sucesso depois.
+A primeira rodada local de 10 casos de conversa passou, inclusive disputa e
+InteractiveAccess com transporte HTTP simulado. Em revisão posterior, 3 testes
+focados passaram com LIVIA_PG_TEST=1 para alternativas falsas, ambiguidade e
+confirmação sem prova. A frase sobre preço preserva a oferta sem renovar o prazo.
+A consulta de cancelamento considera a data também depois de “para”.
+Sem chamada paga, canais, Worker remoto ou alterações comerciais. Verificação
+do atalho passou em Chrome. Próxima ação de revisão da ponta já integrada
+
+    LIVIA_PG_PORT=56447 LIVIA_PG_TEST=1 .venv/bin/python -m pytest tests/test_agenda*.py
+    gh pr checks 46

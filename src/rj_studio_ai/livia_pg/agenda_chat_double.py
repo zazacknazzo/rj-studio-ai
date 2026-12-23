@@ -14,22 +14,24 @@ def answer(proof):
         if not proof["options"]:
             return "Não encontrei uma opção para esse serviço. Quer tentar outro horário?"
         prefix = "Para remarcar" if proof["moving"] else "Para"
-        lines = [f"{prefix} {proof['service']}, encontrei estas opções:"]
+        lines = []
+        if proof.get("conflict"):
+            lines.append("O horário mudou e não consegui salvar.")
+        if proof.get("ambiguous"):
+            lines.append("Qual dessas opções você prefere?")
+        lines.append(f"{prefix} {proof['service']}, encontrei estas opções")
         for slot in proof["options"]:
-            lines.append(f"{slot['time']} · {slot['code']}")
-        lines.append("Qual funciona pra você? A vaga é conferida de novo na confirmação.")
-        name = ", meu nome é Ana Silva" if proof["needs_name"] else ""
-        lines.append(f"Exemplo de resposta: “Confirmo {proof['options'][0]['code']}{name}”.")
-        if name:
-            lines.append("Use seu nome e sobrenome se for para você. Para outra pessoa, me avise.")
+            lines.append(slot["time"])
+        if not proof.get("ambiguous"):
+            lines.append("Qual funciona pra você? Vou conferir a vaga de novo na confirmação.")
         return "\n".join(lines)
     if kind == "need_name":
-        return (
-            f"Para você mesma? Envie “Confirmo {proof['code']}, meu nome é” com nome e sobrenome."
-        )
+        return "Esse atendimento é para você? Se for, qual é seu nome e sobrenome?"
+    if kind == "confirm_name":
+        return f"{proof['name']} é seu nome e o horário é para você?"
     if kind == "check":
         action = "cancelar" if proof["cancel"] else "confirmar"
-        return f"Quer {action} {proof['visit']}? Se sim, responda “Confirmo {proof['code']}”."
+        return f"Quer {action} {proof['visit']}?"
     if kind == "conflict":
         retry = ", ".join(proof["alternatives"])
         return "O horário mudou e não consegui salvar." + (
@@ -43,7 +45,16 @@ def answer(proof):
             lines.append("Qual deles? Inclua a data e a hora atuais no pedido.")
         return "\n".join(lines)
     if kind == "ask_time":
-        return f"Pra {proof['service']}, qual o dia e o horário? Inclua o serviço na mensagem."
+        question = "qual o dia e o horário"
+        if not proof.get("needs_time"):
+            question = "qual o dia"
+        elif not proof.get("needs_day"):
+            question = "qual o horário"
+        return f"Pra {proof['service']}, {question}?"
+    if kind == "ask_professional":
+        return "Qual profissional você prefere? Se puder, me diga o nome completo."
+    if kind == "ask_people":
+        return "São horários para pessoas diferentes ou mais de um serviço para você?"
     if kind == "ask_parts":
         return (
             "Quais horários você prefere? Me diga o dia, o horário de cada serviço "
@@ -63,7 +74,7 @@ def audit(sample):
     proposal = sample["proposal"]
     approved = proposal == answer(proof)
     if re.search(r"Horário confirmado|Cancelamento registrado", proposal):
-        approved = approved and bool(proof.get("saved"))
+        approved = approved and proof["kind"] == "receipt"
     return dict(
         company=evidence["company"],
         version=evidence["version"],

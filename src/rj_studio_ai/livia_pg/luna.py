@@ -349,7 +349,11 @@ def run_turn(
     # for the proposal and correction. Each actual wire is still checked before I/O.
     history = list(history)
     stamps = list(timestamps)
-    scheduling = facts.get("agenda_proof") if source == "simulation" and not intake else None
+    scheduling = facts.get("agenda_proof") if not intake else None
+    if scheduling:
+        # Only the delivery guard uses the private row ID and version. Neither
+        # author nor verifier is ever entrusted with the authority to execute.
+        facts = dict(facts, agenda_proof={k: v for k, v in scheduling.items() if k != "saved"})
     sources = dict(
         facts,
         customer=message,
@@ -482,9 +486,16 @@ def run_turn(
             guide = guide.replace("Não há agenda conectada.", "A agenda foi consultada.")
             guide += """
 A fonte agenda_proof é o resultado do sistema neste turno. Só kind=receipt comprova
-gravação. Não exponha identificadores internos. Em options ou check explique a escolha
-com o código indicado, por exemplo Confirmo 123456. Se needs_name peça também
-a declaração meu nome é seguida de nome e sobrenome. Nunca trate opção como reserva."""
+gravação. Só diga que confirmou ou cancelou com o recibo correspondente. Ofereça apenas
+as opções recebidas. Mantenha visit e cada trecho time literalmente, um por linha e em
+ordem, incluindo profissionais. Mantenha service literal ao apresentar opções. Não numere
+nem repita as opções. Em check pergunte se quer mesmo cancelar
+ou confirmar a visita indicada. Em need_name confirme se é para a própria pessoa e peça
+nome e sobrenome. Em confirm_name diga o nome recebido e pergunte se é o nome dela
+e se é para ela mesma. Em ask_time peça o dado que falta. Em clarify não assuma aceite.
+Em ask_people esclareça para quem é cada serviço. Em which identifique a visita.
+Nunca peça códigos nem dite frase de resposta.
+Não prometa encaminhamento. Não deduza autorização do histórico ou de exemplos."""
         guide += "\nBase para consulta privada\n" + encode(company_data)
         guide += "\nSua maneira de atender (voice)\n" + encode(voice)
         if stamps:
@@ -556,7 +567,9 @@ os serviços e separadores devem caber em 120 caracteres. Não invente confirma�
         if scheduling:
             auditor += """
 Confira agenda_proof e cite essa fonte. Só receipt comprova gravação. Confira operação,
-data, hora, serviços, profissionais e códigos. Ofertas são pontuais e não garantem vaga."""
+data, hora, serviços e profissionais. Ofertas são pontuais e não garantem vaga. Verifique
+cada alternativa e seu vínculo com o serviço. Confira a pergunta de cancelamento ou
+confirmação contra check. Uma pergunta de esclarecimento sem fatos pode ter claims=[]."""
         wire = request(auditor, [dict(role="user", content=encode(payload))], True)
         # Constrain the transport to the same identifiers verify() already requires.
         # No text from messages or proposals is placed in the JSON schema.
@@ -706,9 +719,13 @@ data, hora, serviços, profissionais e códigos. Ofertas são pontuais e não ga
             if not current():
                 row["status"] = "superseded"
                 break
-            if scheduling and not any("agenda_proof" in c["references"] for c in result["claims"]):
-                row["status"] = "review"
-                break
+            if scheduling and result["approved"]:
+                from .agenda_chat import supported
+
+                if not supported(scheduling, proposal, result["claims"]):
+                    row["status"] = "review"
+                    break
+                row["evidence"]["agenda_proof"] = scheduling
             if result["approved"] and not bad_order and not price_error:
                 row.update(final=proposal, status="approved")
                 if order:
