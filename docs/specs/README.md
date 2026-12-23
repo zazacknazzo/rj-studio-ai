@@ -1,5 +1,6 @@
 # Version Specifications
 
+- [V2 · Agenda, CRM e memória](V2.md) · #45 aprovada em homologação.
 - [Lívia · S2](LIVIA-S2.md) · integração local da issue 23.
 - [Lívia · S0 e S1](LIVIA-S0-S1.md) · preparação local e prévia comum da issue 22.
 - [V1 inbound audio](V1-inbound-audio.md): owner authorized on2026-12-07;
