@@ -255,7 +255,24 @@ function calendar(chats) {
         online = true;
         draw();
         if (initial) showCurrentTime();
-        if (back) {
+        const [, target, ref] = location.hash.split("/");
+        if (ref && ["visita", "marcar"].includes(target))
+          history.replaceState(null, "", "#agenda");
+        if (
+          ref &&
+          target === "visita" &&
+          next.visits.some((v) => v.id === ref)
+        ) {
+          back = null;
+          desk.details(ref);
+        } else if (
+          ref &&
+          target === "marcar" &&
+          next.customers.some((c) => c.id === ref)
+        ) {
+          back = null;
+          newBooking(ref);
+        } else if (back) {
           const id = back;
           back = null;
           if (id.customer) desk.profile(id.customer);
@@ -528,6 +545,7 @@ function calendar(chats) {
       if (!active) return;
       capture();
       gen++;
+      loading = false;
       active = false;
       root.close();
       main.classList.remove("ag-main");

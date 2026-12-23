@@ -73,6 +73,10 @@ def overview(channel, *, include_messages=True):
             getattr(state.store.settings, "installation_id", None)
             and not pilot.supervised(state.store.settings)
         ),
+        suggestions_supported=bool(
+            getattr(state.store.settings, "installation_id", None)
+            and (not pilot.supervised(state.store.settings) or "catalog" in profile)
+        ),
         suggestions=getattr(state.journal, "suggestions_enabled", False),
         active=report["egress"] and not unsafe,
         uncertain=max(int(unsafe), report["uncertain_deliveries"]),

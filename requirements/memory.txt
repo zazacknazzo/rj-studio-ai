@@ -1,0 +1,4 @@
+# Optional CPU-only encoder for isolated V2. No token or runtime downloads.
+numpy==2.5.5
+onnxruntime==1.32.0
+tokenizers==0.22.2

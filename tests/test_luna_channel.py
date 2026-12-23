@@ -33,9 +33,10 @@ def publish(lab):
     )
 
 
-def adapter(lab, case):
+def adapter(lab, case, *, publish_first=True):
     calls = []
-    publish(lab)
+    if publish_first:
+        publish(lab)
 
     def exchange(request):
         wire = json.loads(request.content)

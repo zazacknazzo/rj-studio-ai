@@ -127,13 +127,16 @@ jobs:
           openssl rand -hex 32 > .local/pg-owner
           export POSTGRES_PASSWORD="$(cat .local/pg-owner)"
           docker run -d --rm --name agenda-ci -p "127.0.0.1:$LIVIA_PG_PORT:5432" \
-            -e POSTGRES_PASSWORD postgres:17.7-bookworm
+            -e POSTGRES_PASSWORD pgvector/pgvector:0.8.2-pg17-bookworm
           unset POSTGRES_PASSWORD
           trap 'docker stop agenda-ci' EXIT
           for attempt in {1..60}; do
             if docker exec agenda-ci pg_isready -h 127.0.0.1 -U postgres; then break; fi
             sleep 1
           done
+          work/venv/bin/python -m pip install -r requirements/memory.txt
+          work/venv/bin/python scripts/livia_memory_model.py
+          export LIVIA_SEMANTIC_TEST=1
           bash scripts/ci_agenda.sh work/venv/bin/python
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()

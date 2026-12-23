@@ -440,7 +440,8 @@ def read(company, member, query, *, reviewer=None, live=False):
             for p in participants
             if supervised and sha256(p.encode()).hexdigest() in journal.revoked
         ]
-        profile = store.pg.get()["id"]
+        snapshot = store.pg.get()
+        profile = snapshot["id"]
         manual = bool(
             live
             and (supervised or len(participants) == 1)
@@ -524,12 +525,11 @@ def read(company, member, query, *, reviewer=None, live=False):
                     supervised,
                 )
                 if (
-                    not supervised
-                    and getattr(journal, "suggestions_enabled", False)
+                    getattr(journal, "suggestions_enabled", False)
+                    and (not supervised or "catalog" in snapshot)
                     and windows.get(address)
                     and data["reply_mode"] in ("take", "ready")
-                    and (assisted or data["chat"]["paused"])
-                    and not data["chat"]["technical"]
+                    and (assisted or data["chat"]["paused"] or data["chat"]["pending"])
                     and data["latest"].startswith("m")
                 ):
                     from .suggestions import offer

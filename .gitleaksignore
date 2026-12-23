@@ -1,0 +1,3 @@
+# Public SHA-256 of tokenizer.json in Xenova/paraphrase-multilingual-MiniLM-L12-v2.
+# Verified against the publisher's LFS manifest and the local file (revision 2c4055b).
+938c9127b60532eb2a3f9f2c5e7b44091bb602e6:src/rj_studio_ai/livia_pg/embeddings.py:generic-api-key:9

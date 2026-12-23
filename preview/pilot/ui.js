@@ -95,6 +95,7 @@ export async function request(path, body) {
     if (ticket && response.status === 401) leave();
     const error = new Error(String(response.status));
     if (typeof data?.detail === "string") error.detail = data.detail;
+    if (data?.detail?.message) error.detail = data.detail.message;
     if (path === "agenda") error.conflict = data?.detail;
     throw error;
   }
@@ -142,6 +143,12 @@ export function announce(message) {
 }
 
 const paths = {
+  clientes:
+    "M14 20H3v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1ZM9 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8ZM16 6h5m-5 4h5m-3 4h3",
+  send: "M12 20V4M5 11l7-7 7 7",
+  edit: "M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20H4ZM14 6l4 4",
+  photo: "M3 5h18v14H3ZM3 16l6-6 5 5 3-3 4 4M16 9h.01",
+  tune: "M3 6h6m4 0h8M3 17h9m4 0h5M9 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0M12 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0",
   running: "M12 3a9 9 0 1 0 9 9M12 7v5l4 2M17 3h4v4",
   finished: "M2 12l5 5L18 6m-7 9 2 2 9-9",
   agenda: "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2m-8 3h2",

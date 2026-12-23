@@ -9,10 +9,14 @@ import psycopg
 from rj_studio_ai.livia_pg import cluster
 assert cluster.LOCAL["host"] == "127.0.0.1"
 with cluster.owner() as db:
+    assert db.execute(
+        "SELECT 1 FROM pg_available_extensions WHERE name='vector'"
+    ).fetchone(), "pgvector is required"
     print("PostgreSQL", db.info.server_version, "psycopg", psycopg.__version__)
 PY
 mkdir -p work
 "$python" -m pytest --junitxml=work/agenda.xml -ra \
+  tests/test_crm.py tests/test_care_tasks.py tests/test_memory*.py \
   tests/test_agenda*.py tests/test_luna_*.py \
   tests/test_pg_turn.py tests/test_pg_product.py tests/test_pg_catalog.py
 "$python" - <<'PY'

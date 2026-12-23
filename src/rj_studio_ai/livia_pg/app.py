@@ -46,10 +46,13 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
     def migrate_company(db):
         migrate_private(db)
         if agenda_demo:
-            from . import agenda, agenda_chat
+            from . import agenda, agenda_chat, crm, memory, tasks
 
             agenda.migrate(db)
             agenda_chat.migrate(db)
+            crm.migrate(db)
+            memory.migrate(db)
+            tasks.migrate(db)
 
     if interactive and (channels is not None or rehearsal):
         raise ValueError("interactive_requires_isolation")
@@ -195,7 +198,9 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
             ):
                 return Response(status_code=403)
             size = h.get("content-length", "")
-            limit = 512000 if request.url.path in ("/api/config", "/api/agenda") else 8192
+            limit = (
+                512000 if request.url.path in ("/api/config", "/api/agenda", "/api/crm") else 8192
+            )
             if (
                 "transfer-encoding" in h
                 or not size.isdecimal()
@@ -263,9 +268,23 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
             )
 
     if agenda_demo:
-        from . import agenda
+        from . import agenda, assist, crm, memory, tasks
 
         agenda.install(app, access, accounts)
+        crm.install(app, access)
+        memory.install(app, access)
+        tasks.install(app, access)
+
+        @app.post("/api/action/check")
+        def check_capture(request: Request, command: StudioCommand):
+            if command.action != "manual":
+                raise HTTPException(409)
+            with access(request, True) as (store, member), store._connect() as db:
+                row = db.execute(
+                    "SELECT digest FROM agenda_receipts WHERE actor=? AND operation=?",
+                    (member["email"], "reception:" + command.operation),
+                ).fetchone()
+                return {"captured": bool(row and row[0] == assist.digest(command.model_dump()))}
 
     if channels is None and rehearsal is None:
         install_diagnostics(app, access)
@@ -418,6 +437,11 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                 and store.profile.draft != store.profile.edition
             ):
                 data["draftRevision"] = store.profile.revision
+        if agenda_demo and not agenda.restricted(store, member):
+            assist.decorate(store, member, data["chats"])
+            data["agenda"] = True
+            data["queue"] = tasks.snapshot(store, member, data["chats"])
+            data["counts"]["pending"] = data["queue"]["count"]
         return dict(
             data,
             operational=channels is not None,
@@ -556,6 +580,17 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                 journal.lock.release()
             return present(store, member, store.view())
 
+    def action_view(store, member, command, data):
+        if agenda_demo and command.action == "customer":
+            with store._connect() as db:
+                data["opened"] = db.execute(
+                    "SELECT i.opaque_id FROM messages m "
+                    "JOIN conversation_operation_ids i USING(conversation_id) "
+                    "WHERE m.direction='inbound' AND m.provider_message_id=?",
+                    (command.operation,),
+                ).fetchone()[0]
+        return present(store, member, data)
+
     @app.post("/api/action")
     def action(request: Request, command: StudioCommand):
         now = datetime.now(UTC)
@@ -582,9 +617,10 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                     ):
                         raise ValueError("private_only")
                     with store._connect() as db:
+                        db.crm_draft = True
                         data = execute(store, command, now)
                         choose_draft(store, command, db)
-                    return present(store, member, data)
+                    return action_view(store, member, command, data)
                 if command.action == "customer" and command.id:
                     with store._connect() as db:
                         if db.execute(
@@ -594,6 +630,10 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                             (command.id, store.profile.revision),
                         ).fetchone():
                             raise ValueError("stale_draft")
+                if agenda_demo:
+                    return action_view(
+                        store, member, command, assist.execute(store, member, command, now)
+                    )
                 return present(store, member, execute(store, command, now))
             except ValueError:
                 if store.interactive:

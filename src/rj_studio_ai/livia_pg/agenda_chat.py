@@ -6,12 +6,12 @@ Only an audited, delivered offer can be selected. Models see facts, never comman
 
 import json
 import re
-import unicodedata
 from datetime import date, timedelta
 
 from fastapi import HTTPException
 
 from . import agenda
+from .crm_values import _plain as _plain
 
 
 def migrate(db):
@@ -28,7 +28,8 @@ def migrate(db):
 def current_delivery(db, inbound):
     """The audited proof is persisted with this inbound, including on receipt replay."""
     row = db.execute(
-        """SELECT t.details::jsonb->'evidence'->'agenda_proof',i.opaque_id
+        """SELECT t.details::jsonb->'evidence'->'agenda_proof',i.opaque_id,
+               t.details::jsonb->'care_snapshot'
         FROM private_turns t JOIN messages m ON m.id=t.inbound
         JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
         WHERE t.inbound=?""",
@@ -36,7 +37,16 @@ def current_delivery(db, inbound):
     ).fetchone()
     if not row or not row[0]:
         return False
-    proof, opaque = row
+    proof, opaque, care_snapshot = row
+    from . import crm
+
+    if not crm.person(db, opaque):
+        return False
+    if care_snapshot:
+        from . import memory
+
+        if care_snapshot[0] != opaque or not memory.unchanged(db, care_snapshot):
+            return False
     if proof.get("kind") != "receipt":
         if proof.get("kind") in {"options", "check", "need_name", "confirm_name", "list", "which"}:
             return bool(
@@ -53,16 +63,12 @@ def current_delivery(db, inbound):
         db.execute(
             """SELECT 1 FROM agenda_records v JOIN agenda_records c
         ON c.kind='customers' AND c.id=coalesce(v.body->>'sender',v.body->>'customer')
+        JOIN agenda_dialog d ON d.inbound=?
+            AND d.state->'owner'=jsonb_build_array(c.id,c.body->'version')
         WHERE v.kind='visits' AND v.id=? AND v.body->>'version'=?
         AND c.body->>'conversation'=?""",
-            (receipt.get("id"), str(receipt.get("version")), opaque),
+            (inbound, receipt.get("id"), str(receipt.get("version")), opaque),
         ).fetchone()
-    )
-
-
-def _plain(text):
-    return "".join(
-        c for c in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(c)
     )
 
 
@@ -279,7 +285,9 @@ def _identity(body):
     if re.search(r"\bd[aeo] ", _plain(name)) and not re.search(r"\bmeu nome e ", _plain(body)):
         return None
     if re.search(
-        r"\b(nao|mas|se|ou|e|para|talvez|sim|pode|cancelar|quero|mim|confirmo)\b", _plain(name)
+        r"\b(nao|mas|se|ou|e|para|talvez|sim|pode|cancelar|quero|mim|confirmo|"
+        r"cliente|fornecedora?|aqui|dele|dela|mae|pai|irmao?|filh[ao]|amig[ao]|uma?)\b",
+        _plain(name),
     ):
         return None
     return name
@@ -361,6 +369,10 @@ class CaptureTurn:
             "ON i.conversation_id=m.conversation_id WHERE m.id=?",
             (inbound,),
         ).fetchone()[0]
+        from . import crm
+
+        if not crm.person(db, self.opaque):
+            raise ValueError("Confira o titular da conversa.")
         contacts = [c for c in self.view["customers"] if c["conversation"] == self.opaque]
         if len(contacts) > 1:
             raise ValueError("Vínculo ambíguo")
@@ -436,6 +448,9 @@ class CaptureTurn:
         # PgStore nests calls on this same transaction. Check capacity BEFORE
         # creating a contact, and persist the receipt together with the visit.
         if self.customer is None:
+            from . import crm
+
+            name = name or crm.declared_name(self.db, self.opaque)
             if not name:
                 return self.remember(
                     dict(kind="need_name"),

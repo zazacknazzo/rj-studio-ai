@@ -30,3 +30,7 @@ Use [V1 harness operations](V1/harness.md) for offline commands, records,
 pricing, metric definitions, privacy and the future Phase 2 checklist.
 
 For Agentic Surface Phase 1, load the [53-case classification](V1/agentic-classification-2026-10-04.md) and [new smoke record](V1/agentic-surface-smoke-2026-10-04.md) only when evaluating that surface. Historical Phase B populations remain unchanged.
+
+## V2
+
+[Memória e recuperação híbrida](V2/README.md) · homologação isolada da #47.

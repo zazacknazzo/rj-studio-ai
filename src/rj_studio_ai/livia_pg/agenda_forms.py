@@ -47,6 +47,8 @@ class Link(Operation):
     id: Ref
     version: int = Field(ge=1)
     conversation: Ref
+    sourceId: Ref | None = None
+    sourceVersion: int | None = Field(default=None, ge=1)
 
 
 class Pairs(Operation):

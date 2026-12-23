@@ -116,6 +116,26 @@ class PgStore(CompanyStore):
             finally:
                 self._active = None
 
+    def _get_or_create_inbound(self, connection, message, timestamp):
+        inbound = super()._get_or_create_inbound(connection, message, timestamp)
+        if getattr(self, "agenda_demo", False):
+            from . import crm
+
+            crm.observe(self, connection, inbound)
+        return inbound
+
+    def finalize_delivery(self, **kwargs):
+        if not getattr(self, "agenda_demo", False):
+            return super().finalize_delivery(**kwargs)
+        from . import crm_leads
+        from .agenda_catalog import offers
+
+        with self._connect() as db:
+            applied = super().finalize_delivery(**kwargs)
+            if applied:
+                crm_leads.accepted(db, kwargs["delivery_id"], offers(self.profile.edition))
+            return applied
+
     def _contact_number(self, address):
         if re.fullmatch(r"\+00000000[0-9]{3,}", address):
             number = int(address[9:])
