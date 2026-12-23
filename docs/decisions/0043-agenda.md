@@ -48,10 +48,39 @@ habilitado. A confirmação revalida o serviço, a cliente e todas as ocupaçõe
   O caminho local mantém a autenticação da aba por oito horas. Qualquer pessoa
   com acesso à sessão desbloqueada do Mac pode abrir a gerência fictícia.
 - Na captura C, uma escolha tem prazo de dez minutos e depende do contexto, da
-  publicação e da conversa. O código identifica uma opção. O software revalida
+  publicação e da conversa. A opção é identificada internamente. O software revalida
   a disponibilidade e guarda recibo antes da resposta. A prova volta a ser
-  conferida antes da captura. Modelos simulados, vocabulário limitado. Pedido
+  conferida antes da captura. O caminho do provedor foi exercitado com resposta HTTP simulada. Pedido
   para terceiros vai à equipe. Sem autorização para o provedor real.
+
+## Continuação de 23/12 · PR #46
+
+- O agendamento pela conversa reaproveita a captura e o adaptador da Arquitetura C.
+  Pedir um código à cliente reduzia a ambiguidade, mas criava uma etapa de transcrição.
+  Agora o servidor guarda as opções exibidas, titular, publicação, revisões e prazo.
+  A autorização está restrita à conversa e a uma opção. Luna 1 formula a resposta,
+  Luna 2 confere as fontes e o software rejeita alterações na lista e recibos superados.
+  Na dúvida a equipe confirma a identidade.
+  O custo é manter o analisador conservador e rever casos de linguagem livre.
+- O vínculo explícito é exclusivo e não transfere uma conversa entre fichas.
+  Uma união automática por telefone economizaria um passo, mas poderia revelar
+  o histórico de quem compartilha o contato. A gerência valida as duas pontas.
+  Correção de vínculos equivocados exige revisão administrativa antes da virada.
+- A gerência publica pares compatíveis por empresa. Ausência de regra impede
+  sobreposição da cliente. A janela de ação libera apenas o tempo da profissional.
+  Fechar o salão cria um bloqueio por data que também vale para profissionais
+  cadastradas depois. Um conflito preserva todo o período. A alternativa de copiar
+  a exceção para cada coluna exigiria sincronizar cada contratação e liberação.
+- A instalação de teste do Mac usa [PostgreSQL local para Apple Silicon](https://github.com/leinelissen/embedded-postgres)
+  17.12, pacote fixado no instalador. A queda do Docker interrompeu a primeira prova.
+  A alternativa nativa evita reiniciar serviços do Mac. Não há assinatura nova.
+  O integrador mantém o binário, restrito à homologação, e revê a versão antes de
+  reutilizar a cópia. O job usa PostgreSQL 17.7 em contêiner descartável. Tempos
+  e custos de implantação comercial continuam desconhecidos.
+- Reversão do piloto por isolamento. Parar apenas o painel 4246 e o banco 56447.
+  Manter a pasta privada e não restaurar tabelas avulsas sobre sessões ativas.
+  A cópia de teste anterior segue separada. Uma base com vínculos duplicados precisa
+  de conciliação humana antes de criar o índice único. Não apagar fichas para migrar.
 
 ## Saída e futura virada
 

@@ -218,6 +218,16 @@ def _repeated_service(text, services):
 
 
 def _third_party(text, services=()):
+    scoped = text
+    for service in services:
+        scoped = re.sub(r"\bde " + re.escape(_plain(service["name"])) + r"\b", "", scoped)
+    if re.search(
+        r"\b(?:horarios?|agendamentos?|reservas?|visitas?|atendimentos?|marcacoes|agenda) "
+        r"d[aoe] (?!(?:manha|tarde|noite|hoje|amanha|dia|segunda|terca|quarta|quinta|sexta|"
+        r"sabado|domingo|\d+)\b)\w+",
+        scoped,
+    ):
+        return True
     # Detect a beneficiary slot, not a finite dictionary of relationships.
     # Date/time complements and explicit self-reference do not introduce a new person.
     for service in services:
@@ -587,6 +597,18 @@ class CaptureTurn:
             text,
         ) and (not services or not (day or start is not None)):
             return self.remember(dict(kind="list", visits=[_visit_label(v) for v in self.future]))
+        if prior.get("move") and (day or start is not None) and not services:
+            saved = prior["move"]
+            target = next((v for v in self.future if v["id"] == saved["id"]), None)
+            if not target or target["version"] != saved["version"]:
+                return dict(kind="expired")
+            if re.search(r"\d+/", text) and not day:
+                return dict(kind="clarify")
+            if re.search(r"\d+[h:]", text) and start is None:
+                return dict(kind="clarify")
+            return self.move(
+                target, day or saved["day"], start if start is not None else saved["start"]
+            )
         if prior.get("change") and (day or start is not None):
             return self.change(prior["change"] + " " + text, day, start)
         if len(services) > 1:
@@ -770,7 +792,16 @@ class CaptureTurn:
             day, start = _day(destination, date.fromisoformat(self.today)), _start(destination)
         elif len(self.future) > 1:
             day, start = None, None
-        if not day or start is None or (day, start) <= (self.today, self.view["now"]):
+        return self.move(target, day, start)
+
+    def move(self, target, day, start):
+        version = dict(id=target["id"], version=target["version"])
+        if day and (
+            day < self.today
+            or (day == self.today and start is not None and start <= self.view["now"])
+        ):
+            day, start = None, None
+        if not day or start is None:
             return self.remember(
                 dict(
                     kind="ask_time",
@@ -778,7 +809,7 @@ class CaptureTurn:
                     needs_day=not day,
                     needs_time=start is None,
                 ),
-                change=actions[0] + " " + _label(target["day"], target["start"]) + " para",
+                move=dict(**version, day=day, start=start),
             )
         command = dict(
             op="visit",
@@ -836,7 +867,18 @@ def prepare(store, claim, message, current):
                 return None
             if store.interactive and not store.interactive.can_generate(store, message):
                 return None
-            return CaptureTurn(store, db, claim.inbound_message_id).consult(message.body)
+            turn = CaptureTurn(store, db, claim.inbound_message_id)
+            # If the operation committed before the response was lost, recover
+            # the same version. Never interpret this message as a second choice.
+            prior = db.execute(
+                "SELECT state FROM agenda_dialog WHERE inbound=?", (claim.inbound_message_id,)
+            ).fetchone()
+            if prior:
+                receipt = prior[0].get("receipt")
+                return (
+                    turn.proof(receipt) if receipt and prior[0]["owner"] == turn.owner() else None
+                )
+            return turn.consult(message.body)
     except (HTTPException, ValueError):
         # An invalid request rolls back all nested writes before the handoff.
         return None

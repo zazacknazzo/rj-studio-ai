@@ -1,6 +1,7 @@
 """Reopen the Mac demo in its own Chrome window. No URL or clipboard credential."""
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -59,6 +60,42 @@ def ensure_server():
     raise RuntimeError("A abertura demorou além do esperado.")
 
 
+def display_preferences(page):
+    """Keep just the two numeric preferences when a temporary Chrome session closes."""
+    path = ROOT / "display.json"
+
+    def valid(value):
+        return (
+            isinstance(value, dict)
+            and set(value) == {"start", "columns"}
+            and all(
+                value[k] is None or type(value[k]) is int and low <= value[k] <= high
+                for k, low, high in (("start", 0, 1439), ("columns", 1, 12))
+            )
+        )
+
+    def save(source, value):
+        if source["frame"] == page.main_frame and page.url.startswith(URL + "/") and valid(value):
+            temp = path.with_suffix(f".{os.getpid()}.tmp")
+            temp.write_text(json.dumps(value))
+            temp.replace(path)
+
+    if path.exists():
+        try:
+            previous = json.loads(path.read_text())
+        except ValueError:
+            previous = None
+        if valid(previous):
+            page.evaluate(
+                "v => localStorage.setItem('livia.agenda.display', JSON.stringify(v))", previous
+            )
+    page.expose_binding("saveAgendaDisplay", save)
+    page.evaluate(
+        """() => window.addEventListener('livia-agenda-display',
+        event => window.saveAgendaDisplay(event.detail))"""
+    )
+
+
 def open_window(role, verify):
     with sync_playwright() as api:
         browser = api.chromium.launch(
@@ -75,17 +112,22 @@ def open_window(role, verify):
         page.goto(URL)
         if not serving() or not page.url.startswith(URL + "/"):
             raise RuntimeError("Instalação local não reconhecida.")
+        display_preferences(page)
         user, password = (ROOT / (role + ".txt")).read_text().splitlines()
         page.fill("#email", user)
         page.fill("#password", password)
         page.click("#auth .primary")
         page.wait_for_selector("#ag-date")
         sample = date.fromisoformat((ROOT / "day").read_text())
-        today = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
-        if 0 < (sample - today).days <= 2:
+        now = datetime.now(ZoneInfo("America/Sao_Paulo"))
+        today = now.date()
+        # Keep the live clock on the opening day. Use the full practice day
+        # when today's grid is empty or the salon has already closed.
+        show_today = now.hour < 19 and page.locator(".ag-col [data-visit]").count()
+        if not show_today and 0 < (sample - today).days <= 2:
             for _ in range((sample - today).days):
                 page.click("#ag-next")
-        elif sample < today:
+        elif not show_today and sample < today:
             page.click("#ag-date")
             page.locator('dialog[open] input[type="date"]').fill(sample.isoformat())
             page.get_by_role("button", name="Ver agenda", exact=True).click()

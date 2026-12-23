@@ -1,34 +1,7 @@
-# Lívia · Guia da agenda em cinco minutos
+# Agenda V2 · Ensaio anterior
 
-Abra **Lívia - Agenda** na pasta de entrega do Mac. O atalho verifica a instância,
-inicia o banco dedicado se necessário e abre uma janela do Chrome com a gerência de
-**RJ Studio · Teste**. A sessão por aba dura até oito horas. Para abrir outra
-sessão, use o atalho novamente. Os dados ficam salvos entre aberturas.
-Use só pessoas fictícias. O dia preparado é **23 de dezembro de 2026**.
-
-## Experimente na recepção
-
-1. **Encontre uma vaga.** Use Hoje ou selecione 23 de dezembro de 2026 no calendário.
-   A régua acompanha a rolagem. Cada coluna destaca o primeiro espaço onde cabe
-   um dos serviços habilitados. As faixas listradas mostram intervalos e bloqueios.
-2. **Marque um corte.** Na coluna de Helena Lima, clique às 13h, procure Marina Duarte,
-   selecione Corte e salve. Confira 13h–13h30 e R$ 95. Abra a visita e toque no nome
-   para ver a ficha. O cadastro pode ter visitas canceladas dos ensaios.
-3. **Combine dois serviços.** Às 13h30, escolha Beatriz Ribeiro e Progressiva com
-   Helena. Toque em Adicionar serviço, troque para Bruna Rocha e escolha Pedicure
-   às 14h. O total é R$ 345 em 150 minutos. Ao salvar, as duas colunas mostram o
-   símbolo de vínculo. Uma única ficha reúne os dois serviços.
-4. **Teste um conflito.** Arraste o corte para as 14h na coluna de Helena ou use
-   Editar / remarcar e revise a mudança. Confirme. Se a progressiva já estiver
-   salva, a agenda protege o corte das 13h e oferece opções. Volte ou escolha uma
-   alternativa. Para repetir o roteiro, cancele as duas visitas criadas.
-5. **Experimente a conversa.** Busque Alice Prado e abra a conversa vinculada ao
-   corte das 16h45 com Caio. Em Conversas, uma nova cliente de teste pode escrever
-   “Tem corte amanhã às 13h com Helena?”. Use o código da opção na resposta
-   “Confirmo 123456, meu nome é Rita Campos”, substituindo os dígitos pelos recebidos.
-   Confira a visita na data proposta. Para mudar, use “Quero remarcar para amanhã
-   às 16h” ou “Quero cancelar meu horário” e confirme a opção. Códigos expiram
-   em dez minutos. A opção só é reservada após a gravação.
+**[Abrir o roteiro vigente, a comparação e as capturas da seção 6](v2/README.md).**
+O material abaixo documenta a revisão de 59f8d61 e sua antiga instalação.
 
 ## Capturas da aplicação
 

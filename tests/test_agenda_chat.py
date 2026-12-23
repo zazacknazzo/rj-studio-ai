@@ -125,7 +125,10 @@ def test_round_trip(tmp_path):
         assert demo.send(accept, chat)[1] == saved
         assert demo.agenda() == first or demo.agenda()["visits"] == first["visits"]
         assert "13h00" in demo.send("Meus horários", chat)[1]
-        _, move = demo.send("Quero remarcar para amanhã às 16h", chat)
+        assert "dia" in demo.send("Quero remarcar", chat)[1]
+        assert "horário" in demo.send("Amanhã", chat)[1]
+        _, move = demo.send("às 16h", chat)
+        assert "16h00" in move and "14h00" not in move
         _, moved = demo.send("Pode remarcar no primeiro horário", chat)
         assert "16h00" in moved
         assert demo.agenda()["visits"][0]["start"] == 960
@@ -226,9 +229,11 @@ def test_ambiguous_weekday_and_beneficiary_are_not_names_or_selections():
         "Eu e a Ana queremos um corte amanhã às 14h",
         "quero agendar o corte da Bia",
         "em nome da Lu",
+        "meus horários da Bia",
         "a Maria quer um corte amanhã às 14h",
     ):
         assert _third_party(_plain(text), [dict(name="Corte")])
+    assert not _third_party("horario de corte amanha", [dict(name="Corte")])
     assert not _identity("Sou irmã da Maria")
     assert _identity("Meu nome é Ana da Silva") == "Ana da Silva"
 
@@ -286,6 +291,22 @@ def test_lost_delivery_cannot_repeat_booking(tmp_path, monkeypatch):
             ),
         )
         assert duplicate.status_code == 409
+        from types import SimpleNamespace
+
+        from rj_studio_ai.livia_pg.agenda_chat import prepare
+
+        with demo.store._connect() as db:
+            inbound = db.execute(
+                "SELECT inbound FROM agenda_dialog WHERE state->>'receipt' IS NOT NULL"
+            ).fetchone()[0]
+        recovered = prepare(
+            demo.store,
+            SimpleNamespace(inbound_message_id=inbound),
+            SimpleNamespace(body=acceptance),
+            lambda: True,
+        )
+        assert recovered["kind"] == "receipt"
+        assert recovered["saved"]["id"] == first["visits"][0]["id"]
         assert demo.agenda()["visits"] == first["visits"]
 
     with TestClient(

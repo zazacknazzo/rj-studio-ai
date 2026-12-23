@@ -143,6 +143,7 @@ export function openings(ctx, draft, choose, back, direct = false) {
         button.onclick = () => choose(slot);
         results.append(button);
       }
+      if (single) exception(query);
     } catch (e) {
       if (id === sequence)
         results.textContent = e.conflict?.message || e.detail || explain(e);

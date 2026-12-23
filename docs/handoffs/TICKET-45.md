@@ -176,3 +176,53 @@ do atalho passou em Chrome. Próxima ação de revisão da ponta já integrada
 
     LIVIA_PG_PORT=56447 LIVIA_PG_TEST=1 .venv/bin/python -m pytest tests/test_agenda*.py
     gh pr checks 46
+
+## CP9 · Recepção e recuperação de prova
+
+CP8 remoto 9752585d57fc73f6985a18f4cd64e6e43b08528b conferido. O novo job
+agenda-postgres executou 147 testes com sucesso e sem skips no CP8. A rodada
+local anterior passou nos 19 testes coletados. No fechamento foram reforçadas
+a consulta ambígua, a remarcação com dia e hora em mensagens separadas e a
+recuperação do comprovante do próprio inbound. A série final foi iniciada de
+novo. Verificar a execução da ponta pelo PR. A prova de busca exaustiva
+também independe do driver. Ruff, format, pip check e diff passaram.
+
+[Comparação por jornada e evidências](../evidence/agenda45/v2/README.md).
+Computer Use autorizado no navegador integrado, sem preencher campos, acionar
+gravações nem guardar fichas ou imagens da conta real. Só observação de
+controles e horários. Não extrapolar a frequência de uso. Sem evidência de
+necessidade de série automática de visitas. Validar com a recepção.
+
+Chrome na instalação final confirmou oferta, ambiguidade, pergunta de preço,
+identificação, gravação, remarcação e cancelamento de Alice Prado, vínculo
+explícito de Marina Duarte, perfis, relógio e leitura móvel. Outra sessão
+confirmou persistência local dos dois números de exibição e restauração do
+padrão, ciclo de situações, liberação e histórico. Massa fictícia em 23 e
+24/12/2026. O segundo dia contém o roteiro integral. Modelos substituídos
+na fronteira HTTP na prova com InteractiveAccess, simulação direta no atalho.
+Sem canal, deploy, gasto ou operação comercial. AUD-01 continua em aberto.
+
+### Retomada desta cópia (substitui as instruções Docker do CP4)
+
+Depois de verificar a ponta e a exclusividade, conferir CI e reproduzir em série
+
+    git fetch origin && git status -sb && git rev-parse HEAD '@{u}'
+    gh pr checks 46
+    LIVIA_PG_PORT=56447 LIVIA_PG_TEST=1 .venv/bin/python -m pytest tests/test_agenda*.py
+
+Em Mac Apple Silicon, a cópia de avaliação usa Application Support do usuário
+do Finder, pasta Livia-Agenda-46. Com o banco local parado, reabrir pelo atalho
+Lívia - Agenda V2.app ou verificar sem mostrar janela na pasta da instalação
+
+    cd "$HOME/Library/Application Support/Livia-Agenda-46"
+    PYTHONPATH=src .venv/bin/python scripts/open_agenda.py --verify
+
+Para reproduzir em Mac novo, preparar o venv como no CP4, Chrome e npm.
+Com 4246 e 56447 livres e sem pasta privada preexistente, criar .local/pg-owner
+localmente com umask 077 como no CP4. Executar scripts/build_agenda_mac.sh no
+clone e abrir o app criado na pasta ascendente. Não iniciar Docker. A base
+nativa usa senha local e escuta somente no loopback. O clone pode ter HOME
+virtual diferente do Finder. Não misturar as instalações, testemunhas ou bases.
+Na atualização futura, fechar apenas a cópia de teste e conferir server.pid e
+o listener 4246 antes de reiniciar. Preservar data, .local e agenda-46 juntas.
+A troca comercial depende de nova decisão, conciliação e restauração ensaiada.

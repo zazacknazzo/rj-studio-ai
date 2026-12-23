@@ -65,6 +65,9 @@ export function display(ctx, view, filter, apply) {
     let saved = true;
     try {
       localStorage.setItem(key, JSON.stringify(prefs));
+      window.dispatchEvent(
+        new CustomEvent("livia-agenda-display", { detail: prefs }),
+      );
     } catch {
       saved = false;
     }
