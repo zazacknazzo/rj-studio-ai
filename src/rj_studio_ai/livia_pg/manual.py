@@ -25,6 +25,7 @@ class Reply(BaseModel):
     cursor: str = Field(pattern="^[a-f0-9]{64}$")
     operation: str = Field(pattern="^[a-f0-9]{32}$")
     confirmed: bool
+    suggestion_revision: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     text: str = Field(min_length=1, max_length=4000, pattern=r"^[^\x00-\x08\x0b-\x1f\x7f]*$")
 
     @field_validator("text")
@@ -56,6 +57,14 @@ def review(permit):
         or not data.get("can_reply")
         or data["cursor"] != form.cursor
         or not data["active"]
+        or (
+            form.suggestion_revision is not None
+            and (
+                not data["suggestion"]
+                or data["suggestion"]["revision"] != form.suggestion_revision
+                or data["suggestion"]["text"] != form.text
+            )
+        )
     ):
         raise HTTPException(409, "review_required")
     if permit.expired():

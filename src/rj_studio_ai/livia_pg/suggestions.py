@@ -24,7 +24,13 @@ def control(state, action):
     j, store = state.journal, state.store
     if action == "pause" or (action == "resume" and not getattr(j, "manual_only", False)):
         return state.local_control(action)
-    if not store.settings.installation_id or pilot.supervised(store.settings):
+    if not store.settings.installation_id or (
+        pilot.supervised(store.settings)
+        and (
+            not action.startswith("suggestions-")
+            or (action == "suggestions-on" and "catalog" not in store.pg.get())
+        )
+    ):
         raise HTTPException(409)
     # Clearing manual mode is possible only behind the hard stop. Activation
     # then rechecks the witness and creates a fresh admission cutoff.
@@ -49,25 +55,55 @@ def control(state, action):
 
 
 def inbound(db, identity):
+    # A fragment is never a new model budget. Reconstruct the original leader
+    # and literal batch even when it ended in a factual veto or a human hold.
     return db.execute(
-        "SELECT m.provider_message_id,c.customer_address,m.recipient_address,m.body "
-        "FROM messages m JOIN conversations c ON c.id=m.conversation_id "
-        "JOIN message_processing p ON p.inbound_message_id=m.id "
-        "WHERE m.id=? AND m.direction='inbound' AND m.provider='ycloud' "
-        "AND p.state='suppressed' AND p.attempt_count=0",
+        """
+        SELECT m.id, m.provider_message_id, c.customer_address, m.recipient_address,
+               coalesce((SELECT string_agg(t.body, chr(10) ORDER BY b.position)
+                   FROM waha_message_batches b JOIN messages t ON t.id=b.member_id
+                   WHERE b.leader_id=m.id AND t.conversation_id=c.id
+                   AND t.provider=m.provider AND t.direction='inbound'
+                   AND t.recipient_address=m.recipient_address), m.body)
+        FROM messages latest
+        LEFT JOIN waha_message_batches part ON part.member_id=latest.id
+        JOIN messages m ON m.id=coalesce(part.leader_id,latest.id)
+          AND m.conversation_id=latest.conversation_id
+        JOIN conversations c ON c.id=m.conversation_id
+        JOIN message_processing p ON p.inbound_message_id=m.id
+        WHERE latest.id=? AND latest.direction='inbound'
+        AND m.direction='inbound' AND m.provider='ycloud'
+        AND p.state='suppressed'
+        AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.conversation_id=c.id
+                        AND n.direction='inbound' AND n.id>latest.id)
+        """,
         (int(identity[1:]),),
     ).fetchone()
 
 
 def offer(store, db, data, profile):
+    from .turn import required
+
     row = inbound(db, data["latest"])
-    if not row or not row[-1].strip():
+    if (
+        not row
+        or not row[-1].strip()
+        or required(row[-1])
+        or row[3] != store.settings.ycloud_phone
+        or not pilot.includes(store.settings, row[2])
+    ):
         return
-    key = inbox.digest(store.journal.scope, data["chat"]["id"], data["latest"], profile)
-    cached = getattr(store, "suggestion", None)
+    key = inbox.digest(
+        store.journal.scope,
+        data["chat"]["id"],
+        data["fingerprint"],
+        profile,
+        store.journal.control_revision,
+    )
+    cached = getattr(store, "suggestions", {}).get(data["chat"]["id"])
     if cached and cached["revision"] == key:
         data["suggestion"] = cached
-    elif logical_identity(row[0]) not in store.journal.model_reservations:
+    elif logical_identity(row[1]) not in store.journal.model_reservations:
         data["suggestible"] = key
 
 
@@ -75,7 +111,7 @@ def draft(state, message, identity, *, expired, remote):
     store = state.store
     snapshot = store.pg.get()
     context = state.suggestion_context.build(
-        inbound_message_id=int(identity[1:]), current_body=message.body, lock_timeout=3
+        inbound_message_id=identity, current_body=message.body, lock_timeout=3
     )
     if "catalog" in snapshot:
         from .turn import required
@@ -86,6 +122,7 @@ def draft(state, message, identity, *, expired, remote):
         version = snapshot["id"]
         journal = store.journal
         revision = journal.control_revision
+        sealed = journal.db_digest
 
         def eligible(reserved):
             journal.refresh()
@@ -94,6 +131,7 @@ def draft(state, message, identity, *, expired, remote):
                 and not journal.paused
                 and journal.suggestions_enabled
                 and journal.control_revision == revision
+                and journal.db_digest == sealed
                 and journal.unresolved == reserved
                 and recovery.installation_matches(store)
                 and store.pg.profile.version == context.knowledge_version == version
@@ -102,9 +140,13 @@ def draft(state, message, identity, *, expired, remote):
         # create() holds the journal lock from the signed cursor to cache insertion.
         # Publication takes a separate lock and must be checked after every request.
         deadline = ExecutionDeadline.start(total_seconds=25)
-        row, _ = channel_turn(
-            store, state.suggestion_generator, snapshot, context, message, deadline, eligible
-        )
+        token = pilot.draft_authority.set((store, message, revision, sealed))
+        try:
+            row, _ = channel_turn(
+                store, state.suggestion_generator, snapshot, context, message, deadline, eligible
+            )
+        finally:
+            pilot.draft_authority.reset(token)
         if row["status"] != "approved" or not eligible(False) or deadline.work_budget() <= 0:
             return None
         return row["final"]
@@ -140,8 +182,8 @@ def create(company, member, form, expired):
         try:
             text = draft(
                 state,
-                InboundMessage("ycloud", *row),
-                data["latest"],
+                InboundMessage("ycloud", *row[1:]),
+                row[0],
                 expired=expired,
                 remote=remote,
             )
@@ -152,7 +194,13 @@ def create(company, member, form, expired):
             store.suggestion_version = getattr(store, "suggestion_version", 0) + 1
         if not text or not text.strip() or len(text) > 4000 or expired():
             return {"ready": False}
-        store.suggestion = dict(revision=key, verify="Revise o texto antes de enviar.", text=text)
+        cache = store.suggestions = getattr(store, "suggestions", {})
+        cache.pop(form.conversation, None)
+        if len(cache) >= 100:
+            cache.pop(next(iter(cache)))
+        cache[form.conversation] = dict(
+            revision=key, verify="Revise o texto antes de enviar.", text=text
+        )
         return {"ready": True}
     finally:
         j.lock.release()

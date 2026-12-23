@@ -29,3 +29,17 @@ e quatro chamadas simuladas. Correção, cadastro, memória, tarefas, telas e
 provas integradas em andamento. Sem inferência paga. Próxima reprodução local
 
     LIVIA_PG_TEST=1 LIVIA_PG_PORT=56448 LIVIA_WORKER_TEST=1 .venv/bin/python -m pytest tests/test_luna_assistance.py
+
+## CP1 · Sugestões no canal supervisionado
+
+CP0 confirmado em 1c4854c0f238f0010ebee9c44f46218a5d17a0be. [PR #48](https://github.com/zazacknazzo/rj-studio-ai/pull/48)
+dependente de #46. Corrigida elegibilidade e separada a autorização de resposta.
+O mesmo veto após quatro chamadas exige revisão humana. A mensagem seguinte
+permite nova sugestão auditada. PG 17.12 e workerd locais. Agente executou
+5/5 na seleção de sugestões e um caso geral com opt-out e publicação. O teste
+vermelho do CP0 agora passa. Ruff do lote passou. Captura de transporte,
+inferências simuladas, custo externo zero. Em integração no worktree, testes
+de cadastro 3/3, dois da Agenda, um de assistência e dois de fila passaram.
+Pendentes a publicação desse conjunto, memória, revisão visual e CI integral.
+
+    LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_PG_PORT=56448 .venv/bin/python -m pytest tests/test_luna_assistance.py tests/test_luna_channel.py

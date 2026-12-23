@@ -1,5 +1,6 @@
 """Explicit company roster. Never infer audience from previous inbound traffic."""
 
+from contextvars import ContextVar
 from hashlib import sha256
 
 from rj_studio_ai.providers.ycloud import phone
@@ -183,6 +184,11 @@ def callback(store, event, item):
         raise ValueError("callback_scope_conflict")
 
 
+# A panel request can authorize the model alone, bound to this exact sealed read.
+# Never make a held inbound eligible for automated processing or delivery.
+draft_authority = ContextVar("draft_authority", default=None)
+
+
 def current_generation(store, message):
     """After remote reservation the running job itself holds unresolved=true."""
     from .recovery import installation_matches
@@ -200,6 +206,13 @@ def current_generation(store, message):
         ):
             return False
         with store._connect() as db:
+            draft = draft_authority.get()
+            if draft is not None:
+                return (
+                    journal.suggestions_enabled
+                    and draft == (store, message, journal.control_revision, journal.db_digest)
+                    and not blocked(db, journal)
+                )
             return not blocked(db, journal) and bool(
                 db.execute(
                     "SELECT 1 FROM messages m JOIN conversations c ON c.id=m.conversation_id "
