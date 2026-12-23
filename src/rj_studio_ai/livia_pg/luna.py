@@ -349,6 +349,7 @@ def run_turn(
     # for the proposal and correction. Each actual wire is still checked before I/O.
     history = list(history)
     stamps = list(timestamps)
+    scheduling = facts.get("agenda_proof") if source == "simulation" and not intake else None
     sources = dict(
         facts,
         customer=message,
@@ -357,7 +358,7 @@ def run_turn(
             can_request_human_check=intake,
             can_collect_multiple_services=intake,
             virtual_attendant="Lívia",
-            agenda=False,
+            agenda=bool(scheduling),
             payments=False,
             vision=False,
             receive_photo_for_team=False,
@@ -477,6 +478,13 @@ def run_turn(
             + "\n"
             + (INTAKE if intake else "Escreva texto simples. Sem encaminhamento automático.")
         )
+        if scheduling:
+            guide = guide.replace("Não há agenda conectada.", "A agenda foi consultada.")
+            guide += """
+A fonte agenda_proof é o resultado do sistema neste turno. Só kind=receipt comprova
+gravação. Não exponha identificadores internos. Em options ou check explique a escolha
+com o código indicado, por exemplo Confirmo 123456. Se needs_name peça também
+a declaração meu nome é seguida de nome e sobrenome. Nunca trate opção como reserva."""
         guide += "\nBase para consulta privada\n" + encode(company_data)
         guide += "\nSua maneira de atender (voice)\n" + encode(voice)
         if stamps:
@@ -544,7 +552,12 @@ os serviços e separadores devem caber em 120 caracteres. Não invente confirma�
             payload["timestamps"] = stamps
         if order:
             payload["pedido"] = order
-        wire = request(AUDITOR, [dict(role="user", content=encode(payload))], True)
+        auditor = AUDITOR
+        if scheduling:
+            auditor += """
+Confira agenda_proof e cite essa fonte. Só receipt comprova gravação. Confira operação,
+data, hora, serviços, profissionais e códigos. Ofertas são pontuais e não garantem vaga."""
+        wire = request(auditor, [dict(role="user", content=encode(payload))], True)
         # Constrain the transport to the same identifiers verify() already requires.
         # No text from messages or proposals is placed in the JSON schema.
         schema = wire["text"]["format"]["schema"]
@@ -692,6 +705,9 @@ os serviços e separadores devem caber em 120 caracteres. Não invente confirma�
                     row["evidence"][key] = sources[key]
             if not current():
                 row["status"] = "superseded"
+                break
+            if scheduling and not any("agenda_proof" in c["references"] for c in result["claims"]):
+                row["status"] = "review"
                 break
             if result["approved"] and not bad_order and not price_error:
                 row.update(final=proposal, status="approved")
