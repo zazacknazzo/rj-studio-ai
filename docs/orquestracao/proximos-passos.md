@@ -19,7 +19,7 @@ Este é um plano de produto. Os critérios de prova abaixo orientam as próximas
 
 ## 2. Auditar e estabilizar a versão candidata
 
-1. Rever [#45](https://github.com/zazacknazzo/rj-studio-ai/issues/45) e [#47](https://github.com/zazacknazzo/rj-studio-ai/issues/47) contra código, testes e evidências das duas bases. Confirmar integração do painel, da Agenda, da memória e do canal. Verificar dependências e novos commits antes de qualquer merge autorizado.
+1. Começar pelas [contraprovas da auditoria](estado.md#auditoria-independente-de-23122026), em especial aceite de reserva, identificação e retornos prometidos. Rever [#45](https://github.com/zazacknazzo/rj-studio-ai/issues/45) e [#47](https://github.com/zazacknazzo/rj-studio-ai/issues/47) contra código, testes e evidências das duas bases. Confirmar integração do painel, da Agenda, da memória e do canal. Verificar dependências e novos commits antes de qualquer merge autorizado.
 2. Avaliar diálogos inéditos com os dois Lunas reais quando houver verba e escopo. Medir naturalidade, erros factuais, intervenções desnecessárias, tempo até resposta e custo por atendimento. Exercitar veto, correção, perda de confirmação e falha de provedor.
 3. Ampliar a avaliação de memória com amostra independente. Incluir hidratação, ambiguidade, negações, exclusão, histórico atrasado, homônimos e empresas diferentes. Conferir o que efetivamente chegou ao modelo.
 4. Exercitar dia cheio, duplicidade, disputa entre conversa e painel, queda após reserva, remarcação parcial e retorno após reinício. Validar teclado em aparelho físico e uso com VoiceOver.
