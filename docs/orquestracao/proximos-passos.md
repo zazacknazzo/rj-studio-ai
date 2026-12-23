@@ -2,7 +2,7 @@
 
 [Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D26](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Em análise · [entrega #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49).** O executor registrou o CP5. Auditar sobre a ponta remota com os casos da [revisão anterior](estado.md#auditoria-independente-de-23122026) e novas conversas. Confrontar cada resposta com o que ficou gravado. Avaliar a interface no perfil Recepção.
+**Em análise · [entrega #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49).** O executor registrou o [CP6](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/docs/handoffs/TICKET-49.md) com ensaio de modelos reais e saída capturada. A autorização paga foi consumida. Auditar sobre a ponta remota com os casos da [revisão anterior](estado.md#auditoria-independente-de-23122026) e novas conversas. Confrontar cada resposta com o que ficou gravado. Avaliar a interface no perfil Recepção.
 
 A #49 termina com a candidata em PR e as provas de homologação. Registrar separadamente o que ainda depende de testes externos. O site, o acesso online e a entrada no RJ têm etapas próprias abaixo. As autorizações de #45 e #47 seguem limitadas à homologação.
 
@@ -59,6 +59,8 @@ O agente assume trabalho. A empresa configura, supervisiona e resolve exceções
 - **Implantação assistida sugerida.** Configurar negócio, horários, serviços, equipe, permissões, clientes quando autorizado, personalidade, WhatsApp, teste e ativação. Validar elegibilidade e condições do programa de parceiros YCloud, conexão simplificada e coexistência por conta. Evitar comprometer todas as empresas por falha de saldo de uma delas.
 - **Negócio.** Há interessados. Só classificar como receita recorrente contratos efetivos. Mensalidade, taxa de implantação, franquia, excedentes, planos, recebimento, marca e formalização continuam em avaliação. Separar implantação de receita recorrente e custo variável de infraestrutura compartilhada. Não prometer uso ilimitado.
 - **Medidas sugeridas.** Resoluções autônomas corretas sobre atendimentos elegíveis, intervenções por motivo, conversão de oportunidades em reservas e serviços concluídos, tempo humano poupado, erros e custo por caso resolvido. Apurar contribuição descontando IA, mensageria, pagamento, suporte variável e demais custos incrementais. Para atribuir receita, comparar com uma referência. Uma reserva não é faturamento.
+
+**Antes de trocar o canal**, testar [economia com a API oficial](custos-infra.md#como-testar-economia-sem-trocar-de-emissor). Medir quanto se gasta para fechar um agendamento e quantos atendimentos exigem intervenção.
 
 ### Hipótese comercial · trocar o emissor depois da franquia
 
