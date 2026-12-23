@@ -234,6 +234,13 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
         ):
             raise HTTPException(503)
         live = desk.workspace(pump.store) if channels is not None else None
+        required = pump.store.pause_file.with_name("v2-required")
+        if not live and (
+            getattr(pump.store, "requires_desk", False)
+            or required.exists()
+            or required.is_symlink()
+        ):
+            raise HTTPException(503, "Mesa operacional indisponível.")
         with (
             live.journal.lock if live else nullcontext(),
             pump.store.journal.lock,

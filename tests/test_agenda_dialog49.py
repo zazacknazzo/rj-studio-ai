@@ -76,6 +76,8 @@ def test_only_slot_price_and_explicit_choice_are_separate(tmp_path):
                 "SELECT 1 FROM agenda_receipts WHERE operation LIKE 'agenda:%'"
             ).fetchone()
         quote()
+        desk.send("Certo, obrigada!", ref)
+        assert not desk.agenda()["visits"]
         affirmative = "Pode reservar às 18h30!"
         _, saved = desk.send(affirmative, ref)
         assert "Horário confirmado" in saved

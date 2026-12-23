@@ -138,3 +138,94 @@ def test_promise(company):
     messages.append(line("Cliente", "Obrigada!", 2))
     with client(root) as c:
         assert sync(c)[0]["status"] == "open"
+
+
+@pg
+def test_compound_cutoff_uses_salon_zone(company, monkeypatch):
+    from rj_studio_ai.livia_pg import agenda
+
+    root, pwd, staff, day, key = company
+
+    class Clock(datetime):
+        at = datetime.fromisoformat(day + "T16:59:59+00:00")
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.at.astimezone(tz)
+
+    with client(root) as c:
+        login(c, MANAGER, pwd)
+        store = c.app.state.pumps[key].store
+        with store._connect() as db:
+            db.execute("UPDATE agenda_control SET zone='America/Manaus'")
+        visit = post(
+            c,
+            "visit",
+            day=day,
+            customer=CLIENT,
+            items=[item(staff[0], 780), item(staff[1], 810, "nail")],
+        )["visits"][0]
+        v = dict(id=visit["id"], version=1)
+        monkeypatch.setattr(agenda, "datetime", Clock)
+        post(c, "status", 422, **v, status="missed")
+        post(
+            c,
+            "visit",
+            422,
+            **v,
+            customer=visit["customer"],
+            day=day,
+            items=[item(staff[0], 900)],
+            status="done",
+        )
+        Clock.at = datetime.fromisoformat(day + "T17:00:00+00:00")
+        post(c, "status", **v, status="active")
+        v["version"] = 2
+        Clock.at = datetime.fromisoformat(day + "T18:14:59+00:00")
+        post(c, "status", 422, **v, status="done")
+        Clock.at = datetime.fromisoformat(day + "T18:15:00+00:00")
+        done = post(c, "status", **v, status="done")["visits"]
+        assert [(v["status"], v["version"]) for v in done] == [("done", 3)]
+
+
+@pg
+def test_request_without_lead_and_out_of_order_obligations(company):
+    from zoneinfo import ZoneInfo
+
+    root, _, _, _, key = company
+    now = datetime(2026, 12, 24, 23, 45, tzinfo=ZoneInfo("America/Manaus"))
+    lines = []
+    person = dict(id="p", kind="customer", leads=[], version=1, name="Isa", conversation="r")
+
+    def add(when, author, body):
+        lines.insert(0, dict(at=int(now.timestamp() * 1000) + when, author=author, text=body))
+
+    def sync():
+        with c.app.state.pumps[key].store._connect() as db:
+            rows = tasks._sync(
+                db,
+                {"p": person},
+                {"r": dict(id="r", pending=False, processing=False, messages=lines)},
+                now,
+            )
+            return sorted(rows.values(), key=lambda row: row["due"])
+
+    add(10, "Cliente", "Me chama sexta")
+    add(14, "Cliente", "Obrigada!")
+    with client(root) as c:
+        assert sync()[0]["due"] == "2026-12-25"
+    with client(root) as c:
+        add(5, "Cliente", "Me chama segunda")
+        assert len(sync()) == 1
+        add(17, "Cliente", "Me chama sábado")
+        old, new = sync()
+        assert old["status"] == "cancelled" and old["history"][-1]["event"] == "Retorno reagendado"
+        assert new["due"] == "2026-12-26" and new["status"] == "open"
+        add(21, "Equipe", "Estou retornando conforme combinado")
+        assert sync()[1]["status"] == "done"
+        add(22, "Cliente", "Por favor, me chama domingo")
+        add(23, "Cliente", "Até mais")
+        assert sync()[2]["status"] == "open"
+        add(24, "Cliente", "Não precisa mais me chamar")
+        assert sync()[2]["history"][-1]["event"] == "Retorno dispensado"
+        assert not [r for r in sync() if r["status"] == "open"]

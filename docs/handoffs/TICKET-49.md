@@ -71,3 +71,28 @@ em ci_agenda.sh. Rodar também com Playwright e Chrome instalados.
 
 Restam prova final do Mac, matriz, ensaio isolado e CI do PR. Não usar
 chave nem serviço remoto. Sem autorização para gasto.
+
+## CP4 · Contraprovas do canal, do relógio e da identidade
+
+PR #50 sobre #48. Base do checkpoint 10153d2. Nova revisão independente
+identificou reserva por adjetivo em maiúsculas, troca de pessoa em letras
+minúsculas, resposta anterior à oferta e perda de contexto no recibo de
+entrega. Corrigidas e reprovadas as tentativas indevidas em 5/5 contraprovas.
+O relógio é o da entrada autenticada. Acompanhamos todos os membros do
+lote. A queda da mesa bloqueia o console antigo com 503, inclusive após
+retirar a configuração. Uma empresa que já ativou V2 conserva v2-required
+no diretório da empresa no painel. Manter o marcador até rever contas e
+permissões, mesmo na reversão. Sem catálogo C, reter para a equipe.
+
+25/25 em test_integracao49, inclusive visita composta em Manaus até o
+minuto limite e ciclo completo de retorno sem venda. 7/7 em canal, migração,
+revogação e navegador. Mais 1/1 em troca de posse conectada. No fluxo
+próprio, cada um dos 7 retornos recebeu dois callbacks assinados de entrega.
+Resultado final de 7 entregues, 3 recibos de ação e uma visita cancelada.
+A migração com publicação anterior entrega apenas a resposta prévia e
+mantém o segundo pedido pendente sem acionar modelo legado.
+
+    python -m pytest -ra tests/test_luna_desk49.py tests/test_luna_upgrade49.py tests/test_luna_draft49.py tests/test_connected_browser49.py tests/test_integracao49.py
+
+Próximo CP registra atalho, ensaio, galeria, decisão e matriz. Validar a CI
+da ponta final. Sem merge, envio, uso de chave ou alteração comercial.

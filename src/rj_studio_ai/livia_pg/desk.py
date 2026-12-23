@@ -35,6 +35,28 @@ def migrate(db):
     )""")
 
 
+def occurrence(db, inbound):
+    """Only authenticated, ordered inbound facts can change a card or a visit."""
+    row = db.execute(
+        """SELECT r.message_occurred_at::timestamptz, NOT EXISTS (
+              SELECT 1 FROM messages x JOIN inbound_event_receipts e
+                ON e.provider=x.provider AND e.provider_message_id=x.provider_message_id
+                AND e.channel_id=x.recipient_address AND e.customer_address=c.customer_address
+              WHERE x.direction='inbound' AND x.conversation_id=m.conversation_id AND x.id<m.id
+              AND e.message_occurred_at::timestamptz > r.message_occurred_at::timestamptz)
+        FROM messages m JOIN conversations c ON c.id=m.conversation_id
+        JOIN inbound_event_receipts r ON r.provider=m.provider
+          AND r.provider_message_id=m.provider_message_id AND r.channel_id=m.recipient_address
+          AND r.customer_address=c.customer_address
+        WHERE m.direction='inbound' AND m.id=?
+          AND r.message_occurred_at::timestamptz<=least(r.occurred_at::timestamptz,
+                                                       r.received_at::timestamptz)
+        ORDER BY r.id LIMIT 1""",
+        (inbound,),
+    ).fetchone()
+    return row[0] if row and row[1] else None
+
+
 def workspace(company):
     external = getattr(company, "external_channel", None)
     if external:

@@ -334,6 +334,13 @@ def channel_turn(
                 "AND provider_message_id=? AND direction='inbound' AND recipient_address=?",
                 (message.provider_message_id, desk.channel),
             ).fetchone()
+            from .desk import occurrence
+
+            batch = db.execute(
+                "SELECT member_id FROM waha_message_batches WHERE leader_id=?", (mid,)
+            ).fetchall()
+            if not all(occurrence(db, key) for (key,) in [(mid,), *batch]):
+                return None, None
         if claim and desk.own_agenda:
             # A suggestion never receives a claim. Only a current inbound can write.
             with store.journal.lock, store.pg.fence():
@@ -395,7 +402,7 @@ def audited_submission(store, db, provider_id, body):
     identity = logical_identity(provider_id)
     initial = journal.model_reservations.get(identity, {})
     if initial.get("purpose") != "generation":
-        return "catalog" not in store.pg.profile.snapshot()
+        return not getattr(store.pg, "desk", None) and "catalog" not in store.pg.profile.snapshot()
     if initial["revision"] != journal.control_revision:
         return False
     end = "reaudit" if call_key(identity, "correction") in journal.model_reservations else "audit"
@@ -442,7 +449,7 @@ class ChannelResponder(MessageResponder):
             hold(db, claim, reason)
 
     def _complete_failure(self, claim, message, deadline, *, transient=False):
-        if "catalog" in self._store.pg.get():
+        if getattr(self._store.pg, "desk", None) or "catalog" in self._store.pg.get():
             return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
         return super()._complete_failure(claim, message, deadline, transient=transient)
 
@@ -450,6 +457,8 @@ class ChannelResponder(MessageResponder):
         store = self._store
         snapshot = store.pg.get()
         if "catalog" not in snapshot:
+            if getattr(store.pg, "desk", None):
+                return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
             return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
 
         from .turn import booking, required

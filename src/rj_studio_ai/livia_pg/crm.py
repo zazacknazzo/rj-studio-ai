@@ -185,6 +185,15 @@ def observe(store, db, inbound):
         return
     opaque, phone, body, stamp, zone = row
     now = datetime.fromisoformat(stamp).astimezone(ZoneInfo(zone))
+    if hasattr(store, "company_key"):
+        from .desk import occurrence
+
+        actual = occurrence(db, inbound)
+        if not actual:
+            if memory := _memory(db):
+                memory.observe(db, opaque, inbound)
+            return
+        now = actual.astimezone(ZoneInfo(zone))
     if not _linked(db, opaque):
         db.execute(
             "INSERT INTO crm_contacts(id,conversation,phone) VALUES(?,?,?)",
@@ -193,7 +202,11 @@ def observe(store, db, inbound):
     customer = person(db, opaque)
     if not customer:
         return
-    if name := _identity(body):
+    name = _identity(body)
+    # A weak or lower-case introduction may signal a shared phone. It can
+    # suspend use of a conflicting card but can never supply a name for a write.
+    candidate = name or _identity(body, review_only=True)
+    if candidate:
         # Agenda only accepts first-person declarations. A provisional contact
         # cannot silently reassign an already verified card to a new person.
         current = db.execute(
@@ -201,12 +214,13 @@ def observe(store, db, inbound):
             UNION ALL SELECT body->>'name' FROM agenda_records WHERE kind='customers' AND id=?""",
             (customer, customer),
         ).fetchone()
-        if current and current[0] and _plain(current[0]) != _plain(name):
+        if current and current[0] and _plain(current[0]) != _plain(candidate):
             profile = _profile(db, customer)
             profile.update(identityReview=True, version=profile.get("version", 0) + 1)
             _put_profile(db, customer, profile)
             db.execute("UPDATE agenda_control SET revision=revision+1")
             return
+    if name:
         # A reply to an expired/abandoned offer can label the provisional card,
         # but must not identify the beneficiary of another booking.
         prior = db.execute(

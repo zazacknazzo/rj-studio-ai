@@ -8,6 +8,7 @@ from .crm_values import _plain, checked
 
 SENSITIVE = re.compile(
     r"\b(?:gravidez|gravid[ao]|gestante|quimio\w*|cancer|doenc\w*|alerg\w*|"
+    r"sensivel|sensibilidade|ansios[ao]|"
     r"medic\w*|tratamento medico|saude|cirurgia|diabetes|diagnostico|cpf|religiao|"
     r"cartao|senha|doente|acidente|luto|politica|depressao|deprimid[oa]|remedio)\b"
 )

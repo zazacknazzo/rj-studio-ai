@@ -129,7 +129,20 @@ def test_operational_booking(salon):
         before = len(lab.sent)
         drain(lab, 1)
         assert len(lab.sent) == before + 1
-        return lab.sent[-1]["text"]["body"]
+        answer = lab.sent[-1]["text"]["body"]
+        for _ in range(2):
+            assert (
+                post(
+                    lab,
+                    A,
+                    f"out-{len(lab.sent)}",
+                    answer,
+                    "message.updated",
+                    externalId=lab.sent[-1]["externalId"],
+                )
+                == 204
+            )
+        return answer
 
     assert "13h00" in ask("Dá para fazer corte amanhã às 13h?")
     assert "nome" in ask("Pode reservar o primeiro")
@@ -154,7 +167,7 @@ def test_operational_booking(salon):
             "SELECT count(*) FROM agenda_dialog WHERE state->>'receipt' IS NOT NULL"
         ).fetchone() == (3,)
         assert db.execute(
-            "SELECT count(*) FROM outbound_deliveries WHERE state='accepted'"
+            "SELECT count(*) FROM outbound_deliveries WHERE state='delivered'"
         ).fetchone() == (7,)
     assert lab.state.store.witness.command("status")["models"] == len(calls) == 14
     assert post(lab, B, "human", "Quero falar com uma pessoa") == 204
@@ -184,6 +197,13 @@ def test_external_agenda_and_human_operator(salon):
     login(lab.panel, "bia@aurora.test", lab.password)
     state = api(lab)
     assert state["externalAgenda"] and state["reception"] and "budget" not in state
+    company = lab.state.store.pg.gate.store
+    channel = company.external_channel
+    try:
+        company.external_channel = None
+        assert lab.panel.get("/api/state").status_code == 503
+    finally:
+        company.external_channel = channel
     assert state["queue"]["count"] == 1
     assert (
         lab.panel.post(
@@ -237,3 +257,106 @@ def test_external_agenda_and_human_operator(salon):
     assert post(lab, A, "stop", "PARE") == 204
     drain(lab, 1)
     assert not lab.state.journal.permits_generation(A) and len(lab.sent) == 2
+
+
+@pytest.mark.parametrize("salon", ["internal"], indirect=True)
+def test_delayed_authorization(salon):
+    from datetime import UTC, datetime
+
+    lab = salon
+    configure(lab)
+    api(
+        lab,
+        "agenda",
+        op="staff",
+        key=uuid4().hex,
+        name="Helena Maia",
+        start=480,
+        end=1140,
+        days=list(range(1, 8)),
+        skills=[dict(service="svc-a", minutes=30)],
+    )
+
+    def ask(text, **kw):
+        assert post(lab, A, uuid4().hex, text, **kw) == 204
+        drain(lab, 1)
+
+    ask("Meu nome é Beatriz Lemos")
+    prior = datetime.now(UTC).isoformat()
+    ask("Posso fazer corte amanhã às 13h?")
+    assert "13h00" in lab.sent[-1]["text"]["body"]
+    ask("Pode reservar o primeiro", sendTime=prior)
+    assert not api(lab, "agenda")["visits"]
+    assert len(lab.sent) == 2 and api(lab)["chats"][0]["pending"]
+    with lab.state.store._connect() as db:
+        assert db.execute("SELECT count(*) FROM memory_events WHERE result='late'").fetchone() == (
+            1,
+        )
+
+
+@pytest.mark.parametrize("salon", ["external"], indirect=True)
+def test_connected_transfer_then_manager_recovery(salon):
+    from inbox_lab import login
+
+    lab = salon
+    configure(lab)
+    api(
+        lab,
+        "agenda",
+        op="grant",
+        key=uuid4().hex,
+        email="bia@aurora.test",
+        reception=True,
+        rights=[],
+    )
+    assert post(lab, A, "switch", "Quero falar com uma pessoa") == 204
+    drain(lab, 1)
+
+    def read():
+        return api(lab)["chats"][0]
+
+    def take():
+        c = read()
+        api(
+            lab,
+            "real/inbox/action",
+            conversation=c["id"],
+            cursor=c["review"],
+            action="take",
+            operation=uuid4().hex,
+            confirmed=True,
+        )
+        assert read()["can_reply"]
+
+    take()
+    current = read()
+    api(
+        lab,
+        "tasks/transfer",
+        conversation=current["id"],
+        review=current["review"],
+        operation=uuid4().hex,
+        owner="bia@aurora.test",
+    )
+    assert read()["recover"] and not read()["can_reply"]
+    login(lab.panel, "bia@aurora.test", lab.password)
+    held = read()
+    assert held["can_reply"]
+    login(lab.panel, "ana@aurora.test", lab.password)
+    take()
+    login(lab.panel, "bia@aurora.test", lab.password)
+    assert not read()["can_reply"] and not read()["recover"]
+    assert (
+        lab.panel.post(
+            "/api/real/inbox/reply",
+            json=dict(
+                conversation=held["id"],
+                cursor=held["review"],
+                text="Resposta atrasada",
+                operation=uuid4().hex,
+                confirmed=True,
+            ),
+        ).status_code
+        == 409
+    )
+    assert not lab.sent

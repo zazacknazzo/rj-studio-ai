@@ -70,6 +70,7 @@ def test_upgrade_preserves_both_sides(salon, monkeypatch):
     assert post(lab, B, "after", "Quero falar com uma pessoa") == 204
     drain(lab, 1)
     assert len(api(lab)["chats"]) == 2
+    assert any(c["pending"] for c in api(lab)["chats"]) and len(lab.sent) == 1
     api(
         lab,
         "agenda",
@@ -82,6 +83,14 @@ def test_upgrade_preserves_both_sides(salon, monkeypatch):
     assert lab.ops.post("/ops/pause").status_code == 200
     store = reboot(old)
     assert store.pg.desk is None
+    # Removing the v2_manager switch must not grant legacy control to the new operators.
+    assert lab.panel.get("/api/state").status_code == 503
+    assert (
+        lab.panel.post(
+            "/api/action", json=dict(action="customer", text="Oi", operation=uuid4().hex)
+        ).status_code
+        == 503
+    )
     with store._connect() as db:
         assert db.execute("SELECT count(*) FROM crm_contacts").fetchone() == (2,)
         assert db.execute("SELECT count(*) FROM agenda_receipts").fetchone() == (1,)
@@ -90,6 +99,6 @@ def test_upgrade_preserves_both_sides(salon, monkeypatch):
             for row in db.execute(
                 "SELECT recipient_address FROM outbound_deliveries WHERE state='accepted'"
             ).fetchall()
-        ) == sorted([A, B])
+        ) == [A]
     reboot(config)
-    assert len(api(lab)["queue"]["crm"]["customers"]) == 2 and len(lab.sent) == 2
+    assert len(api(lab)["queue"]["crm"]["customers"]) == 2 and len(lab.sent) == 1

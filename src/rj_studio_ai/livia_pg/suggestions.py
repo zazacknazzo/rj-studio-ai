@@ -182,7 +182,12 @@ def draft(state, message, identity, *, expired, remote, snapshot, current, revis
             )
         finally:
             pilot.draft_authority.reset(token)
-        if row["status"] != "approved" or not eligible(False) or deadline.work_budget() <= 0:
+        if (
+            not row
+            or row["status"] != "approved"
+            or not eligible(False)
+            or deadline.work_budget() <= 0
+        ):
             return None
         return row["final"]
     generated = state.suggestion_generator.generate(message, context=context, remaining_budget=15)
@@ -213,7 +218,7 @@ def create(company, member, form, expired, *, concurrent=False):
             not key
             or not data["active"]
             or data["cursor"] != form.cursor
-            or (concurrent and "catalog" not in snapshot)
+            or ((concurrent or getattr(store.pg, "desk", None)) and "catalog" not in snapshot)
         ):
             raise HTTPException(409)
         with store._connect() as db:

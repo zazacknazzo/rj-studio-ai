@@ -101,7 +101,15 @@ WITH scope AS (
     AND (a.channel_id IS NULL OR a.channel_id=?)
     AND (?::text IS NULL OR ids.opaque_id=?)
 ), events AS (
-    SELECT s.id AS cid, m.created_at::timestamptz AS at, 'm'||m.id AS uid, m.id AS seq,
+    SELECT s.id AS cid, coalesce((
+        SELECT r.message_occurred_at::timestamptz FROM inbound_event_receipts r
+        WHERE m.direction='inbound' AND r.provider=m.provider
+        AND r.provider_message_id=m.provider_message_id AND r.channel_id=m.recipient_address
+        AND r.customer_address=s.customer_address
+        AND r.message_occurred_at::timestamptz<=least(r.occurred_at::timestamptz,
+                                                     r.received_at::timestamptz)
+        ORDER BY r.id LIMIT 1), m.created_at::timestamptz) AS at,
+        'm'||m.id AS uid, m.id AS seq,
         m.direction='inbound' AS incoming, m.body AS body, d.state AS delivery,
         (d.state IN ('failed','unknown') OR d.status_conflict=1) AS incident,
         d.updated_at::timestamptz AS changed

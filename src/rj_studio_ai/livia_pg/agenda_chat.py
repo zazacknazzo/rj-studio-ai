@@ -276,9 +276,10 @@ def _third_party(text, services=()):
     )
 
 
-def _identity(body):
+def _identity(body, *, review_only=False):
     """Require a first-person declaration. A name by itself is not ownership."""
     match = re.fullmatch(
+        r"(?:(?:oi+|ol[áa]|boa tarde|bom dia|boa noite)[,!.\s]+)?"
         r"(?:(?:sim|[ée] (?:para|pra) mim|isso)[,!.\s]+)*"
         r"(?:(?:eu )?sou (?:a |o )?|meu nome [ée] |me chamo |[ée] (?:para|pra) mim[, ]+)"
         r"([^\W\d_]+(?:[-' ][^\W\d_]+){1,5})[.!]?",
@@ -300,8 +301,14 @@ def _identity(body):
     names = [w for w in words if _plain(w) not in connectors]
     if len(names) < 2 or SENSITIVE.search(_plain(name)):
         return None
-    if not re.search(r"\b(?:meu nome e|me chamo) ", _plain(body)) and not all(
-        word[0].isupper() for word in names
+    weak = not re.search(r"\b(?:meu nome e|me chamo) ", _plain(body))
+    if weak and not review_only:
+        if not all(word[0].isupper() and any(c.islower() for c in word) for word in names):
+            return None
+        if any(word != word.lower() for word in words if _plain(word) in connectors):
+            return None
+    if re.search(
+        r"\b(?:muito|pouco|bem|super|bastante|mais|menos|com|sem|ao|a|em)\b", _plain(name)
     ):
         return None
     if re.search(
@@ -349,6 +356,10 @@ def _matching_choices(text, choices, view, *, interrupted=False):
     # never does. A bare "sim" only answers a direct yes/no status check.
     verb = re.search(rf"\b{action}\b", text)
     direct = not interrupted and re.fullmatch(r"(?:confirmo|aceito)", text)
+    if verb and not re.search(
+        rf"\b(?:pode|quero|vamos|prefiro|favor|sim) (?:mesmo )?{action}\b", text
+    ):
+        return []
     if interrupted and not (verb or (time is not None and named)):
         return []
     if remainder or not (
@@ -457,7 +468,16 @@ class CaptureTurn:
                AND x.id<n.id)
             AND (d.state->>'receipt' IS NOT NULL OR EXISTS (
               SELECT 1 FROM messages o JOIN outbound_deliveries a ON a.outbound_message_id=o.id
-              WHERE o.in_reply_to_message_id=m.id AND a.state='accepted'))""",
+              WHERE o.in_reply_to_message_id=m.id AND a.status_conflict=0
+              AND a.state IN ('accepted','sent','delivered','read')
+              AND (n.provider<>'ycloud' OR NOT EXISTS (
+                SELECT 1 FROM messages z WHERE (z.id=n.id OR z.id IN
+                 (SELECT member_id FROM waha_message_batches WHERE leader_id=n.id))
+                AND NOT EXISTS (
+                  SELECT 1 FROM inbound_event_receipts r
+                  WHERE r.provider=z.provider AND r.provider_message_id=z.provider_message_id
+                  AND r.channel_id=z.recipient_address AND r.customer_address=a.recipient_address
+                  AND r.message_occurred_at::timestamptz > a.accepted_at::timestamptz)))))""",
             (self.inbound, self.store.revision, self.store.profile.version),
         ).fetchone()
         if not row or row[0].get("owner") != self.owner():
@@ -685,6 +705,21 @@ class CaptureTurn:
                     request=partial,
                     offer=offer,
                     versions=self.versions(matches),
+                )
+            # Keep a still-valid priced offer through a courtesy, never its
+            # authorization. A later selection must bind explicitly to the offer.
+            if prior.get("interrupted") and re.fullmatch(
+                r"(?:(?:ok|certo|perfeito|sim|entendi|valeu|obrigad[oa]|brigad[oa]|👍)[ ,!.]*)+",
+                text,
+            ):
+                return self.remember(
+                    dict(kind="conversation"),
+                    continue_offer=True,
+                    interrupted=True,
+                    request=partial,
+                    choices=choices,
+                    offer=prior["offer"],
+                    versions=prior["versions"],
                 )
         if prior.get("receipt") and (
             prior["repeated"] or re.fullmatch(r"(?:deu certo|conseguiu|ficou marcado)[!?. ]*", text)

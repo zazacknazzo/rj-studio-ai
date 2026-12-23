@@ -272,6 +272,9 @@ def create_gateway(root: Path, stores: dict):
         if not (folder / "channel.json").exists():
             status[key] = "unconfigured"
             continue
+        # A malformed file or an unavailable V2 channel must never downgrade
+        # an operator to the unscoped legacy console.
+        store.requires_desk = True
         try:
             settings = _settings(folder)
         except MigrationRequired:
@@ -280,6 +283,11 @@ def create_gateway(root: Path, stores: dict):
         except (ValueError, OSError):
             status[key] = "invalid"
             continue
+        store.requires_desk = bool(settings.v2_manager)
+        if store.requires_desk:
+            marker = store.pause_file.with_name("v2-required")
+            if not marker.exists() and not marker.is_symlink():
+                marker.touch(mode=0o600, exist_ok=False)
         # Reject both sides of a collision, even if a peer has a broken model key.
         scope = tuple(
             (field, getattr(settings, field))

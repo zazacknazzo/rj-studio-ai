@@ -140,3 +140,21 @@ def test_future_visit_rejects_status_change_without_touching_card(desk):
         assert response.status_code in (409, 422), response.text[:150]
         assert desk.agenda()["visits"] == [visit]
         assert card(desk) == initial
+
+
+def test_shouted_description(desk):
+    chat, _ = desk.send("Queria corte amanhã às 14h")
+    desk.send("A primeira", chat)
+    desk.send("SOU MUITO SENSÍVEL", chat)
+    assert not card(desk)["name"] and not desk.agenda()["visits"]
+
+
+def test_another_caller_cannot_see_visits(desk):
+    chat, _ = desk.send("Meu nome é Camila Neves")
+    desk.send("Queria corte amanhã às 14h", chat)
+    desk.send("A primeira", chat)
+    assert len(desk.agenda()["visits"]) == 1
+    desk.send("oi sou malena sampaio", chat, hold=True)
+    assert card(desk)["name"] == "Camila Neves" and card(desk)["identityReview"]
+    _, answer = desk.send("quais são meus horários?", chat, hold=True)
+    assert answer is None
