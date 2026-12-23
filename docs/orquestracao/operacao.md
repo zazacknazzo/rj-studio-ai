@@ -1,0 +1,51 @@
+# Canal, operação e riscos
+
+[Início](README.md) · [Estado](estado.md) · [Procedimento do canal](../operations/corte-34.md) · [Recepção integrada](../handoffs/TICKET-42.md)
+
+**Prazo para conferir.** O [registro da #34](../handoffs/TICKET-34.md) pede revisão do perfil de preços antes de **01/01/2027 às 21h de Brasília** (02/01/2027 às 00h UTC). Há uma revisão opcional documentada. Conferir qual versão está efetivamente em uso, a validade, os saldos e o responsável pela renovação. Não presumir que a revisão foi aplicada, nem renovar ou gastar por força desta nota.
+
+## Qual sistema está em discussão
+
+- **Produto.** Python, FastAPI/ASGI, PostgreSQL na linha do piloto e interface web. [Núcleo atual](../../src/rj_studio_ai/livia_pg/), [publicação e separação de canal](../decisions/0036-livia-channels.md). Há código e documentação legados de SQLite e outros provedores.
+- **Instalação documentada.** Mac, Docker Compose, túnel HTTPS da Cloudflare, webhook YCloud, Worker externo que controla autorizações, diário e recibos. WhatsApp Business continua no celular. Nomes históricos como `waha-authority` não identificam sozinhos o provedor vigente. O Acer ficou fora da operação escolhida. Não acessá-lo nem reativá-lo por iniciativa própria.
+- **Tráfego.** Autenticar a entrada e vinculá-la à empresa, canal, remetente e conversa. Persistir e deduplicar, reunir o turno, consultar as fontes aprovadas, gerar e auditar. Revalidar antes da saída. Correlacionar aceitação e callbacks. Gravar o texto, submeter, obter aceite, entregar e receber leitura são eventos distintos.
+- **Homologação.** Os PRs #46 e #48 usam cópias separadas, dados fictícios e captura. Modelos simulados e Worker local não demonstram serviço em produção. A [prova de sugestões](https://github.com/zazacknazzo/rj-studio-ai/issues/34#issuecomment-7899267602) anterior, com o titular e sem submissão, e a [entrega real restrita](https://github.com/zazacknazzo/rj-studio-ai/issues/34#issuecomment-7898820344) valem para aquelas sessões.
+
+## Antes de dar um parecer de operação
+
+| Verificação | Evidência a exigir no escopo autorizado |
+| --- | --- |
+| Versão e estado | Revisão no host, divergências locais, saúde, túnel, webhook, tela de Conexões, modo efetivo e hora da verificação. Um processo vivo não comprova resposta no celular. |
+| Publicação | Conferir perfil, serviços, preços, políticas, personalidade, revisão no banco e se a publicação usa `catalog`. Confirmar que o canal e a simulação são distintos. |
+| Autoridade única | Mesma instalação e mesmo objeto de autoridade, revisão de público correspondente, `purpose_version=1` para C, diário e recibos conciliados. Verificar posses, pausas, entregas incertas e ausência de segundo emissor. |
+| Público | Distinguir titular, piloto por lista e `general_inbound`. A ordem da [recepção #44](https://github.com/zazacknazzo/rj-studio-ai/pull/44) previa o teste pessoal antes dos textos novos iniciados por clientes elegíveis. O ensaio de mudança de público no PR usou simulação. Conferir se as condições foram cumpridas naquela instalação. |
+| Limites | Verificar autorização, janela, PARE, intervenção pelo celular, orçamento, tarifas, franquia, reservas e período de supervisão. Não estender a permissão para campanhas, áudio, novas empresas, V2 ou importação de histórico. |
+| Continuidade | Provar backup restaurável em cópia isolada e reversão que preserve eventos posteriores, saldos e recibos. Garantir cobertura da equipe e um modo de interromper envios. |
+
+**Testes técnicos, integração no Git, abertura da versão no Mac e ativação comercial têm alcances diferentes.** A autorização de documentação ou homologação não altera o canal. Para operação, consultar a ordem específica, o ambiente e as condições que já foram autorizadas. Não presumir que o silêncio ou a data de um registro significam permissão ou conclusão.
+
+## Pausa, intervenção e incidentes
+
+- **Pausar na empresa** pode manter o recebimento e as sugestões. Abrir uma conversa elegível pode consumir IA. Para manutenção, o procedimento prevê **Desligar envios e IA** e conferir a autoridade inativa. **Atender manualmente** não liga a automação.
+- **Assumir** e a intervenção identificada no celular protegem a conversa. A detecção depende de eventos recebidos. Não presumir sincronização perfeita. Verificar contexto antes de devolver. A retomada vale para mensagens novas, sem repetir o passado.
+- Em entrega de resultado desconhecido, preservar tentativa e prova. Reconciliar pelo identificador e pelos recibos. Não repetir o envio por timeout. Uma autorização já consumida pode concluir depois de uma pausa.
+- Em queda prolongada, cobrir o atendimento pelo celular e conferir lacunas com a recepção. Sem confiança na identidade, no saldo ou na integridade dos registros, manter a ação afetada bloqueada e apontar o que falta comprovar.
+
+## Orçamento e unidade de consumo
+
+Referências **históricas do piloto** para conferir na instalação, sem renovar permissões. O [ADR 0038](../decisions/0038-livia-installation.md) distingue o teto superior legado da aprovação efetiva de até R$ 30. O planejamento registrou por mês 1.000 reservas de modelo, 1.000 submissões e alertas de 80% e 100% no fuso de São Paulo. A franquia do canal tem apuração própria. Usar os limites vigentes mais restritivos.
+
+Na Arquitetura C, 1.000 reservas comportariam no máximo 500 turnos simples de duas chamadas, ou 250 turnos de quatro, se todo o saldo fosse dedicado a esse fluxo e nenhum outro limite incidisse. Não vender esse número como mensagens garantidas. Reservas conservadoras, consumo confirmado, fatura e custo de atendimento são medidas distintas.
+
+Registrar por empresa e finalidade modelo, chamadas, tokens, custo estimado e conciliado, falhas, latência, cobertura da auditoria e envio. Separar orçamento experimental do operacional. Uso incerto mantém a reserva até conciliação. Nunca reiniciar saldos ou recriar a autoridade para contornar um limite.
+
+## Riscos que atravessam versões
+
+| Risco | Decisão e próxima prova |
+| --- | --- |
+| **AUD-01 aberto** | Uma restauração conjunta da base e da autoridade pode apagar a evidência que impede nova submissão. O aceite de risco do RJ é restrito. Avaliar recuperação com prova independente de atualidade e tentativas posteriores ao backup antes de ampliar o alcance. |
+| **AR-02 restrito** | O [ADR 0026](../decisions/0026-ycloud-mandatory-submission-authority.md) trata o fechamento no transporte estrito YCloud. Preservar permissão vinculada à saída, uso único e bloqueio por divergência. Não estender o parecer a outros caminhos. |
+| Continuidade da equipe | Medir falhas de confirmação, transferência de atendimento se o operador se ausentar e detecção de indisponibilidade. O custo de interromper a recepção determina a prioridade. |
+| Escala e privacidade | Medir recursos e falhas entre empresas. Definir retenção, acesso, exclusão, auditoria e restauração por empresa. A V2 precisa de prova adicional fora da instalação de avaliação. |
+
+Em incidentes, registrar data, escopo, impacto, contenção, condição para retomar, papel responsável e evidência sanitizada. Os dados necessários para investigar um caso individual ficam fora do GitHub.

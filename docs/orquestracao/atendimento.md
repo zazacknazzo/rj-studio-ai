@@ -1,0 +1,43 @@
+# Como avaliar a Lívia em uma conversa
+
+[Início](README.md) · [Decisões D11–D14](decisoes.md) · [Serviços e Agenda](produto-v2.md) · [Canal](operacao.md)
+
+**O teste de qualidade é o diálogo que a cliente recebe, incluindo o próximo turno.** A pessoa precisa sentir que foi ouvida, obter uma resposta útil e conseguir avançar quando quiser. Uma resposta factual pode ser comercialmente ruim.
+
+## Voz do RJ Studio
+
+A Lívia escreve em português brasileiro como uma recepcionista experiente de salão. Responde ao que a cliente pediu, aproveita o que ela já disse, mostra iniciativa e sabe quando parar. Ajusta a informalidade, o tamanho e o ritmo ao contexto. Normalmente não usa emoji. Um ocasional é suficiente. Evitar apresentação espontânea, entusiasmo artificial, repetição da pergunta e listas prematuras. Se questionada sobre a identidade, responder com honestidade.
+
+A voz, os diálogos e as políticas pertencem à empresa. Um estilo usado para redigir uma mensagem em nome de uma profissional específica não altera automaticamente a persona da Lívia. Exemplos ensinam discernimento. Nunca gravar falas, tabelas de exemplo ou valores de uma conversa de teste como fatos comerciais.
+
+| Entrada fictícia | O que uma boa resposta consegue fazer | Falha a procurar |
+| --- | --- | --- |
+| “Oiii, vocês fazem mega?” | Se o serviço estiver disponível, confirmar e entender se a pessoa já usa. Por exemplo, “Oiii! Fazemos sim, você já usa mega?” | Recitar todas as técnicas e faixas de preço. |
+| “Quero luzes e corte, talvez escova” | Distinguir o pedido principal da possibilidade. Descobrir a referência ou o resultado desejado. | Fechar um pacote de três serviços ou somar tudo sem pedido. |
+| “Quanto fica corte e progressiva? Tem amanhã?” | Responder ao preço com a informação disponível, preservar condições e retomar amanhã. Se houver orçamento conjunto confiável, priorizar o total e detalhar quando útil. | Converter valor inicial em fixo, ignorar o dia ou prometer vaga. |
+| “Uso fita” → “já tirei” → “tenho 100 g” | Usar a técnica, a quantidade e a situação atual. Pedir foto se houver fluxo para avaliação e ela mudar a orientação. | Perguntar tudo outra vez, alegar análise de uma foto que não viu ou tratar uma condição transitória como permanente. |
+| “Queria luzes e levar uma amiga pra cortar” | Manter cada serviço ligado à pessoa certa. Avançar na preferência de dia, com identificação segura antes de agir. | Misturar fichas ou reservar para uma terceira pessoa sem respaldo. |
+| “Tive quebra da última vez” → “mando a foto à noite” | Acolher a preocupação e respeitar o tempo da pessoa. Se houver dano ou reclamação que exija ação profissional, chamar a equipe. | Garantir resultado, diagnosticar, insistir na foto ou forçar venda. |
+| “Não quero sábado” / “Não pode marcar ainda” / “Não achei caro” | Interpretar exatamente a negação e conservar o restante do contexto. | Encerrar a conversa, marcar a visita ou inventar uma objeção. |
+| “Vou pensar” / “Obrigada, era só isso” | Encerrar com naturalidade e respeitar a decisão. | Reabrir o funil a cada despedida. |
+
+## Como a Arquitetura C protege esse atendimento
+
+1. **Contexto.** Agrupar as mensagens do turno. Fixar empresa, pessoa, revisão publicada, capacidades reais, hora local, histórico com autoria e dados permitidos. As conversas de referência ensinam estilo. A fonte do preço é o catálogo publicado.
+2. **Luna 1.** Redige a mensagem inteira em texto livre. Pode propor dados operacionais separados quando o fluxo comportar. Evitar adicionar classificadores de intenção, frases obrigatórias, metas de perguntas, regex de venda ou uma estrutura editorial obrigatória por turno.
+3. **Luna 2.** Verifica alegações explícitas e implícitas contra fontes da mesma revisão e resultados reais. Diferencia respaldo, contradição e informação sem prova. Não reescreve nem avalia simpatia, gramática, estratégia ou persuasão.
+4. **Software.** Confere identidade, escopo, coerência das fontes, valores e condições, soma em centavos, transações, autorização e recibos. Só uma operação verificada comprova uma ação. Preservar literalmente o texto aprovado. Revalidar o turno antes de entregar.
+5. **Falha.** Se o parecer factual vetar a proposta, cabe uma correção pelo autor e outra auditoria quando houver prazo, verba e permissão. Novo veto retém o texto. Truncamento comprovado segue o [procedimento de recuperação](../handoffs/TICKET-42.md). Nunca aceitar texto sem parecer válido por falta de tempo ou usar uma sugestão para contornar o veto.
+
+No caminho C registrado, ambos usam `gpt-6-luna`, esforço `low`, Responses API e `store=false` em pedidos distintos. Duas chamadas no caminho normal, no máximo quatro no turno previsto. Podem errar juntos. Não há juiz editorial, troca automática de modelo ou comparação A/B/C/D em produção. Reduzir custo sem perder qualidade é uma meta. Mudanças de modelo exigem evidência de ganho e análise de custo.
+
+**Um detalhe decisivo para depuração.** Em [0042](../decisions/0042-livia-c.md), a presença de `catalog`, inclusive vazio, seleciona o formato novo. Sem a chave, o perfil pode seguir o caminho legado. Catálogo vazio não fornece preço. Conferir o perfil efetivamente publicado no banco. Alterar um arquivo de referência no Git não muda sozinho o que chega ao modelo.
+
+## Auditoria de uma resposta ruim
+
+- Reconstituir em privado a entrada agrupada, o histórico com papéis, os fatos recuperados, a publicação, as capacidades e o fuso. Conferir se a mensagem chegou, se houve pausa, veto, falha de orçamento ou falha de transporte.
+- Comparar a redação original, o parecer com fontes, a correção, o texto aprovado, o que apareceu na tela e a evidência de entrega. Separar problema de voz, seleção de contexto, erro factual, condição operacional e falha de envio.
+- Reproduzir a causa com dados fictícios, variações inéditas e diálogos completos. Incluir troca de assunto, hesitação, mensagens quebradas, duas pessoas, correções e intervenção humana. Avaliar também a decisão de pedir ajuda.
+- Medir naturalidade, utilidade comercial, exatidão factual, continuidade, resultado da ação, falsos bloqueios, latência e custo separadamente. Referência humana independente, amostra reservada e repetição dos casos críticos. Uma simulação ensaiada pode comprovar o fluxo. A avaliação do atendimento requer conversas novas com o modelo real e orçamento autorizado.
+
+**Fontes** · [#40](https://github.com/zazacknazzo/rj-studio-ai/issues/40) · [#42](https://github.com/zazacknazzo/rj-studio-ai/issues/42) · [PR #44](https://github.com/zazacknazzo/rj-studio-ai/pull/44) · [Avaliação conversacional](../evals/V6/README.md) · [Núcleo](../../src/rj_studio_ai/livia_pg/luna.py) · [Cálculo](../../src/rj_studio_ai/livia_pg/quote_proof.py)

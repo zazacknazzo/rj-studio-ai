@@ -1,5 +1,12 @@
 # RJ Studio AI
 
+**Lívia** · [Orquestração e decisões](docs/orquestracao/README.md) ·
+[Estado das entregas](docs/orquestracao/estado.md) ·
+[Próximos passos](docs/orquestracao/proximos-passos.md)
+
+Para retomar o produto, confira primeiro a versão, o canal e o ambiente nesses
+registros. As instruções abaixo também cobrem etapas históricas do projeto.
+
 Operação local WAHA autorizada em 02/12: [console da Lívia](docs/operations/livia-console.md).
 Continuidade no Acer mantendo Windows10: [checkpoint e próximo passo](docs/handoffs/ACER-WINDOWS10-CONTINUE.md).
 O pacote prepara WSL/Docker; migração, orçamento mensal e24/7 ainda não concluídos.

@@ -1,5 +1,21 @@
 # RJ Studio AI
 
+## Orquestração e continuidade da Lívia
+
+Para assumir a orquestração, planejar uma missão, auditar uma entrega ou
+retomar por outra conta, comece por [docs/orquestracao](docs/orquestracao/README.md)
+e pelo [estado atual](docs/orquestracao/estado.md). Confira a versão de
+[`main`](https://github.com/zazacknazzo/rj-studio-ai/tree/main/docs/orquestracao)
+e as pontas dos PRs, especialmente em branches anteriores à documentação.
+Carregue as demais páginas conforme a tarefa.
+
+Registre decisões materiais, substituições, ressalvas e próximos passos
+conforme o [protocolo](docs/orquestracao/protocolo.md). Preserve a separação
+entre direção do produto, código, homologação e operação real. A pasta liga
+as especificações, ADRs e handoffs e não amplia autorizações operacionais.
+No papel de orquestrador, deixe a implementação para o executor, salvo pedido
+explícito do responsável pelo produto.
+
 ## Agent skills
 
 - Local issue workflow: `docs/agents/issue-tracker.md`.

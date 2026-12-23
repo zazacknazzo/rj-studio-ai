@@ -1,0 +1,29 @@
+# Orquestração da Lívia
+
+**Comece pelo [estado atual](estado.md) e pelos [próximos passos](proximos-passos.md).** Confira as pontas remotas antes de dar um parecer. Se estiver numa branch antiga, leia a [versão desta pasta em main](https://github.com/zazacknazzo/rj-studio-ai/tree/main/docs/orquestracao).
+
+A Lívia é a recepcionista de IA da empresa. Conversa pelo WhatsApp, conduz o atendimento até onde tem autorização, organiza o relacionamento e chama a equipe quando precisa de uma decisão. O RJ Studio é a primeira operação a validar. O resultado importa mais que a quantidade de telas ou de testes.
+
+## O que cabe ao orquestrador
+
+Investigar o problema, discutir alternativas com o responsável pelo produto, registrar as decisões, especificar a missão e auditar a entrega de forma independente. **O Codex executor implementa.** Quando o pedido for planejar ou auditar, mantenha esse limite. Separar a aprovação do visual, a integração do código, a implantação e a abertura do atendimento.
+
+| Se você precisa… | Leia |
+| --- | --- |
+| Retomar sem o chat anterior, identificar a branch e conferir a prova | [Estado, dependências e evidências](estado.md) |
+| Entender o que foi escolhido, por quê e o que perdeu validade | [Registro de decisões](decisoes.md) |
+| Julgar se a conversa está boa ou se uma resposta pode sair | [Personalidade, Arquitetura C e avaliação](atendimento.md) |
+| Avaliar o trabalho da recepção, a Agenda, as sugestões ou o CRM | [Jornadas da V2](produto-v2.md) |
+| Entender canal, custos, controles, incidentes e limites de autorização | [Operação e riscos](operacao.md) |
+| Priorizar UI/UX, site, login, produção ou expansão | [Sequência e decisões em aberto](proximos-passos.md) |
+| Preparar uma missão, fazer auditoria ou passar para outra conta | [Protocolo e modelos](protocolo.md) |
+
+## Como manter a memória
+
+Em cada decisão importante, registre **o que mudou, por quê, quem decidiu, em qual escopo e com qual evidência**. Inclua correções de rumo, ideias adiadas, regressões, riscos aceitos e o que ainda precisa de prova. Atualize o [registro](decisoes.md), a página afetada e, se a situação mudou, o [estado](estado.md) e a [próxima ação](proximos-passos.md). Conserve a decisão anterior e aponte sua sucessora. Vincule a issue, a especificação, o ADR ou o handoff apropriado.
+
+O repositório é público. Publique a síntese e use exemplos fictícios. Preserve em privado conversas brutas, identificação de clientes, credenciais, dados financeiros internos e evidências de produção que permitam identificar pessoas.
+
+### Para iniciar outro chat
+
+> Assuma a orquestração da Lívia em zazacknazzo/rj-studio-ai. Leia AGENTS.md e docs/orquestracao/README.md na main. Confira o estado remoto, as decisões e a próxima ação. Diga onde estamos, o que falta provar e o que você recomenda. Mantenha a documentação atualizada. Deixe a implementação com o Codex executor, salvo pedido explícito.

@@ -1,0 +1,69 @@
+# Da V2 em homologação à operação do RJ Studio
+
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D24](decisoes.md) · [Riscos e controles](operacao.md)
+
+**Próxima entrega pedida em 23/12/2026.** O responsável pelo produto vai revisar a experiência da V2 completa. Consolidar os ajustes com ele, auditar a entrega e avançar para o site, o acesso ao app e o teste de login. O destino é a V2 funcionando no RJ. A numeração V2.1–V2.7 mudou entre propostas. Usar os resultados abaixo para coordenar o trabalho.
+
+Este é um plano de produto. Os critérios de prova abaixo orientam as próximas missões. As autorizações de #45 e #47 seguem limitadas à homologação.
+
+## 1. Revisar a interface com a operação completa
+
+**Responsáveis** · proprietário e recepção avaliam, orquestrador registra e prioriza, executor implementa a missão acordada.
+
+- Usar a [candidata completa #48](https://github.com/zazacknazzo/rj-studio-ai/pull/48). Conferir **Pendências → sugestão → conversa → ficha → visita → retorno à fila**. Repetir em celular e computador, inclusive ao receber mensagem durante a edição.
+- Comparar com a Agenda já aprovada. Rever também Início, Serviços, Personalidade, Conhecimento, Conexões, equipe, permissões, acesso e configuração inicial. Preservar a grade, a hora atual e o que já funciona.
+- Observar uma pessoa da recepção executando as tarefas sem instrução prévia. Confirmar se a função de recepção consegue trabalhar sem credenciais de gerência. Na demonstração de #48, os perfis além da gerência ainda têm as restrições da Agenda.
+- Para cada achado, registrar jornada, função, dispositivo, resultado esperado, observado, impacto, evidência e reteste. Corrigir primeiro aquilo que impede a operação, perde trabalho ou induz erro. Comparar antes e depois.
+
+**Saída esperada** · avaliação do proprietário registrada, pendências priorizadas e demonstração das tarefas com permissões adequadas. O visual aprovado da Agenda não equivale ao aceite da V2 inteira.
+
+## 2. Auditar e estabilizar a versão candidata
+
+1. Rever [#45](https://github.com/zazacknazzo/rj-studio-ai/issues/45) e [#47](https://github.com/zazacknazzo/rj-studio-ai/issues/47) contra código, testes e evidências das duas bases. Confirmar integração do painel, da Agenda, da memória e do canal. Verificar dependências e novos commits antes de qualquer merge autorizado.
+2. Avaliar diálogos inéditos com os dois Lunas reais quando houver verba e escopo. Medir naturalidade, erros factuais, intervenções desnecessárias, tempo até resposta e custo por atendimento. Exercitar veto, correção, perda de confirmação e falha de provedor.
+3. Ampliar a avaliação de memória com amostra independente. Incluir hidratação, ambiguidade, negações, exclusão, histórico atrasado, homônimos e empresas diferentes. Conferir o que efetivamente chegou ao modelo.
+4. Exercitar dia cheio, duplicidade, disputa entre conversa e painel, queda após reserva, remarcação parcial e retorno após reinício. Validar teclado em aparelho físico e uso com VoiceOver.
+5. Emitir parecer por capacidade. Indicar o que pode entrar, o que precisa de correção e o que pode esperar. Exigir evidência específica para qualquer conclusão sobre canal real, dados reais ou restauração.
+
+**Em paralelo** · conferir o [prazo de tarifas e a capacidade de inferência](operacao.md). Um limite financeiro pode interromper o piloto mesmo com a aplicação saudável.
+
+## 3. Site, aplicativo online e login
+
+O proprietário quer abrir o site, entrar no aplicativo e testar o acesso de ponta a ponta. Separar a página pública da área autenticada. O Mac fica destinado ao desenvolvimento na arquitetura futura. Homologação isolada e produção devem ter dados, acessos e integrações próprios.
+
+| Jornada de aceite proposta | O que verificar |
+| --- | --- |
+| Visitante → site → Entrar | Marca e navegação consistentes, endereço seguro, acesso à aplicação sem depender do atalho local. Dados privados ausentes da área pública. |
+| Primeiro acesso | Convite ou criação de conta, associação com a empresa certa, função, equipe e configurações iniciais. Testar gerência, recepção, profissional e leitura. |
+| Entrar, sair e recuperar acesso | Sucesso e erro, credenciais inválidas, expiração, recuperação, revogação, logout, retorno em nova aba e celular. O login automático de demonstração não cobre esses casos. |
+| Troca de contexto | Conferir autorização no servidor por empresa, recurso e ação. Testar links diretos, histórico do navegador e alteração de permissão durante a sessão. |
+| Falha e recuperação | Testar indisponibilidade, alertas, reinício, restauração isolada de backup externo e retorno à versão anterior sem perder novos dados. |
+
+**Direção de infraestrutura.** Avaliar servidor compartilhado para as primeiras empresas, com PostgreSQL e isolamento individual. Medir CPU, RAM, conexões, disco, concorrência, custo por empresa e impacto da queda do host. Comparar mensalidade efetiva, renovação, prazo de compromisso, portabilidade e recuperação. Uma VPS individual por empresa não é premissa.
+
+**Questão ainda aberta.** A [#27](https://github.com/zazacknazzo/rj-studio-ai/issues/27) condicionava a VPS à primeira venda. A orientação mais recente antecipa a preparação online para a V2 do RJ. Preparar site, acesso e plano de operação agora. Confirmar o momento do gasto ao escolher o contrato. Domínio, fornecedor, PWA ou aplicativo nativo, login social, e-mail e painel administrativo ainda exigem definição. Nenhum serviço foi contratado por este registro.
+
+## 4. Entrada supervisionada no RJ
+
+- Confrontar a [comparação com o Salon Soft](https://github.com/zazacknazzo/rj-studio-ai/blob/d7e12e37edc8819ca77a3f1e018007dbdb96657c/docs/evidence/agenda45/v2/README.md) com um dia realista da recepção. Conferir cadastros, duplicidades, equipe, serviços, preços, duração, folgas, bloqueios, visitas futuras e diferenças desde a exportação. Planejar reversão com preservação de alterações novas.
+- **Manter uma única agenda com autoridade para gravar.** Até conciliação e decisão de virada, vale o Salon Soft. Se o atendimento entrar antes, recolher preferências e solicitar confirmação humana. Não permitir reservas independentes nos dois sistemas.
+- Conferir [canal, orçamento e recuperação](operacao.md). Começar pelo teste pessoal no escopo autorizado, observar a equipe e só ampliar para os novos textos elegíveis conforme a decisão de produção. Cobertura humana e pausa disponíveis. A aprovação de #44 não libera os recursos da V2.
+- Acompanhar falhas, duplicidades, agenda, consumo e qualidade das respostas. Uma janela de 7 a 14 dias foi sugerida para observar estabilidade antes da expansão. Tratar como referência de planejamento, sem prazo comercial prometido.
+
+## 5. Primeiras empresas e economia do produto
+
+O agente assume trabalho. A empresa configura, supervisiona e resolve exceções. Três provas orientam a expansão. O RJ consegue trabalhar todos os dias, uma empresa externa opera sem ajuda rotineira do fundador e outra pode ser cadastrada sem alterar código.
+
+- **Implantação assistida sugerida.** Configurar negócio, horários, serviços, equipe, permissões, clientes quando autorizado, personalidade, WhatsApp, teste e ativação. Validar elegibilidade e condições do programa de parceiros YCloud, conexão simplificada e coexistência por conta. Evitar comprometer todas as empresas por falha de saldo de uma delas.
+- **Negócio.** Há interessados. Só classificar como receita recorrente contratos efetivos. Mensalidade, taxa de implantação, franquia, excedentes, planos, recebimento, marca e formalização continuam em avaliação. Separar implantação de receita recorrente e custo variável de infraestrutura compartilhada. Não prometer uso ilimitado.
+- **Medidas sugeridas.** Resoluções autônomas corretas sobre atendimentos elegíveis, intervenções por motivo, conversão de oportunidades em reservas e serviços concluídos, tempo humano poupado, erros e custo por caso resolvido. Apurar contribuição descontando IA, mensageria, pagamento, suporte variável e demais custos incrementais. Para atribuir receita, comparar com uma referência. Uma reserva não é faturamento.
+
+## Depois da validação
+
+| Tema | Quando reabrir |
+| --- | --- |
+| V3, retornos automáticos, campanhas, funil configurável, Kanban e pontuação | Após comprovar uso e demanda. Distinguir tarefa sugerida de permissão para contatar alguém. |
+| Planilha de cadastros e [conversas antigas](../funcionalidades-futuras/README.md) | Tratar separadamente. Exigir origem, identidade, revisão e regras de importação sem efeitos automáticos. |
+| Terceiro Luna para memória, modo de observação, assistente interno e busca livre | Medir lacunas reais da extração, utilidade, custo e risco antes de adicionar outro modelo ou interface. |
+| [#29](https://github.com/zazacknazzo/rj-studio-ai/issues/29), [#30](https://github.com/zazacknazzo/rj-studio-ai/issues/30), [#32](https://github.com/zazacknazzo/rj-studio-ai/issues/32), feedback supervisionado e roteamento de modelos | Reavaliar com diálogos representativos e custo real. Evitar reativar uma branch experimental por inércia. |
+| Áudio e imagem em escala, integrações, aquisição, atribuição, módulos setoriais e V7 | Planejar por demanda após a V2. Não transformar o [roadmap original](../ROADMAP.md) em uma ordem automática para o executor. |
