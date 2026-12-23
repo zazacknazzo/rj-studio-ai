@@ -61,7 +61,7 @@ def workspace(company):
     external = getattr(company, "external_channel", None)
     if external:
         channel = external.state.store
-        desk = getattr(channel.pg, "desk", None)
+        desk = getattr(getattr(channel, "pg", None), "desk", None)
         if desk and desk.company is company and desk.profile is company.profile:
             return desk
     return None

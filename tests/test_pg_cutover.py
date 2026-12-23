@@ -72,6 +72,27 @@ def test_import_repeat_backup_and_freeze(tmp_path: Path, monkeypatch):
     # A fresh database with no worker, witness, or permission to emit.
     name = credentials(target, "A")[0]
     command = ["docker", "exec", "-i", os.getenv("LIVIA_TEST_PG_CONTAINER", "livia-m1-postgres-1")]
+    if os.getenv("LIVIA_TEST_PG_NATIVE") == "1":
+        from rj_studio_ai.livia_pg import cluster
+
+        # Use the same disposable loopback cluster for both connections.
+        # Do not inherit service selectors or put a password in command arguments.
+        assert cluster.LOCAL["host"] == "127.0.0.1"
+        assert cluster.LOCAL["port"] in (56446, 56450)
+        for var in list(os.environ):
+            if var.startswith("PG"):
+                monkeypatch.delenv(var)
+        password_file = tmp_path / "dump-credentials"
+        password_file.touch(mode=0o600)
+        password_file.write_text(
+            f"127.0.0.1:{cluster.LOCAL['port']}:*:postgres:"
+            + (cluster.ROOT / "pg-owner").read_text().strip()
+            + "\n"
+        )
+        monkeypatch.setenv("PGPASSFILE", str(password_file))
+        monkeypatch.setenv("PGHOST", "127.0.0.1")
+        monkeypatch.setenv("PGPORT", str(cluster.LOCAL["port"]))
+        command = []
     t = time.monotonic()
     backup = subprocess.check_output(
         [*command, "pg_dump", "-U", "postgres", "-Fc", "--no-acl", name]

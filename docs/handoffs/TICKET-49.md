@@ -96,3 +96,58 @@ mantém o segundo pedido pendente sem acionar modelo legado.
 
 Próximo CP registra atalho, ensaio, galeria, decisão e matriz. Validar a CI
 da ponta final. Sem merge, envio, uso de chave ou alteração comercial.
+
+## CP5 · Candidata do Mac, ensaio e avaliação
+
+[PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) sobre a
+branch do #48, que contém #46. Última referência publicada antes deste
+checkpoint 6cc0625. [Matriz, galeria e roteiro](../evidence/operacao49/README.md).
+[Entrada, reversão, políticas e limites](../evidence/operacao49/OPERACAO.md).
+
+Mac separado em Application Support/Livia-Operacao-49, portas locais
+4249 e 56459. Atalho compilado e assinatura verificada. Os arquivos de
+conta em .local/crm49 são privados. Entradas Recepção e Turno verificadas.
+Chrome e WebKit, 5/5 larguras cada, após respeitar o bloqueio de tentativas
+de login. Após reinício real dos dois processos, a visita de Celina manteve
+id, versão, vínculo, 15h, um recibo de gravação e doze mensagens.
+Capturas do painel conectado separadas das da demonstração.
+
+Comandos complementares na cópia sintética, além dos CPs anteriores
+
+    python -m ruff check .
+    python -m ruff format --check .
+    python checks/livia/rehearsal49.py
+    python checks/livia/crm49.py --browser chrome
+    python checks/livia/crm49.py --browser webkit --webkit-path "$WEBKIT"
+    python -m pytest -ra tests/test_pg_pilot.py
+    LIVIA_TEST_PG_NATIVE=1 python -m pytest -ra tests/test_pg_cutover.py
+    npm test --prefix infra/waha-authority
+    python -m pytest -ra tests/test_waha_cloudflare_integration.py
+
+O modo nativo de teste usa pg_dump e pg_restore no PATH e banco de teste
+local na porta 56450 ou 56446, sem dependência de Docker. Cópia lógica e conferência da restauração passaram em
+PostgreSQL 17.12, 0,233 s e 0,978 s na massa mínima. A prova de
+restauração fria requer initdb e pg_ctl. A prova do painel de prontidão
+deve aceitar também o adaptador de diagnóstico sem banco de mensagens.
+
+Reexecuções locais de regressões, 29/29 em 354,38 s e 25/25 em 96,47 s.
+Worker real local, 36/36 JavaScript e 20/20 protocolo Python. Na seleção
+de piloto faltava o Playwright de Node, 23/29 passaram e as seis provas
+de navegador passaram depois de resolver o pacote. No offline macOS,
+3.165 passaram, 217 casos dependentes de serviços de teste foram pulados
+e o decodificador Linux requer prlimit. No [primeiro ciclo Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51438016365)
+passaram 3.109 com 37 omissões na instalação sem psycopg e 250/250 na
+seleção dedicada, além do Worker. Usar os números da ponta no PR.
+Os escopos sobrepostos não são uma contagem de testes únicos.
+
+Próxima verificação somente leitura
+
+    git fetch origin
+    git rev-list --left-right --count 'HEAD...@{u}'
+    git merge-base --is-ancestor origin/codex/livia-v2-crm-memoria HEAD
+    git diff --check origin/codex/livia-v2-crm-memoria...HEAD
+
+Consultar o SHA e as verificações do PR #50. Sem aprovação paga vigente,
+não executar --paid. Pendentes a avaliação humana, a prova externa,
+as condições de hospedagem e o corte da agenda futura. Manter Salon Soft
+oficial, AUD-01 aberto e AR-02 restrito. Não ativar ou publicar o serviço.
