@@ -56,3 +56,61 @@ fixture e passaram 22 testes de áudio em Linux sem rede. Suíte completa em
 reexecução. Próxima ação, validar o atalho e revisar evidências e PR.
 
     .venv/bin/python scripts/open_agenda.py --verify
+
+## CP4 · Entrega no Mac
+
+Última ponta previamente verificada bf61942bd32b4d120c08d40bda37afad49b6920d.
+[PR de avaliação #46](https://github.com/zazacknazzo/rj-studio-ai/pull/46).
+Confirmar a ponta de entrega pelo comando do início desta nota, sem presumir
+que seja o SHA anterior. Sem merge, publicação comercial, canal ou cobrança.
+
+[Galeria e roteiro de cinco minutos](../evidence/agenda45/README.md).
+O dia sintético inicial é 23/12/2026. A conta gerência é aberta pelo atalho.
+O ensaio de Conversas gravou o corte de Alice Prado. Os exercícios de corte
+e progressiva foram cancelados, preservando suas trilhas e liberando as vagas.
+No CP4 foram corrigidas quebras de texto a 320 e 820 px e posicionamento
+inicial no dia. Chrome em 320 px confirmou o ciclo de bloqueio, desbloqueio,
+cadastro, reserva, confirmação, remarcação com conflito, alternativa e cancelamento.
+As duas sessões também passaram no fluxo completo em 1440 e 390 px.
+Ruff, formatação e pip check passaram. As provas dependentes de prlimit e
+ffmpeg de /usr/bin exigem Linux, sem alterar o decodificador comercial.
+Em Docker Linux isolado, 22 testes de test_ycloud_audio passaram. No Mac use
+o diretório temporário nativo do runner, fora de diretórios sincronizados.
+
+### Próxima ação exata para a outra conta
+
+Após confirmar a exclusividade e igualdade com origin, registrar seu próprio
+resultado dos testes e comparar com os ensaios anteriores.
+
+    LIVIA_PG_PORT=56445 LIVIA_PG_TEST=1 .venv/bin/pytest tests/test_agenda_pg.py tests/test_agenda_chat.py
+    .venv/bin/python scripts/open_agenda.py --verify
+    open "../Lívia - Agenda.app"
+    gh pr checks 46
+
+Os comandos acima são para o Mac de avaliação. O atalho usa a pasta privada
+Library/Application Support/Livia-Agenda-45 do usuário e o contêiner
+livia-v2-45-mac em 127.0.0.1 porta 56445. Painel em 127.0.0.1 porta 4245.
+Não usar bases ou portais ativos. Para conferir outra permissão usar o script
+open_agenda.py com --role helena, leitura ou recepcao. A cópia do Finder
+é separada do clone. Para atualizá-la após novos commits, encerrar só a cópia
+de avaliação, conferir processo e porta antes, executar scripts/build_agenda_mac.sh
+na raiz e reabrir. A pasta Application Support também guarda o log local de
+abertura. Nunca enviar arquivos de conta, pastas de banco ou credenciais ao Git.
+
+### Reprodução em Mac novo sem instalação prévia
+
+Usar clone limpo, Google Chrome e Docker Desktop. Criar venv com Python 3.14,
+instalar requirements/ci.lock, requirements/pilot.txt e playwright==1.66.1,
+instalar o pacote editável sem dependências nem isolamento de build. Em ambiente
+vazio e portas livres provisionar somente o PostgreSQL dedicado e o atalho.
+
+    umask 077
+    mkdir -m 700 .local && openssl rand -hex 32 > .local/pg-owner
+    docker run -d --name livia-v2-45-mac -p 127.0.0.1:56445:5432 -e POSTGRES_PASSWORD="$(cat .local/pg-owner)" postgres:17.7-bookworm
+    scripts/build_agenda_mac.sh
+    open "../Lívia - Agenda.app"
+
+A massa parte da data de inicialização e não traz os ensaios manuais. Não
+recriar sobre uma base existente. Para uma futura virada seguir o
+[plano de conferência e reversão](../decisions/0043-agenda.md). Aceite
+do proprietário e autorização comercial permanecem separados.

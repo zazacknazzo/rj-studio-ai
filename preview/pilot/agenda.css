@@ -1131,3 +1131,18 @@
     max-height: 22dvh;
   }
 }
+.ag-main .brief .ag-line > span {
+  flex: none;
+  white-space: nowrap;
+}
+.ag-main .ag-people button {
+  white-space: nowrap;
+  min-width: max-content;
+}
+@media (max-width: 369px) {
+  .ag-main .ag-people button {
+    font-size: 11px;
+    padding-inline: 3px;
+    min-width: 44px;
+  }
+}

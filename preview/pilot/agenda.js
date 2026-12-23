@@ -196,9 +196,11 @@ function calendar() {
     day = d;
     if (!retainWeek) week = false;
     filter = staff || "";
-    top = left = 0;
+    if (!retainWeek || !$(".ag-col")) top = 0;
+    left = 0;
     root.close();
     draw(false);
+    if (retainWeek && !top) showCurrentTime();
   }
   function reveal(id) {
     const el = $(`[data-visit="${CSS.escape(id)}"]`);
@@ -236,7 +238,8 @@ function calendar() {
         data?.publication !== next.publication ||
         JSON.stringify(data?.staff) !== JSON.stringify(next.staff)
       ) {
-        if (!day) {
+        const initial = !day;
+        if (initial) {
           day = next.today;
           filter = next.home || (media.matches ? next.staff[0]?.id : "");
         }
@@ -244,6 +247,7 @@ function calendar() {
         data = next;
         online = true;
         draw();
+        if (initial) showCurrentTime();
         if (back) {
           const id = back;
           back = null;
@@ -268,6 +272,25 @@ function calendar() {
     } finally {
       loading = false;
     }
+  }
+  function showCurrentTime() {
+    const col = $(".ag-col");
+    if (!col || day !== data.today) return;
+    const halfHour = Math.floor(data.now / 30) * 30;
+    let anchor = halfHour - 30;
+    if (media.matches) {
+      const person = data.staff.find((p) => p.id === col.dataset.staff);
+      const cutoff = data.now - 60;
+      const events = entries(data, day, person);
+      const current = events.find(
+        (e) => e.start <= data.now && e.end > data.now,
+      );
+      const previous = events.filter((e) => e.end <= data.now).at(-1);
+      anchor = current?.start >= cutoff ? current.start : halfHour;
+      if (!current && previous?.end > anchor) anchor = previous.end;
+    }
+    const start = Math.max(0, anchor - Number(col.dataset.first));
+    $(".ag-scroll").scrollTop = start * Number(col.dataset.unit);
   }
   function draw(keep = true) {
     if (!active || !data) return;
@@ -312,7 +335,10 @@ function calendar() {
     };
     press("#ag-prev", () => move(offset(day, week ? -7 : -1)));
     press("#ag-next", () => move(offset(day, week ? 7 : 1)));
-    press("#ag-today", () => move(data.today));
+    press("#ag-today", () => {
+      move(data.today);
+      showCurrentTime();
+    });
     press("#ag-date", () => {
       show(
         "Escolher data",
