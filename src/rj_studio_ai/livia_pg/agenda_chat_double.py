@@ -3,8 +3,18 @@
 import re
 
 
-def answer(proof):
+def answer(proof, care=None):
     kind = proof["kind"]
+    if care and kind == "ask_service":
+        if care.get("clarify"):
+            return "Lembra a época ou algum detalhe do cabelo? Assim identifico a visita."
+        if care.get("visits"):
+            visit = care["visits"][0]
+            day = "/".join(reversed(visit["day"].split("-")))
+            style = ", ".join(visit["services"])
+            return f"Encontrei {style} na sua visita de {day}. É esse o resultado que quer repetir?"
+        if any(f.get("value") for f in care.get("fields", [])):
+            return "Entendi! O que você gostaria de fazer no cabelo desta vez?"
     if kind == "receipt":
         action = "Cancelamento registrado" if proof["cancelled"] else "Horário confirmado"
         return f"{action}! {proof['visit']}."
@@ -72,7 +82,8 @@ def audit(sample):
     evidence = sample["evidence"]
     proof = evidence["sources"]["agenda_proof"]
     proposal = sample["proposal"]
-    approved = proposal == answer(proof)
+    care = evidence["sources"].get("care_context")
+    approved = proposal == answer(proof, care)
     if re.search(r"Horário confirmado|Cancelamento registrado", proposal):
         approved = approved and proof["kind"] == "receipt"
     return dict(
@@ -83,7 +94,7 @@ def audit(sample):
             dict(
                 category="agenda",
                 excerpt=proposal,
-                references=["agenda_proof"],
+                references=["agenda_proof", "care_context"] if care else ["agenda_proof"],
                 status="supported" if approved else "contradicted",
                 reason="Conferido na agenda." if approved else "Diverge do comprovante.",
             )

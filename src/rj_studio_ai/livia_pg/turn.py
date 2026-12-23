@@ -212,8 +212,15 @@ class StudioResponder(MessageResponder):
             return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
         version = snapshot["id"]
 
+        care_snapshot = None
+
         def current():
-            return owned(store, claim, version, control)
+            if not owned(store, claim, version, control):
+                return False
+            if care_snapshot:
+                with store._connect() as current_db:
+                    return memory.unchanged(current_db, care_snapshot)
+            return True
 
         def call(purpose, wire):
             if not store.available():
@@ -257,11 +264,13 @@ class StudioResponder(MessageResponder):
                 if context.knowledge_version == version:
                     kwargs = inputs(snapshot, context, message, store.channel)
                     if scheduled:
+                        from . import memory
                         from .agenda_chat import prepare
 
                         proof = prepare(store, claim, message, current)
                         if proof:
                             kwargs["facts"]["agenda_proof"] = proof
+                            care_snapshot = memory.enrich(store, claim.inbound_message_id, kwargs)
                     if not scheduled or proof:
                         row = run_turn(
                             **kwargs,
@@ -291,6 +300,8 @@ class StudioResponder(MessageResponder):
                     reason = None
                 if not hold(db, claim, reason):
                     return None
+            if care_snapshot:
+                row["care_snapshot"] = care_snapshot
             if source == "real":
                 db.execute(
                     "UPDATE private_usage SET inputs=inputs+?, outputs=outputs+?",

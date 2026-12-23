@@ -1,0 +1,227 @@
+"""One active interest per person and published service. A visit owns its own outcome."""
+
+import re
+from datetime import date
+from typing import Literal
+from uuid import uuid4
+
+from fastapi import HTTPException
+from pydantic import Field
+
+from rj_studio_ai.knowledge_versions import canonical
+
+from .agenda import allowed, edited
+from .agenda_chat import _day, _has, _plain, _third_party
+from .agenda_forms import Day, Edit, Ref
+from .agenda_rules import require
+
+REASONS = {
+    "interest": "Perguntou sobre o serviço",
+    "quoted": "Orçamento sem agendamento",
+    "requested": "Pediu retorno",
+    "maintenance": "Manutenção a avaliar",
+    "lost": "Encerrada pela equipe",
+    "booked": "Visita agendada",
+    "done": "Visita finalizada",
+    "missed": "Falta registrada",
+    "cancelled": "Visita cancelada",
+}
+
+
+class Lead(Edit):
+    op: Literal["lead"]
+    customer: Ref
+    service: Ref
+    origin: str = Field(default="Recepção", min_length=1, max_length=120)
+    stage: Literal["interest", "quoted", "requested", "maintenance", "lost"]
+    cents: int | None = Field(default=None, ge=0, le=999_999_999)
+    objection: str = Field(default="", max_length=500)
+    action: str = Field(default="", max_length=500)
+    due: Day | None = None
+
+
+def active(db, customer):
+    return {
+        r["service"]: r
+        for (r,) in db.execute(
+            "SELECT body FROM crm_leads WHERE customer=? "
+            "AND body->>'visit' IS NULL AND body->>'stage'<>'lost'",
+            (customer,),
+        )
+    }
+
+
+def put(db, item):
+    item.setdefault("actionVersion", item["version"])
+    db.execute(
+        "INSERT INTO crm_leads(id,customer,body) VALUES(?,?,?::jsonb) "
+        "ON CONFLICT (id) DO UPDATE SET body=excluded.body,customer=excluded.customer",
+        (item["id"], item["customer"], canonical(item)),
+    )
+
+
+def edit(book, form, key):
+    require(form.service in book.services, "Confira o serviço da oportunidade.")
+    row = book.db.execute(
+        "SELECT body FROM crm_leads WHERE id=? AND customer=?", (key, form.customer)
+    ).fetchone()
+    allowed(not form.id or row)
+    old = row[0] if row else None
+    require(not old or not old["visit"], "A situação desta visita é definida na Agenda.")
+    version = edited(old, form.version)
+    duplicate = active(book.db, form.customer).get(form.service)
+    require(
+        not duplicate or duplicate["id"] == key or form.stage == "lost",
+        "Já existe uma oportunidade aberta para esse serviço.",
+    )
+    if form.due:
+        require(form.action, "Informe o que a equipe deve fazer.")
+        try:
+            date.fromisoformat(form.due)
+        except ValueError:
+            raise HTTPException(422, "Confira a data do retorno.") from None
+    item = dict(
+        form.model_dump(exclude={"op", "key"}),
+        id=key,
+        version=version,
+        name=book.services[form.service]["name"],
+        visit=None,
+        at=book.now.isoformat(),
+    )
+    if item["stage"] == "lost":
+        item.update(action="", due=None)
+    if old and all(item[k] == old[k] for k in ("service", "action", "due", "stage")):
+        item["actionVersion"] = old.get("actionVersion", old["version"])
+    put(book.db, item)
+
+
+def public(lead, visits):
+    if lead["visit"]:
+        status = visits[lead["visit"]]["status"]
+        stage = status if status in ("cancelled", "done", "missed") else "booked"
+        lead = dict(lead, stage=stage, action="", due=None)
+    return dict(
+        lead,
+        priority=REASONS[lead["stage"]],
+        actionVersion=lead.get("actionVersion", lead["version"]),
+    )
+
+
+def scheduled(db, visit):
+    # Bind only the beneficiary, never the phone owner or the person who made the request.
+    customer = visit["customer"]
+    services = {i["service"] for i in visit["items"]}
+    opened = active(db, customer)
+    for (item,) in db.execute("SELECT body FROM crm_leads WHERE body->>'visit'=?", (visit["id"],)):
+        if item["service"] not in services or item["customer"] != customer:
+            # A fresh request may already exist for this service. Keep its history distinct.
+            stage = "lost" if item["service"] in opened else item["stage"]
+            put(
+                db,
+                dict(
+                    item, visit=None, stage=stage, version=item["version"] + 1, action="", due=None
+                ),
+            )
+    for key, item in opened.items():
+        if key in services:
+            put(db, dict(item, visit=visit["id"], version=item["version"] + 1))
+
+
+def observe(db, customer, body, services, now):
+    text = _plain(body)
+    if _third_party(text, services) or re.search(
+        r"\b(?:nao|nem|talvez|cancelar|desisti|remarcar|confirmar|meus horarios)\b", text
+    ):
+        return
+    current = active(db, customer)
+    selected = [s for s in services if _has(text, s["name"])]
+    callback = re.search(
+        r"\b(?:me (?:liga|ligue|chama|chame|avisa|avise|retorna|retorne)|"
+        r"(?:quero|peco|aguardo) (?:um )?retorno|pode (?:me )?(?:ligar|chamar|retornar))\b",
+        text,
+    )
+    objection = re.search(r"\b(?:achei caro|muito caro|fora do meu orcamento|ficou caro)\b", text)
+    if not selected and (callback or objection) and len(current) == 1:
+        selected = [s for s in services if s["id"] in current]
+    for service in selected:
+        key = service["id"]
+        old = current.get(key)
+        if old and not callback and not objection:
+            continue
+        if (
+            not old
+            and not re.search(
+                r"\b(?:quero|interesse|quanto|custa|preco|valor|orcamento|gostaria|fazer|tem|"
+                r"marcar|agendar|disponibilidade|amanha|hoje|vaga)\b|\?",
+                text,
+            )
+            and text.strip(" .!") != _plain(service["name"])
+        ):
+            continue
+        item = (
+            dict(old)
+            if old
+            else dict(
+                id=uuid4().hex,
+                version=0,
+                customer=customer,
+                service=key,
+                name=service["name"],
+                stage="interest",
+                cents=None,
+                origin="WhatsApp",
+                objection="",
+                action="",
+                due=None,
+                visit=None,
+            )
+        )
+        if callback:
+            item.update(
+                actionVersion=item["version"] + 1,
+                stage="requested",
+                action="Retornar sobre " + service["name"],
+                due=_day(text, now.date()) or now.date().isoformat(),
+            )
+        if objection:
+            item["objection"] = "Preço acima do esperado"
+        put(db, dict(item, version=item["version"] + 1, at=now.isoformat()))
+
+
+def accepted(db, delivery, services):
+    """Price inquiry is not a quote. Require the accepted, audited price reply."""
+    row = db.execute(
+        """SELECT i.opaque_id,t.details::jsonb->'evidence'->'agenda_proof',m.body,d.accepted_at
+        FROM outbound_deliveries d JOIN messages m ON m.id=d.outbound_message_id
+        JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
+        JOIN private_turns t ON t.inbound=m.in_reply_to_message_id
+        WHERE d.id=? AND d.state='accepted' AND t.version>0""",
+        (delivery,),
+    ).fetchone()
+    if not row or not row[1] or row[1].get("kind") != "price":
+        return
+    from .crm import person
+
+    customer = person(db, row[0])
+    if not customer:
+        return
+    current = active(db, customer)
+    services = list(services)
+    for price in row[1]["prices"]:
+        for service in services:
+            if price != {"name": service["name"], "price": service["price"]}:
+                continue
+            item = current.get(service["id"])
+            if not item or item["visit"] or not all(v in row[2] for v in price.values()):
+                continue
+            stage = "quoted" if item["stage"] == "interest" else item["stage"]
+            put(
+                db,
+                dict(
+                    item,
+                    at=row[3],
+                    stage=stage,
+                    cents=service["cents"],
+                    version=item["version"] + 1,
+                ),
+            )

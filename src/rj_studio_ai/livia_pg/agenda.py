@@ -406,6 +406,9 @@ class Book:
             for other in self.state["customers"].values()
         ):
             conflict("Há fichas sem distinção suficiente. Confira os cadastros antes de vincular.")
+        from . import crm
+
+        crm.relink(self.db, f.conversation, f.id)
         return self.put("customers", f.id, dict(old, conversation=f.conversation, version=version))
 
     def customer(self, f):
@@ -425,6 +428,10 @@ class Book:
         if self.ai:
             allowed(conversation and not old)
         key = f.id or uuid4().hex
+        if conversation and not old:
+            from . import crm
+
+            key, version = crm.promote(self.db, conversation)
         return self.put(
             "customers",
             key,
@@ -469,6 +476,9 @@ class Book:
         )
         visit["history"] = [entry, *visit["history"]]
         visit["version"] += 1
+        from . import crm_leads
+
+        crm_leads.scheduled(self.db, visit)
         return self.put("visits", visit["id"], visit)
 
     def status(self, f):

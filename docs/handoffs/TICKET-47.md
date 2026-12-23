@@ -43,3 +43,24 @@ de cadastro 3/3, dois da Agenda, um de assistência e dois de fila passaram.
 Pendentes a publicação desse conjunto, memória, revisão visual e CI integral.
 
     LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_PG_PORT=56448 .venv/bin/python -m pytest tests/test_luna_assistance.py tests/test_luna_channel.py
+
+## CP2 · Cadastro, oportunidades, memória e fila PostgreSQL
+
+CP1 remoto conferido 1235080c08f248a4c98f978b59bb3569216bcbc3. Integração opt-in no mesmo PgStore
+e na mesma Agenda, sem mexer no canal comercial. Campo, contato, oportunidade,
+vínculo e tarefa têm controles de revisão próprios. Cada empresa possui seu banco
+com autenticação do piloto. Gerência tem acesso completo, demais perfis mantêm
+as colunas concedidas na Agenda. Na cópia de trabalho, reabertura sobre os dados
+da Agenda e massa com 45 fichas, 7 conversas e 10 clientes na fila de hoje.
+2/2 testes de fila passaram, inclusive disputa real entre sessões, isolamentos,
+histórico, visita que cancela lembrete e resolução com pausa. Primeira série
+de memória do agente passou em 29 casos de extração e 3 com PG. Recuperação
+preliminar de 7/8 com MiniLM local e RRF, 3/8 só textual. Modelos de conversa
+simulados. Sem despesa. Regressão de nome após expiração de uma oferta
+reproduzida e corrigida, repetição focada passou. Em curso CI integrada,
+revisões, versão final das telas, instalação e provas. As mudanças locais
+ainda sem publicação precisam ser conciliadas antes de trocar de conta.
+Usar Postgres descartável com pgvector 0.8.2 e requisitos do job agenda-postgres.
+
+    .venv/bin/python scripts/livia_memory_model.py
+    LIVIA_PG_PORT=56448 LIVIA_SEMANTIC_TEST=1 bash scripts/ci_agenda.sh .venv/bin/python

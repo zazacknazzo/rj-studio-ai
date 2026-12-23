@@ -1,0 +1,459 @@
+"""CRM attached to the private Agenda. A conversation is not a beneficiary."""
+
+from datetime import datetime
+from hashlib import sha256
+from typing import Annotated, Literal
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException, Request
+from pydantic import Field, TypeAdapter
+
+from rj_studio_ai.knowledge_versions import canonical
+from rj_studio_ai.providers.waha import is_waha_opt_out
+
+from . import agenda, crm_leads
+from .agenda_catalog import offers
+from .agenda_chat import _identity, _plain
+from .agenda_forms import Contact, Customer, Link, Operation, Ref
+from .agenda_rules import conflict, require
+from .crm_fields import Definition, Value, current_values, define, fields, manual_values
+
+
+def migrate(db):
+    # No transcript backfill. Preserve existing Agenda identifiers and receipts.
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS crm_contacts (
+            id text PRIMARY KEY, conversation text UNIQUE NOT NULL, phone text NOT NULL,
+            name text NOT NULL DEFAULT '', version bigint NOT NULL DEFAULT 1,
+            declared_at timestamptz
+        );
+        CREATE TABLE IF NOT EXISTS crm_profiles(id text PRIMARY KEY, body jsonb NOT NULL);
+        CREATE TABLE IF NOT EXISTS crm_fields(
+            seq bigserial UNIQUE, id text PRIMARY KEY, body jsonb NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS crm_leads(
+            seq bigserial UNIQUE, id text PRIMARY KEY, customer text NOT NULL, body jsonb NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS crm_open_service ON crm_leads(customer,(body->>'service'))
+            WHERE body->>'visit' IS NULL AND body->>'stage'<>'lost';
+        CREATE TABLE IF NOT EXISTS crm_processed(
+            inbound bigint PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS crm_receipts(
+            actor text NOT NULL, operation text NOT NULL, digest text NOT NULL,
+            target text NOT NULL, PRIMARY KEY(actor,operation)
+        )
+    """)
+
+
+def _memory(db):
+    if db.execute("SELECT to_regclass('public.care_memory')").fetchone()[0]:
+        from . import memory
+
+        return memory
+    return None
+
+
+def _profile(db, customer):
+    row = db.execute("SELECT body FROM crm_profiles WHERE id=?", (customer,)).fetchone()
+    return row[0] if row else {}
+
+
+def _linked(db, opaque):
+    row = db.execute(
+        """SELECT id FROM agenda_records WHERE kind='customers' AND body->>'conversation'=?
+        UNION ALL SELECT id FROM crm_contacts WHERE conversation=?""",
+        (opaque, opaque),
+    ).fetchall()
+    return row[0][0] if len(row) == 1 else None
+
+
+def person(db, opaque):
+    customer = _linked(db, opaque)
+    profile = _profile(db, customer) if customer else {}
+    if (
+        customer
+        and not profile.get("identityReview")
+        and profile.get("kind", "customer") == "customer"
+    ):
+        return customer
+    return None
+
+
+def active_services(db, person_id):
+    return set(crm_leads.active(db, person_id))
+
+
+def overrides(db, person_id):
+    return set(_profile(db, person_id).get("values", {}))
+
+
+def _values(db, key, profile, definitions, internal=False):
+    manual = profile.get("values", {})
+    memory = _memory(db)
+    values = memory.values(db, key, include_internal=internal) if memory else {}
+    # Clearing a field also overrides its previous automatic value.
+    values = {k: v for k, v in values.items() if k not in manual}
+    return {**values, **current_values(manual, definitions)}
+
+
+def context(db, person_id):
+    """Return only configured collection cues and authorized structured facts."""
+    profile = _profile(db, person_id)
+    if not person_id or profile.get("kind", "customer") != "customer":
+        return {}
+    definitions = {f["id"]: f for f in fields(db)}
+    values = _values(db, person_id, profile, definitions)
+    interests = active_services(db, person_id)
+    refused = (
+        _memory(db)
+        and db.execute(
+            "SELECT 1 FROM memory_events WHERE customer=? AND result='refused' LIMIT 1",
+            (person_id,),
+        ).fetchone()
+    )
+    result = []
+    for key, field in definitions.items():
+        if field["visibility"] != "care":
+            continue
+        if field["services"] and not interests.intersection(field["services"]):
+            continue
+        row = dict(name=field["name"], purpose=field["purpose"], ask=False)
+        if key in values and field["use"]:
+            result.append(dict(row, value=values[key]))
+        elif (
+            field["ask"]
+            and not refused
+            and key not in values
+            and key not in profile.get("values", {})
+        ):
+            result.append(dict(row, ask=True))
+    return dict(fields=result)
+
+
+def install(app, access):
+    @app.get("/api/crm")
+    def read(request: Request):
+        with access(request) as (store, member):
+            return snapshot(store, member)
+
+    @app.post("/api/crm")
+    def edit(request: Request, payload: dict):
+        with access(request, True) as (store, member):
+            return execute(store, member, payload)
+
+
+def observe(store, db, inbound):
+    if getattr(db, "crm_draft", False):
+        return
+    if not db.execute(
+        "INSERT INTO crm_processed VALUES(?) ON CONFLICT DO NOTHING RETURNING inbound", (inbound,)
+    ).fetchone():
+        return
+    row = db.execute(
+        """SELECT i.opaque_id, c.customer_address, m.body, m.created_at, a.zone
+        FROM messages m JOIN conversations c ON c.id=m.conversation_id
+        JOIN conversation_operation_ids i ON i.conversation_id=c.id
+        CROSS JOIN agenda_control a
+        WHERE m.id=? AND m.direction='inbound' AND m.recipient_address=?
+        AND NOT EXISTS(SELECT 1 FROM private_drafts d WHERE d.conversation=c.id)""",
+        (inbound, store.channel),
+    ).fetchone()
+    if not row or is_waha_opt_out(row[2]) or not store._contact_number(row[1]):
+        return
+    opaque, phone, body, stamp, zone = row
+    now = datetime.fromisoformat(stamp).astimezone(ZoneInfo(zone))
+    if not _linked(db, opaque):
+        db.execute(
+            "INSERT INTO crm_contacts(id,conversation,phone) VALUES(?,?,?)",
+            (uuid4().hex, opaque, phone),
+        )
+    customer = person(db, opaque)
+    if not customer:
+        return
+    if name := _identity(body):
+        # Agenda only accepts first-person declarations. A provisional contact
+        # cannot silently reassign an already verified card to a new person.
+        current = db.execute(
+            """SELECT name FROM crm_contacts WHERE id=?
+            UNION ALL SELECT body->>'name' FROM agenda_records WHERE kind='customers' AND id=?""",
+            (customer, customer),
+        ).fetchone()
+        if current and current[0] and _plain(current[0]) != _plain(name):
+            profile = _profile(db, customer)
+            profile.update(identityReview=True, version=profile.get("version", 0) + 1)
+            _put_profile(db, customer, profile)
+            db.execute("UPDATE agenda_control SET revision=revision+1")
+            return
+        # A reply to an expired/abandoned offer can label the provisional card,
+        # but must not identify the beneficiary of another booking.
+        prior = db.execute(
+            """SELECT 1 FROM agenda_dialog d JOIN messages m ON m.id=d.inbound
+            JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
+            WHERE i.opaque_id=? LIMIT 1""",
+            (opaque,),
+        ).fetchone()
+        db.execute(
+            """UPDATE crm_contacts SET name=?,declared_at=?,version=version+1
+            WHERE id=? AND name=''""",
+            (name, None if prior else now, customer),
+        )
+    services = list(offers(store.profile.edition))
+    crm_leads.observe(db, customer, body, services, now)
+    if memory := _memory(db):
+        memory.observe(db, opaque, inbound)
+
+
+def declared_name(db, opaque):
+    row = db.execute(
+        """SELECT name FROM crm_contacts WHERE conversation=?
+        AND declared_at>clock_timestamp()-interval '24 hours'""",
+        (opaque,),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def promote(db, conversation):
+    row = db.execute(
+        "DELETE FROM crm_contacts WHERE conversation=? RETURNING id,version", (conversation,)
+    ).fetchone()
+    if row:
+        return row[0], row[1] + 1
+    return uuid4().hex, 1
+
+
+def relink(db, conversation, customer):
+    """Explicit manager action. History stays on its owner. No fact transfer by phone."""
+    old = _linked(db, conversation)
+    if not old:
+        return
+    if memory := _memory(db):
+        memory.unlink(db, old)
+    occupied = active_services(db, customer)
+    for service, item in crm_leads.active(db, old).items():
+        if service not in occupied:
+            crm_leads.put(db, dict(item, customer=customer, version=item["version"] + 1))
+    if db.execute("SELECT to_regclass('public.care_tasks')").fetchone()[0]:
+        from . import tasks
+
+        tasks.relink(db, old, customer)
+    db.execute("DELETE FROM crm_contacts WHERE id=?", (old,))
+
+
+class Profile(Operation):
+    op: Literal["profile"]
+    id: Ref
+    version: int = Field(ge=1)
+    verified: bool = False
+    previousValues: dict[Ref, Value] | None = None
+    fieldVersions: dict[Ref, int] | None = None
+    kind: Literal["customer", "supplier", "personal", "spam"] = "customer"
+    origin: str = Field(default="", max_length=120)
+    name: str = Field(default="", max_length=120)
+    phone: str = Field(default="", max_length=32)
+    preferences: str = Field(default="", max_length=1000)
+    note: str = Field(default="", max_length=3000)
+    summary: str = Field(default="", max_length=1200)
+    values: dict[Ref, Value] = Field(default_factory=dict, max_length=80)
+
+
+command = TypeAdapter(
+    Annotated[Profile | Definition | crm_leads.Lead | Link, Field(discriminator="op")]
+)
+
+
+def _cards(book):
+    data = {
+        r["id"]: dict(r, provisional=False, agendaVersion=r["version"]) for r in book.visible()[1]
+    }
+    for key, opaque, name, phone, version in book.db.execute(
+        "SELECT id,conversation,name,phone,version FROM crm_contacts ORDER BY id"
+    ):
+        data[key] = dict(
+            id=key,
+            conversation=opaque,
+            name=name,
+            phone=phone,
+            version=version,
+            provisional=True,
+            agendaVersion=None,
+            preferences="",
+        )
+    definitions = {f["id"]: f for f in fields(book.db)}
+    profiles = dict(book.db.execute("SELECT id,body FROM crm_profiles"))
+    memory = _memory(book.db)
+    extracted = memory.manager_values(book.db, definitions) if memory and definitions else {}
+    # Field-memory edits share the profile's optimistic version. Keep tombstones
+    # in this sum, separate from the identity version used by the Agenda.
+    revisions = (
+        dict(
+            book.db.execute(
+                "SELECT customer,sum(version)::bigint FROM care_memory "
+                "WHERE kind='field' GROUP BY customer"
+            )
+        )
+        if memory
+        else {}
+    )
+    for key, row in data.items():
+        p = profiles.get(key, {})
+        if row["provisional"]:
+            row["preferences"] = p.get("preferences", "")
+        manual = p.get("values", {})
+        structured = {k: v for k, v in extracted.get(key, {}).items() if k not in manual}
+        row.update(
+            identityReview=p.get("identityReview", False),
+            version=row["version"] + p.get("version", 0) + revisions.get(key, 0),
+            kind=p.get("kind", "customer"),
+            origin=p.get("origin", "WhatsApp" if row["conversation"] else "Recepção"),
+            summary=p.get("summary", ""),
+            note=p.get("note", ""),
+            leads=[],
+            values={**structured, **current_values(manual, definitions)},
+        )
+    for key, item in book.db.execute("SELECT customer,body FROM crm_leads ORDER BY seq DESC"):
+        if key in data and data[key]["kind"] == "customer":
+            data[key]["leads"].append(crm_leads.public(item, book.state["visits"]))
+    return data
+
+
+def snapshot(store, member):
+    with store._connect() as db:
+        book = agenda.Book(store, db, member)
+        agenda.allowed(book.manager)
+        return dict(
+            customers=list(_cards(book).values()),
+            fields=fields(db),
+            services=list(book.services.values()),
+            today=book.now.date().isoformat(),
+        )
+
+
+def _put_profile(db, key, profile):
+    db.execute(
+        "INSERT INTO crm_profiles VALUES(?,?::jsonb) ON CONFLICT (id) "
+        "DO UPDATE SET body=excluded.body",
+        (key, canonical(profile)),
+    )
+
+
+def _correct_extracted(book, form, row, definitions):
+    # Edit a value at its source so a later deletion in Memory also removes it from CRM.
+    changes = dict(form.values)
+    if not changes or not (memory := _memory(book.db)):
+        return changes
+    for uid, version, topic, field_version in book.db.execute(
+        """SELECT id,version,topic,field_version FROM care_memory
+        WHERE customer=? AND kind='field' AND state IN ('active','corrected')
+        AND expires_at>clock_timestamp()""",
+        (form.id,),
+    ):
+        if topic not in changes or definitions.get(topic, {}).get("version") != field_version:
+            continue
+        value = changes.pop(topic)
+        if row["values"].get(topic) == value:
+            continue
+        require(len(value) <= 240, "Use até 240 caracteres para corrigir uma memória.")
+        review = memory.Review(
+            customer=form.id,
+            id=uid,
+            version=version,
+            action="correct" if value else "delete",
+            value=value or None,
+        )
+        memory.review(book.db, review, book.actor)
+    return changes
+
+
+def _save_profile(book, form, row):
+    db = book.db
+    agenda.edited(row, form.version)
+    updated = dict(row, **form.model_dump(exclude_unset=True))
+    profile = _profile(db, form.id)
+    definitions = {f["id"]: f for f in fields(db)}
+    if row["identityReview"]:
+        require(
+            form.verified and _plain(updated["name"]) == _plain(row["name"]),
+            "Confirme a identidade da titular antes de liberar a conversa.",
+        )
+        db.execute("UPDATE agenda_control SET revision=revision+1")
+    for key in form.values:
+        if (
+            form.fieldVersions is not None
+            and form.fieldVersions.get(key) != definitions.get(key, {}).get("version")
+        ) or (
+            form.previousValues is not None
+            and form.previousValues.get(key) != row["values"].get(key, "")
+        ):
+            conflict("O campo mudou. Confira o valor mais recente antes de salvar.")
+    changes = _correct_extracted(book, form, row, definitions)
+    values = manual_values(profile.get("values", {}), changes, definitions, row["values"])
+    saved = {k: updated[k] for k in ("kind", "origin", "summary", "note")}
+    saved.update(values=values, version=profile.get("version", 0) + 1)
+    name, phone = updated["name"], updated["phone"]
+    if row["provisional"] and (
+        not name or updated["kind"] != "customer" or "name" not in form.model_fields_set
+    ):
+        require(phone == row["phone"], "O contato de uma conversa ainda não pode ser alterado.")
+        saved.update(preferences=updated["preferences"])
+        if name != row["name"]:
+            db.execute(
+                "UPDATE crm_contacts SET name=?,version=version+1,declared_at=NULL WHERE id=?",
+                (name, form.id),
+            )
+    elif row["provisional"] or any(row[k] != updated[k] for k in ("name", "phone", "preferences")):
+        try:
+            contact = Contact(name=name, phone=phone, preferences=updated["preferences"])
+        except ValueError:
+            raise HTTPException(422, "Confira o nome e o telefone com DDD.") from None
+        if row["provisional"]:
+            require(len(name.split()) >= 2, "Confirme o nome e sobrenome para agendar.")
+            kwargs = dict(conversation=row["conversation"])
+        else:
+            kwargs = dict(id=form.id, version=row["agendaVersion"])
+        book.customer(Customer(op="customer", key=form.key, **kwargs, **contact.model_dump()))
+        db.execute("UPDATE agenda_control SET revision=revision+1")
+    if row["kind"] != updated["kind"] and updated["kind"] != "customer" and (memory := _memory(db)):
+        memory.unlink(db, form.id)
+    _put_profile(db, form.id, saved)
+
+
+def execute(store, member, payload):
+    try:
+        form = command.validate_python(payload)
+        raw = canonical(payload)
+        if "\\u0000" in raw:
+            raise ValueError()
+        digest = sha256(raw.encode()).hexdigest()
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Confira os dados e o tamanho dos campos.") from None
+    with store._connect() as db:
+        book = agenda.Book(store, db, member, lock=True)
+        agenda.allowed(book.manager)
+        previous = db.execute(
+            "SELECT digest,target FROM crm_receipts WHERE actor=? AND operation=?",
+            (book.actor, form.key),
+        ).fetchone()
+        if previous:
+            if previous[0] != digest:
+                conflict("A operação já foi usada. Confira a ficha atual.")
+            return dict(snapshot(store, member), result={"id": previous[1]})
+        key = form.id or uuid4().hex
+        if isinstance(form, Definition):
+            define(book, form, key)
+        else:
+            row = _cards(book).get(form.customer if isinstance(form, crm_leads.Lead) else key)
+            agenda.allowed(row)
+            if isinstance(form, Profile):
+                _save_profile(book, form, row)
+            elif isinstance(form, Link):
+                agenda.edited(row, form.version)
+                agenda.allowed(not row["provisional"] and row["kind"] == "customer")
+                book.link(form.model_copy(update={"version": row["agendaVersion"]}))
+                db.execute("UPDATE agenda_control SET revision=revision+1")
+            else:
+                agenda.allowed(row["kind"] == "customer")
+                crm_leads.edit(book, form, key)
+        db.execute("INSERT INTO crm_receipts VALUES(?,?,?,?)", (book.actor, form.key, digest, key))
+        return dict(snapshot(store, member), result={"id": key})

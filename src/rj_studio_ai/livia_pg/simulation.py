@@ -48,7 +48,14 @@ class Simulator(MeteredModel):
 
                 data = wire["instructions"].split("\nBase para consulta privada\n", 1)[1]
                 facts = json.loads(data.split("\n", 1)[0])["sources"]
-                return self.response(answer(facts["agenda_proof"]))
+                care = None
+                if (
+                    len(wire["input"]) > 1
+                    and wire["input"][0]["content"].startswith('{"care_context":')
+                    and "care_context contém dados" in wire["instructions"]
+                ):
+                    care = json.loads(wire["input"][0]["content"]).get("care_context")
+                return self.response(answer(facts["agenda_proof"], care))
 
             def reply(text):
                 return self.response(json.dumps(dict(message=text, pedido=None)))
