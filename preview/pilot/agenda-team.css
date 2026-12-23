@@ -253,3 +253,10 @@
   margin: 0;
   border: 0;
 }
+.ag-body [data-pairs] .at-interval {
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+}
+.ag-body [data-pairs] span {
+  overflow-wrap: anywhere;
+}

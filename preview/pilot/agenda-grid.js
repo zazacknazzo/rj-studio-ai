@@ -1,6 +1,7 @@
 import { icon, safe } from "./ui.js";
 const pad = (n) => String(n).padStart(2, "0");
-const time = (n) => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
+const time = (n) =>
+  n === 1440 ? "00:00" : `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
 const minutes = (value) => {
   let [h, m] = value.split(":").map(Number);
   return h * 60 + m;
@@ -56,6 +57,7 @@ function entries(data, day, p) {
   events.push(
     ...blocks.map((b) => ({
       ...b,
+      locked: b.all && !data.manager,
       start: Math.max(b.start, p.start),
       end: Math.min(b.end, p.end),
     })),
@@ -85,10 +87,10 @@ function lanes(events) {
   }
   for (const e of events) e.count = Math.max(...e.group.map((i) => i.lane)) + 1;
 }
-function card(e, p, list = false) {
+function card(e, p, list = false, staff = []) {
   const range = `${time(e.start)} – ${time(e.end)}`;
   if (!e.v) {
-    const editable = e.id && p.block;
+    const editable = e.id && p.block && !e.locked;
     const tag = editable ? "button" : "div";
     return `<${tag} class="ag-event ag-break" ${editable ? `data-unblock="${safe(e.id)}"` : ""}><b>${safe(e.reason)}</b><small>${range}${list ? " · " + safe(p.name) : ""}</small></${tag}>`;
   }
@@ -100,10 +102,12 @@ function card(e, p, list = false) {
     range,
     status[v.status],
     v.items.length > 1 ? "Visita conjunta" : "",
-  ].join(" · ");
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const size = list
     ? ""
-    : e.end - e.start <= 17
+    : e.end - e.start <= 23
       ? "brief"
       : e.end - e.start <= 35
         ? "short"
@@ -111,14 +115,40 @@ function card(e, p, list = false) {
   const drag =
     !list &&
     !v.partial &&
-    v.items.every((i) => (i.staff === p.id ? p.write : true)) &&
+    v.items.every((i) => staff.some((x) => x.id === i.staff && x.write)) &&
     !["done", "missed"].includes(v.status);
+  const parts = person.trim().split(/\s+/);
+  const compact = size === "brief" || (!list && person.length > 17);
+  const who =
+    !compact || parts.length === 1
+      ? person
+      : size === "brief"
+        ? `${parts[0]} ${parts.at(-1)[0]}.`
+        : `${parts[0]} ${parts.at(-1)}`;
   return `<button class="ag-event ${v.status} ${size}" data-visit="${v.id}" data-item="${n}" draggable="${drag}" aria-label="${safe(label)}" title="${safe(label)}">
- <span class="ag-line">${size === "brief" ? `<span>${time(e.start)}</span>` : ""}<b>${safe(person)}</b>${v.items.length > 1 ? icon("conexoes") : ""}${icon(marks[v.status])}</span>
+ <span class="ag-line">${size === "brief" ? `<span>${time(e.start)}</span>` : ""}<b>${safe(who)}</b>${v.items.length > 1 ? icon("conexoes") : ""}${icon(marks[v.status])}</span>
  <span class="ag-service">${safe(e.resume ? "Retorno · " + name : name)}${list ? " · " + safe(p.name) : ""}</span>
  <span class="ag-range">${range}</span><span class="ag-state">${status[v.status]}</span></button>`;
 }
-function grid(target, data, day, staff, week, mobile, list) {
+// Keep the exact end of a service, pause or block. Resume the quarter-hour
+// rhythm after that first target, without putting two buttons on top of each other.
+function* openings(events, p, day, data) {
+  if (day < data.today) return;
+  let from = Math.max(p.start, day === data.today ? data.now + 1 : 0);
+  for (const busy of [...events, { start: p.end, end: p.end }].sort(
+    (a, b) => a.start - b.start,
+  )) {
+    const end = Math.min(busy.start, p.end);
+    for (let t = from; t < end;) {
+      const next = Math.min(end, Math.ceil((t + 10) / 15) * 15);
+      yield { start: t, end, until: next };
+      t = next;
+    }
+    from = Math.max(from, busy.end);
+    if (from >= p.end) break;
+  }
+}
+function grid(target, data, day, staff, week, mobile, list, columns) {
   const days = week
     ? Array.from({ length: 7 }, (_, i) => offset(day, 1 - weekday(day) + i))
     : [day];
@@ -158,7 +188,13 @@ function grid(target, data, day, staff, week, mobile, list) {
   const px = (t) => `${(t - first) * unit}px`;
   target.style.setProperty("--hour", `${60 * unit}px`);
   target.style.setProperty("--height", px(last));
-  target.style.gridTemplateColumns = `var(--ruler) repeat(${staff.length},minmax(${mobile ? 0 : 168}px,1fr))`;
+  const minimum =
+    columns && !mobile
+      ? `max(168px, calc((100% - var(--ruler)) / ${columns}))`
+      : mobile
+        ? "0px"
+        : "168px";
+  target.style.gridTemplateColumns = `var(--ruler) repeat(${staff.length},minmax(${minimum},1fr))`;
   const ticks = Array.from(
     { length: (last - first) / 60 },
     (_, i) => first + 60 * i,
@@ -198,23 +234,19 @@ function grid(target, data, day, staff, week, mobile, list) {
         .filter((skill) => data.services.some((s) => s.id === skill.service))
         .map((skill) => skill.minutes),
     );
-    for (let t = first; t < last; t += 15) {
-      if (events.some((e) => e.start < t + 15 && e.end > t)) continue;
-      free++;
+    for (const { start: t, end, until } of openings(events, p, day, data)) {
+      const fits = t + shortest <= end;
+      if (fits) free++;
       if (!p.write && !p.block) continue;
+      if (until - t < 8 && !fits) continue;
       const b = document.createElement("button");
       b.dataset.slot = t;
       b.className = "ag-slot";
       b.style.top = px(t);
+      b.style.height = `${(until - t) * unit}px`;
       b.ariaLabel = `${p.name} às ${time(t)}`;
       b.textContent = `+ ${time(t)}`;
-      if (
-        nextOpening &&
-        p.write &&
-        (day !== data.today || t >= data.now) &&
-        t + shortest <= p.end &&
-        !events.some((e) => e.start < t + shortest && e.end > t)
-      ) {
+      if (nextOpening && p.write && fits) {
         nextOpening = false;
         b.classList.add("ag-open");
         b.textContent = "+ " + time(t) + " livre";
@@ -222,7 +254,7 @@ function grid(target, data, day, staff, week, mobile, list) {
       col.append(b);
     }
     for (const e of events) {
-      col.insertAdjacentHTML("beforeend", card(e, p));
+      col.insertAdjacentHTML("beforeend", card(e, p, false, data.staff));
       const b = col.lastElementChild;
       b.style.top = px(e.start);
       b.style.height = `${Math.max(1, (e.end - e.start) * unit - 3)}px`;

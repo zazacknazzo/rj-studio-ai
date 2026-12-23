@@ -1,3 +1,4 @@
+import { absences } from "./agenda-absences.js";
 import { icon, safe } from "./ui.js";
 
 const checked = (yes) => (yes ? " checked" : "");
@@ -60,7 +61,8 @@ export function team(ctx, mode = "team", defaults = {}) {
     `<div class="at-flow">
     <div>${people || "<p>Cadastre a primeira profissional para abrir a agenda.</p>"}</div>
     <div class="at-links">
-      ${people ? action("block", "Bloqueios, folgas e férias", "time") : ""}
+      ${people ? action("block", "Ausências e feriados", "time") : ""}
+      ${action("pairs", "Serviços simultâneos", "conexoes")}
       ${action("grant", "Acessos individuais", "usuarios")}
     </div></div>`,
     `<button type="button" data-at="new" class="primary">${icon("add")} Nova profissional</button>`,
@@ -70,44 +72,136 @@ export function team(ctx, mode = "team", defaults = {}) {
   });
   root.querySelector('[data-at="new"]').onclick = () => professional(ctx);
   root.querySelector('[data-at="grant"]').onclick = () => access(ctx);
+  root.querySelector('[data-at="pairs"]').onclick = () => combinations(ctx);
   if (people)
     root.querySelector('[data-at="block"]').onclick = () =>
-      block(ctx, defaults, () => team(ctx));
+      absences(ctx, block, () => team(ctx));
+}
+
+function combinations(ctx) {
+  const { data, root, save } = ctx;
+  const services = data.services;
+  const labels = new Map(services.map((s) => [s.id, s.name]));
+  const pairs = [...data.pairs];
+  const form = editor(
+    ctx,
+    "Serviços simultâneos",
+    `<p>Para a mesma cliente, só as combinações abaixo podem coincidir. Confira também a agenda de cada profissional.</p>
+     <div data-pairs></div>
+     ${
+       services.length > 1
+         ? `<div class="at-group">
+      <label>Primeiro serviço<select name="first">${options(services)}</select></label>
+      <label>Segundo serviço<select name="second"></select></label>
+      ${action("allow", "Permitir combinação")}
+     </div>`
+         : "<p>Publique dois serviços para criar uma combinação.</p>"
+     }`,
+    "Salvar combinações",
+    () => team(ctx),
+  );
+  const list = form.querySelector("[data-pairs]");
+  const { first, second } = form.elements;
+  const submit = root.querySelector('[form="at-edit"]');
+  function refresh() {
+    submit.disabled = JSON.stringify(data.pairs) === JSON.stringify(pairs);
+    list.innerHTML =
+      pairs
+        .map(([a, b]) => {
+          const label =
+            (labels.get(a) || "Fora do catálogo") +
+            " + " +
+            (labels.get(b) || "Fora do catálogo");
+          return `<div class="at-interval"><span>${safe(label)}</span>
+        <button type="button" aria-label="Remover ${safe(label)}">${icon("close")}</button></div>`;
+        })
+        .join("") || "<small>Nenhuma combinação permitida.</small>";
+    list.querySelectorAll("button").forEach((button, i) => {
+      button.onclick = () => {
+        pairs.splice(i, 1);
+        refresh();
+        (list.querySelector("button") || first || submit).focus();
+      };
+    });
+    if (!first) return;
+    const used = new Set([
+      first.value,
+      ...pairs.filter((p) => p.includes(first.value)).flat(),
+    ]);
+    second.innerHTML = options(services.filter((s) => !used.has(s.id)));
+    second.disabled = form.querySelector('[data-at="allow"]').disabled =
+      !second.options.length;
+    if (second.disabled)
+      second.innerHTML = "<option>Sem novas combinações</option>";
+  }
+  if (first) {
+    first.onchange = refresh;
+    form.querySelector('[data-at="allow"]').onclick = () => {
+      pairs.push([first.value, second.value]);
+      refresh();
+      first.focus();
+    };
+  }
+  refresh();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    save({ op: "pairs", version: data.pairsVersion, pairs });
+  };
 }
 
 function block(ctx, defaults, back) {
   const { data, time, minutes, save } = ctx;
   const people = data.staff.filter((p) => p.block);
-  const day = defaults.day || data.today;
+  const day = defaults.day || ctx.day;
   const start = defaults.start ?? 540;
   const end = defaults.end ?? Math.min(1440, start + 60);
   const person = people.find((p) => p.id === defaults.staff);
   if (defaults.id) {
-    if (!person) return;
+    if (!person || (defaults.all && !data.manager)) return;
+    const days = [
+      ...new Set(
+        data.blocks
+          .filter((b) => defaults.series && b.series === defaults.series)
+          .map((b) => b.day),
+      ),
+    ].sort();
+    const stamp = (day) => day.split("-").reverse().join("/");
     const form = editor(
       ctx,
       "Horário bloqueado",
       `<div class="at-note">
       <strong>${safe(defaults.reason)}</strong>
-      <small>${safe(person.name)} · ${safe(day.split("-").reverse().join("/"))} · ${time(start)} às ${time(end)}</small>
-      </div>Ao liberar, só este bloqueio será removido.`,
+      <small>${defaults.all ? "Toda a equipe" : safe(person.name)} · ${safe(stamp(day))} · ${start === 0 && end === 1440 ? "Dia inteiro" : time(start) + " às " + time(end)}</small>
+      </div>
+      ${days.length > 1 ? check("series", `Liberar também as outras datas deste bloqueio (${days.length} dias entre ${stamp(days[0])} e ${stamp(days.at(-1))})`) : ""}
+      <small>${defaults.all ? "A liberação vale para toda a equipe." : "A liberação vale para esta profissional."}</small>`,
       "Liberar horário",
+      back,
     );
     form.onsubmit = (e) => {
       e.preventDefault();
-      save({ op: "unblock", id: defaults.id });
+      save({
+        op: "unblock",
+        id: defaults.id,
+        series: !!form.elements.series?.checked,
+      });
     };
     return;
   }
+  const all = defaults.all && data.manager;
   if (!people.length) return;
   const form = editor(
     ctx,
-    "Bloquear agenda",
+    all ? "Fechar no feriado" : "Bloquear agenda",
     `
-    <label>Profissional<select name="staff">${options(people, defaults.staff)}</select></label>
-    <label>Tipo<select name="kind">
-      <option>Bloqueio</option><option>Folga</option><option>Férias</option>
-    </select></label>
+    ${
+      all
+        ? '<div class="at-note"><strong>Toda a equipe</strong><small>Se houver atendimento marcado, nenhuma agenda será fechada.</small></div>'
+        : `<label>Profissional<select name="staff">${options(people, defaults.staff)}</select></label>
+      <label>Tipo<select name="kind">
+        ${["Bloqueio", "Ausência", "Pausa", "Folga", "Férias"].map((k) => `<option ${selected(k === defaults.kind)}>${k}</option>`).join("")}
+      </select></label>`
+    }
     <div class="at-dates">
       <label>De<input name="day" type="date" required value="${safe(day)}"></label>
       <label>Até (inclusive)<input name="until" type="date" required value="${safe(day)}"></label>
@@ -115,8 +209,9 @@ function block(ctx, defaults, back) {
     ${check("full", "O dia inteiro", start === 0 && end === 1440)}
     <div data-range>${pair(timeInput("Das", "start", time(start)), timeInput("Às", "end", time(end)))}</div>
     <label>Motivo (opcional)<input name="reason" maxlength="200" placeholder="Ex. Curso de colorimetria"></label>
-    <small>O horário se repete em todas as datas do período.</small>`,
-    "Bloquear",
+    <small>O horário se repete em todas as datas do período.</small>
+    ${back ? "" : action("list", "Consultar ausências e feriados", "agenda")}`,
+    all ? "Fechar para toda a equipe" : "Bloquear",
     back,
   );
   const f = form.elements;
@@ -126,10 +221,16 @@ function block(ctx, defaults, back) {
     f.start.disabled = f.end.disabled = f.full.checked;
   }
   range();
-  f.kind.onchange = () => {
-    f.full.checked = f.kind.value !== "Bloqueio";
-    range();
-  };
+  if (!back)
+    form.querySelector('[data-at="list"]').onclick = () =>
+      absences(ctx, block, () => block(ctx, defaults), {
+        staff: defaults.staff || "",
+      });
+  if (f.kind)
+    f.kind.onchange = () => {
+      f.full.checked = ["Folga", "Férias"].includes(f.kind.value);
+      range();
+    };
   f.full.onchange = range;
   f.day.onchange = () => {
     if (f.until.value < f.day.value || f.until.value === f.until.min)
@@ -145,8 +246,10 @@ function block(ctx, defaults, back) {
     if (end <= start) return warn(f.end, "O fim deve ser depois do início.");
     save({
       op: "block",
-      staff: f.staff.value,
-      reason: f.reason.value.trim() || f.kind.value,
+      staff: all ? undefined : f.staff.value,
+      all: !!all,
+      kind: all ? "Feriado" : f.kind.value,
+      reason: f.reason.value.trim() || (all ? "Feriado" : f.kind.value),
       day: f.day.value,
       until: f.until.value,
       start,

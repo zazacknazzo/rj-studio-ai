@@ -1,6 +1,8 @@
 import { safe, icon } from "./ui.js";
 import { team } from "./agenda-team.js";
-import { time, minutes, format, status } from "./agenda-grid.js";
+import { openings } from "./agenda-openings.js";
+import { label, linkConversation } from "./agenda-link.js";
+import { time, minutes, format, status, offset } from "./agenda-grid.js";
 const amount = (n) =>
   (n / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const total = (items) =>
@@ -63,7 +65,7 @@ function reception(ctx) {
       );
       results.innerHTML =
         matches
-          .map((c) => row(c.name, c.phone, `data-client="${c.id}"`))
+          .map((c) => row(c.name, label(ctx.data, c), `data-client="${c.id}"`))
           .join("") || "<p>Nenhuma cliente encontrada.</p>";
       results
         .querySelectorAll("button")
@@ -103,12 +105,13 @@ function reception(ctx) {
     };
   }
   function conversation(c, id) {
-    return c?.conversation
+    return ctx.data.manager && c?.conversation
       ? `<a class="ag-link" data-chat="${id || ""}" href="#conversas/${encodeURIComponent(c.conversation)}">${icon("conversas")} Abrir conversa</a>`
       : "";
   }
   function profile(id, from) {
     const c = client(id);
+    if (!c) return ctx.close();
     const visits = ctx.data.visits
       .filter((v) => v.customer === id)
       .sort((a, b) => a.day.localeCompare(b.day) || a.start - b.start);
@@ -121,10 +124,13 @@ function reception(ctx) {
     }
     show(
       "Ficha da cliente",
-      `<div class="ag-flow"><div class="ag-summary"><strong>${safe(c.name)}</strong><p>${safe(c.phone)}</p>${conversation(c, from)}</div><div><h3>Preferências</h3><p>${safe(c.preferences || "Nenhuma preferência informada.")}</p>${ctx.data.manager ? '<button class="ag-link" id="ag-update">Editar ficha</button>' : ""}</div>${group("Próximos horários", visits.filter(future))}${group("Histórico", visits.filter((v) => !future(v)).reverse())}</div>`,
+      `<div class="ag-flow"><div class="ag-summary"><strong>${safe(c.name)}</strong><p>${safe(c.phone)}</p>${conversation(c, from)}${ctx.data.manager && !c.conversation ? `<button class="ag-link" id="ag-link-chat">${icon("conversas")} Vincular conversa</button>` : ""}</div><div><h3>Preferências</h3><p>${safe(c.preferences || "Nenhuma preferência informada.")}</p>${ctx.data.manager ? '<button class="ag-link" id="ag-update">Editar ficha</button>' : ""}</div>${group("Próximos horários", visits.filter(future))}${group("Histórico", visits.filter((v) => !future(v)).reverse())}</div>`,
       `<button id="ag-back">Voltar</button>${writable().length ? '<button class="primary" id="ag-book">Agendar</button>' : ""}`,
     );
     on("#ag-update", () => editCustomer(c));
+    on("#ag-link-chat", () =>
+      linkConversation(ctx, c, () => profile(id, from)),
+    );
     on("#ag-back", () => (from ? details(from) : search()));
     on("[data-chat]", () => ctx.remember({ customer: id }));
     on("#ag-book", () => ctx.newBooking(id));
@@ -147,16 +153,19 @@ function reception(ctx) {
       sender = client(v.sender);
     const summaryText = summary(v.day, v.start, v.end);
     const can = changeable(v);
+    const repeat = !v.partial && v.items.every((i) => person(i.staff)?.write);
     const actions = Object.entries(status).filter(
       ([k]) => k !== "cancelled" && k !== v.status,
     );
     show(
       "Agendamento",
       `<div class="ag-flow"><div class="ag-summary"><strong>${summaryText}</strong><p>${status[v.status]} · ${safe(v.origin)}${v.fit ? " · Encaixe" : ""}</p></div>
- <div>${row(c.name, c.phone, 'id="ag-profile"')}${sender ? `<p>Agendado por ${safe(sender.name)}</p>` : ""}${conversation(sender || c, id)}</div>
+ <div>${row(c.name, label(ctx.data, c), 'id="ag-profile"')}${sender ? `<p>Agendado por ${safe(sender.name)}</p>` : ""}${conversation(sender || c, id)}</div>
  <div>${detailItems(v.items)}<div class="ag-cost"><b>${v.end - v.start} min</b><b>${v.partial ? "Visita compartilhada" : total(v.items)}</b></div></div>
  ${v.note ? `<div><h3>Observação interna</h3><p>${safe(v.note)}</p></div>` : ""}
  ${can ? `<div class="ag-pair"><label>Situação<select id="ag-status">${option(v.status, status[v.status], v.status)}${actions.map(([k, v]) => option(k, v)).join("")}</select></label><button id="ag-apply" disabled>Atualizar</button></div>` : ""}
+ ${can && !["done", "missed", "active"].includes(v.status) && v.day >= ctx.data.today ? '<button id="ag-delay" class="ag-link">Ajustar por atraso</button>' : ""}
+ ${repeat ? '<button id="ag-repeat" class="ag-link">Repetir visita em outra data</button>' : ""}
  ${v.history.length ? `<details><summary>Histórico de alterações</summary>${v.history.map((h) => `<p>${safe(h.text)}<small>${safe(h.actor)} · ${new Date(h.at).toLocaleString("pt-BR")}</small></p>`).join("")}</details>` : ""}
  </div>`,
       can
@@ -166,6 +175,19 @@ function reception(ctx) {
     on("#ag-profile", () => profile(c.id, id));
     on("[data-chat]", () => ctx.remember(id));
     on("#ag-back", ctx.close);
+    on("#ag-repeat", () => {
+      // Keep the service plan, never a past status, note, sender or exceptional override.
+      const d = {
+        day: offset(v.day, 7),
+        customer: c.id,
+        status: "booked",
+        note: "",
+        items: editable(v).items,
+      };
+      if (d.day < ctx.data.today) d.day = ctx.data.today;
+      editor(d);
+      $("#ag-editor [name=day]").focus();
+    });
     if (!can) return;
     const change = (status) =>
       save({ op: "status", id, version: v.version, status });
@@ -173,6 +195,24 @@ function reception(ctx) {
       ($("#ag-apply").disabled = e.target.value === v.status);
     on("#ag-apply", () => change($("#ag-status").value));
     on("#ag-edit", () => editor(editable(v), v));
+    on("#ag-delay", () => {
+      show(
+        "Ajustar por atraso",
+        `<form id="ag-delay-form" class="ag-flow">
+        <p>${safe(c.name)} · ${summaryText}</p>
+        <label>Atraso em minutos<input required autofocus type="number" min="1" max="${1440 - v.end}" value="15" name="delay"></label>
+        <p>Todos os serviços serão deslocados juntos. Confira o novo horário antes de confirmar.</p></form>`,
+        '<button id="ag-back">Voltar</button><button class="primary" form="ag-delay-form">Revisar</button>',
+      );
+      on("#ag-back", () => details(id));
+      $("#ag-delay-form").onsubmit = (e) => {
+        e.preventDefault();
+        const d = editable(v);
+        const delta = Number(e.target.elements.delay.value);
+        d.items.forEach((i) => (i.start += delta));
+        editor(d, v, true);
+      };
+    });
     on("#ag-cancel", () => {
       show(
         "Cancelar visita?",
@@ -183,13 +223,21 @@ function reception(ctx) {
       on(".danger", () => change("cancelled"));
     });
   }
-  function create(staff, start, customer) {
+  function create(
+    staff,
+    start,
+    customer,
+    service = "",
+    day = ctx.day,
+    fit = false,
+  ) {
     editor({
-      day: ctx.day,
+      day,
+      fit,
       customer,
       status: "booked",
       note: "",
-      items: [{ staff, start, service: "" }],
+      items: [{ staff, start, service }],
     });
   }
   function move(id, index, to) {
@@ -197,14 +245,29 @@ function reception(ctx) {
     if (!v || !changeable(v)) return;
     const d = editable(v),
       delta = to.start - d.items[index].start;
-    d.items.forEach((i) => (i.start += delta));
-    d.items[index].staff = to.staff;
-    editor(d, v, true);
+    function applyMove(all) {
+      d.items.forEach((i, n) => {
+        if (all || n === index) i.start += delta;
+      });
+      d.items[index].staff = to.staff;
+      editor(d, v, true);
+    }
+    if (d.items.length === 1 || !delta) return applyMove(true);
+    show(
+      "Remarcar visita",
+      `<div class="ag-flow"><section class="ag-summary">
+      <strong>${safe(v.items[index].name)}</strong><p>${safe(person(to.staff).name)} · ${time(to.start)}</p></section>
+      <p>Quais horários deseja mudar?</p>
+      <button class="ag-row" id="ag-part">Só este serviço</button>
+      <button class="ag-row" id="ag-all">Toda a visita, mantendo os intervalos</button></div>`,
+    );
+    on("#ag-part", () => applyMove(false));
+    on("#ag-all", () => applyMove(true));
   }
   function editor(d, original, review = false) {
     const publication = ctx.data.publication;
     const versions = new Map(ctx.data.staff.map((p) => [p.id, p.version]));
-    const newClient = typeof d.customer === "object";
+    const newClient = !!d.customer && typeof d.customer === "object";
     const c = newClient ? null : client(d.customer);
 
     const statusOptions = Object.entries(status)
@@ -214,10 +277,12 @@ function reception(ctx) {
     show(
       original ? "Editar visita" : "Novo agendamento",
       `<form id="ag-editor" class="ag-flow">
- <div class="ag-pair"><label>Data<input type="date" name="day" value="${d.day}" required></label><label>Situação<select name="status">${statusOptions}</select></label></div>
- <section id="ag-customer">${c ? row(c.name, c.phone, 'id="ag-other" aria-label="Trocar cliente"') : newClient ? `${contact(d.customer)}<button id="ag-other" type="button" class="ag-link">Buscar existente</button>` : finder()}</section>
+ <div class="ag-pair"><label>Data<input type="date" name="day" min="${ctx.data.today}" value="${d.day}" required></label><label>Situação<select name="status">${statusOptions}</select></label></div>
+ <section id="ag-customer">${c ? row(c.name, label(ctx.data, c), 'id="ag-other" aria-label="Trocar cliente"') : newClient ? `${contact(d.customer)}<button id="ag-other" type="button" class="ag-link">Buscar existente</button>` : finder()}</section>
  <div id="ag-items"></div>
+ <div class="ag-adjustments">
  <button class="ag-link" id="ag-add" type="button">${icon("add")} Adicionar serviço</button>
+ <button class="ag-link" id="ag-open" type="button">${icon("search")} Buscar vaga</button></div>
 
  <label>Observação interna<textarea name="note" rows="2" maxlength="1000" placeholder="Só a equipe vê esta nota">${safe(d.note)}</textarea></label>
  <details ${d.sender || d.fit ? "open" : ""}><summary>Outras opções</summary>
@@ -227,6 +292,7 @@ function reception(ctx) {
       `<div class="ag-cost" id="ag-total"></div><button id="ag-back">${original ? "Voltar" : "Fechar"}</button><button class="primary" form="ag-editor">${original ? "Revisar" : "Salvar agendamento"}</button>`,
     );
     const form = $("#ag-editor");
+    form.oninput = () => $(".ag-error").replaceChildren();
     function sync() {
       const values = Object.fromEntries(new FormData(form));
       Object.assign(d, {
@@ -338,7 +404,9 @@ function reception(ctx) {
       $("#ag-total").hidden = !complete;
       $("#ag-total").innerHTML =
         `<b>${time(start)} – ${time(end)} · ${end - start} min</b><b>${total(items)}</b>`;
-      $("#ag-add").disabled = !complete;
+      $("#ag-add").disabled =
+        !complete || items.length >= 20 || items.at(-1).end >= 1440;
+      $("#ag-open").disabled = (!!original || items.length > 1) && !complete;
     }
     renderItems();
     on("#ag-add", () => {
@@ -347,9 +415,35 @@ function reception(ctx) {
       renderItems();
       form.elements["pro" + (d.items.length - 1)].focus();
     });
+    on("#ag-open", () => {
+      sync();
+      const query = $("#ag-find")?.value;
+      function resume() {
+        editor(d, original);
+        if (query && $("#ag-find")) {
+          $("#ag-find").value = query;
+          $("#ag-find").oninput();
+        }
+      }
+      openings(
+        ctx,
+        d,
+        (slot) => {
+          if (!slot.staff) return alternative(slot);
+          d.day = slot.day;
+          d.fit = !!slot.fit;
+          d.items = [
+            { staff: slot.staff, start: slot.start, service: slot.service },
+          ];
+          resume();
+        },
+        resume,
+      );
+    });
     function alternative(a) {
       const delta = a.start - Math.min(...d.items.map((i) => i.start));
       d.day = a.day;
+      d.fit = false;
       d.items.forEach((i) => (i.start += delta));
       editor(d, original);
     }
@@ -387,6 +481,15 @@ function reception(ctx) {
         $("#ag-find").focus();
         $(".ag-error").textContent =
           "Selecione uma cliente ou cadastre uma nova.";
+        return;
+      }
+      if (
+        d.day < ctx.data.today ||
+        (d.day === ctx.data.today &&
+          d.items.some((i) => i.start <= ctx.data.now))
+      ) {
+        $(".ag-error").textContent =
+          "Este horário já passou. Escolha uma vaga futura.";
         return;
       }
       submit();

@@ -485,7 +485,7 @@ export function operate() {
         main.innerHTML = '<p role="status">Abrindo agenda…</p>';
         import("./agenda.js")
           .then((module) => {
-            agenda ??= module.calendar();
+            agenda ??= module.calendar(() => chats);
             if (route() === "agenda" || snapshot.restricted) agenda.open();
           })
           .catch(

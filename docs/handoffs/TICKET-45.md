@@ -142,3 +142,21 @@ A primeira carga do painel foi concluída. Suíte PostgreSQL em andamento.
 A seguir, integrar a conversa e as telas que consomem as operações.
 
     LIVIA_PG_PORT=56447 LIVIA_PG_TEST=1 .venv/bin/python -m pytest tests/test_agenda_pg.py
+
+## CP7 · Jornada de recepção e atalho local
+
+CP6 remoto a394b11d34e50c94a5cc488b915a2db10227fd70 conferido. A suíte
+offline apontou importação indireta de psycopg por uma anotação de tipo.
+Separada a anotação com TYPE_CHECKING e repetidas 1.000 comparações sem o
+driver. Não se alterou a exigência de PostgreSQL no job de integração. Ruff,
+formatação e diffs limpos. Chrome em 1440, 1366, 820, 390 e 320. Reproduzido o
+domingo indevido às 08h no código antigo. Agora sem vagas. Em 1440 e 320,
+filtros locais, bloqueio de feriado com visita, fechamento e liberação em dois
+dias. No desktop uma vaga após o corte das 08h10 começa às 08h40. Arraste
+parcial preservou a progressiva. Implementados busca, vínculo com conferência,
+combinações, repetição, atraso e ausências. Cópia de entrega em preparação.
+No Mac Apple Silicon usar pasta Livia-Agenda-46 e porta 4246 com PostgreSQL
+nativo 17.12 em 56447. Não reiniciar o Docker nem a instalação anterior.
+Próxima prova após concluir a revisão independente das conversas
+
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=56447 .venv/bin/python -m pytest tests/test_agenda_chat.py

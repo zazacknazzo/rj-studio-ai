@@ -5,14 +5,15 @@ import os
 import subprocess
 import sys
 import time
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from livia_agenda import PORT, ROOT
 from playwright.sync_api import sync_playwright
 
 REPO = Path(__file__).resolve().parent.parent
-DOCKER = "/Applications/Docker.app/Contents/Resources/bin/docker"
-CONTAINER = "livia-v2-45-mac"
+PG_CTL = ROOT.parent / "node_modules/@embedded-postgres/darwin-arm64/native/bin/pg_ctl"
 URL = f"http://127.0.0.1:{PORT}"
 
 
@@ -36,25 +37,9 @@ def serving():
 def ensure_server():
     if serving():
         return
-    if subprocess.run(
-        [DOCKER, "info", "--format", "{{.ServerVersion}}"], capture_output=True
-    ).returncode:
-        subprocess.run(["/usr/bin/open", "-ga", "Docker"], check=True)
-        for _ in range(60):
-            time.sleep(2)
-            if not subprocess.run([DOCKER, "info"], capture_output=True).returncode:
-                break
-    running = subprocess.check_output(
-        [DOCKER, "inspect", "--format", "{{.State.Running}}", CONTAINER], text=True
-    ).strip()
-    if running != "true":
-        subprocess.run([DOCKER, "start", CONTAINER], check=True)
-    for _ in range(30):
-        if not subprocess.run(
-            [DOCKER, "exec", CONTAINER, "pg_isready", "-U", "postgres"], capture_output=True
-        ).returncode:
-            break
-        time.sleep(1)
+    pg = [str(PG_CTL), "-D", str(ROOT.parent / "data")]
+    if subprocess.run([*pg, "status"], capture_output=True).returncode:
+        subprocess.run([*pg, "-l", str(ROOT.parent / "pg.log"), "-w", "start"], check=True)
     with (ROOT.parent / "server.log").open("a") as log:
         process = subprocess.Popen(
             [sys.executable, "scripts/livia_agenda.py"],
@@ -63,7 +48,7 @@ def ensure_server():
             stdout=log,
             stderr=log,
             start_new_session=True,
-            env=dict(os.environ, LIVIA_PG_PORT="56445", LIVIA_COMPOSE="0"),
+            env=dict(os.environ, LIVIA_PG_PORT="56447", LIVIA_COMPOSE="0"),
         )
     for _ in range(120):
         if process.poll() is not None:
@@ -94,7 +79,17 @@ def open_window(role, verify):
         page.fill("#email", user)
         page.fill("#password", password)
         page.click("#auth .primary")
-        page.wait_for_selector(".ag-scroll .ag-event")
+        page.wait_for_selector("#ag-date")
+        sample = date.fromisoformat((ROOT / "day").read_text())
+        today = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+        if 0 < (sample - today).days <= 2:
+            for _ in range((sample - today).days):
+                page.click("#ag-next")
+        elif sample < today:
+            page.click("#ag-date")
+            page.locator('dialog[open] input[type="date"]').fill(sample.isoformat())
+            page.get_by_role("button", name="Ver agenda", exact=True).click()
+        page.wait_for_selector(".ag-scroll .ag-event" if verify else ".ag-scroll")
         page.bring_to_front()
         print(f"Agenda aberta · {role}", flush=True)
         if not verify:

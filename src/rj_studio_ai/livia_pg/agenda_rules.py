@@ -1,10 +1,14 @@
 """A visit occupies one customer span; each service has its own professional span."""
 
+from __future__ import annotations
+
 from datetime import date, timedelta
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 
-from .agenda_forms import Staff
+if TYPE_CHECKING:
+    from .agenda_forms import Staff
 
 STATUS = {
     "booked": "Agendado",

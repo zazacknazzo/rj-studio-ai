@@ -8,9 +8,12 @@ import {
   minutes,
   entries,
 } from "./agenda-grid.js";
+import { matches, filters, display, preferences } from "./agenda-display.js";
+import { openings } from "./agenda-openings.js";
 import { team } from "./agenda-team.js";
 import { reception } from "./agenda-visit.js";
-function calendar() {
+function calendar(chats) {
+  let view = preferences();
   const media = matchMedia("(max-width:759px)");
   const root = document.createElement("dialog");
   root.className = "ag-dialog";
@@ -35,6 +38,7 @@ function calendar() {
   const $ = (s) => main.querySelector(s);
   const ctx = {
     root,
+    chats,
     show,
     close: () => root.close(),
     time,
@@ -125,7 +129,12 @@ function calendar() {
         day = payload.day;
         week = false;
         selected = update.result.id;
-        if (filter && !payload.items.some((i) => i.staff === filter))
+        if (
+          filter &&
+          !payload.items.some((i) =>
+            data.staff.some((p) => p.id === i.staff && matches(p, filter)),
+          )
+        )
           filter = payload.items[0].staff;
       }
       root.close();
@@ -140,6 +149,8 @@ function calendar() {
           block: "Horário bloqueado.",
           unblock: "Horário liberado.",
           customer: "Ficha salva.",
+          link: "Conversa vinculada à ficha.",
+          pairs: "Combinações salvas.",
         }[payload.op] || "Alterações salvas.",
       );
       return true;
@@ -171,24 +182,20 @@ function calendar() {
         ?.focus({ preventScroll: true });
   }
   function newBooking(customer) {
-    const team = data.staff.filter((p) => p.write);
-    const professional = team.find((p) => p.id === filter) || team[0];
-    if (!professional) return;
-    const taken = entries(data, day, professional);
-    const duration = Math.min(...professional.skills.map((s) => s.minutes), 30);
-    let start = Math.max(
-      day === data.today ? Math.ceil(data.now / 15) * 15 : 0,
-      professional.start,
-    );
-    while (
-      start < professional.end &&
-      taken.some((e) => e.start < start + duration && e.end > start)
-    )
-      start += 15;
-    desk.create(
-      professional.id,
-      start >= professional.end ? professional.start : start,
-      customer,
+    openings(
+      ctx,
+      { customer, day, items: [{ staff: filter, start: 0 }] },
+      (slot) =>
+        desk.create(
+          slot.staff,
+          slot.start,
+          customer,
+          slot.service,
+          slot.day,
+          slot.fit,
+        ),
+      customer ? () => desk.profile(customer) : null,
+      true,
     );
   }
   function go(d, staff, retainWeek = false) {
@@ -243,7 +250,7 @@ function calendar() {
           day = next.today;
           filter = next.home || (media.matches ? next.staff[0]?.id : "");
         }
-        if (filter && !next.staff.some((p) => p.id === filter)) filter = "";
+        if (filter && !next.staff.some((p) => matches(p, filter))) filter = "";
         data = next;
         online = true;
         draw();
@@ -275,7 +282,14 @@ function calendar() {
   }
   function showCurrentTime() {
     const col = $(".ag-col");
-    if (!col || day !== data.today) return;
+    if (!col) return;
+    if (view.start !== null) {
+      $(".ag-scroll").scrollTop =
+        Math.max(0, view.start - Number(col.dataset.first)) *
+        Number(col.dataset.unit);
+      return;
+    }
+    if (day !== data.today) return;
     const halfHour = Math.floor(data.now / 30) * 30;
     let anchor = halfHour - 30;
     if (media.matches) {
@@ -296,8 +310,10 @@ function calendar() {
     if (!active || !data) return;
     if (keep) capture();
     const mobile = media.matches;
-    const members = data.staff.filter((p) => !filter || p.id === filter);
-    const list = mobile && !filter;
+    if (!data.staff.some((p) => matches(p, filter))) filter = "";
+    const members = data.staff.filter((p) => matches(p, filter));
+    const specialty = filter?.startsWith("@");
+    const list = mobile && (!filter || specialty);
     const title = format(day, {
       weekday: mobile ? "short" : "long",
       day: "numeric",
@@ -307,20 +323,22 @@ function calendar() {
     const writable = members.find((p) => p.write);
     const blocking = members.find((p) => p.block);
     main.innerHTML = `<div class="ag-top"><h1>Agenda</h1>
+ <button id="ag-view" aria-label="Exibição da agenda" title="Exibição da agenda"><svg viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h8m5 0h5"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="13.5" cy="17" r="2.5"/></svg></button>
  <button id="ag-search" aria-label="Buscar cliente">${icon("search")}<span>Buscar cliente</span></button>
  ${data.manager ? `<button id="ag-team" aria-label="Gerenciar equipe">${icon("usuarios")}<span>Equipe</span></button>` : ""}
  ${blocking ? `<button id="ag-block" title="Bloquear horário" aria-label="Bloquear horário"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></button>` : ""}
  ${writable ? `<button class="primary" id="ag-new" aria-label="Novo agendamento">${icon("add")}<span>Novo agendamento</span></button>` : ""}</div>
  <div class="ag-tools"><button id="ag-today">Hoje</button><button id="ag-prev" aria-label="Voltar">${icon("back")}</button><button id="ag-next" aria-label="Avançar">${icon("right")}</button>
  <button id="ag-date">${title}${icon("agenda")}</button>
- <select aria-label="Filtrar equipe" id="ag-filter"><option value="">Toda a equipe</option>${data.staff.map((p) => `<option value="${p.id}" ${filter === p.id ? "selected" : ""}>${safe(p.name)}</option>`).join("")}</select>
+ <select aria-label="Filtrar equipe" id="ag-filter">${filters(data.staff, filter)}</select>
  <div class="ag-switch"><button aria-pressed="${!week}">Dia</button><button aria-pressed="${week}">Semana</button></div></div>
- ${mobile ? `<div class="ag-people"><button data-p="" aria-pressed="${!filter}">${icon("usuarios")}Todos</button>${data.staff.map((p, i) => `<button data-p="${p.id}" aria-pressed="${filter === p.id}">${avatar(p, i)}${safe(p.name.split(" ")[0])}</button>`).join("")}</div>` : ""}
+ ${mobile ? `<div class="ag-people"><button data-p="" aria-pressed="${!filter}">${icon("usuarios")}Todos</button>${specialty ? `<button data-p="${safe(filter)}" aria-pressed="true">${icon("usuarios")}${safe(members[0].title)}</button>` : ""}${data.staff.map((p, i) => `<button data-p="${p.id}" aria-pressed="${filter === p.id}">${avatar(p, i)}${safe(p.name.split(" ")[0])}</button>`).join("")}</div>` : ""}
  <div class="ag-note" role="status"></div><div class="ag-scroll"></div>`;
     const sc = $(".ag-scroll");
     if (!online)
       $(".ag-note").textContent = "Sem conexão · tentando reconectar…";
-    if (members.length) grid(sc, data, day, members, week, mobile, list);
+    if (members.length)
+      grid(sc, data, day, members, week, mobile, list, view.columns);
     else
       sc.innerHTML = `<p class="ag-loading">${data.manager ? "Cadastre profissionais em Equipe para começar." : "Nenhuma agenda atribuída. Fale com a gerência."}</p>`;
     sc.scrollTop = top;
@@ -332,6 +350,7 @@ function calendar() {
     const move = (d) => {
       day = d;
       draw();
+      if (view.start !== null) showCurrentTime();
     };
     press("#ag-prev", () => move(offset(day, week ? -7 : -1)));
     press("#ag-next", () => move(offset(day, week ? 7 : 1)));
@@ -350,6 +369,9 @@ function calendar() {
         if (el.reportValidity()) {
           root.close();
           move(el.value);
+          if (view.start === null && day !== data.today)
+            $(".ag-scroll").scrollTop = 0;
+          else showCurrentTime();
         }
       };
       el.showPicker?.();
@@ -364,7 +386,21 @@ function calendar() {
           week = !!i;
           top = left = 0;
           draw(false);
+          if (!week) showCurrentTime();
         }),
+    );
+    press("#ag-view", () =>
+      display(ctx, view, filter, (prefs, scope, saved) => {
+        view = prefs;
+        go(day, scope, true);
+        if (view.start === null && day !== data.today)
+          $(".ag-scroll").scrollTop = 0;
+        else showCurrentTime();
+        if (!saved)
+          announce(
+            "Ajustes aplicados apenas nesta sessão. O navegador bloqueou o armazenamento local.",
+          );
+      }),
     );
     press("#ag-search", () => desk.search());
     press("#ag-team", () => team(ctx));
@@ -448,10 +484,14 @@ function calendar() {
       if (!p.write) return;
       e.preventDefault();
       const unit = +col.dataset.unit;
-      const t =
-        Math.floor((e.clientY - col.getBoundingClientRect().top) / unit / 15) *
-          15 +
-        Number(col.dataset.first);
+      const target = e.target.closest("[data-slot]");
+      const t = target
+        ? Number(target.dataset.slot)
+        : Math.floor(
+            (e.clientY - col.getBoundingClientRect().top) / unit / 15,
+          ) *
+            15 +
+          Number(col.dataset.first);
       const ghost = document.createElement("div");
       ghost.className = "ag-preview";
       ghost.textContent = `${time(t)} · ${p.name}`;

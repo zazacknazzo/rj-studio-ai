@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 
 from rj_studio_ai.livia_pg import agenda, app, cluster
 
-ROOT = Path.home() / "Library/Application Support/Livia-Agenda-45/agenda-45"
-PORT = 4245
+ROOT = Path.home() / "Library/Application Support/Livia-Agenda-46/agenda-46"
+PORT = 4246
 MENU = [
     ("corte", "Corte", 30, 95),
     ("pedicure", "Pedicure", 45, 55),
@@ -116,6 +116,13 @@ def seed(client, post):
                 ],
             )
         )
+    post(
+        "agenda",
+        op="pairs",
+        key=uuid4().hex,
+        version=1,
+        pairs=[["progressiva", "pedicure"], ["corte", "esmalte"]],
+    )
     customers = [
         add(
             "customer",
@@ -127,7 +134,10 @@ def seed(client, post):
     ]
     state = client.get("/api/agenda").json()
     today = date.fromisoformat(state["today"])
-    day = today + timedelta(days=int(today.weekday() == 6))
+    day = today + timedelta(days=1)
+    if day.weekday() == 6:
+        day += timedelta(days=1)
+    (ROOT / "day").write_text(day.isoformat())
 
     def visit(d, c, st, *parts):
         add(
@@ -144,7 +154,6 @@ def seed(client, post):
         for booking in row.split():
             stamp, s = booking.split(":")
             t = int(stamp)
-            duration = next(m for k, _, m, _ in MENU if k == s)
             status = [
                 "confirmed",
                 "booked",
@@ -154,14 +163,14 @@ def seed(client, post):
                 "booked",
                 "confirmed",
             ][n % 7]
-            if day == today and t <= state["now"]:
-                status = "done" if t + duration <= state["now"] else "active"
             visit(day, n, status, (i, s, t))
+            if today.weekday() != 6 and t > state["now"] + 15:
+                visit(today, n, status, (i, s, t))
             n += 1
     visit(day, 36, "confirmed", (0, "corte", 1080), (1, "esmalte", 1095))
     add("block", day=day.isoformat(), staff=staff[3], start=570, end=600, reason="Pausa")
     add("block", day=day.isoformat(), staff=staff[4], start=870, end=915, reason="Reunião")
-    visit(day - timedelta(days=7), 43, "done", (0, "corte", 780))
+
     visit(day + timedelta(days=7), 43, "confirmed", (0, "progressiva", 810), (1, "pedicure", 840))
     for j in (1, 2, 3, 4, 5, 6):
         d = day + timedelta(days=j)
@@ -244,8 +253,8 @@ def initialize():
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if cluster.LOCAL["host"] != "127.0.0.1" or cluster.LOCAL["port"] != 56445:
-        raise SystemExit("Exige cluster local separado em 56445.")
+    if cluster.LOCAL["host"] != "127.0.0.1" or cluster.LOCAL["port"] != 56447:
+        raise SystemExit("Exige cluster local separado em 56447.")
     app.ORIGIN = f"http://127.0.0.1:{PORT}"
     if not ROOT.exists():
         initialize()
