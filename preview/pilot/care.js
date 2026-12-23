@@ -237,6 +237,7 @@ export function desk(refresh) {
       : chat && last
         ? now(last.at)
         : "";
+    const since = t && !closed && t.due === q.today && c?.issue?.since;
     const reason = t ? t.reason : chat ? last?.text : p.phone || "Sem telefone";
     const next = t
       ? closed
@@ -257,7 +258,7 @@ export function desk(refresh) {
                 : "";
     return `<a data-cell="${s(id)}" class="care-row ${chosen === id ? "is-current" : ""}" href="${launch(type, id)}" ${chosen === id ? 'aria-current="true"' : ""}>
     ${badge(p)}<span class="care-copy">
-    <span class="care-line"><strong>${s(name(p))}</strong>${date ? `<time class="${late && !closed ? "late" : ""}">${s(date)}</time>` : ""}</span>
+    <span class="care-line"><strong>${s(name(p))}</strong>${date ? `<time ${since ? `data-wait="${Number(since)}"` : ""} class="${late && !closed ? "late" : ""}">${s(date)}</time>` : ""}</span>
     <span class="care-brief">${t?.urgent && !closed ? '<span class="care-dot" aria-label="Urgente"></span>' : ""}${s(reason)}${tasks?.length > 1 ? ` · +${tasks.length - 1}` : ""}</span>
     ${next ? `<span class="care-next">${s(next)}${t && !closed ? `<span>${s(t.owner || "Equipe")}</span>` : ""}</span>` : ""}</span></a>`;
   }
@@ -351,7 +352,7 @@ export function desk(refresh) {
       blocked = modes[chat.reply_mode];
     if (blocked)
       return `<div class="care-compose"><p class="care-warning">${s(blocked)}</p>${d.text ? `<label>Seu rascunho<textarea readonly>${s(d.text)}</textarea></label>` : ""}</div>`;
-    const stale = d.own && d.text && d.base !== chat.review;
+    const stale = !d.uncertain && d.own && d.text && d.base !== chat.review;
     const suggest =
       !d.own && chat.suggestion && d.dismiss !== chat.suggestion.revision;
     const content = suggest ? chat.suggestion.text : d.text;
@@ -463,7 +464,7 @@ export function desk(refresh) {
     const record = rows.find((r) => r.id === selected);
     const c = page === "conversas" ? chats.get(selected) : byChat.get(selected);
     const p = people.get(selected) || (c && person(c));
-    const ts = record?.tasks || taskGroups.get(selected) || [];
+    const ts = record?.tasks || taskGroups.get(p?.id) || [];
     const detail = Boolean(selected && (!small.matches || target));
     const action = clients
       ? act("fields", "Campos", "tune", 'class="care-outline"') +
@@ -827,6 +828,20 @@ export function desk(refresh) {
     const cell = e.target.closest("[data-cell]");
     if (cell) {
       focusBack = cell.dataset.cell;
+      // The default split-pane selection is already on screen. A delayed
+      // hashchange would replace the composer underneath the first keystrokes.
+      if (
+        !small.matches &&
+        cell.classList.contains("is-current") &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.shiftKey &&
+        !e.altKey
+      ) {
+        e.preventDefault();
+        history.replaceState(null, "", cell.hash);
+        target = selected;
+      }
       return;
     }
     const b = e.target.closest("button[data-care]");
@@ -950,5 +965,12 @@ export function desk(refresh) {
     visualViewport.addEventListener("resize", resize);
     resize();
   }
-  return { open, leave };
+  function updateWait() {
+    if (!active) return;
+    for (const node of main.querySelectorAll("time[data-wait]")) {
+      const text = when(Number(node.dataset.wait));
+      if (node.textContent !== text) node.textContent = text;
+    }
+  }
+  return { open, leave, updateWait };
 }

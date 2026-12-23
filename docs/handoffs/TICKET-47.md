@@ -138,3 +138,34 @@ Para reproduzir a verificação no Mac sem alterar a massa, com o usuário local
 
     cd "$(osascript -e 'POSIX path of (path to library folder from user domain)')Application Support/Livia-CRM-47"
     PYTHONPATH=src .venv/bin/python scripts/open_crm.py --verify
+
+## CP6 · Galeria, prova de navegador e entrega para revisão
+
+CP5 verificado em 24b23de88a67400ec76caee97b1d26587336c673. Base ainda d7e12e3.
+[Galeria, roteiro, riscos e reversão](../evidence/crm47/README.md).
+Repetição local de Agenda conversacional, assistência, cadastro e fila
+23/23 em 261,45 s. Todos os perfis abriram na cópia Mac. A varredura de
+Chrome e WebKit em cinco larguras gerou 104 inspeções. Na conferência de
+Conversas faltava a tarefa de foto, pois a chave era a conversa. Corrigida
+a chave da pessoa. O tempo de espera agora atualiza sem trocar o campo.
+No Chrome, tocar na cliente já selecionada e digitar imediatamente podia
+interromper a escrita. Evitada a reconstrução desnecessária desse campo.
+
+O teste de navegador repetido em paralelo atingiu o limite de acesso
+da cópia. O WebKit instalado também tem caminho próprio. Em série, com
+o caminho correto, passaram as cinco larguras nos dois motores, incluindo
+digitar, navegar, recuperar o rascunho e avaliar a foto. Ruff e sintaxe JS
+passaram. O cluster descartável 56448 foi parado. A cópia 56449 permanece
+independente. Sem custo de provedor ou canal real. A execução de CI
+deste commit e a confirmação da abertura visível ficam no [PR #48](https://github.com/zazacknazzo/rj-studio-ai/pull/48),
+junto da SHA completa consultada na origem. Não fazer merge. Para continuidade,
+conferir primeiro a autorização exclusiva e a ponta remota. Não consumir
+a massa de avaliação em testes de escrita. Rodar em cópia recém-preparada
+
+    git fetch origin && git status -sb && git rev-parse HEAD '@{u}' origin/codex/livia-v2-agenda
+    git rev-list --left-right --count 'HEAD...@{u}'
+    .venv/bin/python checks/livia/crm47.py
+
+Próximas provas além desta homologação exigem contexto novo ou autorização.
+Aparelho físico e VoiceOver, amostra semântica independente, modelos e
+transporte reais, recuperação comercial. Não usar o banco privado do Mac na CI.

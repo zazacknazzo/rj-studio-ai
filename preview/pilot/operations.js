@@ -1018,6 +1018,7 @@ export function operate() {
         mode = "normal";
         render();
       } else {
+        care.updateWait();
         for (const node of main.querySelectorAll("[data-since]"))
           node.outerHTML = wait(Number(node.dataset.since));
         const stamp =
