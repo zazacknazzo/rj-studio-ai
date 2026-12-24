@@ -150,7 +150,7 @@ def required(body):
         return HandoffReason.EXPLICIT_HUMAN_REQUEST
     if interpret.mode() != "contextual" and appointment_change_requested(body):
         return HandoffReason.APPOINTMENT_CHANGE
-    return LiviaPersona().required_handoff_reason(body)
+    return LiviaPersona().required_handoff_reason(body, risks_only=interpret.mode() == "contextual")
 
 
 def hold(db, claim, reason):

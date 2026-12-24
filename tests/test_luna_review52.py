@@ -355,3 +355,76 @@ def test_only_whole_history_messages_can_be_dropped_for_space():
     assert all(
         len(json.dumps(w, ensure_ascii=False).encode()) + 1024 <= 32768 for w in calls.values()
     )
+
+
+def test_completed_offer_is_not_republished_as_available():
+    calendar = CalendarSpy()
+    request = dict(
+        op="book",
+        subject="self",
+        services=["iris"],
+        offer="xy1",
+        consent=CURRENT,
+        day=None,
+        weekday=None,
+        condition=None,
+        name=None,
+        start=None,
+        earliest=None,
+        latest=None,
+        departure=None,
+        staff=[],
+        offsets=[],
+        visit=None,
+    )
+    row, calls = run(
+        reading(agenda=request, shown=["xy1"]),
+        vote("agenda", "customer"),
+        tools=calendar,
+        repair={"message": "Design reservado."},
+        again=vote("result", claims=[("operation", "result")]),
+    )
+    schema = calls["correction"]["text"]["format"]["schema"]
+    assert list(schema["properties"]) == ["message"]
+    assert row["status"] == "approved" and row["shown"] == []
+    assert row["final"] and calendar.calls == [("book", True)]
+
+
+def test_focus_preserves_author_selected_exchange_during_trimming():
+    turns = [
+        dict(role="assistant" if i % 2 else "user", content=f"{i} " + ("texto " * 90))
+        for i in range(90)
+    ]
+    stamps = [str(i) for i in range(len(turns))]
+    row, calls = run(
+        reading("Tudo bem.", focus=["h0", "customer"]),
+        vote("h0", "customer"),
+        facts={**FACTS, "focus": ["0"]},
+        history=turns,
+        timestamps=stamps,
+    )
+    assert row["status"] == "approved" and row["truncated"]
+    assert row["focus"] == ["0", "$current"]
+    assert data(calls["generation"])["active_refs"] == ["h0"]
+    assert calls["generation"]["input"][1:3] == turns[:2]
+    assert calls["generation"]["input"][-3:-1] == turns[-2:]
+
+
+def test_contextual_human_request_is_not_a_lexical_decision():
+    from rj_studio_ai.livia_pg.turn import required
+
+    assert required("Eu quero uma pessoa para cada etapa.") is None
+    assert required("Não quero falar com uma atendente.") is None
+    assert required("PARE") and required("está ardendo")
+    event = dict(
+        kind="handoff",
+        service=None,
+        subject="self",
+        quote=CURRENT,
+        condition=None,
+        field=None,
+        when=None,
+        value=None,
+    )
+    row, calls = run(reading(events=[event]), None)
+    assert list(calls) == ["generation"] and row["handoff"] and not row["final"]

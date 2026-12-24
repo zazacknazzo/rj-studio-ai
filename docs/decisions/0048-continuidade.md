@@ -31,3 +31,13 @@ de visita, pedidos, permissões e intervenções. Preservar integralmente volume
 testemunha e contadores. Conservar a cópia com os dados novos em conferência.
 Usar a anterior apenas com seu próprio banco, sem replay, renovação de consentimento
 ou transferência de saldo. Nenhuma alteração de produção. AUD-01 aberto e AR-02 restrito.
+
+O diagnóstico real de 4f95cb1 motivou separar a resposta de recibo da
+publicação de ofertas no próprio contrato. O autor não tem como reabrir
+uma escolha consumida ao narrar um recibo. Adotamos referências para
+priorizar trocas em aberto dentro da janela permitida. Guardar um resumo
+livre à parte poderia reintroduzir material revogado. Se a fonte sair da
+janela os ponteiros caducam. As restrições de risco e o descadastro
+obrigatório continuam independentes. A intenção de pedir atendimento
+humano passou à leitura contextual. Uma indicação de intervenção segura
+a resposta e impede o uso de ferramentas.

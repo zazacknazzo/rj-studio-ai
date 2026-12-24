@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from datetime import date, datetime
 from time import perf_counter
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -35,6 +36,7 @@ class Event(BaseModel):
         "episode",
         "uncertain",
         "check_request",
+        "handoff",
     ]
     service: str | None
     subject: Literal["self", "other", "unknown"]
@@ -49,6 +51,8 @@ GUIDE = """events registra só mudanças da ficha e do pedido. [] é normal. Use
 não se aplica. Por assunto e beneficiário, service = id publicado (serviço:variante quando
 definida), inclusive por referência implícita. quote = trecho exato ATUAL que sustenta a mudança.
 Histórico identifica o assunto, nunca renova autorização.
+handoff para pedido de atendimento humano ou risco que exige intervenção. Distinguir
+atendimento humano de preferência por profissional. A transferência suspende a automação.
 condition guarda a condição pendente.
 query para cada serviço consultado, interest ou choose para os desejados. Na troca,
 withdraw só do que saiu, replace do novo. objection só se ela objetou ao preço.
@@ -551,11 +555,69 @@ def _context(db, batch):
     return context
 
 
+_STAMP = "%Y-%m-%d %H:%M:%S.%f"
+
+
+def pointers(values):
+    """Keep only canonical message times and the turn-local inbound pointer."""
+    if not isinstance(values, list):
+        return []
+    result = []
+    for stamp in values:
+        if not isinstance(stamp, str) or stamp in result:
+            continue
+        if stamp != "$current":
+            try:
+                if datetime.fromisoformat(stamp).strftime(_STAMP) != stamp:
+                    continue
+            except ValueError:
+                continue
+        result.append(stamp)
+        if len(result) == 5:
+            break
+    return result
+
+
+def _focus(db, store, batch, inbound, args):
+    """An accepted reading can only point into the already-authorized window."""
+    times = args["timestamps"]
+    if not times:
+        return
+    prior = db.execute(
+        """SELECT t.details::jsonb->'focus',m.created_at::timestamptz
+        FROM private_turns t JOIN messages m ON m.id=t.inbound
+        JOIN crm_turns c ON c.inbound=m.id
+        JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
+        JOIN messages o ON o.in_reply_to_message_id=m.id AND o.conversation_id=m.conversation_id
+        JOIN outbound_deliveries d ON d.outbound_message_id=o.id
+        WHERE m.id<? AND m.direction='inbound' AND o.direction='outbound'
+        AND i.opaque_id=? AND c.conversation=i.opaque_id AND c.customer=?
+        AND t.version=? AND t.control=? AND t.details::jsonb->>'status'='approved'
+        AND d.status_conflict=0 AND d.accepted_at IS NOT NULL
+        AND d.state IN ('accepted','sent','delivered','read')
+        ORDER BY m.id DESC LIMIT 1""",
+        (inbound, batch.opaque, batch.customer, store.profile.version, store.revision),
+    ).fetchone()
+    if not prior:
+        return
+    anchor = prior[1].astimezone(ZoneInfo(args.get("zone", "America/Sao_Paulo"))).strftime(_STAMP)
+    focus = []
+    for pointer in pointers(prior[0]):
+        stamp = anchor if pointer == "$current" else pointer
+        if stamp not in focus and times.count(stamp) == 1:
+            focus.append(stamp)
+    if focus:
+        args["facts"]["focus"] = focus
+
+
 def enrich(store, inbound, args):
     """Recent history and hybrid recall use only the verified customer's data."""
     from . import crm_turn, embeddings, memory
 
+    args["facts"].pop("focus", None)
+
     def unavailable():
+        args["facts"].pop("focus", None)
         args.update(history=[], timestamps=[], pending_request=None)
         args["facts"]["history_incomplete"] = True
         args["facts"].pop("care_context", None)
@@ -579,6 +641,7 @@ def enrich(store, inbound, args):
             (batch.opaque, inbound, customer),
         ).fetchone()[0]
         memory._safe_history(db, customer, batch.opaque, args, boundary=boundary)
+        _focus(db, store, batch, inbound, args)
         if (
             boundary
             and (request := args.get("pending_request"))

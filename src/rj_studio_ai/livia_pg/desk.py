@@ -149,13 +149,17 @@ class ChannelDesk:
             return address
 
     def remember(self, inbound, result):
-        # Retain only the receipt, conditional quote and revocation token. The private
-        # diagnostics have their own encryption and retention policy.
+        from . import crm52
+
+        # Keep receipt and context pointers. Private diagnostics and message
+        # text stay outside this projection.
         details = dict(
             evidence={"agenda_proof": result["evidence"].get("agenda_proof")},
             care_snapshot=result.get("care_snapshot"),
             shown=result.get("shown", []),
         )
+        if result.get("status") == "approved":
+            details.update(status="approved", focus=crm52.pointers(result.get("focus")))
         with self._connect() as db:
             if binding := crm_leads.bind_quote(db, inbound, result):
                 details["quote_binding"] = binding

@@ -227,10 +227,14 @@ class LiviaPersona:
     def requires_identity_transparency(self, customer_message: str) -> bool:
         return _asks_about_identity(customer_message)
 
-    def required_handoff_reason(self, customer_message: str) -> str | None:
+    def required_handoff_reason(
+        self, customer_message: str, *, risks_only: bool = False
+    ) -> str | None:
         """Approved V1 risk triggers propose handoff; activation belongs to Ticket 10."""
         normalized = _normalize(customer_message)
         for reason, pattern in _HANDOFF_TRIGGERS:
+            if risks_only and reason == "explicit_human_request":
+                continue
             if re.search(pattern, normalized):
                 return reason
         return None

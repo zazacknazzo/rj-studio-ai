@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Lívia · Conversa privada</title>
+  <link rel="stylesheet" href="laboratorio.css" />
+  <body>
+    <header>
+      <div class="brand">
+        <b>Lívia</b><span>RJ STUDIO<br />HOMOLOGAÇÃO</span>
+      </div>
+      <div class="meta">
+        <strong id="mode">Abrindo o laboratório…</strong
+        ><small id="usage"></small>
+      </div>
+      <a href="/#agenda">Painel da recepção ↗</a>
+    </header>
+    <main>
+      <section id="desk">
+        <div class="bar">
+          <select aria-label="Histórico de conversas" id="history"></select>
+          <button id="new">＋ Nova cliente</button>
+        </div>
+        <div class="mode">
+          <label for="authority">Agenda</label
+          ><select id="authority">
+            <option value="internal">Própria · demonstração</option>
+            <option value="external">Salon Soft · pedido à equipe</option>
+          </select>
+        </div>
+        <div id="chat" aria-live="polite"></div>
+        <form>
+          <textarea
+            maxlength="1000"
+            rows="2"
+            id="msg"
+            aria-label="Mensagem da cliente"
+            placeholder="Escreva como cliente…"
+            required
+          ></textarea
+          ><button id="send" type="submit">Enviar ↑</button>
+        </form>
+        <div class="foot" role="status" id="notice"></div>
+      </section>
+      <aside>
+        <div class="eyebrow">INSPEÇÃO DA CONVERSA</div>
+        <h1>Ficha e agenda</h1>
+        <div id="effects"></div>
+        <div class="line"></div>
+        <div id="trace"></div>
+      </aside>
+    </main>
+    <dialog></dialog>
+    <script type="module" src="laboratorio.js"></script>
+  </body>
+</html>

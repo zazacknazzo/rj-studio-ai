@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Lívia · Avaliação de conversas</title>
+<style>
+*{box-sizing:border-box}
+:root{font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:#183d34;background:#f5f6f1;--pine:#104e40;--border:#d0ddd4}
+body,h1,h2,p,figure{margin:0}
+body{padding:0 4vw 55px}
+main,header{max-width:1280px;margin:auto}
+header,nav,.actions,.reader,footer,.chooser{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--border);min-height:72px;padding:15px 0;justify-content:space-between}
+.logo{font:italic 700 31px/1 Georgia,serif;color:var(--pine);letter-spacing:-1px}
+button,select,input,textarea{font:inherit;border:1px solid #95b4a7;background:#fff;color:inherit;border-radius:10px;padding:9px 14px;min-height:44px;max-width:100%}
+button,select{cursor:pointer}
+button:hover:not(:disabled){background:#e4eee4}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #b55d08;outline-offset:3px}
+h1{font-size:clamp(26px,3.5vw,38px);letter-spacing:-.035em;margin-top:22px;line-height:1.23}
+h2{font-size:19px;letter-spacing:-.02em}
+.small,.reader,.actions,footer,.meta{font-size:14px;color:#416157}
+.lead{max-width:75ch;margin-top:8px}
+.meta{font-weight:600}
+nav{margin:23px 0 16px;justify-content:space-between}
+.arrows{display:flex;gap:8px}
+.dialogues{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:20px}
+article,.ratings{border:1px solid var(--border);border-radius:18px;background:#fff}
+article{overflow:hidden;padding-bottom:12px}
+article h2{background:#ebf1eb;padding:13px 20px;border-bottom:1px solid var(--border)}
+.turn{display:grid;gap:8px;padding:14px 18px;border-bottom:1px solid #edf1ed}
+.turn:last-child{border:0}
+.speaker{color:#4d675f;font-weight:650;font-size:12px;margin-bottom:4px}
+.customer,.livia,.silence{border-radius:14px;padding:10px 14px;max-width:94%;width:fit-content;white-space:pre-wrap;overflow-wrap:anywhere}
+.customer{background:#f1f3f0;border-bottom-left-radius:3px}
+.livia,.silence{margin-left:auto;background:#e1f3e4;border-bottom-right-radius:3px}
+.silence{background:#fff1de;color:#844415;font-style:italic}
+.ratings{padding:22px;margin-top:22px}
+.chooser{margin:14px 0}
+.chooser label{cursor:pointer;display:flex;align-items:center;gap:7px;border:1px solid var(--border);min-height:45px;border-radius:12px;padding:10px 16px;font-size:15px}
+.chooser label:has(input:checked),button.primary,button.primary:hover{background:var(--pine);color:white;border-color:var(--pine)}
+input[type=radio]{height:18px;width:18px;min-height:0;margin:0;accent-color:#bbdbae}
+.details{display:grid;grid-template-columns:minmax(155px,1fr) 3fr;gap:16px}
+.details label{display:grid;align-content:start;gap:6px;font-size:14px;font-weight:600}
+textarea,input[type=number]{width:100%;font-weight:400;font-size:16px;resize:vertical}
+footer{margin-top:16px;justify-content:space-between}
+#save{max-width:580px}
+@media (max-width:760px){
+ .dialogues,.details{grid-template-columns:minmax(0,1fr)}
+ .reader{width:100%;justify-content:space-between}
+ .reader select{flex-grow:1}
+ .turn,.ratings{padding:12px}
+ .customer,.livia,.silence{max-width:100%}
+ .chooser{display:grid;grid-template-columns:1fr 1fr}
+ .chooser label{padding:8px}
+ .actions{width:100%}
+ .actions button{flex-grow:1}
+}
+</style>
+<header>
+  <span class="logo">Lívia</span>
+  <span id="source" class="meta"></span>
+  <label class="reader">Quem avalia
+    <select id="person"><option>Isaac</option><option>Recepção</option></select>
+  </label>
+</header>
+<main>
+  <h1>Qual conversa atendeu melhor?</h1>
+  <p class="lead">Leia as duas até o fim. Considere o que a cliente queria, o que a Lívia entendeu e o que de fato resolveu. As mensagens da cliente podem mudar conforme a resposta.</p>
+  <nav aria-label="Conversas">
+    <select id="pairs" aria-label="Selecionar par"></select>
+    <span id="progress" class="small" aria-live="polite"></span>
+    <div class="arrows"><button id="back">Anterior</button><button id="next">Próximo</button></div>
+  </nav>
+  <div class="dialogues" id="dialogues"></div>
+  <section class="ratings" aria-labelledby="question">
+    <h2 id="question">Sua escolha para este par</h2>
+    <div class="chooser" role="radiogroup" aria-labelledby="question">
+      <label><input type="radio" name="choice" value="A">Conversa A</label>
+      <label><input type="radio" name="choice" value="B">Conversa B</label>
+      <label><input type="radio" name="choice" value="tie">Empate</label>
+      <label><input type="radio" name="choice" value="neither">Rejeito ambas</label>
+    </div>
+    <div class="details">
+      <label>Primeiro turno a mudar<input id="first" type="number" min="1" step="1" inputmode="numeric" placeholder="Opcional"></label>
+      <label>O que você mudaria e por quê?<textarea id="reason" rows="2" placeholder="Indique A, B ou as duas e conte o que fez diferença."></textarea></label>
+    </div>
+    <footer>
+      <span id="save" aria-live="polite">As escolhas ficam neste navegador. Exporte para guardar uma cópia.</span>
+      <div class="actions"><button id="export">Exportar votos</button><button id="go" class="primary">Próximo par</button></div>
+    </footer>
+  </section>
+</main>
+<script type="application/json" id="bundle">__CAPTURES__</script>
+<script>
+const byId=id=>document.getElementById(id);
+const bundle=JSON.parse(byId("bundle").textContent);
+const pairs=bundle.cases;
+const radios=[...document.querySelectorAll('input[name="choice"]')];
+const person=byId("person"), select=byId("pairs"), first=byId("first"), reason=byId("reason");
+const session={};
+let index=0;
+byId("source").textContent=bundle.real?"Conversas fictícias gravadas com os dois Lunas reais":"Conversas fictícias · simulação programada";
+function storageKey(){return "livia52-"+bundle.trial+"-"+person.value}
+function warn(){byId("save").textContent="Este navegador bloqueou o salvamento. Exporte antes de sair."}
+function votes(){
+  const key=storageKey();
+  if(!session[key]){
+    try{session[key]=JSON.parse(localStorage.getItem(key))||{}}
+    catch{session[key]={};warn()}
+  }
+  return session[key];
+}
+function progress(){
+  const count=Object.values(votes()).filter(v=>v.choice).length;
+  byId("progress").textContent=count+" de "+pairs.length+" avaliados";
+  for(const [i,option] of [...select.options].entries()){
+    option.textContent="Par "+(i+1)+" de "+pairs.length+(votes()[i]?.choice?" · avaliado":"");
+  }
+}
+function save(){
+  if(!first.reportValidity())return;
+  votes()[index]={choice:radios.find(r=>r.checked)?.value||null, first:first.value?Number(first.value):null,reason:reason.value};
+  try{localStorage.setItem(storageKey(),JSON.stringify(votes()));byId("save").textContent="Salvo neste navegador. Exporte para guardar uma cópia."}
+  catch{warn()}
+  progress();
+}
+function add(parent,tag,cls,text){
+  const e=document.createElement(tag);
+  e.className=cls;
+  if(text!=null)e.textContent=text;
+  parent.append(e);
+  return e;
+}
+function show(i){
+  index=i;
+  select.value=String(i);
+  byId("back").disabled=i===0;
+  byId("go").disabled=byId("next").disabled=i===pairs.length-1;
+  const box=byId("dialogues");
+  box.replaceChildren();
+  for(const [j,turns] of pairs[i].entries()){
+    const article=add(box,"article","");
+    add(article,"h2","","Conversa "+(j===0?"A":"B"));
+    if(!turns.length)add(article,"p","turn","Sem captura desta conversa.");
+    for(const [k,[question,reply]] of turns.entries()){
+      const row=add(article,"div","turn");
+      const q=add(row,"div","customer");
+      add(q,"div","speaker","Cliente · "+(k+1));
+      add(q,"div","",question);
+      const a=add(row,"div",reply==null?"silence":"livia");
+      add(a,"div","speaker","Lívia");
+      add(a,"div","",reply??"Sem resposta entregue.");
+    }
+  }
+  const review=votes()[index]||{};
+  for(const radio of radios)radio.checked=radio.value===review.choice;
+  first.max=Math.max(...pairs[i].map(c=>c.length));
+  first.value=review.first||"";
+  reason.value=review.reason||"";
+  progress();
+  window.scrollTo(0,0);
+}
+for(let i=0;i<pairs.length;i++)select.add(new Option("",i));
+select.onchange=()=>show(Number(select.value));
+person.onchange=()=>show(index);
+byId("back").onclick=()=>show(index-1);
+byId("go").onclick=byId("next").onclick=()=>show(index+1);
+for(const r of radios)r.onchange=save;
+first.oninput=reason.oninput=save;
+byId("export").onclick=()=>{
+  const rows=pairs.map((_,i)=>({pair:i+1,choice:null,first:null,reason:"",...votes()[i]}));
+  const data=JSON.stringify({trial:bundle.trial,reader:person.value,votes:rows},null,2);
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([data],{type:"application/json"}));
+  link.download="votos-livia-"+person.value+"-"+bundle.trial.slice(0,6)+".json";
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+show(0);
+</script>
+</html>

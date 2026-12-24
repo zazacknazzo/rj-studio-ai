@@ -15,6 +15,27 @@ from .agenda_chat import CaptureTurn
 WRITES = frozenset({"book", "reschedule", "cancel", "confirm"})
 
 
+def validate_scope(events, op, services):
+    """Never put a withdrawn item back into the same person's order.
+
+    Both request modes use published service IDs and service:variant IDs.
+    A parent ID covers its variants. Distinct variants may replace each other.
+    """
+    if op not in {"book", "reschedule", "confirm", "check_request"}:
+        return
+    for event in events:
+        if event.kind != "withdraw" or event.subject != "self" or event.condition is not None:
+            continue
+        removed = event.service
+        if removed is None or any(
+            item == removed
+            or item.partition(":")[0] == removed
+            or removed.partition(":")[0] == item
+            for item in services
+        ):
+            raise ValueError("scope_conflict")
+
+
 class Request(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 

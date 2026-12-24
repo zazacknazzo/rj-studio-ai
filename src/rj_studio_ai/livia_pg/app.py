@@ -22,6 +22,7 @@ from rj_studio_ai.persistence import PersistenceUnavailable
 
 from . import agenda, desk, identity, inbox, manual, readiness, suggestions
 from .cluster import credentials, provision_db
+from .interpret import mode as interpretation_mode
 from .operation import intervene, overview, reviewed_intervention, serve_gateway
 from .simulation import Simulator
 from .store import PgStore
@@ -103,7 +104,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                     model=Simulator(store),
                     # Allow up to four serial calls inside the 30 s generation lease.
                     responder_type=partial(StudioResponder, processing_total_seconds=25)
-                    if store.interactive
+                    if store.interactive or interpretation_mode() == "contextual"
                     else StudioResponder,
                     sender=CompanyCapture(store),
                     generator=store.interactive.generator(store) if store.interactive else None,

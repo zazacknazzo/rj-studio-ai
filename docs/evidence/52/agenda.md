@@ -65,6 +65,14 @@ a entrega. A cópia local conserva o histórico da #51 separadamente.
   lugar de reserva não grava a visita. Uma operadora ocupa o horário entre
   oferta e aceite. A nova busca requer outra escolha, sem promover a ficha
   da cliente que perdeu a vaga.
+- **Coerência entre sistemas.** Antes da guarda, uma leitura simulada
+  retirou um serviço da titular e ainda enviou os dois IDs no pedido para a
+  equipe. O auditor permissivo aprovou o conjunto. Agora o mesmo conflito
+  interrompe o pedido antes da escrita nos dois modos. Comparamos apenas
+  IDs da leitura atual, incluindo a relação serviço e variante. A retirada
+  de uma variante permite trocar por outra. Cancelar a visita ou desistir
+  de outro serviço continua possível. Os [testes de escopo](../../../tests/test_scope52.py)
+  verificam o limite com o adaptador de escrita configurado para falhar se chamado.
 - **Falhas distintas.** O conflito entre data e dia da semana, a falha
   induzida de ferramenta e um veto de autorização antes da escrita produzem
   estados distintos. Nenhum deles cria uma visita.
@@ -84,7 +92,7 @@ porta específica desse cluster em `LIVIA_PG_PORT`, execute o comando abaixo.
 
 ```bash
 LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests \
-  .venv/bin/python -m pytest -ra tests/test_agenda52.py
+  .venv/bin/python -m pytest -ra tests/test_agenda52.py tests/test_scope52.py
 ```
 
 **Limites.** Uma consulta não bloqueia temporariamente a vaga. O mecanismo
