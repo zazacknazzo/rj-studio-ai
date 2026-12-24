@@ -68,3 +68,19 @@ Para recuar na cópia, pausar, conciliar entregas e recibos, deixar as ofertas
 expirarem e voltar ao código anterior com o banco e os contadores preservados.
 Não repetir inferência nem comando ao restaurar. Não há mudança do Salon Soft,
 do emissor ou do acesso comercial.
+
+## Desistências entre turnos e revisão privada
+
+A oportunidade criada automaticamente recebe uma marca de origem. Uma recusa
+inequívoca de um serviço pode encerrar essa oportunidade e seu retorno,
+preservando o histórico. Dúvida, pergunta, adiamento, atendimento já vinculado
+a visita e oportunidade alterada pela equipe não autorizam essa baixa.
+Registros antigos sem a marca permanecem disponíveis para revisão humana.
+O vínculo com a visita continua sob controle da agenda. Nenhum comando novo
+foi concedido ao modelo. O filtro de escopo também vale para montar visitas.
+
+O primeiro Luna agora recebe a distinção entre uma fala da cliente e uma
+revisão privada de um rascunho não entregue. A terceira rodada mostrou que
+a correção podia induzir o modelo a responder a uma contestação que a
+cliente nunca fez. A eficácia editorial desta mudança está pendente de
+avaliação humana.

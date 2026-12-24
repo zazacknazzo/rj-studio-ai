@@ -772,17 +772,18 @@ class CaptureTurn:
         services = [s for _, s in found]
         if len({s["id"] for s in services}) < len(services):
             return dict(kind="ask_people")
+        # A negative qualifier cannot silently reappear in a combined visit.
+        # Preserve the distinction between no topic and a rejected topic.
+        if services:
+            services = crm_leads.interests(text, self.view["services"])
+            if not services:
+                return dict(kind="clarify" if prior.get("choices") else "conversation")
         price = re.search(r"\b(preco|valor|quanto|custa|custaria|orcamento)\b", text)
         if re.search(r"\bquanto (?:tempo|demora|dura)\b", text):
             price = None
         if re.search(r"\b(?:meu|do|no) orcamento\b", text):
             price = None
         if price:
-            if services:
-                # A revoked technique in another clause is not part of the quote.
-                services = crm_leads.interests(text, self.view["services"])
-                if not services:
-                    return dict(kind="conversation")
             if not services and prior.get("choices"):
                 codes = {i["service"] for i in prior["choices"][0].get("items", [])}
                 services = [s for s in self.view["services"] if s["id"] in codes]
@@ -830,9 +831,8 @@ class CaptureTurn:
             return self.remember(proof, request=request)
         if uncertain:
             # Keep a positive subject for follow-up questions, never consent.
-            positives = crm_leads.interests(text, self.view["services"])
-            if positives and not prior.get("choices"):
-                ids = [s["id"] for s in positives]
+            if services and not prior.get("choices"):
+                ids = [s["id"] for s in services]
                 request = dict(service=ids[0]) if len(ids) == 1 else dict(services=ids)
                 return self.remember(dict(kind="conversation"), request=request)
             return dict(

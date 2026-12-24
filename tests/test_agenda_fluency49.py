@@ -462,3 +462,60 @@ def test_voluntary_quote_in_accepted_delivery(tmp_path, monkeypatch):
         (lead,) = next(p for p in cards if p["conversation"] == ref)["leads"]
         assert (lead["name"], lead["stage"], lead["cents"]) == ("Luzes", "quoted", 32000)
         assert not desk.agenda()["visits"]
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Não quero corte ou escova", []),
+        ("Queria pelo menos corte", ["corte"]),
+        ("Sem pressa quero luzes", ["luzes"]),
+        ("Não quero escova, corte ou luzes", []),
+        ("Sem escova e corte, só luzes", ["luzes"]),
+        ("Quero corte e nada de escova", ["corte"]),
+        ("Quero luzes sem escova", ["luzes"]),
+        ("Quero luzes, menos escova", ["luzes"]),
+        ("Não quero corte, mas escova sim", ["escova"]),
+        ("Não quero corte. Escova amanhã?", ["escova"]),
+        ("Não quero corte, escova sim", ["escova"]),
+        ("Quero corte e escova, mas desisti da escova", ["corte"]),
+    ],
+)
+def test_coordinated_refusals(text, expected):
+    assert [s["id"] for s in crm_leads.interests(text, services)] == expected
+
+
+@pg
+def test_exclusions_reach_availability_and_customer_can_retract(tmp_path):
+    root = tmp_path / "scope"
+    with client(root) as c:
+        desk = setup(root, c, secrets.token_urlsafe(20))
+        ref, offer = desk.send("Quero corte sem escova amanhã às 13h")
+        assert "Corte" in offer and "Escova" not in offer
+        _, price = desk.send("Quanto fica?", ref)
+        assert "90" in price and "65" not in price
+        assert not desk.agenda()["visits"]
+        ref, _ = desk.send("Quero corte e escova. Me chama amanhã")
+
+        def tasks():
+            queue = desk.state()["queue"]
+            card = next(p for p in queue["crm"]["customers"] if p["conversation"] == ref)
+            return {p["name"]: p["stage"] for p in card["leads"]}, [
+                t for t in queue["items"] if t["customer"] == card["id"] and t["status"] == "open"
+            ]
+
+        assert len(tasks()[1]) == 2
+        desk.send("Escova não sei ainda", ref)
+        assert len(tasks()[1]) == 2
+        desk.send("Não quero mais escova", ref)
+        stages, open_tasks = tasks()
+        assert stages == {"Corte": "requested", "Escova": "lost"}
+        assert len(open_tasks) == 1 and open_tasks[0]["kind"] == "return"
+        desk.send("Obrigada", ref)
+        assert len(tasks()[1]) == 1 and not desk.agenda()["visits"]
+
+
+def test_withdrawal_requires_unqualified_customer_decision():
+    for phrase in ["escova nao?", "nao quero escova hoje", "talvez", "escova nao sei ainda"]:
+        assert not list(crm_leads.withdrawn(phrase, services))
+    assert list(crm_leads.withdrawn("desisti da escova", services)) == ["escova"]

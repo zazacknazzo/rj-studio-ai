@@ -108,6 +108,8 @@ def public(lead, visits):
         lead,
         priority="Substituída por outra oportunidade"
         if lead.get("superseded")
+        else "Recusada pela cliente"
+        if lead.get("withdrawn")
         else REASONS[lead["stage"]],
         actionVersion=lead.get("actionVersion", lead["version"]),
     )
@@ -152,44 +154,68 @@ def _requests_contact(text):
     ) and not re.search(r"\b(?:nao (?:precisa|quero|me)|dispenso|desisti|pare)\b", text)
 
 
+_EXCLUSION = r"sem(?! (?:pressa|problemas?)\b)|exceto|(?<!pelo )menos|nada de|dispenso|desisti"
 _DOUBT = re.compile(
-    r"\b(?:nao|nem|talvez|acho|quem sabe|se|sem|desisti|dispenso|duvida|"
+    rf"\b(?:nao|nem|talvez|acho|quem sabe|se|{_EXCLUSION}|duvida|"
     r"incert[ao]|ainda vou (?:ver|pensar)|deixa (?:pra|para) la)\b"
 )
+_BOUNDARY = re.compile(r"[!.;?\n]|\b(?:mas|porem|so que)\b")
 
 
 def interests(text, services):
     """Attach modifiers to the service or coordinated group, in discourse order."""
     selected = {}
-    for clause in re.split(r"[,!.;?\n]|\b(?:mas|porem|so que)\b", _plain(text)):
-        hits = list(mentions(clause, services))
-        scope = []
+    for sentence in _BOUNDARY.split(_plain(text)):
         blocked = False
-        for i, (match, service) in enumerate(hits):
-            left = clause[hits[i - 1][0].end() if i else 0 : match.start()]
-            right = clause[match.end() : hits[i + 1][0].start() if i + 1 < len(hits) else None]
-            # A coordinator closes the previous predicate. Inherit a leading
-            # negative through a list, unless a new positive intent starts.
-            before = re.split(r"\b(?:e|ou)\b", left)[-1].strip()
-            after = re.split(r"\b(?:e|ou|nem|sem)\b", right)[0].strip()
-            if before or not re.fullmatch(r"\s*e\s*", left):
-                scope = []
-                blocked = bool(_DOUBT.search(before))
-            if not service:
-                continue
-            key = service["id"]
-            scope.append(key)
-            # Deferring a purchase says nothing against the service itself.
-            after = re.sub(r"^nao (?:agora|hoje)\b", "", after)
-            if _DOUBT.search(after):
-                # A trailing verb can govern an entire coordinated object.
-                for item in scope if re.match(r"nao (?:quero|vou fazer|preciso)", after) else [key]:
-                    selected.pop(item, None)
-            elif blocked:
-                selected.pop(key, None)
-            else:
-                selected[key] = service
+        for clause in sentence.split(","):
+            hits = list(mentions(clause, services))
+            scope = []
+            for i, (match, service) in enumerate(hits):
+                left = clause[hits[i - 1][0].end() if i else 0 : match.start()]
+                right = clause[match.end() : hits[i + 1][0].start() if i + 1 < len(hits) else None]
+                # A leading modifier spans a bare enumeration, including
+                # commas and disjunctions. A new predicate resets its scope.
+                before = re.split(r"\b(?:e|ou)\b", left)[-1].strip()
+                after = re.split(rf"\b(?:e|ou|nem|{_EXCLUSION})\b", right)[0].strip()
+                if before or not re.fullmatch(r"\s*(?:e|ou)\s*", left):
+                    scope = []
+                if before:
+                    blocked = bool(_DOUBT.search(before))
+                if re.match(r"sim\b", after):
+                    blocked = False
+                if not service:
+                    continue
+                key = service["id"]
+                scope.append(key)
+                # Deferring a purchase says nothing against the service itself.
+                after = re.sub(r"^nao (?:agora|hoje)\b", "", after)
+                if _DOUBT.search(after):
+                    group = re.match(r"nao (?:quero|vou fazer|preciso)", after)
+                    for item in scope if group else [key]:
+                        selected.pop(item, None)
+                elif blocked:
+                    selected.pop(key, None)
+                else:
+                    selected[key] = service
     return list(selected.values())
+
+
+def withdrawn(text, services):
+    """Only unqualified, explicit withdrawals can retire a previous automatic lead."""
+    if "?" in text or re.search(r"\b(?:se|talvez|hoje|amanha|agora|por enquanto)\b", text):
+        return
+    for clause in re.split(r"[,!.;\n]|\bmas\b", text):
+        found = list(mentions(clause, services))
+        if len(found) != 1 or not found[0][1]:
+            continue
+        match, service = found[0]
+        subject = (clause[: match.start()] + "@" + clause[match.end() :]).strip()
+        if re.fullmatch(
+            r"(?:eu )?(?:(?:nao quero(?: mais)?(?: fazer)?|desisti d[ao]) "
+            r"(?:[ao] )?@|@ nao(?: quero(?: mais)?)?)",
+            subject,
+        ):
+            yield service["id"]
 
 
 def observe(db, customer, body, services, now):
@@ -198,6 +224,24 @@ def observe(db, customer, body, services, now):
         return
     current = active(db, customer)
     selected = interests(text, services)
+    for key in set(withdrawn(text, services)) - {s["id"] for s in selected}:
+        item = current.get(key)
+        # A desk edit replaces the automatic marker. Never close a manual
+        # opportunity, appointment or follow-up merely inferred from silence.
+        if item and item.get("automatic"):
+            put(
+                db,
+                dict(
+                    item,
+                    version=item["version"] + 1,
+                    stage="lost",
+                    withdrawn=True,
+                    at=now.isoformat(),
+                    action="",
+                    due=None,
+                ),
+            )
+            current.pop(key)
     if re.search(
         r"\b(?:nao (?:precisa|quero|desejo|me)|dispenso|cancele) "
         r"(?:(?:mais|me|de|um|o) )*(?:liga[rme]?|cham[ae]r?|retorn[ao]r?)\b",
@@ -273,6 +317,7 @@ def observe(db, customer, body, services, now):
                 stage="interest",
                 cents=None,
                 origin="WhatsApp",
+                automatic=True,
                 objection="",
                 action="",
                 due=None,

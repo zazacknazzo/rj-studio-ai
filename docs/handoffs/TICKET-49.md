@@ -253,3 +253,21 @@ teste PostgreSQL, passaram no desenvolvimento. Conferir os 26 juntos na ponta
 Riscos e reversão na decisão 0046. A última correção não foi submetida a
 uma quarta rodada paga. Falta a leitura da equipe e o teste pessoal no Mac.
 Preservar a ordem das dependências, o bloqueio comercial e o Salon Soft.
+
+## CP11 · Escopo comum para conversa, preço e visita
+
+CP10 remoto conferido em c0bafe5. A verificação local da galeria leu 94
+entradas e suas fichas em 28 conversas e confirmou exportação. A ação de
+envio da interface foi interceptada em teste, mantendo as 47 chamadas do
+operador. A prova de envio ao transporte de captura é separada.
+
+A revisão de negações encontrou 5 falhas em 11 casos novos. A seleção
+corrigida com 23 casos de escopo e PostgreSQL passou. Mais três controles
+incluem qualificadores que não devem apagar o assunto. Os 28 testes rápidos
+selecionados passaram. A regressão ampliada e a CI devem ser verificadas na
+ponta. Sem nova autorização paga. Decisão 0046 atualizada.
+
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=56451 PYTHONPATH=src:tests .venv/bin/python -m pytest -q tests/test_agenda_fluency49.py
+
+As 40 verificações do arquivo são gratuitas. A leitura da recepção e o
+aceite editorial continuam pendentes. Não incorporar, ativar nem migrar.

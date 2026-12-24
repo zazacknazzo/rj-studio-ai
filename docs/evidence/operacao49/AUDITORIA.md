@@ -92,3 +92,18 @@ O conteúdo é processado pelos modelos e capturado localmente. Não há WhatsAp
 O acesso pago termina em 24/12/2026 às 21h49 de Brasília ou ao atingir o limite
 preventivo. Abrir a galeria e consultar a fila não consome inferências.
 As versões anteriores e a instalação comercial foram preservadas.
+
+## Variações adicionais sem API
+
+Após c0bafe5, 5 dos 11 novos casos falharam antes do ajuste. Uma disjunção
+ou lista com vírgulas podia escapar de uma negação. Duas exclusões diretas
+viravam interesse. A ficha excluía a escova em um pedido de corte sem escova,
+mas a consulta gerava uma visita dupla. A extração do assunto agora precede
+a escolha entre consulta, preço e conversa.
+
+No PostgreSQL, a consulta passou a oferecer só corte. A pergunta de preço
+retomou os R$ 90 sem reservar. Em outra ficha, após pedido de retorno sobre
+dois serviços, uma hesitação manteve os dois retornos. Uma recusa posterior
+explícita encerrou apenas o da escova. Ficaram uma tarefa de corte e o
+registro histórico da desistência. Nenhuma visita foi criada. Há 40 casos
+no arquivo de regressão final, incluindo preço espontâneo e recibo de mudança.
