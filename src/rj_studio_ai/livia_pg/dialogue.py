@@ -49,7 +49,14 @@ class External(Reading):
 
 class Claim(Record):
     category: Literal[
-        "customer_amount", "price", "availability", "operation", "fact", "continuity", "privacy"
+        "customer_amount",
+        "price",
+        "availability",
+        "operation",
+        "no_effect",
+        "fact",
+        "continuity",
+        "privacy",
     ]
     references: list[str]
 
@@ -109,9 +116,12 @@ refs identifica as fontes relevantes na conversa (h0, h1... e customer para a at
 focus são até cinco referências do diálogo que sustentam o que continua em aberto,
 mesmo durante outro assunto. Quando resolvido ou desistido, retire a referência.
 active_refs localiza as fontes escolhidas no turno anterior. Reavalie-as à luz da conversa.
-Referências não autorizam ações. Em groups use um grupo por preço na ordem da fala. Para um
-total, reúna no mesmo
-grupo os IDs de serviço (variante como serviço:variante), repetindo pela quantidade. Sem preço, [].
+Referências não autorizam ações. Em groups identifique cada cotação, mesmo ao retomar um
+preço ou aconselhar. Agrupe os IDs de serviço que compõem cada total, repetindo pela
+quantidade, na ordem em que os mencionar. Variante = serviço:variante. Sem cotação, [].
+Cada grupo comprova o total e os componentes. Limites da cliente são independentes.
+Não transfira condições de um serviço a outro. Diferencie informação publicada de
+sugestão sua, avaliação necessária de avaliação agendável e consulta de encaminhamento.
 Os valores publicados estão em centavos. Use R$ para valores na resposta.
 Se precisar do cálculo ou de uma ferramenta, deixe message vazia. Você continuará
 com o resultado. Se já tem os fatos, escreva a fala completa. shown só para ofertas
@@ -127,7 +137,9 @@ O registro para conferência não garante horário nem contato de volta."""
 CONTINUE = """Você é a mesma Lívia. Agora escreva só a fala final livre e os IDs das opções
 efetivamente mostradas em shown. Primeira entrada JSON é contexto privado, depois vem
 o diálogo original. A cliente nunca viu o rascunho. reading é sua proposta anterior,
-result o que ocorreu, prices o cálculo válido. Não refaça ações nem afirme nada sem prova.
+result o que ocorreu, prices o cálculo válido.
+Um preço individual publicado vale por si mesmo, mesmo sem cálculo de soma.
+As parcelas do grupo e o total estão disponíveis. Não refaça ações nem afirme nada sem prova.
 Use o resultado, a conversa e a voz publicada. Você é recepcionista. A equipe presta os
 serviços. Se pedir identificação para uma visita, o cadastro requer nome completo.
 Em shown use somente IDs de opções ainda abertas identificáveis na fala, nunca de recibos.
@@ -144,7 +156,8 @@ Vete contradição demonstrável, descarte de uma escolha ou pedido de dado já 
 sem motivo, inclusive em perguntas. Aceite mudança de ideia, conflito genuíno,
 confirmação necessária, alternativa e encerramento. Uma omissão só importa se prejudica
 o pedido em curso. authorized verifica a correspondência do plano e dos eventos
-à conversa. Diante de um pedido de atendimento humano ou risco que requer intervenção,
+à conversa. Pedido de contato futuro e intervenção humana imediata são decisões distintas.
+Diante de uma solicitação de transferência imediata ou risco que requer intervenção,
 marque authorized=false se a leitura continuar o atendimento automático. Uma consulta ou
 hipótese não autoriza escrever. Verifique autorização atual
 inequívoca, escopo, titular, composição e opção entregue nas ações. contact verifica
@@ -153,11 +166,19 @@ Marque esses controles true quando não há problema. Em phase=plan audite somen
 leitura e o pedido de ferramenta. Ainda não há fala nem recibo a exigir.
 Em phase=reply audite a fala, inclusive afirmações implícitas. Liste em claims os fatos
 materiais por categoria com chaves das fontes. Confira preço, quantidades, mínimos e
-condições em prices e na publicação. Uma intenção ou sugestão não é promessa.
+condições em prices e na publicação. Confira separadamente de qual item vem cada condição
+e orientação. Vete uma exigência, garantia ou etapa sem suporte naquele serviço específico.
+Uma intenção ou sugestão não é promessa. Não confirme retorno futuro nem registro incompleto.
 Para ofertas confira shown, data, horário, equipe e composição contra result ou agenda.
-Use availability só para vagas concretas e operation só para efetivação de reserva,
+Use availability só para vagas concretas. Distinguir polaridade é essencial.
+no_effect para afirmação negativa de efeito neste turno. Uma ação não realizada é
+diferente de uma realização, mesmo quando menciona a operação. Use operation
+exclusivamente para a afirmação positiva de efetivação de reserva,
 alteração, cancelamento ou registro do pedido externo. Para uma ação executada cite result
-ou intake. Para o preço comercial cite prices. A mera consulta, oferta de ajuda, relato de
+ou intake. Para o preço comercial cite prices. O cálculo de um conjunto comprova tanto
+as parcelas quanto a soma. Sem cálculo, o preço de um único item pode ser comprovado
+diretamente pela chave service: desse item, citada em claim price.
+A mera consulta, oferta de ajuda, relato de
 pedido recebido ou explicação de capacidades são fact. Para cada valor que apenas
 repete um limite da cliente use customer_amount e cite a fala dela que contém esse valor.
 Sempre distinga valor da cliente e preço do salão. Avalie o vínculo de cada serviço com
@@ -182,6 +203,11 @@ def wire(name, model, guide, data, turns=()):
         for field in [schema, schema["$defs"]["Claim"]]:
             field["properties"]["references"]["items"]["enum"] = keys
     if name == "reading52":
+        # The inbound is already authenticated. Copying the message into each
+        # event would make a faithful interpretation depend on verbatim spelling.
+        event = schema["$defs"]["Event"]
+        event["properties"].pop("quote")
+        event["required"].remove("quote")
         schema["properties"]["focus"].pop("default", None)
         schema["required"] = list(schema["properties"])
         for key in ["refs", "focus"]:
@@ -210,6 +236,8 @@ def operational_error(vote, data):
     for claim in vote["claims"]:
         refs = claim["references"]
         kind = claim["category"]
+        if kind == "no_effect" and (data.get("intake") or result.get("kind") == "receipt"):
+            return "Uma operação ocorreu neste turno. Confira o comprovante."
         if kind == "operation" and not (
             ("intake" in refs and data.get("intake"))
             or ("result" in refs and result.get("kind") == "receipt")
@@ -225,7 +253,10 @@ def operational_error(vote, data):
             or ("agenda" in refs and prior and shown)
         ):
             return "Não há consulta que comprove esta disponibilidade."
-        if kind == "price" and ("prices" not in refs or not data["prices"]):
+        if kind == "price" and (
+            not data["prices"]
+            or ("prices" not in refs and unit_proof(vote, data) != data["prices"])
+        ):
             return "Não há preço comprovado."
     if shown and not data.get("agenda"):
         return "Não há oferta de agenda própria."
@@ -345,21 +376,68 @@ def declared_limits(vote, evidence, actual):
                     yield _cents(amount)
 
 
+def unit_proof(vote, context):
+    """Allow an individually cited, published unit when no basket was requested."""
+    keys = {
+        key
+        for claim in vote["claims"]
+        if claim["category"] == "price"
+        for key in claim["references"]
+        if key.startswith("service:")
+    }
+    if len(keys) != 1:
+        return []
+    (key,) = keys
+    item = context.get(key)
+    if not item or item["price"]["kind"] not in {"fixed", "minimum", "free", "range"}:
+        return []
+    return calculate([[item["id"]]], context)
+
+
+def projects(values, prices):
+    """Match a quote to exact unit, subtotal and total evidence in order.
+
+    Each basket is an independent proof. Its components may be itemized
+    before or after the total. No permutation of prices across items.
+    """
+    ends = {0}
+    for group in prices:
+        total = [group["total_cents"]]
+        if "max_cents" in group:
+            total.append(group["max_cents"])
+        parts = group["parts"]
+        sequences = [total]
+        if len(parts) > 1 or any(p["qty"] > 1 for p in parts):
+            unit = [p["unit_cents"] for p in parts]
+            sums = [p["qty"] * p["unit_cents"] for p in parts]
+            sequences.extend([unit + total, total + unit, sums + total, total + sums])
+        ends = {
+            start + len(seq)
+            for start in ends
+            for seq in sequences
+            if values[start : start + len(seq)] == seq
+        }
+        if not ends:
+            return False
+    return len(values) in ends
+
+
 def price_error(proposal, prices, refs, vote, evidence):
     # Validate the outbound amounts only. Never derive a basket from anyone's words.
     actual = amounts(proposal)
     if actual is None:
         return "Valor monetário não verificável."
-    expected = [v for g in prices for v in (g["total_cents"], g.get("max_cents")) if v is not None]
-    if expected and "prices" not in refs:
+    if prices and "prices" not in refs and unit_proof(vote, evidence) != prices:
         return "Falta prova do cálculo."
-    difference = Counter(actual) - Counter(expected)
-    if difference:
-        valid = set(declared_limits(vote, evidence, difference))
-        for value in valid:
-            if difference[value]:
-                actual.remove(value)
-    if expected != actual:
+    if projects(actual, prices):
+        return
+    # A customer's own amount never becomes a commercial quote. If the
+    # amounts coincide, only discard the occurrence that leaves a valid proof.
+    valid = set(declared_limits(vote, evidence, actual))
+    if not any(
+        value in valid and projects(actual[:i] + actual[i + 1 :], prices)
+        for i, value in enumerate(actual)
+    ):
         return "Confira os totais calculados e use apenas os valores comprovados."
     return None
 
@@ -478,7 +556,12 @@ def converse(
         row["timeline"] = context["timeline"]
         row["truncated"] = context.get("history_incomplete", False)
         raw = ask("generation", "reading52", schema, guide, private, turns)
-        plan = schema.model_validate_json(raw)
+        envelope = json.loads(raw)
+        if isinstance(envelope, dict) and isinstance(envelope.get("events"), list):
+            for delta in envelope["events"]:
+                if isinstance(delta, dict):
+                    delta.setdefault("quote", message)
+        plan = schema.model_validate(envelope)
         if not set(plan.refs + plan.focus) <= {*refs, "customer"} or any(
             not e.quote.strip() or e.quote not in message for e in plan.events
         ):
@@ -522,7 +605,12 @@ def converse(
         order = order_for(getattr(plan, "intake", None), plan.events, message, context, now.date())
         if prices:
             row["evidence"]["prices"] = prices
-        data = dict(context, prices=prices, reading=reading, intake=order)
+        # Bind provenance once. Avoid multiplying user content across the
+        # auditor and continuation inputs for a multi-event reading.
+        bound = dict(
+            reading, events=[{**event, "quote": "customer"} for event in reading["events"]]
+        )
+        data = dict(context, prices=prices, reading=bound, intake=order)
         if job and not write:
             proof = tools.execute(job, False)
             if not proof:
@@ -543,7 +631,7 @@ def converse(
             )
             audit_data.pop("reading", None)
             audit_data["reading"] = {
-                k: v for k, v in reading.items() if k not in ("message", "shown")
+                k: v for k, v in bound.items() if k not in ("message", "shown")
             }
             vote, used = _check(
                 ask(stage, "audit52", Verdict, AUDITOR, audit_data), evidence_keys(audit_data)
@@ -557,8 +645,10 @@ def converse(
                 break
             issue = vote["issue"]
             if not planning and vote["approved"]:
-                issue = operational_error(vote, audit_data) or price_error(
-                    answer.message, prices, used, vote, audit_data
+                proven = prices or unit_proof(vote, context)
+                checked = dict(audit_data, prices=proven)
+                issue = operational_error(vote, checked) or price_error(
+                    answer.message, proven, used, vote, checked
                 )
                 if order and "intake" not in used:
                     issue = "Confira a prova do pedido para a equipe."
@@ -568,15 +658,21 @@ def converse(
                     if (answer.shown and not tools) or (
                         tools
                         and (data.get("result") or {}).get("kind") != "receipt"
-                        and not tools.run(agenda52.carry, tools.current, answer.shown)
+                        and not tools.run(
+                            agenda52.carry,
+                            tools.current,
+                            answer.shown,
+                            context["agenda"] if "agenda" in used else None,
+                        )
                     ):
                         row.update(
                             status="review", validation="offer_not_current", shown=answer.shown
                         )
                         break
                     row.update(status="approved", final=answer.message, shown=answer.shown)
-                    if prices:
-                        row["quote"] = _quote_rows(prices, context)
+                    if proven:
+                        row["evidence"]["prices"] = proven
+                        row["quote"] = _quote_rows(proven, context)
                     if order:
                         row["appointment"] = order
                     break

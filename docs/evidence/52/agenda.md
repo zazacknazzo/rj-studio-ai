@@ -65,6 +65,19 @@ a entrega. A cópia local conserva o histórico da #51 separadamente.
   lugar de reserva não grava a visita. Uma operadora ocupa o horário entre
   oferta e aceite. A nova busca requer outra escolha, sem promover a ficha
   da cliente que perdeu a vaga.
+- **Vigência.** A revisão independente encontrou uma lacuna quando a
+  resposta reapresentava uma vaga antiga sem fazer nova chamada de
+  ferramenta. Uma nova ocupação podia tornar a oferta falsa antes da
+  entrega, embora o motor impedisse a reserva duplicada. Agora uma mudança
+  na agenda exige reconsultar a composição exata antes de voltar a mostrá-la.
+  O vencimento de uma oferta é limitado pela hora de início no fuso do salão.
+  A entrega de uma oferta reapresentada ou de uma resposta apoiada na
+  agenda atual verifica a revisão. O teste
+  `test_repeated_availability_expires_and_rechecks_occupation` reproduz
+  vencimento e concorrência por uma única etapa. Em `test_whole_visit`,
+  o resumo sobre a visita depende da vigência dos fatos consultados.
+  O recibo de uma gravação continua vinculado à titular e à versão da visita,
+  mesmo se uma oferta vencer ou outra parte da agenda mudar.
 - **Coerência entre sistemas.** Antes da guarda, uma leitura simulada
   retirou um serviço da titular e ainda enviou os dois IDs no pedido para a
   equipe. O auditor permissivo aprovou o conjunto. Agora o mesmo conflito

@@ -31,15 +31,17 @@ def current_delivery(db, inbound):
     """The audited proof is persisted with this inbound, including on receipt replay."""
     row = db.execute(
         """SELECT t.details::jsonb->'evidence'->'agenda_proof',i.opaque_id,
-               t.details::jsonb->'care_snapshot'
+               t.details::jsonb->'care_snapshot', d.state->>'delivery_guard',
+               t.details::jsonb->'shown'
         FROM private_turns t JOIN messages m ON m.id=t.inbound
         JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
+        LEFT JOIN agenda_dialog d ON d.inbound=t.inbound
         WHERE t.inbound=?""",
         (inbound,),
     ).fetchone()
     if not row or not row[0]:
         return False
-    proof, opaque, care_snapshot = row
+    proof, opaque, care_snapshot, guard, shown = row
     from . import crm
 
     if not crm.person(db, opaque):
@@ -52,7 +54,12 @@ def current_delivery(db, inbound):
     if proof.get("kind") == "callback" and proof.get("recorded"):
         return proof == callback_proof(db, opaque, inbound)
     if proof.get("kind") != "receipt":
-        if proof.get("kind") in {"options", "check", "need_name", "confirm_name", "list", "which"}:
+        if (
+            guard == "true"
+            or shown
+            or proof.get("kind")
+            in {"options", "check", "need_name", "confirm_name", "list", "which"}
+        ):
             return bool(
                 db.execute(
                     """SELECT 1 FROM agenda_dialog d,agenda_control a

@@ -41,3 +41,11 @@ janela os ponteiros caducam. As restrições de risco e o descadastro
 obrigatório continuam independentes. A intenção de pedir atendimento
 humano passou à leitura contextual. Uma indicação de intervenção segura
 a resposta e impede o uso de ferramentas.
+
+Após a amostra A, a apresentação das parcelas e do total podem compartilhar a
+mesma prova aritmética. O auditor pode citar um preço unitário publicado sem
+pedir uma nova cesta. A categoria de ausência de operação é distinta de uma
+alegação de conclusão. O servidor atrela os eventos à entrada atual, o
+histórico sustenta a referência, e a origem dos valores pessoais e as
+autorizações de operação continuam verificadas separadamente. A vigência da
+agenda também é verificada quando o autor retoma uma oferta sem nova pesquisa.

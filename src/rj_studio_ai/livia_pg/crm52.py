@@ -49,10 +49,13 @@ class Event(BaseModel):
 
 GUIDE = """events registra só mudanças da ficha e do pedido. [] é normal. Use null onde
 não se aplica. Por assunto e beneficiário, service = id publicado (serviço:variante quando
-definida), inclusive por referência implícita. quote = trecho exato ATUAL que sustenta a mudança.
+definida), inclusive por referência implícita. Eventos só para o que a cliente manifesta
+agora. O servidor vincula cada evento à mensagem atual completa.
 Histórico identifica o assunto, nunca renova autorização.
-handoff para pedido de atendimento humano ou risco que exige intervenção. Distinguir
-atendimento humano de preferência por profissional. A transferência suspende a automação.
+handoff suspende imediatamente toda conversa. Só se ela quer transferência imediata ou
+há risco que exige intervenção. Não confunda com poder escolher profissional ou solicitar
+contato em outro momento. É possível conversar sobre retorno sem abrir tarefa.
+O registro de retorno autorizado cria uma pendência, sem garantia de envio.
 condition guarda a condição pendente.
 query para cada serviço consultado, interest ou choose para os desejados. Na troca,
 withdraw só do que saiu, replace do novo. objection só se ela objetou ao preço.
@@ -60,7 +63,8 @@ callback só se pediu contato para si agora, com when no formato AAAA-MM-DD loca
 para o dia entendido. Se incerto, use uncertain. Recusa ou iniciativa de procurar o salão
 é refuse, independente do interesse. service null para contato geral. check_request para
 pedido de conferência pela equipe. introduction usa o nome completo declarado em value.
-Dados duráveis de atendimento em preference, exceção em temporary, field para campo
+Só registre em preference uma orientação duradoura expressa. Decisões circunstanciais,
+prioridades, hipóteses e orçamentos ficam no diálogo. Exceção em temporary, field para campo
 configurado. Use field = chave do assunto de care_context, nova chave breve ou ID do campo.
 Em value copie o trecho literal ou a opção configurada. Para temporary, when limita a validade.
 revoke invalida o tópico, decline recusa coleta. episode exige serviço anterior realizado.

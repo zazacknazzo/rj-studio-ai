@@ -66,3 +66,25 @@ avaliada. A e B permanecem independentes. Sem aceite, merge ou ativação.
     git rev-list --left-right --count 'HEAD...@{u}'
     .venv/bin/python checks/livia/trial52.py --help
     .venv/bin/python checks/livia/gallery52.py --help
+
+## CP4 · correções estruturais após amostra A
+
+Ponta dbf612f3e2036955ee648bd266eca7cf2db6bb32 confirmada 0/0. [Amostra A](../evidence/52/amostra-a.md)
+reprovada. R$ 10,758144 reservados e R$ 0,541068 estimados acumulados em
+103 chamadas, incluindo os diagnósticos. Sem uso pessoal. Rodada de 37
+controles de núcleo, escopo e galeria passou. Revalidadas a visita inteira,
+a opção entregue, a concorrência e a vigência no PostgreSQL. A página com
+confirmação na abertura passou jornada desktop e móvel com 14 chamadas
+programadas, reserva única, pedido externo separado, veto e reabertura.
+A suíte longa local de agenda foi interrompida para evitar competição com
+os ensaios. Usar também o resultado da CI remota da ponta.
+
+Próximo passo é repetir a jornada central e usar a amostra B somente em
+SHA congelado. Nova reserva independente C para eventual mudança posterior,
+6 casos e até 18 entradas por lado, SHA-256
+c44131c4c146b7eace26c1f4eabd8a639ad80f21c85cbdb5eeca8221f0604fc7.
+Sem aceite enquanto houver falhas materiais. Não repetir entradas retidas.
+
+    git rev-parse HEAD '@{u}'
+    git rev-list --left-right --count 'HEAD...@{u}'
+    .venv/bin/python -m pytest -ra tests/test_luna_review52.py tests/test_scope52.py tests/test_gallery52.py

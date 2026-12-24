@@ -428,3 +428,44 @@ def test_contextual_human_request_is_not_a_lexical_decision():
     )
     row, calls = run(reading(events=[event]), None)
     assert list(calls) == ["generation"] and row["handoff"] and not row["final"]
+
+
+@pytest.mark.parametrize("values", [[6300, 13700, 20000], [20000, 6300, 13700], [20000]])
+def test_projection_of_published_parts_and_total(values):
+    prices = dialogue.calculate([["iris", "verb"]], FACTS)
+    assert dialogue.projects(values, prices)
+    assert not dialogue.projects([13700, 6300, 20000], prices)
+    assert not dialogue.projects([6300, 13700, 19900], prices)
+    assert not dialogue.projects([6300, 13700], prices)
+
+
+def test_independent_unit_with_published_provenance_and_bound_event():
+    current = "Quero esse primeiro."
+    event = dict(
+        kind="choose",
+        subject="self",
+        service="iris",
+        when=None,
+        condition=None,
+        field=None,
+        value=None,
+    )
+    draft = reading("O design custa R$ 63.", events=[event])
+    yes = vote("customer", "service:iris", claims=[("price", "service:iris")])
+    row, wires = run(draft, yes, message=current)
+    assert row["final"] and row["quote"][0]["total"] == 6300
+    assert row["events"][0]["quote"] == current
+    schema = wires["generation"]["text"]["format"]["schema"]
+    assert "quote" not in schema["$defs"]["Event"]["properties"]
+    wrong = vote("customer", "service:verb", claims=[("price", "service:verb")])
+    row, _ = run(draft, wrong, message=current, repair=answer(draft["message"]), again=wrong)
+    assert not row["final"] and not row.get("quote")
+
+
+def test_absence_of_effect_and_claim_of_completed_operation_are_distinct():
+    no = vote("result", claims=[("no_effect", "result")])
+    data = {"proposal": answer("Só consultei."), "result": dict(kind="options")}
+    assert not dialogue.operational_error(no, data)
+    assert dialogue.operational_error(vote("result", claims=[("operation", "result")]), data)
+    data["result"] = dict(kind="receipt")
+    assert dialogue.operational_error(no, data)

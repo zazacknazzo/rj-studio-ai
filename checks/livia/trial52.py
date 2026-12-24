@@ -184,6 +184,12 @@ def main():
                     WHERE opaque_id=? AND state='handoff'""",
                     (ref,),
                 ).fetchone()
+                if args.side == "candidate" and card:
+                    database["memory"] = db.execute(
+                        """SELECT kind,title,value,state,allowed FROM care_memory
+                        WHERE customer=? ORDER BY recorded_at,id""",
+                        (card["id"],),
+                    ).fetchall()
             count = store.used - before
             row = dict(
                 **spec,

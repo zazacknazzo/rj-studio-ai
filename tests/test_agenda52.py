@@ -250,10 +250,27 @@ def test_whole_visit(tmp_path, exchange):
         assert sum(bool(r.get("quote")) for r, *_ in trace(d)) == 1
         assert all(r["audit"]["coherent"] for r, *_ in trace(d))
         assert last.row["reaudit"]["approved"]
+        from rj_studio_ai.livia_pg.agenda_chat import current_delivery
+
         with d.store._connect() as db:
             assert db.execute(
                 "SELECT count(*) FROM agenda_receipts WHERE operation LIKE 'agenda:%:visit'"
             ).fetchone() == (1,)
+            with db._db.transaction(force_rollback=True):
+                db.execute("UPDATE agenda_control SET revision=revision+1")
+                db.execute(
+                    "UPDATE agenda_dialog SET expires=clock_timestamp() WHERE inbound=?",
+                    (last.inbound,),
+                )
+                # A receipt depends on the actual visit and customer versions.
+                assert current_delivery(db, last.inbound)
+        summary = exchange(d, "Até que horas?", ref, reply="Até as 16h15.")
+        assert summary.proof["kind"] == "conversation" and not summary.row["shown"]
+        with d.store._connect() as db:
+            assert current_delivery(db, summary.inbound)
+            with db._db.transaction(force_rollback=True):
+                db.execute("UPDATE agenda_control SET revision=revision+1")
+                assert not current_delivery(db, summary.inbound)
 
 
 def test_registry_restart_and_appointment_lifecycle(tmp_path, exchange):
@@ -446,6 +463,46 @@ def test_only_audited_delivered_selection_can_run(tmp_path, exchange):
             assert not db.execute(
                 "SELECT 1 FROM agenda_receipts WHERE operation LIKE 'agenda:%'"
             ).fetchone()
+
+
+def test_repeated_availability_expires_and_rechecks_occupation(tmp_path, exchange):
+    from rj_studio_ai.livia_pg.agenda_chat import current_delivery
+
+    root = tmp_path / "repeat"
+    with client(root) as c:
+        d = setup(c, root)
+        day = tomorrow(d)
+        offer = exchange(
+            d,
+            "Posso fazer as duas amanhã às duas?",
+            reply="Sim, às 14h.",
+            job=request("slots", day=day, start="14:00"),
+        )
+        shown = offer.state["shown"]
+        again = exchange(d, "Qual mesmo?", offer.ref, reply="Amanhã às 14h.", shown=shown)
+        assert again.expires == offer.expires
+        assert again.proof["kind"] == "conversation"
+        with d.store._connect() as db:
+            assert current_delivery(db, again.inbound)
+            with db._db.transaction(force_rollback=True):
+                db.execute(
+                    "UPDATE agenda_dialog SET expires=clock_timestamp() WHERE inbound=?",
+                    (again.inbound,),
+                )
+                assert not current_delivery(db, again.inbound)
+        worker = next(t for t in d.agenda()["staff"] if t["name"] == "Oriana Melo")
+        post(
+            c,
+            "visit",
+            day=day,
+            customer=dict(name="Dora Luz", phone="11000000006"),
+            items=[dict(staff=worker["id"], start=885, service="f-82")],
+        )
+        with d.store._connect() as db:
+            assert not current_delivery(db, again.inbound)
+        fresh = exchange(d, "Ainda tem?", offer.ref, reply="Vou consultar de novo.")
+        assert not fresh.context["offers"]
+        assert len(d.agenda()["visits"]) == 1
 
 
 @pytest.mark.skipif(os.getenv("LIVIA_WORKER_TEST") != "1", reason="local workerd only")

@@ -180,24 +180,44 @@ class _Calendar(CaptureTurn):
         keys = self.previous.get("shown") or self.previous.get("retained", [])
         return {key: valid[key] for key in keys if key in valid}
 
-    def public(self):
-        offered = self.delivered()
+    def available(self, entries):
+        """An old offer can identify a choice even after somebody takes its slot.
+
+        Recheck the exact composition before showing it again. Keep the original
+        delivery record for commit, which can return fresh alternatives on a race.
+        """
+        result = {}
+        for key, entry in entries.items():
+            command = entry["command"]
+            if command["op"] == "visit" and entry.get("verified") != self.view["revision"]:
+                slot = dict(day=command["day"], start=command["items"][0]["start"])
+                if slot not in self.slots(command):
+                    continue
+                entry = dict(entry, verified=self.view["revision"])
+            result[key] = entry
+        return result
+
+    def team(self):
         catalog = {s["id"] for s in self.view["services"]}
+        return [
+            dict(
+                id=_ref(s),
+                name=s["name"],
+                minutes={
+                    k["service"]: k["minutes"] for k in s["skills"] if k["service"] in catalog
+                },
+            )
+            for s in self.view["staff"]
+        ]
+
+    def public(self):
+        offered = self.available(self.delivered())
         return dict(
             today=self.today,
             weekday=date.fromisoformat(self.today).isoweekday(),
             now=_clock(self.view["now"]),
             identified=bool(self.declared()),
-            team=[
-                dict(
-                    id=_ref(s),
-                    name=s["name"],
-                    minutes={
-                        k["service"]: k["minutes"] for k in s["skills"] if k["service"] in catalog
-                    },
-                )
-                for s in self.view["staff"]
-            ],
+            team=self.team(),
             visits=self.visits(),
             offers=[entry["public"] for entry in offered.values()],
             pending_name=next((key for key, e in offered.items() if e.get("pending_name")), None),
@@ -371,6 +391,7 @@ class _Calendar(CaptureTurn):
             entries[option["id"]] = dict(
                 public=option,
                 command=choice,
+                verified=self.view["revision"],
                 window={k: getattr(request, k) for k in ("earliest", "latest", "departure")},
             )
         proof = dict(
@@ -451,7 +472,7 @@ class _Calendar(CaptureTurn):
             ):
                 return dict(kind="identity_review")
             name = value
-        if not name:
+        if not name and self.available({request.offer: entry}):
             # The customer can complete identification for this precise option. Do not
             # prolong expiry, enroll another choice or create a contact in the meantime.
             return self.keep(
@@ -459,8 +480,11 @@ class _Calendar(CaptureTurn):
                 {request.offer: dict(entry, pending_name=True)},
                 retained=[request.offer],
             )
-        with crm52.agenda_write(self.db, self.inbound):
-            result = self.accept(dict(cmd), None if self.customer else name)
+        if not name:
+            result = dict(kind="conflict")
+        else:
+            with crm52.agenda_write(self.db, self.inbound):
+                result = self.accept(dict(cmd), None if self.customer else name)
         if not result:
             return dict(kind="identity_review")
         if result["kind"] != "conflict" or cmd["op"] != "visit":
@@ -550,7 +574,7 @@ def execute(store, claim, message, current, request, *, approved=False, token=No
         return dict(kind="unavailable")
 
 
-def carry(store, claim, current, shown):
+def carry(store, claim, current, shown, cited=None):
     """Seal the audited subset. The next inbound must still prove actual delivery."""
     if not getattr(store, "own_agenda", True) or len(set(shown)) != len(shown):
         return False
@@ -561,25 +585,46 @@ def carry(store, claim, current, shown):
                 return False
             cal = _Calendar(store, db, claim.inbound_message_id)
             state = _state(db, cal.inbound)
-            available = cal.valid(state) if state else cal.delivered()
-            if not shown:
-                if not state and available:
-                    # Neutral interruption. Retain a reference, never a new offer or
-                    # consent. The original expiry and delivery guards still apply.
-                    cal.keep(None, available, retained=list(available))
+            guard = cited is not None and "visits" in cited
+            if guard and (
+                cited["visits"] != cal.visits()
+                or cited["today"] != cal.today
+                or cited["team"] != cal.team()
+            ):
+                return False
+            if state and not shown:
                 return True
+            available = cal.available(cal.valid(state) if state else cal.delivered())
             if not set(shown).issubset(available):
                 return False
             if not state:
-                cal.keep(None, {k: available[k] for k in shown}, shown=shown)
+                if shown:
+                    cal.keep(None, {k: available[k] for k in shown}, shown=shown)
+                elif available:
+                    # An interruption cannot extend an offer's original expiry.
+                    cal.keep(None, available, retained=list(available))
+                elif guard:
+                    cal.remember(None)
+                else:
+                    return True
+            if not shown and not guard:
                 return True
+            # An option may start before its normal ten-minute expiry. The
+            # delivery worker must observe the earlier deadline in salon time.
+            starts = [
+                o["day"] + " " + o["stages"][0]["at"]
+                for o in (available[key]["public"] for key in shown)
+            ]
             return bool(
                 db.execute(
-                    """UPDATE agenda_dialog SET state=jsonb_set(state,'{shown}',?::jsonb)
-                WHERE inbound=? AND published=? AND control=? AND expires>clock_timestamp()
-                AND state->>'revision'=?""",
+                    """UPDATE agenda_dialog d SET state=d.state || ?::jsonb,
+                expires=least(d.expires, ?::timestamp AT TIME ZONE a.zone)
+                FROM agenda_control a
+                WHERE d.inbound=? AND d.published=? AND d.control=? AND d.expires>clock_timestamp()
+                AND d.state->>'revision'=? AND d.state->>'revision'=a.revision::text""",
                     (
-                        json.dumps(shown),
+                        json.dumps(dict(shown=shown, delivery_guard=True)),
+                        min(starts, default=None),
                         cal.inbound,
                         store.profile.version,
                         store.revision,
