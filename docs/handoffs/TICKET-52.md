@@ -227,3 +227,31 @@ negativos mesmo se uma versão posterior resolver o mesmo caso.
     git rev-parse HEAD '@{u}'
     git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_agenda52.py tests/test_luna_review52.py
+
+## CP11 · autoridade, referência e efeitos
+
+Ponta 17a82762d7a7771562991fb4f227258b2c768d01 conferida com divergência
+0/0. A [jornada central](../evidence/52/central-cp10.md) e o
+[parecer independente B](../evidence/52/parecer-b.md) reprovaram. Ver
+[diálogos e efeitos](../evidence/52/amostra-b.md), inclusive a perda de
+entrega na contenção local e as falhas de CRM e cálculo após respostas
+conversacionalmente adequadas. A próxima amostra usa o catálogo B com
+outros objetivos. As amostras C e D foram reservadas antes do próximo SHA.
+
+- C · c44131c4c146b7eace26c1f4eabd8a639ad80f21c85cbdb5eeca8221f0604fc7
+- D · 3396a7a113ffc0f5255dbc7d29aee826318340b6c30bedcbabcfffc0278e6334
+
+Mudanças de contrato e riscos no [ADR](../decisions/0048-continuidade.md).
+Os testes de integração têm de conferir também substituição de variante da
+titular, pessoa distinta, exclusão de terceiros do consentimento, pedido externo
+único e oferta distribuída por janela. Um resultado de CI não certifica a fala.
+
+132 entradas com registro completo e uma suprimida conferida à parte.
+323 chamadas, R$ 33,736704 em reservas acumuladas e R$ 1,764924 em uso
+estimado por tokens até B. Não renovar a autorização de uma fila nem usar
+orçamento pessoal. Registrar os próximos resultados por SHA no PR e preservar
+a revisão avaliada entre a medição e a instalação. Sem liberação comercial.
+
+    git rev-parse HEAD '@{u}'
+    git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_*52.py

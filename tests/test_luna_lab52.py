@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 pytest.importorskip("psycopg")
-from test_agenda52 import event, setup
+from test_agenda52 import setup
 from test_agenda_pg import client
 
 from rj_studio_ai.livia_pg.simulation import Simulator
@@ -24,7 +24,13 @@ def test_isolated_authority_is_immutable_for_the_conversation(tmp_path, monkeypa
     message = "Pede pro pessoal ver essas duas pra mim sábado à tarde."
     day = (date.today() + timedelta(days=2)).isoformat()
     plan = dict(
-        services=["f-23", "f-82"], day=day, period="à tarde", consent=message, professional=None
+        subject="self",
+        authorization="given",
+        services=["f-23", "f-82"],
+        day=day,
+        period="à tarde",
+        consent=message,
+        professional=None,
     )
     stages = []
 
@@ -37,7 +43,7 @@ def test_isolated_authority_is_immutable_for_the_conversation(tmp_path, monkeypa
             first = len(stages) == 1
             answer = dict(
                 refs=["customer"],
-                events=[event("check_request", message)] if first else [],
+                events=[],
                 groups=[],
                 shown=[],
                 message="Vou deixar o pedido para conferência." if first else "Até mais!",

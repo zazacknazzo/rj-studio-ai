@@ -160,9 +160,16 @@ def test_external_composition(salon, monkeypatch):
         lab,
         text,
         "Vou pedir pra equipe conferir as duas às 14h.",
-        events=[change("check_request", k) for k in IDS],
         refs=["h0", "h2", "h6", "h7"],
-        intake=dict(services=IDS, day=day, period="14h", professional=None, consent=text),
+        intake=dict(
+            subject="self",
+            authorization="given",
+            services=IDS,
+            day=day,
+            period="14h",
+            professional=None,
+            consent=text,
+        ),
     )
     audit = json.loads(calls[-1]["input"][0]["content"])
     assert audit["intake"]["desired_service"] == "Manicure · Pedicure"

@@ -305,3 +305,114 @@ def test_interest_can_precede_a_variant_or_evaluation():
         services=[generic, consult, dict(generic, id="none", name="Retirado", status="inactive")]
     )
     assert set(crm52.catalog(doc)) == {"gr1", "gr1:k25", "g22"}
+
+
+@pytest.fixture
+def variant_catalog(box, monkeypatch):
+    from rj_studio_ai.livia_pg.studio import Document
+
+    edition = Document(
+        services=[
+            *box.store.profile.edition.services,
+            dict(
+                id="finish",
+                name="Acabamento",
+                status="active",
+                availability="available",
+                duration="variable",
+                price=dict(
+                    kind="variant",
+                    variants=[
+                        dict(id="matte", name="Fosco", cents=4200),
+                        dict(id="gloss", name="Brilho", cents=5600),
+                    ],
+                ),
+            ),
+        ]
+    )
+    monkeypatch.setattr(box.store.profile, "edition", edition)
+    return {"service:" + s.id: s.model_dump(exclude_none=True) for s in edition.services}
+
+
+def test_variant_and_family_contact_scopes(box, variant_catalog):
+    day = datetime.now(UTC).date()
+    dates = [(day + timedelta(days=n)).isoformat() for n in (2, 3, 4)]
+    parent, matte, gloss = "finish", "finish:matte", "finish:gloss"
+    box.turn(
+        "Um retorno por assunto",
+        *(
+            change("callback", service, when=due)
+            for service, due in zip((parent, matte, gloss), dates, strict=True)
+        ),
+    )
+    assert box.callbacks() == dates
+    box.turn("Do fosco não quero receber mensagem", change("refuse", matte))
+    assert box.callbacks() == [dates[2]]
+    assert box.active()[parent]["stage"] == "requested"
+    box.turn("Sobre acabamento nenhum, por favor", change("refuse", parent))
+    assert not box.callbacks()
+    assert all(lead["stage"] == "interest" for lead in box.active().values())
+    box.turn("Do brilhante pode me chamar sim", change("callback", gloss, when=dates[1]))
+    assert box.callbacks() == [dates[1]]
+    box.turn("Desisti desse serviço inteiro", change("withdraw", parent))
+    assert not box.callbacks() and not box.active()
+
+
+def test_only_unique_published_variant_ids_are_normalized():
+    def item(key):
+        return dict(id=key, availability="available", price=dict(variants=[dict(id="matte")]))
+
+    facts = {
+        "service:finish": item("finish"),
+        "service:hidden": dict(item("hidden"), status="inactive"),
+    }
+    event = crm52.Event.model_validate(change("choose", "matte", quote="a primeira"))
+    assert crm52.canonical_id("matte", facts) == "finish:matte"
+    assert crm52.canonical_id("missing", facts) == "missing"
+    assert crm52.canonical_id(None, facts) is None
+    assert crm52.canonicalize([event], facts)[0].service == "finish:matte"
+    assert event.service == "matte"
+    for competing in ("other", "matte"):
+        collision = {**facts, "service:" + competing: item(competing)}
+        assert crm52.canonical_id("matte", collision) == "matte"
+        assert crm52.canonical_id("finish:matte", collision) == "finish:matte"
+        with pytest.raises(ValueError, match="ambiguous_service"):
+            crm52.canonicalize([event], collision)
+
+
+def test_correction_replaces_only_the_holders_variant(box, variant_catalog):
+    from rj_studio_ai.livia_pg import dialogue, quote_proof
+
+    box.turn("Duas opções", change("query", "finish"), change("query", "finish", subject="other"))
+    assert set(box.active()) == {"finish"}
+    box.turn(
+        "Pra mim o brilhante, o outro pra ela",
+        change("choose", "finish:gloss"),
+        change("choose", "finish:matte", subject="other"),
+    )
+    assert set(box.active()) == {"finish:gloss"}
+    old = box.active()["finish:gloss"]
+    with box.store._connect() as db:
+        crm_leads.put(db, dict(old, version=old["version"] + 1, stage="quoted", cents=5600))
+    text = "Troquei as duas!"
+    events = [
+        crm52.Event.model_validate(change("replace", key, subject=owner, quote=text))
+        for key, owner in [("matte", "self"), ("gloss", "other")]
+    ]
+    changes = crm52.canonicalize(events, variant_catalog)
+    row = box.turn(text, *(delta.model_dump() for delta in changes))
+    assert set(box.active()) == {"finish:matte"}
+    assert box.active()["finish:matte"]["cents"] is None
+    assert row["quote_subjects"] == ["finish:matte"]
+    prices = dialogue.calculate([[e.service for e in changes]], variant_catalog)
+    row.update(
+        quote=quote_proof._quote_rows(prices, variant_catalog),
+        version=str(box.store.profile.version),
+        final="As duas ficam em R$ 98.",
+    )
+    with box.store._connect() as db:
+        binding = crm_leads.bind_quote(db, box.inbound, row)
+    assert set(binding["leads"]) == {"finish:matte"}
+    assert binding["groups"][0]["items"][0]["unit"] == 4200
+    box.turn("Ela desistiu", change("withdraw", "finish:gloss", subject="other"))
+    assert set(box.active()) == {"finish:matte"} and not box.row["crm"]["hold"]

@@ -183,6 +183,63 @@ def tomorrow(d):
     return (date.fromisoformat(d.agenda()["today"]) + timedelta(days=1)).isoformat()
 
 
+def test_windows_span_distinct_arrivals_without_loosening_constraints(tmp_path, exchange):
+    root = tmp_path / "window"
+    with client(root) as c:
+        d = setup(c, root)
+        day = tomorrow(d)
+        post(
+            c,
+            "staff",
+            name="Diana Abreu",
+            start=480,
+            end=1140,
+            days=list(range(1, 8)),
+            skills=[dict(service="f-23", minutes=45)],
+        )
+        first = exchange(
+            d,
+            "Tenho a tarde livre amanhã pro pé.",
+            reply="Consigo a partir das 12h.",
+            job=request("slots", day=day, services=["f-23"], earliest="12:00", latest="18:15"),
+        )
+        options = first.proof["options"]
+        early, middle, late = [o["stages"][0]["at"] for o in options]
+        assert early == "12:00" and late == "18:15"
+        assert middle in {"15:00", "15:15"}  # Either quarter adjacent to the midpoint.
+        assert all(o["day"] == day for o in options)
+        assert options[-1]["finish"] == "19:00"
+        pro = next(t["id"] for t in first.context["team"] if t["name"] == "Oriana Melo")
+        window = exchange(
+            d,
+            "E as duas com a Oriana, saindo até 17h15?",
+            first.ref,
+            reply="Dá às 12h com a Oriana.",
+            job=request(
+                "slots",
+                day=day,
+                earliest="12:00",
+                latest="18:00",
+                staff=[pro, pro],
+                departure="17:15",
+            ),
+        )
+        options = window.proof["options"]
+        assert [o["stages"][0]["at"] for o in options] == ["12:00", "14:00", "16:00"]
+        assert all(s["professional"] == "Oriana Melo" for o in options for s in o["stages"])
+        assert options[-1]["finish"] == "17:15"
+        exact = exchange(
+            d,
+            "Dá pra chegar 13h25?",
+            first.ref,
+            reply="Sim, às 13h25.",
+            job=request("slots", day=day, start="13:25", staff=[pro, pro], departure="17:15"),
+        )
+        (option,) = exact.proof["options"]
+        assert exact.proof["exact"] and option["stages"][0]["at"] == "13:25"
+        assert not d.agenda()["visits"]
+
+
 def test_whole_visit(tmp_path, exchange):
     root = tmp_path / "full"
     with client(root) as c:

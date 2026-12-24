@@ -167,7 +167,15 @@ def test_current_consent_cannot_be_transplanted_to_a_different_service():
         field=None,
         value=None,
     )
-    order = dict(services=["verb"], day=day, period="14h", professional=None, consent=message)
+    order = dict(
+        subject="self",
+        authorization="given",
+        services=["verb"],
+        day=day,
+        period="14h",
+        professional=None,
+        consent=message,
+    )
     draft = reading("Vou pedir a conferência.", intake=order, events=[event])
     yes = vote("intake", "customer", claims=[("operation", "intake")])
     row, _ = run(draft, yes, message=message, intake=True)
@@ -255,7 +263,13 @@ def test_no_extra_service_inside_a_valid_request():
         value=None,
     )
     order = dict(
-        services=["iris", "verb"], day=day, period="fim do dia", professional=None, consent=message
+        subject="self",
+        authorization="given",
+        services=["iris", "verb"],
+        day=day,
+        period="fim do dia",
+        professional=None,
+        consent=message,
     )
     draft = reading("Vou pedir a conferência.", intake=order, events=[event])
     yes = vote("intake", "customer", claims=[("operation", "intake")])
@@ -553,18 +567,16 @@ def test_a_single_explicit_terminal_message_never_means_last_text_wins():
 def test_external_scope_is_a_separate_approval_from_prose_sources(matched):
     message = "Por favor, confere o design para mim, pela manhã."
     day = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
-    change = dict(
-        kind="check_request",
-        service="iris",
+    order = dict(
         subject="self",
-        quote=message,
-        when=None,
-        condition=None,
-        field=None,
-        value=None,
+        authorization="given",
+        services=["iris"],
+        day=day,
+        period="manhã",
+        professional=None,
+        consent=message,
     )
-    order = dict(services=["iris"], day=day, period="manhã", professional=None, consent=message)
-    draft = reading("A confirmação depende da equipe.", events=[change], intake=order)
+    draft = reading("A confirmação depende da equipe.", events=[], intake=order)
     yes = vote("customer", "human_reception", order_matches=matched)
     row, wires = run(draft, yes, intake=True, message=message)
     evidence = data(wires["audit"])
@@ -612,3 +624,100 @@ def test_refusal_to_authorize_never_turns_into_contact_or_identity(kind):
     assert row["final"] and row["effects_denied"]
     assert data(calls["reaudit"])["reading"]["events"] == []
     assert not row.get("appointment") and not row.get("quote")
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {},
+        {"subject": "unknown"},
+        {"subject": "other"},
+        {"authorization": "conditional"},
+        {"authorization": "unclear"},
+        {"consent": "outro turno"},
+        {"services": []},
+    ],
+)
+def test_external_one_order_one_scope_and_current_authority(override):
+    message = "Pede pra olharem as duas coisas pra mim perto do lanche."
+    day = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+    order = (
+        dict(
+            subject="self",
+            authorization="given",
+            services=["verb", "iris"],
+            day=day,
+            period="perto do lanche",
+            professional=None,
+            consent=message,
+        )
+        | override
+    )
+    draft = reading("Deixei seu pedido para conferência.", intake=order)
+    yes = vote("customer", "intake", order_matches=True, claims=[("operation", "intake")])
+    row, calls = run(draft, yes, intake=True, message=message)
+    schema = calls["generation"]["text"]["format"]["schema"]
+    assert "check_request" not in schema["$defs"]["Event"]["properties"]["kind"]["enum"]
+    if override:
+        assert not row.get("appointment") and not row["final"]
+        assert list(calls) == ["generation"]
+        return
+    assert row["appointment"]["preferred_time"] == order["period"]
+    assert row["appointment"]["desired_service"] == "Coloração · Design"
+    assert [(e["kind"], e["service"], e["subject"], e["quote"]) for e in row["events"]] == [
+        ("check_request", k, "self", message) for k in order["services"]
+    ]
+
+
+def test_external_request_and_negative_booking_claim_do_not_contradict():
+    submitted = {
+        "intake": {"preferred_day": "2027-04-01"},
+        "proposal": answer("Deixei seu pedido, ainda sem reserva."),
+    }
+    claims = [("operation", "intake"), ("no_booking", "capabilities")]
+    assert not dialogue.operational_error(vote("intake", "capabilities", claims=claims), submitted)
+    assert dialogue.operational_error(vote("intake", claims=[("no_effect", "intake")]), submitted)
+    confirmed = dict(
+        proposal=answer("Ainda sem reserva."), result=dict(kind="receipt", completed="book")
+    )
+    assert dialogue.operational_error(vote("result", claims=[("no_booking", "result")]), confirmed)
+
+
+@pytest.mark.parametrize(
+    ("limit", "delta", "role", "ok"),
+    [
+        (72, 9, "balance", True),
+        (51, 12, "shortfall", True),
+        (72, 8, "balance", False),
+        (71, 9, "balance", False),
+        (72, 9, "shortfall", False),
+    ],
+)
+def test_personal_arithmetic_is_verified_without_projecting_it_to_crm(limit, delta, role, ok):
+    message = f"Se eu levar {limit}, como fica?"
+    text = f"Com R$ {limit}, pagando R$ 63, a diferença é de R$ {delta}."
+    yes = vote(
+        "service:iris",
+        "customer",
+        claims=[("price", "service:iris"), ("customer_amount", "customer")],
+        budget=dict(reference="customer", limit_cents=limit * 100, roles=["limit", "price", role]),
+    )
+    row, calls = run(
+        reading(text, groups=[["iris"]]), yes, message=message, repair=answer(text), again=yes
+    )
+    assert bool(row["final"]) is ok
+    assert [q["total"] for q in row.get("quote", [])] == ([6300] if ok else [])
+    assert "budget" in calls["audit"]["text"]["format"]["schema"]["required"]
+
+
+def test_difference_uses_customer_reference_and_exact_price_only():
+    yes = vote("prices", budget=dict(reference="h0", limit_cents=9100, roles=["price", "balance"]))
+    amounts = dialogue.calculate([["iris"]], FACTS)
+    text = "Fica R$ 63 e sobra R$ 28."
+    proof = {"h0": {"role": "user", "content": "Tenho 91."}}
+    assert not dialogue.price_error(text, amounts, {"prices"}, yes, proof)
+    proof["h0"]["role"] = "assistant"
+    assert dialogue.price_error(text, amounts, {"prices"}, yes, proof)
+    proof["h0"]["role"] = "user"
+    amounts[0]["minimum"] = True
+    assert dialogue.price_error(text, amounts, {"prices"}, yes, proof)

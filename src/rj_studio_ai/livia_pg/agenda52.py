@@ -3,7 +3,7 @@
 import json
 from datetime import date
 from hashlib import sha256
-from itertools import islice, product
+from itertools import groupby, islice, product
 from typing import Literal
 from uuid import uuid4
 
@@ -64,7 +64,11 @@ Agenda própria. Use slots para consultar a composição inteira (services em or
 ids publicados sem prefixo, variantes com :), inclusive ao mudar uma parte. day é a data
 local AAAA-MM-DD, weekday é o dia da semana se mencionado (segunda 1 a domingo 7).
 Horas HH:MM, start é a chegada exata, earliest/latest limitam a chegada e departure
-limita o fim. staff são ids da equipe por serviço (null sem preferência), offsets
+limita o fim. Use start só para um horário específico. Os limites da busca orientam
+a ferramenta. Não os atribua à cliente sem apoio na conversa. As opções são uma
+amostra de propostas disponíveis na consulta. Elas não estabelecem preferência
+nem garantem vaga ou reserva. Confira a data de cada alternativa.
+staff são ids da equipe por serviço (null sem preferência), offsets
 são minutos de cada início desde a chegada se a distribuição foi pedida. [] para
 livre escolha de equipe e [] para serviços em sequência. list consulta as visitas
 próprias. visit é o id de visita existente para slots de remarcação, check_cancel
@@ -111,6 +115,26 @@ def _validate_day(request, today):
     if request.day < today:
         return dict(kind="past", day=request.day, today=today)
     return None
+
+
+def _spread(results):
+    """Prefer earlier dates. For each date span the available arrival times."""
+    selected = []
+    for _, rows in groupby(sorted(results, key=lambda r: r[:2]), key=lambda r: r[0]):
+        times = [next(group) for _, group in groupby(rows, key=lambda r: r[1])]
+        room = 3 - len(selected)
+        if len(times) <= room:
+            selected.extend(times)
+        else:
+            selected.append(times[0])
+            if room == 3:
+                middle = (times[0][1] + times[-1][1]) / 2
+                selected.append(min(times[1:-1], key=lambda r: abs(r[1] - middle)))
+            if room >= 2:
+                selected.append(times[-1])
+        if len(selected) == 3:
+            break
+    return selected
 
 
 class _Calendar(CaptureTurn):
@@ -345,6 +369,27 @@ class _Calendar(CaptureTurn):
                 command.update(id=target["id"], version=target["version"], sender=target["sender"])
             try:
                 slots = self.slots(command)
+                if start is None and slots and slots[0]["day"] == request.day:
+                    # The booking engine returns only its first five openings.
+                    # Probe later arrivals with the same composition and authority.
+                    last = min(
+                        end,
+                        (departure if departure is not None else 1440) - elapsed,
+                        *(
+                            s["end"] - duration - item["start"]
+                            for (s, duration), item in zip(team, items, strict=True)
+                        ),
+                    )
+                    first = slots[0]["start"]
+                    middle = ((first + last + 15) // 30) * 15
+                    for probe in (middle, last):
+                        if first < probe <= last and not any(
+                            s["day"] == request.day and s["start"] == probe for s in slots
+                        ):
+                            later = dict(
+                                command, items=[dict(i, start=i["start"] + probe) for i in items]
+                            )
+                            slots.extend(s for s in self.slots(later) if s["day"] == request.day)
                 if initial > earliest and not any(
                     s["day"] == request.day
                     and s["start"] <= end
@@ -374,8 +419,11 @@ class _Calendar(CaptureTurn):
                 )
                 results.append((slot["day"], at, choice, elapsed))
         exact = [r for r in results if r[:2] == (request.day, start)]
+        chosen = (
+            _spread(results) if start is None else sorted(exact or results, key=lambda r: r[:2])[:3]
+        )
         options, entries = [], {}
-        for day, at, choice, minutes in sorted(exact or results, key=lambda r: r[:2])[:3]:
+        for day, at, choice, minutes in chosen:
             option = dict(
                 id=uuid4().hex[:12],
                 day=day,

@@ -67,3 +67,32 @@ impede novos efeitos e mantém restrições protetivas, ainda que a segunda
 auditoria aprove a fala. As duas decisões ficam registradas. Nenhuma
 autorização é restaurada. Isso substitui a distinção anterior por tipo de
 evento comercial para permitir ou impedir a correção de uma fala.
+
+### Revisão após 17a8276
+
+A conferência externa passou a ter um só registro tipado. A intenção do
+primeiro Luna cobre o destinatário, a autorização, os itens, o dia e o período.
+O servidor verifica a origem atual e as referências da publicação. Projeta
+esses mesmos itens na ficha e exige a concordância independente do segundo
+Luna. O modelo não precisa reiterar cada item em um segundo plano de escrita.
+Registrar o pedido, reservar uma visita e programar uma mensagem têm autoridades
+distintas. Uma pendência manual só aceita o dia e não garante envio.
+
+Na agenda de demonstração a consulta sem hora exata passou a amostrar o
+interior e o fim da janela viável com o mesmo motor, mantendo o limite de três
+alternativas. O custo adicional é de até duas buscas locais por equipe. A
+consulta não garante exaustividade. A compatibilidade semântica da sugestão
+cabe aos dois Lunas. Nenhum parâmetro da busca vira preferência duradoura.
+
+A projeção dos identificadores curtos de variantes passou a ser compartilhada
+pelo CRM, calculadora e agenda. Depende de unicidade na publicação. A troca
+expressa pelo autor pode substituir a única variante automática da titular
+sem copiar consentimentos ou valores. A restrição de contato da família alcança
+suas variantes e a restrição parcial suspende pedidos gerais ambíguos.
+
+Uma fala com valores permite ao auditor atribuir origem a limite, diferença e
+preço. O servidor valida literalmente o número na mensagem autorizada,
+recalcula a diferença de um total exato em centavos e conserva apenas os
+preços comerciais comprovados. Não se pode deduzir saldo exato de preço
+variável. Se a prova não fechar, permanece a possibilidade de reparo limitado
+do texto. A aplicação não classifica o assunto pela presença de números.

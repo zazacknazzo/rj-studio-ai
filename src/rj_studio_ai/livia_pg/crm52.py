@@ -47,6 +47,46 @@ class Event(BaseModel):
     value: str | None
 
 
+def _matches(code, facts):
+    """Resolve references against eligible publication IDs only, never service names."""
+    matches = []
+    if not code:
+        return matches
+    for key, item in facts.items():
+        if not key.startswith("service:") or not isinstance(item, dict):
+            continue
+        parent = key.removeprefix("service:")
+        if (
+            item.get("id") != parent
+            or item.get("status", "active") != "active"
+            or item.get("availability") not in {"available", "consult"}
+        ):
+            continue
+        if code == parent:
+            matches.append(parent)
+        for variant in item.get("price", {}).get("variants", []):
+            full = parent + ":" + variant["id"]
+            if code in {variant["id"], full}:
+                matches.append(full)
+    return matches
+
+
+def canonical_id(code, facts):
+    """The same uniquely identified variant must have one ID across all tools."""
+    matches = _matches(code, facts)
+    return matches[0] if len(matches) == 1 else code
+
+
+def canonicalize(events, facts):
+    result = []
+    for event in events:
+        key = canonical_id(event.service, facts)
+        if key == event.service and len(_matches(key, facts)) > 1:
+            raise ValueError("ambiguous_service")
+        result.append(event if key == event.service else event.model_copy(update={"service": key}))
+    return result
+
+
 GUIDE = """events registra só mudanças da ficha e do pedido. [] é normal. Use null onde
 não se aplica. Por assunto e beneficiário, service = id publicado (serviço:variante quando
 definida), inclusive por referência implícita. Eventos só para o que a cliente manifesta
@@ -61,8 +101,8 @@ query para cada serviço consultado, interest ou choose para os desejados. Na tr
 withdraw só do que saiu, replace do novo. objection só se ela objetou ao preço.
 callback só se pediu contato para si agora, com when no formato AAAA-MM-DD local
 para o dia entendido. Se incerto, use uncertain. Recusa ou iniciativa de procurar o salão
-é refuse, independente do interesse. service null para contato geral. check_request para
-pedido de conferência pela equipe. introduction usa o nome completo declarado em value.
+é refuse, independente do interesse. service null para contato geral.
+introduction usa o nome completo declarado em value.
 Só registre em preference uma orientação duradoura expressa. Decisões circunstanciais,
 prioridades, hipóteses e orçamentos ficam no diálogo. Exceção em temporary, field para campo
 configurado. Use field = chave do assunto de care_context, nova chave breve ou ID do campo.
@@ -106,6 +146,38 @@ def _deadline(raw, now):
         return raw
 
 
+def _superseded_variants(current, grouped):
+    """A singular choice refines an open family. Only a replacement changes a sibling."""
+    choices = defaultdict(set)
+    for key, changes in grouped.items():
+        family, _, variant = key.partition(":")
+        if variant and any(
+            e.kind in {"choose", "replace"} and e.condition is None for e in changes
+        ):
+            choices[family].add(key)
+    superseded = set()
+    for family, selected in choices.items():
+        if len(selected) != 1 or family in grouped:
+            continue
+        (new,) = selected
+        parent = current.get(family)
+        if parent and parent.get("automatic") and parent["stage"] in {"interest", "quoted"}:
+            superseded.add(family)
+        if not any(e.kind == "replace" and e.condition is None for e in grouped[new]):
+            continue
+        previous = [
+            key for key in current if key.partition(":")[0] == family and key not in {new, family}
+        ]
+        # Never guess which of multiple past alternatives has been replaced.
+        if (
+            len(previous) == 1
+            and previous[0] not in grouped
+            and current[previous[0]].get("automatic")
+        ):
+            superseded.add(previous[0])
+    return superseded
+
+
 def _commercial(db, batch, services, events, *, approved, contact, booked):
     from . import crm_leads
 
@@ -123,7 +195,9 @@ def _commercial(db, batch, services, events, *, approved, contact, booked):
         if key in services:
             scopes.add(key)
         if e.subject != "self" or (e.service is not None and key not in services):
-            if e.kind in ("callback", "refuse", "uncertain"):
+            if e.kind in ("callback", "refuse", "uncertain") or (
+                e.kind == "withdraw" and e.subject != "other"
+            ):
                 contact = False
             continue
         grouped[key].append(e)
@@ -154,11 +228,38 @@ def _commercial(db, batch, services, events, *, approved, contact, booked):
             blocked.discard("*")
         else:
             hold.add("*")
+    # A service scope includes its published variants. A refusal of one
+    # variant overlaps an unspecific callback for the family, but never
+    # retires that family or any sibling. Grants always stay on their own ID.
+    restrictions = {"refuse", "withdraw", "uncertain"}
+    partial = {
+        key.partition(":")[0]
+        for key, changes in grouped.items()
+        if ":" in key and any(e.kind in restrictions for e in changes)
+    }
+    superseded = _superseded_variants(current, grouped) if approved else set()
     for key in dict.fromkeys([*grouped, *current]):
         if key == "*":
             continue
         old = current.get(key)
+        if key in superseded:
+            crm_leads.put(
+                db,
+                dict(
+                    old,
+                    superseded=True,
+                    stage="lost",
+                    version=old["version"] + 1,
+                    at=now.isoformat(),
+                    action="",
+                    due=None,
+                ),
+            )
+            continue
         changes = grouped[key]
+        if ":" in key:
+            family = grouped.get(key.partition(":")[0], ())
+            changes = [*changes, *(e for e in family if e.kind in restrictions)]
         kinds = {e.kind for e in changes if e.condition is None}
         positive = bool(kinds & {"interest", "query", "choose", "replace", "check_request"})
         if any(e.kind == "refuse" for e in changes):
@@ -173,7 +274,7 @@ def _commercial(db, batch, services, events, *, approved, contact, booked):
             continue
         requests = [e for e in changes if e.kind == "callback"]
         due = None
-        if "uncertain" in kinds:
+        if key in partial or "uncertain" in kinds:
             hold.add(key)
         elif requests:
             if (
@@ -441,19 +542,7 @@ def reconcile(store, db, inbound, row):
         if not event.quote.strip() or event.quote not in batch.body:
             complete = False
             continue
-        # A check for the whole external order carries the same server-
-        # validated service keys as the accepted request, never a new lookup.
-        if (
-            event.kind == "check_request"
-            and event.service is None
-            and row.get("appointment")
-            and (order := row.get("reading", {}).get("intake"))
-        ):
-            events.extend(
-                event.model_copy(update={"service": item})
-                for item in dict.fromkeys(order["services"])
-            )
-        elif event not in events:
+        if event not in events:
             events.append(event)
     contact = approved and complete and vote.get("contact") is True
     if approved and not _name(db, batch, events):

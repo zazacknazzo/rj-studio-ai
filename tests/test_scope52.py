@@ -30,8 +30,9 @@ def test_contradictory_order_never_reaches_tool(monkeypatch, op):
     events = [event("verb").model_dump()]
     services = ["iris", "verb"]
     if op == "check_request":
-        events.append(event(None, kind="check_request").model_dump())
         order = dict(
+            subject="self",
+            authorization="given",
             services=services,
             day=(date.today() + timedelta(days=2)).isoformat(),
             period="tarde",
