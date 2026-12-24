@@ -88,8 +88,10 @@ def test_combined_restart_and_move(tmp_path):
     with client(root) as c:
         d = Reception(c)
         d.login("recepcao@local.test", password)
+        d.store = next(iter(c.app.state.pumps.values())).store
         for _ in range(2):
             d.send("Pode reservar às 13h", ref)
+        assert receipt_actions(d) == ["book", "book"]
         (visit,) = d.agenda()["visits"]
         assert [i["start"] for i in visit["items"]] == [780, 840]
         d.send("Quero remarcar para amanhã às 16h", ref)
@@ -97,6 +99,7 @@ def test_combined_restart_and_move(tmp_path):
         assert d.agenda()["visits"] == [visit] and "16h" in reply
         for _ in range(2):
             d.send("Pode remarcar às 16h", ref)
+        assert receipt_actions(d) == ["book", "book", "reschedule", "reschedule"]
         (moved,) = d.agenda()["visits"]
         assert moved["id"] == visit["id"] and moved["version"] == 2
         assert [i["start"] for i in moved["items"]] == [960, 1020]
@@ -333,3 +336,129 @@ def test_absence_is_not_a_fourth_choice():
         text.replace("8h15 ou ", ""),
     ):
         assert not chat.supported(proof, wrong, claims)
+
+
+def receipt_actions(desk):
+    with desk.store._connect() as db:
+        return sorted(
+            row[0]
+            for row in db.execute(
+                """SELECT details::jsonb->'evidence'->'agenda_proof'->>'completed'
+                   FROM private_turns WHERE
+                   details::jsonb->'evidence'->'agenda_proof'->>'kind'='receipt'"""
+            )
+        )
+
+
+def test_committed_move_reaches_auditor_without_authority_or_internal_keys():
+    import json
+
+    from rj_studio_ai.livia_pg import luna
+
+    proof = dict(
+        kind="receipt",
+        saved=dict(id="private-row", version=2),
+        completed="reschedule",
+        today="2026-12-23",
+        service="Escova + Corte",
+        cancelled=False,
+        slot=dict(
+            day="2026-12-24",
+            stages=[
+                dict(at="14h00", professional="Mara Rosa"),
+                dict(at="15h00", professional="Helena Lima"),
+            ],
+        ),
+    )
+    answer = (
+        "Remarcado pra amanhã, quinta: escova às 14h com Mara Rosa e corte às 15h com Helena Lima."
+    )
+
+    def call(purpose, wire):
+        assert "private-row" not in json.dumps(wire)
+        if purpose == "generation":
+            return answer, None
+        sources = json.loads(wire["input"][0]["content"])["evidence"]["sources"]
+        assert sources["agenda_proof"]["completed"] == "reschedule"
+        assert sources["capabilities"]["operations"] == []
+        assert "after_explicit_choice" not in sources["capabilities"]
+        return json.dumps(
+            dict(
+                company="salon",
+                version="4",
+                approved=True,
+                claims=[
+                    dict(
+                        excerpt=1,
+                        category="agenda",
+                        references=["agenda_proof"],
+                        reason="Remarcação gravada",
+                        status="supported",
+                    )
+                ],
+            )
+        ), None
+
+    result = luna.run_turn(
+        company="salon",
+        version="4",
+        facts=dict(agenda_proof=proof),
+        voice={},
+        history=[],
+        message="pode remarcar às 14h",
+        call=call,
+    )
+    assert result["final"] == answer and not result.get("appointment")
+    for completed in ["book", "confirm", "cancel", None]:
+        assert not chat.supported(dict(proof, completed=completed), answer, claims)
+
+
+def test_unsolicited_price_requires_delivered_verdict_and_unique_customer_interest():
+    service = dict(id="luz", name="Luzes", price="R$ 320,00", cents=32000)
+    menu = [service, dict(id="esc", name="Escova", price="R$ 320,00", cents=32000)]
+    body = "Só luzes então. O valor é R$ 320."
+    fact = dict(name="Luzes", price=dict(kind="fixed", cents=32000))
+    evidence = {"customer": "Quero luzes, escova não", "service:luz": fact}
+    claim = dict(excerpt="O valor é R$ 320.", status="supported", references=["service:luz"])
+    trace = dict(evidence=evidence, final=body, audit=dict(approved=True, claims=[claim]))
+    assert crm_leads.voluntary_quote(trace, body, menu, evidence["customer"]) == [
+        dict(name="Luzes", price="R$ 320,00")
+    ]
+    for changes in [
+        dict(final=None),
+        dict(reaudit=dict(approved=False)),
+        dict(evidence=dict(evidence, customer="Luzes não, quero escova")),
+        dict(evidence=dict(evidence, customer="Quero luzes e escova")),
+        dict(audit=dict(approved=True, claims=[dict(claim, references=["service:esc"])])),
+    ]:
+        assert not crm_leads.voluntary_quote(
+            dict(trace, **changes), body, menu, changes.get("evidence", evidence)["customer"]
+        )
+    assert not crm_leads.voluntary_quote(
+        trace, body, [dict(service, cents=31000)], evidence["customer"]
+    )
+
+
+@pg
+def test_voluntary_quote_in_accepted_delivery(tmp_path, monkeypatch):
+    from rj_studio_ai.livia_pg import agenda_chat_double as double
+
+    root = tmp_path / "price"
+    with client(root) as c:
+        desk = setup(root, c, secrets.token_urlsafe(20))
+        audit = double.audit
+
+        def checked(sample):
+            verdict = audit(sample)
+            verdict["claims"][0]["references"] = ["service:luz"]
+            return verdict
+
+        answer = "Só as luzes, então. O valor é R$ 320."
+        monkeypatch.setattr(double, "answer", lambda proof, care: answer)
+        monkeypatch.setattr(double, "audit", checked)
+        ref, reply = desk.send("Quero luzes, escova não")
+        assert reply == answer
+        cards = desk.state()["queue"]["crm"]["customers"]
+        (lead,) = next(p for p in cards if p["conversation"] == ref)["leads"]
+        assert (lead["name"], lead["stage"], lead["cents"]) == ("Luzes", "quoted", 32000)
+        assert not desk.agenda()["visits"]

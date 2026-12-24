@@ -274,6 +274,10 @@ def proof_error(proof, proposal, claims):
     if kind == "receipt":
         if not proof.get("saved") or (not proof.get("slot") and proof["visit"] not in proposal):
             return "Inclua visit exatamente como consta no recibo."
+        if proof.get("completed") != "reschedule" and re.search(
+            r"\b(?:remarquei|remarcad[oa]|reagendei|reagendad[oa])\b", text
+        ):
+            return "O recibo não comprova uma remarcação."
         if proof["cancelled"] and ("cancel" not in text or "horario confirmado" in text):
             return "Indique que a visita foi cancelada."
         if re.search(r"\b(cancelad[oa]|cancelei|cancelamento)\b", text) and not proof["cancelled"]:
@@ -685,7 +689,13 @@ class CaptureTurn:
                 raise
             return self.retry(action, exc.detail["alternatives"])
         current = next(v for v in saved["visits"] if v["id"] == saved["result"]["id"])
-        receipt = dict(id=current["id"], version=current["version"])
+        # Persist the actual command with the committed version. A confirmed
+        # visit alone cannot distinguish creation, rescheduling and check-in.
+        if action["op"] == "visit":
+            completed = "reschedule" if action.get("id") else "book"
+        else:
+            completed = "cancel" if current["status"] == "cancelled" else "confirm"
+        receipt = dict(id=current["id"], version=current["version"], completed=completed)
         self.view = saved
         return self.remember(self.proof(receipt), receipt=receipt)
 
@@ -720,7 +730,8 @@ class CaptureTurn:
             ):
                 return dict(
                     kind="receipt",
-                    saved=receipt,
+                    saved=dict(id=visit["id"], version=visit["version"]),
+                    completed=receipt.get("completed"),
                     **self.details(visit),
                     visit=self.visit_label(visit),
                     cancelled=visit["status"] == "cancelled",

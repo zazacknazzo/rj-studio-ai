@@ -2,7 +2,9 @@
 
 **Decisão em 23/12/2026 — homologar com a equipe. Manter o Salon Soft como agenda oficial.** A candidata permite revisar conversas e operar uma agenda interna com dados fictícios. A entrada comercial continua bloqueada. A aprovação do texto livre com os dois modelos reais, a sessão online do salão, as permissões da instalação e a conciliação externa dependem de um ensaio supervisionado.
 
-**[Ensaio dos dois Lunas](LUNAS.md)** · 20 entradas, 17 respostas capturadas, 2 de 5 jornadas elegíveis resolvidas com autonomia completa. As correções foram retestadas com respostas controladas. A revisão humana da versão corrigida está pendente.
+**[Continuação da auditoria](AUDITORIA.md)** · [28 registros de conversa, incluindo interrupções](CONVERSAS.md) · [Decisões técnicas](../../decisions/0046-conversa-e-prova.md). Consultar os resultados por revisão antes de usar a referência anterior.
+
+**[Ensaio anterior dos dois Lunas](LUNAS.md)** · 20 entradas, 17 respostas capturadas, 2 de 5 jornadas elegíveis resolvidas com autonomia completa. As correções foram retestadas com respostas controladas. A revisão humana da versão corrigida está pendente.
 
 [PR 50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) · [Matriz de aceite](MATRIZ.md) · [Entrada e reversão](OPERACAO.md) · [Decisão técnica](../../decisions/0045-operacao.md) · [Histórico e comandos](../../handoffs/TICKET-49.md)
 

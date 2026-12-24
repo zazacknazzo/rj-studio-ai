@@ -156,7 +156,8 @@ Use customer e history:N para preferências, mudanças e limites de gasto. Respo
 anteriores não provam preços nem ofertas.
 
 Confira o dia da semana e o expediente usando clock e os horários publicados.
-Antes de avaliar a agenda, leia evidence.sources.capabilities.operations e pedido.
+capabilities.operations trata de encaminhamentos pendentes, não do histórico da
+agenda. Para encaminhamentos, confira também pedido.
 Se houver pending_appointment, é permitido afirmar que vai encaminhar ou pedir à equipe
 para conferir as preferências de pedido, inclusive dia e hora. A data solicitada não é
 afirmação de vaga. agenda=false impede garantir vaga, encaixe ou reserva. Sem aquela
@@ -384,6 +385,8 @@ Pode usar data relativa, hora curta e primeiro nome. Não acrescente outros núm
         if kind == "check":
             verb = "cancelar" if proof["cancel"] else "confirmar"
             return guide + f"\nPergunte diretamente se quer {verb}. Use só esse verbo."
+        if proof.get("completed") == "reschedule":
+            return guide + "\nA remarcação já foi registrada. O recibo mostra o novo horário."
         if proof["cancelled"]:
             return guide + "\nO cancelamento está registrado. Confirme-o."
         return guide + "\nDeixe claro que a operação foi concluída, conforme o recibo."
@@ -687,10 +690,14 @@ unchanged_original=true comprova que a consulta não alterou a visita existente.
 Uma hora de chegada já exibida pode ser esclarecida sem repetir a visita toda.
 not_found é o horário solicitado que não foi encontrado nesta busca. As opções
 não representam toda a agenda. Não confirme exclusividade nem ausência geral.
-As escolhas são visitas completas. Valide cada associação entre serviço, dia,
+As escolhas são visitas completas. A chegada para fazer tudo é o início da
+primeira etapa. Valide cada associação entre serviço, dia,
 hora e profissional, inclusive quando abreviada. Não confunda o início da
 visita com as etapas seguintes. A data relativa depende de clock.local.
-Confira agenda_proof e cite essa fonte. Só receipt comprova gravação. Confira operação,
+Confira agenda_proof e cite essa fonte. kind=receipt comprova gravação já
+realizada, independente de capabilities.operations. Nesse recibo, completed
+identifica a operação realizada (book, reschedule, cancel ou confirm). Sem
+completed, confira apenas o estado atual. Confira operação,
 data, hora, serviços e profissionais. Ofertas são pontuais e não garantem vaga. Verifique
 cada alternativa e seu vínculo com o serviço. Confira a pergunta de cancelamento ou
 confirmação contra check. Uma pergunta sobre visita identificada contém um fato

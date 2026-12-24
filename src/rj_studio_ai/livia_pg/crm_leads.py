@@ -305,17 +305,65 @@ def quoted_in(body, service, prices):
     return bool(re.search(re.escape(service["price"]) + r"(?!\w|[.,]\d)", body, re.I))
 
 
+def voluntary_quote(trace, body, services, customer_text):
+    """Only a unique, audited fixed amount for the customer's selected service."""
+    evidence = trace.get("evidence", {})
+    audit = trace.get("reaudit") or trace.get("audit") or {}
+    values = amounts(body)
+    if not (
+        trace.get("final") == body
+        and audit.get("approved")
+        and values
+        and len(values) == 1
+        and values[0]
+        and customer_text
+    ):
+        return []
+    claims = [c for c in audit.get("claims", []) if amounts(c["excerpt"]) == values]
+    if len(claims) != 1 or claims[0]["status"] != "supported":
+        return []
+    refs = [r for r in claims[0]["references"] if r.startswith("service:")]
+    if len(refs) != 1:
+        return []
+    subject = interests(_plain(customer_text), services)
+    if len(subject) != 1:
+        return []
+    service = subject[0]
+    published = evidence.get(refs[0], {})
+    if not (
+        refs[0] == "service:" + service["id"]
+        and sum(s["name"] == service["name"] for s in services) == 1
+        and published.get("name") == service["name"]
+        and published.get("price") == dict(kind="fixed", cents=values[0])
+        and values == [service["cents"]]
+    ):
+        return []
+    return [dict(name=service["name"], price=service["price"])]
+
+
 def accepted(db, delivery, services):
     """Price inquiry is not a quote. Require the accepted, audited price reply."""
     row = db.execute(
-        """SELECT i.opaque_id,t.details::jsonb->'evidence'->'agenda_proof',m.body,d.accepted_at
+        """SELECT i.opaque_id,t.details::jsonb,m.body,d.accepted_at,original.body
         FROM outbound_deliveries d JOIN messages m ON m.id=d.outbound_message_id
         JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
         JOIN private_turns t ON t.inbound=m.in_reply_to_message_id
+        JOIN messages original ON original.id=t.inbound
+            AND original.conversation_id=m.conversation_id
         WHERE d.id=? AND d.state='accepted' AND t.version>0""",
         (delivery,),
     ).fetchone()
-    if not row or not row[1] or row[1].get("kind") != "price":
+    if not row or not row[1]:
+        return
+    proof = row[1].get("evidence", {}).get("agenda_proof") or {}
+    services = list(services)
+    if proof.get("kind") == "price":
+        prices = proof["prices"]
+    elif proof.get("kind") == "conversation":
+        prices = voluntary_quote(row[1], row[2], services, row[4])
+    else:
+        return
+    if not prices:
         return
     from .crm import person
 
@@ -323,13 +371,12 @@ def accepted(db, delivery, services):
     if not customer:
         return
     current = active(db, customer)
-    services = list(services)
-    for price in row[1]["prices"]:
+    for price in prices:
         for service in services:
             if price != {"name": service["name"], "price": service["price"]}:
                 continue
             item = current.get(service["id"])
-            if not item or item["visit"] or not quoted_in(row[2], service, row[1]["prices"]):
+            if not item or item["visit"] or not quoted_in(row[2], service, prices):
                 continue
             stage = "quoted" if item["stage"] == "interest" else item["stage"]
             put(

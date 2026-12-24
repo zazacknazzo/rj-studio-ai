@@ -226,3 +226,30 @@ Para repetir o roteiro de confirmação em simulação gratuita na porta 56451
     LIVIA_PG_TEST=1 LIVIA_PG_PORT=56451 PYTHONPATH=src:tests .venv/bin/python checks/livia/conversations49.py confirmacao
 
 Cada rodada paga requer autorização própria e não reutilizável.
+
+## CP10 · Recibo e leitura independente das conversas
+
+CP9 remoto conferido em 566a9cf. A CI de agenda passou. No job offline,
+o download do Gitleaks falhou com HTTP 403 antes da análise. A CI do CP8
+também detectou a regressão de retorno corrigida no CP9. No Mac passaram
+146 testes do conjunto ampliado e os 36 do worker. Não somar baterias
+sobrepostas. Consultar a CI da ponta para o resultado após este checkpoint.
+
+Autorização adicional exclusiva de R$ 5 para uma última confirmação fictícia
+com dois Lunas na revisão 566a9cf. O limite preventivo parou o ensaio em
+44 chamadas. Não reutilizar. As 18 entradas, inclusive uma confirmação
+retida depois de a visita ser remarcada, constam no [relatório](../evidence/operacao49/AUDITORIA.md).
+O teto pessoal de R$ 5 permanece separado. Sem envio externo a clientes.
+
+Agora a operação concluída viaja com a versão do recibo. A cotação espontânea
+de preço fixo depende da mensagem original, entrega aceita e auditoria da
+fonte exata. O primeiro teste integrado falhou quando o auditor não citou a
+cliente. A consulta agora recupera o pedido pelo próprio vínculo de resposta.
+Os 25 casos focados e a repetição dos dois casos de preço, incluindo o novo
+teste PostgreSQL, passaram no desenvolvimento. Conferir os 26 juntos na ponta
+
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=56451 PYTHONPATH=src:tests .venv/bin/python -m pytest -q tests/test_agenda_fluency49.py
+
+Riscos e reversão na decisão 0046. A última correção não foi submetida a
+uma quarta rodada paga. Falta a leitura da equipe e o teste pessoal no Mac.
+Preservar a ordem das dependências, o bloqueio comercial e o Salon Soft.
