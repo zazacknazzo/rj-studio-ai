@@ -138,13 +138,13 @@ def scheduled(db, visit, old):
 
 def callback(text):
     """An explicit contact request is not a request for appointment times."""
-    if re.search(r"\b(?:se|talvez|nem|nunca|pare)\b", text):
-        return False
     clauses = re.split(r"[!.;?\n]|\bmas\b", text)
     return any(_requests_contact(clause) for clause in clauses)
 
 
 def _requests_contact(text):
+    if re.search(r"\b(?:se|talvez|nem|nunca|pare)\b", text):
+        return False
     return re.search(
         r"\b(?:me (?:liga|ligue|chama|chame|avisa|avise|retorna|retorne|retornar)|"
         r"(?:quero|peco|aguardo) (?:um )?retorno|pode (?:me )?(?:ligar|chamar|retornar))\b",
@@ -255,7 +255,10 @@ def observe(db, customer, body, services, now):
             and not call
             and not commercial
             and "?" not in text
-            and text.strip(" .!") != _plain(service["name"])
+            and not re.fullmatch(
+                rf"(?:{re.escape(_plain(service['name']))})(?: com (?:[ao] )?[\w -]+)?[ .!]*",
+                text.strip(),
+            )
         ):
             continue
         item = (

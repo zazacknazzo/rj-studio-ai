@@ -21,6 +21,27 @@ from rj_studio_ai.livia_pg.interactive import InteractiveAccess
 from rj_studio_ai.waha_monthly_budget import configuration
 
 BATCHES = {
+    "confirmacao": {
+        "Chegada": [
+            "Me chamo Malu Carvalho",
+            "tem escova e corte amanhã às 9h?",
+            "pode reservar às 10h",
+            "pode reservar às 9h",
+            "quero remarcar pra amanhã às 14h",
+            "pode remarcar às 15h",
+            "pode remarcar às 14h",
+            "ficou pra que horas mesmo?",
+        ],
+        "Esmalte": [
+            "Sou Lígia Santana",
+            "lembra qual esmalte eu usei na manicure?",
+            "tem o mesmo pra vender?",
+            "tava querendo algo parecido, um pouco mais claro",
+        ],
+        "Sem escova": ["Quero luzes, escova não", "quanto dá?", "me chama amanhã", "obrigada"],
+        "Pressa": ["amanhã às 16h", "corte com a Helena", "quanto custa?", "ok, obrigada!"],
+        "Limite": ["tem escova amanhã às 18h45?", "não consigo no outro dia, obrigada"],
+    },
     "diagnostico": {
         "Relógio": [
             "Me chamo Laila Borges",
@@ -152,7 +173,7 @@ def access(args, company):
         grant["scope"] != "synthetic-capture"
         or grant["model"] != MODEL
         or grant["mission"] != 49
-        or grant["limit_brl"] != 10
+        or grant["limit_brl"] != (5 if args.batch == "confirmacao" else 10)
         or not grant["reference"]
         or grant["batch"] != args.batch
         or grant["sha"] != revision()
@@ -168,7 +189,7 @@ def access(args, company):
 
     key()
     path.with_name(path.name + ".used").touch(mode=0o600, exist_ok=False)
-    return InteractiveAccess(company, OPERATOR, key, limit_brl=10)
+    return InteractiveAccess(company, OPERATOR, key, limit_brl=grant["limit_brl"])
 
 
 def configure(root, c, password):
@@ -216,7 +237,7 @@ def main():
         or os.getenv("LIVIA_PG_TEST") != "1"
         or args.paid != bool(args.approval)
         or args.paid != bool(args.key_file)
-        or sum(map(len, cases.values())) > 44
+        or sum(map(len, cases.values())) > (22 if args.batch == "confirmacao" else 44)
     ):
         parser.error("Confira a cópia descartável, a aprovação e o número de turnos.")
     sys.path.insert(0, str(BASE / "tests"))
@@ -279,7 +300,7 @@ def main():
                     raise SystemExit("Confira captura e custo.")
                 if not reply:
                     break
-                if case in {"Cor", "Memória"} and n == 1:
+                if case in {"Cor", "Memória", "Esmalte"} and n == 1:
                     with store._connect() as db:
                         uid = state["customer"]
                         memory.seed(

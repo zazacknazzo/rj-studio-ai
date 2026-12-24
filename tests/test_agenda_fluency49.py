@@ -231,3 +231,105 @@ def test_fragments_window_and_declined_service_do_not_reappear(tmp_path):
         assert not state["offer"]["exact"] and len(state["choices"]) > 1
         desk.send("pode reservar às 18h45", ref)
         assert not desk.agenda()["visits"]
+
+
+def test_luna_sees_next_action_without_grant_and_can_clarify_briefly():
+    import json
+
+    from rj_studio_ai.livia_pg import luna
+
+    options = [
+        dict(
+            day="2027-01-05",
+            stages=[
+                dict(at="13h00", professional="Sofia Silva"),
+                dict(at="14h00", professional="Eva Luz"),
+            ],
+        )
+    ]
+    proof = dict(
+        kind="options",
+        moving=True,
+        unchanged_original=True,
+        today="2027-01-04",
+        service="Escova + Corte",
+        options=options,
+        clarify_start=True,
+    )
+    question = "A gente começa às 13h. Você consegue chegar nesse horário?"
+
+    def call(purpose, wire):
+        if purpose == "generation":
+            return question, None
+        e = json.loads(wire["input"][0]["content"])["evidence"]
+        cap = e["sources"]["capabilities"]
+        assert cap["operations"] == [] and cap["after_explicit_choice"] == "reschedule"
+        return json.dumps(
+            dict(
+                company="salon",
+                version="4",
+                approved=True,
+                claims=[
+                    dict(
+                        excerpt=1,
+                        category="agenda",
+                        references=["agenda_proof"],
+                        reason="Início",
+                        status="supported",
+                    )
+                ],
+            )
+        ), None
+
+    result = luna.run_turn(
+        company="salon",
+        version="4",
+        facts=dict(agenda_proof=proof),
+        voice={},
+        history=[],
+        message="pode remarcar às 14h",
+        call=call,
+    )
+    assert result["final"] == question and not result.get("appointment")
+    for invalid in [
+        question.replace("13h", "14h"),
+        question + " Não consigo confirmar a reserva por aqui.",
+        question + " Ou às 11h?",
+        "Ok.",
+    ]:
+        assert not chat.supported(proof, invalid, claims)
+    assert not chat.supported(dict(proof, clarify_start=False), question, claims)
+
+
+def test_memory_and_booking_share_purpose_without_losing_another_person():
+    from rj_studio_ai.livia_pg import memory_extract
+
+    for body in ["tem o mesmo pra vender?", "pra que horas ficou?", "pra comprar o esmalte"]:
+        assert not chat._third_party(body, services) and not memory_extract.ambiguous(body)
+        mixed = body + " minha filha quer corte"
+        assert chat._third_party(mixed, services) and memory_extract.ambiguous(mixed)
+
+
+def test_absence_is_not_a_fourth_choice():
+    proof = dict(
+        kind="options",
+        today="2026-12-23",
+        service="Escova",
+        not_found=dict(at="18h45", day="2026-12-24"),
+        options=[
+            dict(day="2026-12-25", stages=[dict(at=t, professional="Mara Rosa")])
+            for t in ("08h00", "08h15", "08h30")
+        ],
+    )
+    text = (
+        "Não encontrei escova amanhã às 18h45. Tenho sexta, dia 25, às 8h, 8h15 ou 8h30 com Mara."
+    )
+    assert chat.supported(proof, text, claims)
+    for wrong in (
+        text.replace("Não encontrei", "Tenho"),
+        text.replace("8h15", "8h45"),
+        text.replace("25", "26"),
+        text.replace("amanhã", "hoje"),
+        text.replace("8h15 ou ", ""),
+    ):
+        assert not chat.supported(proof, wrong, claims)

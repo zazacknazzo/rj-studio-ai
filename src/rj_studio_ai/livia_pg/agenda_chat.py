@@ -12,6 +12,7 @@ from fastapi import HTTPException
 
 from . import agenda
 from .agenda_catalog import mentions
+from .crm_values import PURPOSE
 from .crm_values import _plain as _plain
 
 
@@ -175,15 +176,21 @@ def callback_proof(db, opaque, inbound):
     event = occurrence(db, inbound) if provider == "ycloud" else datetime.fromisoformat(stamp)
     customer = crm.person(db, opaque)
     if event and customer:
-        dates = {
-            lead["due"]
+        recorded = [
+            lead
             for lead in crm_leads.active(db, customer).values()
             if lead["stage"] == "requested"
             and lead["action"]
             and lead.get("callbackAt") == int(event.timestamp() * 1000)
-        }
+        ]
+        dates = {item["due"] for item in recorded}
         if len(dates) == 1 and (due := dates.pop()):
-            return dict(kind="callback", recorded=True, due=due)
+            return dict(
+                kind="callback",
+                recorded=True,
+                due=due,
+                services=sorted(item["name"] for item in recorded),
+            )
     return dict(kind="callback", recorded=False)
 
 
@@ -288,6 +295,12 @@ def proof_error(proof, proposal, claims):
     if kind == "confirm_name" and (proof["name"] not in proposal or "?" not in proposal):
         return "Use exatamente o nome informado e faça uma pergunta."
     if kind == "options" and proof["options"]:
+        if re.search(
+            r"\bnao (?:consigo|posso|da (?:pra|para)) (?:te |fazer (?:a )?|"
+            r"confirmar (?:a )?)?(?:reserv\w*|agend\w*|marc\w*|remarc\w*)",
+            text,
+        ):
+            return "A opção permite solicitar o aceite e tentar gravar depois. Ainda não foi salva."
         if all("stages" in slot for slot in proof["options"]):
             from .visible_visit import visible
 
@@ -297,6 +310,7 @@ def proof_error(proof, proposal, claims):
                 proof["service"],
                 proof["options"],
                 clarification=proof.get("clarify_start", False),
+                unavailable=proof.get("not_found"),
             ):
                 return (
                     "Identifique o serviço, o dia, cada horário e a profissional correspondente "
@@ -375,8 +389,7 @@ def _third_party(text, services=()):
         r"(?:o )?dia \d{1,2}(?:/\d{1,2})?|(?:as? )?\d+(?:(?:h|:|/)\d*)?|"
         r"(?:a )?(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)|"
         r"(?:a )?(?:manha|tarde|noite)|"
-        r"(?:que (?:horas?|dia)|remarcar|confirmar|cancelar|marcar|fazer|agendar|cortar|"
-        r"tirar|aparar|manter|saber|ver|entender|mudar|conferir|vender|comprar))\b",
+        rf"(?:{PURPOSE}))\b",
         " ",
         text,
     )
@@ -1354,6 +1367,7 @@ class CaptureTurn:
         proof = dict(
             kind="options",
             moving=moving,
+            unchanged_original=moving and not conflict,
             today=self.today,
             exact=bool(exact),
             ambiguous=len(exact) > 1,
@@ -1362,6 +1376,9 @@ class CaptureTurn:
             needs_name=not (self.customer or crm.declared_name(self.db, self.opaque)),
             conflict=conflict,
         )
+        if request and request.get("start") is not None and not exact and not request.get("after"):
+            start = request["start"]
+            proof["not_found"] = dict(day=request["day"], at=f"{start // 60:02d}h{start % 60:02d}")
         return self.remember(
             proof,
             choices=choices,

@@ -4,7 +4,7 @@ import re
 
 from fastapi import HTTPException
 
-from .crm_values import _plain, checked
+from .crm_values import PURPOSE, _plain, checked
 
 SENSITIVE = re.compile(
     r"\b(?:gravidez|gravid[ao]|gestante|quimio\w*|cancer|doenc\w*|alerg\w*|"
@@ -14,7 +14,7 @@ SENSITIVE = re.compile(
 )
 THIRD = re.compile(
     r"\b(?:el[ae]s?|del[ae]s?|da gente|nos duas|nos dois|temos|usamos|levar|"
-    r"p(?:a)?ra (?!mim\b|o dia\b|que horas?\b|tirar\b|saber\b|aparar\b|"
+    rf"p(?:a)?ra (?!mim\b|o dia\b|(?:{PURPOSE})\b|"
     r"(?:(?:as?|os?) )?(?:bodas|colacao|formatura|"
     r"casamento|viagem|ferias|evento|festa|cerimonia)\b)|"
     r"meu (?:filho|pai|marido|irmao|amigo)|minha (?:filha|mae|irma|amiga|tia|cliente)|"

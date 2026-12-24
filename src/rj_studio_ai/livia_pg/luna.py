@@ -347,11 +347,16 @@ Pode agrupar os dados em comum. Não inclua outros números. A cliente precisa
 reconhecer a escolha antes de autorizar. Apresente as opções como algo que
 você encontrou agora, sem ler os campos internos ou sugerir exclusividade."""
         )
+        if proof.get("clarify_start") and len(proof["options"]) == 1:
+            return (
+                base
+                + """
+Ela citou uma etapa posterior da única opção já mostrada. É um esclarecimento,
+não uma nova oferta. Basta deixar clara a hora de chegada para fazer tudo
+e entender se ela pode vir desde o início. Ainda não houve nova gravação."""
+            )
         if proof.get("clarify_start"):
-            guide += """
-Ela citou uma etapa posterior. Ainda não houve gravação. Esclareça a hora de
-chegada para fazer os dois serviços. Entenda se ela consegue chegar nesse
-horário ou se pretendia começar mais tarde. A visita ainda não foi alterada."""
+            guide += "\nHá possível confusão entre a chegada e uma etapa. Diferencie os inícios."
         elif proof.get("ambiguous"):
             guide += "\nHá mais de uma possibilidade. Esclareça a preferência que as distingue."
         elif proof.get("exact"):
@@ -360,10 +365,12 @@ horário ou se pretendia começar mais tarde. A visita ainda não foi alterada."
             guide += "\nA vaga mudou. A ação não foi concluída."
         else:
             guide += "\nSão alternativas. Se a hora pedida faltar, explique sem prometer encaixe."
+        if proof.get("not_found"):
+            guide += "\nO horário pedido não apareceu. Ofereça só as alternativas."
         if not proof.get("ambiguous") and not proof.get("clarify_start"):
             guide += "\nSe ela já quiser vir, facilite o aceite explícito da reserva."
         if proof.get("moving"):
-            guide += "\nÉ uma proposta de remarcação. A visita original continua valendo."
+            guide += "\nÉ uma proposta de remarcação, sem nova gravação."
         if not proof.get("needs_name", True):
             return guide + "\nJá temos o nome. Não peça identificação de novo."
         return guide + "\nO nome será pedido depois da escolha."
@@ -379,7 +386,7 @@ Pode usar data relativa, hora curta e primeiro nome. Não acrescente outros núm
             return guide + f"\nPergunte diretamente se quer {verb}. Use só esse verbo."
         if proof["cancelled"]:
             return guide + "\nO cancelamento está registrado. Confirme-o."
-        return guide + "\nComunique o resultado da reserva conforme o recibo."
+        return guide + "\nDeixe claro que a operação foi concluída, conforme o recibo."
     if kind == "callback":
         if proof.get("recorded"):
             return (
@@ -457,6 +464,12 @@ def run_turn(
             operations=[],
         ),
     )
+    if scheduling and scheduling.get("options"):
+        # This describes what a *subsequent* turn may attempt. It is not a
+        # permission, a receipt or an operation the author can invoke.
+        sources["capabilities"]["after_explicit_choice"] = (
+            "reschedule" if scheduling.get("moving") else "book"
+        )
     sources.update(
         {f"history:{n}": t["content"] for n, t in enumerate(history) if t["role"] == "user"}
     )
@@ -618,7 +631,8 @@ Com clarify, esclareça a referência sem sugerir uma certeza. Catálogo e agend
 continuam sendo as únicas fontes para condições atuais e ações.
 Uma fala anterior pode orientar o contexto, mas só use fatos do
 passado se apoiados por estes dados. Não deduza qual foi a última visita só
-porque a busca retornou uma ocorrência."""
+porque a busca retornou uma ocorrência. Distingua o produto usado num serviço
+da venda desse produto. A evidência de uso não comprova estoque ou venda."""
             inputs = [
                 dict(role="user", content=encode(dict(care_context=facts["care_context"]))),
                 *inputs,
@@ -666,6 +680,13 @@ Preferências e episódios não provam preço,
 pagamento, reserva ou vaga. Em caso de ambiguidade não há visita identificada."""
         if scheduling:
             auditor += """
+capabilities.after_explicit_choice descreve uma possibilidade do próximo turno,
+mesmo que operations esteja vazio agora. A recepção pode perguntar se a cliente
+quer reservar ou remarcar. Não pode garantir a vaga ou alegar que já gravou.
+unchanged_original=true comprova que a consulta não alterou a visita existente.
+Uma hora de chegada já exibida pode ser esclarecida sem repetir a visita toda.
+not_found é o horário solicitado que não foi encontrado nesta busca. As opções
+não representam toda a agenda. Não confirme exclusividade nem ausência geral.
 As escolhas são visitas completas. Valide cada associação entre serviço, dia,
 hora e profissional, inclusive quando abreviada. Não confunda o início da
 visita com as etapas seguintes. A data relativa depende de clock.local.
@@ -678,7 +699,7 @@ Para preço em agenda_proof.prices confira e cite também essa fonte. Em list,
 statuses acompanha visits na mesma ordem. Consultar não comprova nova operação.
 Confira a profissional indicada em cada visita, mesmo quando a frase nega que
 essa informação exista. Em callback, recorded=true e due comprovam o registro
-do pedido para o dia indicado. Cite agenda_proof para esse fato. Isso nunca
+do pedido para o dia indicado. services indica o assunto. Cite agenda_proof. Isso nunca
 garante contato futuro nem comprova que a equipe já respondeu."""
         wire = request(auditor, [dict(role="user", content=encode(payload))], True)
         # Constrain the transport to the same identifiers verify() already requires.

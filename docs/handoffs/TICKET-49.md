@@ -206,3 +206,23 @@ ampliada e reteste editorial em andamento. Conferir a CI da ponta e registrar
 as ressalvas do parecer antes da avaliação humana. Reprodução gratuita
 
     LIVIA_PG_TEST=1 LIVIA_PG_PORT=56451 PYTHONPATH=src:tests .venv/bin/python checks/livia/conversations49.py reteste
+
+## CP9 · Contrato factual após o reteste
+
+CP8 remoto 75859de. Na rodada de reteste, 41 entradas, 38 capturas,
+94 chamadas e R$ 0,291120 estimados. O CRM registrou o total por item na
+cotação conjunta. A chegada das 11h não reservou a visita das 10h.
+A remarcação não autorizada manteve a original, mas a resposta de
+esclarecimento foi retida. Uma referência a esmalte foi perdida no filtro de
+titularidade e a escova indisponível não teve as alternativas entregues.
+
+A revisão seguinte separa ação futura possível e operação executada.
+Compartilha o tratamento de finalidade com a memória e limita a repetição
+obrigatória de dados na explicação de uma opção já vista. Um teste detectou
+que a palavra de incerteza numa frase impedia o retorno solicitado na
+seguinte. Escopo corrigido. Verificar CI, revisão humana e versão local.
+Para repetir o roteiro de confirmação em simulação gratuita na porta 56451
+
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=56451 PYTHONPATH=src:tests .venv/bin/python checks/livia/conversations49.py confirmacao
+
+Cada rodada paga requer autorização própria e não reutilizável.

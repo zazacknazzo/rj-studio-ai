@@ -8,6 +8,13 @@ from fastapi import HTTPException
 
 from .agenda_rules import require
 
+# A purpose or time complement is not a beneficiary. Both the privacy
+# filter and the scheduling gate must retain the rest of a mixed request.
+PURPOSE = (
+    r"que (?:horas?|dia)|remarcar|confirmar|cancelar|marcar|fazer|agendar|cortar|"
+    r"tirar|aparar|manter|saber|ver|entender|mudar|conferir|vender|comprar"
+)
+
 
 def _plain(text):
     return "".join(

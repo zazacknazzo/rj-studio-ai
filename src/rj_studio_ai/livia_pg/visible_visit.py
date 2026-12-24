@@ -8,7 +8,7 @@ from .crm_values import _plain
 TIME = re.compile(r"\b([01]?\d|2[0-3])(?:h(?:\s*(\d{2}))?|:(\d{2})| horas?)\b")
 DAY = re.compile(
     r"\b(?:depois de amanha|amanha|hoje|\d{1,2}/\d{1,2}(?:/\d{4})?|"
-    r"segunda|terca|quarta|quinta|sexta|sabado|domingo)\b"
+    r"dia \d{1,2}|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b"
 )
 WEEK = ["segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo"]
 
@@ -23,6 +23,8 @@ def _days(text, today):
                 if year
                 else f"{month:02}-{d:02}"
             )
+        elif word.startswith("dia "):
+            yield f"dia {int(word.split()[1])}"
         elif word in WEEK:
             yield word
         else:
@@ -31,11 +33,48 @@ def _days(text, today):
             ).isoformat()
 
 
-def visible(text, today, service, options, *, clarification=False):
+def _denied_request(text, today, not_found):
+    """An explicitly unavailable time can be mentioned, never selected."""
+    first = re.match(r"[^.!?\n]*[.!?\n]", text)
+    if not first or not re.search(r"\b(?:nao|sem vaga|indisponivel)\b", first[0]):
+        return text
+    clause = first[0]
+    times = list(TIME.finditer(clause))
+    if len(times) != 1:
+        return text
+    t = times[0]
+    if f"{int(t[1]):02}h{t[2] or t[3] or '00'}" != not_found["at"]:
+        return text
+    day = not_found["day"]
+    try:
+        if any(
+            v
+            not in (
+                day,
+                day[5:],
+                WEEK[date.fromisoformat(day).weekday()],
+                "dia " + str(int(day[-2:])),
+            )
+            for v in _days(clause, date.fromisoformat(today))
+        ):
+            return text
+    except (ValueError, OverflowError):
+        return text
+    return DAY.sub(" ", TIME.sub(" ", clause)) + text[first.end() :]
+
+
+def visible(text, today, service, options, *, clarification=False, unavailable=None):
     """Compare ordered slots, allowing a common date or stylist to be said once."""
+    if unavailable:
+        text = _denied_request(text, today, unavailable)
     stages = [stage for slot in options for stage in slot["stages"]]
     times = [f"{int(m[1]):02}h{m[2] or m[3] or '00'}" for m in TIME.finditer(text)]
     expected = [stage["at"] for stage in stages]
+    # Only a single *already delivered* itinerary can be referred to by
+    # its arrival alone. There is no new choice or authorization here.
+    reminder = clarification and len(options) == 1 and len(expected) > 1
+    if reminder and times == [min(expected)]:
+        expected = times
     # A reminder of arrival may precede or follow the itinerary.
     if (
         clarification
@@ -53,6 +92,8 @@ def visible(text, today, service, options, *, clarification=False):
     for name in _plain(service).split(" + "):
         term = r"(?<!\w)" + re.escape(name) + r"(?!\w)"
         if not (hit := re.search(term, text)):
+            if reminder:
+                continue
             return False
         first_mentions.append(hit.start())
         text = re.sub(term, lambda m: " " * len(m[0]), text)
@@ -66,7 +107,13 @@ def visible(text, today, service, options, *, clarification=False):
         if len(set(dates)) == 1:
             dates = dates[:1] * len(days)
         if len(days) != len(dates) or any(
-            word not in (iso, iso[5:], WEEK[date.fromisoformat(iso).weekday()])
+            word
+            not in (
+                iso,
+                iso[5:],
+                WEEK[date.fromisoformat(iso).weekday()],
+                "dia " + str(int(iso[-2:])),
+            )
             for word, iso in zip(days, dates, strict=True)
         ):
             return False
@@ -83,7 +130,11 @@ def visible(text, today, service, options, *, clarification=False):
         r"\b(?:" + "|".join(re.escape(k) for k in sorted(labels, key=len, reverse=True)) + r")\b"
     )
     seen = [labels[m[0]] for m in re.finditer(pattern, text)]
-    if seen != names and not (len(set(names)) == 1 and seen == names[:1]):
+    if (
+        seen != names
+        and not (len(set(names)) == 1 and seen == names[:1])
+        and not (reminder and not seen)
+    ):
         return False
     rest = DAY.sub(" ", TIME.sub(" ", text))
     return not re.search(r"\d|\b(?:meio[- ]dia|meia[- ]noite|horas?)\b", rest)
