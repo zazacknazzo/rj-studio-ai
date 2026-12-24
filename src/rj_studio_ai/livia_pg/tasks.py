@@ -128,6 +128,14 @@ def _commitment(items, policy=None):
     return event
 
 
+def _return_action(action, preference):
+    from .crm52 import _preferred
+
+    if preferred := _preferred(preference):
+        return f"{action} · Horário sugerido {preferred}"
+    return action
+
+
 def _signals(person, chat, now, policy=None):
     """Only explicit requests and observed states. A quote by itself is not a reminder."""
     cid = person["id"]
@@ -185,7 +193,9 @@ def _signals(person, chat, now, policy=None):
             "lead:" + lead["id"] + ":" + str(lead.get("actionVersion", lead["version"])),
             cid,
             lead["priority"] + " · " + lead["name"],
-            lead["action"],
+            _return_action(lead["action"], lead.get("callbackPreferredTime"))
+            if call and lead.get("automatic")
+            else lead["action"],
             lead["due"] or lead["at"][:10],
             kind="return" if call else "lead",
             urgent=bool(same and chat["pending"]),
@@ -233,7 +243,9 @@ def _signals(person, chat, now, policy=None):
                 f"{'out' if promise else 'in'}:{chat['id']}:{origin['at']}",
                 cid,
                 "Retorno prometido" if promise else "Pediu retorno",
-                "Conferir o combinado" if promise else "Retornar à cliente",
+                "Conferir o combinado"
+                if promise
+                else _return_action("Retornar à cliente", origin.get("preferred_time")),
                 scheduled or base.isoformat(),
                 urgent=bool(callback and pending),
                 kind="return",

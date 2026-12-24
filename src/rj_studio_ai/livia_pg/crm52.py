@@ -5,7 +5,7 @@ No language inference in the store. Event and GUIDE also load without PostgreSQL
 
 from collections import defaultdict
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, time
 from time import perf_counter
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -45,6 +45,7 @@ class Event(BaseModel):
     condition: str | None
     field: str | None
     value: str | None
+    value_source: str | None = None
 
 
 def _matches(code, facts):
@@ -98,17 +99,26 @@ contato em outro momento. É possível conversar sobre retorno sem abrir tarefa.
 O registro de retorno autorizado cria uma pendência, sem garantia de envio.
 requires_staff indica uma oportunidade controlada pela equipe. A assistente
 não pode alterar o retorno dessa oportunidade nem afirmar que o registrou.
-condition guarda a condição pendente.
+condition guarda somente condição impeditiva pendente.
 query para cada serviço consultado, interest ou choose para os desejados. Na troca,
 withdraw só do que saiu, replace do novo. objection só se ela objetou ao preço.
 callback só se pediu contato para si agora, com when no formato AAAA-MM-DD local
-para o dia entendido. Se incerto, use uncertain. Recusa ou iniciativa de procurar o salão
+para o dia entendido. Uma atualização autorizada de retorno inclui o dia e serviço
+vigentes. value é a preferência opcional de hora local HH:MM da cliente ou null.
+Uma preferência não bloqueia o pedido e não agenda envio. Uma exigência que
+impeça contato sem garantia de horário fica em condition. Se incerto, use uncertain.
+Recusa ou iniciativa de procurar o salão
 é refuse, independente do interesse. service null para contato geral.
 introduction usa o nome completo declarado em value.
 Só registre em preference uma orientação duradoura expressa. Decisões circunstanciais,
 prioridades, hipóteses e orçamentos ficam no diálogo. Exceção em temporary, field para campo
 configurado. Use field = chave do assunto de care_context, nova chave breve ou ID do campo.
-Em value copie o trecho literal ou a opção configurada. Para temporary, when limita a validade.
+Para field use o id configurado com fill=true, sem pedir o dado de novo.
+Em value copie o valor literal ou a opção configurada. value_source é a fala
+da própria cliente que contém o valor de ficha ou preferência (customer ou hN).
+Uma correção agora pode referir-se a um valor anterior. Não trate uma consulta
+à ficha como autorização de alteração. Para outros eventos use value_source null.
+Para temporary, when limita a validade.
 revoke invalida o tópico, decline recusa coleta. episode exige serviço anterior realizado.
 Preserve a privacidade. Não memorize dados íntimos, sensíveis, hipóteses ou dados alheios.
 care_context só documenta a titular. Referências privadas não devem ser expostas a terceiros."""
@@ -146,6 +156,65 @@ def _deadline(raw, now):
         return
     if day >= now.date() and day.isoformat() == raw:
         return raw
+
+
+def _preferred(value):
+    """Only a normalized local clock may be copied to the team or assistant."""
+    if isinstance(value, str) and len(value) == 5:
+        try:
+            if time.fromisoformat(value).isoformat(timespec="minutes") == value:
+                return value
+        except ValueError:
+            pass
+    return None
+
+
+def callback_plan(events, context, today):
+    """Preview the entire write. Authorization and a durable receipt remain mandatory."""
+    requests = [e for e in events if e.kind == "callback"]
+    if not requests or not context.get("capabilities", {}).get("can_record_callback_request"):
+        return None
+    care = context.get("care_context", {})
+    staff = {i["service"] for i in care.get("interests", []) if i.get("requires_staff")}
+    restrictions = [e for e in events if e.kind in {"refuse", "uncertain", "withdraw"}]
+    keys = {e.service for e in requests}
+    if len(keys) != len(requests):
+        return None
+    if None in keys and (
+        len(keys) != 1 or (set(care.get("blocked", [])) | set(care.get("hold", []))) - {"*"}
+    ):
+        return None
+    result = []
+    for e in requests:
+        key = e.service
+        if (
+            e.subject != "self"
+            or e.condition is not None
+            or (e.value is not None and not _preferred(e.value))
+            or (key is not None and (_matches(key, context) != [key] or key in staff))
+        ):
+            return None
+        try:
+            due = date.fromisoformat(e.when)
+        except (ValueError, TypeError):
+            return None
+        if due < today or due.isoformat() != e.when:
+            return None
+        for restriction in restrictions:
+            if restriction.kind == "withdraw" and restriction.subject == "other":
+                continue
+            other = restriction.service
+            if (
+                restriction.subject != "self"
+                or key is None
+                or other is None
+                or other == key
+                or other.partition(":")[0] == key
+                or key.partition(":")[0] == other
+            ):
+                return None
+        result.append(dict(service=key, due=e.when, preferred_time=e.value))
+    return result
 
 
 def _superseded_variants(current, grouped):
@@ -223,9 +292,12 @@ def _commercial(db, batch, services, events, *, approved, contact, booked):
             contact
             and len(requests) == 1
             and requests[0].condition is None
+            and (requests[0].value is None or _preferred(requests[0].value))
             and (due := _deadline(requests[0].when, now))
         ):
             generic = dict(at=stamp, due=due)
+            if requests[0].value:
+                generic["preferred_time"] = requests[0].value
             hold.discard("*")
             blocked.discard("*")
         else:
@@ -283,6 +355,7 @@ def _commercial(db, batch, services, events, *, approved, contact, booked):
                 contact
                 and len(requests) == 1
                 and "callback" in kinds
+                and (requests[0].value is None or _preferred(requests[0].value))
                 and all(e.kind != "refuse" for e in changes)
                 and (due := _deadline(requests[0].when, now))
             ):
@@ -309,6 +382,7 @@ def _commercial(db, batch, services, events, *, approved, contact, booked):
                 callbackAt=stamp,
                 stage="requested",
                 action="Retornar sobre " + item["name"],
+                callbackPreferredTime=requests[0].value,
                 due=due,
             )
         crm_leads.put(db, dict(item, version=item["version"] + 1, at=now.isoformat()))
@@ -365,7 +439,7 @@ def _name(db, batch, events):
     return True
 
 
-def _fact(db, batch, event, definitions, services):
+def _fact(db, batch, event, definitions, services, *, sourced=False):
     from . import crm_fields
     from .crm_values import _plain
     from .memory_extract import SENSITIVE
@@ -388,7 +462,7 @@ def _fact(db, batch, event, definitions, services):
             return
         # Enumerated choices must be configured options. All other personal
         # data comes directly from the authenticated statement.
-        if f["type"] != "choice" and value not in event.quote:
+        if f["type"] != "choice" and value not in event.quote and not sourced:
             return
         try:
             value = crm_fields.checked(f, value)
@@ -402,7 +476,7 @@ def _fact(db, batch, event, definitions, services):
             field_version=f["version"],
             allowed=f["use"],
         )
-    if value not in event.quote:
+    if value not in event.quote and not sourced:
         return
     if event.kind == "episode":
         matches = db.execute(
@@ -439,7 +513,7 @@ def _fact(db, batch, event, definitions, services):
         )
 
 
-def _memory(db, inbound, batch, events):
+def _memory(db, inbound, batch, events, *, sourced=()):
     """Keep consent, tombstones, timing and manual overrides authoritative."""
     from . import crm, memory
 
@@ -463,7 +537,7 @@ def _memory(db, inbound, batch, events):
     for e in events:
         if e.kind not in {"preference", "temporary", "field", "episode", "revoke"}:
             continue
-        if candidate := _fact(db, batch, e, definitions, services):
+        if candidate := _fact(db, batch, e, definitions, services, sourced=e in sourced):
             key, fact = candidate
             if key not in overrides and (fact is None or not declined):
                 changes[key].append(fact)
@@ -537,13 +611,22 @@ def _callback_receipt(db, batch, inbound, events):
     leads = []
     for event in requests:
         due = _deadline(event.when, batch.now)
-        if not due or event.subject != "self" or event.condition is not None:
+        if (
+            not due
+            or event.subject != "self"
+            or event.condition is not None
+            or event.value is not None
+            and not _preferred(event.value)
+        ):
             raise _MissingCallback
         key = event.service
         if key is None:
+            generic = dict(at=stamp, due=due)
+            if event.value:
+                generic["preferred_time"] = event.value
             if (
                 len(requests) != 1
-                or policy.get("generic") != dict(at=stamp, due=due)
+                or policy.get("generic") != generic
                 or policy["generic"] == batch.prior.get("generic")
             ):
                 raise _MissingCallback
@@ -555,12 +638,13 @@ def _callback_receipt(db, batch, inbound, events):
                 or lead["stage"] != "requested"
                 or lead.get("callbackAt") != stamp
                 or lead["due"] != due
+                or lead.get("callbackPreferredTime") != event.value
                 or lead.get("actionVersion") == batch.current.get(key, {}).get("actionVersion")
             ):
                 raise _MissingCallback
             leads.append(crm_leads.public(lead, {}))
             policy.pop("generic", None)
-        expected.append(dict(service=key, due=due))
+        expected.append(dict(service=key, due=due, preferred_time=event.value))
 
     # The ordinary full-queue sync runs lazily. Do not touch unrelated tasks
     # or let an earlier return, a manual lead or a review count as a receipt.
@@ -577,6 +661,8 @@ def _callback_receipt(db, batch, inbound, events):
     for task, item in zip(created, expected, strict=True):
         if task["kind"] != "return" or task["due"] != item["due"]:
             raise _MissingCallback
+        if item["preferred_time"] and item["preferred_time"] not in task["action"]:
+            raise _MissingCallback
         source = (task["source"],)
         if db.execute("SELECT 1 FROM care_tasks WHERE source=?", source).fetchone():
             raise _MissingCallback
@@ -586,20 +672,46 @@ def _callback_receipt(db, batch, inbound, events):
     return expected
 
 
+class _MissingField(Exception):
+    pass
+
+
 def reconcile(store, db, inbound, row):
     vote = row.get("reaudit") or row.get("audit") or {}
     claim = any(c.get("category") == "callback_record" for c in vote.get("claims", []))
-    if not claim or row["status"] != "approved" or mode() != "contextual":
+    claimed_plan = row.get("callback_plan") is not None
+    verify_fields = bool(row.get("field_updates"))
+    if (
+        not (claim or claimed_plan or verify_fields)
+        or row["status"] != "approved"
+        or mode() != "contextual"
+    ):
         return _reconcile(store, db, inbound, row)
     try:
         with db._db.transaction():
             proposal = dict(row)
             proposal.setdefault("events", [])
-            _reconcile(store, db, inbound, proposal, require_callback=True)
+            _reconcile(store, db, inbound, proposal, require_callback=claim or claimed_plan)
+            if verify_fields and proposal["status"] == "approved":
+                for key, value in proposal["field_updates"].items():
+                    result = db.execute(
+                        """SELECT value FROM care_memory WHERE customer=? AND topic=?
+                        AND kind='field' AND state IN ('active','corrected') AND expires_at>now()
+                        ORDER BY recorded_at DESC,id DESC LIMIT 1""",
+                        (proposal["field_customer"], key),
+                    ).fetchone()
+                    if not result or result[0] != value:
+                        raise _MissingField
+                proposal.pop("field_customer")
         row.update(proposal)
-    except _MissingCallback:
+    except (_MissingCallback, _MissingField) as error:
         row.update(
-            status="review", final=None, effects_denied=True, validation="callback_unverified"
+            status="review",
+            final=None,
+            effects_denied=True,
+            validation="callback_unverified"
+            if isinstance(error, _MissingCallback)
+            else "field_unverified",
         )
         row.pop("appointment", None)
         row.pop("quote", None)
@@ -638,6 +750,12 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         if event not in events:
             events.append(event)
     contact = approved and complete and vote.get("contact") is True
+    if (
+        "callback_plan" in row
+        and not row["callback_plan"]
+        and any(e.kind == "callback" for e in events)
+    ):
+        contact = False
     if approved and not _name(db, batch, events):
         crm_turn.finish(db, inbound, dict(identity_review=True, pending=True))
         row.update(status="review", final=None)
@@ -669,13 +787,26 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         subjects.difference_update(e.service for e in events if e.subject != "self")
         row["quote_subjects"] = sorted(subjects)
         start = perf_counter()
-        outcome["memory_changes"] = _memory(db, inbound, batch, events)
+        sourced = [
+            e
+            for idx, e in enumerate(events)
+            if idx in row.get("sourced_values", [])
+            and e.value_source
+            and row["events"][idx] == e.model_dump()
+            and e.kind in ("field", "preference", "temporary")
+        ]
+        outcome["memory_changes"] = _memory(db, inbound, batch, events, sourced=sourced)
+        if row.get("field_updates"):
+            row["field_customer"] = batch.customer
         memory._metric(db, "extract", start)
     crm_turn.finish(db, inbound, outcome)
     if require_callback:
         if not contact:
             raise _MissingCallback
-        outcome["callback_record"] = _callback_receipt(db, batch, inbound, events)
+        receipt = _callback_receipt(db, batch, inbound, events)
+        if "callback_plan" in row and receipt != row["callback_plan"]:
+            raise _MissingCallback
+        outcome["callback_record"] = receipt
     row["care_snapshot"] = [batch.opaque, memory.fingerprint(db, batch.opaque)]
     # Keep diagnostics separate from consent. A quote only becomes effective
     # later, on the matching accepted delivery receipt.
@@ -708,14 +839,25 @@ def _context(db, batch):
                 info["restriction"] = problem
             else:
                 info["due"] = item["due"]
+                if item.get("automatic") and (
+                    preferred := _preferred(item.get("callbackPreferredTime"))
+                ):
+                    info["preferred_time"] = preferred
         interests.append(info)
     if interests:
         context["interests"] = interests[:24]
-    for key in ("blocked", "hold", "generic"):
+    for key in ("blocked", "hold"):
         if batch.prior.get(key):
             context[key] = batch.prior[key]
+    if generic := batch.prior.get("generic"):
+        context["generic"] = dict(at=generic["at"], due=generic["due"])
+        if not (context.get("hold") or context.get("blocked")) and (
+            preferred := _preferred(generic.get("preferred_time"))
+        ):
+            context["generic"]["preferred_time"] = preferred
     configured = []
     fields = {f["name"]: f for f in crm.context(db, customer)["fields"]}
+    manual = crm.overrides(db, customer)
     for f in crm.fields(db):
         if f["visibility"] != "care" or SENSITIVE.search(_plain(f["name"] + " " + f["purpose"])):
             continue
@@ -725,6 +867,8 @@ def _context(db, batch):
         item = dict(id=f["id"], name=f["name"], type=f["type"], fill=f["fill"], ask=False)
         if existing:
             item.update(existing)
+        if f["id"] in manual:
+            item["fill"] = False
         if f["options"]:
             item["options"] = f["options"]
         if f["services"]:

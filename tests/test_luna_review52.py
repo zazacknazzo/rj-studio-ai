@@ -750,3 +750,82 @@ def test_callback_record_without_a_writable_event_is_repaired():
     yes = vote("capabilities", claims=[("callback_record", "capabilities")])
     row, _ = run(draft, yes, repair=answer("Que dia você prefere?"), again=vote("customer"))
     assert row["final"] == "Que dia você prefere?" and not row.get("appointment")
+
+
+def test_quotation_can_use_a_subset_of_independent_calculations():
+    draft = reading(
+        "A coloração é R$ 137, o conjunto R$ 200 e o design R$ 63.",
+        groups=[["iris"], ["verb"], ["iris", "verb"]],
+    )
+    check = vote("prices", quoted=[1, 2, 0], claims=[("price", "prices")])
+    row, wire = run(draft, check)
+    assert row["final"] == draft["message"]
+    assert [v["total"] for v in row["quote"]] == [13700, 20000, 6300]
+    assert wire["audit"]["text"]["format"]["schema"]["properties"]["quoted"]["items"]["enum"] == [
+        0,
+        1,
+        2,
+    ]
+    limited = vote("prices", quoted=[1], claims=[("price", "prices")])
+    reply = answer("A coloração é R$ 137.")
+    row, _ = run(draft, vote("prices", issue="Revise"), repair=reply, again=limited)
+    assert [v["total"] for v in row["quote"]] == [13700]
+    row, _ = run(draft, vote("prices", quoted=[3]))
+    assert not row["final"] and not row.get("quote")
+
+
+def test_empty_references_for_a_closing_without_action_only():
+    result, _ = run(reading("Até!"), vote())
+    assert result["final"] == "Até!"
+    result, _ = run(reading("R$ 63.", groups=[["iris"]]), vote())
+    assert not result["final"] and result["failure"] == "audit_sources"
+
+
+def test_historical_field_evidence_must_belong_to_customer():
+    draft = reading(
+        "Vou corrigir.",
+        refs=["customer", "h0"],
+        events=[
+            dict(
+                kind="field",
+                subject="self",
+                when=None,
+                service=None,
+                field="f1",
+                condition=None,
+                value="46",
+                value_source="h0",
+            )
+        ],
+    )
+    for role, value, valid in [
+        ("user", "46", True),
+        ("assistant", "46", False),
+        ("user", "146", False),
+    ]:
+        row, calls = run(
+            draft,
+            vote("customer", "h0"),
+            history=[dict(role=role, content=value + " no primeiro")],
+            facts=dict(FACTS, care_context={"fields": [dict(id="f1", type="number", fill=True)]}),
+            message="Troque pelo primeiro valor.",
+        )
+        assert bool(data(calls["audit"]).get("field_updates")) is valid
+        assert bool(row.get("sourced_values")) is valid
+        assert bool(row.get("field_updates")) is valid
+
+
+def test_repair_can_correct_price_scope_without_gaining_write_access():
+    updated = dict(answer("É o design de R$ 63."), revised_groups=[["iris"]])
+    row, calls = run(
+        reading("A cor sai por R$ 137.", groups=[["verb"]]),
+        vote("customer", issue="O pedido era outro."),
+        repair=updated,
+        again=vote("prices", claims=[("price", "prices")]),
+    )
+    assert row["reading"]["groups"] == [["verb"]]
+    assert data(calls["reaudit"])["reading"]["groups"] == [["iris"]]
+    assert row["quote"][0]["total"] == 6300 and row["final"] == updated["message"]
+    schema = calls["correction"]["text"]["format"]["schema"]
+    assert set(schema["properties"]) == {"message", "revised_groups"}
+    assert len(calls) == 4

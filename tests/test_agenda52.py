@@ -116,7 +116,10 @@ def exchange(monkeypatch):
             answer = scenario.reading
         elif stage == "answer52":
             options = data.get("result", {}).get("options", [])
-            answer = dict(message=scenario.reply, shown=[option["id"] for option in options[:1]])
+            answer = dict(
+                message=scenario.reply,
+                shown=[option["id"] for option in options[: scenario.present]],
+            )
         else:
             assert stage == "audit52"
             accepted = scenario.authorized
@@ -143,6 +146,7 @@ def exchange(monkeypatch):
         events=None,
         groups=None,
         shown=None,
+        present=1,
         refs=None,
         authorized=True,
         identity_review=False,
@@ -156,6 +160,7 @@ def exchange(monkeypatch):
             shown=shown or [],
         )
         scenario.reply = reply
+        scenario.present = present
         scenario.stages = []
         scenario.authorized = authorized
         hold = identity_review or not authorized
@@ -181,6 +186,98 @@ def exchange(monkeypatch):
 
 def tomorrow(d):
     return (date.fromisoformat(d.agenda()["today"]) + timedelta(days=1)).isoformat()
+
+
+def test_delivered_subset_survives_until_selection_without_granting_consent(tmp_path, exchange):
+    root = tmp_path / "subset"
+    with client(root) as c:
+        d = setup(c, root)
+        day = tomorrow(d)
+        first = exchange(
+            d,
+            "Quais horários pra fazer as duas amanhã?",
+            job=request("slots", day=day, earliest="09:00", latest="17:00"),
+            reply="Consigo às 9h, às 13h ou às 17h.",
+            present=3,
+        )
+        ids = first.state["shown"]
+        assert len(ids) == 3
+        subset = exchange(
+            d,
+            "E antes das quatro?",
+            first.ref,
+            reply="Das três, sobram as 9h e as 13h.",
+            shown=ids[:2],
+        )
+        assert subset.state["retained"] == ids[2:]
+        back = exchange(
+            d,
+            "Aquela no fim do dia termina que horas?",
+            first.ref,
+            reply="A das 17h termina às 18h15.",
+            shown=ids[2:],
+        )
+        assert [o["id"] for o in back.context["offers"]] == ids
+        assert back.context["last_shown"] == ids[:2]
+        assert back.state["retained"] == ids[:2]
+        assert first.expires == subset.expires == back.expires
+        check = exchange(
+            d,
+            "Já tenho algo marcado?",
+            first.ref,
+            reply="Não há visita marcada.",
+            job=request("list", services=[]),
+        )
+        assert check.context["last_shown"] == ids[2:]
+        assert check.expires == first.expires and check.state["retained"] == ids
+        end = exchange(d, "Obrigada, vou pensar.", first.ref, reply="Por nada!")
+        assert [o["id"] for o in end.context["offers"]] == ids
+        assert not end.context["last_shown"]
+        assert end.expires == first.expires
+        assert not d.agenda()["visits"]
+
+
+def test_identity_survives_replacing_the_whole_offer(tmp_path, exchange):
+    root = tmp_path / "identity"
+    with client(root) as c:
+        d = setup(c, root)
+        day = tomorrow(d)
+        name = "Raissa Lopes"
+        text = f"Sou {name}. Tem como amanhã às 14h fazer os dois?"
+        first = exchange(
+            d,
+            text,
+            reply="Tenho às 14h.",
+            events=[event("introduction", text, value=name)],
+            job=request("slots", day=day, start="14:00"),
+        )
+        assert first.proof["identity_source"] == "current_introduction"
+        assert not first.proof["needs_name"]
+        later = exchange(
+            d,
+            "Prefiro duas horas depois. Ainda só conferindo.",
+            first.ref,
+            reply="Às 16h também dá.",
+            job=request("slots", day=day, start="16:00"),
+        )
+        assert later.context["identity"] == dict(
+            full_name_on_file=True, name_required=False, source="declared_contact"
+        )
+        assert name not in json.dumps(later.context)
+        assert not later.proof["needs_name"] and not d.agenda()["visits"]
+        go = "Esse novo horário serve, marca pra mim."
+        saved = exchange(
+            d,
+            go,
+            first.ref,
+            reply="Reservado às 16h.",
+            job=request("book", consent=go, offer=later.state["shown"][0]),
+        )
+        assert [o["id"] for o in saved.context["offers"]] == later.state["shown"]
+        assert saved.context["identity"] == later.context["identity"]
+        assert saved.proof["completed"] == "book"
+        (visit,) = d.agenda()["visits"]
+        assert visit["start"] == 960 and d.agenda()["customers"][0]["name"] == name
 
 
 def test_windows_span_distinct_arrivals_without_loosening_constraints(tmp_path, exchange):

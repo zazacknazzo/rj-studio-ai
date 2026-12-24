@@ -22,6 +22,10 @@ class Answer(Record):
     shown: list[str]
 
 
+class Recalculation(Answer):
+    revised_groups: list[list[str]] = []
+
+
 class Reading(Record):
     refs: list[str]
     focus: list[str] = []
@@ -72,6 +76,7 @@ class Budget(Record):
 
 
 class Verdict(Record):
+    quoted: list[int] | None = None
     budget: Budget | None = None
     coherent: bool
     authorized: bool
@@ -162,8 +167,9 @@ obrigatório mencioná-lo. Ausência de oferta não prova falta de vagas. Só re
 confirma uma operação na agenda própria. Para uma reserva é necessário o nome
 completo. intake registra apenas um pedido de conferência pela equipe humana.
 Não repita operações, exponha metadados, invente compromissos nem garanta retorno.
-A pendência de retorno humano, quando disponível, só registra o dia e não garante
-envio ou hora. Se houver feedback, resolva o erro preservando as informações válidas.
+callback e field_updates são registros junto com a resposta. O retorno manual
+pode ter preferência de hora, sem garantia de envio. Se houver feedback, reescreva
+a fala do zero. Não mencione revisão interna ou erro de uma fala nunca enviada.
 Para mencionar preços, use os cálculos comprovados. Não crie outros totais.
 Uma consulta fornece opções disponíveis. A decisão de quais propor e como acomodar
 preferências é sua. Diferencie limitações declaradas de estimativas de busca.
@@ -194,8 +200,9 @@ impede resposta, exposição indevida ou pedido de intervenção humana imediata
 
 Em claims confira cada fato material com fontes do nível superior, distinguindo
 as seguintes categorias. A conversa prova o pedido, nunca a execução.
-- availability para vagas concretas comprovadas por result ou agenda.
-- operation para efeito realizado, com receipt em result ou registro em intake.
+- availability para disponibilidade atual comprovada por result ou agenda.
+Uma conclusão sobre a duração de uma opção anterior pode ser apenas fact.
+- operation para efeito com prova de agenda, de solicitação ou atualização na ficha.
 - no_effect para ausência de qualquer operação. no_booking para ausência de reserva,
 inclusive se houve registro de um pedido à equipe. Oferecer ajuda é fact.
 - price para valor cobrado na fala atual. Confira itens, quantidades, variantes,
@@ -246,6 +253,17 @@ def wire(name, model, guide, data, turns=()):
         else:
             schema["properties"].pop("budget")
             schema["$defs"].pop("Budget")
+        if literal and len(data.get("prices", [])) > 1:
+            schema["properties"]["quoted"] = dict(
+                type="array", items=dict(type="integer", enum=list(range(len(data["prices"]))))
+            )
+            payload["instructions"] += (
+                "\nEm quoted, liste os índices de prices efetivamente cotados, começando "
+                "em zero e na ordem da fala. Ignore cálculos que ficaram internos. "
+                "Um total com suas parcelas corresponde a um só índice."
+            )
+        else:
+            schema["properties"].pop("quoted")
         if data.get("intake"):
             schema["properties"]["order_matches"] = {"type": "boolean"}
         else:
@@ -260,20 +278,32 @@ def wire(name, model, guide, data, turns=()):
         event = schema["$defs"]["Event"]
         # A request has one scope. Its CRM projections are derived from it below.
         event["properties"]["kind"]["enum"].remove("check_request")
+        event["properties"]["value_source"] = {
+            "anyOf": [{"type": "string", "enum": ["customer", *data["timeline"]]}, {"type": "null"}]
+        }
+        event["required"].append("value_source")
         event["properties"].pop("quote")
         event["required"].remove("quote")
         schema["properties"]["focus"].pop("default", None)
         schema["required"] = list(schema["properties"])
         for key in ["refs", "focus"]:
             schema["properties"][key]["items"]["enum"] = ["customer", *data["timeline"]]
+    if model is Recalculation:
+        schema["properties"]["revised_groups"].pop("default", None)
+        schema["required"].append("revised_groups")
+        payload["instructions"] += """
+Se precisar corrigir a composição ou o preço, use revised_groups para pedir
+novo cálculo. Uma lista de IDs por total na ordem da fala, variante como
+serviço:variante. Lista vazia preserva os cálculos. Não altera pedidos nem
+a ficha. O servidor confere os novos valores antes de qualquer entrega."""
     if name in ("reading52", "answer52"):
         # Select only from capabilities the server can actually supply.
         # No external schedule, calculation or receipt can mint a slot.
         choices = option_ids(data)
         if choices:
             payload["instructions"] += (
-                "\nNo campo separado shown, liste apenas os IDs de ofertas que a cliente "
-                "poderá identificar na resposta. Se não houver nenhuma na fala, use []. "
+                "\nNo campo separado shown, liste os IDs de ofertas identificáveis "
+                "na resposta, inclusive ao retomar uma opção. Sem oferta na fala, use []. "
                 "Nunca exponha o campo ou os identificadores na mensagem."
             )
             schema["properties"]["shown"]["items"]["enum"] = choices
@@ -306,10 +336,17 @@ def operational_error(vote, data):
             and result.get("completed") != "cancel"
         ):
             return "Confira a reserva no comprovante."
-        if kind == "no_effect" and (data.get("intake") or result.get("kind") == "receipt"):
+        if kind == "no_effect" and (
+            data.get("intake")
+            or data.get("callback")
+            or data.get("field_updates")
+            or result.get("kind") == "receipt"
+        ):
             return "Uma operação ocorreu neste turno. Confira o comprovante."
         if kind == "operation" and not (
-            ("intake" in refs and data.get("intake"))
+            ("callback" in refs and data.get("callback"))
+            or ("field_updates" in refs and data.get("field_updates"))
+            or ("intake" in refs and data.get("intake"))
             or ("result" in refs and result.get("kind") == "receipt")
         ):
             return "Não há recibo de operação nem pedido aceito para essa afirmação."
@@ -332,13 +369,7 @@ def operational_error(vote, data):
             )
         ):
             return "Não há preço comprovado."
-        if kind == "callback_record" and not any(
-            e.get("kind") == "callback"
-            and e.get("subject") == "self"
-            and e.get("condition") is None
-            and e.get("when")
-            for e in data.get("reading", {}).get("events", [])
-        ):
+        if kind == "callback_record" and not data.get("callback"):
             return "Não há pedido de retorno registrável neste turno."
     if shown and not data.get("agenda"):
         return "Não há oferta de agenda própria."
@@ -418,14 +449,14 @@ def order_for(intake, events, message, facts, today):
     return order
 
 
-def _check(raw, sources):
+def _check(raw, sources, *, social=False):
     vote = Verdict.model_validate_json(raw)
     refs = set(vote.references)
     for claim in vote.claims:
         if not claim.references:
             raise ValueError("unproved_claim")
         refs.update(claim.references)
-    if not refs or not refs <= sources:
+    if not refs <= sources or (not refs and not (social and vote.approved and not vote.claims)):
         raise ValueError("audit_sources")
     ok = (
         not vote.suspend
@@ -482,6 +513,11 @@ def price_proof(vote, context, prices, actual):
     """
     if not actual:
         return []
+    quoted = vote.get("quoted")
+    if quoted is not None:
+        if len(set(quoted)) != len(quoted) or any(not 0 <= i < len(prices) for i in quoted):
+            raise ValueError("invalid_quote_reference")
+        prices = [prices[i] for i in quoted]
     primary = components(prices)
     extra = []
     for key in price_sources(vote):
@@ -594,6 +630,30 @@ def price_error(proposal, prices, refs, vote, evidence):
     return None
 
 
+def field_changes(events, refs, context):
+    """Only visible customer turns may supply an implicit personal value."""
+    definitions = {f["id"]: f for f in context.get("care_context", {}).get("fields", [])}
+    updates, sourced = {}, []
+    for idx, event in enumerate(events):
+        if event.subject != "self" or event.condition is not None or not event.value:
+            continue
+        if event.kind not in {"field", "preference", "temporary"}:
+            continue
+        field = definitions.get(event.field, {}) if event.kind == "field" else {}
+        if event.value not in event.quote and field.get("type") != "choice":
+            source = refs.get(event.value_source)
+            if not source or source["role"] != "user" or event.value not in source["content"]:
+                continue
+            if field.get("type") == "number" and event.value not in [
+                literal[0] for literal in _NUMBER.finditer(source["content"])
+            ]:
+                continue
+            sourced.append(idx)
+        if field.get("fill"):
+            updates[event.field] = event.value
+    return updates, sourced
+
+
 def converse(
     *,
     company,
@@ -658,7 +718,8 @@ def converse(
             can_book=bool(tools),
             can_record_external_request=bool(intake and not tools),
             can_record_callback_request=bool(tools or intake),
-            callback_precision="day" if tools or intake else None,
+            callback_precision="day_with_optional_time_preference" if tools or intake else None,
+            can_update_permitted_fields=bool(tools or intake),
             can_schedule_message=False,
             can_notify_customer=False,
             photos=False,
@@ -670,20 +731,22 @@ def converse(
     )
     audit_guide = AUDITOR
     if tools or intake:
-        callback = """
-O CRM permite anotar um retorno humano autorizado por dia, sem agendar uma
-mensagem nem garantir contato ou hora. Uma preferência é diferente de uma
-condição indispensável. A pendência de retorno e o pedido de conferência de
-agenda são independentes. Respeite as restrições e não prometa envio."""
-        guide += callback
+        crm_guide = """
+A ficha é atualizável nesta conversa nos campos de care_context com fill=true.
+O CRM pode anotar um retorno humano por dia, com preferência opcional de hora.
+Isso não agenda uma mensagem, não garante hora nem envio e independe da agenda.
+O servidor grava as atualizações autorizadas e a pendência junto com a resposta.
+O que você propuser registrar precisa coincidir com os eventos e a titular."""
+        guide += crm_guide
         audit_guide += (
-            callback
+            crm_guide
             + """
-callback_record identifica uma afirmação de que o pedido de retorno ficou ou
-ficará registrado neste turno. Exige evento callback atual, dia válido, sem
-condição pendente e sem restrições de edição ou contato. requires_staff reserva
-a edição a uma pessoa. O servidor exige a prova da tarefa antes da entrega.
-Se a proposta negar uma capacidade existente ou contrariar o evento, sinalize."""
+callback é o registro de retorno, field_updates o registro de campos, ambos
+atômicos com a entrega preparada. Cada um é prova para a proposta atual.
+Não dependem de receipt de agenda ou de intake. Se presentes, não permita
+negar a anotação. callback_record é uma afirmação de registro de retorno.
+Confira a titular, a origem de cada valor e a autorização contextual atual.
+Não permita que uma preferência se torne promessa de contato."""
         )
     if intake and not tools:
         context["human_reception"] = {
@@ -795,7 +858,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         if write:
             agenda52.validate_scope(plan.events, job.op, job.services)
             names = {
-                e.value for e in plan.events if e.kind == "introduction" and e.subject == "self"
+                e.value
+                for e in plan.events
+                if e.kind == "introduction" and e.subject == "self" and e.condition is None
             }
             if names and (len(names) > 1 or not crm52.valid_name(next(iter(names)))):
                 raise ValueError("identity_conflict")
@@ -808,12 +873,16 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             and not any(
                 e.kind == "introduction"
                 and e.subject == "self"
+                and e.condition is None
                 and e.value == job.name
                 and job.name in e.quote
                 for e in plan.events
             )
         ):
             raise ValueError("name_origin")
+        fields, sourced = field_changes(plan.events, refs, context)
+        if sourced:
+            row["sourced_values"] = sourced
         prices = calculate(plan.groups, context)
         order = order_for(check, plan.events, message, context, now.date())
         if prices:
@@ -824,11 +893,17 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             {k: v for k, v in reading.items() if k != "shown"},
             events=[{**event, "quote": "customer"} for event in reading["events"]],
         )
+        callback_plan = crm52.callback_plan(plan.events, context, now.date())
         data = dict(context, prices=prices, reading=bound, intake=order)
+        if callback_plan:
+            data["callback"] = callback_plan
+        if fields:
+            data["field_updates"] = fields
         if job and not write:
             proof = tools.execute(job, False)
             if not proof:
                 raise GenerationFailure("superseded")
+            agenda52.bind_identity(proof, plan.events)
             row["evidence"]["agenda_proof"] = proof
             data["result"] = {k: v for k, v in proof.items() if k != "saved"}
         continuation = bool(job or not plan.message.strip())
@@ -848,7 +923,16 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 k: v for k, v in bound.items() if k not in ("message", "shown")
             }
             vote, used = _check(
-                ask(stage, "audit52", Verdict, audit_guide, audit_data), evidence_keys(audit_data)
+                ask(stage, "audit52", Verdict, audit_guide, audit_data),
+                evidence_keys(audit_data),
+                social=not (
+                    job
+                    or order
+                    or prices
+                    or plan.events
+                    or answer.shown
+                    or amounts(answer.message) != []
+                ),
             )
             row[stage] = vote
             if not current():
@@ -868,6 +952,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 bound = dict(refs=reading["refs"], events=[])
                 data.update(reading=bound, intake=None, effects_denied=True)
                 data.pop("result", None)
+                data.pop("callback", None)
+                data.pop("field_updates", None)
                 issue = "Nenhum efeito autorizado. Responda sem agir. " + (issue or "")
             if not planning and vote["approved"]:
                 # A calculation is a tool result. Only a price actually communicated
@@ -899,6 +985,11 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                         )
                         break
                     row.update(status="approved", final=answer.message, shown=answer.shown)
+                    if not row.get("effects_denied"):
+                        if any(e.kind == "callback" for e in plan.events):
+                            row["callback_plan"] = callback_plan
+                        if fields:
+                            row["field_updates"] = fields
                     roles = (vote.get("budget") or {}).get("roles")
                     if proven and (not roles or "price" in roles) and not row.get("effects_denied"):
                         row["evidence"]["prices"] = proven
@@ -921,10 +1012,11 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 row["evidence"]["agenda_proof"] = proof
                 data["result"] = {k: v for k, v in proof.items() if k != "saved"}
             row["continuation"] = continuation
+            repair_type = Recalculation if issue and prices and not (job or order) else Answer
             raw = ask(
                 "correction",
                 "answer52",
-                Answer,
+                repair_type,
                 CONTINUE,
                 dict(data, feedback=issue, voice=voice, draft=plan.message if issue else None),
                 turns,
@@ -933,9 +1025,16 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 final = json.loads(raw)
                 if isinstance(final, dict):
                     final.setdefault("shown", [])
-                answer = Answer.model_validate(final)
+                repaired = repair_type.model_validate(final)
             else:
-                answer = Answer.model_validate_json(raw)
+                repaired = repair_type.model_validate_json(raw)
+            if isinstance(repaired, Recalculation) and repaired.revised_groups:
+                row["recalculation"] = repaired.revised_groups
+                prices = calculate(repaired.revised_groups, context)
+                data["prices"] = prices
+                bound = dict(bound, groups=repaired.revised_groups)
+                data["reading"] = bound
+            answer = Answer(message=repaired.message, shown=repaired.shown)
             row.update(correction=answer.message, proposed_options=answer.shown)
     except (TimeoutError, GenerationTimeout):
         row["status"] = "timeout"

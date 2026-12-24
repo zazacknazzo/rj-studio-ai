@@ -280,3 +280,25 @@ estimados. A autorização pessoal segue isolada.
     git rev-parse HEAD '@{u}'
     git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_crm52.py tests/test_luna_review52.py
+
+## CP13 · efeitos propostos e confirmados
+
+Ponta bc44a090ac9f952851d21ca1e9ba48eb6b1484f8, divergência 0/0.
+[Jornada própria e externa](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8042468826)
+completa, mas [amostra C](../evidence/52/amostra-c.md) e
+[regressão B](../evidence/52/regressao-b-cp12.md) reprovadas. A leitura
+da correção de um campo pessoal estava certa e o estado persistido errado.
+Revisar divergências de agenda, retornos e preço também após a aprovação da
+fala. [Contratos atualizados](../decisions/0048-continuidade.md). D permanece
+reservada. Sem mudança remota fora do PR.
+
+Até aqui foram 481 chamadas, R$ 50,239488 reservados, R$ 2,637420 em tokens.
+O proprietário ampliou o teto preventivo conjunto dos ensaios para R$ 100.
+A autorização pessoal é separada, segue em R$ 10 e exige confirmação ao iniciar.
+A tela da instalação isolada mostrou zero chamadas pessoais em bc44a09.
+Para a próxima ponta conferir testes, CI, estado por turno e uso acumulado
+nos comentários do PR, sem trocar a revisão avaliada por um commit documental.
+
+    git rev-parse HEAD '@{u}'
+    git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_*52.py

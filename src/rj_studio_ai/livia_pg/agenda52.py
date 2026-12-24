@@ -76,7 +76,15 @@ ou check_confirm. Estes apenas consultam. A ação é da visita inteira.
 Só book/reschedule/cancel/confirm gravam, para self, com autorização atual
 inequívoca da opção inteira já entregue. Informe offer=id da opção em offers,
 a composição completa, condition=null e consent=mensagem atual inteira literal.
-name é só o nome completo declarado agora, literal e em introduction.
+agenda.identity informa se já há identificação suficiente. Se name_required=false,
+a ficha já resolve a identificação. Não peça o nome de novo sem conflito real.
+Após a consulta, result.needs_name considera também a identificação desta mensagem.
+Numa autorização atual inequívoca, use a operação correspondente. Repetir uma oferta
+ou registrar uma escolha no CRM não executa a operação. O servidor usa a identidade
+vinculada. Deixe name=null salvo nome completo declarado agora em introduction.
+offers reúne as opções entregues e ainda válidas da mesma consulta, mesmo que a
+última fala tenha retomado só parte delas. last_shown indica esse último subconjunto.
+O histórico resolve a referência. A simples retomada não renova autorização.
 pending_name identifica a opção já autorizada que aguarda só a identificação.
 A confirmação atual desse nome pela própria titular pode completar a mesma reserva,
 sem mudar o que foi autorizado. Uma escolha de preferência
@@ -84,6 +92,25 @@ ou uma consulta não autorizam gravar. Falhas ou conflitos da ferramenta não di
 nada sobre o que a cliente entendeu. Apenas receipt comprova uma operação.
 Não exponha identificadores nem dados internos.
 """
+
+
+def bind_identity(proof, events):
+    """A valid self-introduction can accompany a search before CRM reconciliation."""
+    from . import crm52
+
+    if proof.get("kind") == "options" and proof.get("needs_name"):
+        names = {
+            e.value
+            for e in events
+            if e.kind == "introduction"
+            and e.subject == "self"
+            and e.condition is None
+            and crm52.valid_name(e.value)
+            and e.value in e.quote
+        }
+        if len(names) == 1:
+            proof.update(needs_name=False, identity_source="current_introduction")
+    return proof
 
 
 def _ref(item):
@@ -200,8 +227,12 @@ class _Calendar(CaptureTurn):
 
     def delivered(self):
         valid = self.valid(self.previous)
-        keys = self.previous.get("shown") or self.previous.get("retained", [])
-        return {key: valid[key] for key in keys if key in valid}
+        shown = self.previous.get("shown") or []
+        retained = self.previous.get("retained") or []
+        delivered = set(shown) | set(retained)
+        # JSONB object order does not carry the order presented to the customer.
+        keys = self.previous.get("offer_order") or [*shown, *retained]
+        return {key: valid[key] for key in keys if key in delivered and key in valid}
 
     def available(self, entries):
         """An old offer can identify a choice even after somebody takes its slot.
@@ -234,15 +265,24 @@ class _Calendar(CaptureTurn):
         ]
 
     def public(self):
+        from . import crm52
+
         offered = self.available(self.delivered())
+        name = self.declared()
         return dict(
             today=self.today,
             weekday=date.fromisoformat(self.today).isoweekday(),
             now=_clock(self.view["now"]),
-            identified=bool(self.declared()),
+            identified=bool(name),
+            identity=dict(
+                full_name_on_file=crm52.valid_name(name),
+                name_required=not bool(name),
+                source="linked_customer" if self.customer else "declared_contact" if name else None,
+            ),
             team=self.team(),
             visits=self.visits(),
             offers=[entry["public"] for entry in offered.values()],
+            last_shown=[key for key in self.previous.get("shown", []) if key in offered],
             pending_name=next((key for key, e in offered.items() if e.get("pending_name")), None),
             retained=bool(self.previous.get("retained")),
         )
@@ -255,6 +295,7 @@ class _Calendar(CaptureTurn):
             options52=entries,
             shown=shown or [],
             retained=retained or [],
+            offer_order=list(entries) if retained else [],
             versions=self.versions([entry["command"] for entry in entries.values()]),
         )
 
@@ -262,7 +303,12 @@ class _Calendar(CaptureTurn):
         if request.op == "list":
             if request.subject != "self":
                 return dict(kind="restricted")
-            return self.remember(dict(kind="list", visits=self.visits()))
+            proof = dict(kind="list", visits=self.visits())
+            # Reading existing visits is not a new availability search.
+            available = self.available(self.delivered())
+            if available:
+                return self.keep(proof, available, retained=list(available))
+            return self.remember(proof)
         target = None
         if request.visit is not None:
             if request.subject != "self":
@@ -645,11 +691,15 @@ def carry(store, claim, current, shown, cited=None):
             if not set(shown).issubset(available):
                 return False
             if not state:
-                if shown:
-                    cal.keep(None, {k: available[k] for k in shown}, shown=shown)
-                elif available:
-                    # An interruption cannot extend an offer's original expiry.
-                    cal.keep(None, available, retained=list(available))
+                if available:
+                    # Only previously delivered entries reach this branch. Repeating
+                    # a subset neither withdraws the rest nor extends their expiry.
+                    cal.keep(
+                        None,
+                        available,
+                        shown=shown,
+                        retained=[k for k in available if k not in shown],
+                    )
                 elif guard:
                     cal.remember(None)
                 else:

@@ -454,7 +454,7 @@ def test_callback_confirmation_requires_an_open_task_before_reply(box, monkeypat
     assert not box.active() and not box.callbacks()
     ok = _claimed(box, event)
     assert ok["status"] == "approved" and ok["final"]
-    assert ok["crm"]["callback_record"] == [dict(service="cut", due=due)]
+    assert ok["crm"]["callback_record"] == [dict(service="cut", due=due, preferred_time=None)]
     with box.store._connect() as db:
         # No desktop read or lazy queue refresh has happened yet.
         (task,) = db.execute("SELECT body FROM care_tasks WHERE body->>'kind'='return'").fetchone()
@@ -477,7 +477,7 @@ def test_callback_confirmation_requires_an_open_task_before_reply(box, monkeypat
 def test_callback_receipt_is_atomic_and_respects_manual_work(box):
     due = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
     ok = _claimed(box, change("callback", when=due))
-    assert ok["crm"]["callback_record"] == [dict(service=None, due=due)]
+    assert ok["crm"]["callback_record"] == [dict(service=None, due=due, preferred_time=None)]
     assert box.callbacks() == [due]
     box.turn("Deixa o retorno comigo", change("refuse"), change("query", "hair"))
     assert not box.callbacks()
@@ -499,3 +499,119 @@ def test_callback_receipt_is_atomic_and_respects_manual_work(box):
         assert not db.execute(
             "SELECT 1 FROM care_memory WHERE customer=?", (box.person,)
         ).fetchone()
+
+
+@pytest.mark.parametrize("service", [None, "cut"])
+def test_preferred_callback_hour_is_optional_and_revocable(box, service):
+    due = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+    event = change("callback", service, when=due)
+    initial = _claimed(box, event)
+    assert initial["status"] == "approved" and box.callbacks() == [due]
+    row = box.receive(
+        "Minha preferência seria um quarto depois das dez", dict(event, value="10:15")
+    )
+    expected = [dict(service=service, due=due, preferred_time="10:15")]
+    row.update(callback_plan=expected, final="Essa é a sugestão de hora.")
+    result = box.apply()
+    assert result["status"] == "approved"
+    assert result["crm"]["callback_record"] == expected
+    assert box.callbacks() == [due]
+    tasks = box.desk.state()["queue"]["items"]
+    opened = [t for t in tasks if t["kind"] == "return" and t["status"] == "open"]
+    assert len(opened) == 1 and "Horário sugerido 10:15" in opened[0]["action"]
+    box.receive("Não me procurem depois", change("refuse"))
+    care = box.args["facts"]["care_context"]
+    target = care["interests"][0] if service else care["generic"]
+    assert target["preferred_time"] == "10:15"
+    assert not box.callbacks()
+    box.apply()
+    assert not box.callbacks()
+    box.receive("Obrigada")
+    assert "10:15" not in str(box.args["facts"].get("care_context"))
+    box.apply()
+    assert not box.callbacks()
+
+
+def test_callback_plan_checks_capability_owner_time_and_overlap():
+    now = datetime.now(UTC).date()
+    due = (now + timedelta(days=2)).isoformat()
+    context = {
+        "capabilities": {"can_record_callback_request": True},
+        "service:cut": dict(id="cut", availability="available"),
+        "service:shape": dict(id="shape", availability="consult"),
+    }
+
+    def plan(*events):
+        entries = [crm52.Event.model_validate(dict(e, quote="agora")) for e in events]
+        return crm52.callback_plan(entries, context, now)
+
+    event = change("callback", "cut", when=due, value="08:30")
+    assert plan(event) == [dict(service="cut", due=due, preferred_time="08:30")]
+    assert plan(dict(event, service=None, value=None)) == [
+        dict(service=None, due=due, preferred_time=None)
+    ]
+    for value in ("", "8:30", "24:00", "16:60", "12:30:00", "contato privado", "10:30Z"):
+        assert plan(dict(event, value=value)) is None
+    for override in [
+        dict(when=None),
+        dict(when="2025-01-32"),
+        dict(when=(now - timedelta(days=1)).isoformat()),
+        dict(subject="other"),
+        dict(service="missing"),
+        dict(condition="somente nesse horário"),
+    ]:
+        assert plan(event | override) is None
+    assert plan(event, change("refuse")) is None
+    assert plan(event, change("uncertain", "cut", condition="se puder")) is None
+    assert plan(event, change("refuse", "shape")) == plan(event)
+    assert plan(event, dict(event, value="09:00")) is None
+    context["care_context"] = dict(interests=[dict(service="cut", requires_staff=True)])
+    assert plan(event) is None
+    context["capabilities"]["can_record_callback_request"] = False
+    assert plan(dict(event, service=None)) is None
+
+
+def test_callback_plan_must_match_all_receipts_without_spoken_claim(box):
+    due = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+    events = [change("callback", k, when=due, value="13:00") for k in ("cut", "hair")]
+    expected = [dict(service=e["service"], due=due, preferred_time="13:00") for e in events]
+    for plan in (expected[:1], [expected[0], dict(expected[1], preferred_time="12:00")]):
+        row = box.receive("Por volta das treze para os dois", *events)
+        row.update(callback_plan=plan, final="Certo.")
+        result = box.apply()
+        assert result["validation"] == "callback_unverified" and not result["final"]
+        assert not box.active() and not box.callbacks()
+    row = box.receive("Para os dois assuntos", *events)
+    row.update(callback_plan=expected, final="Combinado.")
+    assert box.apply()["crm"]["callback_record"] == expected
+    assert box.callbacks() == [due, due]
+    result = _claimed(box, dict(events[0], value="13:00 · informação privada"))
+    assert result["status"] == "review" and not box.callbacks()
+    assert "informação privada" not in str(box.desk.state()["queue"])
+
+
+def test_authorized_historical_value_and_transactional_field_receipt(box):
+    from rj_studio_ai.livia_pg import dialogue
+
+    amount = field(box.desk, "Quantidade", "number")
+    earlier = "São 125 gramas e a outra opção é 95."
+    box.turn(earlier, change("field", field=amount, value="125"))
+    correction = "A minha é a menor."
+    event = change("field", field=amount, value="95", value_source="h0")
+    incoming = box.receive(correction, event, history=[earlier])
+    changes = [crm52.Event.model_validate(e) for e in incoming["events"]]
+    updates, sourced = dialogue.field_changes(
+        changes, {"h0": {"role": "user", "content": earlier}}, box.args["facts"]
+    )
+    assert updates == {amount: "95"} and sourced == [0]
+    incoming.update(
+        field_updates=updates, sourced_values=sourced, events=[e.model_dump() for e in changes]
+    )
+    assert box.apply()["status"] == "approved"
+    with box.store._connect() as db:
+        assert memory.values(db, box.person) == {amount: "95"}
+    row = box.receive("Volta para a outra.", dict(event, value="125"))
+    row.update(field_updates={amount: "125"}, sourced_values=[])
+    assert box.apply()["validation"] == "field_unverified" and not row.get("final")
+    with box.store._connect() as db:
+        assert memory.values(db, box.person) == {amount: "95"}

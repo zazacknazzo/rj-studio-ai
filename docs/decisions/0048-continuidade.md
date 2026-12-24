@@ -96,3 +96,29 @@ recalcula a diferença de um total exato em centavos e conserva apenas os
 preços comerciais comprovados. Não se pode deduzir saldo exato de preço
 variável. Se a prova não fechar, permanece a possibilidade de reparo limitado
 do texto. A aplicação não classifica o assunto pela presença de números.
+
+### Escopo do reparo e fontes da ficha
+
+Após a avaliação em bc44a09, o servidor passa a mostrar os efeitos propostos
+do CRM aos dois papéis antes da aprovação. Um retorno inclui data e pode conter
+uma preferência de hora anotada pela equipe. Não há envio agendado. Uma
+oportunidade controlada pela equipe requer edição humana. A afirmação de
+registro depende da gravação e releitura da tarefa. Uma incerteza mantém
+o bloqueio mesmo quando acompanhada de uma condição. Os campos configurados
+com permissão de preenchimento também têm pós-condição verificada na transação.
+A fonte do valor pode ser uma fala anterior da própria cliente dentro do
+histórico autorizado. A mudança em si exige manifestação atual e validação.
+Permanecem o bloqueio por revogação, o vínculo à titular, as opções configuradas
+e a prioridade da edição humana. A fonte nunca é uma fala do assistente.
+
+Uma consulta pode expor várias alternativas. Retomar parte de uma oferta
+válida não elimina as demais opções já entregues daquela consulta e não
+prolonga seu prazo. Uma nova pesquisa estabelece uma nova oferta. O estado de
+identificação é explícito, sem ecoar o nome privado no retrato da agenda.
+
+Para a calculadora, o segundo Luna pode apontar as cestas que apareceram na
+fala e a ordem. O reparo de preço permite corrigir a composição do cálculo,
+sem alterar efeitos comerciais nem comandar operações. A conta é refeita e
+auditada dentro das quatro chamadas. O diário preserva a leitura original.
+Permitir cálculos omitidos evita obrigar a recepcionista a expor todos os
+cenários comparados. Exigir a verificação aritmética protege os valores.
