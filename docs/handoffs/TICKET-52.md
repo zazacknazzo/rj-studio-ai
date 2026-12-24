@@ -207,3 +207,23 @@ no PR. Nenhum saldo da instalação pessoal foi usado.
     git rev-parse HEAD '@{u}'
     git rev-list --left-right --count 'HEAD...@{u}'
     .venv/bin/python -m pytest -ra tests/test_luna_review52.py tests/test_scope52.py tests/test_gallery52.py tests/test_openai*.py
+
+## CP10 · uma operação negada não exige silêncio
+
+Ponta f0b15753dcb5c6de29f92bc858cc2623038ee91b conferida, 0/0.
+[Retenções nos dois modos](../evidence/52/central-cp9.md). A própria
+barrou uma escrita ambígua antes da ferramenta, porém encerrou o diálogo
+sem responder à pergunta da cliente. Na externa houve nova retenção após
+reparo que perdeu a composição. Reduzimos a orientação ao auditor e
+separamos o veto da operação da possibilidade de corrigir apenas a fala.
+[ADR](../decisions/0048-continuidade.md). As filas B da candidata anterior
+foram encerradas sem mensagens. A base ainda não recebeu essas conversas.
+
+217 chamadas nos laboratórios encerrados, R$ 22,665216 em reservas e
+R$ 1,211172 estimados. Sem uso pessoal. Localizar a revisão avaliada e o
+estado de cada teste no PR. Sem aceite automático. Preservar os resultados
+negativos mesmo se uma versão posterior resolver o mesmo caso.
+
+    git rev-parse HEAD '@{u}'
+    git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_agenda52.py tests/test_luna_review52.py

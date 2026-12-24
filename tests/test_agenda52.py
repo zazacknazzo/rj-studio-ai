@@ -658,7 +658,8 @@ def test_calendar_and_authorization_boundaries(tmp_path, exchange, monkeypatch):
             job=request("book", consent=call, offer=offered.state["shown"][0]),
             authorized=False,
         )
-        assert not denial.row["audit"]["authorized"] and not denial.row["reaudit"]
+        assert not denial.row["audit"]["authorized"] and denial.row["effects_denied"]
+        assert not denial.row["reaudit"]["approved"] and not denial.row["final"]
         assert not d.agenda()["visits"] and not d.agenda()["customers"]
 
 

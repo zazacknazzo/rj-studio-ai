@@ -233,10 +233,12 @@ def test_rejected_confirmation_does_not_repeat_an_action():
     row, _ = run(
         plan,
         vote("customer", issue="Faltou autorização.", authorized=False),
+        repair=answer("Já reservei."),
+        again=vote("customer", issue="A operação foi negada."),
         tools=calendar,
         message=message,
     )
-    assert not calendar.calls and not row["final"]
+    assert not calendar.calls and not row["final"] and row["effects_denied"]
 
 
 def test_no_extra_service_inside_a_valid_request():
@@ -589,10 +591,8 @@ def test_only_actionable_tools_describe_selection_fields():
     assert "shown" in choices["instructions"]
 
 
-@pytest.mark.parametrize(
-    "kind,editable", [("choose", True), ("callback", False), ("introduction", False)]
-)
-def test_refusal_to_authorize_never_turns_into_contact_or_identity(kind, editable):
+@pytest.mark.parametrize("kind", ["choose", "callback", "introduction"])
+def test_refusal_to_authorize_never_turns_into_contact_or_identity(kind):
     delta = dict(
         kind=kind,
         quote=CURRENT,
@@ -609,5 +609,6 @@ def test_refusal_to_authorize_never_turns_into_contact_or_identity(kind, editabl
         repair=answer("Qual período?"),
         again=vote("customer"),
     )
-    assert bool(row["final"]) == editable
-    assert ("correction" in calls) == editable
+    assert row["final"] and row["effects_denied"]
+    assert data(calls["reaudit"])["reading"]["events"] == []
+    assert not row.get("appointment") and not row.get("quote")

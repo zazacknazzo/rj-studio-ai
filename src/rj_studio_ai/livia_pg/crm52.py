@@ -7,7 +7,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from datetime import date, datetime
 from time import perf_counter
-from typing import Literal, get_args
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -45,15 +45,6 @@ class Event(BaseModel):
     condition: str | None
     field: str | None
     value: str | None
-
-
-# Only reversible expressions of commercial interest can be reassessed after a
-# speech veto. Unrecognized additions to the contract remain protected by default.
-PROTECTED_CHANGES = frozenset(get_args(Event.model_fields["kind"].annotation)) - {
-    "interest",
-    "query",
-    "choose",
-}
 
 
 GUIDE = """events registra só mudanças da ficha e do pedido. [] é normal. Use null onde
@@ -434,8 +425,10 @@ def reconcile(store, db, inbound, row):
         return
     services = catalog(store.profile.edition)
     vote = row.get("reaudit") or row.get("audit") or {}
-    approved = row["status"] == "approved" and all(
-        vote.get(key) is True for key in ("approved", "authorized", "coherent")
+    approved = (
+        not row.get("effects_denied")
+        and row["status"] == "approved"
+        and all(vote.get(key) is True for key in ("approved", "authorized", "coherent"))
     )
     events = []
     complete = isinstance(row["events"], list)

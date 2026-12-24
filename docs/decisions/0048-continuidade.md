@@ -57,3 +57,13 @@ referência usada para comprovar uma frase não concede autorização. O modelo
 também recebe a capacidade de conferência humana separada da capacidade da
 assistente. A falta de acesso da assistente não retira essa capacidade da
 equipe. Nenhum dos dois papéis ganha acesso ao Salon Soft ou a envios.
+
+A recusa de ação não precisa encerrar uma conversa. O contrato foi
+simplificado após f0b1575. Se a auditoria reprovar o plano, nenhum comando
+é executado. Sem risco, suspensão ou bloqueio de contato, o autor pode
+responder sobre o que é conhecido dentro da mesma janela de reparo.
+A segunda proposta não carrega operação ou eventos graváveis. A reconciliação
+impede novos efeitos e mantém restrições protetivas, ainda que a segunda
+auditoria aprove a fala. As duas decisões ficam registradas. Nenhuma
+autorização é restaurada. Isso substitui a distinção anterior por tipo de
+evento comercial para permitir ou impedir a correção de uma fala.
