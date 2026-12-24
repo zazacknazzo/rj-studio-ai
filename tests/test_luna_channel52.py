@@ -232,10 +232,26 @@ def test_assisted_uses_same_context_without_effects(salon, monkeypatch):
         events=[change("preference", field="tom", value="goiaba")],
     )
     enable(lab)
-    for idx, body in enumerate(["Quero falar com uma pessoa", "e na mão?"]):
+    # In contextual mode the first Luna interprets a request to take over.
+    # No phrase, including the one used here, can bypass that decision.
+    transfer = "Quero falar com uma pessoa"
+    lab.answers = [
+        (
+            "reading52",
+            dict(
+                refs=["customer"],
+                events=[change("handoff", quote=transfer)],
+                message="",
+                shown=[],
+                groups=[],
+                agenda=None,
+            ),
+        )
+    ]
+    for idx, body in enumerate([transfer, "e na mão?"]):
         assert post(lab, A, f"transfer-{idx}", body) == 204
         drain(lab, 1)
-    assert len(lab.sent) == 1 and len(lab.calls) == 2
+    assert len(lab.sent) == 1 and len(lab.calls) == 3 and not lab.answers
     (chat,) = api(lab)["chats"]
     person = chat["customer"]
     ref = chat["id"]
@@ -255,8 +271,8 @@ def test_assisted_uses_same_context_without_effects(salon, monkeypatch):
     assert lab.panel.post(API + "suggest", json=form(lab, ref)).json() == {"ready": True}
     preview = read(lab, conversation=ref)["suggestion"]
     assert preview["text"] == "Você quer o mesmo tom nas mãos?"
-    assert len(lab.calls) == 4 and len(lab.sent) == 1
-    assert "goiaba" in str(json.loads(lab.calls[2]["input"][0]["content"])["care_context"])
+    assert len(lab.calls) == 5 and len(lab.sent) == 1
+    assert "goiaba" in str(json.loads(lab.calls[3]["input"][0]["content"])["care_context"])
     with lab.state.store._connect() as db:
         assert not db.execute("SELECT 1 FROM crm_leads").fetchone()
         assert not db.execute("SELECT 1 FROM appointment_intakes").fetchone()
@@ -265,4 +281,4 @@ def test_assisted_uses_same_context_without_effects(salon, monkeypatch):
     api(lab, "memory", customer=person, action="delete", id=item["id"], version=item["version"])
     after = read(lab, conversation=ref)
     assert not after["suggestion"] and not after.get("suggestible")
-    assert len(lab.calls) == 4 and len(lab.sent) == 1
+    assert len(lab.calls) == 5 and len(lab.sent) == 1

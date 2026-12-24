@@ -207,8 +207,17 @@ Se houver erro, approved=false e issue descreve apenas o erro objetivo com evid�
 Senão approved=true e issue=null. Não inclua raciocínio."""
 
 
+def option_ids(data):
+    options = (data.get("agenda") or {}).get("offers", [])
+    result = data.get("result")
+    if result is not None:
+        options = result.get("options", [])
+    return [item["id"] for item in options if item.get("id")]
+
+
 def wire(name, model, guide, data, turns=()):
     # All untrusted text, including CRM notes, remains outside privileged instructions.
+    guide += "\nResponda em uma única mensagem final estruturada, sem mensagens intermediárias."
     payload = request(guide, [dict(role="user", content=encode(data)), *turns])
     schema = model.model_json_schema()
     payload["text"] = dict(format=dict(type="json_schema", name=name, strict=True, schema=schema))
@@ -228,10 +237,15 @@ def wire(name, model, guide, data, turns=()):
         schema["required"] = list(schema["properties"])
         for key in ["refs", "focus"]:
             schema["properties"][key]["items"]["enum"] = ["customer", *data["timeline"]]
-    if name == "answer52" and (data.get("result") or {}).get("kind") == "receipt":
-        # A receipt consumes an offer. It can never publish a selectable option.
-        schema["properties"].pop("shown")
-        schema["required"].remove("shown")
+    if name in ("reading52", "answer52"):
+        # Select only from capabilities the server can actually supply.
+        # No external schedule, calculation or receipt can mint a slot.
+        choices = option_ids(data)
+        if choices:
+            schema["properties"]["shown"]["items"]["enum"] = choices
+        else:
+            schema["properties"].pop("shown")
+            schema["required"].remove("shown")
     return payload
 
 
@@ -587,6 +601,8 @@ def converse(
         row["truncated"] = context.get("history_incomplete", False)
         raw = ask("generation", "reading52", schema, guide, private, turns)
         envelope = json.loads(raw)
+        if isinstance(envelope, dict) and not option_ids(private):
+            envelope.setdefault("shown", [])
         if isinstance(envelope, dict) and isinstance(envelope.get("events"), list):
             for delta in envelope["events"]:
                 if isinstance(delta, dict):
@@ -743,11 +759,14 @@ def converse(
                 dict(data, feedback=issue, voice=voice),
                 turns,
             )
-            if (data.get("result") or {}).get("kind") == "receipt":
-                answer = Answer.model_validate({**json.loads(raw), "shown": []})
+            if not option_ids(data):
+                final = json.loads(raw)
+                if isinstance(final, dict):
+                    final.setdefault("shown", [])
+                answer = Answer.model_validate(final)
             else:
                 answer = Answer.model_validate_json(raw)
-            row["correction"] = answer.message
+            row.update(correction=answer.message, proposed_options=answer.shown)
     except (TimeoutError, GenerationTimeout):
         row["status"] = "timeout"
     except GenerationFailure as error:

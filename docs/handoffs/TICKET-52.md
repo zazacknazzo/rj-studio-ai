@@ -134,3 +134,33 @@ jornada, estado e validade da autorização antes da próxima avaliação.
     git rev-parse HEAD '@{u}'
     git rev-list --left-right --count 'HEAD...@{u}'
     .venv/bin/python -m pytest -ra tests/test_luna_review52.py tests/test_scope52.py tests/test_gallery52.py
+
+## CP7 · opções disponíveis e saída única
+
+Ponta 39a71734e961bfc978971d96292c4517f76e1aa3 conferida 0/0. Nova
+[retenção real](../evidence/52/central-cp6.md). Na externa, o segundo Luna
+aprovou a cotação e o servidor barrou uma lista de ofertas sem agenda.
+Na própria, a segunda mensagem não veio com decisão única utilizável.
+Saídas de progresso não têm autoridade. Só aceitar mensagem final única,
+sem escolha por posição ou concatenação, rejeitar ambiguidade. A hipótese
+de múltiplas mensagens não está provada para as duas tentativas antigas.
+Não há registro de conteúdo privado do provedor. A nova via só pede
+identificadores de vagas quando existem escolhas concretas no turno.
+
+CI de dbf612f reprovou um teste de sugestão que ainda esperava a triagem
+de transferência por texto. Agora o dublê decide a transferência e o teste
+exige silêncio, ausência de efeitos e revogação. Os três testes do canal passaram localmente
+em 68,45 s. Nos outros ensaios de
+fronteira passaram 78 controles. A corrida offline ampla no Mac em
+desenvolvimento terminou com 3451 aprovados e 286 omitidos e uma falha
+no decodificador isolado de áudio. O Mac não tem prlimit. Não relaxar o
+isolamento. O job offline Linux de dbf612f passou.
+
+143 chamadas encerradas, R$ 14,936064 reservados e R$ 0,764184 estimados.
+As instâncias da base para B estão separadas e não receberam falas. Repetir
+o ensaio em revisão congelada, conservar todas as falhas e conferir CI.
+Sem ativação comercial, instalação pessoal nunca usada pelo ensaio.
+
+    git rev-parse HEAD '@{u}'
+    git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_luna_channel52.py

@@ -506,3 +506,42 @@ def test_repair_of_unauthorized_speech_never_materializes_an_intake():
     assert "intake" not in wires["correction"]["text"]["format"]["schema"]["properties"]
     stopped, attempts = run(draft, {**no, "suspend": True}, intake=True)
     assert not stopped["final"] and "correction" not in attempts
+
+
+def test_no_slot_field_without_a_selectable_calendar_result():
+    row, calls = run(
+        reading(intake=None),
+        vote("customer"),
+        intake=True,
+        repair={"message": "Quer combinar uma janela?"},
+        again=vote("customer"),
+    )
+    assert row["final"] and not row["shown"]
+    for key in ["generation", "correction"]:
+        assert "shown" not in calls[key]["text"]["format"]["schema"]["properties"]
+    options = {"result": {"kind": "options", "options": [{"id": "option-3"}]}}
+    schema = dialogue.wire("answer52", dialogue.Answer, "", options)["text"]["format"]["schema"]
+    assert schema["properties"]["shown"]["items"]["enum"] == ["option-3"]
+
+
+def test_a_single_explicit_terminal_message_never_means_last_text_wins():
+    from rj_studio_ai.providers.openai_contract import response_text
+
+    def message(phase):
+        return dict(type="message", phase=phase, content=[dict(type="output_text", text="{}")])
+
+    def envelope(*phases):
+        return dict(status="completed", output=list(map(message, phases)))
+
+    assert response_text(envelope("commentary", "final_answer"), final_only=True) == "{}"
+    for phases in [
+        ("commentary",),
+        ("final_answer", "final_answer"),
+        (None, None),
+        ("final_answer", "commentary"),
+        (None, "final_answer"),
+    ]:
+        with pytest.raises(ValueError):
+            response_text(envelope(*phases), final_only=True)
+    with pytest.raises(ValueError):
+        response_text(envelope("commentary", "final_answer"))

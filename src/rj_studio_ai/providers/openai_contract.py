@@ -344,13 +344,26 @@ def incomplete_reason(data):
     )
 
 
-def response_text(data):
+def response_text(data, *, final_only=False):
     if response_status(data) != "completed":
         raise ValueError("incomplete_output")
+    messages = [item for item in data["output"] if item["type"] == "message"]
+    if final_only and len(messages) > 1:
+        # An explicitly labelled progress message cannot be a decision.
+        # Never pick by position from two candidates or fall back to progress.
+        final = [item for item in messages if item.get("phase") == "final_answer"]
+        if (
+            len(final) != 1
+            or messages[-1] is not final[0]
+            or any(item.get("phase") != "commentary" for item in messages[:-1])
+        ):
+            raise ValueError("ambiguous_output")
+        messages = final
+    if final_only and any(item.get("phase") not in (None, "final_answer") for item in messages):
+        raise ValueError("nonfinal_output")
     texts = [
         part["text"]
-        for item in data["output"]
-        if item["type"] == "message"
+        for item in messages
         for part in item["content"]
         if part["type"] == "output_text"
     ]
