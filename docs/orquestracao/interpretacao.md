@@ -2,6 +2,18 @@
 
 [Contraprovas e 20 cenários](contraprovas-interpretacao.md) · [Atendimento](atendimento.md) · [Estado](estado.md) · [Próximos passos](proximos-passos.md)
 
+## Continuidade entre turnos
+
+**Direção vigente desde 24/12/2026 · [D28](decisoes.md) e [missão #52](https://github.com/zazacknazzo/rj-studio-ai/issues/52).** A interpretação integral cabe ao primeiro Luna. Isso inclui a referência implícita a um pedido anterior, as mudanças de objetivo, as preferências que continuam válidas e a forma de perguntar quando existe dúvida. O servidor fornece contexto, resolve a referência autorizada contra dados reais, consulta ferramentas, confere permissões e executa uma vez. O Luna 2 protege fatos, compromissos e coerência objetiva, sem escolher a voz da Lívia.
+
+**Por que a #51 falhou.** Em [3bb814f](estado.md#revisão-de-3bb814f), [a preparação da agenda](https://github.com/zazacknazzo/rj-studio-ai/blob/3bb814f8fed00824225fdb374b3e53d74d390e97/src/rj_studio_ai/livia_pg/turn.py#L262-L295) pode anteceder a interpretação do autor. A [busca por termos cadastrados](https://github.com/zazacknazzo/rj-studio-ai/blob/3bb814f8fed00824225fdb374b3e53d74d390e97/src/rj_studio_ai/livia_pg/agenda_catalog.py#L59-L73) reconhece os nomes oficiais de dois serviços, mas não recuperou o par para uma expressão informal no catálogo de teste. Uma [indicação de serviço ausente](https://github.com/zazacknazzo/rj-studio-ai/blob/3bb814f8fed00824225fdb374b3e53d74d390e97/src/rj_studio_ai/livia_pg/agenda_chat.py#L1379-L1410) chega à [orientação do autor](https://github.com/zazacknazzo/rj-studio-ai/blob/3bb814f8fed00824225fdb374b3e53d74d390e97/src/rj_studio_ai/livia_pg/luna.py#L457-L470). A cotação já identificara ambos. A auditoria factual deixou passar respostas verdadeiras que ignoravam o objetivo em curso. A leitura comercial posterior não recuperou a conversa para a cliente.
+
+**Critério de engenharia.** A busca pode sugerir itens. Não pode concluir sozinha que a cliente ainda precisa explicar o que deseja. O modelo usa a conversa e propõe serviços, pessoas, datas, restrições e operação. Conservar o vínculo com os turnos relevantes. Uma cotação anterior pode identificar o serviço sem autorizar uma reserva. Resolver no servidor intervalos, fuso, duração, preços, identidade, conflito de horário, consentimento e idempotência. Repetir a prova em agenda própria e solicitação com agenda externa, respeitando a autoridade de cada uma.
+
+**Como reprovar uma solução aparente.** Mudar as palavras e o catálogo sem mudar o objetivo. Depois manter a frase final e mudar o histórico para exigir outra ação. Comparar interpretação, pergunta feita, resultado das ferramentas, escrita e resposta. Uma nova lista de exemplos seria barata de incluir e falharia na próxima formulação inédita. A solução escolhida exige medir custo e latência do contexto e das ferramentas. Registrar falhas e falsos bloqueios, preservar os limites da operação e a reversão.
+
+## Histórico da investigação anterior à #51
+
 **Parecer do orquestrador em 23/12/2026.** Base [PR #50, revisão 6399d51](https://github.com/zazacknazzo/rj-studio-ai/blob/6399d51c90f601f1c65221023226b69de8c953ea/docs/handoffs/TICKET-49.md). A [missão #51](https://github.com/zazacknazzo/rj-studio-ai/issues/51) leva esta investigação à implementação em homologação, conforme a [D27](decisoes.md). São dois Lunas. A alternativa de uma inferência preparatória adicional discutida abaixo fica fora do escopo. A comparação começa em observação e prossegue com aplicação completa em cópia descartável. A publicação da missão não comprova a entrega nem autoriza gastos ou operação real.
 
 ## Recomendação

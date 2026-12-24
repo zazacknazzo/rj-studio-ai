@@ -1,10 +1,20 @@
-# Estado da Lívia em 23/12/2026
+# Estado da Lívia em 24/12/2026
 
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)
 
-**Missão publicada · [#51, atendimento extremamente natural com dois Lunas](https://github.com/zazacknazzo/rj-studio-ai/issues/51).** A implementação e a evidência nova estão pendentes. A revisão abaixo é a base de comparação.
+**Prioridade atual · [#52, continuidade da conversa com dois Lunas](https://github.com/zazacknazzo/rj-studio-ai/issues/52).** O proprietário reprovou a continuidade da candidata da #51. A correção está especificada para o executor do [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50). Implementação e nova avaliação pendentes. Ver [D28](decisoes.md), [diagnóstico](interpretacao.md#continuidade-entre-turnos) e [próxima ação](proximos-passos.md).
 
-**Base de trabalho.** [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49) aberto na revisão [6399d51](https://github.com/zazacknazzo/rj-studio-ai/commit/6399d51c90f601f1c65221023226b69de8c953ea), com [CI aprovada](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51481024772). Homologação privada. Próxima etapa em [reteste da candidata](proximos-passos.md#reteste-da-candidata-50).
+## Revisão de 3bb814f
+
+**Base conferida em 24/12.** [3bb814f](https://github.com/zazacknazzo/rj-studio-ai/commit/3bb814f8fed00824225fdb374b3e53d74d390e97) em `codex/livia-v2-integracao-operacional`, sobre `codex/livia-v2-crm-memoria` ([55ded52](https://github.com/zazacknazzo/rj-studio-ai/commit/55ded52fa4aa092180e7ce143e84ad2744092251)). [CI aprovada](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51618938702), [handoff #51](https://github.com/zazacknazzo/rj-studio-ai/blob/3bb814f8fed00824225fdb374b3e53d74d390e97/docs/handoffs/TICKET-51.md), [ADR 0047](https://github.com/zazacknazzo/rj-studio-ai/blob/3bb814f8fed00824225fdb374b3e53d74d390e97/docs/decisions/0047-interpretacao.md) e [evidências e limites](https://github.com/zazacknazzo/rj-studio-ai/blob/3bb814f8fed00824225fdb374b3e53d74d390e97/docs/evidence/51/README.md). Os ensaios pareados anteriores à ponta tiveram resoluções de 3/7 e 4/7 nas candidatas contra 4/7 e 5/7 nas bases correspondentes. Não atribuir essas taxas à revisão final.
+
+**Teste do proprietário na ponta.** Conversa privada com seis entradas, dois Lunas reais e agenda fictícia. O orquestrador conferiu as propostas, os pareceres e os resultados registrados. A passagem de cotação para agendamento perdeu serviços e dia. Três respostas inadequadas passaram sem correção. O teste isolado do reconhecimento literal reproduziu a divergência entre a expressão informal e os nomes cadastrados. A amostra comprova a falha e não mede sua frequência. Conversa e registros brutos permanecem privados.
+
+**Alcance.** A #52 mantém o Salon Soft oficial, a agenda própria em homologação e o contato real desligado. Sem verba transferida do teste pessoal e sem autorização de integração ou implantação do produto.
+
+## Referência anterior de 23/12
+
+A [#49](https://github.com/zazacknazzo/rj-studio-ai/issues/49) foi avaliada em [6399d51](https://github.com/zazacknazzo/rj-studio-ai/commit/6399d51c90f601f1c65221023226b69de8c953ea), com [CI aprovada](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51481024772). O histórico abaixo explica a origem da #51.
 
 ## Investigação sobre interpretação na V2
 
@@ -70,7 +80,7 @@ O ensaio com modelos reais incluiu mudanças de código. A repetição de rascun
 | [#47](https://github.com/zazacknazzo/rj-studio-ai/issues/47) → [PR #48](https://github.com/zazacknazzo/rj-studio-ai/pull/48) · [55ded52](https://github.com/zazacknazzo/rj-studio-ai/commit/55ded52fa4aa092180e7ce143e84ad2744092251) | `codex/livia-v2-crm-memoria` → `codex/livia-v2-agenda`. CP6, 7 commits adicionais | Inclui Agenda, Clientes, memória híbrida, oportunidades, fila e sugestão. Aguarda avaliação integrada. |
 | [#49](https://github.com/zazacknazzo/rj-studio-ai/issues/49) → [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) · [6399d51](https://github.com/zazacknazzo/rj-studio-ai/commit/6399d51c90f601f1c65221023226b69de8c953ea) | `codex/livia-v2-integracao-operacional` → `codex/livia-v2-crm-memoria` | [Matriz e roteiro](https://github.com/zazacknazzo/rj-studio-ai/blob/6399d51c90f601f1c65221023226b69de8c953ea/docs/evidence/operacao49/README.md) · [Limites](https://github.com/zazacknazzo/rj-studio-ai/blob/6399d51c90f601f1c65221023226b69de8c953ea/docs/evidence/operacao49/OPERACAO.md). Avaliação com perfil Recepção e transporte capturado. |
 
-**Dependência crítica.** Avaliar o produto completo na ponta de #50. Comparar cada PR com a própria base, na ordem #46, #48 e #50. Se houver autorização futura para integrar o produto, resolver a Agenda primeiro e conferir a base, o diff e a CI de cada sucessor. As missões #45, #47, #49 e #51 não autorizam merge nem produção.
+**Dependência crítica.** Avaliar o produto completo na ponta de #50. Comparar cada PR com a própria base, na ordem #46, #48 e #50. Se houver autorização futura para integrar o produto, resolver a Agenda primeiro e conferir a base, o diff e a CI de cada sucessor. As missões #45, #47, #49, #51 e #52 não autorizam merge nem produção.
 
 ## Evidências que permitem retomar
 

@@ -1,6 +1,6 @@
 # Como avaliar a Lívia em uma conversa
 
-[Início](README.md) · [Decisões D11–D14](decisoes.md) · [Serviços e Agenda](produto-v2.md) · [Canal](operacao.md)
+[Início](README.md) · [Decisões D11–D14 e D28](decisoes.md) · [Serviços e Agenda](produto-v2.md) · [Canal](operacao.md)
 
 **O teste de qualidade é o diálogo que a cliente recebe, incluindo o próximo turno.** A pessoa precisa sentir que foi ouvida, obter uma resposta útil e conseguir avançar quando quiser. Uma resposta factual pode ser comercialmente ruim.
 
@@ -30,10 +30,10 @@ Na avaliação de naturalidade, verificar se as perguntas ajudam aquela cliente.
 ## Como a Arquitetura C protege esse atendimento
 
 1. **Contexto.** Agrupar as mensagens do turno. Fixar empresa, pessoa, revisão publicada, capacidades reais, hora local, histórico com autoria e dados permitidos. As conversas de referência ensinam estilo. A fonte do preço é o catálogo publicado.
-2. **Luna 1.** Redige a mensagem inteira em texto livre. Pode propor dados operacionais separados quando o fluxo comportar. Evitar adicionar classificadores de intenção, frases obrigatórias, metas de perguntas, regex de venda ou uma estrutura editorial obrigatória por turno.
-3. **Luna 2.** Verifica alegações explícitas e implícitas contra fontes da mesma revisão e resultados reais. Diferencia respaldo, contradição e informação sem prova. Não reescreve nem avalia simpatia, gramática, estratégia ou persuasão.
+2. **Luna 1 · [direção da #52](https://github.com/zazacknazzo/rj-studio-ai/issues/52).** Interpreta o histórico e o turno atual, decide como ajudar e redige livremente. Uma resposta curta pode completar um pedido feito antes. Não deixar um filtro de palavras concluir que falta um serviço já entendido. Se a cliente corrigir um detalhe, manter os demais enquanto válidos. A agenda e o CRM precisam acompanhar essa leitura.
+3. **Luna 2.** Verifica alegações explícitas e implícitas contra fontes da mesma revisão e resultados reais. Na #52 também confere perdas de contexto demonstráveis, como perguntar por um dia já escolhido sem motivo. Um esclarecimento necessário diante de conflito não é erro. Não reescreve nem avalia simpatia, gramática, estratégia ou persuasão.
 4. **Software.** Confere identidade, escopo, coerência das fontes, valores e condições, soma em centavos, transações, autorização e recibos. Só uma operação verificada comprova uma ação. Preservar literalmente o texto aprovado. Revalidar o turno antes de entregar.
-5. **Falha.** Se o parecer factual vetar a proposta, cabe uma correção pelo autor e outra auditoria quando houver prazo, verba e permissão. Novo veto retém o texto. Truncamento comprovado segue o [procedimento de recuperação](../handoffs/TICKET-42.md). Nunca aceitar texto sem parecer válido por falta de tempo ou usar uma sugestão para contornar o veto.
+5. **Falha.** Se o parecer fundamentado vetar a proposta, cabe uma correção pelo autor e outra auditoria quando houver prazo, verba e permissão. Novo veto retém o texto. Truncamento comprovado segue o [procedimento de recuperação](../handoffs/TICKET-42.md). Nunca aceitar texto sem parecer válido por falta de tempo ou usar uma sugestão para contornar o veto.
 
 No caminho C registrado, ambos usam `gpt-6-luna`, esforço `low`, Responses API e `store=false` em pedidos distintos. Duas chamadas no caminho normal, no máximo quatro no turno previsto. Podem errar juntos. Não há juiz editorial, troca automática de modelo ou comparação A/B/C/D em produção. Reduzir custo sem perder qualidade é uma meta. Mudanças de modelo exigem evidência de ganho e análise de custo.
 

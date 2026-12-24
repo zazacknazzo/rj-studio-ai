@@ -1,16 +1,17 @@
 # Da V2 em homologação à operação do RJ Studio
 
-[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D27](decisoes.md) · [Riscos e controles](operacao.md)
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D28](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Prioridade · [missão #51](https://github.com/zazacknazzo/rj-studio-ai/issues/51) em continuidade ao PR #50.** Usar a [D27](decisoes.md) como referência. Implementar a interpretação pelo primeiro Luna, a auditoria exclusivamente factual pelo segundo e os controles do servidor. Demonstrar a conversa e seus efeitos no painel, com aprovação editorial da equipe em etapa separada.
+**Prioridade · [missão #52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** Partir do [teste reprovado de 3bb814f](estado.md#revisão-de-3bb814f) e da [D28](decisoes.md). O executor da branch de integração deve demonstrar que a passagem de cotação para agendamento conserva o pedido, inclusive quando mudam as palavras, o catálogo ou o histórico. Conferir a origem antes de escrever.
 
-**Homologação privada · [entrega #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49).** O [CP12](https://github.com/zazacknazzo/rj-studio-ai/blob/6399d51c90f601f1c65221023226b69de8c953ea/docs/handoffs/TICKET-49.md) passou pela [revisão independente](estado.md#revisão-de-6399d51). As rodadas anteriores não autorizam novo uso pago.
-
-A #49 termina com a candidata em PR e as provas de homologação. Registrar separadamente o que ainda depende de testes externos. O site, o acesso online e a entrada no RJ têm etapas próprias abaixo. As autorizações de #45 e #47 seguem limitadas à homologação.
+1. Reproduzir a divergência e rastrear todas as decisões sobre o significado da mensagem. Remover a dependência de regras linguísticas no caminho ativo, inclusive para CRM, memória e pendências.
+2. Demonstrar consulta, confirmação e efeito único no banco, além da alternativa com Salon Soft. Conferir recusas, mudanças, interrupções e ambiguidade real por turno.
+3. Congelar a candidata. Um revisor independente testa casos inéditos e diálogos adaptativos. Conferir a mesma revisão na CI, na avaliação com os dois Lunas e no atalho privado do Mac. Separar provas programadas de ensaios reais e aceite humano. Autorizações de teste pessoal não se transferem para o executor.
+4. Publicar a revisão e a reversão no handoff e no PR. O orquestrador verifica a evidência e o proprietário avalia a conversa livremente. As etapas de site, acesso online e produção permanecem separadas.
 
 ## Reteste da candidata 50
 
-**Plano de implementação da #51.** Priorizar a [prova de preço e sua passagem para o CRM](contraprovas-interpretacao.md#3-valor-informado-valor-aprovado-e-valor-registrado), os [20 casos de interesse e contato](contraprovas-interpretacao.md#1-uma-mesma-intenção-escrita-de-formas-diferentes) e o cálculo de “amanhã depois de 15h”. A seguir, [comparar a interpretação pelo primeiro Luna](interpretacao.md) em observação e demonstrar o fluxo completo em instalação descartável. Preservar a sequência de dois Lunas e medir os efeitos sobre naturalidade, custo, tempo e capacidade.
+**Regressões herdadas da #51.** Manter [provas de preço e CRM](contraprovas-interpretacao.md#3-valor-informado-valor-aprovado-e-valor-registrado), [20 casos de interesse e contato](contraprovas-interpretacao.md#1-uma-mesma-intenção-escrita-de-formas-diferentes) e interpretação de data relativa. Aplicar a [direção atual](interpretacao.md#continuidade-entre-turnos) ao reteste.
 
 1. Preservar os [três casos já corrigidos](estado.md#auditoria-da-candidata-50). Reproduzir no PostgreSQL as [novas contraprovas de recusa, retirada parcial e troca de serviço](estado.md#revisão-de-6399d51). Validar ficha e fila por turno, inclusive com negação depois do verbo, pergunta em outra frase, mensagem fracionada e reinício.
 2. Fixar o commit e rodar os testes de integração. Conferir que uma alteração de redação nunca repete uma ação. Comparar conversa, ficha, orçamentos, pendências e agenda após reentrega e reinício.
@@ -20,7 +21,7 @@ A #49 termina com a candidata em PR e as provas de homologação. Registrar sepa
 
 ### Naturalidade no atendimento
 
-Em 23/12, o proprietário reafirmou a prioridade da [D11 e da D12](decisoes.md). A experiência deve parecer uma conversa com uma boa recepcionista do RJ Studio no WhatsApp do início ao fim. O primeiro Luna escreve livremente, o segundo verifica fatos e o sistema controla as ações. Preservar consentimento, privacidade e exatidão.
+Em 23/12, o proprietário reafirmou a prioridade da [D11 e da D12](decisoes.md). A experiência deve parecer uma conversa com uma boa recepcionista do RJ Studio no WhatsApp do início ao fim. O primeiro Luna interpreta e escreve livremente, o segundo verifica fatos e coerência objetiva, e o sistema controla as ações. Preservar consentimento, privacidade e exatidão.
 
 **Critérios para o executor e a recepção**
 
