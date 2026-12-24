@@ -545,3 +545,28 @@ def test_a_single_explicit_terminal_message_never_means_last_text_wins():
             response_text(envelope(*phases), final_only=True)
     with pytest.raises(ValueError):
         response_text(envelope("commentary", "final_answer"))
+
+
+@pytest.mark.parametrize("matched", [None, False, True])
+def test_external_scope_is_a_separate_approval_from_prose_sources(matched):
+    message = "Por favor, confere o design para mim, pela manhã."
+    day = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+    change = dict(
+        kind="check_request",
+        service="iris",
+        subject="self",
+        quote=message,
+        when=None,
+        condition=None,
+        field=None,
+        value=None,
+    )
+    order = dict(services=["iris"], day=day, period="manhã", professional=None, consent=message)
+    draft = reading("A confirmação depende da equipe.", events=[change], intake=order)
+    yes = vote("customer", "human_reception", order_matches=matched)
+    row, wires = run(draft, yes, intake=True, message=message)
+    evidence = data(wires["audit"])
+    assert not evidence["capabilities"]["can_check_availability"]
+    assert evidence["human_reception"]["can_review_external_request"]
+    assert bool(row.get("appointment")) is (matched is True)
+    assert bool(row.get("final")) is (matched is True)

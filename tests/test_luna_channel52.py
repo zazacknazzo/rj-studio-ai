@@ -75,6 +75,7 @@ def configure(lab):
 def vote(*refs, **kwargs):
     return "audit52", dict(
         coherent=True,
+        order_matches=True if "intake" in refs else None,
         authorized=True,
         contact=True,
         claims=(

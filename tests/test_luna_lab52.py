@@ -50,6 +50,7 @@ def test_isolated_authority_is_immutable_for_the_conversation(tmp_path, monkeypa
             refs = ["customer"] + (["intake"] if data.get("intake") else [])
             answer = dict(
                 coherent=True,
+                order_matches=True if data.get("intake") else None,
                 authorized=True,
                 contact=True,
                 claims=[],

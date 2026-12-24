@@ -164,3 +164,23 @@ Sem ativação comercial, instalação pessoal nunca usada pelo ensaio.
     git rev-parse HEAD '@{u}'
     git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_luna_channel52.py
+
+## CP8 · autoridade da assistente e da equipe
+
+Ponta b60d10a31d3713707ad9924f855b55671b554d25 conferida 0/0.
+[Resultados](../evidence/52/central-cp7.md). Na própria os seis turnos
+foram aceitos. Cotação de R$ 90, três consultas sem gravação, escolha e
+pergunta condicional sem gravação, uma confirmação autorizada com recibo.
+Uma visita de dois serviços no CRM e na agenda. Na externa o auditor
+confundiu a equipe com a assistente. Isolamos as capacidades e a verificação
+da autorização. O pedido só segue se o escopo receber confirmação própria
+e a fala passar na auditoria. Sem permissão extra para o autor.
+
+Até aqui 171 chamadas, R$ 17,860608 em reservas e R$ 0,942432 estimados.
+Aplicativo do proprietário verificado em b60d10a sem envio. Atualizar a
+cópia pessoal pelo SHA definitivo sem reinicializar o banco nem os contadores.
+Ainda sem aceite. Conferir o PR para provas adicionais da revisão congelada.
+
+    git rev-parse HEAD '@{u}'
+    git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_luna_channel52.py tests/test_luna_lab52.py

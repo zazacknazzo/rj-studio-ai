@@ -49,3 +49,11 @@ alegação de conclusão. O servidor atrela os eventos à entrada atual, o
 histórico sustenta a referência, e a origem dos valores pessoais e as
 autorizações de operação continuam verificadas separadamente. A vigência da
 agenda também é verificada quando o autor retoma uma oferta sem nova pesquisa.
+
+Na agenda externa o registro e a mensagem são preparados em uma única
+transação. Uma decisão distinta do segundo Luna confirma se a composição,
+a pessoa, o dia e a preferência do pedido têm consentimento atual. Uma
+referência usada para comprovar uma frase não concede autorização. O modelo
+também recebe a capacidade de conferência humana separada da capacidade da
+assistente. A falta de acesso da assistente não retira essa capacidade da
+equipe. Nenhum dos dois papéis ganha acesso ao Salon Soft ou a envios.

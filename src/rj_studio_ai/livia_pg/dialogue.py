@@ -66,6 +66,7 @@ class Verdict(Record):
     authorized: bool
     contact: bool
     suspend: bool = False
+    order_matches: bool | None = None
     claims: list[Claim]
     references: list[str]
     issue: str | None
@@ -223,6 +224,10 @@ def wire(name, model, guide, data, turns=()):
     payload["text"] = dict(format=dict(type="json_schema", name=name, strict=True, schema=schema))
     if name == "audit52":
         schema["properties"]["suspend"].pop("default", None)
+        if data.get("intake"):
+            schema["properties"]["order_matches"] = {"type": "boolean"}
+        else:
+            schema["properties"].pop("order_matches")
         schema["required"] = list(schema["properties"])
         keys = sorted(evidence_keys(data))
         for field in [schema, schema["$defs"]["Claim"]]:
@@ -553,6 +558,22 @@ def converse(
         ),
         existing_request=pending_request,
     )
+    audit_guide = AUDITOR
+    if intake and not tools:
+        context["human_reception"] = {
+            "can_review_external_request": True,
+            "guarantees_slot_or_reply": False,
+            "pending_request_is_not_booking": True,
+        }
+        audit_guide += """
+capabilities delimita somente o acesso da assistente virtual. A equipe humana
+pode conferir pedidos na agenda externa conforme human_reception. Um pedido
+não prova vaga, reserva ou retorno. Assim como o texto, intake passa por você
+antes de ser gravado. O registro e a resposta serão feitos na mesma transação.
+Se houver intake, order_matches exige que a cliente tenha autorizado agora a
+conferência da composição, data, preferência e pessoa propostas. Verifique isso
+no diálogo mesmo se a fala não afirmar o registro. Vete se não corresponder.
+Para alegação de encaminhamento efetivo cite intake."""
     history = list(history)
     stamps = list(timestamps)
     focus = set(context.pop("focus", []))
@@ -680,7 +701,7 @@ def converse(
                 k: v for k, v in bound.items() if k not in ("message", "shown")
             }
             vote, used = _check(
-                ask(stage, "audit52", Verdict, AUDITOR, audit_data), evidence_keys(audit_data)
+                ask(stage, "audit52", Verdict, audit_guide, audit_data), evidence_keys(audit_data)
             )
             row[stage] = vote
             if not current():
@@ -710,8 +731,9 @@ def converse(
                 issue = operational_error(vote, checked) or price_error(
                     answer.message, proven, used, vote, checked
                 )
-                if order and "intake" not in used:
-                    issue = "Confira a prova do pedido para a equipe."
+                if order and vote.get("order_matches") is not True:
+                    row.update(status="review", validation="external_scope_unverified")
+                    break
                 if not answer.message.strip() or len(answer.message) > 4000:
                     issue = "Fala vazia ou acima do limite do canal."
                 if not issue:
