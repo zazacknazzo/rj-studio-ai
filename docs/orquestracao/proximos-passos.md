@@ -8,6 +8,8 @@ A #49 termina com a candidata em PR e as provas de homologação. Registrar sepa
 
 ## Reteste da candidata 50
 
+**Proposta após a investigação de 23/12.** Priorizar a [prova de preço e sua passagem para o CRM](contraprovas-interpretacao.md#3-valor-informado-valor-aprovado-e-valor-registrado), os [20 casos de interesse e contato](contraprovas-interpretacao.md#1-uma-mesma-intenção-escrita-de-formas-diferentes) e o cálculo de “amanhã depois de 15h”. A seguir, [comparar a interpretação pelo primeiro Luna](interpretacao.md) sem permitir que o experimento grave dados. Qualquer melhoria que dependa de mais chamadas exige medição de ganho, tempo, custo e capacidade. A proposta é para avaliação, sem autorização adicional de execução.
+
 1. Preservar os [três casos já corrigidos](estado.md#auditoria-da-candidata-50). Reproduzir no PostgreSQL as [novas contraprovas de recusa, retirada parcial e troca de serviço](estado.md#revisão-de-6399d51). Validar ficha e fila por turno, inclusive com negação depois do verbo, pergunta em outra frase, mensagem fracionada e reinício.
 2. Fixar o commit e rodar os testes de integração. Conferir que uma alteração de redação nunca repete uma ação. Comparar conversa, ficha, orçamentos, pendências e agenda após reentrega e reinício.
 3. Após autorização específica para novo uso pago, testar os dois Lunas em diálogos inéditos com saída capturada e avaliação humana da recepção. Separar resolução completa, naturalidade, fidelidade aos dados e encaminhamento correto. Se o código mudar, separar os resultados por revisão.
