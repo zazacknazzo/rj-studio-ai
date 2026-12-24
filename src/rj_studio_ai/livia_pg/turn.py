@@ -113,7 +113,7 @@ def inputs(snapshot, context, message, company, *, desk=None):
         facts=facts,
         history=history,
         timestamps=[
-            t.at.astimezone(ZoneInfo(zone)).strftime("%Y-%m-%d %H:%M") if t.at else None
+            t.at.astimezone(ZoneInfo(zone)).strftime("%Y-%m-%d %H:%M:%S.%f") if t.at else None
             for t in context.history
         ],
         message=message.body,
@@ -270,9 +270,19 @@ class StudioResponder(MessageResponder):
                     )
                     if scheduled:
                         from . import memory
-                        from .agenda_chat import prepare
+                        from .agenda_chat import Candidate, prepare, resolve
 
                         proof = prepare(store, claim, message, current)
+                        if isinstance(proof, Candidate):
+                            candidate = proof
+
+                            def decide(events):
+                                if deadline.work_budget() < 1:
+                                    return None
+                                return resolve(store, claim, message, current, candidate, events)
+
+                            kwargs["resolve_agenda"] = decide
+                            proof = candidate.proof
                         if proof:
                             kwargs["facts"]["agenda_proof"] = proof
                             care_snapshot = memory.enrich(store, claim.inbound_message_id, kwargs)
@@ -293,6 +303,12 @@ class StudioResponder(MessageResponder):
                 row.update(status="superseded", final=None)
             elif deadline.work_budget() <= 0:
                 row.update(status="timeout", final=None)
+            if care_snapshot:
+                row["care_snapshot"] = care_snapshot
+            if scheduled:
+                from .interpret import reconcile
+
+                reconcile(store, db, claim.inbound_message_id, row)
             result = None
             if row["final"] is not None:
                 result = self._complete_owned_reply(
@@ -305,8 +321,6 @@ class StudioResponder(MessageResponder):
                     reason = None
                 if not hold(db, claim, reason):
                     return None
-            if care_snapshot:
-                row["care_snapshot"] = care_snapshot
             if source == "real":
                 db.execute(
                     "UPDATE private_usage SET inputs=inputs+?, outputs=outputs+?",
@@ -315,6 +329,10 @@ class StudioResponder(MessageResponder):
                         sum(stage["output_tokens"] or 0 for stage in row["stages"]),
                     ),
                 )
+            if scheduled and row.get("quote"):
+                from .crm_leads import bind_quote
+
+                row["quote_binding"] = bind_quote(db, claim.inbound_message_id, row)
             db.execute(
                 "INSERT INTO private_turns VALUES(?,?,?,?,?,NULL)",
                 (claim.inbound_message_id, uuid4().hex, version, control, encode(row)),

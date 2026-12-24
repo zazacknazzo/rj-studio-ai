@@ -1,0 +1,242 @@
+"""Price coverage at the two-Luna boundary. The scripted auditor approves even lies."""
+
+import json
+
+import pytest
+
+from rj_studio_ai.livia_pg.luna import run_turn
+
+
+def service(name, kind="fixed", **price):
+    return dict(
+        id=name.lower(), name=name, availability="available", price=dict(kind=kind, **price)
+    )
+
+
+FACTS = {
+    "service:corte": service("Corte", cents=9000),
+    "service:escova": service("Escova", cents=6500),
+    "service:cor": service("Cor", "minimum", cents=12000),
+    "service:mega": service("Mega", "range", cents=30000, max_cents=45000),
+    "service:luzes": service("Luzes", "evaluation"),
+    "service:unhas": service(
+        "Unhas",
+        "variant",
+        variants=[
+            dict(id="gel", name="Gel", cents=8500),
+            dict(id="fibra", name="Fibra", cents=8500),
+        ],
+    ),
+}
+
+
+def turn(body, groups, refs, *, msg="Quanto fica o corte?", facts=FACTS, intake=True):
+    def call(stage, wire):
+        if stage in ("generation", "correction"):
+            if not intake:
+                return body, None
+            return json.dumps(
+                dict(valores="total", calculo=groups, pedido=None, message=body)
+            ), None
+        claims = []
+        if refs:
+            claims.append(
+                dict(
+                    category="preço",
+                    excerpt=body,
+                    references=refs,
+                    reason="Aprovação programada",
+                    status="supported",
+                )
+            )
+        return json.dumps(dict(company="Lab", version="1", approved=True, claims=claims)), None
+
+    return run_turn(
+        company="Lab",
+        version="1",
+        facts=facts,
+        history=[],
+        voice={},
+        message=msg,
+        call=call,
+        intake=intake,
+    )
+
+
+@pytest.mark.parametrize(
+    "price,groups,refs,expected",
+    [
+        ("90", [["corte"]], ["service:corte", "price_proof"], "approved"),
+        ("99", [["corte"]], ["service:corte", "price_proof"], "review"),
+        ("99", [], ["service:corte"], "review"),
+        ("99", [], [], "review"),
+        ("99", [], ["service:escova"], "review"),
+        ("65", [["escova"]], ["service:escova"], "review"),
+        ("90", [["corte"]], ["service:escova"], "review"),
+    ],
+)
+def test_empty_or_wrong_proof(price, groups, refs, expected):
+    row = turn(f"O corte custa R$ {price}.", groups, refs)
+    assert row["status"] == expected, (row["status"], row["final"])
+    assert len(row["stages"]) == (2 if expected == "approved" else 4)
+    if expected == "review":
+        assert row["final"] is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "O corte custa R$90,00.",
+        "Dá noventa reais. Quer que eu confira os horários?",
+        "Fica 90 reais.",
+        "Pra você, o corte sai por R$ 90 🙂",
+        "Noventa reais.",
+        "O corte custa noventa.",
+        "R$ 90!",
+    ],
+)
+@pytest.mark.parametrize("intake", [True, False])
+def test_price_language(body, intake):
+    row = turn(body, [["corte"]], ["service:corte"], intake=intake)
+    assert row["final"] == body
+    assert row["quote"][0]["total"] == 9000
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "O corte custa noventa e nove reais.",
+        "O corte fica noventa reais e vinte centavos.",
+        "O corte custa noventa e nove.",
+        "O corte custa 99.",
+        "O corte é 99.",
+        "O corte custa R$ 90,009.",
+        "Sai por R$ 99.",
+        "Fica R$ 99.",
+        "R$99",
+        "R$90 ou R$99.",
+        "O corte custa R$90 a 99.",
+        "Dois cortes por R$ 90.",
+        "O corte custa R$ 90 com 10% de desconto.",
+    ],
+)
+def test_price_can_never_be_justified_by_a_customer_budget(body):
+    row = turn(body, [], [], msg="Só tenho R$ 99. Quanto custa o corte?")
+    assert not row["final"]
+
+
+@pytest.mark.parametrize(
+    "body,ids,allowed",
+    [
+        ("A cor começa em R$120.", ["cor"], True),
+        ("A cor custa R$120.", ["cor"], False),
+        ("Mega de R$300 a R$450.", ["mega"], True),
+        ("Mega de R$300 a R$460.", ["mega"], False),
+        ("Mega de R$300.", ["mega"], False),
+        ("Mega, entre trezentos e quatrocentos e cinquenta reais.", ["mega"], True),
+        ("Unhas em gel sai por R$85.", ["gel"], True),
+        ("Unhas em fibra sai por R$85.", ["gel"], False),
+        ("O corte e a escova ficam R$155.", ["corte", "escova"], True),
+        ("Os dois cortes ficam R$180.", ["corte", "corte"], True),
+        ("Os dois cortes ficam R$90.", ["corte"], False),
+        ("O corte fica R$ 90 com 10% de desconto.", ["corte"], False),
+        ("O preço das luzes depende de avaliação.", [], True),
+        ("Luzes custam R$ 100.", ["luzes"], False),
+    ],
+)
+def test_qualified_prices(body, ids, allowed):
+    row = turn(
+        body,
+        [ids] if ids else [],
+        ["price_proof"] if ids and ids != ["luzes"] else ["service:luzes"],
+        msg="E esses?",
+    )
+    assert (row["final"] == body) is allowed
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Com o seu limite de R$ 99, como você quer priorizar?",
+        "Na outra empresa te passaram R$ 99, entendi.",
+    ],
+)
+def test_customer_comparison_is_not_an_offer(body):
+    row = turn(body, [], ["customer"], msg="O outro salão cobra R$99 e é o meu limite.")
+    assert row["final"] == body and not row.get("quote")
+
+
+def test_distinguish_discounted_option_and_its_actual_condition():
+    facts = {
+        "service:corte": service(
+            "Corte",
+            "variant",
+            variants=[
+                dict(id="normal", name="Cartão", cents=9000),
+                dict(id="pix", name="Pix", cents=8100, conditions="10% de desconto no Pix"),
+            ],
+        )
+    }
+    for body, ok in [
+        ("No Pix o corte fica R$ 81, com 10% de desconto.", True),
+        ("No cartão o corte fica R$ 81, com 10% de desconto.", False),
+        ("No Pix o corte fica R$ 81, com 20% de desconto.", False),
+    ]:
+        row = turn(body, [["pix"]], ["service:corte"], facts=facts)
+        assert (row["final"] == body) is ok
+
+
+@pytest.mark.parametrize(
+    "body, ok",
+    [
+        ("O corte fica R$90 e a escova R$65.", True),
+        ("O corte fica R$65 e a escova R$90.", False),
+    ],
+)
+def test_each_component_has_a_subject(body, ok):
+    row = turn(body, [["corte"], ["escova"]], ["service:corte", "service:escova"])
+    assert (row["final"] == body) is ok
+
+
+@pytest.mark.parametrize(
+    "body,groups",
+    [
+        ("O corte e a escova juntos ficam R$ 90.", [["corte"]]),
+        ("Corte e escova? Os dois ficam R$ 90.", [["corte"]]),
+        ("R$ 65 pelo corte. R$ 90 pela escova.", [["corte"], ["escova"]]),
+        ("O corte sai de graça.", []),
+        ("Te faço o corte por 99.", []),
+        ("Corte 99,00.", []),
+        ("O corte fica R$ 90 com dez por cento de desconto.", [["corte"]]),
+        ("O corte custa R$ 90 para duas pessoas.", [["corte"]]),
+        ("Corte R$90,00, luzes por 99.", [["corte"]]),
+        ("Corte fixo a partir de R$90.", [["corte"]]),
+        ("O corte sai por R$ 90 e a escova é cortesia.", [["corte"]]),
+    ],
+)
+def test_adversarial_review(body, groups):
+    row = turn(body, groups, ["price_proof"] if groups else [])
+    assert row["status"] == "review"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "O corte demora 40 minutos e a escova, 30.",
+        "Você prefere sair às 14:30 ou às 15:00?",
+        "Uma opção é manter seu comprimento e tirar só as pontas.",
+        "Você prefere um período ou dois horários exatos?",
+    ],
+)
+def test_non_monetary_numbers_are_not_offers(body):
+    assert turn(body, [], [])["final"] == body
+
+
+def test_free_is_published_and_value_first_is_allowed():
+    body = "O corte é cortesia."
+    row = turn(body, [], ["service:corte"], facts={"service:corte": service("Corte", "free")})
+    assert row["final"] == body and row["quote"][0]["total"] == 0
+    body = "R$ 90 pelo corte. R$ 65 pela escova."
+    assert turn(body, [["corte"], ["escova"]], ["price_proof"])["final"] == body
+    body = "O corte fica R$ 90 para cada uma."
+    assert turn(body, [["corte"]], ["service:corte"])["final"] == body

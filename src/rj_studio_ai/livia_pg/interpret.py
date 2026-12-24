@@ -17,6 +17,7 @@ class Observation(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     kind: Literal[
         "interest",
+        "objection",
         "withdraw",
         "callback",
         "refuse",
@@ -58,7 +59,10 @@ Histórico esclarece referências, nunca renova consentimento.
 Diferencie query, compare, interest, choose, hypothesis e uncertain. Na troca
 use withdraw para o que saiu e replace para o novo. Uma recusa de contato
 (refuse) não desfaz o interesse. callback só se ela pediu que a chamemos,
-um por assunto pertinente. Se ela vai chamar, não há pedido de retorno.
+um por assunto pertinente. Se ela diz que ela mesma vai procurar o salão, use refuse para proteger
+a iniciativa dela. objection só para objeção de preço explícita, nunca por silêncio.
+Represente a parte decidida do pedido mesmo que outro detalhe esteja em dúvida.
+uncertain é incerteza sobre o assunto ou a ação, não receio de um resultado.
 introduction é nome próprio declarado. Separe preference, revoke e temporary.
 book, reschedule, cancel e confirm exigem autorização expressa da visita
 inteira já oferecida. Preferência de horário e pergunta não são autorizações.
@@ -89,6 +93,8 @@ def reconcile(desk, db, inbound, row):
         row.update(status="superseded", final=None)
         return
     crm.resolve(desk, db, inbound, row["events"], approved=row["status"] == "approved")
+    if row["status"] == "approved":
+        crm.apply_introduction(db, inbound, row["events"])
     if token:
         # A lead can change the set of applicable fields. Only the same, locked
         # transaction may advance this snapshot. Never mask a prior human edit.

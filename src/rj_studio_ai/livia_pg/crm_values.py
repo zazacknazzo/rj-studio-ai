@@ -12,7 +12,8 @@ from .agenda_rules import require
 # filter and the scheduling gate must retain the rest of a mixed request.
 PURPOSE = (
     r"que (?:horas?|dia)|remarcar|confirmar|cancelar|marcar|fazer|agendar|cortar|"
-    r"tirar|aparar|manter|saber|ver|entender|mudar|conferir|vender|comprar"
+    r"tirar|aparar|manter|saber|ver|entender|mudar|conferir|vender|comprar|"
+    r"(?:[a-z]{3,}(?:ar|er|ir)) (?=(?:os?|as?|meu|minha|um|uma|mais|menos)\b)"
 )
 
 

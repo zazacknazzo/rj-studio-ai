@@ -384,6 +384,18 @@ def install(app, access):
             return _profile(db, form.customer)
 
 
+def _same_value(topic, old, new):
+    from .crm_values import _plain
+
+    def value(text):
+        words = _plain(text).split()
+        if topic == "period" and words and words[0] in {"a", "de", "pela", "no"}:
+            words.pop(0)
+        return words
+
+    return value(old) == value(new)
+
+
 def _remember(db, opaque, inbound):
     from . import crm, memory_extract
     from .agenda_chat import _plain
@@ -464,7 +476,7 @@ def _remember(db, opaque, inbound):
         revoke = fact.pop("revoke", False)
         if old and old[2] and not revoke:
             continue
-        if old and (not revoke or _plain(old[3]) == _plain(fact["value"])):
+        if old and (not revoke or _same_value(topic, old[3], fact["value"])):
             db.execute(
                 """UPDATE care_memory SET state='inactive',version=version+1,allowed=false,
                    reviewed_at=? WHERE id=? AND state IN ('active','corrected')""",
@@ -661,7 +673,7 @@ def _safe_history(db, person, opaque, args):
         from zoneinfo import ZoneInfo
 
         zone = ZoneInfo(args.get("zone", "America/Sao_Paulo"))
-        cutoff = max(hidden).astimezone(zone).strftime("%Y-%m-%d %H:%M")
+        cutoff = max(hidden).astimezone(zone).strftime("%Y-%m-%d %H:%M:%S.%f")
         times = args.get("timestamps", [])
         offset = next(
             (
@@ -693,27 +705,36 @@ def _reference(query):
 
 
 def _episode_query(query, history):
-    """Resolve a continuation against a safe customer turn. Re-run scoped search;
-    the assistant's words are never a source, even if an earlier audit passed.
-    """
+    """Carry a reference across a short chain of comparisons, never across a new topic."""
     import re
 
+    from . import memory_extract
     from .crm_values import _plain
 
-    if re.search(
-        r"\b(?:parecid[ao]|mais clar[ao]|mais escur[ao]|[oa] mesm[oa]|"
-        r"desse|dessa|nesse|nessa|igual|esse tom|essa cor|essa vez)\b",
-        _plain(query),
-    ):
-        previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), None)
-        if (
-            previous
-            and _reference(previous)
-            and not re.search(
-                r"\b(?:ultima vez|outra vez|lembra|fiz|usei|tinha|escolhi)\b", _plain(query)
-            )
-        ):
-            return previous
+    def relative(utterance):
+        # The reference can be comparative without naming any past service.
+        return re.search(
+            r"\b(?:parecid\w*|(?:mais|menos|um pouco|bem) (?!de |do |da |um |uma )[a-z]+|"
+            r"[oa] mesm[oa]|"
+            r"[dn]ess[ae]|igual|ess[ae] (?:tom|cor|vez)|assim)\b|(?:^| )\+ *[a-z]",
+            _plain(utterance),
+        )
+
+    if memory_extract.ambiguous(query):
+        return None
+    if _reference(query) and not re.search(r"\b(?:igual|[oa] mesm[oa])\b", _plain(query)):
+        return query
+    if relative(query):
+        for item in reversed(history[-6:]):
+            if item["role"] != "user":
+                continue
+            past = item["content"]
+            if memory_extract.ambiguous(past):
+                break
+            if _reference(past):
+                return past
+            if not relative(past):
+                break
     return query if _reference(query) else None
 
 
@@ -741,8 +762,20 @@ def enrich(store, inbound_id, args):
             args.update(history=[], timestamps=[])
             return None
         _safe_history(db, person, opaque, args)
+        # A beneficiary change breaks the chain of references, including the
+        # assistant's subsequent reply. Do not replay a third party's turn.
+        start_at = 0
+        for i, past in enumerate(args["history"]):
+            if past["role"] == "user" and memory_extract.ambiguous(past["content"]):
+                start_at = i + 1
+        if start_at:
+            while start_at < len(args["history"]) and args["history"][start_at]["role"] != "user":
+                start_at += 1
+            args["history"] = args["history"][start_at:]
+            args["timestamps"] = args.get("timestamps", [])[start_at:]
         if args["facts"].get("agenda_proof", {}).get("kind") in {
             "receipt",
+            "candidate",
             "check",
             "options",
             "which",

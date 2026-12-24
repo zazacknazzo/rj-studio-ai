@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from rj_studio_ai.knowledge_versions import canonical
 
-from . import agenda, agenda_chat, crm, inbox, memory, pilot, tasks
+from . import agenda, agenda_chat, crm, crm_leads, inbox, memory, pilot, tasks
 
 
 def provision(db):
@@ -15,7 +15,14 @@ def provision(db):
 
     migrate_channel(db)
     if db.execute("SELECT 1 FROM livia_channel").fetchone():
-        if not db.execute("SELECT to_regclass('public.care_tasks')").fetchone()[0]:
+        from .interpret import mode
+
+        # An unchanged #49 channel must still be able to boot paused for
+        # prepare-v2. Never add objects behind the seal on ordinary startup.
+        tasks_ready, turns_ready = db.execute(
+            "SELECT to_regclass('public.care_tasks'),to_regclass('public.crm_turns')"
+        ).fetchone()
+        if not tasks_ready or (mode() != "off" and not turns_ready):
             raise ValueError("Use paused prepare-v2 migration first")
         return
     migrate(db)
@@ -142,13 +149,15 @@ class ChannelDesk:
             return address
 
     def remember(self, inbound, result):
-        # Retain only the authoritative receipt and revocation token. The private
+        # Retain only the receipt, conditional quote and revocation token. The private
         # diagnostics have their own encryption and retention policy.
         details = dict(
             evidence={"agenda_proof": result["evidence"].get("agenda_proof")},
             care_snapshot=result.get("care_snapshot"),
         )
         with self._connect() as db:
+            if binding := crm_leads.bind_quote(db, inbound, result):
+                details["quote_binding"] = binding
             db.execute(
                 "INSERT INTO private_turns VALUES(?,?,?,?,?,NULL)",
                 (inbound, uuid4().hex, self.profile.version, self.revision, canonical(details)),

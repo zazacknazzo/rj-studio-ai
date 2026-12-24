@@ -1,9 +1,11 @@
 """Compare facts that can confer scheduling authority without comparing prose."""
 
 import re
+import unicodedata
 from datetime import date, timedelta
 
 from .crm_values import _plain
+from .money import money
 
 TIME = re.compile(r"\b([01]?\d|2[0-3])(?:h(?:\s*(\d{2}))?|:(\d{2})| horas?)\b")
 DAY = re.compile(
@@ -65,6 +67,12 @@ def _denied_request(text, today, not_found):
 
 def visible(text, today, service, options, *, clarification=False, unavailable=None):
     """Compare ordered slots, allowing a common date or stylist to be said once."""
+    original = text
+    text = _plain(text)
+    # Monetary spans have their own publication/cent check in run_turn.
+    # They must neither veto a valid time nor become selectable as a time.
+    for value in reversed(money(text) or []):
+        text = text[: value.start] + " " + text[value.end :]
     if unavailable:
         text = _denied_request(text, today, unavailable)
     stages = [stage for slot in options for stage in slot["stages"]]
@@ -130,6 +138,27 @@ def visible(text, today, service, options, *, clarification=False, unavailable=N
         r"\b(?:" + "|".join(re.escape(k) for k in sorted(labels, key=len, reverse=True)) + r")\b"
     )
     seen = [labels[m[0]] for m in re.finditer(pattern, text)]
+    # A matching first name cannot absorb a contradictory surname or
+    # another professional. Keep capitalization for proper noun boundaries.
+    words = "".join(
+        ch for ch in unicodedata.normalize("NFD", original) if not unicodedata.combining(ch)
+    )
+    words = re.sub(pattern, "◆", words, flags=re.I)
+    for label in _plain(service).split(" + "):
+        words = re.sub(r"\b" + re.escape(label) + r"\b", "•", words, flags=re.I)
+    words = re.sub(DAY.pattern, "•", words, flags=re.I)
+    if re.search(
+        r"(?:◆[ \t]+|(?:\b[Cc]om|◆\s*(?:,|[eo]u?|/))\s+(?:[ao]\s+)?)"
+        r"(?!(?:As?|Ou|E|Em|No|Na|Para|Pra|Das?|Dos?)\b)[A-Z][a-zA-Z]+",
+        words,
+    ):
+        return False
+    if re.search(
+        r"\bcom (?:[ao] )?◆[ \t]+(?!(?:as?|e|ou|em|no|na|pra|para|por|das|dos|com)\b)[a-z]+"
+        r"|◆\s*(?:e|ou|/)\s+(?:com\s+)?[ao]\s+[a-z]+",
+        words.casefold(),
+    ):
+        return False
     if (
         seen != names
         and not (len(set(names)) == 1 and seen == names[:1])

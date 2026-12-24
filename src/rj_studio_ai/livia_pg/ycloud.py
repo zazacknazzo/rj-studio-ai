@@ -320,7 +320,7 @@ def channel_turn(
     store, generator, snapshot, context, message, deadline, eligible, *, intake=False, claim=None
 ):
     from . import memory
-    from .agenda_chat import prepare
+    from .agenda_chat import Candidate, prepare, resolve
     from .turn import inputs
 
     last = None
@@ -347,6 +347,19 @@ def channel_turn(
                 proof = prepare(desk, claim, message, lambda: eligible(False))
             if not proof:
                 return None, None
+            if isinstance(proof, Candidate):
+                candidate = proof
+
+                def decide(events):
+                    with store.journal.lock, store.pg.fence():
+                        if deadline.work_budget() < 3:
+                            return None
+                        return resolve(
+                            desk, claim, message, lambda: eligible(False), candidate, events
+                        )
+
+                args["resolve_agenda"] = decide
+                proof = candidate.proof
             args["facts"]["agenda_proof"] = proof
             intake = False
         token = memory.enrich(desk, mid, args)
@@ -521,6 +534,11 @@ class ChannelResponder(MessageResponder):
                 return self._hold(claim)
             if deadline.work_budget() <= 0:
                 result.update(status="timeout", final=None)
+            if desk and "events" in result:
+                from .interpret import reconcile
+
+                with store._connect() as db:
+                    reconcile(desk, db, claim.inbound_message_id, result)
             text = result["final"]
             if desk and text and result["status"] == "approved":
                 desk.remember(claim.inbound_message_id, result)

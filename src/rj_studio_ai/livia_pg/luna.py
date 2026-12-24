@@ -14,7 +14,7 @@ from rj_studio_ai.generation import GenerationFailure, GenerationTimeout
 from rj_studio_ai.ycloud_usage import confirmed_usage, usage_cost
 
 from . import interpret
-from .quote_proof import price_proof
+from .quote_proof import price_proof, verify_prices
 
 
 class Record(BaseModel):
@@ -148,7 +148,8 @@ Não inclua claims cuja justificativa seja que a frase nada afirma.
 O catálogo prova serviços e condições. Uma confirmação geral de serviço não garante
 efeito específico. Confira valores, composição, quantidades, mínimos, inclusões, descontos,
 parcelamento, políticas, profissionais, resultado, horários e duração. Os valores em cents
-são centavos. Cite a fonte de cada preço do salão (serviço ou price_proof).
+são centavos. Cite em cada frase com preço do salão a fonte service:<id>
+ou price_proof. Para kind=price, cite agenda_proof.
 price_proof comprova a conta dos itens selecionados, não prova a intenção.
 Confira se cada serviço cobrado foi solicitado para ESTE orçamento. O pedido anterior
 não comprova que ela quer incluir tudo agora, nem que uma troca foi solicitada.
@@ -348,6 +349,21 @@ def agenda_guidance(proof):
 Só receipt comprova uma gravação na agenda. Não prometa vaga, encaminhamento ou
 contato. Códigos e campos internos são privados. Não deduza consentimento do
 histórico. Responda à dúvida atual sem pressupor compra ou repetir perguntas."""
+    if kind == "candidate":
+        return """Cenário para rascunho, ainda sem gravação. Interprete a resposta à pergunta
+que a cliente realmente recebeu. Se autorizou a visita inteira sem condições, use
+um único evento com kind igual a action, subject=self, service=null e quote igual
+à fala atual inteira. completing_identity indica uma escolha já autorizada, faltava
+só confirmar o nome da própria cliente. Se ela o confirmou, mantenha o evento da
+ação. Se needs_name ainda for true, peça o nome e confira se é para ela, sem
+confirmar. Caso contrário, prepare a mensagem de sucesso com operação, serviço,
+dia, início e profissional de cada etapa. Só poderá sair com recibo real e auditoria.
+Na dúvida, não proponha a ação e esclareça o ponto pendente."""
+    if kind == "clarify" and proof.get("scope") == "whole_visit":
+        return (
+            base
+            + "\nA mudança seria da visita inteira ou apenas de uma etapa? Não houve alteração."
+        )
     if kind == "options":
         if not proof["options"]:
             return base + "\nNão há opção nesta consulta. Pergunte se outro período funciona."
@@ -361,6 +377,8 @@ para quem perguntou. Distinga valores de horários. A cliente precisa
 reconhecer a escolha antes de autorizar. Apresente as opções como algo que
 você encontrou agora, sem ler os campos internos ou sugerir exclusividade."""
         )
+        if proof.get("confirm_choice"):
+            guide += "\nEla indicou preferência. Para gravar, ainda falta autorização explícita."
         if proof.get("clarify_start") and len(proof["options"]) == 1:
             return (
                 base
@@ -455,6 +473,7 @@ def run_turn(
     timestamps=(),
     pending_request=None,
     zone="America/Sao_Paulo",
+    resolve_agenda=None,
 ):
     start = monotonic()
     # Retain the newest complete messages that fit BOTH requests. Reserve space
@@ -602,7 +621,15 @@ def run_turn(
         guide = (
             AUTHOR
             + "\n"
-            + (INTAKE if intake else "Escreva texto simples. Sem encaminhamento automático.")
+            + (
+                INTAKE
+                if intake
+                else (
+                    "Sem encaminhamento automático."
+                    if interpreting
+                    else "Escreva texto simples. Sem encaminhamento automático."
+                )
+            )
         )
         if interpreting:
             guide += interpret.GUIDE
@@ -888,6 +915,24 @@ garante contato futuro nem comprova que a equipe já respondeu."""
             )
             if not proposal.strip() or len(proposal) > 4000:
                 raise ValueError("transport_limit")
+            action_failed = False
+            if scheduling and scheduling["kind"] == "candidate":
+                if not resolve_agenda or not interpreting:
+                    raise ValueError("unbound_candidate")
+                requested = scheduling["action"]
+                # The author has completed its interpretation. A single
+                # transaction revalidates it. Neither audit nor correction can
+                # request a second action, even after a provider interruption.
+                scheduling = resolve_agenda(events or [])
+                if not scheduling:
+                    row["status"] = "superseded" if not current() else "review"
+                    break
+                action_failed = scheduling["kind"] not in ("receipt", "need_name") and any(
+                    e["kind"] == requested for e in events or []
+                )
+                public = {k: v for k, v in scheduling.items() if k != "saved"}
+                sources["agenda_proof"] = company_data["sources"]["agenda_proof"] = public
+                row["evidence"]["agenda_proof"] = scheduling
             try:
                 raw = invoke(check, audit_request(proposal, order))
             except GenerationFailure as error:
@@ -908,17 +953,28 @@ garante contato futuro nem comprova que a equipe já respondeu."""
             if not current():
                 row["status"] = "superseded"
                 break
+            quote = None
+            if result["approved"] and not price_error:
+                quote, price_error = verify_prices(sources, proposal, result["claims"], proof)
+                if price_error:
+                    row["stages"][-1]["price_error"] = price_error
             agenda_error = None
             if scheduling and result["approved"]:
                 from .agenda_chat import proof_error
 
-                agenda_error = proof_error(scheduling, proposal, result["claims"])
+                agenda_error = (
+                    "A operação não foi concluída. Responda com a nova prova de agenda."
+                    if action_failed
+                    else proof_error(scheduling, proposal, result["claims"], prices=quote)
+                )
                 if agenda_error:
                     row["stages"][-1]["agenda_error"] = agenda_error
                 else:
                     row["evidence"]["agenda_proof"] = scheduling
             if result["approved"] and not (bad_order or price_error or agenda_error):
                 row.update(final=proposal, status="approved")
+                if quote:
+                    row["quote"] = quote
                 if order:
                     row["appointment"] = order
                 break

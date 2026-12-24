@@ -42,8 +42,11 @@ class Simulator(MeteredModel):
                     )
                 )
             )
-        if "service_tier" in wire and wire["instructions"].startswith("Você é Lívia. Escreva só"):
-            if getattr(self.store, "agenda_demo", False) and "text" not in wire:
+        if "service_tier" in wire and "\nBase para consulta privada\n" in wire["instructions"]:
+            schema = wire.get("text", {}).get("format", {})
+            if getattr(self.store, "agenda_demo", False) and (
+                not schema or schema.get("name") == "conversation"
+            ):
                 from .agenda_chat_double import answer
 
                 data = wire["instructions"].split("\nBase para consulta privada\n", 1)[1]
@@ -55,10 +58,33 @@ class Simulator(MeteredModel):
                     and "care_context contém dados" in wire["instructions"]
                 ):
                     care = json.loads(wire["input"][0]["content"]).get("care_context")
-                return self.response(answer(facts["agenda_proof"], care))
+                proof = facts["agenda_proof"]
+                text = answer(proof, care)
+                if not schema:
+                    return self.response(text)
+                body = next(t["content"] for t in reversed(wire["input"]) if t["role"] == "user")
+                if proof["kind"] == "candidate":
+                    events = [
+                        dict(
+                            kind=proof["action"],
+                            quote=body,
+                            subject="self",
+                            service=None,
+                            condition=None,
+                            when=None,
+                        )
+                    ]
+                else:
+                    from . import crm_double
+
+                    events = crm_double.events(body, self.store.profile.edition)
+                return self.response(json.dumps(dict(message=text, events=events)))
 
             def reply(text):
-                return self.response(json.dumps(dict(message=text, pedido=None)))
+                result = dict(message=text, pedido=None)
+                if "events" in schema.get("schema", {}).get("properties", {}):
+                    result["events"] = []
+                return self.response(json.dumps(result))
 
             turns = wire["input"]
             self.first_proposal = False

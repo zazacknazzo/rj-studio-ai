@@ -2,6 +2,7 @@
 
 import re
 from datetime import date
+from hashlib import sha256
 from typing import Literal
 from uuid import uuid4
 
@@ -218,6 +219,61 @@ def withdrawn(text, services):
             yield service["id"]
 
 
+def price_objection(text):
+    return re.search(
+        r"\b(?:achei caro|muito caro|fora do meu orcamento|ficou caro|"
+        r"passou do meu limite|so tenho \d+)\b",
+        text,
+    )
+
+
+def new_interest(customer, service):
+    return dict(
+        id=uuid4().hex,
+        version=0,
+        customer=customer,
+        service=service["id"],
+        name=service["name"],
+        stage="interest",
+        cents=None,
+        origin="WhatsApp",
+        automatic=True,
+        objection="",
+        action="",
+        due=None,
+        visit=None,
+    )
+
+
+def retire(db, item, now):
+    put(
+        db,
+        dict(
+            item,
+            version=item["version"] + 1,
+            stage="lost",
+            withdrawn=True,
+            at=now.isoformat(),
+            action="",
+            due=None,
+        ),
+    )
+
+
+def remove_callback(db, item, now):
+    put(
+        db,
+        dict(
+            item,
+            version=item["version"] + 1,
+            stage="quoted" if item["cents"] is not None else "interest",
+            at=now.isoformat(),
+            action="",
+            due=None,
+        ),
+    )
+
+
 def observe(db, customer, body, services, now):
     text = _plain(body)
     if _third_party(text, services):
@@ -229,18 +285,7 @@ def observe(db, customer, body, services, now):
         # A desk edit replaces the automatic marker. Never close a manual
         # opportunity, appointment or follow-up merely inferred from silence.
         if item and item.get("automatic"):
-            put(
-                db,
-                dict(
-                    item,
-                    version=item["version"] + 1,
-                    stage="lost",
-                    withdrawn=True,
-                    at=now.isoformat(),
-                    action="",
-                    due=None,
-                ),
-            )
+            retire(db, item, now)
             current.pop(key)
     if re.search(
         r"\b(?:nao (?:precisa|quero|desejo|me)|dispenso|cancele) "
@@ -277,11 +322,7 @@ def observe(db, customer, body, services, now):
     if not (commercial or call) and memory._reference(text):
         # Identifying last time's service is not a new lead.
         return
-    objection = re.search(
-        r"\b(?:achei caro|muito caro|fora do meu orcamento|ficou caro|"
-        r"passou do meu limite|so tenho \d+)\b",
-        text,
-    )
+    objection = price_objection(text)
     if (
         not selected
         and not any(mentions(text, services))
@@ -305,25 +346,7 @@ def observe(db, customer, body, services, now):
             )
         ):
             continue
-        item = (
-            dict(old)
-            if old
-            else dict(
-                id=uuid4().hex,
-                version=0,
-                customer=customer,
-                service=key,
-                name=service["name"],
-                stage="interest",
-                cents=None,
-                origin="WhatsApp",
-                automatic=True,
-                objection="",
-                action="",
-                due=None,
-                visit=None,
-            )
-        )
+        item = dict(old) if old else new_interest(customer, service)
         if call:
             item.update(
                 actionVersion=item["version"] + 1,
@@ -386,51 +409,105 @@ def voluntary_quote(trace, body, services, customer_text):
     return [dict(name=service["name"], price=service["price"])]
 
 
-def accepted(db, delivery, services):
-    """Price inquiry is not a quote. Require the accepted, audited price reply."""
+def bind_quote(db, inbound, result):
+    """Only the server chooses the addressee and active opportunities at approval."""
+    from .crm import person
+
+    if result["status"] != "approved" or not result.get("final") or not result.get("quote"):
+        return None
     row = db.execute(
-        """SELECT i.opaque_id,t.details::jsonb,m.body,d.accepted_at,original.body
+        """SELECT i.opaque_id FROM messages m JOIN conversation_operation_ids i
+        ON i.conversation_id=m.conversation_id WHERE m.direction='inbound' AND m.id=?""",
+        (inbound,),
+    ).fetchone()
+    customer = person(db, row[0]) if row else None
+    if not customer:
+        return None
+    current = active(db, customer)
+    leads = {}
+    for group in result["quote"]:
+        for part in group["items"]:
+            key = part["service"]
+            lead = current.get(key)
+            if lead and lead.get("automatic"):
+                leads[key] = [lead["id"], lead["version"]]
+    if not leads:
+        return None
+    return dict(
+        format=1,
+        customer=customer,
+        leads=leads,
+        groups=result["quote"],
+        digest=sha256(result["final"].encode()).hexdigest(),
+        attempt=2 if result.get("reaudit") else 1,
+        publication=result["version"],
+        inbound=inbound,
+    )
+
+
+def accepted(db, delivery, services, publication):
+    """Process only the exact, accepted outbound. Never reuse a stale lead or a draft."""
+    from .crm import person
+
+    row = db.execute(
+        """SELECT i.opaque_id,t.details::jsonb->'quote_binding',m.body,d.accepted_at,
+                  t.inbound,t.version
         FROM outbound_deliveries d JOIN messages m ON m.id=d.outbound_message_id
         JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
         JOIN private_turns t ON t.inbound=m.in_reply_to_message_id
         JOIN messages original ON original.id=t.inbound
             AND original.conversation_id=m.conversation_id
-        WHERE d.id=? AND d.state='accepted' AND t.version>0""",
+        WHERE d.id=? AND d.accepted_at IS NOT NULL AND d.status_conflict=0
+        AND d.state IN ('accepted','sent','delivered','read') AND t.version>0""",
         (delivery,),
     ).fetchone()
     if not row or not row[1]:
         return
-    proof = row[1].get("evidence", {}).get("agenda_proof") or {}
-    services = list(services)
-    if proof.get("kind") == "price":
-        prices = proof["prices"]
-    elif proof.get("kind") == "conversation":
-        prices = voluntary_quote(row[1], row[2], services, row[4])
-    else:
+    opaque, proof, body, at, inbound, version = row
+    if (
+        proof.get("format") != 1
+        or proof["inbound"] != inbound
+        or proof["publication"] != str(version)
+        or proof["digest"] != sha256(body.encode()).hexdigest()
+    ):
         return
-    if not prices:
+    # The historical fact is acceptance of that output, not delivery/read or
+    # permission to recreate an opportunity. This writer also handles reconciliation.
+    if not db.execute(
+        """INSERT INTO crm_receipts VALUES('system:quote',?,?,?)
+           ON CONFLICT DO NOTHING RETURNING operation""",
+        (str(delivery), proof["digest"], str(inbound)),
+    ).fetchone():
         return
-    from .crm import person
-
-    customer = person(db, row[0])
-    if not customer:
+    customer = person(db, opaque)
+    if customer != proof["customer"] or version != publication:
         return
     current = active(db, customer)
-    for price in prices:
-        for service in services:
-            if price != {"name": service["name"], "price": service["price"]}:
+    catalog = {s["id"]: s for s in services}
+    for key, target in proof["leads"].items():
+        item = current.get(key)
+        if not item or [item["id"], item["version"]] != target or key not in catalog:
+            continue
+        parts = [p for g in proof["groups"] for p in g["items"] if p["service"] == key]
+        # A comparison is not a choice. Do not collapse incompatible prices into one.
+        if not parts or any(p != parts[0] for p in parts):
+            continue
+        part = parts[0]
+        cents = catalog[key]["cents"]
+        if part["kind"] in {"fixed", "variant", "free"}:
+            if cents != part["unit"]:
                 continue
-            item = current.get(service["id"])
-            if not item or item["visit"] or not quoted_in(row[2], service, prices):
-                continue
-            stage = "quoted" if item["stage"] == "interest" else item["stage"]
-            put(
-                db,
-                dict(
-                    item,
-                    at=row[3],
-                    stage=stage,
-                    cents=service["cents"],
-                    version=item["version"] + 1,
-                ),
-            )
+            cents *= part["qty"]
+        elif cents is not None:
+            continue
+        stage = "quoted" if item["stage"] == "interest" else item["stage"]
+        put(
+            db,
+            dict(
+                item,
+                at=at,
+                stage=stage,
+                cents=cents,
+                version=item["version"] + 1,
+            ),
+        )

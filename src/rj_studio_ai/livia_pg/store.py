@@ -133,7 +133,9 @@ class PgStore(CompanyStore):
         with self._connect() as db:
             applied = super().finalize_delivery(**kwargs)
             if applied:
-                crm_leads.accepted(db, kwargs["delivery_id"], offers(self.profile.edition))
+                crm_leads.accepted(
+                    db, kwargs["delivery_id"], offers(self.profile.edition), self.profile.version
+                )
             return applied
 
     def _contact_number(self, address):

@@ -107,6 +107,8 @@ def reconcile_ycloud(store, api, *, delivery_id, provider_message_id, expected_r
                     safe_error_code="ycloud_delivery_failed" if status == "failed" else None,
                     timestamp=stamp,
                 )
+            if getattr(store, "pg", None) and store.pg.desk:
+                store.record_quote(c, delivery_id)
             if pending:
                 c.execute(
                     "DELETE FROM pending_delivery_statuses "

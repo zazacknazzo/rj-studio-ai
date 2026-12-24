@@ -49,7 +49,8 @@ FRAGMENT = re.compile(
 
 
 def ambiguous(body):
-    return bool(THIRD.search(_plain(body)))
+    text = _plain(body)
+    return bool(THIRD.search(re.sub(r"\bnao precisa\b", " ", text)))
 
 
 def _field(field, raw):
@@ -72,7 +73,12 @@ def _field(field, raw):
             )
     elif kind == "choice":
         for option in field["options"]:
-            expression = prefix + r"(?:" + label + r"|(?:uso|utilizo|prefiro|tenho|estou usando) )"
+            expression = (
+                prefix
+                + r"(?:"
+                + label
+                + r"|(?:uso|utilizo|prefiro|tenho|estou usando|troquei (?:por|para)|mudei para) )"
+            )
             expression += r"(?:a |o |do tipo )?" + re.escape(_plain(option))
             if re.fullmatch(expression, text):
                 return option

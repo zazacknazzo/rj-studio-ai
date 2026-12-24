@@ -25,6 +25,10 @@ def answer(proof, care=None):
             day = "/".join(reversed(proof["due"].split("-")))
             return f"Anotei seu pedido de retorno para {day}."
         return "Entendi, você prefere falar mais tarde."
+    if kind == "candidate":
+        if proof["needs_name"]:
+            return answer(dict(kind="need_name"))
+        return answer(dict(proof, kind="receipt", cancelled=proof["action"] == "cancel"))
     if kind == "receipt":
         action = "Cancelamento registrado" if proof["cancelled"] else "Horário confirmado"
         return f"{action}! {proof['visit']}."
@@ -43,7 +47,12 @@ def answer(proof, care=None):
         for slot in proof["options"]:
             lines.append(slot["time"])
         if not proof.get("ambiguous"):
-            lines.append("Qual funciona pra você? Vou conferir a vaga de novo na confirmação.")
+            verb = "remarcar" if proof["moving"] else "reservar"
+            lines.append(
+                f"Quer {verb} esse horário?"
+                if len(proof["options"]) == 1
+                else f"Qual dessas opções quer {verb}?"
+            )
         return "\n".join(lines)
     if kind == "need_name":
         return "Esse atendimento é para você? Se for, qual é seu nome e sobrenome?"

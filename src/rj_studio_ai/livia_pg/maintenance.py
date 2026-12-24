@@ -49,7 +49,7 @@ def upgrade(store):
         with store._connect() as db:
             if pilot.blocked(db, j):
                 raise ValueError("resolve_deliveries_first")
-            if db.execute("SELECT to_regclass('public.care_tasks')").fetchone()[0]:
+            if db.execute("SELECT to_regclass('public.crm_turns')").fetchone()[0]:
                 return False
         name = pg.db.info.dbname
         with cluster.owner(name) as db, db.transaction():
@@ -76,7 +76,7 @@ def upgrade(store):
             query = ycloud.seal_query(db)
             digest, counts = ycloud.seal(db, query)
             added = set(counts) - {row[0] for row in previous} - {"#ddl"}
-            if "care_tasks" not in added:
+            if "crm_turns" not in added or "care_tasks" not in counts:
                 raise ValueError("schema_incomplete")
             for table in added:
                 db.execute(

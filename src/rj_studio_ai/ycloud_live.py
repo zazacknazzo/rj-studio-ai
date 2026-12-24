@@ -218,14 +218,20 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
     def finalize_delivery(self, **kwargs):
         if not self.pg or not self.pg.desk:
             return super().finalize_delivery(**kwargs)
-        from .livia_pg import crm_leads
-        from .livia_pg.agenda_catalog import offers
-
         with self._connect() as db:
             applied = super().finalize_delivery(**kwargs)
             if applied:
-                crm_leads.accepted(db, kwargs["delivery_id"], offers(self.pg.profile.edition))
+                self.record_quote(db, kwargs["delivery_id"])
             return applied
+
+    def record_quote(self, db, delivery):
+        if not self.pg or not self.pg.desk:
+            return
+        from .livia_pg import crm_leads
+        from .livia_pg.agenda_catalog import offers
+
+        profile = self.pg.profile
+        crm_leads.accepted(db, delivery, offers(profile.edition), profile.version)
 
     def suppress_unstarted_generations(self):
         """Pause/boot never revives old, unstarted Customer work on activation."""

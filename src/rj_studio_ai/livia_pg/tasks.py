@@ -13,7 +13,7 @@ from pydantic import Field
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.providers.waha import is_waha_opt_out
 
-from . import agenda, crm, crm_leads
+from . import agenda, crm, crm_leads, crm_turn
 from .agenda_chat import _day, _plain
 from .agenda_forms import Day, Edit, Ref
 from .agenda_rules import require
@@ -75,12 +75,20 @@ def relink(db, old, customer):
         _save(db, row, "Vínculo conferido", now, manager)
 
 
-def _commitment(items):
+def await_contact(row):
+    row.update(
+        kind="review", reason="Pedido em conferência", action="Conferir permissão de contato"
+    )
+
+
+def _commitment(items, policy=None):
     """Fold the original event timeline. A social reply never closes an obligation."""
     event = None
     for line in sorted(items, key=lambda m: m["at"]):
         text = _plain(line["text"])
         inbound = line["author"] == "Cliente"
+        if inbound and policy is not None:
+            continue
         if inbound and (
             is_waha_opt_out(text)
             or re.search(
@@ -92,7 +100,14 @@ def _commitment(items):
             event = ("cancel", line)
         elif inbound and crm_leads.callback(text):
             event = ("request", line)
-        elif line["author"] in {"Você", "Equipe"}:
+        elif line["author"] in {"Você", "Equipe"} and line.get("delivery") not in {
+            "pending",
+            "unknown",
+            "failed",
+            "sending",
+            "conflict",
+            "cancelled",
+        }:
             if re.search(
                 r"\b(?:te retorno|vou te (?:ligar|chamar|retornar)|volto a falar)\b", text
             ):
@@ -101,10 +116,16 @@ def _commitment(items):
                 r"\b(?:estou retornando|conforme combinado|retomando nosso contato)\b", text
             ):
                 event = ("done", line)
+    if (
+        policy
+        and (requested := policy.get("generic"))
+        and (not event or event[1]["at"] < requested["at"])
+    ):
+        return "request", requested
     return event
 
 
-def _signals(person, chat, now):
+def _signals(person, chat, now, policy=None):
     """Only explicit requests and observed states. A quote by itself is not a reminder."""
     cid = person["id"]
     if chat and (
@@ -129,7 +150,7 @@ def _signals(person, chat, now):
         )
         return
     items = sorted((chat or {}).get("messages", []), key=lambda m: m["at"])
-    event = _commitment(items)
+    event = _commitment(items, policy)
     ask = next((m for m in reversed(items) if m["author"] == "Cliente"), None)
     issue = (chat or {}).get("issue") or {}
     requested = False
@@ -142,6 +163,8 @@ def _signals(person, chat, now):
         ):
             continue
         call = lead["stage"] == "requested"
+        if call and policy and lead["service"] in policy.get("blocked", []):
+            continue
         if (
             call
             and event
@@ -155,7 +178,7 @@ def _signals(person, chat, now):
         if same and issue.get("resolved"):
             continue
         requested |= bool(same)
-        yield _new(
+        task = _new(
             "lead:" + lead["id"] + ":" + str(lead.get("actionVersion", lead["version"])),
             cid,
             lead["priority"] + " · " + lead["name"],
@@ -164,6 +187,9 @@ def _signals(person, chat, now):
             kind="return" if call else "lead",
             urgent=bool(same and chat["pending"]),
         )
+        if call and policy and (policy.get("pending") or lead["service"] in policy.get("hold", [])):
+            await_contact(task)
+        yield task
     if not chat or not ask:
         return
     last = items[-1]
@@ -178,17 +204,25 @@ def _signals(person, chat, now):
         kind, origin = event
         promise = kind == "promise"
         represented = any(lead.get("callbackAt") == origin["at"] for lead in person["leads"])
-        if not represented and (promise or not (issue.get("resolved") and origin == ask)):
+        denied = policy and "*" in policy.get("blocked", [])
+        if (
+            not denied
+            and not represented
+            and (promise or not (issue.get("resolved") and origin == ask))
+        ):
             base = datetime.fromtimestamp(origin["at"] / 1000, now.tzinfo).date()
-            yield _new(
+            task = _new(
                 f"{'out' if promise else 'in'}:{chat['id']}:{origin['at']}",
                 cid,
                 "Retorno prometido" if promise else "Pediu retorno",
                 "Conferir o combinado" if promise else "Retornar à cliente",
-                _day(_plain(origin["text"]), base) or base.isoformat(),
+                origin.get("due") or _day(_plain(origin["text"]), base) or base.isoformat(),
                 urgent=bool(callback and pending),
                 kind="return",
             )
+            if policy and (policy.get("pending") or "*" in policy.get("hold", [])):
+                await_contact(task)
+            yield task
     if pending:
         reason = issue.get("reason", "")
         if not reason or "·" in reason or "Falha" in reason:
@@ -235,6 +269,7 @@ def _signals(person, chat, now):
 
 def _sync(db, people, chats, now):
     rows = {r["source"]: r for (r,) in db.execute("SELECT body FROM care_tasks")}
+    policies = crm_turn.policies(db)
     wanted = {}
     for person in people.values():
         chat = chats.get(person["conversation"])
@@ -245,7 +280,7 @@ def _sync(db, people, chats, now):
                 name=person["name"] or chat["name"],
             )
         if person["kind"] == "customer":
-            for task in _signals(person, chat, now):
+            for task in _signals(person, chat, now, crm_turn.policy(policies, person)):
                 wanted[task["source"]] = task
     for source, task in wanted.items():
         if source not in rows:
@@ -275,12 +310,15 @@ def _sync(db, people, chats, now):
         p = people.get(row["customer"])
         chat = p and chats.get(p["conversation"])
         if (
-            row["kind"] == "return"
+            row["kind"] in ("return", "review")
             and chat
             and p["kind"] == "customer"
             and not p.get("identityReview")
         ):
-            event = _commitment(chat["messages"])
+            policy = crm_turn.policy(policies, p)
+            if policy and policy.get("pending") and row["kind"] == "review":
+                continue
+            event = _commitment(chat["messages"], policy)
             opted_out = any(
                 is_waha_opt_out(m["text"]) for m in chat["messages"] if m["author"] == "Cliente"
             )
@@ -290,7 +328,11 @@ def _sync(db, people, chats, now):
                     db, row, "Retorno cumprido" if event[0] == "done" else "Retorno dispensado", now
                 )
                 continue
-            if not opted_out and source.startswith(("in:", "out:")):
+            if (
+                not opted_out
+                and source.startswith(("in:", "out:"))
+                and not (policy and "*" in policy.get("blocked", []))
+            ):
                 # Scrolling old messages out of a paged history isn't a cancellation.
                 if not event or event[1]["at"] <= int(source.rsplit(":", 1)[1]):
                     continue
