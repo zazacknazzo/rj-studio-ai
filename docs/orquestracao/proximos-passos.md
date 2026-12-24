@@ -1,6 +1,8 @@
 # Da V2 em homologação à operação do RJ Studio
 
-[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D26](decisoes.md) · [Riscos e controles](operacao.md)
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D27](decisoes.md) · [Riscos e controles](operacao.md)
+
+**Prioridade · [missão #51](https://github.com/zazacknazzo/rj-studio-ai/issues/51) em continuidade ao PR #50.** Usar a [D27](decisoes.md) como referência. Implementar a interpretação pelo primeiro Luna, a auditoria exclusivamente factual pelo segundo e os controles do servidor. Demonstrar a conversa e seus efeitos no painel, com aprovação editorial da equipe em etapa separada.
 
 **Homologação privada · [entrega #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49).** O [CP12](https://github.com/zazacknazzo/rj-studio-ai/blob/6399d51c90f601f1c65221023226b69de8c953ea/docs/handoffs/TICKET-49.md) passou pela [revisão independente](estado.md#revisão-de-6399d51). As rodadas anteriores não autorizam novo uso pago.
 
@@ -8,7 +10,7 @@ A #49 termina com a candidata em PR e as provas de homologação. Registrar sepa
 
 ## Reteste da candidata 50
 
-**Proposta após a investigação de 23/12.** Priorizar a [prova de preço e sua passagem para o CRM](contraprovas-interpretacao.md#3-valor-informado-valor-aprovado-e-valor-registrado), os [20 casos de interesse e contato](contraprovas-interpretacao.md#1-uma-mesma-intenção-escrita-de-formas-diferentes) e o cálculo de “amanhã depois de 15h”. A seguir, [comparar a interpretação pelo primeiro Luna](interpretacao.md) sem permitir que o experimento grave dados. Qualquer melhoria que dependa de mais chamadas exige medição de ganho, tempo, custo e capacidade. A proposta é para avaliação, sem autorização adicional de execução.
+**Plano de implementação da #51.** Priorizar a [prova de preço e sua passagem para o CRM](contraprovas-interpretacao.md#3-valor-informado-valor-aprovado-e-valor-registrado), os [20 casos de interesse e contato](contraprovas-interpretacao.md#1-uma-mesma-intenção-escrita-de-formas-diferentes) e o cálculo de “amanhã depois de 15h”. A seguir, [comparar a interpretação pelo primeiro Luna](interpretacao.md) em observação e demonstrar o fluxo completo em instalação descartável. Preservar a sequência de dois Lunas e medir os efeitos sobre naturalidade, custo, tempo e capacidade.
 
 1. Preservar os [três casos já corrigidos](estado.md#auditoria-da-candidata-50). Reproduzir no PostgreSQL as [novas contraprovas de recusa, retirada parcial e troca de serviço](estado.md#revisão-de-6399d51). Validar ficha e fila por turno, inclusive com negação depois do verbo, pergunta em outra frase, mensagem fracionada e reinício.
 2. Fixar o commit e rodar os testes de integração. Conferir que uma alteração de redação nunca repete uma ação. Comparar conversa, ficha, orçamentos, pendências e agenda após reentrega e reinício.
