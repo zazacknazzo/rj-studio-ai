@@ -78,8 +78,7 @@ A confirmação atual desse nome pela própria titular pode completar a mesma re
 sem mudar o que foi autorizado. Uma escolha de preferência
 ou uma consulta não autorizam gravar. Falhas ou conflitos da ferramenta não dizem
 nada sobre o que a cliente entendeu. Apenas receipt comprova uma operação.
-Em shown liste só os ids de opções que a cliente pode identificar na sua resposta
-(inclusive ao retomar uma oferta). Não exponha ids. Sem opções mostradas use [].
+Não exponha identificadores nem dados internos.
 """
 
 

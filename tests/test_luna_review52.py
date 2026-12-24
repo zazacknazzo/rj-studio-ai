@@ -570,3 +570,44 @@ def test_external_scope_is_a_separate_approval_from_prose_sources(matched):
     assert evidence["human_reception"]["can_review_external_request"]
     assert bool(row.get("appointment")) is (matched is True)
     assert bool(row.get("final")) is (matched is True)
+
+
+def test_only_actionable_tools_describe_selection_fields():
+    wire = dialogue.wire(
+        "answer52", dialogue.Answer, dialogue.CONTINUE, {"result": {"kind": "receipt"}}
+    )
+    assert (
+        "shown" not in wire["instructions"]
+        and "shown" not in wire["text"]["format"]["schema"]["properties"]
+    )
+    choices = dialogue.wire(
+        "answer52",
+        dialogue.Answer,
+        dialogue.CONTINUE,
+        {"result": {"kind": "options", "options": [{"id": "o"}]}},
+    )
+    assert "shown" in choices["instructions"]
+
+
+@pytest.mark.parametrize(
+    "kind,editable", [("choose", True), ("callback", False), ("introduction", False)]
+)
+def test_refusal_to_authorize_never_turns_into_contact_or_identity(kind, editable):
+    delta = dict(
+        kind=kind,
+        quote=CURRENT,
+        service="iris",
+        when=None,
+        condition=None,
+        subject="self",
+        value=None,
+        field=None,
+    )
+    row, calls = run(
+        reading("Posso ajudar?", events=[delta]),
+        vote("customer", authorized=False, issue="Sem autorização para prometer."),
+        repair=answer("Qual período?"),
+        again=vote("customer"),
+    )
+    assert bool(row["final"]) == editable
+    assert ("correction" in calls) == editable

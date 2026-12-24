@@ -184,3 +184,26 @@ Ainda sem aceite. Conferir o PR para provas adicionais da revisão congelada.
     git rev-parse HEAD '@{u}'
     git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_luna_channel52.py tests/test_luna_lab52.py
+
+## CP9 · separar dados privados e fala pública
+
+Ponta 047431791d5e01f9013744af445fb51aae751c8e confirmada com divergência
+0/0. Passaram 49 controles do ciclo anterior. A [rodada real](../evidence/52/central-cp8.md)
+reprovou. Um campo interno removido do esquema permanecia na orientação à
+continuação de recibo. O autor expôs metadados e o auditor deixou passar.
+Agora só uma ferramenta com opções disponíveis descreve o campo ao autor.
+Na externa, uma indicação de escolha comercial impediu a correção de fala
+que o auditor confundiu com compromisso. Essa preferência é revisável
+como interesse comercial. Contato, identidade, memória, operação de agenda
+e pedido à equipe permanecem protegidos. O veto de um efeito ou a suspensão
+da conversa não podem ser revertidos pelo reparo de texto.
+
+Passaram 85 controles de fronteira, provedor, escopo e galeria. Até aqui
+195 chamadas, R$ 20,367360 em reservas e R$ 1,077048 estimados.
+B permanece reservada. As filas de candidata abertas para 0474317 foram
+encerradas vazias. Conferir teto privado, testes, CI e avaliações subsequentes
+no PR. Nenhum saldo da instalação pessoal foi usado.
+
+    git rev-parse HEAD '@{u}'
+    git rev-list --left-right --count 'HEAD...@{u}'
+    .venv/bin/python -m pytest -ra tests/test_luna_review52.py tests/test_scope52.py tests/test_gallery52.py tests/test_openai*.py

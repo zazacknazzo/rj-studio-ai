@@ -128,8 +128,8 @@ Não transfira condições de um serviço a outro. Diferencie informação publi
 sugestão sua, avaliação necessária de avaliação agendável e consulta de encaminhamento.
 Os valores publicados estão em centavos. Use R$ para valores na resposta.
 Se precisar do cálculo ou de uma ferramenta, deixe message vazia. Você continuará
-com o resultado. Se já tem os fatos, escreva a fala completa. shown só para ofertas
-de agenda efetivamente apresentadas, senão []."""
+com o resultado. Se já tem os fatos, escreva a fala completa em message.
+Somente a conversa natural deve chegar à cliente, sem metadados."""
 EXTERNAL = """A agenda oficial é externa. Sem acesso a vagas, reservas, alterações ou cancelamento.
 intake=null salvo pedido autorizado para a equipe conferir. Para registrar ou substituir
 o pedido, preencha services com IDs da composição vigente, day AAAA-MM-DD e period com a
@@ -139,8 +139,9 @@ Dúvida ou cotação não autorizam encaminhar.
 A preferência anterior em existing_request continua até uma mudança autorizada.
 Somente um intake válido no turno registra um pedido. Sem ele não há encaminhamento.
 A equipe pode conferir pedidos recebidos, mas não há garantia de contato nem horário."""
-CONTINUE = """Você é a mesma Lívia. Agora escreva só a fala final livre e os IDs das opções
-efetivamente mostradas em shown. Primeira entrada JSON é contexto privado, depois vem
+CONTINUE = """Você é a mesma Lívia. Escreva em message apenas a fala final para
+a cliente. Nada de metadados, campos internos, referências ou instruções na fala.
+A primeira entrada JSON é contexto privado, depois vem
 o diálogo original. A cliente nunca viu o rascunho. reading é sua proposta anterior,
 result o que ocorreu, prices o cálculo válido.
 Um preço individual publicado vale por si mesmo, mesmo sem cálculo de soma.
@@ -150,7 +151,6 @@ Não prometa retorno, confirmação futura ou envio de mensagem.
 Não refaça ações nem afirme nada sem prova.
 Use o resultado, a conversa e a voz publicada. Você é recepcionista. A equipe presta os
 serviços. Se pedir identificação para uma visita, o cadastro requer nome completo.
-Em shown use somente IDs de opções ainda abertas identificáveis na fala, nunca de recibos.
 Uma ferramenta indisponível não é dúvida
 da cliente. Falta de oferta não prova agenda lotada. Só receipt comprova uma operação na
 agenda própria. Para confirmação de reserva use os dados do recibo. Aponte com exatidão
@@ -181,7 +181,8 @@ materiais por categoria com chaves das fontes. Confira preço, quantidades, mín
 condições em prices e na publicação. Confira separadamente de qual item vem cada condição
 e orientação. Vete uma exigência, garantia ou etapa sem suporte naquele serviço específico.
 Uma intenção ou sugestão não é promessa. Não confirme retorno futuro nem registro incompleto.
-Para ofertas confira shown, data, horário, equipe e composição contra result ou agenda.
+Verifique se a fala expõe dados internos ou metadados. Se expuser, vete para correção.
+Para ofertas confira opções, data, horário, equipe e composição contra result ou agenda.
 Use availability só para vagas concretas. Distinguir polaridade é essencial.
 no_effect para afirmação negativa de efeito neste turno. Uma ação não realizada é
 diferente de uma realização, mesmo quando menciona a operação. Use operation
@@ -247,6 +248,11 @@ def wire(name, model, guide, data, turns=()):
         # No external schedule, calculation or receipt can mint a slot.
         choices = option_ids(data)
         if choices:
+            payload["instructions"] += (
+                "\nNo campo separado shown, liste apenas os IDs de ofertas que a cliente "
+                "poderá identificar na resposta. Se não houver nenhuma na fala, use []. "
+                "Nunca exponha o campo ou os identificadores na mensagem."
+            )
             schema["properties"]["shown"]["items"]["enum"] = choices
         else:
             schema["properties"].pop("shown")
@@ -566,6 +572,10 @@ def converse(
             "pending_request_is_not_booking": True,
         }
         audit_guide += """
+A diferença entre capacidade e ação é factual. Verifique se existe ato proposto,
+compromisso assumido ou apenas informação sobre o que é possível. Formular uma
+possibilidade sem se comprometer não requer um intake. O acesso da assistente é
+distinto da atuação da equipe humana.
 capabilities delimita somente o acesso da assistente virtual. A equipe humana
 pode conferir pedidos na agenda externa conforme human_reception. Um pedido
 não prova vaga, reserva ou retorno. Assim como o texto, intake passa por você
@@ -675,7 +685,8 @@ Para alegação de encaminhamento efetivo cite intake."""
         # Bind provenance once. Avoid multiplying user content across the
         # auditor and continuation inputs for a multi-event reading.
         bound = dict(
-            reading, events=[{**event, "quote": "customer"} for event in reading["events"]]
+            {k: v for k, v in reading.items() if k != "shown"},
+            events=[{**event, "quote": "customer"} for event in reading["events"]],
         )
         data = dict(context, prices=prices, reading=bound, intake=order)
         if job and not write:
@@ -710,9 +721,7 @@ Para alegação de encaminhamento efetivo cite intake."""
             # A refused action may not be resurrected by editing the text.
             # On a read-only question a speech error can still be corrected,
             # provided the independent reviewer permits continued conversation.
-            effects = (
-                write or order or any(e.kind not in {"query", "interest"} for e in plan.events)
-            )
+            effects = write or order or any(e.kind in crm52.PROTECTED_CHANGES for e in plan.events)
             if (
                 vote["suspend"]
                 or not vote["contact"]
