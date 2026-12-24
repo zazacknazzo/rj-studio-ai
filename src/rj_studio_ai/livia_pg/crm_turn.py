@@ -121,7 +121,7 @@ def _prior(db, opaque, first, customer, current):
 
 
 _CONTACT = re.compile(r"\b(?:retorn\w*|contato|cham\w*|lig\w*|avis\w*|falo|falar)\b")
-_CONDITION = re.compile(r"\b(?:se|caso|talvez|desde que|so quando|depend\w*)\b")
+conditional = re.compile(r"\b(?:se|caso|talvez|desde que|so quando|depend\w*)\b").search
 
 
 def _request(event, body, now, services, key):
@@ -135,7 +135,7 @@ def _request(event, body, now, services, key):
     if not crm_leads.callback(excerpt) or event.get("condition"):
         return
     # Split only at sentence boundaries, never at a comma before a condition.
-    if _CONDITION.search(raw) or _third_party(raw, services):
+    if conditional(raw) or _third_party(raw, services):
         return
     clauses = re.split(r"[.!?;]+", raw)
     for part in clauses:
@@ -156,9 +156,21 @@ def _request(event, body, now, services, key):
         return
     declared = _day(_plain(when), now.date()) if when else None
     proved = _day(requests[0], now.date())
+    if not proved:
+        # "Today" is safe only for a bare, immediate request. A missing
+        # date parser result does not mean an unknown condition is met.
+        if not crm_leads.CONTACT_REQUEST.fullmatch(requests[0].strip()):
+            return
+        following = [p.strip() for p in clauses[clauses.index(requests[0]) + 1 :] if p.strip()]
+        if following:
+            if len(following) != 1 or (
+                len(following[0].split()) > 1 and following[0] != _plain(when or "")
+            ):
+                return
+            proved = _day(following[0], now.date())
+            if not proved:
+                return
     if when and (not declared or declared != proved):
-        return
-    if not proved and re.search(r"\d+/\d+", requests[0]):
         return
     due = proved or now.date().isoformat()
     return due if due >= now.date().isoformat() else None
@@ -270,6 +282,9 @@ def _resolve(db, customer, services, current, body, events, now, prior, approved
             hold.update(mentioned or scopes)
         elif not revoked <= mentioned:
             hold.update(scopes)
+    if any("replace" in group for group in grouped.values()):
+        # A new target cannot silently inherit or validate earlier obligations.
+        hold.update(set(current) - set(mentioned))
     for key, group in grouped.items():
         if key == "*":
             continue
@@ -282,7 +297,7 @@ def _resolve(db, customer, services, current, body, events, now, prior, approved
                 positive
                 or "hypothesis" in group
                 or "callback" in group
-                or _CONDITION.search(_plain(group["withdraw"]["quote"]))
+                or conditional(_plain(group["withdraw"]["quote"]))
             ):
                 uncertain.add(key)
             else:
@@ -383,3 +398,4 @@ def resolve(store, db, inbound, events, *, approved):
         (SELECT member_id FROM waha_message_batches WHERE leader_id=?)""",
         (canonical(outcome), inbound, inbound),
     )
+    return True

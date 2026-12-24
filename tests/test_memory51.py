@@ -74,7 +74,29 @@ def test_privacy_and_comparison(tmp_path, monkeypatch):
             assert db.execute("SELECT name FROM crm_contacts WHERE id=?", (uid,)).fetchone() == (
                 "",
             )
-        d.send("Sou Ana Lima", ref)
+        d.send("Sou Social Media", ref)
+        with d.store._connect() as db:
+            assert db.execute("SELECT name FROM crm_contacts WHERE id=?", (uid,)).fetchone() == (
+                "",
+            )
+        from rj_studio_ai.livia_pg import crm_double
+
+        with monkeypatch.context() as stub:
+            stub.setattr(
+                crm_double,
+                "events",
+                lambda body, edition: [
+                    dict(
+                        kind="introduction",
+                        quote=body,
+                        subject="self",
+                        service=None,
+                        when=None,
+                        condition=None,
+                    )
+                ],
+            )
+            d.send("Sou Ana Lima", ref)
         d.send("Uso fita, aliás, troquei por queratina", ref)
         d.send("Prefiro de manhã", ref)
         d.send("Prefiro à tarde, mas é só essa semana", ref)

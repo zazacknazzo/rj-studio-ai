@@ -113,3 +113,29 @@ def test_real_contact_scope_is_independent_of_commercial_withdrawal(monkeypatch)
         "cut": "requested",
         "brush": "interest",
     }
+
+
+@pytest.mark.parametrize("day,count", [("amanhã", 1), ("sexta", 2)])
+def test_human_acknowledgement_of_the_same_callback(day, count):
+    from rj_studio_ai.livia_pg import tasks
+
+    stamp = int(NOW.timestamp() * 1000)
+    lead = dict(
+        id="key",
+        version=1,
+        service="brush",
+        name="Escova",
+        priority="Pedido",
+        action="Retornar amanhã",
+        stage="requested",
+        callbackAt=stamp,
+        due="2026-12-24",
+    )
+    messages = [
+        dict(author="Cliente", text="Me chama amanhã sobre a escova.", at=stamp),
+        dict(author="Equipe", text=f"Vou te chamar {day} sobre a escova.", at=stamp + 1),
+    ]
+    person = dict(id="person", leads=[lead])
+    chat = dict(id="c", messages=messages, pending=False, processing=False)
+    rows = list(tasks._signals(person, chat, NOW, dict(hold=[], blocked=[])))
+    assert len(rows) == count

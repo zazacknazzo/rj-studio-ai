@@ -32,6 +32,7 @@ class Observation(BaseModel):
         "cancel",
         "confirm",
         "introduction",
+        "check_request",
         "preference",
         "revoke",
         "temporary",
@@ -63,7 +64,9 @@ um por assunto pertinente. Se ela diz que ela mesma vai procurar o salão, use r
 a iniciativa dela. objection só para objeção de preço explícita, nunca por silêncio.
 Represente a parte decidida do pedido mesmo que outro detalhe esteja em dúvida.
 uncertain é incerteza sobre o assunto ou a ação, não receio de um resultado.
-introduction é nome próprio declarado. Separe preference, revoke e temporary.
+introduction indica apresentação pelo próprio nome, nunca profissão ou descrição.
+Ao preencher pedido para a equipe conferir, registre check_request com o trecho
+atual que pede a conferência ou muda uma preferência. Separe preference, revoke e temporary.
 book, reschedule, cancel e confirm exigem autorização expressa da visita
 inteira já oferecida. Preferência de horário e pergunta não são autorizações.
 Se houver condição ou dúvida, preserve-a. Nunca invente um dado para preencher campos."""
@@ -92,8 +95,8 @@ def reconcile(desk, db, inbound, row):
     if token and not memory.unchanged(db, token):
         row.update(status="superseded", final=None)
         return
-    crm.resolve(desk, db, inbound, row["events"], approved=row["status"] == "approved")
-    if row["status"] == "approved":
+    applied = crm.resolve(desk, db, inbound, row["events"], approved=row["status"] == "approved")
+    if applied and row["status"] == "approved":
         crm.apply_introduction(db, inbound, row["events"])
     if token:
         # A lead can change the set of applicable fields. Only the same, locked

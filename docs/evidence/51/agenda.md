@@ -61,7 +61,15 @@ de Agenda 51, fluência 49 e ensaio 49 passou em 76 verificações. Onze casos
 dessa seleção exigiam integração e foram omitidos na rodada offline.
 Uma primeira rodada antiga executada durante a mudança de assinatura de
 `crm_leads.accepted` carregou versões incompatíveis e foi interrompida.
-Conferir a CI da ponta para a validação integrada da revisão final.
+Na revisão independente, “Quer reservar ou prefere pensar?” permitia reserva
+com um simples “Sim”. Passei a preservar a opção e a pedir confirmação de uma
+ação inequívoca. A apresentação fraca após escolha, como “Sou Social Media”,
+agora exige confirmação do nome antes de gravar. O teste assinado detectou
+uma regressão no controle de profissionais adicionais em `bdae53a`. O verificador
+confundia “É o horário que você prefere?” com a continuação da lista de
+profissionais após remover o acento. Corrigi a distinção. Na repetição passaram
+os 14 casos selecionados de assinatura, visita composta e profissionais. Conferir
+a CI da ponta para a validação integrada da revisão final.
 
 Para repetir em banco de teste já preparado, com dependências do Worker local
 instaladas, na raiz do clone de homologação

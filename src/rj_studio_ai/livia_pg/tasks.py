@@ -14,6 +14,7 @@ from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.providers.waha import is_waha_opt_out
 
 from . import agenda, crm, crm_leads, crm_turn
+from .agenda_catalog import mentions
 from .agenda_chat import _day, _plain
 from .agenda_forms import Day, Edit, Ref
 from .agenda_rules import require
@@ -111,7 +112,8 @@ def _commitment(items, policy=None):
             if re.search(
                 r"\b(?:te retorno|vou te (?:ligar|chamar|retornar)|volto a falar)\b", text
             ):
-                event = ("promise", line)
+                if not crm_leads._DOUBT.search(text) and not crm_turn.conditional(text):
+                    event = ("promise", line)
             elif re.search(
                 r"\b(?:estou retornando|conforme combinado|retomando nosso contato)\b", text
             ):
@@ -204,23 +206,38 @@ def _signals(person, chat, now, policy=None):
         kind, origin = event
         promise = kind == "promise"
         represented = any(lead.get("callbackAt") == origin["at"] for lead in person["leads"])
+        base = datetime.fromtimestamp(origin["at"] / 1000, now.tzinfo).date()
+        scheduled = origin.get("due") or _day(_plain(origin["text"]), base)
+        # A later human confirmation of the same named obligation is one
+        # task. Different dates, subjects and unspecified promises stay distinct.
+        if promise and scheduled:
+            obligations = [
+                lead
+                for lead in person["leads"]
+                if lead["stage"] == "requested"
+                and lead["due"] == scheduled
+                and lead.get("callbackAt", float("inf")) <= origin["at"]
+            ]
+            matches = list(mentions(_plain(origin["text"]), obligations))
+            represented |= len(matches) == 1 and matches[0][1] is not None
         denied = policy and "*" in policy.get("blocked", [])
         if (
             not denied
             and not represented
             and (promise or not (issue.get("resolved") and origin == ask))
         ):
-            base = datetime.fromtimestamp(origin["at"] / 1000, now.tzinfo).date()
             task = _new(
                 f"{'out' if promise else 'in'}:{chat['id']}:{origin['at']}",
                 cid,
                 "Retorno prometido" if promise else "Pediu retorno",
                 "Conferir o combinado" if promise else "Retornar à cliente",
-                origin.get("due") or _day(_plain(origin["text"]), base) or base.isoformat(),
+                scheduled or base.isoformat(),
                 urgent=bool(callback and pending),
                 kind="return",
             )
-            if policy and (policy.get("pending") or "*" in policy.get("hold", [])):
+            # A generic commitment has no proven service boundary. A scoped
+            # restriction can intersect it, so preserve it only for review.
+            if policy and (policy.get("pending") or policy.get("hold") or policy.get("blocked")):
                 await_contact(task)
             yield task
     if pending:

@@ -130,7 +130,10 @@ def _simulated(store, inbound, message):
 
     def call(purpose, wire):
         if purpose in {"generation", "correction"}:
-            return _example(message.body, args["facts"].get("care_context", {})), None
+            text = _example(message.body, args["facts"].get("care_context", {}))
+            if wire.get("text", {}).get("format", {}).get("name") == "conversation":
+                return json.dumps(dict(message=text, events=[])), None
+            return text, None
         sample = json.loads(wire["input"][0]["content"])
         evidence = sample["evidence"]
         # Check against the finite synthetic script, never unconditionally approve.

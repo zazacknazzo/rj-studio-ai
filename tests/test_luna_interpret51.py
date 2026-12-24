@@ -58,3 +58,79 @@ def test_reject_extra_authority(monkeypatch):
     monkeypatch.setenv("LIVIA_INTERPRETATION", "apply")
     row, calls = play(json.dumps(dict(message="Oi", events=[dict(EVENT, customer="2")])))
     assert "events" not in row and row["final"] is None and len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "decision",
+    ["forward", "stale", "conditional", "wrong_recipient", "invented_receipt", "invented_slots"],
+)
+def test_external_interest_needs_current_scope_and_no_receipt(monkeypatch, decision):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "apply")
+    text = (
+        "Reservei seu horário."
+        if decision == "invented_receipt"
+        else "Vou pedir pra equipe conferir."
+    )
+    if decision == "invented_slots":
+        text = "2 horários estão livres."
+    body = "se der, corte sexta cedo" if decision == "conditional" else "corte sexta cedo"
+    event = dict(EVENT, kind="check_request", quote=body)
+    if decision == "conditional":
+        event["condition"] = "se der"
+    if decision == "wrong_recipient":
+        event["subject"] = "other"
+    steps = []
+
+    def call(purpose, wire):
+        steps.append(purpose)
+        if purpose in ("generation", "correction"):
+            return json.dumps(
+                dict(
+                    message=text,
+                    events=[] if decision == "stale" else [event],
+                    pedido=dict(servicos=["corte"], dia="sexta", periodo="cedo", profissional=None),
+                )
+            ), None
+        return vote(
+            claims=[
+                dict(
+                    category="agenda",
+                    excerpt=1,
+                    references=["capabilities"],
+                    reason="teste",
+                    status="supported",
+                )
+            ]
+        ), None
+
+    from rj_studio_ai.livia_pg.luna import run_turn
+
+    result = run_turn(
+        company="a",
+        version="2",
+        facts={},
+        voice={},
+        history=[],
+        message=body,
+        call=call,
+        intake=True,
+    )
+    assert ("appointment" in result) == (decision == "forward")
+    assert result["final"] == (text if decision == "forward" else None)
+    assert len(steps) == (2 if decision == "forward" else 4)
+
+
+@pytest.mark.parametrize(
+    "text,valid",
+    [
+        ("O corte é R$ 90, e 2 horários estão livres.", False),
+        ("Temos vaga na sexta.", False),
+        ("Tenho às 14h.", False),
+        ("A equipe pode conferir se há vaga.", True),
+        ("Quer que a equipe veja os horários pra você?", True),
+    ],
+)
+def test_external_cannot_offer_inventory(text, valid):
+    from rj_studio_ai.livia_pg.agenda_chat import proof_error
+
+    assert (proof_error({"kind": "external"}, text, []) is None) == valid

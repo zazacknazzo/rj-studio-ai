@@ -19,6 +19,7 @@ def events(body, edition):
     ]
     if crm_leads.callback(text):
         simulated.extend(item("callback", k) for k in wanted or [None])
-    if _identity(body):
+    # A scripted demonstration cannot judge whether "sou ..." is a name.
+    if _identity(body) and ("me chamo " in text or "meu nome e " in text):
         simulated.append(item("introduction", None))
     return simulated

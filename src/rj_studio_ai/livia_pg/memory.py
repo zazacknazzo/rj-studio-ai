@@ -759,7 +759,7 @@ def enrich(store, inbound_id, args):
         opaque = record[0]
         person = crm.person(db, opaque)
         if not person or memory_extract.ambiguous(query):
-            args.update(history=[], timestamps=[])
+            args.update(history=[], timestamps=[], pending_request=None)
             return None
         _safe_history(db, person, opaque, args)
         # A beneficiary change breaks the chain of references, including the
@@ -792,7 +792,7 @@ def enrich(store, inbound_id, args):
     vector = embeddings.encode(historical) if semantic else None
     with store._connect() as db:
         if crm.person(db, opaque) != person:
-            args.update(history=[], timestamps=[])
+            args.update(history=[], timestamps=[], pending_request=None)
             return None
         _purge(db, person)
         _safe_history(db, person, opaque, args)

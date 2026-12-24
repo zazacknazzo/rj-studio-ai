@@ -221,6 +221,8 @@ def test_signed_decision_after_interpretation(salon, monkeypatch):
     assert any(c[1] == "candidate" for c in calls)
     monkeypatch.setenv("LIVIA_INTERPRETATION", "apply")
     send(offer)
+    assert "14h" in send("Sim")
+    assert calls[-2][1] == "options" and receipts() == 0
     assert "confirmado" not in send("Prefiro às 14h")
     assert calls[-2][1] == "options"
     assert receipts() == 0
@@ -285,6 +287,7 @@ def test_combined_scope_recheck_and_restart(tmp_path, monkeypatch):
     "body, ok",
     [
         ("Tenho corte amanhã às 14h com a Helena.", True),
+        ("Corte amanhã às 14h com Helena Lima\nÉ o horário que você prefere?", True),
         ("Corte com a Helena Lima amanhã às 14h fica R$ 90.", True),
         ("A Helena consegue fazer seu corte amanhã às 14h.", True),
         ("Posso reservar o corte amanhã às 14h com a Helena?", True),

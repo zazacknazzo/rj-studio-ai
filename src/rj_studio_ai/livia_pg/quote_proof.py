@@ -5,7 +5,7 @@ from collections import Counter
 
 from .catalog import Price
 from .crm_values import _plain
-from .money import _NUMBER, _cents, amounts, money, quantity, rates
+from .money import _NUMBER, _cents, amounts, installments, money, quantity, rates, unassigned
 
 
 def _index(sources):
@@ -233,16 +233,55 @@ _FLOOR = re.compile(r"\b(?:a partir|desde|comeca\w*|inicia\w*|minimo|part(?:e|em
 _UNPROVEN = "Confira cada valor e a condição do serviço na publicação. Cite só o que tem prova."
 
 
+def _supported_terms(text, claims, sources, groups):
+    """Match numeric terms only to cited policies or the selected price conditions."""
+    # Outside a quote a percentage can qualify hair composition or confidence.
+    # Check isolated discounts, not every expression such as "100% certa".
+    percentages = rates(text) if groups or "desconto" in text else set()
+    plans = installments(text)
+    if not (percentages or plans):
+        return True
+    terms = []
+    for claim in claims:
+        if not (rates(claim["excerpt"]) or installments(claim["excerpt"])):
+            continue
+        for key in claim["references"]:
+            source = sources[key]
+            if isinstance(source, dict) and source.get("status") == "approved":
+                terms.append(source.get("statement", ""))
+            elif key.startswith("service:") and not groups:
+                terms.append(source.get("conditions", ""))
+    for group in groups:
+        for part in group["parts"]:
+            service = sources[part["service"]]
+            terms.append(service.get("conditions", ""))
+            terms.extend(
+                v.get("conditions", "")
+                for v in service["price"].get("variants", [])
+                if v["id"] == part["id"]
+            )
+    published = " ".join(terms)
+    return percentages <= rates(published) and plans <= installments(published)
+
+
 def verify_prices(sources, proposal, claims, proof):
     """After the factual vote, bind each spoken amount to its own proof, even with no basket."""
     values = money(proposal)
     if values is None:
         return None, _UNPROVEN
+    normalized = _plain(proposal)
+    titles = _names(sources)
+    if (
+        values
+        or re.search(r"\b(?:quanto|preco|valor|orcamento|custa)\b", _plain(sources["customer"]))
+    ) and unassigned(normalized, values, titles):
+        return None, _UNPROVEN
     if not values:
+        if not _supported_terms(normalized, claims, sources, []):
+            return None, _UNPROVEN
         return None, None
     references = set()
     spans = []
-    normalized = _plain(proposal)
     for claim in claims:
         excerpt = _plain(claim["excerpt"])
         if not amounts(excerpt):
@@ -286,33 +325,29 @@ def verify_prices(sources, proposal, claims, proof):
             people = quantity(normalized, "pessoa")
             if people is not None and people != groups[0]["parts"][0]["qty"]:
                 return None, _UNPROVEN
-    if percentages := rates(normalized):
-        conditions = [sources[key].get("conditions", "") for key in keys]
-        for g in groups:
-            for part in g["parts"]:
-                service = sources[part["service"]]
-                conditions.extend(
-                    v.get("conditions", "")
-                    for v in service["price"].get("variants", [])
-                    if v["id"] == part["id"]
-                )
-        allowed = rates(" ".join(conditions))
-        if any(rate not in allowed for rate in percentages):
-            return None, _UNPROVEN
-    titles = _names(sources)
+    if not _supported_terms(normalized, claims, sources, groups):
+        return None, _UNPROVEN
     request = _labels(sources["customer"], titles)
     if len(request) == 1 and not _labels(proposal, titles) and not request <= keys:
         return None, _UNPROVEN
     unconfirmed = list(groups)
     deltas = {abs(d["delta_cents"]) for d in proof.get("differences", [])}
     end = 0
+    suffix_used = variant_suffix_used = False
     for i, value in enumerate(values):
         refs = set().union(*(r for a, b, r in spans if a <= value.start and value.end <= b))
         before = normalized[end : value.start]
         end = value.end
         # Bind only the local clause, never a different item mentioned two sentences earlier.
         clause = re.split(r"[.!?;\n]", before)[-1]
+        after = normalized[end : values[i + 1].start if i + 1 < len(values) else None]
+        suffix = re.split(r"[.!?;\n]", after)[0]
+        # In "R$ 90 o corte e R$ 65 a escova", a label already bound to
+        # the preceding amount cannot also name this amount.
+        if suffix_used and clause == before:
+            clause = ""
         named = _labels(clause, titles)
+        suffix_used = False
         candidates = [g for g in groups if value.cents in (g["total_cents"], g.get("max_cents"))]
         if not candidates:
             if value.cents in deltas and not named and refs:
@@ -334,8 +369,8 @@ def verify_prices(sources, proposal, claims, proof):
             ]
         if not named:
             # Amount-first wording is just as valid as a subject before the price.
-            after = normalized[end : values[i + 1].start if i + 1 < len(values) else None]
-            named = _labels(re.split(r"[.!?;\n]", after)[0], titles)
+            named = _labels(suffix, titles)
+            suffix_used = bool(named)
             if not named and len(values) == 1:
                 named = _labels(proposal, titles)
         matched = None
@@ -358,21 +393,37 @@ def verify_prices(sources, proposal, claims, proof):
                 and (i + 1 >= len(values) or values[i + 1].cents != group["max_cents"])
             ):
                 continue
-            for part in group["parts"]:
-                if "variant" not in part:
-                    continue
-                variants = {
-                    _plain(v["name"]): {v["id"]}
-                    for v in sources[part["service"]]["price"]["variants"]
+            amounts_first = False
+            for key in service_keys:
+                parts = {
+                    part["id"]
+                    for part in group["parts"]
+                    if part["service"] == key and "variant" in part
                 }
-                labels = _labels(clause, variants) or _labels(sources["customer"], variants)
-                if labels and part["id"] not in labels:
-                    return None, _UNPROVEN
-            matched = group
-            if group in unconfirmed:
-                break
+                if not parts:
+                    continue
+                options = sources[key]["price"]["variants"]
+                variants = {_plain(v["name"]): {v["id"]} for v in options}
+                left = (
+                    set() if variant_suffix_used and clause == before else _labels(clause, variants)
+                )
+                right = _labels(suffix, variants)
+                # The options, like the services, can follow their prices.
+                labels = left | right if len(values) == 1 else left or right
+                amounts_first |= not left and bool(right)
+                restricted = any(v.get("conditions") for v in options if v["id"] in parts)
+                if not labels and not restricted:
+                    labels = _labels(sources["customer"], variants)
+                if (labels or restricted) and labels != parts:
+                    break
+            else:
+                matched = group
+                matched_suffix = amounts_first
+                if group in unconfirmed:
+                    break
         if not matched:
             return None, _UNPROVEN
+        variant_suffix_used = matched_suffix
         if value.cents == matched["total_cents"] and matched in unconfirmed:
             unconfirmed.remove(matched)
     if unconfirmed:

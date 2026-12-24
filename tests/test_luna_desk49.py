@@ -43,7 +43,7 @@ def configure(lab):
         if wire.get("text", {}).get("format", {}).get("name") == "factual_audit":
             data = json.loads(wire["input"][0]["content"])
             evidence = data["evidence"]
-            refs = ["agenda_proof"] if "agenda_proof" in evidence["sources"] else ["customer"]
+            refs = ["agenda_proof"] if "agenda_proof" in evidence["sources"] else ["capabilities"]
             result = json.dumps(
                 dict(
                     company=evidence["company"],
@@ -61,9 +61,22 @@ def configure(lab):
                 )
             )
         elif "text" in wire:
+            extra = {}
+            if "events" in wire["text"]["format"]["schema"]["properties"]:
+                extra["events"] = [
+                    dict(
+                        kind="check_request",
+                        subject="self",
+                        quote=wire["input"][-1]["content"],
+                        service=None,
+                        when=None,
+                        condition=None,
+                    )
+                ]
             result = json.dumps(
                 dict(
                     message="Vou pedir à equipe para verificar esse horário.",
+                    **extra,
                     pedido=dict(
                         servicos=["corte"], dia="amanhã", periodo="às 13h", profissional=None
                     ),
@@ -177,7 +190,9 @@ def test_operational_booking(salon):
 
 
 @pytest.mark.parametrize("salon", ["external"], indirect=True)
-def test_external_agenda_and_human_operator(salon):
+@pytest.mark.parametrize("interpretation", ["off", "apply"])
+def test_external_agenda_and_human_operator(salon, monkeypatch, interpretation):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", interpretation)
     from inbox_lab import login
 
     lab = salon
@@ -194,6 +209,11 @@ def test_external_agenda_and_human_operator(salon):
     assert post(lab, A, "ret", "Quero corte amanhã às 13h") == 204
     drain(lab, 1)
     assert len(lab.sent) == 1
+    with lab.state.store._connect() as db:
+        assert db.execute("SELECT count(*) FROM appointment_intakes").fetchone() == (1,)
+        assert db.execute("SELECT count(*) FROM agenda_records WHERE kind='visits'").fetchone() == (
+            0,
+        )
     login(lab.panel, "bia@aurora.test", lab.password)
     state = api(lab)
     assert state["externalAgenda"] and state["reception"] and "budget" not in state

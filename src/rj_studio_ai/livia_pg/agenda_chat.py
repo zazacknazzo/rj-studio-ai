@@ -263,6 +263,16 @@ def proof_error(proof, proposal, claims, *, prices=None):
         return "Deixe explícito o fato de agenda_proof a conferir, sem citar a fonte interna."
 
     text = _plain(proposal)
+    if kind == "external":
+        # No inventory exists here. A request to check is not an offer.
+        for clause in re.split(r"(?<=[.!?;])\s+|\n", text):
+            if re.search(
+                r"\b(?:(?:vagas?|horarios?|agenda) (?:esta(?:o)? |ficou |segue )?"
+                r"(?:livres?|disponive(?:l|is))|(?:temos|tenho|ha|sobrou) "
+                r"(?:(?:uma?|duas?|\d+) )?(?:vagas?|horarios?|disponibilidade|as \d+h))\b",
+                clause,
+            ) and not re.search(r"\bse (?:ha|temos|tenho|sobrou)\b", clause):
+                return "Sem acesso à disponibilidade, só a equipe pode verificar a preferência."
     if kind == "price":
         from .quote_proof import amounts
 
@@ -1107,9 +1117,22 @@ class CaptureTurn:
             ):
                 # Generic assent cannot resolve a conflict about arrival.
                 matches = []
-            if len(matches) == 1:
-                from . import interpret
+            from . import interpret
 
+            # A non-binding "sim" still permits asking about the same
+            # single slot. It never licenses select() on this turn.
+            if (
+                not matches
+                and not binding
+                and not prior.get("interrupted")
+                and not prior["offer"].get("clarify_start")
+                and len(choices) == 1
+                and choices[0]["op"] == "visit"
+                and text.strip(" !.,") == "sim"
+                and interpret.mode() != "off"
+            ):
+                matches = choices
+            if len(matches) == 1:
                 action = matches[0]
                 # An explicit booking command can select an option even if
                 # reception asked only for a preference. A selector alone cannot.

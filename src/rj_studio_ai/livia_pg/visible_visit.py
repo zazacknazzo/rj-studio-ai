@@ -140,6 +140,9 @@ def visible(text, today, service, options, *, clarification=False, unavailable=N
     seen = [labels[m[0]] for m in re.finditer(pattern, text)]
     # A matching first name cannot absorb a contradictory surname or
     # another professional. Keep capitalization for proper noun boundaries.
+    # Preserve the distinction between "é o horário" (new question)
+    # and "e a Bruna" (an additional professional) across accent folding.
+    original = re.sub(r"\bé\b", "•", original, flags=re.I)
     words = "".join(
         ch for ch in unicodedata.normalize("NFD", original) if not unicodedata.combining(ch)
     )

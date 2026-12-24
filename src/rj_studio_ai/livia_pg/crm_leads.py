@@ -145,14 +145,18 @@ def callback(text):
     return any(_requests_contact(clause) for clause in clauses)
 
 
+CONTACT_REQUEST = re.compile(
+    r"\b(?:me (?:liga|ligue|chama|chame|avisa|avise|retorna|retorne|retornar)|"
+    r"(?:quero|peco|aguardo) (?:um )?retorno|pode (?:me )?(?:ligar|chamar|retornar))\b",
+)
+
+
 def _requests_contact(text):
     if re.search(r"\b(?:se|talvez|nem|nunca|pare)\b", text):
         return False
-    return re.search(
-        r"\b(?:me (?:liga|ligue|chama|chame|avisa|avise|retorna|retorne|retornar)|"
-        r"(?:quero|peco|aguardo) (?:um )?retorno|pode (?:me )?(?:ligar|chamar|retornar))\b",
-        text,
-    ) and not re.search(r"\b(?:nao (?:precisa|quero|me)|dispenso|desisti|pare)\b", text)
+    return CONTACT_REQUEST.search(text) and not re.search(
+        r"\b(?:nao (?:precisa|quero|me)|dispenso|desisti|pare)\b", text
+    )
 
 
 _EXCLUSION = r"sem(?! (?:pressa|problemas?)\b)|exceto|(?<!pelo )menos|nada de|dispenso|desisti"

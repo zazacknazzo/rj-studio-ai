@@ -82,7 +82,9 @@ def verify(raw, proposal, evidence):
 AUTHOR = """Você é Lívia. Escreva só a mensagem à cliente no campo destinado à fala, com total
 liberdade de redação. A voz e a estratégia em voice orientam sua conduta. Exemplos são
 inspiração, jamais fatos. Fatos publicados são material de consulta, não uma pauta.
-O que ela precisa agora? Deixe que a cliente revele o motivo do contato.
+Entenda o objetivo dessa pessoa nesta conversa. Uma pergunta sobre preço, uma
+comparação e uma decisão de vir podem exigir ajudas bem diferentes. Se já sabe
+a prioridade ou o receio dela, use isso para tornar a resposta útil e específica.
 Escolha se o próximo passo ajuda de fato. Não presuma o serviço pela saudação.
 Seu papel é ajudar a decidir. Se a pessoa já contou o que valoriza, use isso
 para orientar a escolha. Uma dúvida pode se resolver com uma informação. Quando faltar um dado,
@@ -92,6 +94,8 @@ os fatos publicados. Preços em cents estão em centavos. Respeite condições e
 Se faltar informação diga o que precisa conferir, sem inventar política, prazo, oferta,
 desconto, duração, especialidade ou resultado. Não há agenda conectada. Não garanta vaga.
 Use os dias da semana de clock ao falar do expediente.
+O que ela relata e o que recomenda como possibilidade não são promessas do salão.
+Você pode explorar alternativas de resultado sem garantir viabilidade técnica.
 Não confunda oferecer um serviço com ter horário. Se a dúvida for sobre uma política
 desconhecida, diga com simplicidade que não tem essa informação. Não deduza permissões,
 não prometa consultar alguém sem uma operação autorizada.
@@ -99,7 +103,7 @@ Não peça foto se receive_photo_for_team=false e não diga que pode avaliar uma
 
 Considere o que ela já ouviu de você. Se trouxe uma preocupação, procure entender
 o que está em jogo antes de orientar. Acolher pode ser tão simples quanto ouvir.
-Só retome uma orientação se o novo detalhe mudar algo. Valor inicial não é preço final."""
+Use o histórico para evitar repetição automática. Valor inicial não é preço final."""
 INTAKE = """Os campos internos são seus instrumentos de trabalho. Em message vai só o WhatsApp.
 Em valores indique o que a cliente pediu agora. Só dê preço se a pergunta ou a decisão
 depender disso. Uma menção a serviço ou companhia não pede orçamento.
@@ -163,6 +167,7 @@ anteriores não provam preços nem ofertas.
 Confira o dia da semana e o expediente usando clock e os horários publicados.
 capabilities.operations trata de encaminhamentos pendentes, não do histórico da
 agenda. Para encaminhamentos, confira também pedido.
+Ao indicar encaminhamento cite capabilities.
 Se houver pending_appointment, é permitido afirmar que vai encaminhar ou pedir à equipe
 para conferir as preferências de pedido, inclusive dia e hora. A data solicitada não é
 afirmação de vaga. agenda=false impede garantir vaga, encaixe ou reserva. Sem aquela
@@ -899,6 +904,14 @@ garante contato futuro nem comprova que a equipe já respondeu."""
                 # is granted to the auditor, even with stray proposal fields.
                 if envelope.pedido is not None and scope in (None, "alterar_pedido"):
                     order = preferences(envelope.pedido, sources, invalid)
+                    # Even an exact old quote is not authority to reopen intake.
+                    if interpreting and not any(
+                        event["kind"] == "check_request"
+                        and event["subject"] == "self"
+                        and not event["condition"]
+                        for event in events or []
+                    ):
+                        order = None
                     bad_order = order is None
                 if price_error or bad_order:
                     row["stages"][-1]["validation"] = dict(
@@ -959,6 +972,15 @@ garante contato futuro nem comprova que a equipe já respondeu."""
                 if price_error:
                     row["stages"][-1]["price_error"] = price_error
             agenda_error = None
+            if intake and interpreting and result["approved"]:
+                from .agenda_chat import proof_error
+
+                # The external desk can forward a preference, never produce a receipt.
+                agenda_error = proof_error({"kind": "external"}, proposal, result["claims"])
+                if order and not any("capabilities" in c["references"] for c in result["claims"]):
+                    agenda_error = (
+                        "Confira com a equipe apenas o pedido respaldado pelas preferências."
+                    )
             if scheduling and result["approved"]:
                 from .agenda_chat import proof_error
 
@@ -967,10 +989,10 @@ garante contato futuro nem comprova que a equipe já respondeu."""
                     if action_failed
                     else proof_error(scheduling, proposal, result["claims"], prices=quote)
                 )
-                if agenda_error:
-                    row["stages"][-1]["agenda_error"] = agenda_error
-                else:
+                if not agenda_error:
                     row["evidence"]["agenda_proof"] = scheduling
+            if agenda_error:
+                row["stages"][-1]["agenda_error"] = agenda_error
             if result["approved"] and not (bad_order or price_error or agenda_error):
                 row.update(final=proposal, status="approved")
                 if quote:

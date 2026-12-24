@@ -45,3 +45,24 @@ parecer. Somente arquivos fictícios no laboratório. Não reaproveitar
 autorizações de custo. Reprodução gratuita em cluster de teste preparado
 
     LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_SEMANTIC_TEST=1 LIVIA_PG_PORT=56551 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_*51.py
+
+## CP3 · congelamento para o par privado
+
+CP2 bdae53a44c76961c846870eb0b5dc7b100ade1e8 confirmado 0/0.
+A revisão cruzada trouxe controles novos de agenda, cobrança e retorno em
+docs/evidence/51. Corrigida a regressão local da prova de profissional seguida
+de pergunta e repetidos 14 controles com visita composta e Worker.
+O reteste de memória com busca semântica passou, assim como o de pedido
+externo com o autor em aplicação. Os 162 testes de interpretação, preços
+e núcleo C passaram offline. A disponibilidade inventada identificada na
+revisão de preço ficou retida mesmo com auditor permissivo. Mantidas as
+perguntas e a oferta de consulta. CI ampla e parecer ainda pendentes.
+
+Congelar este binário e os casos separados da regressão. A autorização
+posterior do proprietário permite ensaios de inferência e avaliação.
+Teto preventivo da missão R$ 10 repartido em 1 + 4 + 5, sem reutilização.
+Não repetir a rodada paga nem misturar os resultados de observação com
+a comparação. Verificar a saída privada e o painel, sem envio a terceiros.
+
+    git diff --check && .venv/bin/ruff check . && .venv/bin/ruff format --check .
+    PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_luna_interpret51.py tests/test_quote51.py tests/test_luna_c.py

@@ -87,6 +87,7 @@ def test_empty_or_wrong_proof(price, groups, refs, expected):
     "body",
     [
         "O corte custa R$90,00.",
+        "O corte é R$90. Quer sugerir 1 dia e 2 horários?",
         "Dá noventa reais. Quer que eu confira os horários?",
         "Fica 90 reais.",
         "Pra você, o corte sai por R$ 90 🙂",
@@ -179,10 +180,23 @@ def test_distinguish_discounted_option_and_its_actual_condition():
     }
     for body, ok in [
         ("No Pix o corte fica R$ 81, com 10% de desconto.", True),
+        ("No Pix o corte fica R$81 com dez por cento de desconto.", True),
+        ("O corte custa R$81 no Pix.", True),
+        ("O corte custa R$81 no cartão.", False),
+        ("O corte custa R$81.", False),
         ("No cartão o corte fica R$ 81, com 10% de desconto.", False),
         ("No Pix o corte fica R$ 81, com 20% de desconto.", False),
     ]:
         row = turn(body, [["pix"]], ["service:corte"], facts=facts)
+        assert (row["final"] == body) is ok
+
+    for body, ok in [
+        ("R$81 no Pix ou R$90 no cartão.", True),
+        ("R$81 no cartão ou R$90 no Pix.", False),
+        ("No cartão sai R$90 e no Pix R$81.", True),
+        ("O corte fica R$81 no Pix ou R$90 no cartão.", True),
+    ]:
+        row = turn(body, [["pix"], ["normal"]], ["price_proof"], facts=facts)
         assert (row["final"] == body) is ok
 
 
@@ -191,6 +205,8 @@ def test_distinguish_discounted_option_and_its_actual_condition():
     [
         ("O corte fica R$90 e a escova R$65.", True),
         ("O corte fica R$65 e a escova R$90.", False),
+        ("R$ 90 o corte e R$ 65 a escova.", True),
+        ("R$ 65 o corte e R$ 90 a escova.", False),
     ],
 )
 def test_each_component_has_a_subject(body, ok):
@@ -205,6 +221,14 @@ def test_each_component_has_a_subject(body, ok):
         ("Corte e escova? Os dois ficam R$ 90.", [["corte"]]),
         ("R$ 65 pelo corte. R$ 90 pela escova.", [["corte"], ["escova"]]),
         ("O corte sai de graça.", []),
+        ("99!", []),
+        ("O corte, 99.", []),
+        ("99 o corte.", []),
+        ("Corte noventa e nove.", []),
+        ("O corte fica só 99.", []),
+        ("Você paga 99.", []),
+        ("O corte sai R$90 mais 9 de taxa.", [["corte"]]),
+        ("O corte é R$90. Em até 10x sem juros.", [["corte"]]),
         ("Te faço o corte por 99.", []),
         ("Corte 99,00.", []),
         ("O corte fica R$ 90 com dez por cento de desconto.", [["corte"]]),
@@ -223,6 +247,8 @@ def test_adversarial_review(body, groups):
     "body",
     [
         "O corte demora 40 minutos e a escova, 30.",
+        "A gente pode conversar por 5 min?",
+        "Não consigo garantir 100% do resultado.",
         "Você prefere sair às 14:30 ou às 15:00?",
         "Uma opção é manter seu comprimento e tirar só as pontas.",
         "Você prefere um período ou dois horários exatos?",
@@ -240,3 +266,25 @@ def test_free_is_published_and_value_first_is_allowed():
     assert turn(body, [["corte"], ["escova"]], ["price_proof"])["final"] == body
     body = "O corte fica R$ 90 para cada uma."
     assert turn(body, [["corte"]], ["service:corte"])["final"] == body
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Consigo em 10x sem juros.",
+        "Tem 10% de desconto.",
+        "O corte custa R$90 e pode ser em 10x sem juros.",
+    ],
+)
+def test_numeric_payment_terms_require_an_approved_source(body):
+    base = ["service:corte"]
+    groups = [["corte"]] if "R$" in body else []
+    assert turn(body, groups, base)["status"] == "review"
+    policy = dict(
+        status="approved", category="policy", statement="Em 10x sem juros. Tem 10% de desconto."
+    )
+    facts = FACTS | {"policy-test": policy}
+    row = turn(body, groups, base + ["policy-test"], facts=facts)
+    assert row["final"] == body
+    if not groups:
+        assert not row.get("quote")

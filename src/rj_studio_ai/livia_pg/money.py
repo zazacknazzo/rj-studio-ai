@@ -40,7 +40,44 @@ _PRICE = re.compile(
     r"\b(?:custam?|ficam?|sai|saem|preco|valor|total|a partir de|desde|sao|e|por)"
     r"(?:\s+(?:por|em|de|e))?\s*[:=]?\s*$"
 )
-_UNIT = re.compile(r"\s*(?:minutos?|horas?|dias?|semanas?|meses|pessoas?|gramas?|g|%)\b")
+_UNIT = re.compile(
+    r"\s*(?:min(?:utos?)?|h|horas?|horarios?|dias?|semanas?|meses|pessoas?|gramas?|g|cm|ml|vezes|anos?)\b"
+)
+_RATE = re.compile(r"\s*(?:%|por cento\b(?! e ))")
+_INSTALLMENTS = re.compile(r"\b(\d+)\s*x\b")
+
+
+def installments(text):
+    return set(_INSTALLMENTS.findall(_plain(text)))
+
+
+def unassigned(text, values, labels):
+    """In a price context, ask for clarification of bare numbers without a unit."""
+    for token in _VALUE.finditer(text):
+        if any(v.start <= token.start() < v.end for v in values):
+            continue
+        before, after = text[: token.start()], text[token.end() :]
+        if _RATE.match(after) or (token[0] == "cento" and before.endswith("por ")):
+            continue
+        if _UNIT.match(after) or _INSTALLMENTS.match(text, token.start()):
+            continue
+        if after.startswith(("/", ":")) or re.search(r"\d[:/]$", before):
+            continue
+        if (
+            token[1]
+            and int(token[1].replace(".", "")) <= 31
+            and re.search(r"\b(?:as|das|dia)\s+$", before)
+        ):
+            continue
+        if not token[1] and _VALUES.get(token[0], 100) < 20:
+            continue
+        if any(re.match(rf"\s+{re.escape(label)}s?\b", after) for label in labels):
+            continue
+        # Ellipsis of a physical unit ("40 minutos e a escova, 30").
+        if not values and any(_UNIT.match(text, t.end()) for t in _VALUE.finditer(before)):
+            continue
+        return True
+    return False
 
 
 def _cents(match):
@@ -105,6 +142,8 @@ def money(text):
         unit = _REAIS.match(text, value.end())
         end = unit.end() if unit else value.end()
         before = text[max(0, start - 48) : start]
+        if (prefix or unit) and re.search(r"\d[,.]$", before):
+            return None
         if not (prefix or unit):
             range_end = result and text[result[-1].end : start].strip() in {"a", "ate", "-"}
             if (
@@ -112,6 +151,8 @@ def money(text):
                     _PRICE.search(before) or range_end or value[2] or re.search(r"\D:\s*$", before)
                 )
                 or _UNIT.match(text, end)
+                or _RATE.match(text, end)
+                or (value[0] == "cento" and before.endswith("por "))
                 or text[end:].startswith(("/", ":", "%"))
                 or re.search(r"\d[:/]$", before)
                 or value[0] in {"um", "dois", "duas", "tres"}
