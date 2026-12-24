@@ -88,3 +88,26 @@ Sem aceite enquanto houver falhas materiais. Não repetir entradas retidas.
     git rev-parse HEAD '@{u}'
     git rev-list --left-right --count 'HEAD...@{u}'
     .venv/bin/python -m pytest -ra tests/test_luna_review52.py tests/test_scope52.py tests/test_gallery52.py
+
+## CP5 · cálculo não comunicado e autoridade explícita
+
+Revisão 42658a6e3b7cdb6f68f2ef579bcf87461a79a2f8 confirmada 0/0.
+Reprovada na jornada real antes de abrir B. Nas duas agendas a cotação
+foi entregue por R$ 90. Na própria, a composição correta foi consultada
+para sábado, mas o servidor exigiu repetir um preço que não aparecia na
+fala. Na externa, o auditor questionou a falta de acesso apesar de o modo
+ser externo. A correção prometeu encaminhar e avisar sem autorização
+materializada. Ficou retida pelo controle de preço. Não houve gravações.
+Ver [registro dos cinco turnos](../evidence/52/central-cp4.md).
+
+Agora as capacidades são explícitas para ambos os papéis. Um cálculo sem
+valor comunicado não cria cotação no CRM nem impõe preço à fala. As 39
+verificações dirigidas passaram. Até aqui 117 chamadas reservaram R$ 12,220416
+e o custo medido foi R$ 0,617028. O painel pessoal abriu em verificação
+automatizada sem envio. Sem ativação comercial. Repetir o ensaio na ponta
+e, se a jornada passar, liberar B ao avaliador. Avaliar a naturalidade com
+os responsáveis. Preservar também os resultados negativos.
+
+    git rev-parse HEAD '@{u}'
+    git rev-list --left-right --count 'HEAD...@{u}'
+    .venv/bin/python -m pytest -ra tests/test_luna_review52.py tests/test_scope52.py tests/test_gallery52.py

@@ -119,7 +119,9 @@ active_refs localiza as fontes escolhidas no turno anterior. Reavalie-as à luz 
 Referências não autorizam ações. Em groups identifique cada cotação, mesmo ao retomar um
 preço ou aconselhar. Agrupe os IDs de serviço que compõem cada total, repetindo pela
 quantidade, na ordem em que os mencionar. Variante = serviço:variante. Sem cotação, [].
-Cada grupo comprova o total e os componentes. Limites da cliente são independentes.
+Cada grupo pede um cálculo. Não há obrigação de cotar ou retomar preços.
+Grupos só servem à calculadora. agenda.services ou intake.services identificam o pedido.
+Nunca confunda o limite da cliente com um preço.
 Não transfira condições de um serviço a outro. Diferencie informação publicada de
 sugestão sua, avaliação necessária de avaliação agendável e consulta de encaminhamento.
 Os valores publicados estão em centavos. Use R$ para valores na resposta.
@@ -133,13 +135,17 @@ preferência de horário. professional opcional. consent copia a mensagem atual 
 Inclua check_request nos eventos da titular com service por item ou null para o conjunto.
 Dúvida ou cotação não autorizam encaminhar.
 A preferência anterior em existing_request continua até uma mudança autorizada.
-O registro para conferência não garante horário nem contato de volta."""
+Somente um intake válido no turno registra um pedido. Sem ele não há encaminhamento.
+A equipe pode conferir pedidos recebidos, mas não há garantia de contato nem horário."""
 CONTINUE = """Você é a mesma Lívia. Agora escreva só a fala final livre e os IDs das opções
 efetivamente mostradas em shown. Primeira entrada JSON é contexto privado, depois vem
 o diálogo original. A cliente nunca viu o rascunho. reading é sua proposta anterior,
 result o que ocorreu, prices o cálculo válido.
 Um preço individual publicado vale por si mesmo, mesmo sem cálculo de soma.
-As parcelas do grupo e o total estão disponíveis. Não refaça ações nem afirme nada sem prova.
+O cálculo é opcional e não obriga a falar de preço. O que vale é o pedido atual.
+As capacidades são vinculantes. Só intake preenchido encaminha um pedido externo.
+Não prometa retorno, confirmação futura ou envio de mensagem.
+Não refaça ações nem afirme nada sem prova.
 Use o resultado, a conversa e a voz publicada. Você é recepcionista. A equipe presta os
 serviços. Se pedir identificação para uma visita, o cadastro requer nome completo.
 Em shown use somente IDs de opções ainda abertas identificáveis na fala, nunca de recibos.
@@ -178,7 +184,10 @@ alteração, cancelamento ou registro do pedido externo. Para uma ação executa
 ou intake. Para o preço comercial cite prices. O cálculo de um conjunto comprova tanto
 as parcelas quanto a soma. Sem cálculo, o preço de um único item pode ser comprovado
 diretamente pela chave service: desse item, citada em claim price.
-A mera consulta, oferta de ajuda, relato de
+price só para preço comercial explicitamente afirmado na fala atual, não para cálculos
+disponíveis ou preços ditos antes. Uma condição sem cifra é fact. Use capabilities
+como prova de acesso ou de ausência dele. Vete qualquer promessa de notificar a cliente
+ou de encaminhar pedido externo sem intake. A mera consulta, oferta de ajuda, relato de
 pedido recebido ou explicação de capacidades são fact. Para cada valor que apenas
 repete um limite da cliente use customer_amount e cite a fala dela que contém esse valor.
 Sempre distinga valor da cliente e preço do salão. Avalie o vínculo de cada serviço com
@@ -253,9 +262,13 @@ def operational_error(vote, data):
             or ("agenda" in refs and prior and shown)
         ):
             return "Não há consulta que comprove esta disponibilidade."
-        if kind == "price" and (
-            not data["prices"]
-            or ("prices" not in refs and unit_proof(vote, data) != data["prices"])
+        if (
+            kind == "price"
+            and data.get("spoken_amounts") != []
+            and (
+                not data["prices"]
+                or ("prices" not in refs and unit_proof(vote, data) != data["prices"])
+            )
         ):
             return "Não há preço comprovado."
     if shown and not data.get("agenda"):
@@ -502,6 +515,10 @@ def converse(
         clock=clock,
         capabilities=dict(
             agenda="internal" if tools else "external" if intake else "none",
+            can_check_availability=bool(tools),
+            can_book=bool(tools),
+            can_record_external_request=bool(intake and not tools),
+            can_notify_customer=False,
             photos=False,
             payments=False,
             send_messages=False,
@@ -645,8 +662,11 @@ def converse(
                 break
             issue = vote["issue"]
             if not planning and vote["approved"]:
-                proven = prices or unit_proof(vote, context)
-                checked = dict(audit_data, prices=proven)
+                # A calculation is a tool result. Only a price actually communicated
+                # can become a quote. An unused calculation must not force repetition.
+                spoken = amounts(answer.message)
+                proven = (prices or unit_proof(vote, context)) if spoken else []
+                checked = dict(audit_data, prices=proven, spoken_amounts=spoken)
                 issue = operational_error(vote, checked) or price_error(
                     answer.message, proven, used, vote, checked
                 )

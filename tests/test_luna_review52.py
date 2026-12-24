@@ -469,3 +469,24 @@ def test_absence_of_effect_and_claim_of_completed_operation_are_distinct():
     assert dialogue.operational_error(vote("result", claims=[("operation", "result")]), data)
     data["result"] = dict(kind="receipt")
     assert dialogue.operational_error(no, data)
+
+
+def test_unused_calculation_is_neither_a_spoken_price_nor_an_obligation():
+    plan = reading("De manhã ou mais tarde?", groups=[["iris", "verb"]])
+    row, _ = run(plan, vote("customer", "prices", claims=[("price", "prices")]))
+    assert row["final"] == plan["message"] and not row.get("quote")
+    assert row["evidence"]["prices"][0]["total_cents"] == 20000
+    row, _ = run(plan, vote("customer"))
+    assert row["final"] and not row.get("quote")
+
+
+def test_external_authority_is_visible_to_both_roles():
+    draft = reading("Posso pedir a conferência à equipe.", intake=None)
+    row, calls = run(draft, vote("capabilities"), intake=True)
+    assert row["final"] and not row.get("appointment")
+    for wire in calls.values():
+        capability = data(wire)["capabilities"]
+        assert capability["can_record_external_request"]
+        assert not any(
+            capability[k] for k in ("can_check_availability", "can_book", "can_notify_customer")
+        )
