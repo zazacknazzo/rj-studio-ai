@@ -21,6 +21,12 @@ A voz, os diálogos e as políticas pertencem à empresa. Um estilo usado para r
 | “Não quero sábado” / “Não pode marcar ainda” / “Não achei caro” | Interpretar exatamente a negação e conservar o restante do contexto. | Encerrar a conversa, marcar a visita ou inventar uma objeção. |
 | “Vou pensar” / “Obrigada, era só isso” | Encerrar com naturalidade e respeitar a decisão. | Reabrir o funil a cada despedida. |
 
+### Preferência do proprietário · receio de fazer luzes
+
+Em 23/12/2026, ao comparar o [primeiro turno de “Receio de fazer luzes”](https://github.com/zazacknazzo/rj-studio-ai/blob/6399d51c90f601f1c65221023226b69de8c953ea/docs/evidence/operacao49/CONVERSAS.md#L315-L319) com uma alternativa mais curta que perguntava o que aconteceu da última vez, o proprietário preferiu a resposta original da Lívia. Ela acolhe a experiência e pergunta o que preocupa a cliente e o que ela gostaria de preservar no resultado.
+
+Na avaliação de naturalidade, verificar se as perguntas ajudam aquela cliente. O número de perguntas e o tamanho da resposta, isoladamente, não justificam uma penalidade. A preferência vale para essa comparação. O motivo da escolha ficou em aberto.
+
 ## Como a Arquitetura C protege esse atendimento
 
 1. **Contexto.** Agrupar as mensagens do turno. Fixar empresa, pessoa, revisão publicada, capacidades reais, hora local, histórico com autoria e dados permitidos. As conversas de referência ensinam estilo. A fonte do preço é o catálogo publicado.
