@@ -2,13 +2,15 @@
 
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)
 
-**Prioridade atual · proteger cotações e retornos, validar a conversa inteira.** [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49) aberto na revisão [6399d51](https://github.com/zazacknazzo/rj-studio-ai/commit/6399d51c90f601f1c65221023226b69de8c953ea), com [CI aprovada](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51481024772). Homologação privada. Próxima etapa em [reteste da candidata](proximos-passos.md#reteste-da-candidata-50).
+**Missão publicada · [#51, atendimento extremamente natural com dois Lunas](https://github.com/zazacknazzo/rj-studio-ai/issues/51).** A implementação e a evidência nova estão pendentes. A revisão abaixo é a base de comparação.
+
+**Base de trabalho.** [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49) aberto na revisão [6399d51](https://github.com/zazacknazzo/rj-studio-ai/commit/6399d51c90f601f1c65221023226b69de8c953ea), com [CI aprovada](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51481024772). Homologação privada. Próxima etapa em [reteste da candidata](proximos-passos.md#reteste-da-candidata-50).
 
 ## Investigação sobre interpretação na V2
 
 Em 23/12, o orquestrador identificou duas lacunas de cotação. No núcleo com auditor deliberadamente falho e cálculo vazio, o texto com preço incorreto ficou aprovado. No caminho da mesa com agenda externa, a cotação correta aceita no teste não avançou na ficha. Em 20 cenários dirigidos, cinco mostraram retorno indevido e dois perderam interesse. Conferir [contraprovas, controles e limites](contraprovas-interpretacao.md). São testes isolados com dados fictícios, sem envio, gasto ou uso do banco real. Repetir em PostgreSQL e canal simulado antes de liberar.
 
-A [proposta sobre o papel de cada Luna](interpretacao.md) preserva a Arquitetura C. A proposta de interpretação por serviço no primeiro Luna requer comparação com os modelos reais antes de alterar o comportamento do produto. O responsável pela operação ainda não autorizou essa mudança por este registro.
+A [D27](decisoes.md) mantém a Arquitetura C e direciona o [papel de cada Luna](interpretacao.md). O executor da #50 implementa e demonstra os efeitos em ambiente isolado. A comparação com diálogos inéditos e modelos reais depende de autorização de custo. Não extrapolar o resultado da CI anterior à nova implementação.
 
 ## Revisão de 6399d51
 
@@ -68,7 +70,7 @@ O ensaio com modelos reais incluiu mudanças de código. A repetição de rascun
 | [#47](https://github.com/zazacknazzo/rj-studio-ai/issues/47) → [PR #48](https://github.com/zazacknazzo/rj-studio-ai/pull/48) · [55ded52](https://github.com/zazacknazzo/rj-studio-ai/commit/55ded52fa4aa092180e7ce143e84ad2744092251) | `codex/livia-v2-crm-memoria` → `codex/livia-v2-agenda`. CP6, 7 commits adicionais | Inclui Agenda, Clientes, memória híbrida, oportunidades, fila e sugestão. Aguarda avaliação integrada. |
 | [#49](https://github.com/zazacknazzo/rj-studio-ai/issues/49) → [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) · [6399d51](https://github.com/zazacknazzo/rj-studio-ai/commit/6399d51c90f601f1c65221023226b69de8c953ea) | `codex/livia-v2-integracao-operacional` → `codex/livia-v2-crm-memoria` | [Matriz e roteiro](https://github.com/zazacknazzo/rj-studio-ai/blob/6399d51c90f601f1c65221023226b69de8c953ea/docs/evidence/operacao49/README.md) · [Limites](https://github.com/zazacknazzo/rj-studio-ai/blob/6399d51c90f601f1c65221023226b69de8c953ea/docs/evidence/operacao49/OPERACAO.md). Avaliação com perfil Recepção e transporte capturado. |
 
-**Dependência crítica.** Avaliar o produto completo na ponta de #50. Comparar cada PR com a própria base, na ordem #46, #48 e #50. Se houver autorização futura para integrar o produto, resolver a Agenda primeiro e conferir a base, o diff e a CI de cada sucessor. As missões #45, #47 e #49 não autorizam merge nem produção.
+**Dependência crítica.** Avaliar o produto completo na ponta de #50. Comparar cada PR com a própria base, na ordem #46, #48 e #50. Se houver autorização futura para integrar o produto, resolver a Agenda primeiro e conferir a base, o diff e a CI de cada sucessor. As missões #45, #47, #49 e #51 não autorizam merge nem produção.
 
 ## Evidências que permitem retomar
 
