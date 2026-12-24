@@ -2,7 +2,7 @@
 
 [Contraprovas e 20 cenários](contraprovas-interpretacao.md) · [Atendimento](atendimento.md) · [Estado](estado.md) · [Próximos passos](proximos-passos.md)
 
-**Parecer do orquestrador em 23/12/2026.** Base [PR #50, revisão 6399d51](https://github.com/zazacknazzo/rj-studio-ai/blob/6399d51c90f601f1c65221023226b69de8c953ea/docs/handoffs/TICKET-49.md). Proposta para o próximo ciclo de homologação. Não modifica o produto nem concede acesso, orçamento ou aprovação para operar.
+**Parecer do orquestrador em 23/12/2026.** Base [PR #50, revisão 6399d51](https://github.com/zazacknazzo/rj-studio-ai/blob/6399d51c90f601f1c65221023226b69de8c953ea/docs/handoffs/TICKET-49.md). A [missão #51](https://github.com/zazacknazzo/rj-studio-ai/issues/51) leva esta investigação à implementação em homologação, conforme a [D27](decisoes.md). São dois Lunas. A alternativa de uma inferência preparatória adicional discutida abaixo fica fora do escopo. A comparação começa em observação e prossegue com aplicação completa em cópia descartável. A publicação da missão não comprova a entrega nem autoriza gastos ou operação real.
 
 ## Recomendação
 
