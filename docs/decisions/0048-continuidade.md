@@ -1,0 +1,33 @@
+# 0048 · Uma leitura por turno em homologação
+
+Em 24/12/2026 a [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52)
+substituiu parte de [0047](0047-interpretacao.md). A reprodução na base
+[perdeu duas referências](../evidence/52/README.md). Preservamos a Arquitetura C,
+a autoridade do servidor e as quatro finalidades em ordem do [diário](../../src/rj_studio_ai/ycloud_policy.py).
+A nova via é selecionada explicitamente por LIVIA_INTERPRETATION=contextual.
+Salon Soft é oficial. O modo interno requer cópia separada de demonstração.
+
+O autor produz deltas, fontes e, se necessário, uma operação tipada. Para uma
+fala direta, a auditoria decide se a proposta é defensável. Para uma ferramenta,
+o auditor pode verificar o plano como primeira proposta antes da escrita. A
+correção é a continuação do próprio autor com os resultados disponíveis.
+A reauditoria vê o texto, a mesma leitura e as provas. Não há quinto pedido
+se essa fala reprovar. O sistema retém a resposta. Consultas não geram permissão.
+Uma falha posterior à operação exige conciliar o recibo antes de retomar.
+
+Manter a busca literal é barato no curto prazo, mas perde a ligação entre turnos.
+Um planejador adicional elevaria latência, custo e dependência de disponibilidade
+em toda conversa e exigiria outro protocolo no Worker. Dar autoridade de escrita
+ao modelo pouparia integração, com risco de compromisso falso. A via escolhida
+custa duas chamadas normais ou até quatro com continuação, sem serviço adicional
+ou migração do Worker. No Mac cada chamada reserva R$ 0,104448 pelo perfil local,
+inclusive as que não devolvem uso. Medir separadamente gasto estimado por tokens,
+reservas e latência. O risco de erro comum dos modelos continua e a continuação
+disputa o prazo da execução. O suporte requer conferir versão, ferramentas,
+consentimento, estado e entrega, sem registrar raciocínio privado.
+
+Recuo em cópia isolada conforme 0047. Pausar, drenar e conciliar saídas, recibos
+de visita, pedidos, permissões e intervenções. Preservar integralmente volume,
+testemunha e contadores. Conservar a cópia com os dados novos em conferência.
+Usar a anterior apenas com seu próprio banco, sem replay, renovação de consentimento
+ou transferência de saldo. Nenhuma alteração de produção. AUD-01 aberto e AR-02 restrito.
