@@ -2,7 +2,13 @@
 
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)
 
-**Prioridade atual · validar a conversa inteira e corrigir retornos indevidos.** [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49) aberto na revisão [6399d51](https://github.com/zazacknazzo/rj-studio-ai/commit/6399d51c90f601f1c65221023226b69de8c953ea), com [CI aprovada](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51481024772). Homologação privada. Próxima etapa em [reteste da candidata](proximos-passos.md#reteste-da-candidata-50).
+**Prioridade atual · proteger cotações e retornos, validar a conversa inteira.** [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49) aberto na revisão [6399d51](https://github.com/zazacknazzo/rj-studio-ai/commit/6399d51c90f601f1c65221023226b69de8c953ea), com [CI aprovada](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51481024772). Homologação privada. Próxima etapa em [reteste da candidata](proximos-passos.md#reteste-da-candidata-50).
+
+## Investigação sobre interpretação na V2
+
+Em 23/12, o orquestrador identificou duas lacunas de cotação. No núcleo com auditor deliberadamente falho e cálculo vazio, o texto com preço incorreto ficou aprovado. No caminho da mesa com agenda externa, a cotação correta aceita no teste não avançou na ficha. Em 20 cenários dirigidos, cinco mostraram retorno indevido e dois perderam interesse. Conferir [contraprovas, controles e limites](contraprovas-interpretacao.md). São testes isolados com dados fictícios, sem envio, gasto ou uso do banco real. Repetir em PostgreSQL e canal simulado antes de liberar.
+
+A [proposta sobre o papel de cada Luna](interpretacao.md) preserva a Arquitetura C. A proposta de interpretação por serviço no primeiro Luna requer comparação com os modelos reais antes de alterar o comportamento do produto. O responsável pela operação ainda não autorizou essa mudança por este registro.
 
 ## Revisão de 6399d51
 
