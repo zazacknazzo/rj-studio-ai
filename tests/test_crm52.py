@@ -1,0 +1,307 @@
+"""#52. Feed decisions directly through the signed-ingress CRM and its real task projection."""
+
+import os
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+
+pytest.importorskip("psycopg")
+from test_agenda_chat import Reception
+from test_agenda_pg import MANAGER, client, login
+from test_agenda_pg import company as pg_company
+from test_memory_pg import field, visit
+
+from rj_studio_ai.domain import EventOrigin, InboundMessageReceived, ProviderEventMetadata
+from rj_studio_ai.livia_pg import crm, crm52, crm_leads, crm_turn, memory, memory_extract
+
+crm_company = pg_company
+pytestmark = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="isolated PG only")
+
+
+def change(kind, service=None, **kwargs):
+    return (
+        dict(
+            kind=kind,
+            service=service,
+            subject="self",
+            when=None,
+            condition=None,
+            field=None,
+            value=None,
+        )
+        | kwargs
+    )
+
+
+class Inbox:
+    def __init__(self, store, desktop):
+        self.store = store
+        self.desk = desktop
+        self.ref = None
+
+    def receive(self, text, *events, history=(), **audit):
+        now = datetime.now(UTC)
+        key = uuid4().hex
+        address = self.store.customer(self.ref)
+        event = InboundMessageReceived(
+            self.store.batching_provider,
+            key,
+            address,
+            self.store.channel,
+            text,
+            metadata=ProviderEventMetadata(key, EventOrigin.CUSTOMER, now, message_occurred_at=now),
+        )
+        self.store.record_webhook_events(
+            (event,), now=now, require_message_provenance=True, suppress_generation=True
+        )
+        with self.store._connect() as db:
+            self.inbound, self.ref = db.execute(
+                """SELECT m.id,i.opaque_id FROM messages m JOIN conversation_operation_ids i
+                USING(conversation_id) WHERE m.provider_message_id=?""",
+                (key,),
+            ).fetchone()
+            self.person = crm.person(db, self.ref)
+        self.args = dict(
+            facts={},
+            message=text,
+            history=[dict(role="user", content=m) for m in history],
+            timestamps=[(now.date() - timedelta(days=1)).isoformat()] * len(history),
+        )
+        token = crm52.enrich(self.store, self.inbound, self.args)
+        self.row = dict(
+            status="approved",
+            care_snapshot=token,
+            audit=dict(approved=True, authorized=True, coherent=True, contact=True) | audit,
+            events=[dict(quote=text) | e for e in events],
+        )
+        return self.row
+
+    def apply(self):
+        with self.store._connect() as db:
+            crm52.reconcile(self.store, db, self.inbound, self.row)
+        return self.row
+
+    def turn(self, *args, **kwargs):
+        self.receive(*args, **kwargs)
+        return self.apply()
+
+    def active(self):
+        with self.store._connect() as db:
+            return crm_leads.active(db, self.person)
+
+    def callbacks(self):
+        state = self.desk.state()["queue"]
+        return sorted(
+            task["due"]
+            for task in state["items"]
+            if task["status"] == "open"
+            and task["kind"] == "return"
+            and task["customer"] == self.person
+        )
+
+
+@pytest.fixture
+def box(crm_company, monkeypatch):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+
+    def forbidden(*a, **kw):
+        pytest.fail("heuristic invoked")
+
+    for module, names in (
+        (crm, ["_identity"]),
+        (crm_leads, ["observe", "callback", "interests", "withdrawn", "voluntary_quote"]),
+        (crm_turn, ["_resolve", "_request"]),
+        (memory, ["observe", "_episode_query"]),
+        (memory_extract, ["ambiguous", "candidates"]),
+    ):
+        for name in names:
+            monkeypatch.setattr(module, name, forbidden)
+    root, password, _, _, key = crm_company
+    with client(root) as c:
+        login(c, MANAGER, password)
+        yield Inbox(c.app.state.pumps[key].store, Reception(c))
+
+
+def test_subjects_and_authority(box):
+    first = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+    second = (datetime.now(UTC).date() + timedelta(days=4)).isoformat()
+    box.receive(
+        "quanto sai dar uma aparada? e deixar os fios lisinhos?",
+        change("query", "cut"),
+        change("query", "hair"),
+    )
+    assert not box.active()
+    box.apply()
+    assert set(box.active()) == {"cut", "hair"}
+    box.turn(
+        "me dá um alô pra cada um? um depois de amanhã, o outro dois dias depois",
+        change("callback", "cut", when=first),
+        change("callback", "hair", when=second),
+    )
+    assert box.callbacks() == [first, second]
+    box.receive("blz")
+    assert not box.callbacks()
+    box.apply()
+    assert box.callbacks() == [first, second]
+    box.turn("da primeira ideia eu abri mão", change("withdraw", "cut"))
+    assert set(box.active()) == {"hair"}
+    assert box.callbacks() == [second]
+    box.turn("deixa que eu apareço", change("refuse"))
+    assert not box.callbacks()
+    assert box.active()["hair"]["stage"] == "interest"
+    box.turn("até mais")
+    assert not box.callbacks()
+
+
+def test_false_or_stale_consent_and_replay(box):
+    due = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
+    event = change("callback", "cut", when=due)
+    for req, audit in [
+        (dict(event, subject="other"), {}),
+        (dict(event, quote="trecho anterior"), {}),
+        (dict(event, condition="se baixar"), {}),
+        (dict(event, when=None), {}),
+        (dict(event, when="2027-02-31"), {}),
+        (event, dict(contact=False)),
+        (event, dict(authorized=False)),
+    ]:
+        box.turn("depende", req, **audit)
+        assert not box.active()
+        assert not box.callbacks()
+    box.turn("quero sim", event, event)
+    assert box.callbacks() == [due]
+    initial = box.active()
+    assert box.apply()["status"] == "superseded"
+    assert box.active() == initial
+    box.receive("tira da lista", change("withdraw", "cut"))
+    with box.store._connect() as db:
+        crm_leads.put(db, dict(initial["cut"], version=40, automatic=False, objection="Humana"))
+    assert box.apply()["status"] == "superseded"
+    assert box.active()["cut"]["objection"] == "Humana"
+    assert not box.callbacks()
+
+
+def test_mixed_subjects_and_memory_revocation(box):
+    style = field(box.desk, "Técnica", "choice", options=["Tela", "Fita"])
+    amount = field(box.desk, "Quantidade", "number")
+    box.receive(
+        "Daí uso fita, minha mãe 200 gramas. Gosto de roxo.",
+        change("field", field=style, value="Fita"),
+        change("field", subject="other", field=amount, value="200"),
+        change("preference", field="tom", value="roxo"),
+        change("query", "hair", subject="other"),
+    )
+    with box.store._connect() as db:
+        assert not memory.values(db, box.person)
+    box.apply()
+    with box.store._connect() as db:
+        assert memory.values(db, box.person) == {style: "Fita"}
+    assert not box.active()
+    box.turn(
+        "no lugar dela a tela. Só agora quero azul.",
+        change("field", field=style, value="Tela"),
+        change("temporary", field="tom", value="azul"),
+    )
+    box.receive("esquece minha cor favorita", change("revoke", field="preference:tom"))
+    care = box.args["facts"]["care_context"]
+    assert {f["value"] for f in care["facts"]} == {"roxo", "azul"}
+    box.apply()
+    box.receive("e na outra semana?", history=["falamos de roxo"])
+    assert not box.args["history"]
+    assert "roxo" not in str(box.args)
+    assert "Tela" in str(box.args)
+    with box.store._connect() as db:
+        assert memory.values(db, box.person) == {style: "Tela"}
+        memory.unlink(db, box.person)
+    assert box.apply()["status"] == "superseded"
+
+
+def test_episode_recall_and_incompatible_identity(box):
+    box.turn("sou Marisa Reis", change("introduction", value="Marisa Reis"))
+    with box.store._connect() as db:
+        assert crm.declared_name(db, box.ref) == "Marisa Reis"
+        memory.seed(
+            db, box.person, "Festa", "Esmalte goiaba", visit=visit(db, box.person, "Manicure")
+        )
+        memory.seed(
+            db,
+            box.person,
+            "Festa",
+            "Secreto",
+            allowed=False,
+            visit=visit(db, box.person, "Manicure"),
+        )
+    box.receive("a cor da festa?", history=["é pra minha mãe", "agora é pra mim"])
+    assert len(box.args["history"]) == 2
+    assert "Esmalte goiaba" in str(box.args)
+    assert "Secreto" not in str(box.args) and "ANOTAÇÃO" not in str(box.args)
+    box.apply()
+    row = box.turn(
+        "agora é Vera Luz", change("introduction", value="Vera Luz"), change("interest", "hair")
+    )
+    assert row["status"] == "review" and not box.active()
+    box.receive("da festa?", history=["Marisa Reis"])
+    assert not box.args["history"] and "care_context" not in box.args["facts"]
+
+
+def test_relink_severs_old_history_even_without_memory(box):
+    from test_agenda_pg import CLIENT, post
+
+    old = "Era outro atendimento."
+    box.turn(old)
+    existing = post(box.desk.client, "customer", **CLIENT)["result"]["id"]
+    box.desk.post(
+        "crm",
+        op="link",
+        key=uuid4().hex,
+        id=existing,
+        version=1,
+        conversation=box.ref,
+        sourceId=box.person,
+        sourceVersion=1,
+    )
+    box.receive("dá para ver os meus horários?", history=[old])
+    assert box.person == existing and not box.args["history"]
+
+
+def test_only_full_name_labels_and_contact_authority_remains_scoped(box):
+    box.turn("oi aqui é Hana", change("introduction", value="Hana"))
+    with box.store._connect() as db:
+        assert not crm.declared_name(db, box.ref)
+    box.turn("Hana Rioki", change("introduction", value="Hana Rioki"))
+    with box.store._connect() as db:
+        assert crm.declared_name(db, box.ref) == "Hana Rioki"
+    box.turn(
+        "Eu queria o corte, pra minha tia só a progressiva.",
+        change("interest", "cut"),
+        change("interest", "hair", subject="other"),
+    )
+    assert set(box.active()) == {"cut"}
+    box.turn("150 dá?", change("query", "cut", subject="other"))
+    assert box.row["quote_subjects"] == []
+
+
+def test_interest_can_precede_a_variant_or_evaluation():
+    from rj_studio_ai.livia_pg.studio import Document
+
+    generic = dict(
+        id="gr1",
+        name="Acabamento",
+        status="active",
+        availability="available",
+        duration="variable",
+        price=dict(kind="variant", variants=[dict(id="k25", name="Médio", cents=4200)]),
+    )
+    consult = dict(
+        id="g22",
+        name="Transição",
+        status="active",
+        availability="consult",
+        duration="variable",
+        price=dict(kind="evaluation"),
+    )
+    doc = Document(
+        services=[generic, consult, dict(generic, id="none", name="Retirado", status="inactive")]
+    )
+    assert set(crm52.catalog(doc)) == {"gr1", "gr1:k25", "g22"}

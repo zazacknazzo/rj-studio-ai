@@ -20,6 +20,7 @@ from rj_studio_ai.providers.waha import is_waha_opt_out
 
 from . import agenda, agenda_chat_double, crm, memory
 from .inbox import digest
+from .interpret import mode as interpretation_mode
 from .luna import run_turn
 from .turn import inputs, required
 
@@ -290,6 +291,9 @@ def decorate(store, member, chats, *, refresh=False):
                 # A pre-inference hold is eligible. Never retry an audited veto
                 # or reuse a model reservation for the same incoming message.
                 or attempted
+                # This local fixture has no model budget. Never present a
+                # heuristic example as an audited contextual suggestion.
+                or interpretation_mode() == "contextual"
                 or not person
                 or body.lstrip().casefold().startswith("[foto]")
                 or required(body)

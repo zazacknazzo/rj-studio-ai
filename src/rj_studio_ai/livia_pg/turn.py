@@ -19,6 +19,7 @@ from rj_studio_ai.livia_local.pipeline import Command
 from rj_studio_ai.livia_persona import LiviaPersona
 from rj_studio_ai.providers.waha import is_waha_opt_out
 
+from . import interpret
 from .luna import Record, encode, run_turn
 from .metrics import report
 from .studio import migrate_studio
@@ -26,6 +27,9 @@ from .studio import migrate_studio
 
 def migrate_private(db):
     migrate_studio(db)
+    db.execute("""CREATE TABLE IF NOT EXISTS private_external (
+        conversation bigint PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE
+    )""")
     db.execute("""CREATE TABLE IF NOT EXISTS private_drafts (
         conversation bigint PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
         revision bigint NOT NULL
@@ -43,6 +47,7 @@ def migrate_private(db):
 
 
 class StudioCommand(Command):
+    external_request: bool = False
     draft_revision: int | None = Field(default=None, ge=1)
 
 
@@ -94,6 +99,9 @@ def inputs(snapshot, context, message, company, *, desk=None):
         dict(role="user" if t.role == "customer" else "assistant", content=t.body)
         for t in context.history
     ]
+    if interpret.mode() == "contextual":
+        facts["history_incomplete"] = context.history_may_be_incomplete
+        facts["service_guidance"] = snapshot["guidance"]
     prior = context.appointment_intake
     pending = None
     if prior and prior.state == "handoff" and prior.request_kind == "interest":
@@ -140,7 +148,7 @@ def booking(result, context):
 def required(body):
     if any(is_waha_opt_out(line) for line in body.splitlines()):
         return HandoffReason.EXPLICIT_HUMAN_REQUEST
-    if appointment_change_requested(body):
+    if interpret.mode() != "contextual" and appointment_change_requested(body):
         return HandoffReason.APPOINTMENT_CHANGE
     return LiviaPersona().required_handoff_reason(body)
 
@@ -193,6 +201,8 @@ def owned(store, claim, version, control):
 
 class StudioResponder(MessageResponder):
     def _generate_and_complete(self, message, claim, deadline, safe_permanent_failure=False):
+        from . import memory
+
         store = self._store
         with store.journal.lock, store._connect() as db:
             draft = db.execute(
@@ -200,6 +210,14 @@ class StudioResponder(MessageResponder):
                 "ON d.conversation=m.conversation_id WHERE m.id=?",
                 (claim.inbound_message_id,),
             ).fetchone()
+            external_demo = interpret.mode() == "contextual" and bool(
+                db.execute(
+                    "SELECT 1 FROM private_external e JOIN messages m "
+                    "ON m.conversation_id=e.conversation "
+                    "WHERE m.id=?",
+                    (claim.inbound_message_id,),
+                ).fetchone()
+            )
             profile = store.profile
             if draft:
                 if draft[0] != profile.revision or profile.draft.services is None:
@@ -268,8 +286,19 @@ class StudioResponder(MessageResponder):
                     kwargs = inputs(
                         snapshot, context, message, store.channel, desk=store if scheduled else None
                     )
-                    if scheduled:
-                        from . import memory
+                    contextual = interpret.mode() == "contextual"
+                    external = False
+                    if contextual and scheduled:
+                        from . import crm52
+                        from .dialogue import Calendar
+
+                        care_snapshot = crm52.enrich(store, claim.inbound_message_id, kwargs)
+                        external = external_demo or getattr(store, "own_agenda", True) is False
+                        if not external and care_snapshot:
+                            kwargs["tools"] = Calendar(
+                                store, claim, message, current, deadline, care_snapshot
+                            )
+                    elif scheduled:
                         from .agenda_chat import Candidate, prepare, resolve
 
                         proof = prepare(store, claim, message, current)
@@ -286,11 +315,11 @@ class StudioResponder(MessageResponder):
                         if proof:
                             kwargs["facts"]["agenda_proof"] = proof
                             care_snapshot = memory.enrich(store, claim.inbound_message_id, kwargs)
-                    if not scheduled or proof:
+                    if contextual or not scheduled or proof:
                         row = run_turn(
                             **kwargs,
                             source=source,
-                            intake=not scheduled,
+                            intake=external or (not contextual and not scheduled),
                             call=call,
                             current=current,
                         )
@@ -329,6 +358,8 @@ class StudioResponder(MessageResponder):
                         sum(stage["output_tokens"] or 0 for stage in row["stages"]),
                     ),
                 )
+            if scheduled and interpret.mode() == "contextual":
+                row["authority"] = "external" if external_demo else "internal"
             if scheduled and row.get("quote"):
                 from .crm_leads import bind_quote
 

@@ -154,6 +154,7 @@ class ChannelDesk:
         details = dict(
             evidence={"agenda_proof": result["evidence"].get("agenda_proof")},
             care_snapshot=result.get("care_snapshot"),
+            shown=result.get("shown", []),
         )
         with self._connect() as db:
             if binding := crm_leads.bind_quote(db, inbound, result):

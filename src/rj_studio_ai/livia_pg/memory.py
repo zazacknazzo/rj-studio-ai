@@ -173,7 +173,8 @@ def manager_values(db, definitions):
 
 
 def fingerprint(db, conversation):
-    from . import crm
+    from . import crm, crm_turn
+    from .interpret import mode
 
     person = crm.person(db, conversation)
     if not person:
@@ -190,6 +191,13 @@ def fingerprint(db, conversation):
         (person,),
     ).fetchone()[0]
     source = (person, revisions, crm.context(db, person), declined)
+    if mode() == "contextual":
+        # Descriptors and active opportunities are part of the contextual
+        # author input. Invalidate even when only a permission changed.
+        source += (
+            crm_turn._version(db, person),
+            [(f["id"], f["version"]) for f in crm.fields(db)],
+        )
     return sha256(json.dumps(source, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -598,7 +606,7 @@ _VECTOR = """
 _NO_VECTOR = "SELECT NULL::text AS id, NULL::bigint AS ranking WHERE false"
 
 
-def search(db, customer, query, vector, *, status=None):
+def search(db, customer, query, vector, *, status=None, expand=True):
     """Internal lookup only. No route accepts an arbitrary search scope or a vector."""
     # Portuguese stemming does not link derivatives such as seco/ressecado.
     # Expand only in the retrieval query. A related term never proves a visit.
@@ -607,12 +615,13 @@ def search(db, customer, query, vector, *, status=None):
     from .crm_values import _plain
 
     terms = query[:600]
-    for pattern, expansion in (
-        (r"\b(?:res)?sec(?:[oa]s?|ad[oa]s?|amento)\b", "ressecado seco ressecamento"),
-        (r"\b(?:colacao|diploma|formatura)\b", "formatura diploma colação"),
-    ):
-        if re.search(pattern, _plain(terms)):
-            terms += " " + expansion
+    if expand:
+        for pattern, expansion in (
+            (r"\b(?:res)?sec(?:[oa]s?|ad[oa]s?|amento)\b", "ressecado seco ressecamento"),
+            (r"\b(?:colacao|diploma|formatura)\b", "formatura diploma colação"),
+        ):
+            if re.search(pattern, _plain(terms)):
+                terms += " " + expansion
     args = (terms, customer)
     if vector and _vectors(db):
         try:
@@ -632,7 +641,7 @@ def search(db, customer, query, vector, *, status=None):
     ).fetchall()
 
 
-def _safe_history(db, person, opaque, args):
+def _safe_history(db, person, opaque, args, *, boundary=None):
     """Do not reintroduce an obsolete value via a verbatim replay or an assistant echo."""
     from . import crm
 
@@ -669,6 +678,8 @@ def _safe_history(db, person, opaque, args):
     ).fetchone()[0]
     if delayed:
         hidden.append(delayed)
+    if boundary:
+        hidden.append(boundary)
     if hidden:
         from zoneinfo import ZoneInfo
 

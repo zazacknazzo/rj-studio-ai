@@ -472,85 +472,14 @@ confirmação. Se a lista estiver vazia, limite a resposta a esta consulta.""",
     )
 
 
-def run_turn(
-    *,
-    company,
-    version,
-    facts,
-    voice,
-    history,
-    message,
-    call,
-    source="simulation",
-    current=lambda: True,
-    intake=False,
-    timestamps=(),
-    pending_request=None,
-    zone="America/Sao_Paulo",
-    resolve_agenda=None,
-):
-    start = monotonic()
-    # Retain the newest complete messages that fit BOTH requests. Reserve space
-    # for the proposal and correction. Each actual wire is still checked before I/O.
-    interpretation_mode = interpret.mode()
-    interpreting = interpretation_mode != "off"
-    external = InterpretedReception if interpreting else Reception
-    follow_up = InterpretedFollowUp if interpreting else FollowUp
-    history = list(history)
-    stamps = list(timestamps)
-    scheduling = facts.get("agenda_proof") if not intake else None
-    if scheduling:
-        # Only the delivery guard uses the private row ID and version. Neither
-        # author nor verifier is ever entrusted with the authority to execute.
-        facts = dict(facts, agenda_proof={k: v for k, v in scheduling.items() if k != "saved"})
-    sources = dict(
-        facts,
-        customer=message,
-        clock=local_clock(datetime.now(ZoneInfo(zone)), zone),
-        capabilities=dict(
-            can_request_human_check=intake,
-            can_collect_multiple_services=intake,
-            virtual_attendant="Lívia",
-            agenda=bool(scheduling),
-            payments=False,
-            vision=False,
-            receive_photo_for_team=False,
-            operations=[],
-        ),
-    )
-    if scheduling and scheduling.get("options"):
-        # This describes what a *subsequent* turn may attempt. It is not a
-        # permission, a receipt or an operation the author can invoke.
-        sources["capabilities"]["after_explicit_choice"] = (
-            "reschedule" if scheduling.get("moving") else "book"
-        )
-    sources.update(
-        {f"history:{n}": t["content"] for n, t in enumerate(history) if t["role"] == "user"}
-    )
-    if pending_request:
-        sources["existing_request"] = pending_request
-    evidence = dict(company=company, version=version, sources=sources)
-    row = dict(
-        source=source,
-        version=version,
-        original=None,
-        audit=None,
-        correction=None,
-        reaudit=None,
-        final=None,
-        status="technical",
-        stages=[],
-        cost_microbrl=0,
-        evidence={},
-    )
-
+def meter(row, call, current):
     def invoke(purpose, wire):
         if not current():
             row["status"] = "superseded"
             raise GenerationFailure("superseded")
         then = monotonic()
         metric = None
-        attempted = source == "real"
+        attempted = row["source"] == "real"
         try:
             text, metric = call(purpose, wire)
             if not isinstance(text, str) or not text.strip():
@@ -619,6 +548,103 @@ def run_turn(
                 row["cost_microbrl"] = None
             elif row["cost_microbrl"] is not None:
                 row["cost_microbrl"] += cost
+
+    return invoke
+
+
+def run_turn(
+    *,
+    company,
+    version,
+    facts,
+    voice,
+    history,
+    message,
+    call,
+    source="simulation",
+    current=lambda: True,
+    intake=False,
+    timestamps=(),
+    pending_request=None,
+    zone="America/Sao_Paulo",
+    resolve_agenda=None,
+    tools=None,
+):
+    if interpret.mode() == "contextual":
+        from .dialogue import converse
+
+        return converse(
+            company=company,
+            version=version,
+            facts=facts,
+            voice=voice,
+            history=history,
+            message=message,
+            call=call,
+            source=source,
+            current=current,
+            intake=intake,
+            timestamps=timestamps,
+            pending_request=pending_request,
+            zone=zone,
+            tools=tools,
+        )
+    start = monotonic()
+    # Retain the newest complete messages that fit BOTH requests. Reserve space
+    # for the proposal and correction. Each actual wire is still checked before I/O.
+    interpretation_mode = interpret.mode()
+    interpreting = interpretation_mode != "off"
+    external = InterpretedReception if interpreting else Reception
+    follow_up = InterpretedFollowUp if interpreting else FollowUp
+    history = list(history)
+    stamps = list(timestamps)
+    scheduling = facts.get("agenda_proof") if not intake else None
+    if scheduling:
+        # Only the delivery guard uses the private row ID and version. Neither
+        # author nor verifier is ever entrusted with the authority to execute.
+        facts = dict(facts, agenda_proof={k: v for k, v in scheduling.items() if k != "saved"})
+    sources = dict(
+        facts,
+        customer=message,
+        clock=local_clock(datetime.now(ZoneInfo(zone)), zone),
+        capabilities=dict(
+            can_request_human_check=intake,
+            can_collect_multiple_services=intake,
+            virtual_attendant="Lívia",
+            agenda=bool(scheduling),
+            payments=False,
+            vision=False,
+            receive_photo_for_team=False,
+            operations=[],
+        ),
+    )
+    if scheduling and scheduling.get("options"):
+        # This describes what a *subsequent* turn may attempt. It is not a
+        # permission, a receipt or an operation the author can invoke.
+        sources["capabilities"]["after_explicit_choice"] = (
+            "reschedule" if scheduling.get("moving") else "book"
+        )
+    sources.update(
+        {f"history:{n}": t["content"] for n, t in enumerate(history) if t["role"] == "user"}
+    )
+    if pending_request:
+        sources["existing_request"] = pending_request
+    evidence = dict(company=company, version=version, sources=sources)
+    row = dict(
+        source=source,
+        version=version,
+        original=None,
+        audit=None,
+        correction=None,
+        reaudit=None,
+        final=None,
+        status="technical",
+        stages=[],
+        cost_microbrl=0,
+        evidence={},
+    )
+
+    invoke = meter(row, call, current)
 
     turns = [*history, dict(role="user", content=message)]
     # Customer content stays in its literal user role, outside higher-priority instructions.

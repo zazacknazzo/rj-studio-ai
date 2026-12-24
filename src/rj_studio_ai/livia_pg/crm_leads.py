@@ -428,6 +428,12 @@ def bind_quote(db, inbound, result):
     if not customer:
         return None
     current = active(db, customer)
+    # A valid price proof alone cannot assign another beneficiary's quote.
+    from .interpret import mode
+
+    if mode() == "contextual":
+        permitted = set(result.get("quote_subjects", ()))
+        current = {key: lead for key, lead in current.items() if key in permitted}
     leads = {}
     for group in result["quote"]:
         for part in group["items"]:

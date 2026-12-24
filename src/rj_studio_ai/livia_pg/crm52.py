@@ -1,0 +1,627 @@
+"""Contextual CRM. Bind the author's deltas once under the original processing lock.
+
+No language inference in the store. Event and GUIDE also load without PostgreSQL.
+"""
+
+from collections import defaultdict
+from contextlib import contextmanager
+from datetime import date, datetime
+from time import perf_counter
+from typing import Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from .interpret import mode
+
+
+class Event(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    kind: Literal[
+        "interest",
+        "query",
+        "choose",
+        "withdraw",
+        "replace",
+        "objection",
+        "callback",
+        "refuse",
+        "introduction",
+        "preference",
+        "temporary",
+        "revoke",
+        "decline",
+        "field",
+        "episode",
+        "uncertain",
+        "check_request",
+    ]
+    service: str | None
+    subject: Literal["self", "other", "unknown"]
+    quote: str
+    when: str | None
+    condition: str | None
+    field: str | None
+    value: str | None
+
+
+GUIDE = """events registra só mudanças da ficha e do pedido. [] é normal. Use null onde
+não se aplica. Por assunto e beneficiário, service = id publicado (serviço:variante quando
+definida), inclusive por referência implícita. quote = trecho exato ATUAL que sustenta a mudança.
+Histórico identifica o assunto, nunca renova autorização.
+condition guarda a condição pendente.
+query para cada serviço consultado, interest ou choose para os desejados. Na troca,
+withdraw só do que saiu, replace do novo. objection só se ela objetou ao preço.
+callback só se pediu contato para si agora, com when no formato AAAA-MM-DD local
+para o dia entendido. Se incerto, use uncertain. Recusa ou iniciativa de procurar o salão
+é refuse, independente do interesse. service null para contato geral. check_request para
+pedido de conferência pela equipe. introduction usa o nome completo declarado em value.
+Dados duráveis de atendimento em preference, exceção em temporary, field para campo
+configurado. Use field = chave do assunto de care_context, nova chave breve ou ID do campo.
+Em value copie o trecho literal ou a opção configurada. Para temporary, when limita a validade.
+revoke invalida o tópico, decline recusa coleta. episode exige serviço anterior realizado.
+Preserve a privacidade. Não memorize dados íntimos, sensíveis, hipóteses ou dados alheios.
+care_context só documenta a titular. Referências privadas não devem ser expostas a terceiros."""
+
+
+@contextmanager
+def agenda_write(db, inbound):
+    """Advance the lead fence only across our own atomic visit mutation."""
+    from . import crm_turn
+
+    record = db.execute(
+        "SELECT customer FROM crm_turns WHERE inbound=? AND result IS NULL", (inbound,)
+    ).fetchone()
+    if not record:
+        yield
+        return
+    customer = record[0]
+    before = crm_turn._version(db, customer)
+    yield
+    after = crm_turn._version(db, customer)
+    if before != after:
+        db.execute(
+            """UPDATE crm_turns SET fingerprint=? WHERE customer=? AND fingerprint=?
+            AND result IS NULL AND (inbound=? OR inbound IN (
+            SELECT member_id FROM waha_message_batches WHERE leader_id=?))""",
+            (after, customer, before, inbound, inbound),
+        )
+
+
+def _deadline(raw, now):
+    """Validate a local calendar date. Missing or invalid deadlines never default to today."""
+    try:
+        day = date.fromisoformat(raw)
+    except (ValueError, TypeError):
+        return
+    if day >= now.date() and day.isoformat() == raw:
+        return raw
+
+
+def _commercial(db, batch, services, events, *, approved, contact, booked):
+    from . import crm_leads
+
+    current, customer, now = batch.current, batch.customer, batch.now
+    prior = batch.prior
+    hold = set(prior.get("hold", []))
+    blocked = set(prior.get("blocked", []))
+    generic = prior.get("generic")
+    grouped = defaultdict(list)
+    trace = []
+    scopes = set(current) | {"*"}
+    stamp = int(now.timestamp() * 1000)
+    for e in events:
+        key = e.service if e.service is not None else "*"
+        if key in services:
+            scopes.add(key)
+        if e.subject != "self" or (e.service is not None and key not in services):
+            if e.kind in ("callback", "refuse", "uncertain"):
+                contact = False
+            continue
+        grouped[key].append(e)
+        trace.append(
+            dict(kind=e.kind, service=key, offset=batch.body.index(e.quote), length=len(e.quote))
+        )
+    if not contact:
+        hold.update(scopes)
+    # A refusal takes immediate precedence. Restoring authority requires a new,
+    # audited current request for that exact scope. Nothing here sends messages.
+    if any(e.kind == "refuse" for e in grouped["*"]):
+        blocked.update(scopes)
+        generic = None
+        contact = False
+    if any(e.kind == "uncertain" for e in grouped["*"]):
+        hold.update(scopes)
+        contact = False
+    requests = [e for e in grouped["*"] if e.kind == "callback"]
+    if requests:
+        if (
+            contact
+            and len(requests) == 1
+            and requests[0].condition is None
+            and (due := _deadline(requests[0].when, now))
+        ):
+            generic = dict(at=stamp, due=due)
+            hold.discard("*")
+            blocked.discard("*")
+        else:
+            hold.add("*")
+    for key in dict.fromkeys([*grouped, *current]):
+        if key == "*":
+            continue
+        old = current.get(key)
+        changes = grouped[key]
+        kinds = {e.kind for e in changes if e.condition is None}
+        positive = bool(kinds & {"interest", "query", "choose", "replace", "check_request"})
+        if any(e.kind == "refuse" for e in changes):
+            blocked.add(key)
+        if "withdraw" in kinds and approved:
+            if positive or "callback" in kinds or "uncertain" in kinds:
+                hold.add(key)
+                continue
+            blocked.add(key)
+            if old and old.get("automatic"):
+                crm_leads.retire(db, old, now)
+            continue
+        requests = [e for e in changes if e.kind == "callback"]
+        due = None
+        if "uncertain" in kinds:
+            hold.add(key)
+        elif requests:
+            if (
+                contact
+                and len(requests) == 1
+                and "callback" in kinds
+                and all(e.kind != "refuse" for e in changes)
+                and (due := _deadline(requests[0].when, now))
+            ):
+                hold.discard(key)
+                blocked.discard(key)
+            else:
+                hold.add(key)
+        if old and not old.get("automatic"):
+            continue
+        if old and key in blocked and old["stage"] == "requested":
+            crm_leads.remove_callback(db, old, now)
+            continue
+        if not approved or key not in services or key in booked:
+            continue
+        objection = "objection" in kinds
+        if not (due or objection or (not old and positive)):
+            continue
+        item = dict(old) if old else crm_leads.new_interest(customer, services[key])
+        if objection:
+            item["objection"] = "Preço acima do esperado"
+        if due:
+            item.update(
+                actionVersion=item["version"] + 1,
+                callbackAt=stamp,
+                stage="requested",
+                action="Retornar sobre " + item["name"],
+                due=due,
+            )
+        crm_leads.put(db, dict(item, version=item["version"] + 1, at=now.isoformat()))
+    return dict(hold=sorted(hold), blocked=sorted(blocked), generic=generic, events=trace)
+
+
+def valid_name(value):
+    from .crm_values import _plain
+    from .memory_extract import SENSITIVE
+
+    return bool(
+        value
+        and len(value.split()) >= 2
+        and len(value) <= 80
+        and value.isprintable()
+        and not SENSITIVE.search(_plain(value))
+    )
+
+
+def _name(db, batch, events):
+    """A signed primary contact can be labelled, never re-linked by utterance."""
+    from . import crm
+    from .crm_values import _plain
+
+    names = {
+        e.value.strip()
+        for e in events
+        if e.kind == "introduction"
+        and e.subject == "self"
+        and e.condition is None
+        and valid_name(e.value)
+        and e.value in e.quote
+    }
+    if not names:
+        return True
+    current = db.execute(
+        """SELECT name FROM crm_contacts WHERE id=? AND conversation=?
+        UNION ALL SELECT body->>'name' FROM agenda_records WHERE kind='customers' AND id=?
+        AND body->>'conversation'=?""",
+        (batch.customer, batch.opaque, batch.customer, batch.opaque),
+    ).fetchone()
+    if len(names) > 1 or (current[0] and _plain(current[0]) != _plain(next(iter(names)))):
+        profile = crm._profile(db, batch.customer)
+        profile.update(identityReview=True, version=profile.get("version", 0) + 1)
+        crm._put_profile(db, batch.customer, profile)
+        db.execute("UPDATE agenda_control SET revision=revision+1")
+        return False
+    if not current[0]:
+        db.execute(
+            """UPDATE crm_contacts SET name=?,declared_at=?,version=version+1
+            WHERE id=? AND conversation=? AND name=''""",
+            (names.pop(), batch.now, batch.customer, batch.opaque),
+        )
+    return True
+
+
+def _fact(db, batch, event, definitions, services):
+    from . import crm_fields
+    from .crm_values import _plain
+    from .memory_extract import SENSITIVE
+
+    key = event.field
+    value = event.value
+    if event.kind == "revoke":
+        return (key, None) if key else None
+    if not value or not value.strip() or len(value) > 240 or SENSITIVE.search(_plain(value)):
+        return
+    if event.kind == "field":
+        f = definitions.get(key)
+        if (
+            not f
+            or not f["fill"]
+            or f["visibility"] != "care"
+            or (f["services"] and not services.intersection(f["services"]))
+            or SENSITIVE.search(_plain(f["name"] + " " + f["purpose"]))
+        ):
+            return
+        # Enumerated choices must be configured options. All other personal
+        # data comes directly from the authenticated statement.
+        if f["type"] != "choice" and value not in event.quote:
+            return
+        try:
+            value = crm_fields.checked(f, value)
+        except HTTPException:
+            return
+        return key, dict(
+            title=f["name"],
+            value=value,
+            kind="field",
+            days=f["days"],
+            field_version=f["version"],
+            allowed=f["use"],
+        )
+    if value not in event.quote:
+        return
+    if event.kind == "episode":
+        matches = db.execute(
+            """SELECT body->>'id' FROM agenda_records WHERE kind='visits'
+            AND body->>'customer'=? AND coalesce(body->>'sender',body->>'customer')=?
+            AND body->>'status'='done' AND (body->>'day')::date BETWEEN ?::date-730 AND ?::date
+            AND EXISTS(SELECT 1 FROM jsonb_array_elements(body->'items') s
+                       WHERE s->>'service'=?) LIMIT 2""",
+            (batch.customer, batch.customer, batch.now.date(), batch.now.date(), event.service),
+        ).fetchall()
+        if len(matches) == 1:
+            visit = matches[0][0]
+            return "episode:" + visit, dict(
+                title="Visita anterior", value=value, kind="episode", days=730, visit=visit
+            )
+        return
+    if not key or not key.strip() or len(key) > 80 or SENSITIVE.search(_plain(key)):
+        return
+    if event.kind == "preference":
+        return "preference:" + key.removeprefix("preference:"), dict(
+            title="Preferência", value=value, kind="preference", days=365
+        )
+    if event.kind == "temporary":
+        days = 7
+        if event.when is not None:
+            if not _deadline(event.when, batch.now):
+                return
+            # Respect the end of the named local day and the seven-day privacy cap.
+            span = (date.fromisoformat(event.when) - batch.now.date()).days
+            fraction = (batch.now.hour * 60 + batch.now.minute) / 1440
+            days = min(7, span + 1 - fraction)
+        return "temporary:" + key.removeprefix("temporary:"), dict(
+            title="Condição temporária", value=value, kind="temporary", days=days
+        )
+
+
+def _memory(db, inbound, batch, events):
+    """Keep consent, tombstones, timing and manual overrides authoritative."""
+    from . import crm, memory
+
+    customer, stamp = batch.customer, batch.now
+    events = [e for e in events if e.subject == "self" and e.condition is None]
+    declined = any(e.kind == "decline" for e in events)
+    accepted = db.execute(
+        """INSERT INTO memory_events(inbound,customer,stamp,result)
+        SELECT ?,?,?,CASE WHEN EXISTS
+        (SELECT 1 FROM memory_events WHERE customer=? AND (stamp,inbound)>(?,?))
+        THEN 'late' ELSE ? END ON CONFLICT DO NOTHING RETURNING result""",
+        (inbound, customer, stamp, customer, stamp, inbound, "refused" if declined else "ignored"),
+    ).fetchone()
+    if not accepted or accepted[0] == "late":
+        return 0
+    memory._purge(db, customer)
+    definitions = {f["id"]: f for f in crm.fields(db)}
+    services = crm.active_services(db, customer)
+    overrides = crm.overrides(db, customer)
+    changes = defaultdict(list)
+    for e in events:
+        if e.kind not in {"preference", "temporary", "field", "episode", "revoke"}:
+            continue
+        if candidate := _fact(db, batch, e, definitions, services):
+            key, fact = candidate
+            if key not in overrides and (fact is None or not declined):
+                changes[key].append(fact)
+    count = 0
+    for key, values in changes.items():
+        # Never silently pick between conflicting proposals for one field.
+        if None in values:
+            value = None
+        elif all(v == values[0] for v in values):
+            value = values[0]
+        else:
+            continue
+        old = db.execute(
+            """SELECT id,greatest(recorded_at,reviewed_at,
+               CASE WHEN state='expired' THEN expires_at END), edited_by, value, state
+               FROM care_memory WHERE customer=? AND topic=?
+               ORDER BY recorded_at DESC LIMIT 1""",
+            (customer, key),
+        ).fetchone()
+        if old:
+            if old[1] >= stamp or (value and old[2]):
+                continue
+            if value and old[3] == value["value"] and old[4] == "active":
+                continue
+            changed = db.execute(
+                """UPDATE care_memory SET state='inactive',version=version+1,allowed=false,
+                reviewed_at=? WHERE id=? AND state IN ('active','corrected')""",
+                (stamp, old[0]),
+            ).rowcount
+            count += changed
+        if value:
+            memory._insert(db, customer, key, stamp=stamp, inbound=inbound, **value)
+            count += 1
+    if count and not declined:
+        db.execute("UPDATE memory_events SET result='saved' WHERE inbound=?", (inbound,))
+    memory._purge(db, customer)
+    return count
+
+
+def catalog(edition):
+    """An interest may concern a consultation or a service before choosing its variant."""
+    refs = {}
+    for s in edition.services or ():
+        if s.status == "active" and s.availability != "unavailable":
+            refs[s.id] = dict(id=s.id, name=s.name)
+            for variant in s.price.variants:
+                key = s.id + ":" + variant.id
+                refs[key] = dict(id=key, name=s.name + " · " + variant.name)
+    return refs
+
+
+def reconcile(store, db, inbound, row):
+    """Consume only the latest proposal with the matching independent verdict."""
+    from . import crm_leads, crm_turn, memory
+
+    if mode() != "contextual" or "events" not in row or row["status"] == "superseded":
+        return
+    token = row.get("care_snapshot")
+    batch = crm_turn.current_batch(store, db, inbound)
+    if not batch or not token or token[0] != batch.opaque or not memory.unchanged(db, token):
+        row.update(status="superseded", final=None)
+        return
+    services = catalog(store.profile.edition)
+    vote = row.get("reaudit") or row.get("audit") or {}
+    approved = row["status"] == "approved" and all(
+        vote.get(key) is True for key in ("approved", "authorized", "coherent")
+    )
+    events = []
+    complete = isinstance(row["events"], list)
+    for raw in row["events"] if complete else ():
+        try:
+            event = Event.model_validate(raw)
+        except ValidationError:
+            complete = False
+            continue
+        if not event.quote.strip() or event.quote not in batch.body:
+            complete = False
+            continue
+        # A check for the whole external order carries the same server-
+        # validated service keys as the accepted request, never a new lookup.
+        if (
+            event.kind == "check_request"
+            and event.service is None
+            and row.get("appointment")
+            and (order := row.get("reading", {}).get("intake"))
+        ):
+            events.extend(
+                event.model_copy(update={"service": item})
+                for item in dict.fromkeys(order["services"])
+            )
+        elif event not in events:
+            events.append(event)
+    contact = approved and complete and vote.get("contact") is True
+    if approved and not _name(db, batch, events):
+        crm_turn.finish(db, inbound, dict(identity_review=True, pending=True))
+        row.update(status="review", final=None)
+        return
+    proof = (row.get("evidence") or {}).get("agenda_proof") or {}
+    booked = set()
+    if proof.get("completed") in ("book", "reschedule") and proof.get("saved"):
+        booked = {
+            k
+            for (k,) in db.execute(
+                """SELECT s->>'service' FROM agenda_records r,
+            jsonb_array_elements(r.body->'items') s WHERE kind='visits' AND id=?
+            AND r.body->>'customer'=?""",
+                (proof["saved"]["id"], batch.customer),
+            )
+        }
+    outcome = _commercial(
+        db, batch, services, events, approved=approved, contact=contact, booked=booked
+    )
+    if approved:
+        subjects = {
+            e.service
+            for e in events
+            if e.kind in {"interest", "query", "choose", "replace", "objection", "check_request"}
+            and e.subject == "self"
+            and e.service in services
+            and e.condition is None
+        }
+        subjects.difference_update(e.service for e in events if e.subject != "self")
+        row["quote_subjects"] = sorted(subjects)
+        start = perf_counter()
+        outcome["memory_changes"] = _memory(db, inbound, batch, events)
+        memory._metric(db, "extract", start)
+    crm_turn.finish(db, inbound, outcome)
+    row["care_snapshot"] = [batch.opaque, memory.fingerprint(db, batch.opaque)]
+    # Keep diagnostics separate from consent. A quote only becomes effective
+    # later, on the matching accepted delivery receipt.
+    after = crm_leads.active(db, batch.customer)
+    row["crm"] = dict(
+        outcome,
+        changes=[
+            dict(service=key, stage=after[key]["stage"] if key in after else "lost")
+            for key in sorted(batch.current.keys() | after.keys())
+            if batch.current.get(key) != after.get(key)
+        ],
+    )
+
+
+def _context(db, batch):
+    """Project facts, never the private card, notes, addresses or visit identifiers."""
+    from . import crm
+    from .crm_turn import contact_status
+    from .crm_values import _plain
+    from .memory_extract import SENSITIVE
+
+    customer = batch.customer
+    context = {}
+    interests = []
+    for key, item in sorted(batch.current.items(), key=lambda pair: pair[1]["at"], reverse=True):
+        info = dict(service=key, stage=item["stage"])
+        if item["stage"] == "requested":
+            problem = contact_status(batch.prior, key)
+            if problem:
+                info["restriction"] = problem
+            else:
+                info["due"] = item["due"]
+        interests.append(info)
+    if interests:
+        context["interests"] = interests[:24]
+    for key in ("blocked", "hold", "generic"):
+        if batch.prior.get(key):
+            context[key] = batch.prior[key]
+    configured = []
+    fields = {f["name"]: f for f in crm.context(db, customer)["fields"]}
+    for f in crm.fields(db):
+        if f["visibility"] != "care" or SENSITIVE.search(_plain(f["name"] + " " + f["purpose"])):
+            continue
+        existing = fields.get(f["name"])
+        if not existing and not f["fill"]:
+            continue
+        item = dict(id=f["id"], name=f["name"], type=f["type"], fill=f["fill"], ask=False)
+        if existing:
+            item.update(existing)
+        if f["options"]:
+            item["options"] = f["options"]
+        if f["services"]:
+            item["services"] = f["services"]
+        configured.append(item)
+    if configured:
+        context["fields"] = configured[:10]
+    facts = [
+        dict(field=topic, kind=kind, title=title, value=value, date=at.date().isoformat())
+        for topic, kind, title, value, at in db.execute(
+            """SELECT topic,kind,title,value,recorded_at FROM care_memory
+            WHERE customer=? AND state IN ('active','corrected') AND allowed
+            AND kind IN ('preference','temporary') AND expires_at>clock_timestamp()
+            ORDER BY recorded_at DESC,id LIMIT 8""",
+            (customer,),
+        )
+    ]
+    if facts:
+        context["facts"] = facts
+    return context
+
+
+def enrich(store, inbound, args):
+    """Recent history and hybrid recall use only the verified customer's data."""
+    from . import crm_turn, embeddings, memory
+
+    def unavailable():
+        args.update(history=[], timestamps=[], pending_request=None)
+        args["facts"]["history_incomplete"] = True
+        args["facts"].pop("care_context", None)
+
+    with store._connect() as db:
+        batch = crm_turn.current_batch(store, db, inbound)
+        if not batch:
+            return unavailable()
+        customer = batch.customer
+        memory._purge(db, customer)
+        saved = memory.fingerprint(db, batch.opaque)
+        n = len(args["history"])
+        # A relink or an identity dispute is a privacy boundary even when
+        # no structured memory existed. Exclude earlier replies too.
+        boundary = db.execute(
+            """SELECT max(m.created_at::timestamptz)
+            FROM messages m JOIN conversation_operation_ids i USING(conversation_id)
+            LEFT JOIN crm_turns t ON m.id=t.inbound
+            WHERE i.opaque_id=? AND m.direction='inbound' AND m.id<?
+            AND (t.customer IS DISTINCT FROM ? OR t.result->>'identity_review'='true')""",
+            (batch.opaque, inbound, customer),
+        ).fetchone()[0]
+        memory._safe_history(db, customer, batch.opaque, args, boundary=boundary)
+        if (
+            boundary
+            and (request := args.get("pending_request"))
+            and datetime.fromisoformat(request["recorded_at"]) <= boundary
+        ):
+            args["pending_request"] = None
+        if len(args["history"]) < n:
+            args["facts"]["history_incomplete"] = True
+            args["pending_request"] = None
+        prior = [item["content"] for item in args["history"] if item["role"] == "user"]
+        query = "\n".join([args["message"], *reversed(prior[-4:])])[:600]
+        context = _context(db, batch)
+        episodes = db.execute(
+            """SELECT 1 FROM care_memory WHERE customer=? AND allowed AND kind='episode'
+            AND state IN ('active','corrected') AND expires_at>clock_timestamp() LIMIT 1""",
+            (customer,),
+        ).fetchone()
+        semantic = episodes and memory._vectors(db)
+    if episodes:
+        start = perf_counter()
+        if semantic:
+            memory.rebuild(store, customer=customer, limit=8)
+        vector = embeddings.encode(query) if semantic else None
+        with store._connect() as db:
+            if not memory.unchanged(db, [batch.opaque, saved]):
+                return unavailable()
+            # Ranking is retrieval, never a decision to mention a visit.
+            found = memory.search(db, customer, query, vector, expand=False)
+            hits = {}
+            for _, title, detail, kind, _, receipt, *_ in found:
+                if kind == "episode" and receipt:
+                    hits.setdefault(
+                        receipt["id"],
+                        dict(
+                            day=receipt["day"],
+                            title=title,
+                            detail=detail,
+                            services=[item["name"] for item in receipt["items"][:5]],
+                        ),
+                    )
+            if hits:
+                context["visits"] = list(hits.values())
+            memory._metric(db, "search", start, not vector)
+    if context:
+        args["facts"]["care_context"] = context
+    return [batch.opaque, saved]

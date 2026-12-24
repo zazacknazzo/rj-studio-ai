@@ -319,7 +319,7 @@ def supports_audit(store, remote=None):
 def channel_turn(
     store, generator, snapshot, context, message, deadline, eligible, *, intake=False, claim=None
 ):
-    from . import memory
+    from . import interpret, memory
     from .agenda_chat import Candidate, prepare, resolve
     from .turn import inputs
 
@@ -341,7 +341,18 @@ def channel_turn(
             ).fetchall()
             if not all(occurrence(db, key) for (key,) in [(mid,), *batch]):
                 return None, None
-        if claim and desk.own_agenda:
+        contextual = interpret.mode() == "contextual"
+        if contextual:
+            from . import crm52
+            from .dialogue import Calendar
+
+            token = crm52.enrich(desk, mid, args)
+            intake = bool(claim and not desk.own_agenda)
+            if claim and desk.own_agenda and token:
+                args["tools"] = Calendar(
+                    desk, claim, message, lambda: eligible(False), deadline, token, store.pg.fence
+                )
+        elif claim and desk.own_agenda:
             # A suggestion never receives a claim. Only a current inbound can write.
             with store.journal.lock, store.pg.fence():
                 proof = prepare(desk, claim, message, lambda: eligible(False))
@@ -362,7 +373,8 @@ def channel_turn(
                 proof = candidate.proof
             args["facts"]["agenda_proof"] = proof
             intake = False
-        token = memory.enrich(desk, mid, args)
+        if not contextual:
+            token = memory.enrich(desk, mid, args)
         if token:
             active = eligible
 

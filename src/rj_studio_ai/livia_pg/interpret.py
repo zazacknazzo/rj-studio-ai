@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 def mode():
     value = os.environ.get("LIVIA_INTERPRETATION", "off")
-    if value not in ("off", "observe", "apply"):
+    if value not in ("off", "observe", "apply", "contextual"):
         raise ValueError("interpretation_mode")
     return value
 
@@ -88,6 +88,10 @@ def grounded(proposals, message):
 
 def reconcile(desk, db, inbound, row):
     """Caller still owns the newest inbound and holds the channel fence."""
+    if mode() == "contextual":
+        from . import crm52
+
+        return crm52.reconcile(desk, db, inbound, row)
     if mode() != "apply" or "events" not in row or row["status"] == "superseded":
         return
     from . import crm, memory

@@ -20,3 +20,22 @@ conferência em banco descartável, com a porta do laboratório no ambiente
     git fetch origin && git rev-parse HEAD '@{u}' && git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra checks/livia/regression52.py
     PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_luna_interpret51.py tests/test_quote51.py tests/test_luna_c.py
+
+## CP2 · integração contextual
+
+CP1 de17276c1bcf64139c96081eb7d8058172f6eff6 conferido em origin, árvore idêntica
+e divergência 0/0. Nova via no núcleo C, captura privada, canal, sugestão, memória,
+CRM e ferramentas de agenda. [Visita](../evidence/52/agenda.md) e
+[ficha](../evidence/52/crm.md). As respostas de fronteira foram programadas.
+No primeiro recorte integrado passaram 31 controles em 153,50 s. Revalidados
+separadamente os dois fluxos do canal com Worker local, a sugestão e a reabertura
+em agenda externa no painel. Os controles negativos adicionais de troca de
+serviço, inversão de preços, autorização, fontes e continuidade passaram no
+núcleo. A revisão sem driver PostgreSQL detectou uma importação antecipada
+em turn, movida para a execução. Núcleo, preços e revisão passaram sem o driver.
+Mantemos separados os ensaios da base e da candidata. Pendente CI ampla,
+atalho, comparação paga autorizada e julgamento humano. Não habilitar o canal.
+
+    export PYTHONPATH=src:tests LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_SEMANTIC_TEST=1
+    .venv/bin/python -m pytest -ra tests/test_agenda52.py tests/test_crm52.py tests/test_luna_*52.py tests/test_catalog52.py
+    bash scripts/ci_agenda.sh .venv/bin/python

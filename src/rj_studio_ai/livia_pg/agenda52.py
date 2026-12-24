@@ -1,0 +1,570 @@
+"""Calendar tools for Architecture C. No utterance chooses a tool, slot or beneficiary here."""
+
+import json
+from datetime import date
+from hashlib import sha256
+from itertools import islice, product
+from typing import Literal
+from uuid import uuid4
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict
+
+from .agenda_chat import CaptureTurn
+
+WRITES = frozenset({"book", "reschedule", "cancel", "confirm"})
+
+
+class Request(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    op: Literal[
+        "slots", "list", "check_cancel", "check_confirm", "book", "reschedule", "cancel", "confirm"
+    ]
+    subject: Literal["self", "other", "unknown"]
+    services: list[str]
+    day: str | None
+    weekday: int | None
+    start: str | None
+    earliest: str | None
+    latest: str | None
+    departure: str | None
+    staff: list[str | None]
+    offsets: list[int]
+    visit: str | None
+    offer: str | None
+    name: str | None
+    consent: str | None
+    condition: str | None
+
+
+GUIDE = """
+Agenda própria. Use slots para consultar a composição inteira (services em ordem,
+ids publicados sem prefixo, variantes com :), inclusive ao mudar uma parte. day é a data
+local AAAA-MM-DD, weekday é o dia da semana se mencionado (segunda 1 a domingo 7).
+Horas HH:MM, start é a chegada exata, earliest/latest limitam a chegada e departure
+limita o fim. staff são ids da equipe por serviço (null sem preferência), offsets
+são minutos de cada início desde a chegada se a distribuição foi pedida. [] para
+livre escolha de equipe e [] para serviços em sequência. list consulta as visitas
+próprias. visit é o id de visita existente para slots de remarcação, check_cancel
+ou check_confirm. Estes apenas consultam. A ação é da visita inteira.
+Só book/reschedule/cancel/confirm gravam, para self, com autorização atual
+inequívoca da opção inteira já entregue. Informe offer=id da opção em offers,
+a composição completa, condition=null e consent=mensagem atual inteira literal.
+name é só o nome completo declarado agora, literal e em introduction.
+pending_name identifica a opção já autorizada que aguarda só a identificação.
+A confirmação atual desse nome pela própria titular pode completar a mesma reserva,
+sem mudar o que foi autorizado. Uma escolha de preferência
+ou uma consulta não autorizam gravar. Falhas ou conflitos da ferramenta não dizem
+nada sobre o que a cliente entendeu. Apenas receipt comprova uma operação.
+Em shown liste só os ids de opções que a cliente pode identificar na sua resposta
+(inclusive ao retomar uma oferta). Não exponha ids. Sem opções mostradas use [].
+"""
+
+
+def _ref(item):
+    return sha256(f"{item['id']}:{item['version']}".encode()).hexdigest()[:12]
+
+
+def _clock(value):
+    return f"{value // 60:02}:{value % 60:02}"
+
+
+def _minute(value):
+    if value is None:
+        return None
+    hours, minutes = map(int, value.split(":"))
+    minute = hours * 60 + minutes
+    if not (0 <= hours < 24 and 0 <= minutes < 60 and value == _clock(minute)):
+        raise ValueError("invalid_clock")
+    return minute
+
+
+def _validate_day(request, today):
+    if request.day is None:
+        return None
+    value = date.fromisoformat(request.day)
+    if value.isoformat() != request.day or value.year >= 9999:
+        raise ValueError("invalid_day")
+    if request.weekday is not None and value.isoweekday() != request.weekday:
+        return dict(kind="calendar_conflict", day=request.day, weekday=value.isoweekday())
+    if request.day < today:
+        return dict(kind="past", day=request.day, today=today)
+    return None
+
+
+class _Calendar(CaptureTurn):
+    """Reuse ownership, delivery, receipt and agenda transactions. Never call consult()."""
+
+    def retry(self, action, alternatives):
+        # An unverified alternative is not an offer. A subsequent slots call binds a new one.
+        return dict(kind="conflict", alternatives=[])
+
+    def declared(self):
+        from . import crm, crm52
+
+        if self.customer:
+            return self.customer["name"]
+        value = crm.declared_name(self.db, self.opaque)
+        return value if crm52.valid_name(value) else None
+
+    def versions(self, commands):
+        # A status change also depends on the people identified in a visit.
+        ids = {cmd["id"] for cmd in commands if cmd["op"] == "status"}
+        return super().versions([*commands, *(v for v in self.future if v["id"] in ids)])
+
+    def _stages(self, items):
+        staff = {s["id"]: s for s in self.view["staff"]}
+        names = {s["id"]: s["name"] for s in self.view["services"]}
+        return [
+            dict(
+                id=item["service"],
+                service=item.get("name") or names[item["service"]],
+                at=_clock(item["start"]),
+                professional=staff[item["staff"]]["name"],
+            )
+            for item in items
+        ]
+
+    def visits(self):
+        return [
+            dict(id=_ref(v), day=v["day"], stages=self._stages(v["items"]), status=v["status"])
+            for v in self.future
+        ]
+
+    def valid(self, state):
+        if self.person != state.get("subject_id") or state.get("owner") != self.owner():
+            return {}
+        entries = state.get("options52") or {}
+        commands = [entry["command"] for entry in entries.values()]
+        if not commands or state.get("versions") != self.versions(commands):
+            return {}
+        return {
+            key: entry
+            for key, entry in entries.items()
+            if (
+                not entry["command"].get("id")
+                or any(
+                    v["id"] == entry["command"]["id"]
+                    and v["version"] == entry["command"]["version"]
+                    for v in self.future
+                )
+            )
+            and (entry["public"]["day"], _minute(entry["public"]["stages"][0]["at"]))
+            > (self.today, self.view["now"])
+        }
+
+    def delivered(self):
+        valid = self.valid(self.previous)
+        keys = self.previous.get("shown") or self.previous.get("retained", [])
+        return {key: valid[key] for key in keys if key in valid}
+
+    def public(self):
+        offered = self.delivered()
+        catalog = {s["id"] for s in self.view["services"]}
+        return dict(
+            today=self.today,
+            weekday=date.fromisoformat(self.today).isoweekday(),
+            now=_clock(self.view["now"]),
+            identified=bool(self.declared()),
+            team=[
+                dict(
+                    id=_ref(s),
+                    name=s["name"],
+                    minutes={
+                        k["service"]: k["minutes"] for k in s["skills"] if k["service"] in catalog
+                    },
+                )
+                for s in self.view["staff"]
+            ],
+            visits=self.visits(),
+            offers=[entry["public"] for entry in offered.values()],
+            pending_name=next((key for key, e in offered.items() if e.get("pending_name")), None),
+            retained=bool(self.previous.get("retained")),
+        )
+
+    def keep(self, proof, entries, *, renew=False, shown=None, retained=None):
+        return self.remember(
+            proof,
+            continue_offer=not renew,
+            subject_id=self.person,
+            options52=entries,
+            shown=shown or [],
+            retained=retained or [],
+            versions=self.versions([entry["command"] for entry in entries.values()]),
+        )
+
+    def read(self, request):
+        if request.op == "list":
+            if request.subject != "self":
+                return dict(kind="restricted")
+            return self.remember(dict(kind="list", visits=self.visits()))
+        target = None
+        if request.visit is not None:
+            if request.subject != "self":
+                return dict(kind="restricted")
+            target = next((v for v in self.future if _ref(v) == request.visit), None)
+            if not target:
+                return dict(kind="expired")
+            actual = [i["service"] for i in target["items"]]
+            if request.services and request.services != actual:
+                return dict(kind="scope", services=actual)
+        if request.op in {"check_confirm", "check_cancel"}:
+            if not target:
+                return dict(kind="missing_visit")
+            action = "cancel" if request.op == "check_cancel" else "confirm"
+            cmd = dict(
+                op="status",
+                id=target["id"],
+                version=target["version"],
+                status="cancelled" if action == "cancel" else "confirmed",
+            )
+            option = dict(
+                id=uuid4().hex[:12],
+                action=action,
+                visit=_ref(target),
+                day=target["day"],
+                finish=_clock(target["end"]),
+                stages=self._stages(target["items"]),
+            )
+            entries = {option["id"]: dict(public=option, command=cmd)}
+            return self.keep(dict(kind="check", options=[option]), entries, renew=True)
+        if not request.day:
+            return dict(kind="missing_day")
+        if error := _validate_day(request, self.today):
+            return error
+        return self.search(request, target)
+
+    def search(self, request, target):
+        services = [i["service"] for i in target["items"]] if target else request.services
+        catalog = {s["id"] for s in self.view["services"]}
+        if not 1 <= len(services) <= 20 or any(k not in catalog for k in services):
+            return dict(kind="unbound_catalog")
+        priority = request.staff or [None] * len(services)
+        offsets = request.offsets
+        if len(priority) != len(services) or (
+            offsets
+            and (len(offsets) != len(services) or offsets[0] != 0 or sorted(offsets) != offsets)
+        ):
+            return dict(kind="invalid_composition")
+        if target:
+            # A move cannot silently replace one professional, stage or beneficiary.
+            expected = [i["start"] - target["start"] for i in target["items"]]
+            if offsets and expected != offsets:
+                return dict(kind="scope")
+            offsets = expected
+        start = _minute(request.start)
+        earliest = _minute(request.earliest) or 0
+        latest = _minute(request.latest)
+        departure = _minute(request.departure)
+        end = latest if latest is not None else 1439
+        if earliest > end or start is not None and not earliest <= start <= end:
+            return dict(kind="calendar_conflict")
+        origin = start if start is not None else earliest
+        if start is not None and (request.day, start) <= (self.today, self.view["now"]):
+            return dict(kind="past", today=self.today, now=_clock(self.view["now"]))
+        teams = []
+        for n, (service, wanted) in enumerate(zip(services, priority, strict=True)):
+            candidates = [
+                (s, k["minutes"])
+                for s in self.view["staff"]
+                if (wanted is None or wanted == _ref(s))
+                and (not target or target["items"][n]["staff"] == s["id"])
+                for k in s["skills"]
+                if k["service"] == service
+            ]
+            if not candidates:
+                return dict(kind="unbound_staff", service=service)
+            teams.append(candidates)
+        results = []
+        # Bound combinations, not meanings. Every candidate passes the human booking engine.
+        truncated = False
+        for n, team in enumerate(islice(product(*teams), 49)):
+            if n == 48:
+                truncated = True
+                break
+            items = []
+            elapsed = 0
+            for j, (staff, duration) in enumerate(team):
+                offset = offsets[j] if offsets else elapsed
+                items.append(dict(service=services[j], start=offset, staff=staff["id"]))
+                elapsed = max(elapsed, offset + duration)
+            if earliest + elapsed > 1440:
+                continue
+            initial = origin if origin + elapsed <= 1440 else earliest
+            command = dict(
+                op="visit",
+                day=request.day,
+                status="confirmed",
+                publication=self.store.profile.version,
+                items=[dict(i, start=i["start"] + initial) for i in items],
+            )
+            if self.customer and request.subject == "self":
+                command.update(customer=self.customer["id"])
+            if target:
+                command.update(id=target["id"], version=target["version"], sender=target["sender"])
+            try:
+                slots = self.slots(command)
+                if initial > earliest and not any(
+                    s["day"] == request.day
+                    and s["start"] <= end
+                    and (departure is None or s["start"] + elapsed <= departure)
+                    for s in slots
+                ):
+                    # A late exact request can have earlier alternatives within the
+                    # requested window. Search there before offering another date.
+                    earlier = dict(
+                        command, items=[dict(i, start=i["start"] + earliest) for i in items]
+                    )
+                    slots.extend(s for s in self.slots(earlier) if s["day"] == request.day)
+            except HTTPException as exc:
+                if not offsets or exc.status_code != 422:
+                    raise
+                continue
+            for slot in slots:
+                at = slot["start"]
+                if not earliest <= at <= end or (
+                    departure is not None and at + elapsed > departure
+                ):
+                    continue
+                choice = dict(
+                    command,
+                    day=slot["day"],
+                    items=[dict(i, start=i["start"] + at) for i in items],
+                )
+                results.append((slot["day"], at, choice, elapsed))
+        exact = [r for r in results if r[:2] == (request.day, start)]
+        options, entries = [], {}
+        for day, at, choice, minutes in sorted(exact or results, key=lambda r: r[:2])[:3]:
+            option = dict(
+                id=uuid4().hex[:12],
+                day=day,
+                action="reschedule" if target else "book",
+                stages=self._stages(choice["items"]),
+                finish=_clock(at + minutes),
+                subject=request.subject,
+            )
+            if target:
+                option.update(visit=_ref(target))
+            options.append(option)
+            entries[option["id"]] = dict(
+                public=option,
+                command=choice,
+                window={k: getattr(request, k) for k in ("earliest", "latest", "departure")},
+            )
+        proof = dict(
+            kind="options",
+            requested_day=request.day,
+            exact=bool(exact) if start is not None else None,
+            options=options,
+            partial=truncated,
+            needs_name=not self.declared(),
+        )
+        return self.keep(proof, entries, renew=True)
+
+    def commit(self, request, body):
+        from . import crm52
+        from .crm_values import _plain
+
+        entry = self.delivered().get(request.offer)
+        if not entry:
+            return dict(kind="expired")
+        option = entry["public"]
+        if (
+            request.subject != "self"
+            or option.get("subject") == "other"
+            or not body.strip()
+            or request.consent != body
+            or request.condition is not None
+            or request.op != option["action"]
+            or request.services != [i["id"] for i in option["stages"]]
+            or request.visit is not None
+            and request.visit != option.get("visit")
+        ):
+            return dict(kind="not_authorized")
+        cmd = entry["command"]
+        when = option["day"]
+        start = _minute(option["stages"][0]["at"])
+        weekday = date.fromisoformat(when).isoweekday()
+        if (
+            request.day not in (None, when)
+            or request.weekday not in (None, weekday)
+            or _minute(request.start) not in (None, start)
+            or request.earliest is not None
+            and _minute(request.earliest) > start
+            or request.latest is not None
+            and _minute(request.latest) < start
+            or request.departure is not None
+            and (not option.get("finish") or _minute(option["finish"]) > _minute(request.departure))
+            or request.offsets
+            and request.offsets != [_minute(stage["at"]) - start for stage in option["stages"]]
+        ):
+            return dict(kind="scope")
+        if request.staff:
+            staff = {s["id"]: _ref(s) for s in self.view["staff"]}
+            # A status command intentionally carries no visit contents. Its target
+            # is the exact owner-scoped visit and version checked by valid().
+            items = cmd.get("items") or next(
+                v["items"]
+                for v in self.future
+                if v["id"] == cmd["id"] and v["version"] == cmd["version"]
+            )
+            if len(items) != len(request.staff) or any(
+                value is not None and staff[i["staff"]] != value
+                for i, value in zip(items, request.staff, strict=True)
+            ):
+                return dict(kind="scope")
+        name = self.declared()
+        if request.name is not None:
+            value = request.name
+            if not self.customer:
+                existing = self.db.execute(
+                    "SELECT name FROM crm_contacts WHERE conversation=?", (self.opaque,)
+                ).fetchone()
+                name = name or (existing[0] if existing else None)
+            if (
+                not crm52.valid_name(value)
+                or value not in body
+                or name
+                and _plain(name) != _plain(value)
+            ):
+                return dict(kind="identity_review")
+            name = value
+        if not name:
+            # The customer can complete identification for this precise option. Do not
+            # prolong expiry, enroll another choice or create a contact in the meantime.
+            return self.keep(
+                dict(kind="need_name", options=[option]),
+                {request.offer: dict(entry, pending_name=True)},
+                retained=[request.offer],
+            )
+        with crm52.agenda_write(self.db, self.inbound):
+            result = self.accept(dict(cmd), None if self.customer else name)
+        if not result:
+            return dict(kind="identity_review")
+        if result["kind"] != "conflict" or cmd["op"] != "visit":
+            return result
+        # A competing write won. Requery only this composition and its original
+        # limits. Alternatives require delivery and a new, independent choice.
+        staff = {s["id"]: _ref(s) for s in self.view["staff"]}
+        retry = request.model_copy(
+            update=dict(
+                op="slots",
+                day=when,
+                start=_clock(start),
+                weekday=weekday,
+                visit=option.get("visit"),
+                offsets=[item["start"] - start for item in cmd["items"]],
+                staff=[staff[item["staff"]] for item in cmd["items"]],
+                consent=None,
+                name=None,
+                offer=None,
+                **entry["window"],
+            )
+        )
+        return dict(self.read(retry), conflict=True)
+
+
+def context(store, claim):
+    """Only owner-scoped public facts and valid delivered choices leave the transaction."""
+    if not getattr(store, "own_agenda", True):
+        return dict(kind="external")
+    try:
+        with store.journal.lock, store._connect() as db:
+            return _Calendar(store, db, claim.inbound_message_id).public()
+    except (HTTPException, ValueError):
+        return dict(kind="unavailable")
+
+
+def _state(db, inbound):
+    saved = db.execute("SELECT state FROM agenda_dialog WHERE inbound=?", (inbound,)).fetchone()
+    return saved[0] if saved else None
+
+
+def execute(store, claim, message, current, request, *, approved=False, token=None):
+    """Perform one consultation or a single pre-audited effect under the delivery fence."""
+    from . import crm_turn, interpret, memory
+
+    if not getattr(store, "own_agenda", True):
+        return dict(kind="external")
+    try:
+        with store.journal.lock, store._connect() as db:
+            db.execute("SELECT revision FROM agenda_control FOR UPDATE")
+            if store.paused or not current() or interpret.mode() != "contextual":
+                return None
+            cal = _Calendar(store, db, claim.inbound_message_id)
+            prior = _state(db, cal.inbound)
+            if prior:
+                if "receipt" in prior and prior["owner"] == cal.owner():
+                    return cal.proof(prior["receipt"])
+                return dict(kind="expired")
+            if request.op not in WRITES:
+                return cal.read(request)
+            if not approved:
+                return dict(kind="not_authorized")
+            if (
+                not store.can_schedule()
+                if hasattr(store, "can_schedule")
+                else store.settings.limit - store.used < 2
+            ):
+                return None
+            if store.interactive and not store.interactive.can_generate(store, message):
+                return None
+            batch = crm_turn.current_batch(store, db, cal.inbound)
+            if (
+                not batch
+                or batch.body != message.body
+                or batch.customer != cal.person
+                or not token
+                or token[0] != cal.opaque
+                or not memory.unchanged(db, token)
+            ):
+                return None
+            proof = cal.commit(request, batch.body)
+            if proof["kind"] == "receipt":
+                token[:] = [cal.opaque, memory.fingerprint(db, cal.opaque)]
+            return proof
+    except (HTTPException, ValueError):
+        # Roll back all nested agenda writes before returning a tool failure.
+        return dict(kind="unavailable")
+
+
+def carry(store, claim, current, shown):
+    """Seal the audited subset. The next inbound must still prove actual delivery."""
+    if not getattr(store, "own_agenda", True) or len(set(shown)) != len(shown):
+        return False
+    try:
+        with store.journal.lock, store._connect() as db:
+            db.execute("SELECT revision FROM agenda_control FOR UPDATE")
+            if store.paused or not current():
+                return False
+            cal = _Calendar(store, db, claim.inbound_message_id)
+            state = _state(db, cal.inbound)
+            available = cal.valid(state) if state else cal.delivered()
+            if not shown:
+                if not state and available:
+                    # Neutral interruption. Retain a reference, never a new offer or
+                    # consent. The original expiry and delivery guards still apply.
+                    cal.keep(None, available, retained=list(available))
+                return True
+            if not set(shown).issubset(available):
+                return False
+            if not state:
+                cal.keep(None, {k: available[k] for k in shown}, shown=shown)
+                return True
+            return bool(
+                db.execute(
+                    """UPDATE agenda_dialog SET state=jsonb_set(state,'{shown}',?::jsonb)
+                WHERE inbound=? AND published=? AND control=? AND expires>clock_timestamp()
+                AND state->>'revision'=?""",
+                    (
+                        json.dumps(shown),
+                        cal.inbound,
+                        store.profile.version,
+                        store.revision,
+                        str(cal.view["revision"]),
+                    ),
+                ).rowcount
+            )
+    except (HTTPException, ValueError):
+        return False

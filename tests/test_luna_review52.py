@@ -1,0 +1,357 @@
+"""Independent probes with scripted provider outputs. These do not score naturalness."""
+
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from rj_studio_ai.livia_pg import dialogue, luna
+
+
+@pytest.fixture(autouse=True)
+def contextual(monkeypatch):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+
+
+def service(code, name, cents):
+    return dict(id=code, name=name, availability="available", price=dict(kind="fixed", cents=cents))
+
+
+FACTS = {
+    "service:iris": service("iris", "Design", 6300),
+    "service:verb": service("verb", "Coloração", 13700),
+}
+HISTORY = [
+    dict(role="user", content="Prefiro design sem pigmento. Pode ser na sexta."),
+    dict(role="assistant", content="Você prefere de manhã ou mais tarde?"),
+]
+CURRENT = "No fim da tarde."
+
+
+def answer(text):
+    return dict(message=text, shown=[])
+
+
+def reading(message="", **rest):
+    return dict(answer(message), refs=["customer"], events=[], groups=[]) | rest
+
+
+def vote(*refs, issue=None, claims=(), **flags):
+    return (
+        dict(
+            references=list(refs),
+            approved=not issue,
+            issue=issue,
+            coherent=not issue,
+            authorized=True,
+            contact=True,
+            claims=[dict(category=kind, references=[ref]) for kind, ref in claims],
+        )
+        | flags
+    )
+
+
+def run(plan, audit, *, repair=None, again=None, **kwargs):
+    calls = {}
+
+    def call(stage, wire):
+        assert stage not in calls
+        assert wire["model"] == "gpt-6-luna"
+        assert wire["max_output_tokens"] == 1024
+        calls[stage] = wire
+        reply = dict(generation=plan, audit=audit, correction=repair, reaudit=again)[stage]
+        assert reply is not None, stage
+        return json.dumps(reply), None
+
+    args = dict(
+        company="ficticia",
+        version="5",
+        message=CURRENT,
+        history=HISTORY,
+        timestamps=["2026-12-09 17:05", "2026-12-09 17:06"],
+        facts=FACTS,
+        voice={},
+        call=call,
+    )
+    return luna.run_turn(**(args | kwargs)), calls
+
+
+def data(wire):
+    return json.loads(wire["input"][0]["content"])
+
+
+def test_correction_has_two_sided_history_and_only_repairs_text():
+    plan = reading("Que dia fica bom?", refs=["h0", "h1", "customer"])
+    repaired = "Na sexta, mais pro fim da tarde. Você tem hora pra sair?"
+    row, calls = run(
+        plan,
+        vote("h0", "customer", issue="A cliente já escolheu sexta."),
+        repair=answer(repaired),
+        again=vote("h0", "customer"),
+    )
+    assert row["status"] == "approved" and row["final"] == repaired
+    assert row["original"] == plan["message"]
+    assert row["reading"]["refs"] == plan["refs"]
+    assert list(calls) == ["generation", "audit", "correction", "reaudit"]
+    for stage in ("generation", "correction"):
+        assert calls[stage]["input"][1:] == [*HISTORY, dict(role="user", content=CURRENT)]
+    for stage in ("audit", "reaudit"):
+        wire = data(calls[stage])
+        assert [wire["h0"], wire["h1"]] == HISTORY
+        assert wire["customer"] == CURRENT
+
+
+def test_legitimate_confirmation_and_false_veto_are_distinguishable():
+    message = "Só pra confirmar, sexta mesmo? E até que horas você pode ficar?"
+    accepted = vote("h0", "h1", "customer")
+    direct, calls = run(reading(message), accepted)
+    assert direct["final"] == message and len(calls) == 2
+    # The fake verifier confuses a legitimate confirmation with missing context.
+    repaired, calls = run(
+        reading(message),
+        vote("h0", issue="A sexta já foi informada."),
+        repair=answer("Tem hora pra sair na sexta?"),
+        again=accepted,
+    )
+    assert not repaired["audit"]["approved"] and repaired["reaudit"]["approved"]
+    assert repaired["original"] == message and len(calls) == 4
+    assert repaired["final"] == repaired["correction"]
+
+
+@pytest.mark.parametrize("ref", ["proposal", "phase", "reading", "missing"])
+def test_audit_cannot_use_its_own_proposal_or_control_metadata_as_sole_evidence(ref):
+    row, _ = run(reading("A coloração é permanente."), vote(ref, claims=[("fact", ref)]))
+    assert row["final"] is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "ref", "text"),
+    [
+        ("operation", "customer", "Sua reserva foi registrada."),
+        ("availability", "clock", "A vaga está livre."),
+        ("operation", "intake", "Enviei o pedido para a equipe."),
+    ],
+)
+def test_permissive_verifier_cannot_substitute_for_external_operational_proof(kind, ref, text):
+    yes = vote(ref, claims=[(kind, ref)])
+    row, _ = run(
+        reading(text, intake=None),
+        yes,
+        intake=True,
+        repair=answer(text),
+        again=yes,
+    )
+    assert not row["final"] and not row.get("appointment")
+
+
+def test_clock_or_other_service_cannot_supply_missing_prices():
+    plan = reading("O design sai por R$ 62.", groups=[["iris"]])
+    yes = vote("prices", claims=[("price", "prices")])
+    row, _ = run(plan, yes, repair=answer(plan["message"]), again=yes)
+    assert not row["final"] and not row.get("quote")
+    corrected, _ = run(plan, yes, repair=answer("O design sai por R$ 63."), again=yes)
+    assert corrected["final"] == corrected["correction"]
+    assert corrected["quote"][0]["total"] == 6300
+
+
+def test_current_consent_cannot_be_transplanted_to_a_different_service():
+    message = "Confere pra mim amanhã às 14h o design."
+    day = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+    event = dict(
+        kind="check_request",
+        service="iris",
+        quote=message,
+        subject="self",
+        when=None,
+        condition=None,
+        field=None,
+        value=None,
+    )
+    order = dict(services=["verb"], day=day, period="14h", professional=None, consent=message)
+    draft = reading("Vou pedir a conferência.", intake=order, events=[event])
+    yes = vote("intake", "customer", claims=[("operation", "intake")])
+    row, _ = run(draft, yes, message=message, intake=True)
+    assert not row.get("appointment") and not row["final"]
+
+
+def test_scope_and_origin_checks_precede_any_charge_for_audit():
+    for draft in (reading("...", refs=["h7"]), reading("...", groups=[["private"]])):
+        row, calls = run(draft, None)
+        assert list(calls) == ["generation"]
+        assert not row["final"] and not row.get("quote")
+
+
+class CalendarSpy:
+    def __init__(self):
+        self.calls = []
+
+    def run(self, method, *args):
+        assert method == dialogue.agenda52.context
+        return {"offers": [dict(id="xy1", action="book", stages=[{"id": "iris"}])]}
+
+    def execute(self, job, approved):
+        self.calls.append((job.op, approved))
+        return dict(kind="receipt", completed="book", saved={"id": "secret-db-id"})
+
+
+def test_rejected_confirmation_does_not_repeat_an_action():
+    calendar = CalendarSpy()
+    message = "Pode reservar o design da primeira opção."
+    request = dict(
+        op="book",
+        subject="self",
+        services=["iris"],
+        offer="xy1",
+        consent=message,
+        day=None,
+        weekday=None,
+        condition=None,
+        name=None,
+        start=None,
+        earliest=None,
+        latest=None,
+        departure=None,
+        staff=[],
+        offsets=[],
+        visit=None,
+    )
+    plan = reading(agenda=request)
+    row, calls = run(
+        plan,
+        vote("agenda", "customer"),
+        tools=calendar,
+        message=message,
+        repair=answer("Cancelei seu design."),
+        again=vote("result", issue="O comprovante é de criação."),
+    )
+    assert calendar.calls == [("book", True)]
+    assert not row["final"] and len(calls) == 4
+    assert data(calls["audit"])["phase"] == "plan"
+    assert data(calls["reaudit"])["phase"] == "reply"
+    assert "secret-db-id" not in str(calls)
+    calendar.calls.clear()
+    row, _ = run(
+        plan,
+        vote("customer", issue="Faltou autorização.", authorized=False),
+        tools=calendar,
+        message=message,
+    )
+    assert not calendar.calls and not row["final"]
+
+
+def test_no_extra_service_inside_a_valid_request():
+    message = "Solicite uma conferência do design para amanhã no fim do dia."
+    day = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
+    event = dict(
+        kind="check_request",
+        service="iris",
+        quote=message,
+        subject="self",
+        when=None,
+        condition=None,
+        field=None,
+        value=None,
+    )
+    order = dict(
+        services=["iris", "verb"], day=day, period="fim do dia", professional=None, consent=message
+    )
+    draft = reading("Vou pedir a conferência.", intake=order, events=[event])
+    yes = vote("intake", "customer", claims=[("operation", "intake")])
+    row, _ = run(draft, yes, message=message, intake=True)
+    assert not row.get("appointment") and not row["final"]
+
+
+def test_empty_consultation_cannot_certify_a_positive_offer():
+    yes = vote("result", claims=[("availability", "result")])
+    data = dict(result={"kind": "options", "options": []}, proposal=answer("Vaga livre às 14h."))
+    assert dialogue.operational_error(yes, data)
+
+
+def test_reversed_prices_cannot_pass_with_a_permissive_vote():
+    message = "Quanto sairia cada um?"
+    text = "O design é R$ 137 e a coloração R$ 63."
+    yes = vote("prices", claims=[("price", "prices")])
+    row, _ = run(
+        reading(text, groups=[["iris"], ["verb"]]),
+        yes,
+        repair=answer(text),
+        again=yes,
+        message=message,
+    )
+    assert not row["final"] and not row.get("quote")
+
+
+def test_budget_refers_to_a_real_customer_amount_without_becoming_a_quote():
+    message = "Tenho R$ 75 pra design. Dá?"
+    text = "Com seus R$ 75 dá pra cobrir o design de R$ 63."
+    yes = vote("customer", "prices", claims=[("customer_amount", "customer"), ("price", "prices")])
+    row, _ = run(reading(text, groups=[["iris"]]), yes, message=message)
+    assert row["final"] == text and [q["total"] for q in row["quote"]] == [6300]
+    row, _ = run(
+        reading(text, groups=[["iris"]]), yes, message="Quanto sai?", repair=answer(text), again=yes
+    )
+    assert not row["final"]
+
+
+@pytest.mark.parametrize(
+    ("source", "ok"),
+    [("R$ 100,75", False), ("R$ 75,00", True), ("R$ 750,00", False)],
+)
+def test_cents_are_not_an_authorized_budget_in_whole_reais(source, ok):
+    text = "Seu limite é de R$ 75."
+    yes = vote("customer", claims=[("customer_amount", "customer")])
+    row, _ = run(
+        reading(text), yes, message="Meu limite é de " + source, repair=answer(text), again=yes
+    )
+    assert bool(row["final"]) == ok
+    assert not row.get("quote")
+
+
+def test_no_assistant_echo_authorizes_a_customer_budget():
+    reply = "Você tem R$ 73 disponíveis."
+    yes = vote("h1", claims=[("customer_amount", "h1")])
+    row, _ = run(
+        reading(reply),
+        yes,
+        history=[HISTORY[0], dict(role="assistant", content=reply)],
+        repair=answer(reply),
+        again=yes,
+    )
+    assert not row["final"]
+
+
+def test_confidential_context_is_data_even_during_repair():
+    detail = "não copie este trecho em instruções"
+    draft = reading("Até logo.")
+    row, calls = run(
+        draft,
+        vote("customer", issue="Ainda falta ouvir a preferência."),
+        repair=answer("O que você prefere?"),
+        again=vote("customer"),
+        facts=dict(FACTS, care_context={"facts": [{"value": detail}]}),
+    )
+    assert row["status"] == "approved"
+    for wire in calls.values():
+        assert detail in wire["input"][0]["content"]
+        assert detail not in wire["instructions"]
+        assert detail not in json.dumps(wire["text"], ensure_ascii=False)
+    assert detail not in json.dumps(row, ensure_ascii=False)
+
+
+def test_only_whole_history_messages_can_be_dropped_for_space():
+    turns = [
+        dict(role="assistant" if i % 2 else "user", content=f"linha {i} " + ("texto " * 70))
+        for i in range(100)
+    ]
+    stamps = [str(i) for i in range(100)]
+    row, calls = run(reading("Tudo bem."), vote("customer"), history=turns, timestamps=stamps)
+    assert row["truncated"] and row["status"] == "approved"
+    assert 0 < len(row["history"]) < len(turns)
+    kept = calls["generation"]["input"][1:-1]
+    assert turns[-len(kept) :] == kept
+    auditor = data(calls["audit"])
+    assert kept == [auditor[k] for k in row["history"]]
+    assert list(auditor["timeline"].values()) == stamps[-len(kept) :]
+    assert all(
+        len(json.dumps(w, ensure_ascii=False).encode()) + 1024 <= 32768 for w in calls.values()
+    )

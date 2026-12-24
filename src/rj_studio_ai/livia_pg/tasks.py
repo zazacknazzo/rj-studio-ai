@@ -18,6 +18,7 @@ from .agenda_catalog import mentions
 from .agenda_chat import _day, _plain
 from .agenda_forms import Day, Edit, Ref
 from .agenda_rules import require
+from .interpret import mode
 
 
 def migrate(db):
@@ -86,10 +87,10 @@ def _commitment(items, policy=None):
     """Fold the original event timeline. A social reply never closes an obligation."""
     event = None
     for line in sorted(items, key=lambda m: m["at"]):
-        text = _plain(line["text"])
         inbound = line["author"] == "Cliente"
-        if inbound and policy is not None:
+        if inbound and (policy is not None or mode() == "contextual"):
             continue
+        text = _plain(line["text"])
         if inbound and (
             is_waha_opt_out(text)
             or re.search(
@@ -199,7 +200,9 @@ def _signals(person, chat, now, policy=None):
     stamp = issue.get("since", ask["at"]) if pending else ask["at"]
     at = datetime.fromtimestamp(stamp / 1000, now.tzinfo)
     due = at.date()
-    txt = ask["text"].lower()
+    # A transport photo marker or punctuation in customer prose cannot
+    # classify a contextual conversation. Pending states are authoritative.
+    txt = "" if mode() == "contextual" else ask["text"].lower()
     photo = txt.startswith("[foto]")
     callback = bool(event and event[0] == "request" and event[1] == ask and not requested)
     if event and event[0] in ("promise", "request"):

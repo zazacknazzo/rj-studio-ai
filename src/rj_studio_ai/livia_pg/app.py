@@ -529,6 +529,11 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
             budget=budget(store),
         )
 
+    if agenda_demo:
+        from .lab import install
+
+        install(app, access)
+
     @app.get("/api/state")
     def state(request: Request):
         with access(request) as (store, member):
@@ -727,6 +732,25 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                         command.operation,
                         command.confirmed,
                     )
+                if command.external_request:
+                    from .interpret import mode
+
+                    if (
+                        not agenda_demo
+                        or mode() != "contextual"
+                        or command.id
+                        or command.action != "customer"
+                        or command.draft_revision is not None
+                    ):
+                        raise ValueError("new_capture_only")
+                    with store.journal.lock, store._connect() as db:
+                        data = assist.execute(store, member, command, now)
+                        db.execute(
+                            "INSERT INTO private_external SELECT conversation_id FROM messages "
+                            "WHERE direction='inbound' AND provider_message_id=?",
+                            (command.operation,),
+                        )
+                    return action_view(store, member, command, data)
                 if command.draft_revision is not None:
                     if member.get("reception"):
                         raise HTTPException(403)

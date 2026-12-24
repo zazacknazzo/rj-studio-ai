@@ -19,6 +19,7 @@ from .agenda_forms import Contact, Customer, Link, Operation, Ref
 from .agenda_rules import conflict, require
 from .crm_fields import Definition, Value, current_values, define, fields, manual_values
 from .crm_turn import resolve as resolve
+from .interpret import mode
 
 
 def migrate(db):
@@ -198,7 +199,14 @@ def observe(store, db, inbound):
         if not actual:
             if customer := _linked(db, opaque):
                 crm_turn.receive(store, db, opaque, customer, inbound, now)
-            if memory := _memory(db):
+            if mode() == "contextual":
+                if customer:
+                    db.execute(
+                        """INSERT INTO memory_events VALUES(?,?,?,'late')
+                        ON CONFLICT DO NOTHING""",
+                        (inbound, customer, now),
+                    )
+            elif memory := _memory(db):
                 memory.observe(db, opaque, inbound)
             return
         now = actual.astimezone(ZoneInfo(zone))
@@ -211,6 +219,10 @@ def observe(store, db, inbound):
     if not customer:
         return
     managed = crm_turn.receive(store, db, opaque, customer, inbound, now)
+    # Interpretation runs after admission. This path may establish a contact
+    # and suspend stale returns, but it does not read names or extract facts.
+    if mode() == "contextual":
+        return
     name = _identity(body)
     # A weak or lower-case introduction may signal a shared phone. It can
     # suspend use of a conflicting card but can never supply a name for a write.

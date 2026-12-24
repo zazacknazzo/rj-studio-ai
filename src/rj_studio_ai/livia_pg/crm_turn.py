@@ -2,6 +2,8 @@
 
 import re
 from collections import defaultdict
+from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
 from zoneinfo import ZoneInfo
 
@@ -39,7 +41,7 @@ def _version(db, customer):
 
 def receive(store, db, opaque, customer, inbound, now):
     """Fence every new inbound, including turns that never reach generation."""
-    if mode() != "apply" and (
+    if mode() not in ("apply", "contextual") and (
         not db.execute("SELECT to_regclass('public.crm_turns')").fetchone()[0]
         or not db.execute(
             "SELECT 1 FROM crm_turns WHERE conversation=? LIMIT 1", (opaque,)
@@ -358,12 +360,20 @@ def _resolve(db, customer, services, current, body, events, now, prior, approved
     return dict(hold=sorted(hold), blocked=sorted(blocked), generic=generic, events=trace)
 
 
-def resolve(store, db, inbound, events, *, approved):
+@dataclass(frozen=True)
+class Batch:
+    customer: str
+    opaque: str
+    now: datetime
+    body: str
+    current: dict
+    prior: dict
+
+
+def current_batch(store, db, inbound):
     """Resolve only a complete, current batch once, under the responder's fence."""
     from . import crm
 
-    if mode() != "apply" or not isinstance(events, list):
-        return
     rows = db.execute(
         """SELECT m.id,i.opaque_id,t.customer,t.received,t.publication,t.fingerprint,m.body,
         m.conversation_id,a.zone,t.result FROM messages m
@@ -396,20 +406,33 @@ def resolve(store, db, inbound, events, *, approved):
     current = crm_leads.active(db, customer)
     prior = _prior(db, opaque, rows[0][0], customer, current)
     body = "\n".join(r[6] for r in rows)
-    outcome = _resolve(
-        db,
-        customer,
-        list(offers(store.profile.edition)),
-        current,
-        body,
-        events,
-        now,
-        prior,
-        approved,
-    )
+    return Batch(customer, opaque, now, body, current, prior)
+
+
+def finish(db, inbound, outcome):
     db.execute(
         """UPDATE crm_turns SET result=?::jsonb WHERE inbound=? OR inbound IN
         (SELECT member_id FROM waha_message_batches WHERE leader_id=?)""",
         (canonical(outcome), inbound, inbound),
     )
+
+
+def resolve(store, db, inbound, events, *, approved):
+    if mode() != "apply" or not isinstance(events, list):
+        return
+    batch = current_batch(store, db, inbound)
+    if not batch:
+        return
+    outcome = _resolve(
+        db,
+        batch.customer,
+        list(offers(store.profile.edition)),
+        batch.current,
+        batch.body,
+        events,
+        batch.now,
+        batch.prior,
+        approved,
+    )
+    finish(db, inbound, outcome)
     return True
