@@ -145,18 +145,43 @@ def callback(text):
     ) and not re.search(r"\b(?:nao (?:precisa|quero|me)|dispenso|desisti|pare)\b", text)
 
 
+_DOUBT = re.compile(
+    r"\b(?:nao|nem|talvez|acho|quem sabe|se|sem|desisti|dispenso|duvida|"
+    r"incert[ao]|ainda vou (?:ver|pensar)|deixa (?:pra|para) la)\b"
+)
+
+
 def interests(text, services):
-    """Scope uncertainty to the coordinated clause, retaining clear prior interests."""
+    """Attach modifiers to the service or coordinated group, in discourse order."""
     selected = {}
-    for clause in re.split(r"[,!.;\n]|\bmas\b", text):
-        for match, service in mentions(clause, services):
+    for clause in re.split(r"[,!.;?\n]|\b(?:mas|porem|so que)\b", _plain(text)):
+        hits = list(mentions(clause, services))
+        scope = []
+        blocked = False
+        for i, (match, service) in enumerate(hits):
+            left = clause[hits[i - 1][0].end() if i else 0 : match.start()]
+            right = clause[match.end() : hits[i + 1][0].start() if i + 1 < len(hits) else None]
+            # A coordinator closes the previous predicate. Inherit a leading
+            # negative through a list, unless a new positive intent starts.
+            before = re.split(r"\b(?:e|ou)\b", left)[-1].strip()
+            after = re.split(r"\b(?:e|ou|nem|sem)\b", right)[0].strip()
+            if before or not re.fullmatch(r"\s*e\s*", left):
+                scope = []
+                blocked = bool(_DOUBT.search(before))
             if not service:
                 continue
-            if re.search(
-                r"\b(?:nao|nem|talvez|acho|quem sabe|se|sem|desisti)\b", clause[: match.start()]
-            ):
-                continue
-            selected[service["id"]] = service
+            key = service["id"]
+            scope.append(key)
+            # Deferring a purchase says nothing against the service itself.
+            after = re.sub(r"^nao (?:agora|hoje)\b", "", after)
+            if _DOUBT.search(after):
+                # A trailing verb can govern an entire coordinated object.
+                for item in scope if re.match(r"nao (?:quero|vou fazer|preciso)", after) else [key]:
+                    selected.pop(item, None)
+            elif blocked:
+                selected.pop(key, None)
+            else:
+                selected[key] = service
     return list(selected.values())
 
 

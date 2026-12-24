@@ -146,7 +146,7 @@ def test_offer_repair_and_price_flow_through_capture(tmp_path, monkeypatch):
         chat, _ = d.send("Me chamo Lara Matos")
         _, visible = d.send("Dá pra cortar? Quero corte amanhã às 14h com a Helena", chat)
         assert len(attempts) == len(votes) == 2 and votes[1] == visible and votes[0] != visible
-        assert "14h00" in visible and "14h30" in visible and not d.agenda()["visits"]
+        assert "14h00" in visible and "14h30" not in visible and not d.agenda()["visits"]
         assert d.send("Quanto custa o corte?", chat)[1] == "O corte fica R$ 90."
         lead = d.state()["queue"]["crm"]["customers"][0]["leads"][0]
         assert (lead["stage"], lead["cents"]) == ("quoted", 9000)

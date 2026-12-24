@@ -199,9 +199,7 @@ class Reception(Record):
     )
     pedido: Pedido | None
     message: str = Field(
-        description="WhatsApp direto. Uma ou duas frases curtas, no ritmo dela. "
-        "Sem resumo, tabela, emoji, ponto e vírgula ou travessão. Dê o total sem "
-        "abrir os preços. Uma pergunta útil só se ainda faltar algo."
+        description="Mensagem para a cliente. Escolha livremente a extensão e o ritmo."
     )
 
 
@@ -339,15 +337,26 @@ histórico. Responda à dúvida atual sem pressupor compra ou repetir perguntas.
     if kind == "options":
         if not proof["options"]:
             return base + "\nNão há opção nesta consulta. Pergunte se outro período funciona."
-        # Data stays in the evidence payload. No client-supplied name enters instructions.
         guide = (
             base
             + """
-Inclua service por inteiro, mesmo na remarcação. Mostre TODOS os campos time em
-ordem, um por linha sem marcadores ou pontuação extra. Não omita alternativas
-mesmo se foi pedida uma hora exata. Fora de service e time não repita datas,
-horários ou números. Convide a escolher."""
+As opções são visitas inteiras disponíveis agora. Identifique serviço, dia (pode
+ser relativo), horas de início e profissional de cada etapa na ordem apresentada.
+Pode agrupar os dados em comum. Não inclua outros números. A cliente precisa
+reconhecer a escolha antes de autorizar. A disponibilidade pode mudar."""
         )
+        if proof.get("clarify_start"):
+            guide += """
+Ela citou uma etapa posterior. Ainda não houve gravação. Esclareça a hora de
+chegada e se quer o conjunto desde o início ou buscar outro início."""
+        elif proof.get("ambiguous"):
+            guide += "\nHá mais de uma possibilidade. Esclareça a preferência que as distingue."
+        elif proof.get("exact"):
+            guide += "\nA hora pedida está livre. Responda diretamente, sem sugerir outras."
+        elif proof.get("conflict"):
+            guide += "\nA vaga mudou. A ação não foi concluída."
+        if proof.get("moving"):
+            guide += "\nÉ uma proposta de remarcação. A visita original continua valendo."
         if not proof.get("needs_name", True):
             return guide + "\nJá temos o nome. Não peça identificação de novo."
         return guide + "\nO nome será pedido depois da escolha."
@@ -355,7 +364,8 @@ horários ou números. Convide a escolher."""
         guide = (
             base
             + """
-Inclua visit literalmente uma só vez, sem acrescentar dias, horários ou números."""
+Identifique o serviço, o dia, o horário e a profissional de cada etapa.
+Pode usar data relativa, hora curta e primeiro nome. Não acrescente outros números."""
         )
         if kind == "check":
             verb = "cancelar" if proof["cancel"] else "confirmar"
@@ -382,12 +392,14 @@ Ao se apresentar ela ainda não pediu uma visita. Não volte a confirmar o nome 
 perguntar quem será atendida. Se um serviço não está publicado, admita a dúvida
 sem negar a oferta. Reconheça a mudança que ela comunicou sem recitar a ficha.""",
             "price": "Dê o preço pedido usando R$ e as condições publicadas. Não reabra a venda.",
-            "list": """Copie cada visita inteira de visits, com a profissional de cada serviço,
+            "list": """Identifique serviço, dia, hora e profissional da visita.
+Se houver várias, mantenha cada descrição completa de visits,
 sem atribuir a si uma ação. statuses acompanha a mesma ordem. Só confirmed indica
 confirmação. Se a lista estiver vazia, limite a resposta a esta consulta.""",
             "need_name": "Confirme se é para ela e peça nome e sobrenome.",
             "confirm_name": "Confira se name é o nome dela e se o atendimento é para ela.",
-            "ask_time": "Peça apenas o dado que falta para pesquisar a agenda.",
+            "ask_time": "Dia ou horário ainda em aberto. Só peça dados se ela já quiser vir.",
+            "ask_service": "Só falta identificar o serviço se ela estiver perguntando pela agenda.",
             "ask_people": "Esclareça para quem é cada serviço.",
             "which": "Pergunte qual das visitas ela quer alterar.",
             "conflict": "A operação não foi concluída. Ofereça somente alternativas disponíveis.",
@@ -559,17 +571,15 @@ def run_turn(
         if stamps:
             guide += "\nHorários locais das falas anteriores, em ordem: " + encode(stamps)
         guide += """
-Responda o que ela realmente quis saber. Dê espaço quando for só uma consulta.
-Se já sabe que ela quer vir, ajude a fechar o pedido assim que resolver o que falta.
-Quando a nova dúvida puder ser independente de um pedido antigo, resolva a dúvida
-primeiro. Não refaça toda a visita nem altere a pendência sem uma mudança clara.
-Não ofereça comparação nem detalhamento. Se tiver teto de gasto, diga se cabe e ajude
-a escolher sem empurrar. Sem formalidade, lista de condições ou repetição da pergunta.
-Quando o comprimento for necessário para o orçamento, pergunte a altura do cabelo.
-Não repita uma pergunta que ela acabou de contornar. Não imite o riso dela.
-Antes de enviar, releia a última troca. Evite confirmar de novo o que já está claro.
-Evite recapitular os serviços ao dar o total. Se ela respondeu com outra dúvida,
-resolva essa dúvida e dê espaço. Prefira uma mensagem que você mandaria no celular."""
+Leia a troca inteira antes de decidir o que ajuda agora. O que mudou desde sua
+última resposta? Uma mensagem curta pode completar a anterior, mudar de assunto,
+mostrar uma hesitação ou encerrar a conversa. Acompanhe o jeito dela e a urgência
+real. Você escolhe o ritmo, a extensão e a iniciativa. Poucas palavras podem bastar.
+O histórico serve para poupar trabalho à cliente. Não precisa mostrar que se lembra.
+Uma consulta interna não obriga a conduzir para a agenda. Perceba o que ainda
+separa a cliente da decisão, inclusive confiança, custo e segurança. Aproveite
+prioridades e limites já ditos. Se ela quiser pensar, deixe espaço. Se estiver
+pronta, facilite o próximo passo possível sem reiniciar a conversa."""
         inputs = turns
         if pending_request:
             guide += """
@@ -645,6 +655,9 @@ Preferências e episódios não provam preço,
 pagamento, reserva ou vaga. Em caso de ambiguidade não há visita identificada."""
         if scheduling:
             auditor += """
+As escolhas são visitas completas. Valide cada associação entre serviço, dia,
+hora e profissional, inclusive quando abreviada. Não confunda o início da
+visita com as etapas seguintes. A data relativa depende de clock.local.
 Confira agenda_proof e cite essa fonte. Só receipt comprova gravação. Confira operação,
 data, hora, serviços e profissionais. Ofertas são pontuais e não garantem vaga. Verifique
 cada alternativa e seu vínculo com o serviço. Confira a pergunta de cancelamento ou

@@ -7,7 +7,7 @@ conferir git rev-list --left-right --count 'HEAD...@{u}'. Sem força.
 Base conferida do PR #48 em 55ded52fa4aa092180e7ce143e84ad2744092251
 inclui #46 d7e12e37edc8819ca77a3f1e018007dbdb96657c. Orquestração na
 main 994d6a7. Especificação V2 §8. Somente dados fictícios, captura e
-Worker local. Verba apenas no CP6. Sem contato com clientes, deploy, alteração comercial ou merge.
+Worker local. Verbas separadas no CP6 e na continuação CP7. Sem contato com clientes, deploy, alteração comercial ou merge.
 Salon Soft oficial, AUD-01 aberto, AR-02 restrito. Reversão local por cópia
 separada, preservando a escrita posterior.
 
@@ -172,3 +172,21 @@ Consultar o SHA e as verificações do PR #50. Sem aprovação paga vigente,
 não executar --paid. Pendentes a avaliação humana, a prova externa,
 as condições de hospedagem e o corte da agenda futura. Manter Salon Soft
 oficial, AUD-01 aberto e AR-02 restrito. Não ativar ou publicar o serviço.
+
+## CP7 · Contraprovas da revisão 355d8d7
+
+Continuação autorizada na branch da #49. Main lida em db823d9. Cópia separada
+e PostgreSQL 17.12 na porta local 56451. Na base passaram 28 casos de
+test_agenda_dialog49 e test_luna_rehearsal49. Na nova seleção falharam 12
+de 16, inclusive três provas com persistência. A visita das 13h foi gravada
+com o aceite das 14h, a recusa gerou dois retornos e a oferta de 14h exigiu
+mais duas linhas. Após o ajuste, passaram os 16, inclusive uma reabertura do
+painel antes do aceite correto e repetição após criar e remarcar. Ruff passou.
+Em verificação a regressão ampliada e a leitura das conversas completas.
+Próximo comando para ensaio sem despesa na cópia descartável configurada
+
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=56451 PYTHONPATH=src:tests .venv/bin/python checks/livia/conversations49.py diagnostico
+
+Nova autorização privada exclusiva para diagnóstico e reteste de até R$ 10
+cada, mais R$ 5 para o teste pessoal durante 24 horas. Não reaproveitar.
+Somente entradas fictícias e captura. Manter o Salon Soft oficial.

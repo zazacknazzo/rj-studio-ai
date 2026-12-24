@@ -88,6 +88,16 @@ def visit_label(visit, team):
     )
 
 
+def _display(visit, team):
+    return dict(
+        day=visit["day"],
+        stages=[
+            dict(at=f"{i['start'] // 60:02d}h{i['start'] % 60:02d}", professional=team[i["staff"]])
+            for i in visit["items"]
+        ],
+    )
+
+
 def _has(text, term):
     return bool(re.search(r"\b" + re.escape(_plain(term)) + r"\b", text))
 
@@ -214,7 +224,16 @@ def proof_error(proof, proposal, claims):
             and amounts(proposal) != expected
         ):
             return "Informe o valor único publicado em prices, em reais com R$."
-    if kind == "list" and any(visit not in proposal for visit in proof["visits"]):
+    if proof.get("slot"):
+        from .visible_visit import visible
+
+        if not visible(text, proof["today"], proof["service"], [proof["slot"]]):
+            return "Confira o serviço, dia, horário e profissional de cada etapa da visita."
+    if (
+        kind == "list"
+        and not proof.get("slot")
+        and any(visit not in proposal for visit in proof["visits"])
+    ):
         return "Inclua cada visita de visits inteira, com a respectiva profissional."
     confirmed_list = (
         kind == "list"
@@ -235,13 +254,13 @@ def proof_error(proof, proposal, claims):
     ):
         return "Não anuncie uma gravação sem recibo. Descreva só a consulta."
     if kind == "receipt":
-        if not proof.get("saved") or proof["visit"] not in proposal:
+        if not proof.get("saved") or (not proof.get("slot") and proof["visit"] not in proposal):
             return "Inclua visit exatamente como consta no recibo."
         if proof["cancelled"] and ("cancel" not in text or "horario confirmado" in text):
             return "Indique que a visita foi cancelada."
         if re.search(r"\b(cancelad[oa]|cancelei|cancelamento)\b", text) and not proof["cancelled"]:
             return "Este recibo não é um cancelamento."
-    if kind in {"check", "receipt"}:
+    if kind in {"check", "receipt"} and not proof.get("slot"):
         visit = proof["visit"]
         if proposal.count(visit) != 1 or _extra_time(proposal.replace(visit, "")):
             return "Copie visit uma única vez. Não acrescente outros números, datas ou horários."
@@ -258,6 +277,15 @@ def proof_error(proof, proposal, claims):
     if kind == "confirm_name" and (proof["name"] not in proposal or "?" not in proposal):
         return "Use exatamente o nome informado e faça uma pergunta."
     if kind == "options" and proof["options"]:
+        if all("stages" in slot for slot in proof["options"]):
+            from .visible_visit import visible
+
+            if not visible(text, proof["today"], proof["service"], proof["options"]):
+                return (
+                    "Identifique o serviço, o dia, cada horário e a profissional correspondente "
+                    "na ordem da consulta. Não acrescente outros horários ou números."
+                )
+            return None
         # The surrounding language is free. Each selectable line and its
         # position must agree exactly, with no additional or duplicate slots.
         labels = [slot["time"] for slot in proof["options"]]
@@ -339,7 +367,7 @@ def _third_party(text, services=()):
         )
         or re.search(
             r"\b(?:meu|minha|nosso|nossa) (?!(?:proxim[ao]|nome|horario|agenda|visita|reserva|"
-            r"agendamento|"
+            r"agendamento|orcamento|limite|bolso|medo|duvida|evento|prazo|"
             r"corte|atendimento|consulta|marcacao|servico|vaga)\b)\w+",
             rest,
         )
@@ -473,12 +501,14 @@ def _matching_choices(text, choices, view, *, interrupted=False):
             ordinal or verb or direct or time is not None or (named and view.get("refining"))
         ):
             continue
-        if (time is not None or named) and not any(
-            (time is None or time == item["start"])
-            and (not named or item["staff"] == named[0]["id"])
-            for item in command.get("items", [])
-        ):
-            continue
+        if time is not None or named:
+            items = command.get("items", [])
+            if not items or (time is not None and time != min(i["start"] for i in items)):
+                continue
+            if named and not any(
+                i["staff"] == named[0]["id"] and (time is None or i["start"] == time) for i in items
+            ):
+                continue
         matches.append(command)
     return matches
 
@@ -636,6 +666,13 @@ class CaptureTurn:
     def visit_label(self, visit):
         return visit_label(visit, {s["id"]: s["name"] for s in self.view["staff"]})
 
+    def details(self, visit):
+        return dict(
+            today=self.today,
+            service=" + ".join(i["name"] for i in visit["items"]),
+            slot=_display(visit, {s["id"]: s["name"] for s in self.view["staff"]}),
+        )
+
     def proof(self, receipt):
         for visit in self.view["visits"]:
             if (
@@ -646,6 +683,7 @@ class CaptureTurn:
                 return dict(
                     kind="receipt",
                     saved=receipt,
+                    **self.details(visit),
                     visit=self.visit_label(visit),
                     cancelled=visit["status"] == "cancelled",
                 )
@@ -656,6 +694,7 @@ class CaptureTurn:
             dict(
                 kind="list",
                 visits=[self.visit_label(v) for v in self.future],
+                **(self.details(self.future[0]) if len(self.future) == 1 else {}),
                 statuses=[v["status"] for v in self.future],
             )
         )
@@ -681,9 +720,13 @@ class CaptureTurn:
         services = [s for _, s in found]
         if len({s["id"] for s in services}) < len(services):
             return dict(kind="ask_people")
-        price = re.search(r"\b(preco|valor|quanto|custa|custaria)\b", text)
+        price = re.search(r"\b(preco|valor|quanto|custa|custaria|orcamento)\b", text)
+        if re.search(r"\bquanto (?:tempo|demora|dura)\b", text):
+            price = None
+        if re.search(r"\b(?:meu|do|no) orcamento\b", text):
+            price = None
         if price:
-            if services and uncertain:
+            if services:
                 # A revoked technique in another clause is not part of the quote.
                 services = crm_leads.interests(text, self.view["services"])
                 if not services:
@@ -695,7 +738,7 @@ class CaptureTurn:
                 ids = partial.get("services", [partial.get("service")])
                 services = [s for s in self.view["services"] if s["id"] in ids]
             if not services:
-                return dict(kind="ask_service")
+                return dict(kind="conversation")
             proof = dict(
                 kind="price", prices=[dict(name=s["name"], price=s["price"]) for s in services]
             )
@@ -769,6 +812,28 @@ class CaptureTurn:
                 dict(self.view, refining=prior["offer"].get("ambiguous")),
                 interrupted=prior.get("interrupted", False),
             )
+            # Never reinterpret a stage as arrival, even if another option
+            # starts then. Keep the original expiry and require a new selection.
+            if (
+                start is not None
+                and not day
+                and not services
+                and any(
+                    min(i["start"] for i in c["items"]) < start
+                    and any(i["start"] == start for i in c["items"])
+                    for c in choices
+                    if c["op"] == "visit"
+                )
+            ):
+                offer = dict(prior["offer"], clarify_start=True)
+                return self.remember(
+                    offer,
+                    continue_offer=True,
+                    choices=choices,
+                    request=partial,
+                    offer=offer,
+                    versions=prior["versions"],
+                )
             if len(matches) == 1:
                 return self.accept(matches[0])
             if matches:
@@ -850,7 +915,38 @@ class CaptureTurn:
             )
         if prior.get("change") and (day or start is not None):
             return self.change(prior["change"] + " " + text, day, start)
-        if not services and not day and start is None and not _has(text, "com"):
+        named_staff = any(_has(text, s["name"].split()[0]) for s in self.view["staff"])
+        scheduling = re.search(
+            r"\b(?:agenda\w*|marcar|marco|hora\w*|vaga\w*|encaixe|reservar|"
+            r"disponibilidade|disponivel|vir|ir|tem como|atende\w*)\b",
+            text,
+        )
+        if (
+            not day
+            and start is None
+            and not scheduling
+            and not named_staff
+            and not prior.get("move")
+        ):
+            # "Com" can introduce a concern, a condition or a product. A
+            # service being discussed isn't necessarily an appointment request.
+            if services and not partial.get("day") and not partial.get("start"):
+                intent = re.search(r"\b(?:quero|queria|gostaria|preciso|vou fazer)\b", text)
+                if not intent or re.search(
+                    r"\b(?:medo|receio|insegur\w*|duvida|como|car[oa])\b", text
+                ):
+                    ids = [s["id"] for s in services]
+                    return self.remember(
+                        dict(kind="conversation"),
+                        request=(dict(service=ids[0]) if len(ids) == 1 else dict(services=ids)),
+                    )
+            if not services:
+                if partial and not choices:
+                    return self.remember(
+                        dict(kind="conversation"), continue_offer=True, request=partial
+                    )
+                return dict(kind="conversation")
+        if not services and not day and start is None and not named_staff and not partial:
             return dict(kind="conversation")
         if not services and partial.get("services") and (day or start is not None):
             catalog = {s["id"]: s for s in self.view["services"]}
@@ -1082,7 +1178,9 @@ class CaptureTurn:
                 **version,
                 status="cancelled" if cancel else "confirmed",
             )
-            proof = dict(kind="check", cancel=cancel, visit=self.visit_label(target))
+            proof = dict(
+                kind="check", cancel=cancel, visit=self.visit_label(target), **self.details(target)
+            )
             return self.remember(
                 proof, choices=[command], offer=proof, versions=self.versions([command])
             )
@@ -1126,7 +1224,9 @@ class CaptureTurn:
             ],
         )
         options = [(slot, command) for slot in self.slots(command)]
-        return self.offer(options, self.visit_label(target), moving=True)
+        names = {s["id"]: s["name"] for s in self.view["services"]}
+        label = " + ".join(names[i["service"]] for i in command["items"])
+        return self.offer(options, label, moving=True, request=dict(day=day, start=start))
 
     def slots(self, command):
         return self.run(**dict(command, op="slots"))["alternatives"]
@@ -1134,7 +1234,17 @@ class CaptureTurn:
     def offer(self, options, service, moving=False, conflict=False, request=None):
         choices, labels = [], []
         staff = {s["id"]: s["name"] for s in self.view["staff"]}
-        for slot, command in sorted(options, key=lambda o: (o[0]["day"], o[0]["start"]))[:3]:
+        # Only the presented subset ever enters the consent ledger.
+        exact = []
+        if request and request.get("start") is not None:
+            exact = [
+                (slot, cmd)
+                for slot, cmd in options
+                if slot["day"] == request["day"] and slot["start"] == request["start"]
+            ]
+        for slot, command in sorted(exact or options, key=lambda o: (o[0]["day"], o[0]["start"]))[
+            :3
+        ]:
             offset = slot["start"] - min(i["start"] for i in command["items"])
             selected = dict(
                 command,
@@ -1145,13 +1255,16 @@ class CaptureTurn:
                 f"{_label(slot['day'], i['start'])} com {staff[i['staff']]}"
                 for i in selected["items"]
             ]
-            labels.append(dict(time=" + ".join(parts)))
+            labels.append(dict(time=" + ".join(parts), **_display(selected, staff)))
             choices.append(selected)
         from . import crm
 
         proof = dict(
             kind="options",
             moving=moving,
+            today=self.today,
+            exact=bool(exact),
+            ambiguous=len(exact) > 1,
             service=service,
             options=labels,
             needs_name=not (self.customer or crm.declared_name(self.db, self.opaque)),
