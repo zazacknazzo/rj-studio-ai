@@ -24,6 +24,8 @@ def answer(proof, care=None):
         if proof.get("recorded"):
             day = "/".join(reversed(proof["due"].split("-")))
             return f"Anotei seu pedido de retorno para {day}."
+        if proof.get("received"):
+            return "Recebi seu pedido de retorno."
         return "Entendi, você prefere falar mais tarde."
     if kind == "candidate":
         if proof["needs_name"]:

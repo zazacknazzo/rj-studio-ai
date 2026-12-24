@@ -134,3 +134,50 @@ def test_external_cannot_offer_inventory(text, valid):
     from rj_studio_ai.livia_pg.agenda_chat import proof_error
 
     assert (proof_error({"kind": "external"}, text, []) is None) == valid
+
+
+def test_long_exchange_still_has_one_author_and_one_factual_vote(monkeypatch):
+    from rj_studio_ai.livia_pg.luna import run_turn
+
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "apply")
+    history = [
+        dict(role="user" if n % 2 == 0 else "assistant", content=f"{n} " + "detalhe " * 64)
+        for n in range(100)
+    ]
+    history[0]["content"] = "antigo e distante"
+    history[-2]["content"] = "tenho pouco tempo antes da formatura"
+    calls = []
+
+    def invoke(purpose, wire):
+        calls.append(purpose)
+        encoded = json.dumps(wire, ensure_ascii=False).encode()
+        assert len(encoded) + 1024 <= 32768
+        assert history[-2]["content"].encode() in encoded
+        assert history[0]["content"].encode() not in encoded
+        assert wire["max_output_tokens"] == 1024
+        if purpose == "generation":
+            return json.dumps(dict(message="Quanto tempo você tem?", events=[EVENT])), None
+        return vote(), None
+
+    row = run_turn(
+        company="a",
+        version="2",
+        facts={},
+        voice={},
+        source="real",
+        history=history,
+        message=EVENT["quote"],
+        call=invoke,
+    )
+    assert calls == ["generation", "audit"]
+    assert row["events"] == [EVENT] and row["final"] == "Quanto tempo você tem?"
+
+
+def test_author_output_exhaustion_never_bypasses_audit(monkeypatch):
+    from test_luna_c import SOURCES, incomplete
+
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "apply")
+    row, calls = play(incomplete(), SOURCES, json.dumps(dict(message="Oi!", events=[])), vote())
+    assert [p for p, _ in calls] == ["generation", "audit", "correction", "reaudit"]
+    assert row["final"] == "Oi!" and row["reaudit"]["approved"]
+    assert row["stages"][0]["incomplete_reason"] == "max_output_tokens"

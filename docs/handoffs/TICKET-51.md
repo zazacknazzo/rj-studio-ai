@@ -94,3 +94,41 @@ contadores anteriores. Congelar o CP4 antes de avaliar. Não repetir ensaios
 pagos. Próximos passos são verificar a CI completa e a galeria no navegador.
 
     PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_luna_measurement.py tests/test_quote51.py tests/test_luna_interpret51.py tests/test_luna_c.py tests/test_luna_crm_review51.py tests/test_luna_contact51.py
+
+## CP5 · candidata para avaliação humana
+
+CP4 b34531c687bc41d572946d862008216d8042b974 publicado 0/0. Ver
+[parecer e medições](../evidence/51/README.md), [ADR](../decisions/0047-interpretacao.md)
+e [V2](../specs/V2.md). Segundo par completo, em duas parcelas na base.
+Encerradas as chamadas pagas. Nenhuma autorização deste ensaio é reutilizável.
+Um aceite repetindo o serviço não era reconhecido e o prazo podia parecer
+um beneficiário. Corrigidos e testados no CP5. O recebimento pendente
+agora chega aos dois papéis sem comprovar criação de tarefa. O CP4 também
+expôs importação de psycopg durante a prova offline. Isolamos a dependência
+na execução da agenda e passaram 150 controles sem o driver. Passaram a
+reversão a frio e a retomada assinada, além dos dois fluxos de reserva
+e retorno com painel e banco após as mudanças.
+
+Conferir o SHA do CP5 na ponta do PR e os três jobs da CI. O resultado final
+deve ser registrado no PR, sem um commit recursivo para apontar a própria CI.
+Reprodução gratuita no laboratório preparado com pesos locais e Worker
+
+    git fetch origin && git rev-parse HEAD '@{u}' && git rev-list --left-right --count 'HEAD...@{u}'
+    .venv/bin/ruff check . && .venv/bin/ruff format --check .
+    export PYTHONPATH=src:tests LIVIA_PG_PORT=56551 LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_SEMANTIC_TEST=1
+    .venv/bin/python -m pytest -ra tests/test_*51.py tests/test_luna_measurement.py
+    .venv/bin/python -m pytest -ra tests/test_pg_pilot_restore.py tests/test_pg_pilot.py::test_signed_recovery_never_replays
+
+No Mac desta entrega o atalho Lívia 51 abre Recepção em localhost na porta
+4251. Banco próprio na porta 56552. A instalação e a galeria da #49 são
+separadas. O painel usa simulação programada. As duas galerias HTML locais
+mostram capturas reais dos pares congelados. Em cinco minutos, avaliar um par,
+registrar o primeiro turno a mudar, abrir Pendências, assumir e devolver uma
+conversa e verificar na ficha o efeito de uma mensagem fictícia. Não testar
+com dados reais. Os votos são locais e a recepção e Isaac têm a palavra final.
+
+Recuo sob pausa, com acompanhamento das saídas pendentes e incertas,
+recibos, recusas e edições. Manter os dados e usar o mesmo leitor em off,
+sem reiniciar contadores. Conversas sob a nova proteção permanecem sob
+conferência. A anterior só abre com seu próprio banco. A candidata não está
+liberada para produção. Não houve merge nem alteração da main ou do Worker remoto.

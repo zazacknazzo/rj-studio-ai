@@ -17,7 +17,9 @@ def events(body, edition):
     simulated = [item("interest", k) for k in wanted] + [
         item("withdraw", k) for k in sorted(removed)
     ]
-    if crm_leads.callback(text):
+    if "nao" in text.split() and crm_leads.CONTACT_REQUEST.search(text):
+        simulated.append(item("refuse", None))
+    elif crm_leads.callback(text):
         simulated.extend(item("callback", k) for k in wanted or [None])
     # A scripted demonstration cannot judge whether "sou ..." is a name.
     if _identity(body) and ("me chamo " in text or "meu nome e " in text):

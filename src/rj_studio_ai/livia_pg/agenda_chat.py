@@ -11,7 +11,6 @@ from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
 
-from . import agenda
 from .agenda_catalog import mentions
 from .crm_values import PURPOSE
 from .crm_values import _plain as _plain
@@ -220,6 +219,17 @@ def callback_proof(db, opaque, inbound):
                 due=due,
                 services=sorted(item["name"] for item in recorded),
             )
+    # In application mode intake is durable before interpretation. This
+    # separate fact never attests to a task, an appointment or a dispatch.
+    if (
+        customer
+        and db.execute(
+            """SELECT 1 FROM crm_turns WHERE inbound=? AND customer=?
+           AND conversation=? AND result IS NULL""",
+            (inbound, customer, opaque),
+        ).fetchone()
+    ):
+        return dict(kind="callback", recorded=False, received=True)
     return dict(kind="callback", recorded=False)
 
 
@@ -518,6 +528,14 @@ def _matching_choices(text, choices, view, *, interrupted=False):
     text = text.strip(" !.,")
     if not text or "?" in text or text == "segunda":
         return []
+    # Repeating the service in an assent is evidence of scope. Consume the
+    # published name only if it is unique, and verify the entire choice below.
+    requested = list(mentions(text, view.get("services", [])))
+    if requested:
+        if len(requested) != 1 or not requested[0][1]:
+            return []
+        term, service = requested[0]
+        text = text[: term.start()] + " " + text[term.end() :]
     time = _start(text)
     ordinal = re.search(r"\b(primeir[oa]|segund[oa]|terceir[oa]|ultim[oa])\b", text)
     if (
@@ -539,7 +557,7 @@ def _matching_choices(text, choices, view, *, interrupted=False):
     yes += r"quero|prefiro|pode ser|pode|vamos)"
     action = r"(?:marcar|agendar|reservar|confirmar|cancelar|remarcar|reagendar)"
     remainder = re.sub(
-        rf"\b(?:{yes}|{action}|esse|essa|a|o|as|das|da|de|no|na|com|pra mim|"
+        rf"\b(?:{yes}|{action}|n?es[st][ae]|a|o|as|das|da|de|no|na|com|pra mim|"
         r"para mim|horario|opcao|por favor|obrigad[oa])\b",
         " ",
         rest,
@@ -577,6 +595,11 @@ def _matching_choices(text, choices, view, *, interrupted=False):
         choices = choices[index : index + 1]
     matches = []
     for command in choices:
+        if requested and (
+            command["op"] != "visit"
+            or [item["service"] for item in command["items"]] != [service["id"]]
+        ):
+            continue
         if command["op"] == "status":
             if (
                 ordinal
@@ -698,6 +721,8 @@ class Candidate:
 
 class CaptureTurn:
     def __init__(self, store, db, inbound):
+        from . import agenda
+
         self.store, self.db, self.inbound = store, db, inbound
         self.view = agenda.snapshot(store, None)
         self.opaque = db.execute(
@@ -728,6 +753,8 @@ class CaptureTurn:
         self.previous, self.expires = self.context()
 
     def run(self, **payload):
+        from . import agenda
+
         # The caller cannot supply this key. It survives a process restart
         # and is distinct for a contact and its booking in the same transaction.
         key = f"agenda:{self.inbound}:{payload['op']}"

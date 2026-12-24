@@ -391,3 +391,86 @@ def test_ambiguous_comparison_allows_only_private_clarification():
     assert chat.CaptureTurn.consult(turn, "Reserva o corte dela amanhã às 16h") is None
     assert chat.CaptureTurn.consult(turn, "Pra minha irmã quero uma versão mais clara dela") is None
     assert chat.CaptureTurn.consult(turn, "Pode reservar o horário dela") is None
+
+
+@pg
+def test_booking_repeats_the_service_before_identification(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "apply")
+    root = tmp_path / "repeat"
+    with client(root) as c:
+        d = setup(root, c, secrets.token_urlsafe(18))
+        ref, offer = d.send("tem corte amanhã às 15h?")
+        assert "Helena Lima" in offer and "15h" in offer
+        _, question = d.send("sim, pode marcar o corte pra mim nesse horário", ref)
+        assert "nome" in question and not d.agenda()["visits"]
+        _, receipt = d.send("meu nome é Marina Duarte", ref)
+        assert "confirmado" in receipt
+        (visit,) = d.agenda()["visits"]
+        assert visit["start"] == 900 and visit["items"][0]["service"] == "svc-a"
+        assert d.agenda()["customers"][0]["name"] == "Marina Duarte"
+
+
+def test_quoted_service_must_match_the_whole_offer():
+    text = "sim, pode marcar o corte pra mim nesse horario"
+    view = dict(
+        staff=[],
+        services=[
+            dict(name="Corte", id="cut", aliases=["aparar"]),
+            dict(name="Escova", id="brush"),
+        ],
+    )
+    cut = dict(op="visit", items=[dict(service="cut")])
+    brush = dict(op="visit", items=[dict(service="brush")])
+    combo = dict(op="visit", items=cut["items"] + brush["items"])
+    assert chat._matching_choices(text, [cut], view) == [cut]
+    assert not chat._matching_choices(text, [brush], view)
+    assert not chat._matching_choices(text, [combo], view)
+    assert not chat._matching_choices(text + " se der", [cut], view)
+    assert not chat._matching_choices(text.replace("pra mim", "pra minha mãe"), [cut], view)
+    assert not chat._matching_choices(text.replace("corte", "corte e escova"), [cut], view)
+
+
+@pytest.mark.parametrize(
+    "period", ["outro mês", "outra hora", "outro dia", "a próxima semana", "mais tarde"]
+)
+def test_deferral_is_not_a_beneficiary(period):
+    from rj_studio_ai.livia_pg import memory_extract
+
+    services = [dict(name="Corte"), dict(name="Escova")]
+    body = chat._plain(f"deixo o corte pra {period}. fico só com a escova")
+    assert not chat._third_party(body, services) and not memory_extract.ambiguous(body)
+    for mixed in (
+        body + " pra outra pessoa",
+        body + " para minha filha",
+        "quero corte pra outra pessoa",
+    ):
+        assert chat._third_party(mixed, services) and memory_extract.ambiguous(mixed)
+
+
+@pg
+def test_received_request_precedes_validation_and_is_not_a_task(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "apply")
+    root = tmp_path / "contact"
+    with client(root) as c:
+        d = setup(root, c, secrets.token_urlsafe(18))
+        ref, _ = d.send("Quero fazer escova. Me chama amanhã por favor")
+        with d.store._connect() as db:
+            mid, proof = db.execute(
+                """SELECT inbound,details::jsonb->'evidence'->'agenda_proof'
+                FROM private_turns ORDER BY inbound DESC LIMIT 1"""
+            ).fetchone()
+            assert proof == dict(kind="callback", received=True, recorded=False)
+            assert chat.callback_proof(db, ref, mid)["recorded"]
+
+        def returns():
+            return [
+                t
+                for t in d.state()["queue"]["items"]
+                if t["kind"] == "return" and t["status"] == "open"
+            ]
+
+        assert len(returns()) == 1
+        d.send("Não me chama mais", ref)
+        assert not returns()
+        with d.store._connect() as db:
+            assert not chat.callback_proof(db, ref, mid)["recorded"]

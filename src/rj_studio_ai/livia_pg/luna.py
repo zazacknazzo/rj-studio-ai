@@ -437,13 +437,15 @@ O CRM gravou o pedido de retorno para due. Reconheça esse registro e o dia
 com naturalidade. Não devolva a iniciativa à cliente. Não garanta ligação,
 mensagem, hora ou contato já realizado. Não fale em CRM ou termos internos."""
             )
-        return (
-            base
-            + """
-O pedido chegou e está em análise. Reconheça o assunto e o momento que ela
-pediu. Você pode acolher essa preferência sem afirmar que a tarefa foi gravada,
-garantir contato ou exigir que ela procure o salão de novo."""
-        )
+        if proof.get("received"):
+            return (
+                base
+                + """
+Você recebeu a mensagem pedindo retorno. Pode reconhecer o pedido e o momento
+indicado pela cliente, sem garantir contato ou afirmar que a tarefa foi criada.
+Não há motivo para devolver a iniciativa a quem já pediu ajuda."""
+            )
+        return base + "\nAcolha a preferência sem afirmar registro ou garantir contato."
     return (
         base
         + "\n"
@@ -774,7 +776,9 @@ sobre a visita. Confira-o e cite agenda_proof. Uma pergunta sem fatos pode ter c
 Para preço em agenda_proof.prices confira e cite também essa fonte. Em list,
 statuses acompanha visits na mesma ordem. Consultar não comprova nova operação.
 Confira a profissional indicada em cada visita, mesmo quando a frase nega que
-essa informação exista. Em callback, recorded=true e due comprovam o registro
+essa informação exista. Em callback, received=true comprova o recebimento da
+mensagem com o pedido em análise. Não comprova tarefa, contato ou garantia.
+Só recorded=true e due comprovam o registro
 do pedido para o dia indicado. services indica o assunto. Cite agenda_proof. Isso nunca
 garante contato futuro nem comprova que a equipe já respondeu."""
         wire = request(auditor, [dict(role="user", content=encode(payload))], True)
