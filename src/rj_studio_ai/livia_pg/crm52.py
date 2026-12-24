@@ -96,6 +96,8 @@ handoff suspende imediatamente toda conversa. Só se ela quer transferência ime
 há risco que exige intervenção. Não confunda com poder escolher profissional ou solicitar
 contato em outro momento. É possível conversar sobre retorno sem abrir tarefa.
 O registro de retorno autorizado cria uma pendência, sem garantia de envio.
+requires_staff indica uma oportunidade controlada pela equipe. A assistente
+não pode alterar o retorno dessa oportunidade nem afirmar que o registrou.
 condition guarda a condição pendente.
 query para cada serviço consultado, interest ou choose para os desejados. Na troca,
 withdraw só do que saiu, replace do novo. objection só se ela objetou ao preço.
@@ -274,7 +276,7 @@ def _commercial(db, batch, services, events, *, approved, contact, booked):
             continue
         requests = [e for e in changes if e.kind == "callback"]
         due = None
-        if key in partial or "uncertain" in kinds:
+        if key in partial or any(e.kind == "uncertain" for e in changes):
             hold.add(key)
         elif requests:
             if (
@@ -513,7 +515,98 @@ def catalog(edition):
     return refs
 
 
+class _MissingCallback(Exception):
+    """Roll back a proposed grant before recording protective restrictions."""
+
+
+def _callback_receipt(db, batch, inbound, events):
+    """Materialize the same queue projection the team sees, for this request only."""
+    from . import crm_leads, tasks
+
+    policy = db.execute(
+        """SELECT result FROM crm_turns WHERE inbound=? AND customer=? AND conversation=?""",
+        (inbound, batch.customer, batch.opaque),
+    ).fetchone()
+    requests = [event for event in events if event.kind == "callback"]
+    if not requests or not policy or not policy[0]:
+        raise _MissingCallback
+    policy = dict(policy[0])
+    current = crm_leads.active(db, batch.customer)
+    stamp = int(batch.now.timestamp() * 1000)
+    expected = []
+    leads = []
+    for event in requests:
+        due = _deadline(event.when, batch.now)
+        if not due or event.subject != "self" or event.condition is not None:
+            raise _MissingCallback
+        key = event.service
+        if key is None:
+            if (
+                len(requests) != 1
+                or policy.get("generic") != dict(at=stamp, due=due)
+                or policy["generic"] == batch.prior.get("generic")
+            ):
+                raise _MissingCallback
+        else:
+            lead = current.get(key)
+            if (
+                not lead
+                or not lead.get("automatic")
+                or lead["stage"] != "requested"
+                or lead.get("callbackAt") != stamp
+                or lead["due"] != due
+                or lead.get("actionVersion") == batch.current.get(key, {}).get("actionVersion")
+            ):
+                raise _MissingCallback
+            leads.append(crm_leads.public(lead, {}))
+            policy.pop("generic", None)
+        expected.append(dict(service=key, due=due))
+
+    # The ordinary full-queue sync runs lazily. Do not touch unrelated tasks
+    # or let an earlier return, a manual lead or a review count as a receipt.
+    person = dict(id=batch.customer, leads=leads)
+    chat = dict(
+        id=batch.opaque,
+        messages=[dict(author="Cliente", text=batch.body, at=stamp)],
+        pending=False,
+        processing=True,
+    )
+    created = list(tasks._signals(person, chat, batch.now, policy))
+    if len(created) != len(expected):
+        raise _MissingCallback
+    for task, item in zip(created, expected, strict=True):
+        if task["kind"] != "return" or task["due"] != item["due"]:
+            raise _MissingCallback
+        source = (task["source"],)
+        if db.execute("SELECT 1 FROM care_tasks WHERE source=?", source).fetchone():
+            raise _MissingCallback
+        tasks._save(db, task, "Criada", batch.now)
+        if db.execute("SELECT body FROM care_tasks WHERE source=?", source).fetchone() != (task,):
+            raise _MissingCallback
+    return expected
+
+
 def reconcile(store, db, inbound, row):
+    vote = row.get("reaudit") or row.get("audit") or {}
+    claim = any(c.get("category") == "callback_record" for c in vote.get("claims", []))
+    if not claim or row["status"] != "approved" or mode() != "contextual":
+        return _reconcile(store, db, inbound, row)
+    try:
+        with db._db.transaction():
+            proposal = dict(row)
+            proposal.setdefault("events", [])
+            _reconcile(store, db, inbound, proposal, require_callback=True)
+        row.update(proposal)
+    except _MissingCallback:
+        row.update(
+            status="review", final=None, effects_denied=True, validation="callback_unverified"
+        )
+        row.pop("appointment", None)
+        row.pop("quote", None)
+        _reconcile(store, db, inbound, row)
+
+
+def _reconcile(store, db, inbound, row, *, require_callback=False):
     """Consume only the latest proposal with the matching independent verdict."""
     from . import crm_leads, crm_turn, memory
 
@@ -579,6 +672,10 @@ def reconcile(store, db, inbound, row):
         outcome["memory_changes"] = _memory(db, inbound, batch, events)
         memory._metric(db, "extract", start)
     crm_turn.finish(db, inbound, outcome)
+    if require_callback:
+        if not contact:
+            raise _MissingCallback
+        outcome["callback_record"] = _callback_receipt(db, batch, inbound, events)
     row["care_snapshot"] = [batch.opaque, memory.fingerprint(db, batch.opaque)]
     # Keep diagnostics separate from consent. A quote only becomes effective
     # later, on the matching accepted delivery receipt.
@@ -604,7 +701,7 @@ def _context(db, batch):
     context = {}
     interests = []
     for key, item in sorted(batch.current.items(), key=lambda pair: pair[1]["at"], reverse=True):
-        info = dict(service=key, stage=item["stage"])
+        info = dict(service=key, stage=item["stage"], requires_staff=not item.get("automatic"))
         if item["stage"] == "requested":
             problem = contact_status(batch.prior, key)
             if problem:

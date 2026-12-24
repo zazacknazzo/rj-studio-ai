@@ -346,6 +346,17 @@ def test_variant_and_family_contact_scopes(box, variant_catalog):
         ),
     )
     assert box.callbacks() == dates
+    box.turn("Depende de eu voltar", change("uncertain", parent, condition="voltar"))
+    assert not box.callbacks()
+    assert {parent, matte, gloss} <= set(box.row["crm"]["hold"])
+    box.turn(
+        "Podem me procurar naqueles dias",
+        *(
+            change("callback", service, when=due)
+            for service, due in zip((parent, matte, gloss), dates, strict=True)
+        ),
+    )
+    assert box.callbacks() == dates
     box.turn("Do fosco não quero receber mensagem", change("refuse", matte))
     assert box.callbacks() == [dates[2]]
     assert box.active()[parent]["stage"] == "requested"
@@ -416,3 +427,75 @@ def test_correction_replaces_only_the_holders_variant(box, variant_catalog):
     assert binding["groups"][0]["items"][0]["unit"] == 4200
     box.turn("Ela desistiu", change("withdraw", "finish:gloss", subject="other"))
     assert set(box.active()) == {"finish:matte"} and not box.row["crm"]["hold"]
+
+
+def _claimed(box, *events, denied=False):
+    row = box.receive("Foi isso que eu pedi", *events)
+    row.update(
+        final="Anotei o pedido para a equipe.",
+        effects_denied=denied,
+        reaudit=dict(
+            row["audit"], claims=[dict(category="callback_record", references=["customer"])]
+        ),
+    )
+    return box.apply()
+
+
+def test_callback_confirmation_requires_an_open_task_before_reply(box, monkeypatch):
+    from rj_studio_ai.livia_pg import tasks
+
+    due = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+    event = change("callback", "cut", when=due)
+    # A failed queue write cannot be masked by an eligible lead.
+    with monkeypatch.context() as probe:
+        probe.setattr(tasks, "_save", lambda *args: None)
+        failed = _claimed(box, event)
+    assert failed["validation"] == "callback_unverified" and not failed["final"]
+    assert not box.active() and not box.callbacks()
+    ok = _claimed(box, event)
+    assert ok["status"] == "approved" and ok["final"]
+    assert ok["crm"]["callback_record"] == [dict(service="cut", due=due)]
+    with box.store._connect() as db:
+        # No desktop read or lazy queue refresh has happened yet.
+        (task,) = db.execute("SELECT body FROM care_tasks WHERE body->>'kind'='return'").fetchone()
+        assert (task["customer"], task["due"], task["status"]) == (box.person, due, "open")
+    assert box.callbacks() == [due]
+    for delta in (
+        dict(event, condition="se der"),
+        dict(event, when="2028-02-31"),
+        dict(event, subject="other"),
+    ):
+        result = _claimed(box, delta)
+        assert result["status"] == "review" and not result["final"]
+        assert not box.callbacks()
+    denied = _claimed(box, event, denied=True)
+    assert not denied["final"] and not box.callbacks()
+    box.turn("Obrigada")
+    assert not box.callbacks()
+
+
+def test_callback_receipt_is_atomic_and_respects_manual_work(box):
+    due = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+    ok = _claimed(box, change("callback", when=due))
+    assert ok["crm"]["callback_record"] == [dict(service=None, due=due)]
+    assert box.callbacks() == [due]
+    box.turn("Deixa o retorno comigo", change("refuse"), change("query", "hair"))
+    assert not box.callbacks()
+    original = box.active()["hair"]
+    with box.store._connect() as db:
+        crm_leads.put(db, dict(original, version=original["version"] + 1, automatic=False))
+    result = _claimed(
+        box,
+        change("callback", "cut", when=due),
+        change("callback", "hair", when=due),
+        change("preference", field="tom", value="isso"),
+    )
+    interests = box.args["facts"]["care_context"]["interests"]
+    assert any(i["service"] == "hair" and i["requires_staff"] for i in interests)
+    assert result["status"] == "review" and not result["final"]
+    assert set(box.active()) == {"hair"} and box.active()["hair"]["stage"] == "interest"
+    assert not box.callbacks()
+    with box.store._connect() as db:
+        assert not db.execute(
+            "SELECT 1 FROM care_memory WHERE customer=?", (box.person,)
+        ).fetchone()

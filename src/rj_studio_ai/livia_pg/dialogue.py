@@ -57,6 +57,7 @@ class Claim(Record):
         "operation",
         "no_effect",
         "no_booking",
+        "callback_record",
         "fact",
         "continuity",
         "privacy",
@@ -327,10 +328,18 @@ def operational_error(vote, data):
             and data.get("spoken_amounts") != []
             and (
                 not data["prices"]
-                or ("prices" not in refs and unit_proof(vote, data) != data["prices"])
+                or not ("prices" in refs or any(key.startswith("service:") for key in refs))
             )
         ):
             return "Não há preço comprovado."
+        if kind == "callback_record" and not any(
+            e.get("kind") == "callback"
+            and e.get("subject") == "self"
+            and e.get("condition") is None
+            and e.get("when")
+            for e in data.get("reading", {}).get("events", [])
+        ):
+            return "Não há pedido de retorno registrável neste turno."
     if shown and not data.get("agenda"):
         return "Não há oferta de agenda própria."
     return None
@@ -449,22 +458,48 @@ def declared_limits(vote, evidence, actual):
                     yield _cents(amount)
 
 
-def unit_proof(vote, context):
-    """Allow an individually cited, published unit when no basket was requested."""
-    keys = {
-        key
-        for claim in vote["claims"]
-        if claim["category"] == "price"
-        for key in claim["references"]
-        if key.startswith("service:")
-    }
-    if len(keys) != 1:
+def price_sources(vote):
+    return list(
+        dict.fromkeys(
+            key
+            for claim in vote["claims"]
+            if claim["category"] == "price"
+            for key in claim["references"]
+            if key.startswith("service:")
+        )
+    )
+
+
+def components(prices):
+    return {p["service"] for group in prices for p in group["parts"]}
+
+
+def price_proof(vote, context, prices, actual):
+    """A cited publication may also prove an independent unit in the reply.
+
+    Never permute the primary basket, invent a quantity or select a variant
+    by its amount. Only include extra units when they account for the speech.
+    """
+    if not actual:
         return []
-    (key,) = keys
-    item = context.get(key)
-    if not item or item["price"]["kind"] not in {"fixed", "minimum", "free", "range"}:
-        return []
-    return calculate([[item["id"]]], context)
+    primary = components(prices)
+    extra = []
+    for key in price_sources(vote):
+        item = context.get(key)
+        if (
+            key not in primary
+            and item
+            and item["price"]["kind"] in {"fixed", "minimum", "free", "range"}
+        ):
+            extra.append([item["id"]])
+    if not extra:
+        return prices
+    roles = (vote.get("budget") or {}).get("roles")
+    amounts_spoken = actual
+    if roles and len(roles) == len(actual):
+        amounts_spoken = [v for v, role in zip(actual, roles, strict=True) if role == "price"]
+    combined = prices + calculate(extra, context)
+    return combined if projects(amounts_spoken, combined) else prices
 
 
 def projects(values, prices):
@@ -500,7 +535,7 @@ def price_error(proposal, prices, refs, vote, evidence):
     actual = amounts(proposal)
     if actual is None:
         return "Valor monetário não verificável."
-    if prices and "prices" not in refs and unit_proof(vote, evidence) != prices:
+    if prices and "prices" not in refs and not components(prices) <= set(price_sources(vote)):
         return "Falta prova do cálculo."
     if budget := vote.get("budget"):
         # The auditor supplies the roles and the source of the customer's amount.
@@ -540,6 +575,9 @@ def price_error(proposal, prices, refs, vote, evidence):
                     for group in prices
                 ):
                     return "A diferença precisa de um total exato e de um limite comprovado."
+        if not commercial:
+            # A difference can be the whole answer. No price was quoted.
+            return
         if not projects(commercial, prices):
             return "Cite apenas os preços da composição calculada, na ordem informada."
         return
@@ -641,7 +679,10 @@ agenda são independentes. Respeite as restrições e não prometa envio."""
         audit_guide += (
             callback
             + """
-A anotação prevista por um evento callback válido é um fato do CRM (fact).
+callback_record identifica uma afirmação de que o pedido de retorno ficou ou
+ficará registrado neste turno. Exige evento callback atual, dia válido, sem
+condição pendente e sem restrições de edição ou contato. requires_staff reserva
+a edição a uma pessoa. O servidor exige a prova da tarefa antes da entrega.
 Se a proposta negar uma capacidade existente ou contrariar o evento, sinalize."""
         )
     if intake and not tools:
@@ -832,7 +873,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 # A calculation is a tool result. Only a price actually communicated
                 # can become a quote. An unused calculation must not force repetition.
                 spoken = amounts(answer.message)
-                proven = (prices or unit_proof(vote, context)) if spoken else []
+                proven = price_proof(vote, context, prices, spoken)
                 checked = dict(audit_data, prices=proven, spoken_amounts=spoken)
                 issue = operational_error(vote, checked) or price_error(
                     answer.message, proven, used, vote, checked
@@ -858,7 +899,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                         )
                         break
                     row.update(status="approved", final=answer.message, shown=answer.shown)
-                    if proven and not row.get("effects_denied"):
+                    roles = (vote.get("budget") or {}).get("roles")
+                    if proven and (not roles or "price" in roles) and not row.get("effects_denied"):
                         row["evidence"]["prices"] = proven
                         row["quote"] = _quote_rows(proven, context)
                     if order:

@@ -157,16 +157,6 @@ def test_clock_or_other_service_cannot_supply_missing_prices():
 def test_current_consent_cannot_be_transplanted_to_a_different_service():
     message = "Confere pra mim amanhã às 14h o design."
     day = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
-    event = dict(
-        kind="check_request",
-        service="iris",
-        quote=message,
-        subject="self",
-        when=None,
-        condition=None,
-        field=None,
-        value=None,
-    )
     order = dict(
         subject="self",
         authorization="given",
@@ -176,9 +166,14 @@ def test_current_consent_cannot_be_transplanted_to_a_different_service():
         professional=None,
         consent=message,
     )
-    draft = reading("Vou pedir a conferência.", intake=order, events=[event])
-    yes = vote("intake", "customer", claims=[("operation", "intake")])
-    row, _ = run(draft, yes, message=message, intake=True)
+    draft = reading("Vou pedir a conferência.", intake=order)
+    vote_scope = vote("intake", "customer", order_matches=False, claims=[("operation", "intake")])
+    row, calls = run(draft, vote_scope, message=message, intake=True)
+    audit = data(calls["audit"])
+    assert audit["customer"] == message
+    assert audit["reading"]["intake"]["services"] == order["services"]
+    assert "Coloração" in audit["intake"]["desired_service"]
+    assert row["validation"] == "external_scope_unverified"
     assert not row.get("appointment") and not row["final"]
 
 
@@ -252,16 +247,6 @@ def test_rejected_confirmation_does_not_repeat_an_action():
 def test_no_extra_service_inside_a_valid_request():
     message = "Solicite uma conferência do design para amanhã no fim do dia."
     day = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
-    event = dict(
-        kind="check_request",
-        service="iris",
-        quote=message,
-        subject="self",
-        when=None,
-        condition=None,
-        field=None,
-        value=None,
-    )
     order = dict(
         subject="self",
         authorization="given",
@@ -271,9 +256,14 @@ def test_no_extra_service_inside_a_valid_request():
         professional=None,
         consent=message,
     )
-    draft = reading("Vou pedir a conferência.", intake=order, events=[event])
-    yes = vote("intake", "customer", claims=[("operation", "intake")])
-    row, _ = run(draft, yes, message=message, intake=True)
+    draft = reading("Vou pedir a conferência.", intake=order)
+    vote_scope = vote("intake", "customer", order_matches=False, claims=[("operation", "intake")])
+    row, calls = run(draft, vote_scope, message=message, intake=True)
+    audit = data(calls["audit"])
+    assert audit["customer"] == message
+    assert audit["reading"]["intake"]["services"] == order["services"]
+    assert "Coloração" in audit["intake"]["desired_service"]
+    assert row["validation"] == "external_scope_unverified"
     assert not row.get("appointment") and not row["final"]
 
 
@@ -721,3 +711,42 @@ def test_difference_uses_customer_reference_and_exact_price_only():
     proof["h0"]["role"] = "user"
     amounts[0]["minimum"] = True
     assert dialogue.price_error(text, amounts, {"prices"}, yes, proof)
+
+
+@pytest.mark.parametrize(
+    "amount,partial,valid", [(200, False, True), (201, False, False), (200, True, False)]
+)
+def test_total_is_bound_to_all_price_components(amount, partial, valid):
+    text = f"Os dois juntos dão R$ {amount}."
+    services = ["service:iris"] if partial else ["service:iris", "service:verb"]
+    yes = vote(*services, claims=[("price", key) for key in services])
+    row, _ = run(reading(groups=[["iris", "verb"]]), vote("prices"), repair=answer(text), again=yes)
+    assert bool(row["final"]) is valid
+    assert bool(row.get("quote")) is valid
+
+
+def test_balance_only_and_extra_unit_are_not_the_same_quote():
+    message = "Se eu levar 90, o que me sobra?"
+    yes = vote(
+        "customer", "prices", budget=dict(reference="customer", limit_cents=9000, roles=["balance"])
+    )
+    text = "Ainda sobram R$ 27."
+    row, _ = run(reading(text, groups=[["iris"]]), yes, message=message)
+    assert row["final"] == text and not row.get("quote")
+    text = "Com R$ 90 cabe o design de R$ 63. A coloração é R$ 137."
+    yes = vote(
+        "prices",
+        "service:verb",
+        "customer",
+        claims=[("price", "prices"), ("price", "service:verb")],
+        budget=dict(reference="customer", limit_cents=9000, roles=["limit", "price", "price"]),
+    )
+    row, _ = run(reading(text, groups=[["iris"]]), yes, message=message)
+    assert row["final"] == text and [q["total"] for q in row["quote"]] == [6300, 13700]
+
+
+def test_callback_record_without_a_writable_event_is_repaired():
+    draft = reading("Deixei anotado seu retorno.")
+    yes = vote("capabilities", claims=[("callback_record", "capabilities")])
+    row, _ = run(draft, yes, repair=answer("Que dia você prefere?"), again=vote("customer"))
+    assert row["final"] == "Que dia você prefere?" and not row.get("appointment")

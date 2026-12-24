@@ -255,3 +255,28 @@ a revisão avaliada entre a medição e a instalação. Sem liberação comercia
     git rev-parse HEAD '@{u}'
     git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_*52.py
+
+## CP12 · prova de cálculo e de retorno
+
+Ponta ea03b9e426772ed68ccc42607ac0db0cd43309f0 e origem conferidas, 0/0.
+A [prova real](../evidence/52/central-cp11.md) conseguiu o pedido
+externo completo e falhou na entrega da primeira cotação na própria.
+O modelo pode citar os componentes publicados do cálculo. A soma, a ordem
+e os valores continuam sujeitos à prova no servidor. Uma diferença exata
+sem preço falado não autoriza projetar preço na ficha.
+
+A revisão independente encontrou risco de afirmar o registro de retorno
+sem materialização, perda de restrição condicional e contraprovas que
+paravam no esquema antigo de pedido. Conferir o recibo da tarefa antes da
+entrega e vincular o escopo do segundo voto ao pedido proposto. Testar
+novamente em SHA congelado. As amostras C e D permanecem reservadas.
+
+Na máquina local, a rodada maior foi interrompida com 68 aprovações sob
+contenção de memória. Em separado passaram os três testes direcionados de
+variantes. CI, validação do painel e resultados reais de cada revisão no PR.
+Até ea03b9e foram 335 chamadas, R$ 34,990080 reservados e R$ 1,837476
+estimados. A autorização pessoal segue isolada.
+
+    git rev-parse HEAD '@{u}'
+    git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_crm52.py tests/test_luna_review52.py
