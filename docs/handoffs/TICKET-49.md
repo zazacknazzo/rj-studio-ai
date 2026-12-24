@@ -271,3 +271,20 @@ ponta. Sem nova autorização paga. Decisão 0046 atualizada.
 
 As 40 verificações do arquivo são gratuitas. A leitura da recepção e o
 aceite editorial continuam pendentes. Não incorporar, ativar nem migrar.
+
+## CP12 · Estabilidade da instrução do autor
+
+CP11 remoto conferido em 2133817. Passaram os 40 casos focados no Mac.
+Os três roteiros gratuitos percorreram 108 entradas, com 106 capturas e
+dois encaminhamentos de terceiro. No navegador com modelos programados,
+o percurso da visita dupla produziu uma reserva, uma mudança e dois recibos.
+
+Na CI offline, test_one_repair detectou em dois casos que a revisão privada
+mudava a instrução principal entre tentativas. O comunicado interno agora
+segue só nos dados da correção, preservando integralmente a instrução.
+No Mac, 89 testes passaram e oito exigiam o PostgreSQL na seleção sem banco.
+Repetir a seleção com banco descartável e conferir a CI da ponta
+
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=56451 PYTHONPATH=src:tests .venv/bin/python -m pytest -q tests/test_luna_c.py tests/test_luna_rehearsal49.py tests/test_agenda_fluency49.py
+
+Não houve nova inferência paga. Mantêm-se os limites e pendências do CP11.

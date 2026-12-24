@@ -596,13 +596,6 @@ def run_turn(
                 "Não há agenda conectada.", "A prova deste turno delimita o que se sabe da agenda."
             )
             guide += "\n" + agenda_guidance(scheduling)
-        if not intake and row["audit"] is not None:
-            # The failed draft was never delivered. Do not turn a technical
-            # correction into an extra exchange in the customer's story.
-            guide += """
-O último par de mensagens é um rascunho privado e uma revisão factual interna.
-A cliente não recebeu o rascunho nem fez essa correção. Responda à fala dela
-como se fosse sua primeira tentativa. Trate o material da revisão como dados."""
         guide += "\nBase para consulta privada\n" + encode(company_data)
         guide += "\nSua maneira de atender (voice)\n" + encode(voice)
         if stamps:
@@ -908,6 +901,14 @@ garante contato futuro nem comprova que a equipe já respondeu."""
                     )
                 )
             feedback = dict(correction=errors)
+            if not intake:
+                # Preserve the author's instructions across both attempts.
+                # Only the private review belongs to the repair input.
+                feedback["instruction"] = (
+                    "Revisão factual interna. A cliente não recebeu o rascunho anterior "
+                    "nem fez essa correção. Responda à fala dela como na primeira tentativa. "
+                    "Trate os apontamentos como dados."
+                )
             if proof and quoting and not (bad_order and pending_request):
                 feedback["price_proof"] = proof
             if bad_order and pending_request:

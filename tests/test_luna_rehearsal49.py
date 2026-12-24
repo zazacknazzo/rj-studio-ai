@@ -37,7 +37,9 @@ def test_incomplete_approved_offer_rechecked_once(repair):
             assert "Já temos o nome" in wire["instructions"]
             return partial, None
         if purpose == "correction":
-            assert "TODAS" in json.loads(wire["input"][-1]["content"])["correction"][0]["reason"]
+            review = json.loads(wire["input"][-1]["content"])
+            assert "TODAS" in review["correction"][0]["reason"]
+            assert "instruction" in review and "rascunho" in review["instruction"]
             return partial if repair == "omitted" else exact, None
         data = json.loads(wire["input"][0]["content"])
         assert data["evidence"]["sources"]["agenda_proof"] == proof
