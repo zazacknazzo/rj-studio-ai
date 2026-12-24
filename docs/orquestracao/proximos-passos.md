@@ -23,6 +23,29 @@ Em 23/12, o proprietário reafirmou a prioridade da [D11 e da D12](decisoes.md).
 - Procurar a causa de falas artificiais nos dados disponíveis, na escolha de opções, nas instruções e nos validadores. Admitir diferentes redações verdadeiras e seguras para o mesmo caso. Evitar modelos de frase, elogios automáticos, repetição de nomes e perguntas comerciais obrigatórias no fim de cada resposta.
 - Entregar diálogos fictícios completos, incluindo falhas, e identificar o primeiro turno em que a conversa perdeu naturalidade e por quê. Variar abreviações, mensagens fragmentadas, objeções, correções e agradecimentos. Comparar a conversa com o que ficou registrado. Distinguir simulação, reprodução de texto anterior, geração inédita e avaliação humana. A recepção precisa conseguir ler os diálogos sem abrir logs técnicos.
 
+## Preparação do piloto no RJ
+
+**Proposta do orquestrador em 23/12/2026, enquanto a conversa da #50 evolui.** O primeiro resultado útil é a recepção conseguir trabalhar pelo celular e pelo computador, com login próprio, e acompanhar um atendimento do início à confirmação humana. O site institucional pode avançar à parte. A referência técnica deste plano é [355d8d7](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/docs/evidence/operacao49/OPERACAO.md). Conferir novamente o PR antes de iniciar qualquer implementação.
+
+### Frente técnica independente
+
+**Missão sugerida para um segundo executor.** Entregar uma instalação privada reproduzível com dados fictícios em Linux, acessível por HTTPS no ambiente de teste. Preparar em cópia isolada, com branch exclusiva a partir da revisão conferida da #50 e PR separado. Manter intacto o trabalho de conversação. Coordenar arquivos compartilhados e testar novamente a integração quando a ponta da #50 mudar. Esta proposta não inicia outro executor.
+
+| Verificação de código na #50 | Entrega demonstrável sem contratar serviços |
+| --- | --- |
+| [Origem fixa no painel](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/src/rj_studio_ai/livia_pg/app.py#L38) e [validação de acesso](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/src/rj_studio_ai/livia_pg/app.py#L180-L199) usam o endereço HTTP local. | Abrir a instalação de teste em uma origem HTTPS configurada, entrar como Recepção e Gerência em contas distintas e conferir permissões. Preservar o acesso local existente e recusar origens não autorizadas. |
+| [Recuperação de senha](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/src/rj_studio_ai/livia_pg/identity.py#L255-L278) deixa o código em arquivo local. | Concluir a recuperação por caixa de e-mail de teste, sem depender de um operador no Mac. Verificar uso único, expiração e revogação da sessão antiga. Nenhum e-mail externo. |
+| [Compose](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/compose.continuous.yaml) e [restauração](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/infra/livia/rehearse.sh#L8) usam PostgreSQL padrão. A [CI](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/.github/workflows/telnyx-offline.yml#L129-L140) usa pgvector e testa memória semântica. | Instalar do zero, criar uma preferência fictícia, restaurar em ambiente limpo e recuperar o episódio correto com busca semântica ativa. Verificar fila, permissões e recibos após reinício. Medir tempo de recuperação e explicar como reverter. |
+
+Entregar revisão, testes, pendências, roteiro curto para repetir e demonstração em homologação. Manter canal, e-mail e IA externos desligados. Separar o que foi simulado do que foi observado. Um teste local não comprova acesso remoto com o Mac desligado. Essa prova entra no [ensaio privado posterior](implantacao.md#2-ensaio-privado-em-linux-com-tempo-limitado).
+
+### Frente da recepção
+
+- **Catálogo.** Priorizar os dez serviços mais procurados e os que mais geram dúvidas. Para cada um, validar nome e sinônimos, valor fixo ou inicial ou sob avaliação, o que altera o orçamento, duração, profissionais, quando pedir foto e quando chamar a equipe. Guardar a ficha aprovada no ambiente privado. No GitHub, registrar apenas cobertura, pendências e revisão. Não publicar valores históricos sem conferência.
+- **Operação.** Escolher responsável e suplente por turno, definir quem pode alterar preço, quem assume as conversas e quem pausa o atendimento. Revisar horários especiais, regras de sinal e cancelamento e o que fazer fora do expediente.
+- **Ensaio de ponta a ponta.** Com agenda externa e saída capturada, uma cliente fictícia diz “Queria luzes, escova não. Tem sexta às 14h?” e depois “Na verdade, só depois das 16h”. Esperar interesse apenas em luzes, uma pendência atualizada com a preferência corrigida, nenhuma promessa de disponibilidade e nenhuma reserva interna. A recepção assume, consulta uma agenda fictícia separada e simula a confirmação. Repetir o evento e reiniciar sem gerar outra tarefa ou resposta. Conferir se a conversa permaneceu natural.
+- **Antes de qualquer piloto real.** Validar a [política de consumo](operacao.md) da instalação antes de 01/01/2027 às 21h de Brasília, conferir canal e pausa, executar o [ensaio de recuperação](implantacao.md#3-recuperação-e-monitoramento) e obter autorização para público, gastos e janela. O [modo externo](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/docs/evidence/operacao49/OPERACAO.md#configuração-da-mesa-por-empresa) deixa a confirmação com a equipe no Salon Soft. A troca de agenda tem decisão e conciliação próprias.
+
 ## 1. Revisar a interface com a operação completa
 
 **Responsáveis** · proprietário e recepção avaliam, orquestrador registra e prioriza, executor implementa a missão acordada.
