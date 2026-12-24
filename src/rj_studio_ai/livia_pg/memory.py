@@ -682,13 +682,39 @@ def _reference(query):
 
     return bool(
         re.search(
-            r"\b(?:aquel[ae]s?|antes|anterior|ultima vez|lembra|repetir|mesm[oa]|"
+            r"\b(?:aquel[ae]s?|antes (?:do|da)|anterior|ultima vez|lembra|repetir|"
+            r"(?:o|a) mesm[oa]|"
             r"igual|fiz|feito|fizeram|ocasiao|de novo|outra vez|como ficou|pintei|"
             r"estava|tratamos|(?:como|qual|que) (?:era|foi)|lembro|fiquei|cortei|"
             r"usei|tinha|escolhi|comprei|cuidaram|retornei)\b",
             _plain(query),
         )
     )
+
+
+def _episode_query(query, history):
+    """Resolve a continuation against a safe customer turn. Re-run scoped search;
+    the assistant's words are never a source, even if an earlier audit passed.
+    """
+    import re
+
+    from .crm_values import _plain
+
+    if re.search(
+        r"\b(?:parecid[ao]|mais clar[ao]|mais escur[ao]|[oa] mesm[oa]|"
+        r"desse|dessa|nesse|nessa|igual|esse tom|essa cor|essa vez)\b",
+        _plain(query),
+    ):
+        previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), None)
+        if (
+            previous
+            and _reference(previous)
+            and not re.search(
+                r"\b(?:ultima vez|outra vez|lembra|fiz|usei|tinha|escolhi)\b", _plain(query)
+            )
+        ):
+            return previous
+    return query if _reference(query) else None
 
 
 def enrich(store, inbound_id, args):
@@ -725,12 +751,12 @@ def enrich(store, inbound_id, args):
             "need_name",
         }:
             return None
-        historical = _reference(query)
+        historical = _episode_query(query, args.get("history", []))
         semantic = historical and _vectors(db)
     start = perf_counter()
     if semantic:
         rebuild(store, customer=person, limit=8)
-    vector = embeddings.encode(query) if semantic else None
+    vector = embeddings.encode(historical) if semantic else None
     with store._connect() as db:
         if crm.person(db, opaque) != person:
             args.update(history=[], timestamps=[])
@@ -754,7 +780,7 @@ def enrich(store, inbound_id, args):
                 dict(title=t, value=v, date=d.date().isoformat()) for t, v, d in rows
             ]
         if historical:
-            found = search(db, person, query, vector)
+            found = search(db, person, historical, vector)
             visits = {}
             # If lexical search and the independent multilingual encoder
             # both match, discard weaker single-modality distractors. Keep

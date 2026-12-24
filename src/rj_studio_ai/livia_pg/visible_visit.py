@@ -31,21 +31,37 @@ def _days(text, today):
             ).isoformat()
 
 
-def visible(text, today, service, options):
+def visible(text, today, service, options, *, clarification=False):
     """Compare ordered slots, allowing a common date or stylist to be said once."""
     stages = [stage for slot in options for stage in slot["stages"]]
     times = [f"{int(m[1]):02}h{m[2] or m[3] or '00'}" for m in TIME.finditer(text)]
-    if times != [stage["at"] for stage in stages]:
+    expected = [stage["at"] for stage in stages]
+    # A reminder of arrival may precede or follow the itinerary.
+    if (
+        clarification
+        and len(options) == 1
+        and len(expected) > 1
+        and times in ([min(expected), *expected], [*expected, min(expected)])
+    ):
+        times = expected
+    if len(options) > 1 and len(set(expected)) == 1 and times == expected[:1]:
+        # Same time, distinct professionals, all of whom must be named.
+        times = expected
+    if times != expected:
         return False
+    first_mentions = []
     for name in _plain(service).split(" + "):
         term = r"(?<!\w)" + re.escape(name) + r"(?!\w)"
-        if not re.search(term, text):
+        if not (hit := re.search(term, text)):
             return False
-        text = re.sub(term, " ", text)
+        first_mentions.append(hit.start())
+        text = re.sub(term, lambda m: " " * len(m[0]), text)
+    if first_mentions != sorted(first_mentions):
+        return False
     try:
         days = list(_days(text, date.fromisoformat(today)))
         dates = [slot["day"] for slot in options for _ in slot["stages"]]
-        if not days:
+        if not days and not (clarification and len(options) == 1):
             return False
         if len(set(dates)) == 1:
             dates = dates[:1] * len(days)

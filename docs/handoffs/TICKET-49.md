@@ -190,3 +190,19 @@ Próximo comando para ensaio sem despesa na cópia descartável configurada
 Nova autorização privada exclusiva para diagnóstico e reteste de até R$ 10
 cada, mais R$ 5 para o teste pessoal durante 24 horas. Não reaproveitar.
 Somente entradas fictícias e captura. Manter o Salon Soft oficial.
+
+## CP8 · Diagnóstico e nova revisão de atendimento
+
+CP7 remoto conferido em fc80b54. Os 56 casos de agenda, diálogo, fluência e
+ensaio passaram no Mac. Na rodada real de diagnóstico em fc80b54 foram
+35 entradas, 72 chamadas e 29 respostas aceitas. Custo estimado de R$ 0,219804.
+Houve cinco interrupções indesejadas e uma prevista, preservadas no registro.
+Não repetir a autorização. O reteste usa outros diálogos e uma revisão distinta.
+
+Ajustados reconhecimento de finalidade e titular, continuidade de memória pela
+fala da cliente, negação, soma de preços, limite de horário e esclarecimento da
+chegada. Os 20 casos de fluência passaram localmente na iteração. Regressão
+ampliada e reteste editorial em andamento. Conferir a CI da ponta e registrar
+as ressalvas do parecer antes da avaliação humana. Reprodução gratuita
+
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=56451 PYTHONPATH=src:tests .venv/bin/python checks/livia/conversations49.py reteste

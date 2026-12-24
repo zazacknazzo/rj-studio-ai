@@ -12,7 +12,7 @@ from rj_studio_ai.knowledge_versions import canonical
 
 from .agenda import allowed, edited
 from .agenda_catalog import mentions
-from .agenda_chat import _day, _plain, _third_party
+from .agenda_chat import _day, _plain, _third_party, fixed_prices
 from .agenda_forms import Day, Edit, Ref
 from .agenda_rules import require
 from .quote_proof import amounts
@@ -138,6 +138,13 @@ def scheduled(db, visit, old):
 
 def callback(text):
     """An explicit contact request is not a request for appointment times."""
+    if re.search(r"\b(?:se|talvez|nem|nunca|pare)\b", text):
+        return False
+    clauses = re.split(r"[!.;?\n]|\bmas\b", text)
+    return any(_requests_contact(clause) for clause in clauses)
+
+
+def _requests_contact(text):
     return re.search(
         r"\b(?:me (?:liga|ligue|chama|chame|avisa|avise|retorna|retorne|retornar)|"
         r"(?:quero|peco|aguardo) (?:um )?retorno|pode (?:me )?(?:ligar|chamar|retornar))\b",
@@ -226,7 +233,11 @@ def observe(db, customer, body, services, now):
     if not (commercial or call) and memory._reference(text):
         # Identifying last time's service is not a new lead.
         return
-    objection = re.search(r"\b(?:achei caro|muito caro|fora do meu orcamento|ficou caro)\b", text)
+    objection = re.search(
+        r"\b(?:achei caro|muito caro|fora do meu orcamento|ficou caro|"
+        r"passou do meu limite|so tenho \d+)\b",
+        text,
+    )
     if (
         not selected
         and not any(mentions(text, services))
@@ -280,6 +291,8 @@ def observe(db, customer, body, services, now):
 
 def quoted_in(body, service, prices):
     """A single fixed quote is unambiguous even when the subject is implicit."""
+    if len(prices) > 1 and (values := fixed_prices(prices)) and amounts(body) == [sum(values)]:
+        return {"name": service["name"], "price": service["price"]} in prices
     if len(prices) == 1 and service["cents"]:
         return amounts(body) == [service["cents"]]
     if not re.search(r"(?<!\w)" + re.escape(_plain(service["name"])) + r"(?!\w)", _plain(body)):

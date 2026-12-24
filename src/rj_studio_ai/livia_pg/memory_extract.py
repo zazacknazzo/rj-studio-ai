@@ -14,7 +14,8 @@ SENSITIVE = re.compile(
 )
 THIRD = re.compile(
     r"\b(?:el[ae]s?|del[ae]s?|da gente|nos duas|nos dois|temos|usamos|levar|"
-    r"p(?:a)?ra (?!mim\b|o dia\b|(?:(?:as?|os?) )?(?:bodas|colacao|formatura|"
+    r"p(?:a)?ra (?!mim\b|o dia\b|que horas?\b|tirar\b|saber\b|aparar\b|"
+    r"(?:(?:as?|os?) )?(?:bodas|colacao|formatura|"
     r"casamento|viagem|ferias|evento|festa|cerimonia)\b)|"
     r"meu (?:filho|pai|marido|irmao|amigo)|minha (?:filha|mae|irma|amiga|tia|cliente)|"
     r"outra pessoa|\w+ (?:quer|usa|vai fazer|precisa))\b"

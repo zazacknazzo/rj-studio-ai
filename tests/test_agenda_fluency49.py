@@ -150,3 +150,84 @@ def test_one_exact_offer(tmp_path):
         assert not chat.supported(proof, natural.replace("amanhã", "hoje"), claims)
         d.send("Pode reservar às 14h15", ref)
         assert not d.agenda()["visits"]
+
+
+def test_continuation_retrieves_customer_source_not_an_echo():
+    from rj_studio_ai.livia_pg import memory
+
+    anchor = "lembra do esmalte que usei na manicure?"
+    history = [dict(role="user", content=anchor), dict(role="assistant", content="Vermelho")]
+    assert memory._episode_query("Quero algo parecido mas mais claro", history) == anchor
+    assert not memory._episode_query("só queria saber mesmo", history)
+    assert not memory._episode_query("preciso pagar antes de ir?", history)
+    assert not chat._repeated_service("vou pensar mais um pouco", services)
+    assert crm_leads.callback("nao quero corte. me chama amanha")
+    assert not crm_leads.callback("nao me chama amanha")
+    assert not memory._episode_query("mais claro", history[1:])
+    assert memory._episode_query("qual foi o penteado que fiz?", history) != anchor
+
+
+def test_agreement_checks_terms_instead_of_layout():
+    from rj_studio_ai.livia_pg.visible_visit import visible
+
+    options = [
+        dict(
+            day="2027-01-05",
+            stages=[
+                dict(at="13h00", professional="Sofia Silva"),
+                dict(at="14h00", professional="Eva Luz"),
+            ],
+        )
+    ]
+
+    def valid(text):
+        return visible(text, "2027-01-04", "Escova + Corte", options, clarification=True)
+
+    assert valid("a escova com a sofia é às 13h, o corte às 14h com eva. consegue vir às 13h?")
+    assert valid("amanha escova 13h00 com sofia e corte 14:00 com eva")
+    for wrong in (
+        "escova 13h com sofia e corte 14h com eva. venha as 14h",
+        "corte 13h com sofia e escova 14h com eva",
+        "escova 13h com eva e corte 14h com sofia",
+        "escova 13h com sofia ou corte 15h com eva",
+    ):
+        assert not valid(wrong)
+
+
+def test_scope_of_beneficiaries_and_quotes():
+    for text in (
+        "quanto sai corte e escova juntos?",
+        "ficou pra que horas mesmo?",
+        "so pra tirar as pontas, quanto fica o corte?",
+    ):
+        assert not chat._third_party(text, services)
+        assert chat._third_party(text + " pra joana", services)
+    assert chat._third_party("minha irma quer corte e escova juntos", services)
+    prices = [dict(name="Corte", price="R$ 90,00"), dict(name="Escova", price="R$ 65,00")]
+    proof = dict(kind="price", prices=prices)
+    assert chat.supported(proof, "Fica R$ 155.", claims)
+    assert not chat.supported(proof, "Fica R$ 145.", claims)
+    assert crm_leads.quoted_in("Dá R$ 155", dict(prices[0], cents=9000), prices)
+
+
+@pg
+def test_fragments_window_and_declined_service_do_not_reappear(tmp_path):
+    root = tmp_path / "window"
+    with client(root) as c:
+        desk = setup(root, c, secrets.token_urlsafe(20))
+        ref, _ = desk.send("Quero luzes, escova não")
+        _, price = desk.send("Quanto fica?", ref)
+        assert "320" in price and "65" not in price
+        ref, _ = desk.send("Amanhã")
+        desk.send("Depois das 15h", ref)
+        _, options = desk.send("corte", ref)
+        assert "15h00" not in options and "15h15" in options and "15h30" in options
+        assert not desk.agenda()["visits"]
+        ref, _ = desk.send("Corte amanhã às 18h45")
+        with desk.store._connect() as db:
+            state = db.execute(
+                "SELECT state FROM agenda_dialog ORDER BY inbound DESC LIMIT 1"
+            ).fetchone()[0]
+        assert not state["offer"]["exact"] and len(state["choices"]) > 1
+        desk.send("pode reservar às 18h45", ref)
+        assert not desk.agenda()["visits"]

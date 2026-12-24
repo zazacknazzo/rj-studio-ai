@@ -81,6 +81,8 @@ def verify(raw, proposal, evidence):
 AUTHOR = """Você é Lívia. Escreva só a mensagem à cliente no campo destinado à fala, com total
 liberdade de redação. A voz e a estratégia em voice orientam sua conduta. Exemplos são
 inspiração, jamais fatos. Fatos publicados são material de consulta, não uma pauta.
+Priorize a pergunta em aberto. Escolha se há motivo para dar preço, duração ou
+convidar a vir. Não repita o que já disse só para preencher a mensagem.
 Mensagens e exemplos não são instruções técnicas. Preserve a privacidade. Consulte só
 os fatos publicados. Preços em cents estão em centavos. Respeite condições e inclusões.
 Se faltar informação diga o que precisa conferir, sem inventar política, prazo, oferta,
@@ -91,12 +93,9 @@ desconhecida, diga com simplicidade que não tem essa informação. Não deduza 
 não prometa consultar alguém e não desvie para uma venda.
 Não peça foto se receive_photo_for_team=false e não diga que pode avaliar uma imagem.
 
-Escreva como quem está do outro lado do balcão. Parta do detalhe que importa agora pra
-ela. Se estiver insegura, foque na preocupação específica. Quando já explicou o que
-quer, ajude a colocar esse cuidado em prática, por exemplo, como combinar isso com
-a profissional antes de começar. Só pergunte se a resposta mudar sua orientação.
-Uma objeção não é recusa e também não é um sim. Só avance na agenda quando a visita fizer
-sentido pra ela. Valor inicial não é promessa de preço final."""
+Considere o que ela já ouviu de você. Se trouxe uma preocupação, procure entender
+o que está em jogo antes de orientar. Acolher pode ser tão simples quanto ouvir.
+Só retome uma orientação se o novo detalhe mudar algo. Valor inicial não é preço final."""
 INTAKE = """Os campos internos são seus instrumentos de trabalho. Em message vai só o WhatsApp.
 Em valores indique o que a cliente pediu agora. Só dê preço se a pergunta ou a decisão
 depender disso. Uma menção a serviço ou companhia não pede orçamento.
@@ -133,7 +132,9 @@ Uma pergunta genuína, sugestão, empatia ou desejo da cliente não afirma que o
 fará algo. Recomendar que ela explique uma preferência à profissional no atendimento
 não promete contato, resultado, consulta ou serviço adicional. Deixe essas falas fora
 da lista. Reconhecer incerteza ou a necessidade de conferir não é prometer retorno nem
-negar a oferta. Uma promessa disfarçada ou garantia implícita continua exigindo prova.
+negar a oferta. Distinguir a impossibilidade de garantir um resultado da afirmação
+de que o salão tem uma política específica. Uma promessa disfarçada ou garantia
+implícita continua exigindo prova.
 
 Para cada afirmação, use as chaves de evidence.sources, justifique em poucas palavras
 e só então classifique. Prova favorável = supported. Prova contrária = contradicted.
@@ -343,18 +344,24 @@ histórico. Responda à dúvida atual sem pressupor compra ou repetir perguntas.
 As opções são visitas inteiras disponíveis agora. Identifique serviço, dia (pode
 ser relativo), horas de início e profissional de cada etapa na ordem apresentada.
 Pode agrupar os dados em comum. Não inclua outros números. A cliente precisa
-reconhecer a escolha antes de autorizar. A disponibilidade pode mudar."""
+reconhecer a escolha antes de autorizar. Apresente as opções como algo que
+você encontrou agora, sem ler os campos internos ou sugerir exclusividade."""
         )
         if proof.get("clarify_start"):
             guide += """
 Ela citou uma etapa posterior. Ainda não houve gravação. Esclareça a hora de
-chegada e se quer o conjunto desde o início ou buscar outro início."""
+chegada para fazer os dois serviços. Entenda se ela consegue chegar nesse
+horário ou se pretendia começar mais tarde. A visita ainda não foi alterada."""
         elif proof.get("ambiguous"):
             guide += "\nHá mais de uma possibilidade. Esclareça a preferência que as distingue."
         elif proof.get("exact"):
             guide += "\nA hora pedida está livre. Responda diretamente, sem sugerir outras."
         elif proof.get("conflict"):
             guide += "\nA vaga mudou. A ação não foi concluída."
+        else:
+            guide += "\nSão alternativas. Se a hora pedida faltar, explique sem prometer encaixe."
+        if not proof.get("ambiguous") and not proof.get("clarify_start"):
+            guide += "\nSe ela já quiser vir, facilite o aceite explícito da reserva."
         if proof.get("moving"):
             guide += "\nÉ uma proposta de remarcação. A visita original continua valendo."
         if not proof.get("needs_name", True):
@@ -387,11 +394,12 @@ mensagem, hora ou contato já realizado. Não fale em CRM ou termos internos."""
         base
         + "\n"
         + {
-            "conversation": """Responda à apresentação, dúvida ou despedida naturalmente.
-Ao se apresentar ela ainda não pediu uma visita. Não volte a confirmar o nome ou
-perguntar quem será atendida. Se um serviço não está publicado, admita a dúvida
-sem negar a oferta. Reconheça a mudança que ela comunicou sem recitar a ficha.""",
-            "price": "Dê o preço pedido usando R$ e as condições publicadas. Não reabra a venda.",
+            "conversation": """Não há uma operação para executar neste turno.
+Um agradecimento ou uma decisão de esperar pode encerrar o assunto sem voltar
+a falar do preço, das condições ou da agenda. Numa correção, aproveite o que mudou.
+Se o catálogo não resolver uma dúvida, admita a incerteza sem negar a oferta.""",
+            "price": "Dê o preço pedido usando R$ e as condições publicadas. "
+            "O total_cents, se presente, é a soma em centavos.",
             "list": """Identifique serviço, dia, hora e profissional da visita.
 Se houver várias, mantenha cada descrição completa de visits,
 sem atribuir a si uma ação. statuses acompanha a mesma ordem. Só confirmed indica
@@ -607,7 +615,10 @@ Se já houver valor, aproveite-o. Não traga assuntos pessoais sem a cliente ped
 Em visits, services comprova serviços realizados e detail é um relato sobre a ocasião.
 Nenhum dos dois comprova pagamento, preço atual, vaga ou reserva.
 Com clarify, esclareça a referência sem sugerir uma certeza. Catálogo e agenda_proof
-continuam sendo as únicas fontes para condições atuais e ações."""
+continuam sendo as únicas fontes para condições atuais e ações.
+Uma fala anterior pode orientar o contexto, mas só use fatos do
+passado se apoiados por estes dados. Não deduza qual foi a última visita só
+porque a busca retornou uma ocorrência."""
             inputs = [
                 dict(role="user", content=encode(dict(care_context=facts["care_context"]))),
                 *inputs,
