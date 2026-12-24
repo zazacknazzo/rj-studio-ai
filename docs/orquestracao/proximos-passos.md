@@ -12,6 +12,17 @@ A #49 termina com a candidata em PR e as provas de homologação. Registrar sepa
 2. Fixar o commit e rodar os testes de integração. Conferir que uma alteração de redação nunca repete uma ação. Comparar conversa, ficha, orçamentos, pendências e agenda após reentrega e reinício.
 3. Após autorização específica para novo uso pago, testar os dois Lunas em diálogos inéditos com saída capturada e avaliação humana da recepção. Separar resolução completa, naturalidade, fidelidade aos dados e encaminhamento correto. Se o código mudar, separar os resultados por revisão.
 
+### Naturalidade no atendimento
+
+Em 23/12, o proprietário reafirmou a prioridade da [D11 e da D12](decisoes.md). A experiência deve parecer uma conversa com uma boa recepcionista do RJ Studio no WhatsApp do início ao fim. O primeiro Luna escreve livremente, o segundo verifica fatos e o sistema controla as ações. Preservar consentimento, privacidade e exatidão.
+
+**Critérios para o executor e a recepção**
+
+- Ler a conversa inteira. A Lívia responde ao que a cliente acabou de perguntar, acompanha o ritmo dela, aproveita os dados já fornecidos e percebe quando o pedido mudou. Uma pergunta só vale se ajudar a cliente a avançar ou resolver uma dúvida relevante.
+- Diante de um horário exato disponível e inequívoco, responder diretamente. Para uma cliente insegura com o cabelo, acolher a preocupação específica antes de vender. Solicitar foto só quando ajudar a avaliação. Se a cliente pedir retorno, conferir o que a equipe assumiu e evitar devolver a tarefa à cliente.
+- Procurar a causa de falas artificiais nos dados disponíveis, na escolha de opções, nas instruções e nos validadores. Admitir diferentes redações verdadeiras e seguras para o mesmo caso. Evitar modelos de frase, elogios automáticos, repetição de nomes e perguntas comerciais obrigatórias no fim de cada resposta.
+- Entregar diálogos fictícios completos, incluindo falhas, e identificar o primeiro turno em que a conversa perdeu naturalidade e por quê. Variar abreviações, mensagens fragmentadas, objeções, correções e agradecimentos. Comparar a conversa com o que ficou registrado. Distinguir simulação, reprodução de texto anterior, geração inédita e avaliação humana. A recepção precisa conseguir ler os diálogos sem abrir logs técnicos.
+
 ## 1. Revisar a interface com a operação completa
 
 **Responsáveis** · proprietário e recepção avaliam, orquestrador registra e prioriza, executor implementa a missão acordada.
