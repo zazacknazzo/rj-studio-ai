@@ -264,6 +264,53 @@ def _supported_terms(text, claims, sources, groups):
     return percentages <= rates(published) and plans <= installments(published)
 
 
+def _matching_variants(sources, group, prefix, suffix, single):
+    """Return whether the group matches and whether it uses the label after the price."""
+    choices = {}
+    for part in group["parts"]:
+        if "variant" in part:
+            choices.setdefault(part["service"], set()).add(part["id"])
+    amounts_first = False
+    for key, selected in choices.items():
+        options = sources[key]["price"]["variants"]
+        variants = {_plain(v["name"]): {v["id"]} for v in options}
+        left, right = _labels(prefix, variants), _labels(suffix, variants)
+        labels = left | right if single else left or right
+        amounts_first |= not left and bool(right)
+        restricted = any(v.get("conditions") for v in options if v["id"] in selected)
+        if not labels and not restricted:
+            labels = _labels(sources["customer"], variants)
+        if (labels or restricted) and labels != selected:
+            return False, False
+    return True, amounts_first
+
+
+def _quote_rows(groups, sources):
+    return [
+        dict(
+            items=[
+                dict(
+                    service=part["service"].removeprefix("service:")
+                    + (":" + part["id"] if part.get("variant") else ""),
+                    qty=part["qty"],
+                    unit=part["unit_cents"],
+                    kind=(
+                        "minimum"
+                        if "variant" not in part
+                        and sources[part["service"]]["price"]["kind"] == "variant"
+                        else sources[part["service"]]["price"]["kind"]
+                    ),
+                )
+                for part in g["parts"]
+            ],
+            total=g["total_cents"],
+            maximum=g.get("max_cents"),
+            minimum=g["minimum"],
+        )
+        for g in groups
+    ]
+
+
 def verify_prices(sources, proposal, claims, proof):
     """After the factual vote, bind each spoken amount to its own proof, even with no basket."""
     values = money(proposal)
@@ -373,7 +420,7 @@ def verify_prices(sources, proposal, claims, proof):
             suffix_used = bool(named)
             if not named and len(values) == 1:
                 named = _labels(proposal, titles)
-        matched = None
+        matched, matched_suffix = None, False
         for group in candidates:
             service_keys = {part["service"] for part in group["parts"]}
             if named and not named <= service_keys:
@@ -393,32 +440,10 @@ def verify_prices(sources, proposal, claims, proof):
                 and (i + 1 >= len(values) or values[i + 1].cents != group["max_cents"])
             ):
                 continue
-            amounts_first = False
-            for key in service_keys:
-                parts = {
-                    part["id"]
-                    for part in group["parts"]
-                    if part["service"] == key and "variant" in part
-                }
-                if not parts:
-                    continue
-                options = sources[key]["price"]["variants"]
-                variants = {_plain(v["name"]): {v["id"]} for v in options}
-                left = (
-                    set() if variant_suffix_used and clause == before else _labels(clause, variants)
-                )
-                right = _labels(suffix, variants)
-                # The options, like the services, can follow their prices.
-                labels = left | right if len(values) == 1 else left or right
-                amounts_first |= not left and bool(right)
-                restricted = any(v.get("conditions") for v in options if v["id"] in parts)
-                if not labels and not restricted:
-                    labels = _labels(sources["customer"], variants)
-                if (labels or restricted) and labels != parts:
-                    break
-            else:
-                matched = group
-                matched_suffix = amounts_first
+            prefix = "" if variant_suffix_used and clause == before else clause
+            allowed, postfix = _matching_variants(sources, group, prefix, suffix, len(values) == 1)
+            if allowed:
+                matched, matched_suffix = group, postfix
                 if group in unconfirmed:
                     break
         if not matched:
@@ -428,26 +453,4 @@ def verify_prices(sources, proposal, claims, proof):
             unconfirmed.remove(matched)
     if unconfirmed:
         return None, _UNPROVEN
-    return [
-        dict(
-            items=[
-                dict(
-                    service=part["service"].removeprefix("service:")
-                    + (":" + part["id"] if part.get("variant") else ""),
-                    qty=part["qty"],
-                    unit=part["unit_cents"],
-                    kind=(
-                        "minimum"
-                        if "variant" not in part
-                        and sources[part["service"]]["price"]["kind"] == "variant"
-                        else sources[part["service"]]["price"]["kind"]
-                    ),
-                )
-                for part in g["parts"]
-            ],
-            total=g["total_cents"],
-            maximum=g.get("max_cents"),
-            minimum=g["minimum"],
-        )
-        for g in groups
-    ], None
+    return _quote_rows(groups, sources), None

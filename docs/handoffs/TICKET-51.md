@@ -66,3 +66,10 @@ a comparação. Verificar a saída privada e o painel, sem envio a terceiros.
 
     git diff --check && .venv/bin/ruff check . && .venv/bin/ruff format --check .
     PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_luna_interpret51.py tests/test_quote51.py tests/test_luna_c.py
+
+## CP3b · separar reconhecimento de variantes e persistência
+
+23d3b8000a3edaf5666579fa3df277e7b70544eb confirmado 0/0. Antes da
+medição, a conferência do índice detectou a extração final de duas funções
+de preço e a atualização do relatório. Congelar o CP3b em seu lugar.
+Mesmos comandos do CP3. Nenhuma inferência adicional entre CP3 e CP3b.

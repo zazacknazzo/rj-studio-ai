@@ -45,6 +45,15 @@ O teste anterior de cálculo agora fornece alegações para todas as frases
 com valores e cita a conta validada. Antes a dupla de teste atribuía até
 o preço isolado da Escova à fonte Corte.
 
+A [segunda rodada independente](revisao-precos.md) revelou que ainda era
+possível prometer R$ 81 no cartão ou omitir o Pix, cobrar uma taxa extra
+sem escrever “R$” e indicar parcelas sem respaldo. Após ajustes, o reteste
+reteve as 13 afirmações incorretas e preservou os 11 controles positivos.
+Incluí ainda a comparação de variantes na mesma frase com valores antes e
+depois do nome, condições numéricas de política publicada e o caso
+“Não consigo garantir 100% do resultado”. Uma taxa isolada não lança preço
+na ficha.
+
 ## Aceite do transporte
 
 As três primeiras provas percorrem ingresso assinado do YCloud simulado,
@@ -80,7 +89,7 @@ estado que chegue antes da finalização não deve perder o aceite original.
 ## Como repetir
 
 Na raiz do clone com PostgreSQL descartável e dependências locais preparadas,
-a seleção exercita 69 verificações novas do núcleo e oito do canal. Foram
+a seleção exercita 86 verificações novas do núcleo e oito do canal. Foram
 executadas em recortes durante a implementação, com reteste dos casos corrigidos.
 
 ```sh
