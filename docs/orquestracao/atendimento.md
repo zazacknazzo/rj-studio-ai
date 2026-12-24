@@ -1,6 +1,6 @@
 # Como avaliar a Lívia em uma conversa
 
-[Início](README.md) · [Decisões D11–D14 e D28](decisoes.md) · [Serviços e Agenda](produto-v2.md) · [Canal](operacao.md)
+[Início](README.md) · [Decisões D11–D14 e D28–D29](decisoes.md) · [Serviços e Agenda](produto-v2.md) · [Canal](operacao.md)
 
 **O teste de qualidade é o diálogo que a cliente recebe, incluindo o próximo turno.** A pessoa precisa sentir que foi ouvida, obter uma resposta útil e conseguir avançar quando quiser. Uma resposta factual pode ser comercialmente ruim.
 
@@ -26,6 +26,12 @@ A voz, os diálogos e as políticas pertencem à empresa. Um estilo usado para r
 Em 23/12/2026, ao comparar o [primeiro turno de “Receio de fazer luzes”](https://github.com/zazacknazzo/rj-studio-ai/blob/6399d51c90f601f1c65221023226b69de8c953ea/docs/evidence/operacao49/CONVERSAS.md#L315-L319) com uma alternativa mais curta que perguntava o que aconteceu da última vez, o proprietário preferiu a resposta original da Lívia. Ela acolhe a experiência e pergunta o que preocupa a cliente e o que ela gostaria de preservar no resultado.
 
 Na avaliação de naturalidade, verificar se as perguntas ajudam aquela cliente. O número de perguntas e o tamanho da resposta, isoladamente, não justificam uma penalidade. A preferência vale para essa comparação. O motivo da escolha ficou em aberto.
+
+### Ritmo de resposta
+
+Na avaliação da [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52), o proprietário indicou que respostas instantâneas podem soar automáticas. Prefere dar à Lívia tempo para entender a conversa e responder com naturalidade. Uma espera maior, por si só, não reduz a nota do atendimento.
+
+Avaliar o ritmo na conversa inteira. Se a cliente completar ou corrigir o pedido enquanto a Lívia prepara a resposta, conferir se a mensagem enviada ainda faz sentido. Continuar medindo a latência e investigar prazos estourados, respostas que não chegaram e confirmações pendentes após uma operação. A [D29](decisoes.md) não estabelece um atraso artificial nem altera os limites técnicos.
 
 ## Como a Arquitetura C protege esse atendimento
 

@@ -1,6 +1,6 @@
 # Da V2 em homologação à operação do RJ Studio
 
-[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D28](decisoes.md) · [Riscos e controles](operacao.md)
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D29](decisoes.md) · [Riscos e controles](operacao.md)
 
 **Prioridade · [missão #52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** Partir do [teste reprovado de 3bb814f](estado.md#revisão-de-3bb814f) e da [D28](decisoes.md). O executor da branch de integração deve demonstrar que a passagem de cotação para agendamento conserva o pedido, inclusive quando mudam as palavras, o catálogo ou o histórico. Conferir a origem antes de escrever.
 
@@ -25,6 +25,7 @@ Em 23/12, o proprietário reafirmou a prioridade da [D11 e da D12](decisoes.md).
 
 **Critérios para o executor e a recepção**
 
+- Aplicar a [preferência de ritmo da D29](atendimento.md#ritmo-de-resposta). Julgar se a espera combina com a conversa. Registrar separadamente as falhas de entrega e os casos em que a resposta ficou desatualizada.
 - Ler a conversa inteira. A Lívia responde ao que a cliente acabou de perguntar, acompanha o ritmo dela, aproveita os dados já fornecidos e percebe quando o pedido mudou. Uma pergunta só vale se ajudar a cliente a avançar ou resolver uma dúvida relevante.
 - Diante de um horário exato disponível e inequívoco, responder diretamente. Para uma cliente insegura com o cabelo, acolher a preocupação específica antes de vender. Solicitar foto só quando ajudar a avaliação. Se a cliente pedir retorno, conferir o que a equipe assumiu e evitar devolver a tarefa à cliente.
 - Procurar a causa de falas artificiais nos dados disponíveis, na escolha de opções, nas instruções e nos validadores. Admitir diferentes redações verdadeiras e seguras para o mesmo caso. Evitar modelos de frase, elogios automáticos, repetição de nomes e perguntas comerciais obrigatórias no fim de cada resposta.
