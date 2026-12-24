@@ -5,7 +5,16 @@ from collections import Counter
 
 from .catalog import Price
 from .crm_values import _plain
-from .money import _NUMBER, _cents, amounts, installments, money, quantity, rates, unassigned
+from .money import (
+    _NUMBER,
+    _cents,
+    amounts,
+    installments,
+    money,
+    quantity,
+    rates,
+    unassigned_numbers,
+)
 
 
 def _index(sources):
@@ -86,12 +95,19 @@ def _variant_check(totals, sources):
     return None
 
 
-def _customer_numbers(sources):
+def _customer_numbers(sources, *, current=False):
     result = set()
+    labels = _names(sources)
     for key, text in sources.items():
-        if (key == "customer" or key.startswith("history:")) and isinstance(text, str):
-            result.update(_cents(m) for m in _NUMBER.finditer(text))
-            result.update(amounts(text) or [])
+        if (key == "customer" or (not current and key.startswith("history:"))) and isinstance(
+            text, str
+        ):
+            values = money(text)
+            if values is not None:
+                result.update(v.cents for v in values)
+                result.update(
+                    _cents(m) for m in unassigned_numbers(_plain(text), values, labels) if m[1]
+                )
     return result
 
 
@@ -321,7 +337,7 @@ def verify_prices(sources, proposal, claims, proof):
     if (
         values
         or re.search(r"\b(?:quanto|preco|valor|orcamento|custa)\b", _plain(sources["customer"]))
-    ) and unassigned(normalized, values, titles):
+    ) and any(unassigned_numbers(normalized, values, titles)):
         return None, _UNPROVEN
     if not values:
         if not _supported_terms(normalized, claims, sources, []):
@@ -395,6 +411,23 @@ def verify_prices(sources, proposal, claims, proof):
             clause = ""
         named = _labels(clause, titles)
         suffix_used = False
+        # A leading budget and a service price can share one approved claim.
+        # The auditor cites the business source, not necessarily the customer's
+        # own words. Only the current message can ground an uncited budget.
+        # Require a separate offer in that same claim. Later matching must
+        # still cover every group, even if a price equals the spending limit.
+        if (
+            i == 0
+            and len(values) > 1
+            and clause.strip() == "com"
+            and suffix.lstrip().startswith(",")
+            and value.cents in _customer_numbers(sources, current=True)
+            and any(
+                a <= value.start and values[1].end <= b and (r & keys or "price_proof" in r)
+                for a, b, r in spans
+            )
+        ):
+            continue
         candidates = [g for g in groups if value.cents in (g["total_cents"], g.get("max_cents"))]
         if not candidates:
             if value.cents in deltas and not named and refs:

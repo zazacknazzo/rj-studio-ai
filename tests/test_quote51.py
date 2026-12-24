@@ -288,3 +288,86 @@ def test_numeric_payment_terms_require_an_approved_source(body):
     assert row["final"] == body
     if not groups:
         assert not row.get("quote")
+
+
+@pytest.mark.parametrize("reject_first", [False, True])
+def test_budget_recommendations_bind_only_the_offers_to_the_catalog(reject_first):
+    first = (
+        "Com R$100, eu escolheria a escova por R$65 pra você sair com o cabelo arrumado "
+        "pra entrevista e ainda ficar dentro do seu limite. Se o corte for o que mais "
+        "importa, ele custa R$90. Qual dos dois te ajudaria mais hoje?"
+    )
+    second = (
+        "Com R$100, eu faria só a escova, que custa R$65, e deixaria o corte pra outra ocasião. "
+        "Se o corte for mais importante pra você, ele custa R$90. "
+        "O que você queria priorizar pra entrevista?"
+    )
+
+    def call(stage, wire):
+        if stage in ("generation", "correction"):
+            return first if stage == "generation" else second, None
+        refs = ["service:escova"]
+        if stage == "audit":
+            refs.append("customer")
+        claims = [
+            dict(
+                category="preço", excerpt=i, references=keys, reason="Catálogo", status="supported"
+            )
+            for i, keys in enumerate([refs, ["service:corte"]], 1)
+        ]
+        approved = not (reject_first and stage == "audit")
+        if not approved:
+            claims.append(
+                dict(
+                    category="resultado",
+                    excerpt=1,
+                    references=["service:escova"],
+                    reason="Sem garantia de resultado.",
+                    status="unsupported",
+                )
+            )
+        return json.dumps(dict(company="Lab", version="1", claims=claims, approved=approved)), None
+
+    row = run_turn(
+        company="Lab",
+        version="1",
+        facts=FACTS
+        | dict(
+            agenda_proof=dict(
+                kind="ask_time", service="Corte + Escova", needs_day=False, needs_time=True
+            )
+        ),
+        voice={},
+        history=[
+            dict(role="user", content="Queria corte e escova."),
+            dict(role="assistant", content="Os dois ficam R$155."),
+        ],
+        message="ih. consigo gastar só 100 hoje e tenho uma entrevista, o que vc faria?",
+        call=call,
+        intake=False,
+    )
+    assert row["final"] == (second if reject_first else first)
+    assert sorted(g["total"] for g in row["quote"]) == [6500, 9000]
+    assert len(row["stages"]) == (4 if reject_first else 2)
+
+
+@pytest.mark.parametrize(
+    "question,body,ok",
+    [
+        ("Tenho R$100.", "Com R$100, eu faria a escova por R$65.", True),
+        ("Tenho 100.", "Com R$100, eu faria a escova por R$65.", True),
+        ("Tenho 80.", "Com R$100, eu faria a escova por R$65.", False),
+        ("Tenho 100 minutos.", "Com R$100, eu faria a escova por R$65.", False),
+        ("Tenho 100.", "Com R$100, eu faria a escova por R$99.", False),
+        ("Tenho 100.", "Com R$100 de taxa, eu faria a escova por R$65.", False),
+        ("Tenho 100.", "A escova custa R$100. Ou R$65.", False),
+        ("Tenho 100.", "R$100. A escova custa R$65.", False),
+        ("Tenho 100.", "Com R$100, eu faria a escova.", False),
+    ],
+)
+@pytest.mark.parametrize("intake", [True, False])
+def test_inferred_budget_cannot_substitute_for_a_price(question, body, ok, intake):
+    row = turn(body, [["escova"]], ["service:escova"], msg=question, intake=intake)
+    assert (row["final"] == body) is ok
+    if ok:
+        assert [g["total"] for g in row["quote"]] == [6500]

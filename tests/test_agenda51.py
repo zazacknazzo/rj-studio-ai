@@ -328,3 +328,66 @@ def test_yes_requires_an_operation_and_one_option():
         assert bool(chat._matching_choices("sim", [action], view)) is binding
         assert not chat._matching_choices("sim", [action, action], view)
         assert not chat._matching_choices("sim", [action], view, interrupted=True)
+
+
+def test_direct_offer_binds_the_current_question_and_catalog():
+    proof = dict(
+        kind="options",
+        exact=True,
+        service="Escova",
+        today="2026-12-24",
+        options=[dict(day="2026-12-25", stages=[dict(at="16h00", professional="Mara Rosa")])],
+    )
+    sources = {
+        "customer": "queria uma escova pro casamento amanhã. tem 16h?",
+        "service:esc": dict(name="Escova", synonyms="modelagem, penteado"),
+        "service:cut": dict(name="Corte", synonyms="aparar, penteado"),
+    }
+    claims = [dict(references=["agenda_proof"])]
+    reply = (
+        "Tem sim! Amanhã, sexta-feira, 25/12, às 16h, com a Mara Rosa. "
+        "Quer que eu reserve pra você?"
+    )
+
+    def error(answer=reply, *, question=sources["customer"], **patch):
+        return chat.proof_error(
+            proof | patch, answer, claims, sources=dict(sources, customer=question)
+        )
+
+    assert error() is None
+    assert error(reply.replace("Mara Rosa", "Mara")) is None
+    assert error(question="Tem modelagem amanhã às 16h?") is None
+    assert error(question="Tem amanhã às 16h?")
+    assert error(question="Tem penteado amanhã às 16h?")
+    assert error(question="Tem corte ou escova amanhã às 16h?")
+    assert error(question="Corte amanhã às 16h?")
+    assert error(ambiguous=True)
+    assert error(moving=True)
+    assert error(exact=False)
+    for alternate in ("Corte", "Aparar", "Penteado", "Escova e Corte"):
+        assert error(reply.replace("Tem sim!", alternate + "."))
+    assert error(reply.replace("Mara Rosa", "Mara Melo"))
+    assert error(reply.replace("16h", "17h"))
+    assert error(reply.replace("sexta-feira", "quinta-feira"))
+    assert error(reply.replace("25/12", "26/12"))
+    assert chat.proof_error(proof, reply, claims)
+
+
+def test_ambiguous_comparison_allows_only_private_clarification():
+    from types import SimpleNamespace
+
+    from rj_studio_ai.livia_pg import memory_extract
+
+    turn = SimpleNamespace(
+        today="2026-12-24",
+        previous=dict(selected={"op": "visit"}),
+        view=dict(services=[dict(name="Corte")]),
+    )
+    query = "e se eu quiser uma versão + clarinha dela?"
+    assert memory_extract.ambiguous(query)
+    assert chat.CaptureTurn.consult(turn, query) == dict(
+        kind="conversation", clarify="ambiguous_reference"
+    )
+    assert chat.CaptureTurn.consult(turn, "Reserva o corte dela amanhã às 16h") is None
+    assert chat.CaptureTurn.consult(turn, "Pra minha irmã quero uma versão mais clara dela") is None
+    assert chat.CaptureTurn.consult(turn, "Pode reservar o horário dela") is None

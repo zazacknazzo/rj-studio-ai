@@ -73,3 +73,24 @@ a comparação. Verificar a saída privada e o painel, sem envio a terceiros.
 medição, a conferência do índice detectou a extração final de duas funções
 de preço e a atualização do relatório. Congelar o CP3b em seu lugar.
 Mesmos comandos do CP3. Nenhuma inferência adicional entre CP3 e CP3b.
+
+## CP4 · corrigir e congelar outra versão
+
+CP3b 96b7871fb188cd66740146000415fbcdbf4fc409 confirmado 0/0.
+O primeiro par independente revelou regressão. Foram 16/17 mensagens aceitas
+na base e 11/17 na candidata. Não adotar esse binário. No CP4 a prova de
+preço associa um teto à fala atual, uma oferta única pode herdar o serviço
+inequívoco da pergunta, recusa de retorno não retira sozinha o serviço e
+uma referência comparativa ambígua permite esclarecer sem dados pessoais.
+O pedido de retorno ainda pendente de validação não é recibo. A medição C
+com fontes textuais antigas agora distingue o voto do auditor do veto do
+software. Preservamos os 100 rótulos, inclusive as falhas induzidas.
+
+Passaram 233 controles de núcleo e a reprodução de veto e supressão com
+Worker local e fila sob conferência. CI CP2 encontrou duas falhas, a da visita
+e a da medição acima. O proprietário autorizou especificamente até R$ 9
+adicionais para o segundo par sintético, em novas cópias, sem alterar os
+contadores anteriores. Congelar o CP4 antes de avaliar. Não repetir ensaios
+pagos. Próximos passos são verificar a CI completa e a galeria no navegador.
+
+    PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_luna_measurement.py tests/test_quote51.py tests/test_luna_interpret51.py tests/test_luna_c.py tests/test_luna_crm_review51.py tests/test_luna_contact51.py

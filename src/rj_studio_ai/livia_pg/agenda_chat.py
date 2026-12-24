@@ -251,7 +251,7 @@ def supported(proof, proposal, claims):
     return proof_error(proof, proposal, claims) is None
 
 
-def proof_error(proof, proposal, claims, *, prices=None):
+def proof_error(proof, proposal, claims, *, prices=None, sources=None):
     """Only the author can repair a draft. Never grant an invisible choice."""
     kind = proof["kind"]
     if (
@@ -353,6 +353,14 @@ def proof_error(proof, proposal, claims, *, prices=None):
                 proof["today"],
                 proof["service"],
                 proof["options"],
+                direct_sources=(
+                    sources
+                    if proof.get("exact")
+                    and not any(
+                        proof.get(k) for k in ("moving", "ambiguous", "conflict", "not_found")
+                    )
+                    else None
+                ),
                 clarification=proof.get("clarify_start", False),
                 unavailable=proof.get("not_found"),
             ):
@@ -946,6 +954,20 @@ class CaptureTurn:
         temporal, limits = _window(text)
         day, start = _day(temporal, today), _start(temporal)
         if _third_party(text, self.view["services"]):
+            from . import memory_extract
+
+            # A possessive may refer to a colour or a person. Allow only a
+            # clarification, under the same guard that removes history and
+            # memory. Do not resolve, remember, or carry a selection forward.
+            if (
+                memory_extract.ambiguous(body)
+                and not day
+                and start is None
+                and not limits
+                and re.search(r"(?:\b(?:mais|menos) |\+ *)\w+", text)
+                and not _third_party(re.sub(r"\bdel[ae]\b", "", text), self.view["services"])
+            ):
+                return dict(kind="conversation", clarify="ambiguous_reference")
             return None
         from . import crm_leads, memory
 

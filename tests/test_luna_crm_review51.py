@@ -134,3 +134,34 @@ def test_other_requested_service_survives_only_a_scoped_change(returns, broad_re
         assert returns(
             "Escova não. Quanto fica o corte?", [("withdraw", "brush"), ("query", "cut")]
         ) == [("Retornar sobre Corte", "2026-12-25")]
+
+
+def test_suppressed_turn_preserves_the_task_only_for_review():
+    person = dict(
+        id="a",
+        conversation="r",
+        leads=[
+            dict(
+                id="first",
+                version=2,
+                service="cut",
+                name="Corte",
+                stage="requested",
+                due="2026-12-25",
+                action="Retornar amanhã",
+                priority="Pediu retorno",
+                callbackAt=int(NOW.timestamp() * 1000),
+            )
+        ],
+    )
+    after = "então tira o corte. pode deixar que eu volto a falar com vcs"
+    chat = dict(
+        id="r",
+        messages=[dict(author="Cliente", text=after, at=int(NOW.timestamp() * 1000) + 1)],
+        pending=True,
+        processing=False,
+    )
+    policy = crm_turn.policy({"r": ("a", None)}, person)
+    review, pending = tasks._signals(person, chat, NOW, policy)
+    assert review["kind"] == "review" and review["due"] == "2026-12-25"
+    assert pending["kind"] == "chat" and pending["action"] == "Conferir se cabe resposta"

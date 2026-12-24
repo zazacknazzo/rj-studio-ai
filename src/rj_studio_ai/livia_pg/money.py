@@ -51,8 +51,8 @@ def installments(text):
     return set(_INSTALLMENTS.findall(_plain(text)))
 
 
-def unassigned(text, values, labels):
-    """In a price context, ask for clarification of bare numbers without a unit."""
+def unassigned_numbers(text, values, labels):
+    """Separate bare numbers from quantities, measurements and calendar expressions."""
     for token in _VALUE.finditer(text):
         if any(v.start <= token.start() < v.end for v in values):
             continue
@@ -76,8 +76,7 @@ def unassigned(text, values, labels):
         # Ellipsis of a physical unit ("40 minutos e a escova, 30").
         if not values and any(_UNIT.match(text, t.end()) for t in _VALUE.finditer(before)):
             continue
-        return True
-    return False
+        yield token
 
 
 def _cents(match):

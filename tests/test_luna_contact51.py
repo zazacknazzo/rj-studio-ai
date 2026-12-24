@@ -139,3 +139,53 @@ def test_human_acknowledgement_of_the_same_callback(day, count):
     chat = dict(id="c", messages=messages, pending=False, processing=False)
     rows = list(tasks._signals(person, chat, NOW, dict(hold=[], blocked=[])))
     assert len(rows) == count
+
+
+@pytest.mark.parametrize("approved", [True, False])
+@pytest.mark.parametrize(
+    "body,refusal,withdrawal,stage",
+    [
+        (
+            "pensando bem deixa comigo que eu procuro vocês",
+            "eu procuro vocês",
+            "deixa comigo",
+            "quoted",
+        ),
+        ("Não me ligue sobre o corte.", "Não me ligue", "Não me ligue sobre o corte.", "quoted"),
+        ("Não me ligue sobre o corte.", "Não me ligue", "corte", "quoted"),
+        ("Tira o corte. Eu aviso.", "Eu aviso", "Tira o corte", "lost"),
+    ],
+)
+def test_callback_and_interest_require_independent_evidence(
+    monkeypatch, body, refusal, withdrawal, stage, approved
+):
+    writes = []
+    monkeypatch.setattr(crm_leads, "put", lambda db, item: writes.append(item))
+    opening = "tenho interesse em corte. pode me chamar amanhã?"
+    events = [
+        proposal("interest", "tenho interesse em corte", service="cut"),
+        proposal("callback", "pode me chamar amanhã?", service="cut", when="amanhã"),
+    ]
+    prior = crm_turn._resolve(None, "a", SERVICES, {}, opening, events, NOW, {}, True)
+    original = writes.pop()
+    assert original["stage"] == "requested" and original["due"] == "2026-12-24"
+    quoted = dict(original, cents=9000, version=2)
+    policy = crm_turn._resolve(
+        None,
+        "a",
+        SERVICES,
+        {"cut": quoted},
+        body,
+        [
+            proposal("refuse", refusal, service=None),
+            proposal("withdraw", withdrawal, service="cut"),
+        ],
+        NOW,
+        prior,
+        approved,
+    )
+    assert "cut" in policy["blocked"]
+    (lead,) = writes
+    assert lead["id"] == original["id"] and lead["version"] == 3
+    assert lead["stage"] == stage and lead["cents"] == 9000
+    assert lead["due"] is None and not lead["action"]

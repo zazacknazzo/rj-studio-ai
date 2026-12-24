@@ -114,8 +114,8 @@ o detalhe, use o id do serviço e indique
 somente o total inicial. Se a categoria for ambígua, deixe clara a condição da estimativa.
 Ao oferecer opções que cabem no orçamento, cada opção tem um grupo.
 Dê o total de cada opção. Preços avulsos só com separados_a_pedido.
-Detalhe ou compare apenas quando a cliente pedir. Se ela já tem o orçamento
-e discute o valor, trate da objeção, sem recitar a conta ou perguntar o horário.
+Você decide como ajudar diante de uma objeção. Distinga o limite de gasto da
+cliente de cada valor cobrado pelo salão.
 Se ela quer só dividir, mantenha as mesmas variantes. Confira se as parcelas fecham
 com o total correto. Ao recalcular, mantenha a referência anterior enquanto fizer sentido.
 
@@ -135,6 +135,7 @@ material explícita ou implícita sobre o salão, uma ação ou um compromisso c
 Em claims registre só essas alegações, com o número da frase de trechos em excerpt.
 Se não houver alegações, use claims=[] e approved=true.
 
+A finalidade de uma recomendação não é, por si, uma garantia de resultado.
 Uma pergunta genuína, sugestão, empatia ou desejo da cliente não afirma que o salão
 fará algo. Recomendar que ela explique uma preferência à profissional no atendimento
 não promete contato, resultado, consulta ou serviço adicional. Deixe essas falas fora
@@ -436,7 +437,13 @@ O CRM gravou o pedido de retorno para due. Reconheça esse registro e o dia
 com naturalidade. Não devolva a iniciativa à cliente. Não garanta ligação,
 mensagem, hora ou contato já realizado. Não fale em CRM ou termos internos."""
             )
-        return base + "\nAcolha o pedido de retorno sem afirmar registro ou garantir contato."
+        return (
+            base
+            + """
+O pedido chegou e está em análise. Reconheça o assunto e o momento que ela
+pediu. Você pode acolher essa preferência sem afirmar que a tarefa foi gravada,
+garantir contato ou exigir que ela procure o salão de novo."""
+        )
     return (
         base
         + "\n"
@@ -987,7 +994,9 @@ garante contato futuro nem comprova que a equipe já respondeu."""
                 agenda_error = (
                     "A operação não foi concluída. Responda com a nova prova de agenda."
                     if action_failed
-                    else proof_error(scheduling, proposal, result["claims"], prices=quote)
+                    else proof_error(
+                        scheduling, proposal, result["claims"], prices=quote, sources=sources
+                    )
                 )
                 if not agenda_error:
                     row["evidence"]["agenda_proof"] = scheduling

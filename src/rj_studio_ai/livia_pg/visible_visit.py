@@ -4,6 +4,7 @@ import re
 import unicodedata
 from datetime import date, timedelta
 
+from .agenda_catalog import mentions
 from .crm_values import _plain
 from .money import money
 
@@ -65,7 +66,30 @@ def _denied_request(text, today, not_found):
     return DAY.sub(" ", TIME.sub(" ", clause)) + text[first.end() :]
 
 
-def visible(text, today, service, options, *, clarification=False, unavailable=None):
+def _direct_service(sources, service, text):
+    """A direct answer may inherit one unambiguous service from the current question."""
+    catalog = [
+        dict(
+            name=item["name"],
+            aliases=[
+                alias.strip()
+                for alias in re.split("[,;/|\n]", item.get("synonyms", ""))
+                if alias.strip()
+            ],
+        )
+        for key, item in sources.items()
+        if key.startswith("service:") and isinstance(item, dict) and item.get("name")
+    ]
+    requested = [item for _, item in mentions(_plain(sources.get("customer", "")), catalog)]
+    if len(requested) != 1 or not requested[0] or requested[0]["name"] != service:
+        return None
+    # Identity matters. Shared aliases resolve to None, never to the first service.
+    return all(item is requested[0] for _, item in mentions(text, catalog))
+
+
+def visible(
+    text, today, service, options, *, clarification=False, unavailable=None, direct_sources=None
+):
     """Compare ordered slots, allowing a common date or stylist to be said once."""
     original = text
     text = _plain(text)
@@ -96,11 +120,16 @@ def visible(text, today, service, options, *, clarification=False, unavailable=N
         times = expected
     if times != expected:
         return False
+    inherited = None
+    if direct_sources and len(options) == len(stages) == 1 and " + " not in service:
+        inherited = _direct_service(direct_sources, service, text)
+        if inherited is False:
+            return False
     first_mentions = []
     for name in _plain(service).split(" + "):
         term = r"(?<!\w)" + re.escape(name) + r"(?!\w)"
         if not (hit := re.search(term, text)):
-            if reminder:
+            if reminder or inherited:
                 continue
             return False
         first_mentions.append(hit.start())

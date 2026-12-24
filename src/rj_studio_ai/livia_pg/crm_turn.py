@@ -233,6 +233,20 @@ def _resolve(db, customer, services, current, body, events, now, prior, approved
         if key != "*" and quoted and key not in quoted:
             uncertain.add(key)
             continue
+        if kind == "withdraw":
+            # Losing an opportunity needs evidence about that service. A
+            # callback refusal cannot double as withdrawal, even with exactly
+            # one open interest. A distinct service clause may support both
+            # changes in the same turn.
+            independent = key in quoted and any(
+                not _CONTACT.search(clause)
+                and (clause in _plain(quote) or _plain(quote) in clause)
+                and any(s and s["id"] == key for _, s in mentions(clause, services))
+                for clause in crm_leads._BOUNDARY.split(_plain(body))
+            )
+            if not independent:
+                hold.update(scopes if key == "*" else [key])
+                continue
         if kind in grouped[key] and grouped[key][kind] != event:
             uncertain.add(key)
         grouped[key][kind] = event

@@ -61,7 +61,8 @@ Diferencie query, compare, interest, choose, hypothesis e uncertain. Na troca
 use withdraw para o que saiu e replace para o novo. Uma recusa de contato
 (refuse) não desfaz o interesse. callback só se ela pediu que a chamemos,
 um por assunto pertinente. Se ela diz que ela mesma vai procurar o salão, use refuse para proteger
-a iniciativa dela. objection só para objeção de preço explícita, nunca por silêncio.
+a iniciativa dela. Isso por si só não retira o serviço.
+objection só para objeção de preço explícita, nunca por silêncio.
 Represente a parte decidida do pedido mesmo que outro detalhe esteja em dúvida.
 uncertain é incerteza sobre o assunto ou a ação, não receio de um resultado.
 introduction indica apresentação pelo próprio nome, nunca profissão ou descrição.

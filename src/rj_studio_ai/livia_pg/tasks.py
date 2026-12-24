@@ -251,11 +251,19 @@ def _signals(person, chat, now, policy=None):
             or photo
             or reason in ("Reclamação", "Problema com pagamento")
         ):
+            check_contact = policy and (
+                policy.get("pending")
+                or any(e["kind"] == "refuse" for e in policy.get("events", []))
+            )
             yield _new(
                 f"chat:{chat['id']}:{stamp}",
                 cid,
                 reason,
-                "Avaliar foto" if photo else "Responder à cliente",
+                "Avaliar foto"
+                if photo
+                else "Conferir se cabe resposta"
+                if check_contact
+                else "Responder à cliente",
                 due.isoformat(),
                 urgent=True,
                 kind="photo" if photo else "chat",
