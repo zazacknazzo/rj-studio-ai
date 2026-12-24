@@ -124,3 +124,20 @@ inválida pode suspender o contato e deixar uma cotação sem vínculo, mesmo qu
 o preço esteja correto. A linguagem implícita ainda depende do auditor.
 Esses limites, o custo e a necessidade de mais conversas avaliadas por
 Isaac e pela recepção impedem recomendar ativação comercial.
+
+### Compatibilidade e entrega
+
+No CP5, 289/289 no Mac com PostgreSQL, semântica e Worker local. Incluem
+as 20 contraprovas, os testes da mesa #49 e as verificações da #51. Em
+Chrome assumimos uma conversa, recebemos uma nova entrada durante a pausa,
+vimos a sugestão no editor e devolvemos o atendimento sem resposta automática
+ou repetição da fala. Em outra conversa, o retorno de Escova apareceu na ficha
+para o dia seguinte, entrou em conferência na nova entrada e saiu após a recusa,
+preservando o interesse.
+
+A suíte mais ampla da #49 na CI do CP4 mostrou que a herança do serviço da
+pergunta também tinha alterado a validação anterior. O CP6 restringe essa
+liberdade a apply. A mesma resposta direta passa com duas chamadas em apply.
+Em off e observe o autor corrige a omissão e o auditor confere de novo. A
+reprodução da #49 permaneceu intacta. O CP6 não modifica a operação do CP5
+em aplicação nem tem inferências pagas próprias.

@@ -181,3 +181,49 @@ def test_author_output_exhaustion_never_bypasses_audit(monkeypatch):
     assert [p for p, _ in calls] == ["generation", "audit", "correction", "reaudit"]
     assert row["final"] == "Oi!" and row["reaudit"]["approved"]
     assert row["stages"][0]["incomplete_reason"] == "max_output_tokens"
+
+
+@pytest.mark.parametrize("mode,calls", [("off", 4), ("observe", 4), ("apply", 2)])
+def test_direct_offer_rolls_back_with_the_mode(monkeypatch, mode, calls):
+    from rj_studio_ai.livia_pg.luna import run_turn
+
+    monkeypatch.setenv("LIVIA_INTERPRETATION", mode)
+    proof = dict(
+        kind="options",
+        exact=True,
+        service="Escova",
+        today="2026-12-24",
+        options=[dict(day="2026-12-25", stages=[dict(at="16h00", professional="Mara Rosa")])],
+    )
+    original = "Tenho amanhã às 16h com Mara Rosa."
+    explicit = "Para escova, tenho amanhã às 16h com Mara Rosa."
+
+    def fake(purpose, wire):
+        if purpose in ("generation", "correction"):
+            proposal = original if purpose == "generation" else explicit
+            return (
+                proposal if mode == "off" else json.dumps(dict(message=proposal, events=[]))
+            ), None
+        return vote(
+            claims=[
+                dict(
+                    category="agenda",
+                    excerpt=1,
+                    references=["agenda_proof"],
+                    reason="oferta",
+                    status="supported",
+                )
+            ]
+        ), None
+
+    row = run_turn(
+        company="a",
+        version="2",
+        voice={},
+        history=[],
+        message="Tem escova amanhã às 16h?",
+        facts={"agenda_proof": proof, "service:esc": dict(name="Escova")},
+        call=fake,
+    )
+    assert row["final"] == (original if mode == "apply" else explicit)
+    assert len(row["stages"]) == calls

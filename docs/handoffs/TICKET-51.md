@@ -132,3 +132,15 @@ recibos, recusas e edições. Manter os dados e usar o mesmo leitor em off,
 sem reiniciar contadores. Conversas sob a nova proteção permanecem sob
 conferência. A anterior só abre com seu próprio banco. A candidata não está
 liberada para produção. Não houve merge nem alteração da main ou do Worker remoto.
+
+## CP6 · isolar a nova leitura de oferta
+
+CP5 087740cdd860c3d76d84baa43a330cd5515336e7 confirmado 0/0, 289/289
+locais e CI offline verde. A CI de agenda do CP4 apontou a regressão em
+test_offer_repair_and_price_flow_through_capture. O CP6 mantém a herança
+direta do serviço só na aplicação. Os contratos dos três modos receberam
+prova específica. Passaram 153 testes com o driver de PG indisponível.
+O novo SHA substitui CP5 como ponta para verificar na CI, no PR e no Mac.
+Sem alteração dos pares privados nem retomada de gastos.
+
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=56551 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_luna_interpret51.py tests/test_luna_rehearsal49.py

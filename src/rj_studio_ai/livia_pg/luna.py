@@ -492,7 +492,8 @@ def run_turn(
     start = monotonic()
     # Retain the newest complete messages that fit BOTH requests. Reserve space
     # for the proposal and correction. Each actual wire is still checked before I/O.
-    interpreting = interpret.mode() != "off"
+    interpretation_mode = interpret.mode()
+    interpreting = interpretation_mode != "off"
     external = InterpretedReception if interpreting else Reception
     follow_up = InterpretedFollowUp if interpreting else FollowUp
     history = list(history)
@@ -999,7 +1000,13 @@ garante contato futuro nem comprova que a equipe já respondeu."""
                     "A operação não foi concluída. Responda com a nova prova de agenda."
                     if action_failed
                     else proof_error(
-                        scheduling, proposal, result["claims"], prices=quote, sources=sources
+                        scheduling,
+                        proposal,
+                        result["claims"],
+                        prices=quote,
+                        # Only application can inherit a service from this turn.
+                        # Observation and rollback keep the prior offer contract.
+                        sources=sources if interpretation_mode == "apply" else None,
                     )
                 )
                 if not agenda_error:
