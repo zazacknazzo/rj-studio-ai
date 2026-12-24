@@ -2,15 +2,17 @@
 
 [Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D26](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Homologação privada · [entrega #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49).** O [CP6](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/docs/handoffs/TICKET-49.md) recebeu [revisão independente](estado.md#auditoria-da-candidata-50). A autorização do ensaio pago foi consumida.
+**Homologação privada · [entrega #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50) da [missão #49](https://github.com/zazacknazzo/rj-studio-ai/issues/49).** O [CP12](https://github.com/zazacknazzo/rj-studio-ai/blob/6399d51c90f601f1c65221023226b69de8c953ea/docs/handoffs/TICKET-49.md) passou pela [revisão independente](estado.md#revisão-de-6399d51). As rodadas anteriores não autorizam novo uso pago.
 
 A #49 termina com a candidata em PR e as provas de homologação. Registrar separadamente o que ainda depende de testes externos. O site, o acesso online e a entrada no RJ têm etapas próprias abaixo. As autorizações de #45 e #47 seguem limitadas à homologação.
 
 ## Reteste da candidata 50
 
-1. Reproduzir os [três casos da revisão](estado.md#auditoria-da-candidata-50) sem inferências pagas. Priorizar consentimento para a visita inteira, depois interesses no CRM e resposta a horário exato. Demonstrar cada falha antes da correção e conferir os efeitos persistidos após o ajuste em banco descartável. Preservar os controles da [revisão anterior](estado.md#auditoria-independente-de-23122026).
+1. Preservar os [três casos já corrigidos](estado.md#auditoria-da-candidata-50). Reproduzir no PostgreSQL as [novas contraprovas de recusa, retirada parcial e troca de serviço](estado.md#revisão-de-6399d51). Validar ficha e fila por turno, inclusive com negação depois do verbo, pergunta em outra frase, mensagem fracionada e reinício.
 2. Fixar o commit e rodar os testes de integração. Conferir que uma alteração de redação nunca repete uma ação. Comparar conversa, ficha, orçamentos, pendências e agenda após reentrega e reinício.
 3. Após autorização específica para novo uso pago, testar os dois Lunas em diálogos inéditos com saída capturada e avaliação humana da recepção. Separar resolução completa, naturalidade, fidelidade aos dados e encaminhamento correto. Se o código mudar, separar os resultados por revisão.
+
+**Avaliação com a equipe, já disponível sem custo de IA.** Na galeria, ocultar as notas. Ler “Receio de fazer luzes”, “Entre dois serviços”, “Goiaba, só que mais claro” e “Qual é a hora de chegar?”. Marcar a primeira resposta que alguém da recepção mudaria, escrever como responderia e indicar o motivo. Separar voz, condução comercial, falta de informação e erro operacional. Usar os exemplos para comparar versões, sem transformar as falas preferidas em frases obrigatórias.
 
 ### Naturalidade no atendimento
 
