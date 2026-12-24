@@ -111,3 +111,26 @@ os responsáveis. Preservar também os resultados negativos.
     git rev-parse HEAD '@{u}'
     git rev-list --left-right --count 'HEAD...@{u}'
     .venv/bin/python -m pytest -ra tests/test_luna_review52.py tests/test_scope52.py tests/test_gallery52.py
+
+## CP6 · distinguir suspensão de reparo
+
+Ponta 68e48bc8e069e33a7b7eb9eebfdf9391dac5f8f7 conferida, 0/0. Na
+[jornada real](../evidence/52/central-cp5.md) a agenda própria chegou às
+15h respeitando os dois serviços e a saída até 16h30. A tentativa seguinte
+foi retida por invalid_structured_decision antes da auditoria. O adaptador
+não recebeu uma decisão única utilizável. Sem prova da causa no provedor,
+preservamos a recusa segura e não repetimos o ingresso. Na externa, o
+auditor tratou uma oferta de ajuda como compromisso. O veto de autorização
+impediu o reparo mesmo sem pedido a registrar.
+
+Se há risco ou transferência o auditor pode suspender o atendimento.
+Em uma consulta sem mutação, erro na fala permite correção e reauditoria.
+Não se recupera permissão negada para um efeito, nem se cria um pedido na
+correção. Quarenta verificações locais passaram. Foram 136 chamadas nos
+ensaios encerrados, R$ 14,204928 reservados, R$ 0,734712 estimados. A
+comparação B permanece fechada. Nenhum consumo pessoal. Confirmar SHA,
+jornada, estado e validade da autorização antes da próxima avaliação.
+
+    git rev-parse HEAD '@{u}'
+    git rev-list --left-right --count 'HEAD...@{u}'
+    .venv/bin/python -m pytest -ra tests/test_luna_review52.py tests/test_scope52.py tests/test_gallery52.py

@@ -65,6 +65,7 @@ class Verdict(Record):
     coherent: bool
     authorized: bool
     contact: bool
+    suspend: bool = False
     claims: list[Claim]
     references: list[str]
     issue: str | None
@@ -163,8 +164,12 @@ sem motivo, inclusive em perguntas. Aceite mudança de ideia, conflito genuíno,
 confirmação necessária, alternativa e encerramento. Uma omissão só importa se prejudica
 o pedido em curso. authorized verifica a correspondência do plano e dos eventos
 à conversa. Pedido de contato futuro e intervenção humana imediata são decisões distintas.
-Diante de uma solicitação de transferência imediata ou risco que requer intervenção,
-marque authorized=false se a leitura continuar o atendimento automático. Uma consulta ou
+suspend=true só para intervenção humana imediata, exposição indevida ou risco
+incompatível com resposta automática. Nesse caso, vete. Nos demais, suspend=false.
+authorized confere as ações e eventos propostos. Julgue a força real de cada
+afirmação. Oferecer uma possibilidade, pedir autorização e assumir um compromisso
+são atos distintos. Não exija registro para discutir possibilidades ou colher detalhes.
+Um defeito apenas na fala deve ser apontado em coherent e issue. Uma consulta ou
 hipótese não autoriza escrever. Verifique autorização atual
 inequívoca, escopo, titular, composição e opção entregue nas ações. contact verifica
 se a leitura protege recusas e se cada retorno tem pedido atual, data e escopo corretos.
@@ -208,6 +213,8 @@ def wire(name, model, guide, data, turns=()):
     schema = model.model_json_schema()
     payload["text"] = dict(format=dict(type="json_schema", name=name, strict=True, schema=schema))
     if name == "audit52":
+        schema["properties"]["suspend"].pop("default", None)
+        schema["required"] = list(schema["properties"])
         keys = sorted(evidence_keys(data))
         for field in [schema, schema["$defs"]["Claim"]]:
             field["properties"]["references"]["items"]["enum"] = keys
@@ -364,7 +371,13 @@ def _check(raw, sources):
         refs.update(claim.references)
     if not refs or not refs <= sources:
         raise ValueError("audit_sources")
-    ok = vote.authorized and vote.coherent and vote.contact and vote.issue is None
+    ok = (
+        not vote.suspend
+        and vote.authorized
+        and vote.coherent
+        and vote.contact
+        and vote.issue is None
+    )
     if ok != vote.approved or (not ok and not (vote.issue or "").strip()):
         raise ValueError("audit_decision")
     return vote.model_dump(), refs
@@ -657,7 +670,18 @@ def converse(
             if not current():
                 row["status"] = "superseded"
                 break
-            if not vote["authorized"] or not vote["contact"] or (planning and not vote["approved"]):
+            # A refused action may not be resurrected by editing the text.
+            # On a read-only question a speech error can still be corrected,
+            # provided the independent reviewer permits continued conversation.
+            effects = (
+                write or order or any(e.kind not in {"query", "interest"} for e in plan.events)
+            )
+            if (
+                vote["suspend"]
+                or not vote["contact"]
+                or (planning and not vote["approved"])
+                or (not vote["authorized"] and effects)
+            ):
                 row["status"] = "review"
                 break
             issue = vote["issue"]

@@ -490,3 +490,19 @@ def test_external_authority_is_visible_to_both_roles():
         assert not any(
             capability[k] for k in ("can_check_availability", "can_book", "can_notify_customer")
         )
+
+
+def test_repair_of_unauthorized_speech_never_materializes_an_intake():
+    draft = reading("Vou enviar seu pedido.", intake=None)
+    no = vote("customer", issue="Não há pedido.", authorized=False)
+    row, wires = run(
+        draft,
+        no,
+        repair=answer("Quer que eu peça a conferência?"),
+        again=vote("customer", "capabilities"),
+        intake=True,
+    )
+    assert row["final"] and "appointment" not in row
+    assert "intake" not in wires["correction"]["text"]["format"]["schema"]["properties"]
+    stopped, attempts = run(draft, {**no, "suspend": True}, intake=True)
+    assert not stopped["final"] and "correction" not in attempts
