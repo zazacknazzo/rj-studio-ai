@@ -1,8 +1,14 @@
-# Estado da Lívia em 24/12/2026
+# Estado da Lívia em 25/12/2026
 
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)
 
-**Prioridade atual · [#52, continuidade da conversa com dois Lunas](https://github.com/zazacknazzo/rj-studio-ai/issues/52).** O proprietário reprovou a continuidade da candidata da #51. A correção está especificada para o executor do [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50). Implementação e nova avaliação pendentes. Ver [D28](decisoes.md), [diagnóstico](interpretacao.md#continuidade-entre-turnos) e [próxima ação](proximos-passos.md).
+**Prioridade atual · [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** A candidata tem implementação e CI aprovada. Falta comprovar a qualidade na revisão entregue. O Salon Soft continua oficial e a agenda própria está em homologação. Ver [decisões D28 e D29](decisoes.md), [diagnóstico de produto](desenho-atendimento.md) e [próxima ação](proximos-passos.md).
+
+## Revisão de 038656e
+
+**Conferência de 25/12.** [038656e](https://github.com/zazacknazzo/rj-studio-ai/commit/038656e17de9c8225af2459112f74c9ba81968ed) na branch `codex/livia-v2-integracao-operacional`, [CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51644836699), [handoff #52](https://github.com/zazacknazzo/rj-studio-ai/blob/038656e17de9c8225af2459112f74c9ba81968ed/docs/handoffs/TICKET-52.md#L284-L305) e [ADR 0048](https://github.com/zazacknazzo/rj-studio-ai/blob/038656e17de9c8225af2459112f74c9ba81968ed/docs/decisions/0048-continuidade.md). A revisão anterior bc44a09 passou em [duas jornadas conhecidas](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8042468826) com modelos reais e falhou na [amostra C](https://github.com/zazacknazzo/rj-studio-ai/blob/038656e17de9c8225af2459112f74c9ba81968ed/docs/evidence/52/amostra-c.md) e na [regressão B](https://github.com/zazacknazzo/rj-studio-ai/blob/038656e17de9c8225af2459112f74c9ba81968ed/docs/evidence/52/regressao-b-cp12.md). As correções seguintes alteram origem de valores, ofertas e prova dos efeitos. O handoff consultado ainda reserva a amostra D.
+
+**Verificação independente.** Quatro suítes locais com 73 aprovações e cinco testes ignorados. Em [contraprova com respostas programadas](desenho-atendimento.md#contraprova-independente-no-cp13), a cadeia de validação aceitou 80 como parte de 180 na mensagem atual. Sem banco, chamadas pagas ou envio. Reproduzir a persistência em ambiente isolado. O [parecer de arquitetura](desenho-atendimento.md) é uma proposta. Não houve aceite, integração do produto ou autorização de operação por esta revisão.
 
 ## Revisão de 3bb814f
 

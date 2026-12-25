@@ -2,7 +2,9 @@
 
 [Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D29](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Prioridade · [missão #52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** Partir do [teste reprovado de 3bb814f](estado.md#revisão-de-3bb814f) e da [D28](decisoes.md). O executor da branch de integração deve demonstrar que a passagem de cotação para agendamento conserva o pedido, inclusive quando mudam as palavras, o catálogo ou o histórico. Conferir a origem antes de escrever.
+**Prioridade · [missão #52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** Começar pelo [CP13](estado.md#revisão-de-038656e), conferir a ponta remota e preservar os critérios da [D28 e da D29](decisoes.md). A revisão anterior passou em dois roteiros conhecidos e falhou na avaliação inédita. Conferir o que mudou desde então.
+
+**Proposta do orquestrador em 25/12.** Antes de decidir por uma reescrita, [isolar a primeira divergência entre o pedido e o desfecho](desenho-atendimento.md#experimento-que-decide-o-próximo-investimento). Comparar a ponta com uma variação que reaproveite a mesma escolha na cotação, na ficha e na agenda. Verificar a [contraprova numérica](desenho-atendimento.md#contraprova-independente-no-cp13). Medir a continuidade inclusive depois que uma pessoa da equipe precisar conferir a agenda oficial. Reavaliar com evidências da revisão final. Esta proposta não substitui a missão em curso.
 
 1. Reproduzir a divergência e rastrear todas as decisões sobre o significado da mensagem. Remover a dependência de regras linguísticas no caminho ativo, inclusive para CRM, memória e pendências.
 2. Demonstrar consulta, confirmação e efeito único no banco, além da alternativa com Salon Soft. Conferir recusas, mudanças, interrupções e ambiguidade real por turno.

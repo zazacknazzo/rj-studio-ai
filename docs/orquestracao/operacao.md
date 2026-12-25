@@ -45,6 +45,7 @@ Registrar por empresa e finalidade modelo, chamadas, tokens, custo estimado e co
 
 | Risco | Decisão e próxima prova |
 | --- | --- |
+| Ficha numérica em homologação | Em [038656e, teste isolado](desenho-atendimento.md#contraprova-independente-no-cp13), uma parte de um número da fala atual foi aceita como valor completo. Sem prova de gravação. Repetir com a mesma origem atual e histórica, incluindo PostgreSQL e a confirmação recebida. |
 | **AUD-01 aberto** | Uma restauração conjunta da base e da autoridade pode apagar a evidência que impede nova submissão. O aceite de risco do RJ é restrito. Avaliar recuperação com prova independente de atualidade e tentativas posteriores ao backup antes de ampliar o alcance. |
 | **AR-02 restrito** | O [ADR 0026](../decisions/0026-ycloud-mandatory-submission-authority.md) trata o fechamento no transporte estrito YCloud. Preservar permissão vinculada à saída, uso único e bloqueio por divergência. Não estender o parecer a outros caminhos. |
 | Continuidade da equipe | Medir falhas de confirmação, transferência de atendimento se o operador se ausentar e detecção de indisponibilidade. O custo de interromper a recepção determina a prioridade. |

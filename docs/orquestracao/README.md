@@ -13,6 +13,7 @@ Investigar o problema, discutir alternativas com o responsável pelo produto, re
 | Retomar sem o chat anterior, identificar a branch e conferir a prova | [Estado, dependências e evidências](estado.md) |
 | Entender o que foi escolhido, por quê e o que perdeu validade | [Registro de decisões](decisoes.md) |
 | Julgar se a conversa está boa ou se uma resposta pode sair | [Personalidade, Arquitetura C e avaliação](atendimento.md) |
+| Investigar onde o pedido se perde entre conversa, comprovação e entrega | [Parecer sobre a #52 e teste reproduzível](desenho-atendimento.md) |
 | Avaliar o trabalho da recepção, a Agenda, as sugestões ou o CRM | [Jornadas da V2](produto-v2.md) |
 | Entender canal, custos, controles, incidentes e limites de autorização | [Operação e riscos](operacao.md) |
 | Preparar hospedagem, custos, carga e recuperação | [Infraestrutura](infraestrutura.md) · [Custos](custos-infra.md) · [Ensaio e migração](implantacao.md) |
