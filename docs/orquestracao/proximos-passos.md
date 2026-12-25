@@ -1,13 +1,13 @@
 # Da V2 em homologação à operação do RJ Studio
 
-[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D29](decisoes.md) · [Riscos e controles](operacao.md)
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D30](decisoes.md) · [Riscos e controles](operacao.md)
 
 **Prioridade · [missão #52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** Começar pelo [CP13](estado.md#revisão-de-038656e), conferir a ponta remota e preservar os critérios da [D28 e da D29](decisoes.md). A revisão anterior passou em dois roteiros conhecidos e falhou na avaliação inédita. Conferir o que mudou desde então.
 
 **Proposta do orquestrador em 25/12.** Antes de decidir por uma reescrita, [isolar a primeira divergência entre o pedido e o desfecho](desenho-atendimento.md#experimento-que-decide-o-próximo-investimento). Comparar a ponta com uma variação que reaproveite a mesma escolha na cotação, na ficha e na agenda. Verificar a [contraprova numérica](desenho-atendimento.md#contraprova-independente-no-cp13). Medir a continuidade inclusive depois que uma pessoa da equipe precisar conferir a agenda oficial. Reavaliar com evidências da revisão final. Esta proposta não substitui a missão em curso.
 
 1. Reproduzir a divergência e rastrear todas as decisões sobre o significado da mensagem. Remover a dependência de regras linguísticas no caminho ativo, inclusive para CRM, memória e pendências.
-2. Demonstrar consulta, confirmação e efeito único no banco, além da alternativa com Salon Soft. Conferir recusas, mudanças, interrupções e ambiguidade real por turno.
+2. Demonstrar consulta, confirmação e efeito único no banco, além do fluxo temporário com conferência humana no Salon Soft. Conferir recusas, mudanças, interrupções e ambiguidade real por turno.
 3. Congelar a candidata. Um revisor independente testa casos inéditos e diálogos adaptativos. Conferir a mesma revisão na CI, na avaliação com os dois Lunas e no atalho privado do Mac. Separar provas programadas de ensaios reais e aceite humano. Autorizações de teste pessoal não se transferem para o executor.
 4. Publicar a revisão e a reversão no handoff e no PR. O orquestrador verifica a evidência e o proprietário avalia a conversa livremente. As etapas de site, acesso online e produção permanecem separadas.
 
@@ -54,7 +54,7 @@ Entregar revisão, testes, pendências, roteiro curto para repetir e demonstraç
 - **Catálogo.** Priorizar os dez serviços mais procurados e os que mais geram dúvidas. Para cada um, validar nome e sinônimos, valor fixo ou inicial ou sob avaliação, o que altera o orçamento, duração, profissionais, quando pedir foto e quando chamar a equipe. Guardar a ficha aprovada no ambiente privado. No GitHub, registrar apenas cobertura, pendências e revisão. Não publicar valores históricos sem conferência.
 - **Operação.** Escolher responsável e suplente por turno, definir quem pode alterar preço, quem assume as conversas e quem pausa o atendimento. Revisar horários especiais, regras de sinal e cancelamento e o que fazer fora do expediente.
 - **Ensaio de ponta a ponta.** Com agenda externa e saída capturada, uma cliente fictícia diz “Queria luzes, escova não. Tem sexta às 14h?” e depois “Na verdade, só depois das 16h”. Esperar interesse apenas em luzes, uma pendência atualizada com a preferência corrigida, nenhuma promessa de disponibilidade e nenhuma reserva interna. A recepção assume, consulta uma agenda fictícia separada e simula a confirmação. Repetir o evento e reiniciar sem gerar outra tarefa ou resposta. Conferir se a conversa permaneceu natural.
-- **Antes de qualquer piloto real.** Validar a [política de consumo](operacao.md) da instalação antes de 01/01/2027 às 21h de Brasília, conferir canal e pausa, executar o [ensaio de recuperação](implantacao.md#3-recuperação-e-monitoramento) e obter autorização para público, gastos e janela. O [modo externo](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/docs/evidence/operacao49/OPERACAO.md#configuração-da-mesa-por-empresa) deixa a confirmação com a equipe no Salon Soft. A troca de agenda tem decisão e conciliação próprias.
+- **Antes de qualquer piloto real.** Validar a [política de consumo](operacao.md) da instalação antes de 01/01/2027 às 21h de Brasília, conferir canal e pausa, executar o [ensaio de recuperação](implantacao.md#3-recuperação-e-monitoramento) e obter autorização para público, gastos e janela. O [modo externo](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/docs/evidence/operacao49/OPERACAO.md#configuração-da-mesa-por-empresa) deixa a confirmação com a equipe no Salon Soft. A [D30](decisoes.md) define a substituição pela Agenda da Lívia. Programar a virada e conciliar os agendamentos separadamente.
 
 ## 1. Revisar a interface com a operação completa
 
@@ -98,7 +98,7 @@ O proprietário quer abrir o site, entrar no aplicativo e testar o acesso de pon
 ## 4. Entrada supervisionada no RJ
 
 - Confrontar a [comparação com o Salon Soft](https://github.com/zazacknazzo/rj-studio-ai/blob/d7e12e37edc8819ca77a3f1e018007dbdb96657c/docs/evidence/agenda45/v2/README.md) com um dia realista da recepção. Conferir cadastros, duplicidades, equipe, serviços, preços, duração, folgas, bloqueios, visitas futuras e diferenças desde a exportação. Planejar reversão com preservação de alterações novas.
-- **Manter uma única agenda com autoridade para gravar.** Até conciliação e decisão de virada, vale o Salon Soft. Se o atendimento entrar antes, recolher preferências e solicitar confirmação humana. Não permitir reservas independentes nos dois sistemas.
+- **Disponibilizar a Agenda da Lívia aos funcionários do RJ em produção.** Conferir o acesso de cada função e testar consulta, criação, remarcação e cancelamento conforme as permissões. Até a virada, só a equipe confirma no Salon Soft. Depois da conciliação e da liberação para a equipe, a Agenda da Lívia substitui o Salon Soft como única agenda oficial, conforme a [D30](decisoes.md).
 - Conferir [canal, orçamento e recuperação](operacao.md). Começar pelo teste pessoal no escopo autorizado, observar a equipe e só ampliar para os novos textos elegíveis conforme a decisão de produção. Cobertura humana e pausa disponíveis. A aprovação de #44 não libera os recursos da V2.
 - Acompanhar falhas, duplicidades, agenda, consumo e qualidade das respostas. Uma janela de 7 a 14 dias foi sugerida para observar estabilidade antes da expansão. Tratar como referência de planejamento, sem prazo comercial prometido.
 

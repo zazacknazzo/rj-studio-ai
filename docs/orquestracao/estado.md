@@ -2,7 +2,7 @@
 
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)
 
-**Prioridade atual · [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** A candidata tem implementação e CI aprovada. Falta comprovar a qualidade na revisão entregue. O Salon Soft continua oficial e a agenda própria está em homologação. Ver [decisões D28 e D29](decisoes.md), [diagnóstico de produto](desenho-atendimento.md) e [próxima ação](proximos-passos.md).
+**Prioridade atual · [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** A candidata tem implementação e CI aprovada. Falta comprovar a qualidade na revisão entregue. A Agenda da Lívia está em homologação e substituirá o Salon Soft assim que estiver em produção e acessível aos funcionários do RJ. Até a virada, o Salon Soft é a única agenda oficial. Ver [decisões D28 a D30](decisoes.md), [diagnóstico de produto](desenho-atendimento.md) e [próxima ação](proximos-passos.md).
 
 ## Revisão de 038656e
 

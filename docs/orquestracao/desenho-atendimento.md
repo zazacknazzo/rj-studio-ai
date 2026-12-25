@@ -1,6 +1,6 @@
 # Uma recepcionista que acompanha o pedido até o fim
 
-[Estado](estado.md) · [D12, D16, D28 e D29](decisoes.md) · [Missão #52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) · [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50)
+[Estado](estado.md) · [D12, D16 e D28 a D30](decisoes.md) · [Missão #52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) · [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50)
 
 **25/12/2026 · Parecer do orquestrador sobre [038656e](https://github.com/zazacknazzo/rj-studio-ai/commit/038656e17de9c8225af2459112f74c9ba81968ed).** Proposta para avaliação. As decisões vigentes continuam valendo. Esta análise não abre missão, gasto, contato ou mudança de agenda oficial.
 
@@ -10,7 +10,7 @@ A cliente pode mudar de ideia sem recomeçar a conversa. A recepção consegue a
 
 Minha recomendação é preservar os dois Lunas, a agenda, o CRM, o painel e a entrega existentes. Experimentar uma mudança pequena na forma de representar o pedido e comprovar seus efeitos. A primeira comparação deve ser com a ponta da #52. Ela já traz correções que as rodadas anteriores não mediram.
 
-**O maior limite de autonomia no RJ é operacional.** Enquanto o Salon Soft for a agenda oficial e a Lívia não tiver acesso verificado de consulta e gravação, ela pode resolver dúvidas, levantar restrições e registrar a solicitação. Para concluir uma reserva, alguém precisa conferir e efetivar na agenda oficial. Uma segunda agenda desatualizada criaria risco de conflito. Para automatizar a confirmação, escolher depois entre integração comprovada e virada reconciliada para a agenda própria, conforme D16.
+**Transição definida pelo proprietário em 25/12 · [D30](decisoes.md).** O Salon Soft é temporário. Até a virada, a Lívia pode recolher preferências e encaminhar o pedido para a equipe conferir e efetivar. Quando a Agenda da Lívia estiver em produção e disponível aos funcionários, ela substituirá o Salon Soft. A equipe e a IA, quando autorizada, usarão a mesma disponibilidade. A hipótese anterior de manter uma integração permanente com o Salon Soft foi descartada para o RJ.
 
 ### Como a experiência deveria funcionar
 
