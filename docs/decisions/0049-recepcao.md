@@ -211,3 +211,27 @@ não recebe a certificação só porque o valor foi omitido. Os dois modelos
 podem usar essa distinção sem receber o dado revogado. A resposta continua
 condicionada ao estado da mesma ficha. Recuar desligando a captura,
 preservando a empresa, a versão dos registros e o contador de uso.
+
+## Evidência de valores pessoais e de uma oferta entregue
+
+Na [amostra I](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085031283)
+a origem indicada pelo verificador era válida. O servidor entendia uma
+quantia por extenso na fala de saída e exigia algarismos na entrada da
+cliente. Usar o mesmo leitor monetário dos dois lados resolve a divergência.
+Preservar a indicação do papel de cada quantia pelo segundo Luna, a fonte
+exata e a separação entre limite particular e cotação da loja. Na ausência
+de valores monetários explícitos a conferência aceita uma cifra avulsa,
+excluindo os usos não monetários reconhecidos pelo leitor existente.
+Buscar o mesmo número em outra mensagem confundiria pessoas e autorizações.
+O servidor não escolhe a intenção da cliente pela presença de um número.
+
+Em uma escolha por ID, a primeira leitura pode omitir dados contidos
+na opção. Antes da revisão, o servidor mostra os dados faltantes da
+oferta entregue à titular. Preserva restrições explícitas divergentes
+e exige conferir o comando com o registro vigente na escrita.
+Exigir nova escolha da cliente ou repetir os dados na geração aumenta
+as oportunidades de divergência. A projeção não autoriza a escrita e
+não comprova sua conclusão. O acréscimo ao contexto inclui referências
+opacas de profissional quando disponíveis. Sem nova consulta ao modelo,
+tabela ou gravação paralela. Para recuar, suspender a captura e reabrir
+a equipe na revisão anterior mantendo diário, recibos e saldos.

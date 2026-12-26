@@ -165,3 +165,44 @@ A [prova em PG](../../../tests/test_agenda_ficha53.py) conferiu a pergunta de
 esclarecimento, a ausência de campo no primeiro turno, a confirmação com
 unidade e descrição e o único valor decimal no segundo turno. Modelos
 programados. A comparação inédita é separada e não repete essa regressão.
+
+## Origem de um orçamento e plano de reserva
+
+A [comparação I](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085031283)
+em 7b7777c terminou com uma das duas jornadas da candidata concluída e
+nenhuma no controle. O aceite da reserva precisou ser repetido.
+A decisão da profissional não pôde ser exercitada porque a pergunta
+ficou retida antes da gravação.
+
+- [Prova monetária](../../../tests/test_luna_evidence53.py). A leitura
+  programada e o voto correto isolaram a primeira divergência no servidor
+  tanto no turno atual como no histórico. Eram oito falhas em 22 casos,
+  incluindo a aceitação de uma medida e do sufixo de uma quantia inválida.
+  Repetir com o mesmo valor em outra mensagem e com fala da assistente
+  verifica que nenhuma delas corrige uma referência errada. Somente o
+  preço comprovado pode virar cotação.
+- [Prova de agenda](../../../tests/test_agenda_binding53.py). O comando
+  recebido identifica uma opção entregue e omite as coordenadas já
+  publicadas. Verificar a projeção enviada ao segundo modelo, a inexistência
+  de visita nesse instante e, depois, o recibo e a visita gravada.
+  Uma contradição expressa não pode ser apagada pela expansão do ID.
+  Um novo ensaio com os modelos reais é necessário para avaliar a repetição
+  da autorização e a resolução da consulta.
+
+### Contraprovas após a atualização da orquestração
+
+Conferida a [revisão de 26/12](https://github.com/zazacknazzo/rj-studio-ai/blob/04de439756515f6472a013735ee9f3723f38539e/docs/orquestracao/proximos-passos.md#depois-da-amostra-i).
+A [jornada controlada](../../../tests/test_agenda_individual53.py) abriu
+uma pergunta com limite de quatrocentos reais por extenso. A simulação da
+decisão humana de R$ 395,50 não gerou contato. Quando a própria cliente
+retificou o teto para R$ 410, o segundo voto indicou a nova origem.
+A resposta capturada informou R$ 14,50 de saldo e a ficha guardou
+uma cotação de R$ 395,50. Dois turnos entregues, fila encerrada e nenhuma
+visita. A prova isolada passou em 12,31 s. Outras três contraprovas
+separam pessoa, serviço e esclarecimento sem fonte. A interpretação
+semântica de uma retificação continua a cargo dos modelos.
+
+Na Agenda, testar duas opções sem seleção, data contraditória, identificação
+expirada e [bloqueio do horário durante a auditoria](../../../tests/test_agenda_interruption53.py).
+A expansão de referências não substitui o julgamento de uma frase ambígua
+pelos modelos. Uma informação ausente em uma oferta antiga continua ausente.

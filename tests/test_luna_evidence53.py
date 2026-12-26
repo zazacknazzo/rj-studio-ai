@@ -422,3 +422,92 @@ def test_typed_measurement_inside_a_selected_description(monkeypatch, proposal, 
         assert row["field_updates"] == {"f1": proposal.split()[0]}
     else:
         assert data(wires["audit"])["field_unverified"][0]["field"] == "f1"
+
+
+@pytest.mark.parametrize("via_budget", [True, False])
+@pytest.mark.parametrize(
+    "source,ok",
+    [
+        ("até quatrocentos reais?", True),
+        ("R$ 400", True),
+        ("Meu teto é 400.", True),
+        ("quatrocentos reais e cinco centavos", False),
+        ("R$ 400,05", False),
+        ("1.400 reais", False),
+        ("400 g", False),
+        ("R$ 400,0", False),
+        ("R$ 1,400", False),
+        ("40%", False),
+    ],
+)
+def test_budget_requires_the_whole_amount_at_the_selected_source(source, ok, via_budget):
+    claim = vote("h0", claims=[("customer_amount", "h0")])
+    if via_budget:
+        claim["budget"] = dict(reference="h0", limit_cents=40000, roles=["limit"])
+    evidence = dict(customer="R$ 400.", h0=dict(role="user", content=source))
+    text = "Seu limite é R$ 400."
+    assert (dialogue.price_error(text, [], {"h0"}, claim, evidence) is None) == ok
+    evidence["h0"]["role"] = "assistant"
+    assert dialogue.price_error(text, [], {"h0"}, claim, evidence)
+
+
+@pytest.mark.parametrize("ref", ["customer", "h0"])
+def test_personal_amount_does_not_block_or_price_a_consultation(monkeypatch, ref):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    question = "Pode perguntar se dá para usar pigmento por até quatrocentos reais?"
+    event = measurement(None, kind="consultation", field=None, service="iris")
+    response = "Encaminhei a pergunta sobre o procedimento e o seu limite de R$ 400."
+    check = vote(
+        ref,
+        "consultation",
+        claims=[("customer_amount", ref), ("operation", "consultation")],
+        budget=dict(reference=ref, limit_cents=40000, roles=["limit"]),
+    )
+    row, calls = run(
+        reading("", events=[event], intake=None),
+        vote("customer"),
+        message=question if ref == "customer" else "Pode consultar sim. Tenho R$ 400.",
+        history=[dict(role="user", content=question)],
+        intake=True,
+        repair=dict(message=response, shown=[]),
+        again=check,
+    )
+    assert "consultation" in data(calls["reaudit"])
+    assert row["final"] == response and row["consultation"] and not row.get("quote")
+
+
+@pytest.mark.parametrize("subject,service", [("other", "iris"), ("self", "verb")])
+def test_equal_amount_is_not_authority_for_a_different_scope(monkeypatch, subject, service):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    release = dict(service="iris", question="Design?", answer="Individual.", cents=40000)
+    use = measurement(None, field=None, kind="use_decision", subject=subject, service=service)
+    row, calls = run(
+        reading("Ficou em R$ 400.", events=[use], groups=[[service]], intake=None),
+        vote("human_decision", claims=[("price", "human_decision")]),
+        facts=dict(FACTS, human_decision=release),
+        message="E os quatrocentos reais?",
+        intake=True,
+    )
+    assert list(calls) == ["generation"]
+    assert not row.get("quote") and not row.get("final")
+
+
+def test_uncertain_limit_can_be_clarified_without_moving_the_reference(monkeypatch):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    question = "Qual é o seu limite para o design?"
+    row, calls = run(
+        reading("Seu limite é R$ 400."),
+        vote(
+            "customer",
+            claims=[("customer_amount", "customer")],
+            budget=dict(reference="customer", limit_cents=40000, roles=["limit"]),
+        ),
+        history=[
+            dict(role="user", content="Minha mãe pode pagar quatrocentos reais na coloração.")
+        ],
+        message="Eu tenho outro orçamento para o design.",
+        repair=dict(message=question, shown=[]),
+        again=vote("customer"),
+    )
+    assert data(calls["correction"])["feedback"] and not row.get("quote")
+    assert row["final"] == question and not row.get("consultation")

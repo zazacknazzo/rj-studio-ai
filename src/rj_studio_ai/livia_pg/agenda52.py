@@ -92,7 +92,8 @@ próprias. visit é o id de visita existente para slots de remarcação, check_c
 ou check_confirm. Estes apenas consultam. A ação é da visita inteira.
 Só book/reschedule/cancel/confirm gravam, para self, com autorização atual
 inequívoca da opção inteira já entregue. Informe offer=id da opção em offers,
-services=[] (o servidor recupera os itens), condition=null e consent=customer.
+services=[] (o servidor vincula os itens, horários e profissionais antes da revisão),
+condition=null e consent=customer.
 O servidor vincula a entrada inteira.
 agenda.identity informa se já há identificação suficiente. Se name_required=false,
 a ficha já resolve a identificação. Não peça o nome de novo sem conflito real.
@@ -147,6 +148,48 @@ def _minute(value):
     if not (0 <= hours < 24 and 0 <= minutes < 60 and value == _clock(minute)):
         raise ValueError("invalid_clock")
     return minute
+
+
+def bind_offer(request, calendar):
+    """Expand only omitted coordinates of a delivered choice before plan review.
+
+    Keep every explicit constraint, identity and consent untouched. The write
+    still resolves the original command from the locked delivery journal.
+    """
+    if request.op not in WRITES or not request.offer or request.subject != "self":
+        return
+    matches = [o for o in calendar.get("offers", []) if o.get("id") == request.offer]
+    if len(matches) != 1:
+        return
+    offer = matches[0]
+    if offer.get("action") != request.op or offer.get("subject") == "other":
+        return
+    stages = offer.get("stages") or []
+    if not request.services and stages and all(stage.get("id") for stage in stages):
+        request.services = [stage["id"] for stage in stages]
+    if day := offer.get("day"):
+        if request.day is None:
+            request.day = day
+        if request.weekday is None:
+            request.weekday = date.fromisoformat(day).isoweekday()
+    if stages and request.start is None:
+        request.start = stages[0].get("at")
+    if request.visit is None:
+        request.visit = offer.get("visit")
+    if stages and not request.offsets and all(stage.get("at") for stage in stages):
+        origin = _minute(stages[0]["at"])
+        request.offsets = [_minute(stage["at"]) - origin for stage in stages]
+    # Previously delivered choices may predate public staff references.
+    # Never infer one from a display name.
+    if (
+        stages
+        and len(request.staff) in (0, len(stages))
+        and all(stage.get("staff") for stage in stages)
+    ):
+        request.staff = [
+            stage["staff"] if selected is None else selected
+            for stage, selected in zip(stages, request.staff or [None] * len(stages), strict=True)
+        ]
 
 
 def _validate_day(request, today):
@@ -211,6 +254,7 @@ class _Calendar(CaptureTurn):
                 service=item.get("name") or names[item["service"]],
                 at=_clock(item["start"]),
                 professional=staff[item["staff"]]["name"],
+                staff=_ref(staff[item["staff"]]),
             )
             for item in items
         ]
@@ -595,12 +639,17 @@ class _Calendar(CaptureTurn):
             # A status command intentionally carries no visit contents. Its target
             # is the exact owner-scoped visit and version checked by valid().
             items = cmd.get("items") or next(
-                v["items"]
-                for v in self.future
-                if v["id"] == cmd["id"] and v["version"] == cmd["version"]
+                (
+                    v["items"]
+                    for v in self.future
+                    if v["id"] == cmd.get("id") and v["version"] == cmd.get("version")
+                ),
+                None,
             )
+            if not items:
+                return dict(kind="expired")
             if len(items) != len(request.staff) or any(
-                value is not None and staff[i["staff"]] != value
+                value is not None and staff.get(i["staff"]) != value
                 for i, value in zip(items, request.staff, strict=True)
             ):
                 return dict(kind="scope")

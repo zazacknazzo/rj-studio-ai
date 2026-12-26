@@ -334,3 +334,45 @@ Manter em aberto o aceite humano e a decisão de virada do salão.
     git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py
     LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py
+
+## CP15 · orçamento da cliente e aceite por referência à oferta
+
+Ponta anterior 7b7777c56869f544e46856f292e79dafbde850a7, 0/0.
+[CI anterior](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51899321170).
+A [comparação I](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085031283)
+passa a regressão. Atualização da main 04de439 verificada. D32 e os critérios
+novos estão refletidos nas [contraprovas](../evidence/53/README.md) e na
+[decisão](../decisions/0049-recepcao.md). Sem alteração na branch de controle.
+No Mac conferidos CP14, 8 visitas e zero entradas ou tokens pessoais.
+
+Com os modelos programados, 8 falhas em 22 provas monetárias antes da
+correção. A expansão inicial da oferta presumiu dia e hora em duas provas
+antigas. Corrigida a projeção parcial e preservados os dois testes.
+334 aprovações na seleção rápida e 82 exclusões por ambiente PG ou workerd.
+A prova adicional de consulta e saldo no PostgreSQL passou em 12,31 s.
+A seleção de sete provas da oferta passou em blocos, além de duas jornadas
+da Agenda da #52. Verificar a seleção conjunta no SHA publicado.
+Ruff, formato e diff conferidos.
+
+Até I somam-se 781 chamadas, R$ 81,573888 de reserva, R$ 4,555452
+estimados pelos tokens. [Extensão única](https://github.com/zazacknazzo/rj-studio-ai/blob/04de439756515f6472a013735ee9f3723f38539e/docs/orquestracao/operacao.md#ensaios-da-53)
+de até 240 chamadas e R$ 25,07 na conta de teste. Tetos acumulados
+1.040 e R$ 108,63. Manter D da #52 intacta. Manifestos privados
+reservados antes da correção, SHA-256 e limite de chamadas por lote
+
+- L · regressão decimal · 16 · c016f5dc366061ff450689970ab4a0cc3abdaf2e23d46521165fcfb3ca2ff488
+- N · regressão de I · 40 · c20de5d91887086d1b668b1f502d9fb62a5a9e94f1ad8b8200c2f917c10064b4
+- M · inédita pareada, quatro objetivos e duas repetições · 160 · 5a9766e7fa4e4281af24e5f99a9faa81a02475d49bb04101d8ab8e60730527dc
+
+Publicar os resultados no [PR 50](https://github.com/zazacknazzo/rj-studio-ai/pull/50)
+sem trocar o SHA apenas para atualizar o relato. Incluir as falhas, as
+exclusões, o consumo conciliado e a CI. Verificar novamente o SHA instalado,
+a reabertura, as duas avaliações humanas pendentes e os três pareceres.
+Não confundir a repetição de um aceite com a repetição de uma jornada.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    git rev-list --left-right --count 'HEAD...@{u}'
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_luna* tests/test_eval53.py
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py
+    LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py

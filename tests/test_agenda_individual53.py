@@ -230,3 +230,64 @@ def test_withdraw_technical_question_stops_decision_without_appointment_or_field
         assert c.post("/api/tasks", json=stale).status_code == 409
         assert not d.agenda()["visits"]
         assert not d.post("inspection", conversation=ref)["tasks"]
+
+
+def test_consultation_cap_is_never_a_quote_and_can_be_corrected(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path("checks/livia").resolve()))
+    from catalog52 import configure
+
+    root = tmp_path / "budget"
+    pair = Pair(monkeypatch)
+    with client(root) as c:
+        key = configure(root, c, secrets.token_urlsafe(20))
+        d = Reception(c)
+        d.store = c.app.state.pumps[key].store
+        question = "Pode consultar as luzes nas pontas por até quatrocentos reais?"
+        task = "É possível fazer luzes só nas pontas? Qual o orçamento?"
+        pair.plan = reading(agenda=None, events=[event("consultation", question, "luzes", task)])
+        pair.reply = "Encaminhei a dúvida, incluindo o limite de R$ 400."
+        pair.override[4] = vote(
+            "customer",
+            "consultation",
+            claims=[("operation", "consultation"), ("customer_amount", "customer")],
+            budget=dict(reference="customer", limit_cents=40000, roles=["limit"]),
+        )
+        ref, reply = d.send(question)
+        assert reply == pair.reply and len(accepted(d)) == 1
+        assert not trace(d)[-1][0].get("quote")
+        (item,) = [t for t in d.state()["queue"]["items"] if t["kind"] == "technical"]
+        assert item["status"] == "open" and item["action"] == task
+        d.post(
+            "tasks",
+            key=uuid4().hex,
+            op="answer",
+            id=item["id"],
+            version=item["version"],
+            answer="Só nas pontas e mediante avaliação presencial.",
+            cents=39550,
+        )
+        assert len(accepted(d)) == 1
+        pair.calls.clear()
+        pair.override.clear()
+        new_limit = "Corrigindo, eu tenho R$ 410. Quanto sobra pra mim?"
+        pair.plan = reading(
+            "Só nas pontas e mediante avaliação, a proposta é R$ 395,50. Sobram R$ 14,50.",
+            agenda=None,
+            groups=[["luzes"]],
+            events=[event("use_decision", new_limit, "luzes")],
+        )
+        pair.override[2] = vote(
+            "prices",
+            "customer",
+            "human_decision",
+            claims=[("price", "prices"), ("customer_amount", "customer")],
+            budget=dict(reference="customer", limit_cents=41000, roles=["price", "balance"]),
+        )
+        _, reply = d.send(new_limit, ref)
+        assert reply == pair.plan["message"] and len(accepted(d)) == 2
+        assert not d.agenda()["visits"]
+        record = d.post("inspection", conversation=ref)
+        assert not record["tasks"]
+        (lead,) = record["leads"]
+        assert (lead["name"], lead["stage"], lead["cents"]) == ("Luzes", "quoted", 39550)
+        assert trace(d)[-1][0]["quote_binding"]["individual"] == {"luzes": 39550}

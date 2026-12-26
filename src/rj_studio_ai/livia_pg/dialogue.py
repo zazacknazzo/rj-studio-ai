@@ -13,7 +13,7 @@ from rj_studio_ai.generation import GenerationFailure, GenerationTimeout
 
 from . import agenda52, crm52, team_review
 from .luna import Record, elapsed, encode, local_clock, meter, request
-from .money import _NUMBER, _cents, amounts
+from .money import amounts, source_amounts
 from .quote_proof import _index, _quote_rows
 
 
@@ -629,23 +629,26 @@ def _check(raw, sources, *, social=False):
     return vote.model_dump(), refs
 
 
+def customer_amounts(evidence, key):
+    """Keep the selected speaker and turn. Never borrow proof from another turn."""
+    source = evidence.get(key)
+    if key == "customer" and isinstance(source, str):
+        return source_amounts(source)
+    if (
+        key.startswith("h")
+        and key[1:].isdigit()
+        and isinstance(source, dict)
+        and source.get("role") == "user"
+    ):
+        return source_amounts(source["content"])
+    return set()
+
+
 def declared_limits(vote, evidence, actual):
-    # Only the verifier declares ownership of a number. Compare currency literals to
-    # the referenced customer turn, never resolve which numbers a customer intended.
     for claim in vote["claims"]:
-        if claim["category"] != "customer_amount":
-            continue
-        for key in claim["references"]:
-            value = evidence.get(key)
-            if key == "customer":
-                body = value
-            elif key.startswith("h") and isinstance(value, dict) and value.get("role") == "user":
-                body = value["content"]
-            else:
-                continue
-            for amount in _NUMBER.finditer(body):
-                if _cents(amount) in actual:
-                    yield _cents(amount)
+        if claim["category"] == "customer_amount":
+            for key in claim["references"]:
+                yield from customer_amounts(evidence, key).intersection(actual)
 
 
 def price_keys(refs, context):
@@ -784,22 +787,9 @@ def price_error(proposal, prices, refs, vote, evidence):
         # The auditor supplies the roles and the source of the customer's amount.
         # Only server-verified commercial components reach quote storage.
         bound = Budget.model_validate(budget)
-        turn = evidence.get(bound.reference)
-        if bound.reference == "customer":
-            body = turn
-        elif (
-            bound.reference.startswith("h")
-            and isinstance(turn, dict)
-            and turn.get("role") == "user"
-        ):
-            body = turn.get("content")
-        else:
-            body = None
         limit = bound.limit_cents
-        if (
-            not body
-            or len(actual) != len(bound.roles)
-            or limit not in {_cents(m) for m in _NUMBER.finditer(body)}
+        if len(actual) != len(bound.roles) or limit not in customer_amounts(
+            evidence, bound.reference
         ):
             return "Confira a origem e o valor do limite da cliente."
         commercial = []
@@ -869,11 +859,8 @@ def bind_selection(plan, context, message):
     if request.consent == "customer":
         request.consent = message
     request.services = expand(request.services, choices)
-    if job and job.op in agenda52.WRITES and job.offer and not job.services:
-        for offer in context["agenda"].get("offers", []):
-            if offer["id"] == job.offer and offer["action"] == job.op:
-                job.services = [stage["id"] for stage in offer["stages"]]
-                break
+    if job and job.op in agenda52.WRITES and job.offer:
+        agenda52.bind_offer(job, context["agenda"])
     if not job or job.op != "slots" or job.subject != "self" or job.condition is not None:
         return
     agenda52.validate_scope(plan.events, "book", job.services)

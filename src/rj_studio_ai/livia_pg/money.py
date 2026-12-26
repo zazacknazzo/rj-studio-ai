@@ -201,3 +201,20 @@ def money(text):
 def amounts(text):
     found = money(text)
     return None if found is None else [m.cents for m in found]
+
+
+def source_amounts(text):
+    """Check a verifier-selected customer turn with the same BRL parser as a reply."""
+    normalized = _plain(text)
+    found = money(normalized)
+    if found is None:
+        return set()
+    if found:
+        return {value.cents for value in found}
+    # With no marked currency, keep support for a bare figure. Never use a
+    # measurement, calendar value or suffix of an invalid decimal as a limit.
+    return {
+        _cents(token)
+        for token in unassigned_numbers(normalized, [], ())
+        if token[1] and not re.search(r"(?:\d[.,]|[-−])$", normalized[: token.start()])
+    }
