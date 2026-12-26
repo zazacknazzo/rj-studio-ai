@@ -31,3 +31,18 @@ agenda oficial. Demais frentes em implementação fora deste checkpoint.
     npm ci --prefix infra/waha-authority
     npm test --prefix infra/waha-authority
     .venv/bin/python -m pytest -q tests/test_luna_context53.py tests/test_luna_evidence53.py
+
+## CP2 · acesso da equipe · 26/12/2026
+
+[PR #55](https://github.com/zazacknazzo/rj-studio-ai/pull/55), CP1 b215ba9
+publicado e conferido. Conta sem senha inicial utilizável, e-mail por
+SMTP/TLS, segundo fator TOTP, controle por pessoa, revogação e sinal
+de congelamento da equipe. O GET condicional da grade volta a verificar
+o acesso e o conteúdo. Ensaios dos especialistas no PostgreSQL descartável,
+quatro casos online e dois da entrada manual, três de turno, verificação
+condicional da grade e carga com três sessões. Sem contato externo.
+Pendente ensaio de navegador, entrega do e-mail em caixa externa, pacote
+Linux e restauração, uso em aparelho físico e aceites de transição.
+As alterações do canal na aplicação continuam fora deste CP.
+
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=<porta_descartável> .venv/bin/python -m pytest -ra tests/test_agenda_online54.py tests/test_turno54*.py

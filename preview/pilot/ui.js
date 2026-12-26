@@ -77,9 +77,10 @@ function verify() {
   }
 }
 
-export async function request(path, body) {
+export async function request(path, body, poll) {
   verify();
   const headers = { "Content-Type": "application/json" };
+  if (poll?.tag) headers["If-None-Match"] = poll.tag;
   if (ticket) headers.Authorization = "Bearer " + ticket;
   const response = await fetch("/api/" + path, {
     method: body ? "POST" : "GET",
@@ -89,6 +90,10 @@ export async function request(path, body) {
     redirect: "error",
     signal: AbortSignal.timeout(path === "real/inbox/suggest" ? 30000 : 12000),
   });
+  if (poll?.tag && response.status === 304 && response.headers.get("ETag") === poll.tag) {
+    verify();
+    return { unchanged: true };
+  }
   const data = await response.json().catch(() => null);
   verify();
   if (!response.ok) {
@@ -99,7 +104,7 @@ export async function request(path, body) {
     if (path === "agenda") error.conflict = data?.detail;
     throw error;
   }
-  return data;
+  return poll ? { data, tag: response.headers.get("ETag") } : data;
 }
 
 export function explain(error) {
@@ -110,6 +115,7 @@ export function explain(error) {
       409: "Houve uma alteração. Confira a versão mais recente antes de salvar.",
       413: "O conteúdo ficou muito extenso. Reduza o texto e tente de novo.",
       422: "Revise os campos e tente novamente.",
+      423: "Alterações em pausa. Procure a gerência.",
       429: "Muitas tentativas. Aguarde alguns minutos.",
     }[error.message] ||
     "Não foi possível confirmar a ação. Verifique sua conexão e confira os dados antes de tentar de novo."

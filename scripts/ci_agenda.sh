@@ -17,7 +17,7 @@ PY
 mkdir -p work
 "$python" -m pytest --junitxml=work/agenda.xml -ra \
   tests/test_integracao49.py tests/test_catalog52.py tests/test_crm52.py tests/test_crm.py tests/test_care_tasks.py tests/test_memory*.py \
-  tests/test_agenda*.py tests/test_luna_*.py \
+  tests/test_agenda*.py tests/test_luna_*.py tests/test_turno54*.py \
   tests/test_pg_turn.py tests/test_pg_product.py tests/test_pg_catalog.py
 "$python" - <<'PY'
 from xml.etree import ElementTree

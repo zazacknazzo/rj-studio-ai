@@ -1,0 +1,231 @@
+"""Dedicated staff service. Only disposable PostgreSQL, reserved addresses and fake mail."""
+
+import os
+import secrets
+import ssl
+from contextlib import contextmanager
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+pytest.importorskip("psycopg")
+pytest.importorskip("pyotp")
+import pyotp
+import test_agenda_team53 as team
+from test_agenda_pg import MANAGER, appointment, get, post
+
+from rj_studio_ai.livia_pg import app, online_access
+
+fresh = team.fresh
+pytestmark = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="disposable PG only")
+ORIGIN = "https://agenda.example.test"
+ADMIN = "admin@agenda.test"
+HEADERS = {"Origin": ORIGIN, "X-Forwarded-Proto": "https"}
+
+
+def configuration():
+    return online_access.Config(
+        origin=ORIGIN,
+        admin=ADMIN,
+        company="Figueira",
+        smtp_user="user",
+        smtp_password=secrets.token_hex(),
+        smtp_host="smtp.example.test",
+        smtp_port=587,
+        smtp_from="no-reply@agenda.test",
+        mfa_key=secrets.token_hex(32),
+    )
+
+
+@contextmanager
+def served(root, config, initialize=False):
+    application = app.create_app(
+        root, team=True, origin=ORIGIN, online=config, initialize=initialize
+    )
+    with TestClient(application, base_url=ORIGIN, headers=HEADERS) as c:
+        yield c
+
+
+def enrolled(c, email, code):
+    password = secrets.token_urlsafe(24)
+    form = dict(email=email, password=password)
+    data = dict(form, code=code)
+    c.post("/api/reset", json=data).raise_for_status()
+    assert c.post("/api/reset", json=data).status_code == 400
+    challenge = c.post("/api/login", json=form).json()
+    assert challenge["challenge"] == "enroll" and "token" not in challenge
+    otp = pyotp.TOTP(challenge["secret"])
+    form["otp"] = otp.now()
+    ticket = c.post("/api/login", json=form).json()["token"]
+    assert c.post("/api/login", json=form).status_code == 401
+    c.headers["Authorization"] = "Bearer " + ticket
+    return otp, form, ticket
+
+
+@pytest.fixture
+def mailbox(monkeypatch):
+    inbox = {}
+
+    def deliver(self, email, code, *, invitation):
+        inbox[email] = (code, invitation)
+
+    monkeypatch.setattr(online_access.Config, "send", deliver)
+    return inbox
+
+
+def start(c, mailbox):
+    c.post("/api/forgot", json={"email": ADMIN}).raise_for_status()
+    assert not mailbox[ADMIN][1]
+    return enrolled(c, ADMIN, mailbox[ADMIN][0])
+
+
+def test_private_site_tls_bound_replay_safe_and_restart(fresh, monkeypatch, mailbox):
+    root, config = fresh("online"), configuration()
+    with served(root, config, True) as c:
+        assert not mailbox
+        assert c.get("/health").status_code == 200
+        assert not (root / "admin.txt").exists() and not (root / "mail").exists()
+        assert c.get("/api/context").json() == dict(
+            team=True,
+            mode="team",
+            online=True,
+            recovery="mail",
+            inbox=None,
+            capture=False,
+        )
+        assert c.get("/api/context", headers={"Host": "other.test"}).status_code == 403
+        assert c.get("/health", headers={"X-Forwarded-Proto": "http"}).status_code == 403
+        assert c.get("/laboratorio.html").status_code == 404
+        assert c.get("/api/agenda").status_code == 401
+        assert (
+            c.post(
+                "/api/forgot", json={"email": ADMIN}, headers={"Origin": "https://other.test"}
+            ).status_code
+            == 403
+        )
+        assert c.post("/api/forgot", json={"email": "missing@agenda.test"}).json() == {"ok": True}
+        assert not mailbox
+        _, _, admin = start(c, mailbox)
+        assert (
+            c.post(
+                "/api/admin/company", json=dict(name="Demo", limit=30, paused=True, summary=True)
+            ).status_code
+            == 403
+        )
+        result = c.get("/api/admin").json()
+        assert result["online"] and not result["users"]
+        (company,) = result["companies"]
+        data = dict(company=company["key"], email=MANAGER, role="operator", active=True)
+        assert (
+            c.post("/api/admin/user", json=dict(data, password=secrets.token_hex())).status_code
+            == 403
+        )
+        assert c.post("/api/admin/user", json=data).json() == dict(ok=True, invited=True)
+        assert mailbox[MANAGER][1]
+        appoint = dict(company=data["company"], email=MANAGER)
+        assert c.post("/api/admin/manager", json=appoint).status_code == 403
+        _, _, manager = enrolled(c, MANAGER, mailbox[MANAGER][0])
+        c.headers["Authorization"] = "Bearer " + admin
+        c.post("/api/admin/manager", json=appoint).raise_for_status()
+        users = {}
+        for email in (team.DESK, team.PRO):
+            c.headers["Authorization"] = "Bearer " + admin
+            c.post("/api/admin/user", json=dict(data, email=email)).raise_for_status()
+            _, _, users[email] = enrolled(c, email, mailbox[email][0])
+        c.headers["Authorization"] = "Bearer " + manager
+        assert not get(c)["visits"]
+        assert c.get("/api/admin").status_code == 403
+        assert c.post("/api/automation", json=dict(paused=False, admission="x")).status_code in (
+            403,
+            422,
+        )
+        monkeypatch.setattr(team, "login", lambda *a: None)
+        hair, _, day = team.setup(c, {MANAGER: None})
+        (root / "FREEZE").touch()
+        post(c, "visit", expected=423, day=day, **appointment(hair, 600))
+        assert not get(c)["visits"]
+        (root / "FREEZE").unlink()
+        post(c, "visit", day=day, **appointment(hair, 600))
+        assert len(get(c)["visits"]) == 1
+        c.headers["Authorization"] = "Bearer " + users[team.PRO]
+        assert not get(c)["visits"]
+        assert c.get("/api/crm").status_code == 403
+        c.headers["Authorization"] = "Bearer " + users[team.DESK]
+        assert len(get(c)["visits"]) == 1
+        assert c.get("/api/crm").status_code == 200
+        c.headers["Authorization"] = "Bearer " + admin
+        user = next(u for u in c.get("/api/admin").json()["users"] if u["email"] == MANAGER)
+        assert user["verified"]
+        c.post(
+            "/api/admin/user", json=dict(data, revision=user["revision"], active=False)
+        ).raise_for_status()
+        assert (
+            c.get("/api/agenda", headers={"Authorization": "Bearer " + manager}).status_code == 401
+        )
+    with pytest.raises(ValueError):
+        app.create_app(root, team=True, capture=True)
+    with served(root, config, True) as c:
+        assert c.get("/api/me", headers={"Authorization": "Bearer " + admin}).status_code == 401
+        assert c.get("/health").status_code == 200
+    monkeypatch.setattr(app, "provision_db", lambda *a: pytest.fail("runtime used migration owner"))
+    with served(root, config) as c:
+        assert c.get("/health").status_code == 200
+        (pump,) = c.app.state.pumps.values()
+        assert pump.store.manual_only and not pump.store.local_capture
+        pump.store.close()
+        assert c.get("/health").status_code == 503
+
+
+def test_recovery_requires_verified_mail_and_preserves_confirmed_factor(
+    fresh, monkeypatch, mailbox
+):
+    root, config = fresh("online"), configuration()
+    with served(root, config, True) as c:
+        _, previous, _ = start(c, mailbox)
+        c.post("/api/forgot", json={"email": ADMIN}).raise_for_status()
+        form = dict(email=ADMIN, password=secrets.token_urlsafe(24))
+        c.post("/api/reset", json=dict(form, code=mailbox[ADMIN][0])).raise_for_status()
+        assert c.get("/api/me").status_code == 401
+        assert c.post("/api/login", json=form).json() == {"challenge": "otp"}
+        assert c.post("/api/login", json=previous).status_code == 401
+
+        def failed(*args, **kwargs):
+            raise OSError("smtp")
+
+        monkeypatch.setattr(online_access.Config, "send", failed)
+        assert c.post("/api/forgot", json={"email": ADMIN}).json() == {"ok": True}
+        with c.app.state.accounts._connect() as db:
+            assert db.execute("SELECT reset_hash FROM accounts").fetchone()["reset_hash"] is None
+        c.app.state.accounts.revoke_factor(ADMIN)
+        assert c.post("/api/login", json=form).status_code == 401
+
+
+@pytest.mark.parametrize("port", [465, 587])
+def test_mail_auth_only_after_validated_tls(port, monkeypatch):
+    config = configuration().model_copy(update={"smtp_port": port})
+    calls = []
+
+    @contextmanager
+    def server(host, p, **kw):
+        assert host == config.smtp_host and p == port
+
+        def tls(context):
+            assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+            calls.append("tls")
+
+        if port == 465:
+            tls(kw["context"])
+
+        def send(message):
+            assert message["To"] == ADMIN and ORIGIN in message.get_content()
+            calls.append("send")
+
+        yield SimpleNamespace(
+            starttls=tls, login=lambda *a: calls.append("login"), send_message=send
+        )
+
+    monkeypatch.setattr(online_access.smtplib, "SMTP_SSL", server)
+    monkeypatch.setattr(online_access.smtplib, "SMTP", server)
+    config.send(ADMIN, secrets.token_urlsafe(24), invitation=False)
+    assert calls == ["tls", "login", "send"]
