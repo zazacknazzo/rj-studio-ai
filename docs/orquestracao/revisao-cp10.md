@@ -2,9 +2,9 @@
 
 [Estado](estado.md) · [Missão #54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [D35 a D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57) · [Documentação do executor](https://github.com/zazacknazzo/rj-studio-ai/pull/56) · [Inteligência](https://github.com/zazacknazzo/rj-studio-ai/pull/57)
 
-**26/12/2026 · parecer do orquestrador.** A correção passou na reprodução isolada. Segundo o registro do executor, o WhatsApp pessoal continua pausado no CP7. O CP10 ainda precisa de prova no aparelho e de avaliação livre com os dois Lunas reais. A D37 mantém a produção suspensa, a interface preservada e o Salon Soft como agenda oficial. Não contratar, instalar, importar, convidar ou reativar o canal com base neste parecer.
+**26/12/2026 · parecer inicial do orquestrador.** A correção de concorrência passou na reprodução isolada. A primeira sessão no CP7 já estava encerrada nessa etapa. A D37 mantém a produção suspensa, a interface preservada e o Salon Soft como agenda oficial. Não contratar, instalar, importar, convidar ou reativar o canal com base neste parecer.
 
-**Avaliação posterior no WhatsApp.** O proprietário reprovou a naturalidade e a condução comercial. A conversa apresentada não identifica a revisão instalada. [Diferença reproduzida entre a voz de ensaio e o perfil do RJ](atendimento.md#avaliação-privada-de-2612). Não inferir a situação atual do canal a partir da primeira sessão.
+**Avaliação posterior no WhatsApp.** O proprietário reprovou a naturalidade e a condução comercial. O executor identificou as duas revisões dos ensaios. [Falhas de reserva no CP10 e CP11](reserva-cp11.md). [Diferença reproduzida entre a voz de ensaio e o perfil do RJ](atendimento.md#avaliação-privada-de-2612). Não inferir a situação atual do canal a partir da primeira sessão.
 
 ## O que a reprodução demonstra
 
