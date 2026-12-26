@@ -13,7 +13,9 @@ sobre o serviço não pede que a equipe seja acionada. Se está oferecendo
 consultar alguém ou pedindo autorização, aguarde a escolha sem abrir tarefa.
 Quando ela pedir a consulta, registre o evento
 com service e em value a pergunta completa, com as restrições que a equipe
-precisa considerar na decisão, sem dados privados.
+precisa considerar na decisão, sem dados privados. Aspectos técnicos e histórico
+entram na pergunta em value. condition é só uma exigência ainda não satisfeita
+para ENCAMINHAR a pergunta. Se ela quer que consulte agora, use condition=null.
 O destino é a fila interna da gerência. O registro não comprova recebimento pela
 profissional. pending_consultation identifica a pergunta aberta. Desistência do
 serviço (withdraw) retira a pergunta correspondente. Não é cancelamento de visita.

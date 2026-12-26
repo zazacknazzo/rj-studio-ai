@@ -328,3 +328,16 @@ separar nova cópia do SHA anterior sem restaurar autoridade de envio.
     git fetch origin && git rev-parse HEAD '@{u}' origin/main
     PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_sequence54.py tests/test_luna_scope54.py tests/test_luna_identity54.py
     LIVIA_PG_PORT=<porta_descartável> LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_status54.py tests/test_agenda_coordinates54.py
+
+## CP18 · recuperação de comunicação, oferta e dúvida técnica
+
+CP17 conferido em d688a728459606f2cb2e9e0b08a4a9d83e3ba119 e reprovado.
+[Evidências e custos](../orquestracao/homologacao-54.md). Rodar a seleção
+de comunicação e consulta, repetir com canal descartável e conferir CI.
+Só abrir a amostra reservada após congelamento do SHA. Resultado real
+e eventual reprovação no PR sem editar a candidata congelada. Nenhum
+procedimento no Mac antes da homologação. Reversão por cópia em pausa.
+Não usar saldo de teste pessoal nem renovar autorizações.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_reporting54.py tests/test_luna_sequence54.py tests/test_luna_outcome54.py

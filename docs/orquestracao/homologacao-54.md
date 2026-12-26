@@ -87,3 +87,15 @@ Foram 57 leituras, 36 continuações e 87 auditorias. Mediana de 12,7 s e P95 de
 A auditoria de uma escrita interrompida discrimina cada mensagem, inclusive a última. Um conflito ou incerteza impede o efeito. Uma atribuição histórica errada só pode apontar para outra fala de cliente que o autor citou, com as proteções de origem e prazo. Sem ação ou eventos, o eco comprovado do mesmo nome já vinculado não renova sua declaração. A remarcação usa as cobranças da visita comprovada e só fornece o cálculo incidental se todos os preços fixos coincidirem. A busca explicita os limites usados e o intervalo da visita.
 
 Essas mudanças não flexibilizam uma negativa de operação. A origem e o aceite continuam necessários. Repetir no canal com nova cópia limpa, manter as falhas e a amostra independente separadas e documentar o resultado pelo SHA congelado antes de qualquer transferência ao Mac.
+
+## CP17 reprovado · d688a72
+
+Sete jornadas dirigidas, 24 de 25 turnos, 31 mensagens e seis reentregas. Quatro interrupções atingidas, 23 saídas. As cinco reservas e a transferência constaram na base e no painel. A consulta hipotética conservou a visita. Um novo limite de saída recebeu oferta viável, sem reserva indevida. O total da visita transferida foi integrado à prova.
+
+Quatro das sete passaram na avaliação comercial independente. Uma consulta à equipe parou porque a condição técnica do serviço foi atribuída à autorização do encaminhamento. Outra jornada só fechou depois que a cliente retomou por iniciativa própria uma reserva que ficou sem próximo passo. Na interrupção após gravação, a cliente recebeu o horário e depois o estado da visita, mas a resposta à despedida repetiu a informação e a operação não foi atestada como comunicada. O painel manteve corretamente a pendência por falta dessa comprovação.
+
+90 chamadas com métrica, 28 leituras, 19 continuações e 43 auditorias, 375.419 tokens de entrada e 24.253 de saída. Mediana de 11,6 s e P95 de 20,4 s. R$ 9,400320 reservados e R$ 0,624552 estimados. Acumulado de 771 chamadas, R$ 80,529408 de reserva e R$ 5,191188 estimados nas 768 com métrica.
+
+## CP18 · contrato de comunicação
+
+A origem do alerta continua sendo o recibo da operação. O autor e o auditor recebem orientação específica se a execução ainda não foi comunicada. A descrição de um estado não equivale à comprovação da operação. Uma proposta aprovada que só precise vincular opções pode manter a fala após nova revisão. A consulta técnica distingue restrições do serviço da autorização de encaminhar a pergunta. Pedido condicionado isolado não abre tarefa nem silencia automaticamente o atendimento. Provas reais e CI ainda necessárias. A amostra inédita não foi aberta para preparar essas correções.

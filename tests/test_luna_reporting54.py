@@ -1,0 +1,76 @@
+"""An unsent receipt and an incomplete slot attachment are different recoveries."""
+
+import pytest
+from test_luna_identity54 import Capture
+from test_luna_review52 import data, reading, run, vote
+
+from rj_studio_ai.livia_pg import dialogue
+
+
+@pytest.fixture(autouse=True)
+def contextual(monkeypatch):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_repair_can_preserve_a_verified_invitation_only_after_audit(approved):
+    draft = "Quer que eu reserve o primeiro horário?"
+    board = Capture()
+    check = vote("agenda", claims=[("appointment_slot", "agenda")])
+    row, calls = run(
+        reading(draft, agenda=None),
+        check,
+        tools=board,
+        repair=dict(message=draft, shown=["xy1"]),
+        again=check if approved else vote("agenda", issue="Oferta incorreta."),
+    )
+    assert data(calls["correction"])["bind_offers"]
+    assert data(calls["correction"])["draft"] == draft
+    assert "bind_offers" not in data(calls["reaudit"])
+    assert bool(row["final"]) == approved and not board.calls
+
+
+@pytest.mark.parametrize("reported", [True, False])
+def test_pending_report_uses_the_prior_receipt_without_writing(reported):
+    class Existing(Capture):
+        def run(self, method, *args):
+            info = super().run(method, *args)
+            if method == dialogue.agenda52.context:
+                info["last_operation"] = dict(completed="book", receipt_reported=reported)
+            return info
+
+    board = Existing()
+    row, calls = run(
+        reading("Eu já reservei.", agenda=None),
+        vote("agenda", claims=[("operation", "agenda")], booking_claim="book"),
+        tools=board,
+    )
+    assert row["final"] and not board.calls
+    assert ("precisa\nser comunicada" in calls["generation"]["instructions"]) != reported
+    assert ("sem comunicação" in calls["audit"]["instructions"]) != reported
+
+
+def test_conditional_team_request_can_be_clarified_without_creating_a_task():
+    question = dict(
+        kind="consultation",
+        service="iris",
+        value="Ela avalia?",
+        condition="após o aceite",
+        subject="self",
+        when=None,
+        field=None,
+    )
+    row, calls = run(
+        reading("Vou enviar.", intake=None, events=[question]),
+        vote("customer"),
+        message="Se eu decidir, pode perguntar.",
+        intake=True,
+        repair=dict(message="Quer que eu aguarde?", shown=[]),
+        again=vote("customer"),
+    )
+    assert row["final"] == "Quer que eu aguarde?"
+    assert not row.get("consultation") and not row["events"]
+    assert row["reading"]["events"][0]["condition"] == "após o aceite"
+    for stage in ["audit", "correction", "reaudit"]:
+        payload = data(calls[stage])
+        assert payload["consultation_deferred"] and not payload.get("consultation")
