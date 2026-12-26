@@ -1,4 +1,4 @@
-# Próximos passos · [D37 e teste do CP10](revisao-cp10.md) · produção suspensa
+# Próximos passos · [Avaliar a voz da Lívia](atendimento.md#avaliação-privada-de-2612) · produção suspensa pela D37
 
 [Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D34](decisoes.md) · [Riscos e controles](operacao.md)
 

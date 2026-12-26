@@ -1,6 +1,6 @@
 # Estado da Lívia em 26/12/2026
 
-> **Atualização posterior ao plano da #54 · [D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Só inteligência e testes. A implantação da Agenda está suspensa. A sessão no CP7 terminou e o CP10 continua em homologação. [Reprodução independente e próximo teste](revisao-cp10.md).
+> **Atualização posterior ao plano da #54 · [D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Só inteligência e testes. A implantação da Agenda está suspensa. A sessão original no CP7 terminou. O proprietário [reprovou a naturalidade e a condução comercial](atendimento.md#avaliação-privada-de-2612) em avaliação posterior. Verificar a voz ativa antes de atribuir o resultado a uma revisão. [Teste de continuidade](revisao-cp10.md).
 
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)
 

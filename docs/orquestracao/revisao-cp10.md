@@ -4,6 +4,8 @@
 
 **26/12/2026 · parecer do orquestrador.** A correção passou na reprodução isolada. Segundo o registro do executor, o WhatsApp pessoal continua pausado no CP7. O CP10 ainda precisa de prova no aparelho e de avaliação livre com os dois Lunas reais. A D37 mantém a produção suspensa, a interface preservada e o Salon Soft como agenda oficial. Não contratar, instalar, importar, convidar ou reativar o canal com base neste parecer.
 
+**Avaliação posterior no WhatsApp.** O proprietário reprovou a naturalidade e a condução comercial. A conversa apresentada não identifica a revisão instalada. [Diferença reproduzida entre a voz de ensaio e o perfil do RJ](atendimento.md#avaliação-privada-de-2612). Não inferir a situação atual do canal a partir da primeira sessão.
+
 ## O que a reprodução demonstra
 
 Comparei a função de leitura da autorização no [CP7](https://github.com/zazacknazzo/rj-studio-ai/blob/79acc44ab2cb21b56592061e74f4951eb4f69f51/src/rj_studio_ai/livia_pg/owner_session.py#L115-L126) e no [CP10](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/src/rj_studio_ai/livia_pg/owner_session.py#L115-L128). Ao reconstruir o histórico, o sistema parte de uma pausa provisória. A leitura antecipada podia encerrar uma autorização válida.

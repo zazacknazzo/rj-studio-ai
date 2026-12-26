@@ -1,6 +1,6 @@
 # Orquestração da Lívia
 
-> **#54 · 26/12/2026 · [D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Produção suspensa. Preservar a interface e o Salon Soft. O WhatsApp pessoal está pausado. Retomar pela [revisão do CP10](revisao-cp10.md).
+> **#54 · 26/12/2026 · [D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Produção suspensa. Preservar a interface e o Salon Soft. Retomar pela [avaliação da voz no WhatsApp](atendimento.md#avaliação-privada-de-2612) e pela [revisão do CP10](revisao-cp10.md). Conferir o estado do canal em privado.
 
 **Comece pelo [estado atual](estado.md) e pelos [próximos passos](proximos-passos.md).** Confira as pontas remotas antes de dar um parecer. Se estiver numa branch antiga, leia a [versão desta pasta em main](https://github.com/zazacknazzo/rj-studio-ai/tree/main/docs/orquestracao).
 

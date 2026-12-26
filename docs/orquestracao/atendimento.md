@@ -27,6 +27,28 @@ Em 23/12/2026, ao comparar o [primeiro turno de “Receio de fazer luzes”](htt
 
 Na avaliação de naturalidade, verificar se as perguntas ajudam aquela cliente. O número de perguntas e o tamanho da resposta, isoladamente, não justificam uma penalidade. A preferência vale para essa comparação. O motivo da escolha ficou em aberto.
 
+### Avaliação privada de 26/12
+
+**Avaliação do proprietário.** Naturalidade e condução comercial reprovadas na conversa apresentada. O atendimento acompanhou um pedido em várias mensagens e ofereceu horários compreensíveis. Em outros momentos, explicou limitações internas, repetiu detalhes sem usá-los e deixou a cliente conduzir a venda. Esta é uma avaliação da experiência recebida. A revisão e o perfil daquela sessão ainda precisam de conferência privada. Preservar a conversa fora do repositório.
+
+**Critério editorial.** Uma boa recepcionista entende o que a cliente quer alcançar. Se falta confirmação sobre um serviço, pode dizer isso com simplicidade e continuar entendendo o resultado desejado. Se a cliente já escolheu, ajuda a decidir o dia, o custo conjunto ou a duração conforme a prioridade dela. Um detalhe retomado deve mudar uma pergunta, uma orientação ou uma opção. Se for irrelevante para o próximo passo, basta guardá-lo no contexto. Uma dúvida antiga não precisa voltar depois de uma mudança de assunto. O primeiro Luna decide como conduzir, inclusive quando encerrar. Manter a D33 e o papel factual do segundo.
+
+**Achado técnico do orquestrador.** O [perfil pessoal de ensaio](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/src/rj_studio_ai/livia_pg/owner_workspace.py#L16-L46) configura tom acolhedor e poucos emojis. Os [demais campos de voz](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/src/rj_studio_ai/livia_pg/studio.py#L23-L31) ficam vazios para estratégia, expressões e exemplos. O [perfil editorial do RJ](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/knowledge/rj-studio-c.json#L1-L52) contém estratégia, linguagem e seis exemplos. Os arquivos de configuração e montagem conferidos são iguais entre o [CP7](https://github.com/zazacknazzo/rj-studio-ai/pull/55) e o [CP10](https://github.com/zazacknazzo/rj-studio-ai/pull/57). A instrução geral de recepção permanece presente em ambos.
+
+| Montagem isolada | Estratégia em caracteres | Expressões em caracteres | Exemplos | Serviços fictícios |
+| --- | ---: | ---: | ---: | ---: |
+| Configuração de ensaio do repositório | 0 | 0 | 0 | 6 |
+| Mesmo catálogo, com o perfil editorial de referência | 1.675 | 529 | 6 | 6 |
+
+**Método e limite.** Executei [`Published.snapshot`](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/src/rj_studio_ai/livia_pg/studio.py#L150-L163) e [`inputs`](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/src/rj_studio_ai/livia_pg/turn.py#L70-L128) do CP10 em memória, com objetos simulando a publicação e o histórico. Mantive o catálogo sintético, troquei somente o perfil de voz e conferi o resultado em `voice`. O [canal](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/src/rj_studio_ai/livia_pg/ycloud.py#L335-L366) usa essa entrada. O autor recebe a voz na [leitura](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/src/rj_studio_ai/livia_pg/dialogue.py#L1427-L1452) e na [continuação](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/src/rj_studio_ai/livia_pg/dialogue.py#L1838-L1851). Sem acesso ao banco em uso ou à requisição real. A diferença é reproduzível na configuração e seu efeito na qualidade precisa de comparação.
+
+**Próxima avaliação sugerida para a #54**
+
+1. Conferir em privado a revisão instalada, a publicação ativa e os campos efetivamente entregues ao autor antes e depois de cada ferramenta. Distinguir rascunho inicial, eventual veto e resposta final. Registrar só metadados sem conteúdo pessoal.
+2. No laboratório, comparar o mesmo catálogo fictício com a voz genérica e com uma versão da voz do RJ adaptada ao ambiente. Preservar a [verificação do perfil isolado](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/src/rj_studio_ai/livia_pg/owner_workspace.py#L49-L71). Os exemplos ensinam estilo, sem importar fatos, promessas ou dados reais. Conferir o espaço de contexto em conversas longas.
+3. Usar diálogos inéditos, inclusive serviço ausente, mudança de intenção, objeção, disponibilidade e despedida. Comparar às cegas se a cliente avançou com menos esforço, se a voz soou natural e se o resultado no sistema foi correto. [Consulta técnica](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/src/rj_studio_ai/livia_pg/team_review.py#L9-L42) exige serviço identificado. Nunca prometer contato ou retorno sem respaldo.
+4. Evitar frases fixas, filtros linguísticos ou um novo auditor de estilo por causa desta amostra. A prova com os dois Lunas reais depende de autorização própria. A D37 permanece vigente.
+
 ### Ritmo de resposta
 
 Na avaliação da [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52), o proprietário indicou que respostas instantâneas podem soar automáticas. Prefere dar à Lívia tempo para entender a conversa e responder com naturalidade. Uma espera maior, por si só, não reduz a nota do atendimento.
