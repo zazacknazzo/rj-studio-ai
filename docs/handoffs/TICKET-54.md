@@ -155,3 +155,23 @@ Próximo passo em homologação, com banco e Worker exclusivamente locais.
     git fetch origin
     git rev-parse HEAD '@{u}' origin/main
     LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_PG_PORT=<porta_descartável> PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_owner_replay54.py tests/test_luna_replay54.py tests/test_luna_owner54.py
+
+## CP9 · continuidade e auditoria factual
+
+CP8 8d61b45e27ff39e5a579e562b6674a68f3bf1d6a conferido. [ADR 0051](../decisions/0051-auditoria-de-compromissos.md)
+e [evidências](../evidence/54/inteligencia.md). Incorpora os casos de
+concorrência, memória de cotação entregue, correção do alvo de uma
+visita, recusa de recibos incompatíveis e distinção entre orçamento
+pessoal, saldo, preço e gratuidade. No controle de cálculo não utilizado
+a fonte fica nas referências gerais. O voto que alega indevidamente um
+preço sem unidade agora é testado como contraprova.
+
+Ruff e 711 testes locais sem serviços aprovados. Cinco casos integrados
+com transporte capturado passaram. Conferir a regressão ampliada e os
+jobs da revisão publicada. Não instalar na sessão real. Produção e
+mudanças visuais suspensas. Sem gasto adicional em modelos.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    gh pr checks
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q -o addopts='' tests/test_luna_*54.py tests/test_owner_replay54.py tests/test_agenda_coordinates54.py

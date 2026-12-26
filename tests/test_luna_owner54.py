@@ -465,3 +465,44 @@ def test_switch_with_inbound_history(salon, tmp_path, monkeypatch):
     lab.boot()
     with lab.state.store._connect() as db:
         assert db.execute("SELECT count(*) FROM conversations").fetchone() == (2,)
+
+
+def test_accepted_quote_followup(salon, tmp_path, monkeypatch):
+    from test_crm52 import change
+
+    lab = setup(salon, tmp_path, monkeypatch)
+    pair = ["s81", "s25"]
+    ask(
+        lab,
+        "Quanto fica mão e pé?",
+        "Juntos saem por R$ 99.",
+        events=[change("query", k) for k in pair],
+        groups=[pair],
+        repair="Fica R$ 90 pelos dois.",
+    )
+    accepted = "Fica R$ 90 pelos dois."
+    assert post(lab, A, "out-1", accepted, "message.updated") == 204
+    calls = ask(
+        lab,
+        "E se eu incluir uma escova?",
+        "Aí fica R$ 160.",
+        events=[change("query", "escova")],
+        groups=[["@0", "escova"]],
+        refs=["h0", "h1"],
+    )
+    assert json.loads(calls[0]["input"][0]["content"])["baskets"] == {"@0": pair}
+    assert json.loads(calls[1]["input"][0]["content"])["prices"][0]["total_cents"] == 16000
+    assert "R$ 99" not in str(calls) and calls[0]["input"][2]["content"] == accepted
+    assert [m["text"]["body"] for m in lab.sent] == [accepted, "Aí fica R$ 160."]
+    with lab.state.store._connect() as db:
+        assert db.execute(
+            "SELECT count(*) FROM crm_receipts WHERE actor='system:quote'"
+        ).fetchone() == (2,)
+        assert db.execute("SELECT count(*) FROM agenda_records WHERE kind='visits'").fetchone() == (
+            0,
+        )
+    assert lab.ops.post("/ops/pause").status_code == 200
+    window(lab)
+    assert lab.ops.post("/ops/activate").status_code == 200
+    after = ask(lab, "Voltei!", "Oi!")
+    assert "baskets" not in json.loads(after[0]["input"][0]["content"])

@@ -202,6 +202,39 @@ def _validate_day(request, today):
     return None
 
 
+def _matches_time(request, option):
+    """An explicit coordinate constrains the whole visit, including a status check."""
+    when = option["day"]
+    start = _minute(option["stages"][0]["at"])
+    weekday = date.fromisoformat(when).isoweekday()
+    try:
+        return not (
+            request.day not in (None, when)
+            or request.weekday not in (None, weekday)
+            or _minute(request.start) not in (None, start)
+            or request.earliest is not None
+            and _minute(request.earliest) > start
+            or request.latest is not None
+            and _minute(request.latest) < start
+            or request.departure is not None
+            and (not option.get("finish") or _minute(option["finish"]) > _minute(request.departure))
+            or request.offsets
+            and request.offsets != [_minute(stage["at"]) - start for stage in option["stages"]]
+        )
+    except ValueError:
+        return False
+
+
+def _matches_staff(request, staff):
+    return not request.staff or (
+        len(staff) == len(request.staff)
+        and all(
+            wanted is None or wanted == actual
+            for wanted, actual in zip(request.staff, staff, strict=True)
+        )
+    )
+
+
 def _spread(results):
     """Prefer earlier dates. For each date span the available arrival times."""
     selected = []
@@ -405,19 +438,25 @@ class _Calendar(CaptureTurn):
             if available:
                 return self.keep(proof, available, retained=list(available))
             return self.remember(proof)
+        checking = request.op in {"check_confirm", "check_cancel"}
+
+        def reject(proof):
+            # A failed status lookup must not silently retain an older choice.
+            return self.remember(proof) if checking else proof
+
         target = None
         if request.visit is not None:
             if request.subject != "self":
-                return dict(kind="restricted")
+                return reject(dict(kind="restricted"))
             target = next((v for v in self.future if _ref(v) == request.visit), None)
             if not target:
-                return dict(kind="expired")
+                return reject(dict(kind="expired"))
             actual = [i["service"] for i in target["items"]]
             if request.services and request.services != actual:
-                return dict(kind="scope", services=actual)
-        if request.op in {"check_confirm", "check_cancel"}:
+                return reject(dict(kind="scope", services=actual))
+        if checking:
             if not target:
-                return dict(kind="missing_visit")
+                return reject(dict(kind="missing_visit"))
             action = "cancel" if request.op == "check_cancel" else "confirm"
             cmd = dict(
                 op="status",
@@ -433,6 +472,10 @@ class _Calendar(CaptureTurn):
                 finish=_clock(target["end"]),
                 stages=self._stages(target["items"]),
             )
+            if not _matches_time(request, option) or not _matches_staff(
+                request, [stage["staff"] for stage in option["stages"]]
+            ):
+                return reject(dict(kind="scope"))
             entries = {option["id"]: dict(public=option, command=cmd)}
             return self.keep(dict(kind="check", options=[option]), entries, renew=True)
         if not request.day:
@@ -614,22 +657,7 @@ class _Calendar(CaptureTurn):
         ):
             return dict(kind="not_authorized")
         cmd = entry["command"]
-        when = option["day"]
-        start = _minute(option["stages"][0]["at"])
-        weekday = date.fromisoformat(when).isoweekday()
-        if (
-            request.day not in (None, when)
-            or request.weekday not in (None, weekday)
-            or _minute(request.start) not in (None, start)
-            or request.earliest is not None
-            and _minute(request.earliest) > start
-            or request.latest is not None
-            and _minute(request.latest) < start
-            or request.departure is not None
-            and (not option.get("finish") or _minute(option["finish"]) > _minute(request.departure))
-            or request.offsets
-            and request.offsets != [_minute(stage["at"]) - start for stage in option["stages"]]
-        ):
+        if not _matches_time(request, option):
             return dict(kind="scope")
         if request.staff:
             staff = {s["id"]: _ref(s) for s in self.view["staff"]}
@@ -645,10 +673,7 @@ class _Calendar(CaptureTurn):
             )
             if not items:
                 return dict(kind="expired")
-            if len(items) != len(request.staff) or any(
-                value is not None and staff.get(i["staff"]) != value
-                for i, value in zip(items, request.staff, strict=True)
-            ):
+            if not _matches_staff(request, [staff.get(i["staff"]) for i in items]):
                 return dict(kind="scope")
         name = self.declared()
         if request.name is not None:
@@ -695,6 +720,9 @@ class _Calendar(CaptureTurn):
         # A competing write won. Requery only this composition and its original
         # limits. Alternatives require delivery and a new, independent choice.
         staff = {s["id"]: _ref(s) for s in self.view["staff"]}
+        when = option["day"]
+        start = _minute(option["stages"][0]["at"])
+        weekday = date.fromisoformat(when).isoweekday()
         retry = request.model_copy(
             update=dict(
                 op="slots",

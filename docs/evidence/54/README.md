@@ -5,7 +5,11 @@
 [Decisão 0050](../../decisions/0050-agenda-e-sessao.md) ·
 [Passagem](../../handoffs/TICKET-54.md)
 
-## Veredito em 26/12/2026
+## Situação posterior ao CP7
+
+[Inteligência, pausa pessoal e limites dos ensaios](inteligencia.md). Produção suspensa pelo proprietário.
+
+## Inspeção histórica do CP7 em 26/12/2026
 
 | Parte | Prova | Limite |
 | --- | --- | --- |
