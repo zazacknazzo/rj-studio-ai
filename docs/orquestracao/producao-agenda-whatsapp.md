@@ -2,7 +2,13 @@
 
 [Missão #54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [D34](decisoes.md) · [CP19](https://github.com/zazacknazzo/rj-studio-ai/commit/aa1eea88c310f29729e4650577b78293840e14d9) · [Handoff #53](https://github.com/zazacknazzo/rj-studio-ai/blob/aa1eea88c310f29729e4650577b78293840e14d9/docs/handoffs/TICKET-53.md) · [Roteiro da recepção](agenda-equipe.md)
 
-**26/12/2026.** O proprietário quer usar o próprio WhatsApp para testar a Lívia enquanto o executor coloca a Agenda em produção para os funcionários do RJ Studio. Esta é a especificação da execução. A publicação da missão não comprova ativação, contratação, gasto ou corte.
+**Atualização de escopo · [D37](decisoes.md).** Executar somente o aprimoramento da inteligência e os testes. Preservar a interface, o ambiente e a agenda oficial. A seção B e a simultaneidade abaixo ficam suspensas até nova autorização do proprietário. A sessão pessoal anterior terminou. A comprovação de outra sessão não pode ser substituída por simulação. [Estado atual](estado.md#inteligência-e-testes).
+
+### Aceite em homologação da inteligência
+
+Conferir em dados sintéticos a retificação de mensagens durante cada inferência, memória da cotação entregue, limites pessoais e objeções, variante publicada, ambiguidade de titular ou visita, alteração de data antes do consentimento e divergência entre fala e recibo. Exigir controles positivos e negativos. Uma correção textual não deve repetir uma escrita. Manter a D33. Registrar testes simulados, uso real e aceite humano separadamente. Ver [contraprovas](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/docs/evidence/54/inteligencia.md).
+
+**Pedido original de 26/12/2026.** O proprietário quer usar o próprio WhatsApp para testar a Lívia enquanto o executor coloca a Agenda em produção para os funcionários do RJ Studio. Esta é a especificação da execução. A publicação da missão não comprova ativação, contratação, gasto ou corte.
 
 ## Resultado e sequência
 

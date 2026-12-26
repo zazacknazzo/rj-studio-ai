@@ -1,12 +1,12 @@
 # Da V2 em homologação à operação do RJ Studio
 
-[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D34](decisoes.md) · [Riscos e controles](operacao.md)
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D37](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Prioridade · [#54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [Especificação de execução](producao-agenda-whatsapp.md).** Partir do CP19 com uma cópia própria. Verificar infraestrutura e canal antes de modificar recursos existentes.
+**Prioridade · [D37](decisoes.md) · [#54](producao-agenda-whatsapp.md).** Trabalhar somente em inteligência e testes. Preservar a interface e a instalação. [Estado](estado.md#inteligência-e-testes).
 
-1. **Em paralelo.** Preparar a rota YCloud restrita ao proprietário e a instalação remota da Agenda manual. Antecipar o acesso do titular ao teste, com confirmação de ativação e encerramento. Aguardar a mensagem dele sem parar a execução da Agenda.
-2. **Acesso e recuperação.** Verificar contas, restrições por função, caixa individual, celular físico fora da rede local, restauração e funcionamento com o Mac desligado. Preservar o teste pessoal durante a implantação.
-3. **Virada e validação.** Reconciliar compromissos futuros e mudanças recentes com a equipe, aprovar a janela e efetivar a troca com retorno verificável. A migração ampla da #27 e a liberação da IA ao público têm decisões próprias.
+1. Conferir SHA, jobs, falhas e [contraprovas](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/docs/evidence/54/inteligencia.md) do [PR #57](https://github.com/zazacknazzo/rj-studio-ai/pull/57). Retestar em cópia descartável. Examinar o efeito final em ficha e visita além da resposta. Manter a liberdade do primeiro Luna e a verificação factual do segundo.
+2. Manter pausado o WhatsApp. Não reaproveitar mensagens, janela, saldos ou autorização da sessão já encerrada. Um novo ensaio no telefone precisa de confirmação própria.
+3. Aguardar orientação sobre a interface e nova autorização de produção. Manter suspensos contratação, provisionamento, convites, migração e corte. O Salon Soft segue oficial.
 
 ### Referência de homologação
 
