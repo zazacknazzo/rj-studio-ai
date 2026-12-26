@@ -650,7 +650,18 @@ export function desk(refresh) {
       (x) => x.kind === "customer",
     );
     const create = !task;
-    const canEdit = task?.status === "open";
+    const technical = task?.kind === "technical";
+    const canEdit = task?.status === "open" && (!technical || task.canManage);
+    const owners = technical ? q.operators : ["", ...q.owners];
+    const decisionSummary = (d) => {
+      const amount = d.cents
+        ? (d.cents / 100).toLocaleString("pt-BR", {
+            style: "currency",
+            currency: "BRL",
+          })
+        : "";
+      return [d.answer, amount].filter(Boolean).map(s).join(" · ");
+    };
     modal(
       create ? "Nova tarefa" : task.reason,
       `<form id="care-task-form" class="stack">
@@ -659,18 +670,19 @@ export function desk(refresh) {
          ? `<label>Cliente<select name="customer" required autofocus>${opt("", "Escolha uma cliente")}${peopleList.map((x) => opt(x.id, name(x) + " · " + x.phone, p?.id)).join("")}</select></label>
       <label>O que precisa ser feito?<textarea name="reason" required maxlength="240" rows="2"></textarea></label>`
          : `<p>${s(name(p))} · ${s(task.action)}</p>
-         ${canEdit && task.kind === "technical" ? '<label>Decisão para a cliente<textarea rows="3" name="answer" maxlength="360" placeholder="Somente orientações que a Lívia pode repassar"></textarea></label><label>Orçamento autorizado (R$)<input type="number" min="0.01" max="1000000" step="0.01" name="amount" placeholder="Opcional"></label><p>A orientação fica disponível apenas para a próxima mensagem da cliente. Esta ação não envia nada.</p><button value="answer" type="submit">Liberar decisão</button>' : ""}
-         ${task.decision ? `<p>Decisão liberada · ${s(task.decision.answer)}</p>` : ""}
+         ${technical && task.status === "open" && !task.canAnswer ? `<p>A decisão está com ${s(task.owner)}.</p>` : ""}
+         ${canEdit && technical && task.canAnswer ? '<label>Decisão para a cliente<textarea rows="3" name="answer" maxlength="360" placeholder="Somente orientações que a Lívia pode repassar"></textarea></label><label>Orçamento autorizado (R$)<input type="number" min="0.01" max="1000000" step="0.01" name="amount" placeholder="Opcional"></label><p>A orientação fica disponível apenas para a próxima mensagem da cliente. Esta ação não envia nada.</p><button value="answer" type="submit">Liberar decisão</button>' : ""}
+         ${task.decision ? `<p>Decisão liberada · ${decisionSummary(task.decision)}</p>` : ""}
          ${canEdit && task.kind === "photo" ? '<p>Foto simulada. Registre a avaliação nas anotações internas da ficha.</p><button type="button" data-evaluate>Registrar avaliação na ficha</button>' : ""}`
      }
      ${
        create || canEdit
-         ? `<div class="care-form"><label>Responsável<select name="owner">${opt("", "Equipe")}${q.owners.map((n) => opt(n, n, task?.owner)).join("")}</select></label>
+         ? `<div class="care-form"><label>Responsável<select name="owner">${owners.map((n) => opt(n, n || "Equipe", task?.owner)).join("")}</select></label>
       <label>Prazo<input type="date" name="due" value="${s(task?.due || q.today)}" required></label></div>
       ${create ? '<label class="ag-check"><input type="checkbox" name="urgent">Urgente</label>' : ""}`
          : ""
      }
-     ${!create ? `<section class="care-timeline"><h3>Histórico</h3>${task.history.map((h) => `<p>${day(h.at)} · ${now(h.at)} · ${s(h.event)} · ${s(h.actor === "Lívia" ? "Lívia" : h.actor.split("@")[0])}</p>`).join("")}</section>` : ""}
+     ${!create ? `<section class="care-timeline"><h3>Histórico</h3>${task.history.map((h) => `<p>${day(h.at)} · ${now(h.at)} · ${s(h.event)} · ${s(h.actor === "Lívia" ? "Lívia" : h.actor.split("@")[0])}${h.decision ? `<br>${s(h.decision.question)}<br>${decisionSummary(h.decision)}` : ""}</p>`).join("")}</section>` : ""}
      <div class="decision">
       ${canEdit && task.kind !== "identity" && !task.source.startsWith("chat:") ? '<button value="done" type="submit">Resolver tarefa</button>' : ""}
       <button type="button" data-action="close">${canEdit || create ? "Cancelar" : "Fechar"}</button>
@@ -707,6 +719,10 @@ export function desk(refresh) {
       busy = true;
       try {
         if (e.submitter?.value === "answer") {
+          if (values.owner !== task.owner) {
+            feedback("Salve a troca de responsável antes de liberar a decisão.", dialog);
+            return;
+          }
           args.op = "answer";
           args.answer = values.answer;
           args.cents = values.amount ? Math.round(Number(values.amount) * 100) : null;

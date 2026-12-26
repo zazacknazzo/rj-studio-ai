@@ -58,6 +58,7 @@ class Claim(Record):
         "customer_amount",
         "price",
         "availability",
+        "search_result",
         "operation",
         "no_effect",
         "no_booking",
@@ -75,7 +76,14 @@ class Budget(Record):
     roles: list[Literal["price", "limit", "balance", "shortfall"]]
 
 
+class Difference(Record):
+    position: int
+    first: int
+    second: int
+
+
 class Verdict(Record):
+    differences: list[Difference] | None = None
     quoted: list[int] | None = None
     budget: Budget | None = None
     coherent: bool
@@ -206,6 +214,8 @@ impede resposta, exposição indevida ou pedido de intervenção humana imediata
 Em claims confira cada fato material com fontes do nível superior, distinguindo
 as seguintes categorias. A conversa prova o pedido, nunca a execução.
 - availability para disponibilidade atual comprovada por result ou agenda.
+- search_result para o relato de uma consulta sem oferta, limitada à busca
+realizada. Uma busca vazia ou parcial não prova indisponibilidade geral.
 Uma conclusão sobre a duração de uma opção anterior pode ser apenas fact.
 - operation para efeito com prova de agenda, de solicitação ou atualização na ficha.
 - no_effect para ausência de qualquer operação. no_booking para ausência de reserva,
@@ -217,7 +227,9 @@ a chave service: do item publicado.
 - customer_amount para valor da própria cliente, citando a fala dela.
 - fact para demais informações, inclusive capacidades. continuity e privacy para
 o uso do histórico e dos dados autorizados.
-references indica as fontes relevantes. Não use a proposta nem a leitura como
+references indica as fontes relevantes de cada afirmação e do parecer geral.
+Ao confirmar uma operação recém-gravada, cite result no claim operation.
+Não use a proposta nem a leitura como
 prova. Só vete com evidência objetiva, inclusive em perguntas. Se houver erro,
 approved=false e issue informa o erro e sua fonte. Caso contrário approved=true
 e issue=null. Não inclua raciocínio."""
@@ -259,6 +271,13 @@ def wire(name, model, guide, data, turns=()):
             schema["properties"].pop("budget")
             schema["$defs"].pop("Budget")
         if literal and len(data.get("prices", [])) > 1:
+            schema["properties"]["differences"].pop("default", None)
+            payload["instructions"] += (
+                "\nSe a fala compara dois totais exatos de prices, indique em differences "
+                "a posição da diferença na lista de valores monetários (position) e os índices "
+                "dos dois totais (first, second), desde zero. Não inclua a diferença em quoted "
+                "nem em budget. Sem diferença entre cestas, differences=null."
+            )
             schema["properties"]["quoted"] = dict(
                 type="array", items=dict(type="integer", enum=list(range(len(data["prices"]))))
             )
@@ -269,6 +288,8 @@ def wire(name, model, guide, data, turns=()):
             )
         else:
             schema["properties"].pop("quoted")
+            schema["properties"].pop("differences")
+            schema["$defs"].pop("Difference")
         if data.get("intake"):
             schema["properties"]["order_matches"] = {"type": "boolean"}
         else:
@@ -276,6 +297,7 @@ def wire(name, model, guide, data, turns=()):
         schema["required"] = list(schema["properties"])
         keys = sorted(evidence_keys(data))
         for field in [schema, schema["$defs"]["Claim"]]:
+            field["properties"]["references"]["minItems"] = 1
             field["properties"]["references"]["items"]["enum"] = keys
     if name == "reading52":
         # The inbound is already authenticated. Copying the message into each
@@ -350,13 +372,26 @@ def operational_error(vote, data):
             return "Uma operação ocorreu neste turno. Confira o comprovante."
         if kind == "operation" and not (
             ("consultation" in refs and data.get("consultation"))
-            or ("agenda" in refs and (data.get("agenda") or {}).get("last_operation"))
+            or (
+                "agenda" in refs
+                and (data.get("agenda") or {}).get("last_operation")
+                and ((data.get("reading") or {}).get("agenda") or {}).get("op")
+                not in agenda52.WRITES
+                and not data.get("effects_denied")
+            )
             or ("callback" in refs and data.get("callback"))
             or ("field_updates" in refs and data.get("field_updates"))
-            or ("intake" in refs and data.get("intake"))
+            or ({"intake", "intake_change"}.intersection(refs) and data.get("intake"))
             or ("result" in refs and result.get("kind") == "receipt")
         ):
             return "Não há recibo de operação nem pedido aceito para essa afirmação."
+        if kind == "search_result" and not (
+            "result" in refs
+            and result.get("kind") == "options"
+            and not shown
+            and (result.get("exact") is False or not result.get("options"))
+        ):
+            return "Relate apenas o resultado observado nesta consulta."
         if kind == "availability" and not (
             (
                 "result" in refs
@@ -573,9 +608,36 @@ def projects(values, prices):
     return len(values) in ends
 
 
+def commercial_amounts(actual, vote, calculated):
+    """An objective difference never becomes a price, a discount or a CRM quotation."""
+    differences = vote.get("differences")
+    if not differences or actual is None:
+        return actual
+    positions = set()
+    for item in differences:
+        index, a, b = item["position"], item["first"], item["second"]
+        if (
+            index in positions
+            or not 0 <= index < len(actual)
+            or a == b
+            or not 0 <= a < len(calculated)
+            or not 0 <= b < len(calculated)
+        ):
+            return None
+        pair = calculated[a], calculated[b]
+        if any(g.get("minimum") or "max_cents" in g for g in pair):
+            return None
+        if actual[index] != abs(pair[0]["total_cents"] - pair[1]["total_cents"]):
+            return None
+        positions.add(index)
+    return [value for i, value in enumerate(actual) if i not in positions]
+
+
 def price_error(proposal, prices, refs, vote, evidence):
     # Validate the outbound amounts only. Never derive a basket from anyone's words.
-    actual = amounts(proposal)
+    actual = commercial_amounts(amounts(proposal), vote, evidence.get("calculations", []))
+    if vote.get("differences") and "prices" not in refs:
+        return "Confira a origem da comparação."
     if actual is None:
         return "Valor monetário não verificável."
     if prices and "prices" not in refs and not components(prices) <= set(price_sources(vote)):
@@ -639,7 +701,13 @@ def price_error(proposal, prices, refs, vote, evidence):
 
 def bind_selection(plan, context, message):
     """Expand only references deliberately selected by the author. Never infer consent."""
+    from .crm_values import scalar
+
     plan.events = crm52.canonicalize(plan.events, context)
+    fields = {f["id"]: f for f in context.get("care_context", {}).get("fields", [])}
+    for event in plan.events:
+        if event.kind == "field" and event.field in fields:
+            event.value = scalar(fields[event.field], event.value)
     previous = context.get("baskets", {})
 
     def expand(items, choices):
@@ -776,6 +844,7 @@ def converse(
             agenda="internal" if tools else "external" if intake else "none",
             can_check_availability=bool(tools),
             can_book=bool(tools),
+            can_request_technical_review=bool(tools or intake),
             can_record_external_request=bool(intake and not tools),
             can_record_callback_request=bool(tools or intake),
             callback_precision="day_with_optional_time_preference" if tools or intake else None,
@@ -805,7 +874,10 @@ O que você propuser registrar precisa coincidir com os eventos e a titular."""
 consultation é a pergunta a registrar com a resposta. Verifique se há autorização.
 human_decision é específica da pessoa e da situação descrita. Não a use se houve
 mudança de premissa. agenda.last_operation é um recibo anterior ainda vigente.
-Cite agenda para ele e result para uma nova gravação.
+Cite agenda para ele e result para uma nova gravação. Uma operação antiga
+não comprova a execução da atual. Uma dúvida independente pode ser respondida
+mesmo quando uma anotação secundária ficou sem prova. Não permita afirmar o
+registro sem o fato correspondente.
 callback é o registro de retorno, field_updates o registro de campos, ambos
 atômicos com a entrega preparada. Cada um é prova para a proposta atual.
 Não dependem de receipt de agenda ou de intake. Se presentes, não permita
@@ -823,7 +895,9 @@ Não permita que uma preferência se torne promessa de contato."""
 Na agenda externa, capabilities é da assistente e human_reception é da equipe.
 A equipe pode conferir uma solicitação, sem garantia de vaga ou retorno.
 Diferencie o que se oferece para uma etapa futura do que se afirma ter feito.
-intake preenchido é o pedido a registrar junto com a resposta. Se houver pedido,
+intake é a única solicitação resultante. intake_change prova a substituição
+atômica, condicionada à versão anterior, junto com a resposta. Não requer
+recibo prévio nem muda a agenda oficial. Se houver pedido,
 order_matches exige autorização atual da conferência com os mesmos serviços,
 pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."""
     history = list(history)
@@ -980,6 +1054,15 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         )
         callback_plan = crm52.callback_plan(plan.events, context, now.date())
         data = dict(context, prices=prices, reading=bound, intake=order)
+        if order:
+            data["intake_change"] = dict(
+                mode="replace" if pending_request else "create",
+                scope="one_open_request_per_conversation",
+                previous=pending_request,
+                after=order,
+                atomic_with_reply=True,
+                booking=False,
+            )
         if question:
             data["consultation"] = question
         if callback_plan:
@@ -1040,6 +1123,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 data.update(reading=bound, intake=None, effects_denied=True)
                 data.pop("result", None)
                 data.pop("callback", None)
+                data.pop("intake_change", None)
                 data.pop("consultation", None)
                 if data.pop("human_decision", None):
                     for key in list(data):
@@ -1051,9 +1135,11 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             if not planning and vote["approved"]:
                 # A calculation is a tool result. Only a price actually communicated
                 # can become a quote. An unused calculation must not force repetition.
-                spoken = amounts(answer.message)
+                spoken = commercial_amounts(amounts(answer.message), vote, prices)
                 proven = price_proof(vote, context, prices, spoken)
-                checked = dict(audit_data, prices=proven, spoken_amounts=spoken)
+                checked = dict(
+                    audit_data, prices=proven, spoken_amounts=spoken, calculations=prices
+                )
                 issue = operational_error(vote, checked) or price_error(
                     answer.message, proven, used, vote, checked
                 )
@@ -1078,6 +1164,11 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                         )
                         break
                     row.update(status="approved", final=answer.message, shown=answer.shown)
+                    if (data.get("result") or {}).get("kind") == "receipt":
+                        row["receipt_reported"] = any(
+                            c["category"] == "operation" and "result" in c["references"]
+                            for c in vote["claims"]
+                        )
                     if not row.get("effects_denied"):
                         if any(e.kind == "callback" for e in plan.events):
                             row["callback_plan"] = callback_plan

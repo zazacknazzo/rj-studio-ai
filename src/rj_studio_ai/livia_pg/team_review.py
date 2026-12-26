@@ -7,8 +7,10 @@ from fastapi import HTTPException
 from .agenda_rules import require
 
 GUIDE = """
-Para uma decisão pontual da equipe autorizada pela titular, use o evento consultation
-com service e em value a pergunta técnica objetiva, sem dados privados. Sem pergunta
+Em um serviço sob avaliação, para uma decisão pontual da equipe autorizada pela titular,
+use o evento consultation
+com service e em value a pergunta técnica objetiva, sem dados privados.
+O mesmo evento atualiza a pergunta se a cliente alterar o pedido. Sem pergunta
 pendente não abra tarefa. Não há envio automático. Só human_decision contém uma
 resposta liberada para esta pessoa e este pedido. Confira a pergunta e as mudanças
 antes de usá-la. Se ainda aplicável, selecione essa decisão com use_decision e o mesmo
@@ -42,7 +44,13 @@ def scope(events, context):
             or not 3 <= len(item.value.strip()) <= 240
             or SENSITIVE.search(_plain(item.value))
         ):
-            raise ValueError("question_scope")
+            # Never copy an unsafe generated summary into the task. The responsible
+            # employee can review the live conversation through the existing grant.
+            service = context[f"service:{item.service}"]["name"]
+            return dict(
+                service=item.service,
+                question=f"{service} · Avalie o pedido na conversa e indique o orçamento."[:240],
+            )
         return dict(service=item.service, question=item.value.strip())
     decision = context.get("human_decision")
     if not decision or item.service != decision["service"]:
@@ -53,12 +61,11 @@ def scope(events, context):
 def ask(db, batch, inbound, question, version):
     from . import tasks
 
-    db.execute("SELECT revision FROM agenda_control FOR UPDATE")
+    owner = db.execute("SELECT manager FROM agenda_control FOR UPDATE").fetchone()[0]
     source = f"technical:{batch.customer}"
     saved = db.execute(
         "SELECT body FROM care_tasks WHERE source=? FOR UPDATE", (source,)
     ).fetchone()
-    owner = db.execute("SELECT manager FROM agenda_control").fetchone()[0]
     row = (
         saved[0]
         if saved
@@ -71,17 +78,21 @@ def ask(db, batch, inbound, question, version):
             kind="technical",
         )
     )
+    # A replacement question starts under the manager. Archive the prior
+    # release in the desk-only history, outside the assistant's current decision.
+    if prior := row.pop("decision", None):
+        row["history"][-1]["decision"] = prior
+    row.pop("ownerGrant", None)
     row.update(
         action=question["question"],
         service=question["service"],
         due=batch.now.date().isoformat(),
-        owner=row.get("owner") or owner,
+        owner=owner,
         status="open",
         inbound=inbound,
         publication=version,
         expires=(batch.now + timedelta(hours=24)).isoformat(),
     )
-    row.pop("decision", None)
     tasks._save(db, row, "Pergunta atualizada" if saved else "Aguardando decisão", batch.now)
     return row["id"]
 
@@ -95,10 +106,7 @@ def answer(db, row, form, now, actor):
         row["kind"] == "technical" and form.answer and form.answer.strip(),
         "Responda à pergunta técnica.",
     )
-    manager = db.execute("SELECT manager FROM agenda_control").fetchone()[0]
-    if row["owner"] not in ("", "Recepção", actor) and not (
-        row["owner"] == "Gerência" and actor == manager
-    ):
+    if row["owner"] != actor:
         raise HTTPException(403, "A decisão cabe à pessoa responsável.")
     require(not SENSITIVE.search(_plain(form.answer)), "Use somente informações para a cliente.")
     lookup = db.execute(
@@ -136,7 +144,9 @@ def answer(db, row, form, now, actor):
 
 def available(db, batch, inbound, version):
     """Offer just the authorized answer on the next inbound, never an internal note."""
-    if batch.prior.get("blocked") or batch.prior.get("pending") or batch.prior.get("hold"):
+    # A precautionary hold on proactive follow-ups does not silence a current
+    # inbound. This read exposes no contact grant and creates no callback.
+    if batch.prior.get("blocked") or batch.prior.get("pending"):
         return
     match = db.execute(
         """SELECT t.body->'decision' FROM care_tasks t
@@ -146,6 +156,10 @@ def available(db, batch, inbound, version):
         JOIN message_processing n ON n.inbound_message_id=?
         WHERE t.source=? AND t.body->>'status'='done' AND t.body->>'customer'=?
         AND r.customer=? AND r.conversation=? AND r.publication=?
+        AND (t.body->>'owner'=(SELECT manager FROM agenda_control) OR EXISTS (
+            SELECT 1 FROM agenda_records g WHERE g.kind='grants' AND g.id=t.body->>'owner'
+            AND g.body->'reception'='true'::jsonb
+            AND g.body->>'version'=t.body->>'ownerGrant'))
         AND p.automation_revision=n.automation_revision
         AND r.received>now()-interval '24 hours' AND r.inbound<?
         AND NOT EXISTS (SELECT 1 FROM crm_turns z WHERE z.conversation=r.conversation
@@ -171,7 +185,7 @@ def pending_receipts(db, people, now):
     from . import tasks
 
     rows = db.execute("""SELECT a.inbound,a.state->'receipt',c.id,v.body,d.state,
-        d.status_conflict,t.details::jsonb->>'status'
+        d.status_conflict,t.details::jsonb->>'status',t.details::jsonb->>'receipt_reported'
         FROM agenda_dialog a JOIN messages m ON m.id=a.inbound
         JOIN conversation_operation_ids i USING(conversation_id)
         JOIN agenda_records c ON c.kind='customers' AND c.body->>'conversation'=i.opaque_id
@@ -181,7 +195,8 @@ def pending_receipts(db, people, now):
         LEFT JOIN messages o ON o.in_reply_to_message_id=a.inbound AND o.direction='outbound'
         LEFT JOIN outbound_deliveries d ON d.outbound_message_id=o.id
         WHERE a.state->'receipt' IS NOT NULL
-        AND (d.state IS NULL OR d.status_conflict<>0 OR d.state NOT IN
+        AND (t.details::jsonb->>'receipt_reported'='false' OR d.state IS NULL
+            OR d.status_conflict<>0 OR d.state NOT IN
             ('accepted','sent','delivered','read'))""").fetchall()
     kinds = {
         "book": "Reserva",
@@ -189,7 +204,7 @@ def pending_receipts(db, people, now):
         "reschedule": "Remarcação",
         "confirm": "Confirmação",
     }
-    for inbound, receipt, cid, visit, delivery, conflict, status in rows:
+    for inbound, receipt, cid, visit, delivery, conflict, status, reported in rows:
         if cid not in people:
             continue
         title = kinds.get(receipt.get("completed"), "Alteração")
@@ -198,6 +213,8 @@ def pending_receipts(db, people, now):
             action = "Envio incerto. Concilie a entrega antes de qualquer contato."
         elif delivery in {"pending", "retryable"}:
             action = "Saída na fila. Confira o envio antes de intervir."
+        elif reported == "false" and delivery in {"accepted", "sent", "delivered", "read"}:
+            action = "Resposta enviada sem menção comprovada da operação. Confira a conversa."
         elif not status:
             action = "Sem resposta final. Confira o processamento e a visita antes de responder."
         else:

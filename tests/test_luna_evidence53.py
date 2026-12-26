@@ -85,3 +85,135 @@ def test_cropped_provenance_and_explicit_source_are_not_trusted():
             {"h0": dict(role="assistant", content="80 g")},
             {"care_context": {"fields": [WEIGHT]}},
         ) == ({}, [])
+
+
+def test_dimension_is_preserved_when_normalizing_generated_quantity(monkeypatch):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    for value, expected in [
+        ("125,75 gramas", "125,75"),
+        ("125,75g", "125,75"),
+        ("25,75 g", None),
+        ("125,75 cm", None),
+    ]:
+        row, _ = run(
+            reading("Anotei.", events=[measurement(value)]),
+            vote("customer", claims=[("operation", "field_updates")]),
+            message="Usamos 125,75 g.",
+            facts=dict(FACTS, care_context={"fields": [WEIGHT]}),
+        )
+        assert row.get("field_updates", {}).get("f1") == expected
+        assert bool(row["final"]) == bool(expected)
+
+
+@pytest.mark.parametrize(
+    ("value", "position", "left", "right", "approved"),
+    [
+        (74, 2, 0, 1, True),
+        (75, 2, 0, 1, False),
+        (74, 0, 0, 1, False),
+        (74, 2, 1, 1, False),
+        (74, 2, 0, 2, False),
+    ],
+)
+def test_exact_difference_not_recorded_as_quote(
+    monkeypatch, value, position, left, right, approved
+):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    yes = vote(
+        "prices",
+        quoted=[0, 1],
+        differences=[dict(position=position, first=left, second=right)],
+        claims=[("price", "prices")],
+    )
+    msg = f"R$ 63 e R$ 137. A diferença é R$ {value}."
+    row, _ = run(
+        reading(msg, groups=[["iris"], ["verb"]]),
+        yes,
+        repair=dict(message=msg, shown=[]),
+        again=yes,
+    )
+    assert bool(row["final"]) == approved
+    if approved:
+        assert [q["total"] for q in row["quote"]] == [6300, 13700]
+
+
+def test_old_receipt_cannot_substitute_for_failed_operation():
+    evidence = dict(
+        agenda={"last_operation": {"completed": "book"}},
+        reading={"agenda": {"op": "reschedule"}},
+        result={"kind": "conflict"},
+        proposal={"shown": []},
+    )
+    check = vote("agenda", claims=[("operation", "agenda")])
+    assert dialogue.operational_error(check, evidence)
+
+
+def test_replacement_has_a_versioned_postcondition(monkeypatch):
+    from datetime import date, timedelta
+
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    ask = "Atualize o dia."
+    first = dict(preferred_day=date.today().isoformat(), desired_service="Design")
+    order = dict(
+        services=["iris"],
+        day=tomorrow,
+        subject="self",
+        period="tarde",
+        professional=None,
+        authorization="given",
+        consent=ask,
+    )
+    row, wires = run(
+        reading("Atualizei o pedido.", intake=order),
+        vote("intake_change", order_matches=True, claims=[("operation", "intake_change")]),
+        message=ask,
+        pending_request=first,
+        intake=True,
+    )
+    proof = data(wires["audit"])["intake_change"]
+    assert proof["mode"] == "replace" and proof["previous"] == first
+    assert proof["after"] == row["appointment"] and not proof["booking"]
+
+
+def test_a_private_summary_never_becomes_a_task_note():
+    from rj_studio_ai.livia_pg import team_review
+
+    e = crm52.Event.model_validate(
+        measurement(
+            "Dado de saúde privado",
+            field=None,
+            quote="Pergunta à equipe",
+            kind="consultation",
+            service="iris",
+        )
+    )
+    question = team_review.scope([e], FACTS)
+    assert "Design" in question["question"] and "saúde" not in question["question"]
+
+
+def test_unsuccessful_search_does_not_prove_an_available_time():
+    evidence = dict(result=dict(kind="options", exact=False, options=[]), proposal=dict(shown=[]))
+    search = vote("result", claims=[("search_result", "result")])
+    assert not dialogue.operational_error(search, evidence)
+    assert dialogue.operational_error(vote("result", claims=[("availability", "result")]), evidence)
+    evidence["result"].update(exact=True, options=[{"id": "x"}])
+    assert dialogue.operational_error(search, evidence)
+
+
+def test_released_individual_price_is_bound_to_this_turn(monkeypatch):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    decision = dict(
+        service="iris", question="Quanto sem pigmento?", answer="Sem pigmento.", cents=5375
+    )
+    event = measurement(None, field=None, kind="use_decision", service="iris")
+    plan = reading(
+        "A equipe aprovou R$ 53,75 sem pigmento.", intake=None, groups=[["iris"]], events=[event]
+    )
+    ballot = vote("human_decision", "prices", quoted=[0], claims=[("price", "prices")])
+    row, wires = run(plan, ballot, facts=dict(FACTS, human_decision=decision), intake=True)
+    assert row["final"] == plan["message"] and row["quote"][0]["total"] == 5375
+    assert data(wires["audit"])["service:iris"]["personal"]
+    assert FACTS["service:iris"]["price"]["cents"] == 6300
+    failed, _ = run(plan, ballot, facts=FACTS, intake=True)
+    assert not failed["final"] and not failed.get("quote")

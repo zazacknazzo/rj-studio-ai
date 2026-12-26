@@ -994,6 +994,14 @@ class SqliteConversationStore:
             for row in rows
         ]
 
+    def _delivery_blocks_successor(self) -> str:
+        """One invariant for listing, recovering, claiming and sending the next turn."""
+        return """predecessor_delivery.id IS NULL
+            OR predecessor_delivery.status_conflict = 1
+            OR predecessor_delivery.state NOT IN (
+                'accepted', 'sent', 'delivered', 'read', 'accepted_legacy', 'cancelled'
+            )"""
+
     def claim_next_delivery(
         self,
         *,
@@ -1009,7 +1017,7 @@ class SqliteConversationStore:
                 timestamp = current_time.isoformat()
                 self._expire_ambiguous_delivery_claims(connection, timestamp)
                 candidate = connection.execute(
-                    """
+                    f"""
                     SELECT delivery.id
                     FROM outbound_deliveries AS delivery
                     JOIN messages AS outbound ON outbound.id = delivery.outbound_message_id
@@ -1057,12 +1065,7 @@ class SqliteConversationStore:
                                 OR (
                                     predecessor_processing.state = 'completed'
                                     AND (
-                                        predecessor_delivery.id IS NULL
-                                        OR predecessor_delivery.status_conflict = 1
-                                        OR predecessor_delivery.state NOT IN (
-                                            'accepted', 'sent', 'delivered', 'read',
-                                            'accepted_legacy', 'cancelled'
-                                        )
+                                        {self._delivery_blocks_successor()}
                                     )
                                 )
                             )
@@ -1972,7 +1975,7 @@ class SqliteConversationStore:
             with self._connect() as connection:
                 current_time = self._utc_time(now)
                 rows = connection.execute(
-                    """
+                    f"""
                     SELECT
                         inbound.id,
                         inbound.conversation_id,
@@ -1998,12 +2001,7 @@ class SqliteConversationStore:
                                   OR (
                                       predecessor_processing.state = 'completed'
                                       AND (
-                                          predecessor_delivery.id IS NULL
-                                          OR predecessor_delivery.status_conflict = 1
-                                          OR predecessor_delivery.state NOT IN (
-                                              'accepted', 'sent', 'delivered', 'read',
-                                              'accepted_legacy', 'cancelled'
-                                          )
+                                          {self._delivery_blocks_successor()}
                                       )
                                   )
                               )
@@ -2047,7 +2045,7 @@ class SqliteConversationStore:
                 connection.execute("BEGIN IMMEDIATE")
                 current_time = self._utc_time(now)
                 row = connection.execute(
-                    """
+                    f"""
                     SELECT
                         inbound.provider,
                         inbound.provider_message_id,
@@ -2074,12 +2072,7 @@ class SqliteConversationStore:
                                   OR (
                                       predecessor_processing.state = 'completed'
                                       AND (
-                                          predecessor_delivery.id IS NULL
-                                          OR predecessor_delivery.status_conflict = 1
-                                          OR predecessor_delivery.state NOT IN (
-                                              'accepted', 'sent', 'delivered', 'read',
-                                              'accepted_legacy', 'cancelled'
-                                          )
+                                          {self._delivery_blocks_successor()}
                                       )
                                   )
                               )
@@ -2499,7 +2492,7 @@ class SqliteConversationStore:
                         acquired=False,
                     )
             predecessor = connection.execute(
-                """
+                f"""
                 SELECT predecessor.id
                 FROM messages AS current
                 JOIN messages AS predecessor
@@ -2519,12 +2512,7 @@ class SqliteConversationStore:
                       OR (
                           predecessor_processing.state = 'completed'
                           AND (
-                              predecessor_delivery.id IS NULL
-                              OR predecessor_delivery.status_conflict = 1
-                              OR predecessor_delivery.state NOT IN (
-                                  'accepted', 'sent', 'delivered', 'read',
-                                  'accepted_legacy', 'cancelled'
-                              )
+                              {self._delivery_blocks_successor()}
                           )
                       )
                   )
@@ -2963,7 +2951,7 @@ class SqliteConversationStore:
             owner_token = uuid4().hex
             lease_expires_at = current_time + self._generation_lease
             updated = connection.execute(
-                """
+                f"""
                 UPDATE message_processing
                 SET state = 'processing',
                     automation_revision = COALESCE((
@@ -3001,12 +2989,7 @@ class SqliteConversationStore:
                             OR (
                                 predecessor_processing.state = 'completed'
                                 AND (
-                                    predecessor_delivery.id IS NULL
-                                    OR predecessor_delivery.status_conflict = 1
-                                    OR predecessor_delivery.state NOT IN (
-                                        'accepted', 'sent', 'delivered', 'read',
-                                        'accepted_legacy', 'cancelled'
-                                    )
+                                    {self._delivery_blocks_successor()}
                                 )
                             )
                         )

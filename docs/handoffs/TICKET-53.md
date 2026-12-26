@@ -99,3 +99,34 @@ memória de visita compartilhada após redução do acesso a uma coluna.
 Próximo passo, corrigir as falhas materiais de E e validar a instalação.
 
     LIVIA_BROWSER53=1 LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53.py checks/livia/browser53_drag.py
+
+## CP7 · diagnóstico E e fila de saída
+
+Ponta anterior 86a163707d9cc4e61c39709214a43012f19f7171 conferida, 0/0.
+[Amostra E](../evidence/53/amostra-e.md) encerrada em 156 chamadas de 800,
+R$ 16,293888 reservados e R$ 0,914256 estimados. Reprovação da candidata
+2640e2e. Os casos abertos passam a regressões. A espera sem tentativa em
+E6 tinha origem no bloqueio pelo estado terminal da entrega anterior. Cinco
+consultas passam a usar a mesma condição. Só no transporte de captura local,
+a recusa comprovada permite processar outra entrada. Sem alteração do
+evento rejeitado. Estado incerto mantém o bloqueio, inclusive após reinício.
+Duas contraprovas passaram em 23,96 s junto às mudanças de comprovação de
+comunicação em integração. CI [offline CP4](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51893369459/job/160439751093)
+acusou 24 falhas por importação indireta de psycopg na leitura de valor.
+A função passou a importar o validador puro diretamente. 46 casos de
+evidência e avaliação passaram sem o módulo no processo local. Nenhum teste
+foi removido. Pendentes as correções conversacionais, a revisão e F.
+
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_agenda_interruption53.py -k 'terminal or unknown'
+
+No mesmo lote, validação da diferença exata entre duas cotações, unidade
+na medição, descrição da troca atômica de solicitação, consulta à equipe,
+[delegação](../evidence/53/delegacao.md) e distinção entre aceite da saída
+e menção do recibo pelo auditor. 54 testes dirigidos de interrupção, decisão
+e evidência. Mais 142 regressões de transporte. 36 verificações de evidência
+na última repetição, inclusive preço liberado de R$ 53,75 sem alteração do
+catálogo. G de contingência reservada à parte antes da próxima abertura,
+SHA-256 1fc52903abde2a608cf4e1b1648450ea2e25eed4708fc537fe0e8035c7caec8f.
+Até 224 chamadas somente se houver correção depois de F e saldo para repeti-la.
+
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_agenda_delegation53.py tests/test_agenda_choice53.py tests/test_luna_evidence53.py

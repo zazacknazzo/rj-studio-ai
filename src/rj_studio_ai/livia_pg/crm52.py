@@ -442,8 +442,7 @@ def _name(db, batch, events):
 
 
 def _fact(db, batch, event, definitions, services, *, sourced=False):
-    from . import crm_fields
-    from .crm_values import _plain, supports
+    from .crm_values import _plain, checked, supports
     from .memory_extract import SENSITIVE
 
     key = event.field
@@ -471,7 +470,7 @@ def _fact(db, batch, event, definitions, services, *, sourced=False):
         ):
             return
         try:
-            value = crm_fields.checked(f, value)
+            value = checked(f, value)
         except HTTPException:
             return
         return key, dict(

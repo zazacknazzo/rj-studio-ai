@@ -395,7 +395,7 @@ def _sync(db, people, chats, now):
     return {r["id"]: r for r in rows.values() if r["customer"] in people}
 
 
-def _change(db, form, rows, people, now, actor, owners):
+def _change(db, form, rows, people, now, actor, owners, manager, grants):
     digest = sha256(canonical(form.model_dump()).encode()).hexdigest()
     old = db.execute(
         "SELECT digest FROM care_commands WHERE actor=? AND operation=?", (actor, form.key)
@@ -435,19 +435,31 @@ def _change(db, form, rows, people, now, actor, owners):
         row = rows.get(form.id)
         if not row or row["version"] != form.version or row["status"] != "open":
             raise HTTPException(409, "A tarefa mudou. Confira a fila.")
+        technical = row["kind"] == "technical"
+        delegated = form.owner
+        if technical:
+            # Assignment, deferral and closing must not bypass the decision owner.
+            agenda.allowed(actor in (manager, row["owner"]))
+            if form.op == "assign" or form.op == "later" and "owner" in form.model_fields_set:
+                delegated = manager if form.owner == "Gerência" else form.owner
+                require(delegated in grants, "Escolha uma pessoa responsável pela decisão.")
+                if delegated == manager:
+                    row.pop("ownerGrant", None)
+                else:
+                    row["ownerGrant"] = grants[delegated]
         if form.op == "answer":
             from .team_review import answer
 
             answer(db, row, form, now, actor)
             event = "Decisão liberada para a próxima resposta"
         elif form.op == "assign":
-            row["owner"] = form.owner
-            event = "Responsável · " + (form.owner or "Equipe")
+            row["owner"] = delegated
+            event = "Responsável · " + (delegated or "Equipe")
         elif form.op == "later":
             require(form.due, "Escolha uma data.")
             row["due"] = form.due
             if "owner" in form.model_fields_set:
-                row["owner"] = form.owner
+                row["owner"] = delegated
             event = "Adiada para " + due.strftime("%d/%m/%Y")
         else:
             require(not row["source"].startswith("chat:"), "Assuma e resolva pela conversa.")
@@ -458,27 +470,31 @@ def _change(db, form, rows, people, now, actor, owners):
     db.execute("INSERT INTO care_commands VALUES(?,?,?)", (actor, form.key, digest))
 
 
-def operators(db, member):
-    eligible = {
-        row[0]
-        for row in db.execute(
-            """SELECT manager FROM agenda_control
-        UNION ALL SELECT id FROM agenda_records WHERE kind='grants'
+def _grants(db, member, manager):
+    """Intersect the account snapshot with this company's current reception grants."""
+    eligible = dict(
+        db.execute(
+            """SELECT id,(body->>'version')::int FROM agenda_records WHERE kind='grants'
         AND body->'reception'='true'::jsonb"""
         )
-    }
-    return [email for email in member.get("operators", []) if email in eligible]
+    )
+    eligible[manager] = 0
+    return {email: eligible[email] for email in member.get("operators", []) if email in eligible}
 
 
 def snapshot(store, member, chats, form=None):
     with store._connect() as db:
         agenda.allowed(not agenda.restricted(store, member) and agenda.bound(store, member))
-        zone = db.execute("SELECT zone FROM agenda_control FOR UPDATE").fetchone()[0]
+        zone, manager = db.execute("SELECT zone,manager FROM agenda_control FOR UPDATE").fetchone()
         now = datetime.now(ZoneInfo(zone))
         today = now.date().isoformat()
         crm_data = crm.snapshot(store, member)
         people = {p["id"]: p for p in crm_data["customers"]}
-        desk = operators(db, member)
+        grants = _grants(db, member, manager)
+        desk = list(grants)
+        actor = member["email"]
+        if "operators" in member:
+            agenda.allowed(actor in grants)
         owners = ["Recepção", "Gerência", *desk]
         if "operators" not in member:
             # Legacy import of the local fixture only. Staff names are not login IDs.
@@ -489,13 +505,31 @@ def snapshot(store, member, chats, form=None):
                 )
             )
         rows = _sync(db, people, {c["id"]: c for c in chats}, now)
-        if "operators" in member:
-            for task in rows.values():
-                if task["status"] == "open" and "@" in task["owner"] and task["owner"] not in desk:
-                    task["owner"] = ""
-                    _save(db, task, "Responsável sem acesso · devolvida à equipe", now)
+        for task in rows.values():
+            if task["status"] != "open":
+                continue
+            owner = task["owner"]
+            if task["kind"] == "technical":
+                # A regrant with the same email is a new authority. Never turn a
+                # revoked or legacy assignment into a decision by the whole desk.
+                if owner != manager and (
+                    owner not in grants or task.get("ownerGrant") != grants[owner]
+                ):
+                    task["owner"] = manager
+                    task.pop("ownerGrant", None)
+                    _save(db, task, "Delegação encerrada · devolvida à gerência", now)
+            elif "operators" in member and "@" in owner and owner not in desk:
+                task["owner"] = ""
+                _save(db, task, "Responsável sem acesso · devolvida à equipe", now)
         if form:
-            _change(db, form, rows, people, now, member["email"], owners)
+            _change(db, form, rows, people, now, actor, owners, manager, grants)
+        for task in rows.values():
+            if task["kind"] == "technical":
+                opened = task["status"] == "open"
+                task.update(
+                    canManage=opened and actor in (manager, task["owner"]),
+                    canAnswer=opened and actor == task["owner"],
+                )
         result = sorted(
             rows.values(),
             key=lambda r: (r["kind"] == "lead", not r["urgent"], r["due"], r["history"][0]["at"]),
@@ -519,10 +553,15 @@ def install(app, access):
     @app.post("/api/tasks/transfer")
     def transfer(request: Request, form: assist.Transfer):
         with access(request, True) as (store, member), store._connect() as db:
+            agenda.allowed(agenda.bound(store, member) and not agenda.restricted(store, member))
+            manager = db.execute("SELECT manager FROM agenda_control FOR UPDATE").fetchone()[0]
+            desk = list(_grants(db, member, manager))
+            agenda.allowed(member["email"] in desk and form.owner in desk)
+            # Transferring the live conversation does not delegate a technical decision.
             if hasattr(store, "transfer"):
-                store.transfer(member, form, operators(db, member))
+                store.transfer(member, form, desk)
             else:
-                assist.transfer(store, member, form, operators(db, member))
+                assist.transfer(store, member, form, desk)
             return {"saved": True}
 
     @app.post("/api/tasks")

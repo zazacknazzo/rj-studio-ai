@@ -47,6 +47,23 @@ class PgStore(CompanyStore):
             self.close()
             raise
 
+    def _delivery_blocks_successor(self):
+        # Only CompanyCapture can prove a terminal refusal without any remote side
+        # effect. Never retry that message. A later inbound gets a fresh turn.
+        gate = super()._delivery_blocks_successor()
+        if not getattr(self, "local_capture", False) or not self.channel.startswith("simulation-"):
+            return gate
+        return f"""({gate}) AND NOT coalesce((
+            predecessor_delivery.state='failed' AND predecessor_delivery.status_conflict=0
+            AND predecessor_delivery.safe_error_code='provider_permanent'
+            AND predecessor_delivery.accepted_at IS NULL
+            AND predecessor_delivery.provider_message_id IS NULL
+            AND predecessor_delivery.provider_channel_id=(SELECT channel FROM local_company)
+            AND EXISTS (SELECT 1 FROM delivery_attempts da
+                WHERE da.outbound_delivery_id=predecessor_delivery.id
+                AND da.outcome='failed' AND da.safe_error_code='provider_permanent')
+        ),false)"""
+
     def load_recent_context_history(self, **kwargs):
         from .history import visible_history
 

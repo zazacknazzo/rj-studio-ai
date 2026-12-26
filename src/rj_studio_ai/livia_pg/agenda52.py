@@ -275,6 +275,8 @@ class _Calendar(CaptureTurn):
                 ON a.outbound_message_id=o.id
                 WHERE o.in_reply_to_message_id=d.inbound AND a.status_conflict=0
                 AND a.state IN ('accepted','sent','delivered','read'))
+            ,(SELECT p.details::jsonb->>'receipt_reported' FROM private_turns p
+              WHERE p.inbound=d.inbound)
             FROM crm_turns t JOIN agenda_dialog d ON d.inbound=t.inbound
             WHERE t.conversation=? AND t.customer=? AND t.inbound<?
             AND d.published=? AND d.state->'receipt' IS NOT NULL
@@ -292,6 +294,7 @@ class _Calendar(CaptureTurn):
             visit=proof["visit"],
             cancelled=proof["cancelled"],
             delivery_confirmed=row[2],
+            receipt_reported=row[2] and row[3] == "true",
         )
 
     def public(self):

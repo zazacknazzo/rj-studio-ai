@@ -518,3 +518,37 @@ def test_accessory_exception_never_applies_to_protected_changes(blocked):
     proof = dict(kind="receipt", saved={"id": "local", "version": 1})
     assert not _accessory_only([change("preference"), change(blocked)], ballot, proof, {})
     assert not _accessory_only([change("preference")], ballot, proof, {"field_updates": {"f": "a"}})
+
+
+def test_terminal_local_refusal_allows_new_question_without_replaying(tmp_path, monkeypatch):
+    from rj_studio_ai.livia_local.company_store import CompanyCapture
+    from rj_studio_ai.providers.base import OutboundPermanentError
+
+    pair = Pair(monkeypatch)
+    with client(tmp_path / "terminal") as c:
+        d = setup(c, tmp_path / "terminal")
+        ref = pair.offer(d)
+        attempts = []
+
+        def refuse(self, message, *, timeout_seconds):
+            attempts.append(message.body)
+            raise OutboundPermanentError()
+
+        with monkeypatch.context() as scope:
+            scope.setattr(CompanyCapture, "send", refuse)
+            inject(d, YES, ref)
+            wait_for(lambda: count(d, "SELECT id FROM outbound_deliveries WHERE state='failed'"))
+        saved = one(d)
+        assert len(attempts) == 1 and len(tasks(d)) == 1
+        pair.plan = reading("A reserva consta para as 14h.", agenda=None)
+        pair.calls.clear()
+        pair.override[2] = vote("agenda", claims=[("operation", "agenda")])
+        inject(d, "Deu certo?", ref)
+        wait_for(lambda: len(accepted(d)) >= 2)
+        assert accepted(d)[1:] == [("A reserva consta para as 14h.",)]
+        prior = pair.calls[0][1]["agenda"]["last_operation"]
+        assert not prior["delivery_confirmed"] and not prior["receipt_reported"]
+        assert one(d) == saved
+        assert count(d, "SELECT attempt_count FROM outbound_deliveries WHERE state='failed'") == [
+            (1,)
+        ]

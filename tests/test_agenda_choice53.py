@@ -55,6 +55,12 @@ def test_comparison_to_single_offer(tmp_path, exchange):
         assert [x["service"] for x in visit["items"]] == [SERVICES[1]]
         check = exchange(d, "Ficou para quando?", compare.ref, reply="Amanhã às 14h.")
         assert check.context["last_operation"]["delivery_confirmed"]
+        # The fixture accepts an output without any claim on the receipt.
+        assert not check.context["last_operation"]["receipt_reported"]
+        assert any(
+            t["kind"] == "communication" and "sem menção" in t["action"]
+            for t in d.state()["queue"]["items"]
+        )
 
 
 def test_human_answer_scoped_to_first_new_turn_and_current_request(box):
@@ -80,6 +86,9 @@ def test_human_answer_scoped_to_first_new_turn_and_current_request(box):
             cents=28000,
         )
 
+    box.receive("Queria tirar uma dúvida.")
+    box.row.update(status="review", final=None)
+    assert box.apply()["crm"]["hold"]
     first = ask("É viável preservar a raiz?")
     box.turn("Quero rever o pedido.")
     assert box.desk.client.post("/api/tasks", json=first).status_code == 409
@@ -90,7 +99,7 @@ def test_human_answer_scoped_to_first_new_turn_and_current_request(box):
     assert not box.callbacks()
     box.receive("E a avaliação?", change("use_decision", "hair"))
     decision = box.args["facts"]["human_decision"]
-    assert decision["cents"] == 28000
+    assert decision["cents"] == 28000 and not box.callbacks()
     box.apply()
     box.turn("Outra coisa.")
     assert "human_decision" not in box.args["facts"]

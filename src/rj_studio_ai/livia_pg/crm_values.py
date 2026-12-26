@@ -63,16 +63,35 @@ _UNITS = {
 _QUANTITY = re.compile(r"(?<![\w+−-])(?<!\d[.,:/])(-?[0-9]+(?:[.,][0-9]+)?)(?![0-9]|[.,:/]\d)")
 
 
-def supports(field, value, body):
-    if field.get("type") == "choice":
-        return value in field.get("options", ())
-    if field.get("type") != "number":
-        return value in body
+def measurement_unit(field):
     unit = field.get("unit")
     if not unit:
         # Existing installations identify some dimensions only in the field title.
         title = field.get("name", "").casefold().split()
         unit = next((k for k, v in _UNITS.items() if v in title or v + "s" in title), None)
+    return unit
+
+
+def scalar(field, value):
+    """Accept a typed scalar or the same quantity with an explicit matching dimension."""
+    unit = measurement_unit(field)
+    if field.get("type") == "number" and value and unit in _UNITS:
+        match = re.fullmatch(
+            rf"(-?[0-9]{{1,12}}(?:[.,][0-9]{{1,6}})?)\s*(?:{unit}|{_UNITS[unit]}s?)",
+            value.strip(),
+            re.I,
+        )
+        if match:
+            return match[1]
+    return value
+
+
+def supports(field, value, body):
+    if field.get("type") == "choice":
+        return value in field.get("options", ())
+    if field.get("type") != "number":
+        return value in body
+    unit = measurement_unit(field)
     for match in _QUANTITY.finditer(body):
         if value != match[1] or body[: match.start()].rstrip().endswith(
             ("$", "€", "£", "−", "-", "+")
