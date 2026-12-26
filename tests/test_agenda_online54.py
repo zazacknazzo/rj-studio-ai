@@ -3,8 +3,10 @@
 import os
 import secrets
 import ssl
+import time
 from contextlib import contextmanager
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,7 +17,7 @@ import pyotp
 import test_agenda_team53 as team
 from test_agenda_pg import MANAGER, appointment, get, post
 
-from rj_studio_ai.livia_pg import app, online_access
+from rj_studio_ai.livia_pg import app, memory, online_access
 
 fresh = team.fresh
 pytestmark = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="disposable PG only")
@@ -132,7 +134,9 @@ def test_private_site_tls_bound_replay_safe_and_restart(fresh, monkeypatch, mail
         for email in (team.DESK, team.PRO):
             c.headers["Authorization"] = "Bearer " + admin
             c.post("/api/admin/user", json=dict(data, email=email)).raise_for_status()
-            _, _, users[email] = enrolled(c, email, mailbox[email][0])
+            otp, auth, users[email] = enrolled(c, email, mailbox[email][0])
+            if email == team.DESK:
+                desk_totp, desk_auth = otp, auth
         c.headers["Authorization"] = "Bearer " + manager
         assert not get(c)["visits"]
         assert c.get("/api/admin").status_code == 403
@@ -146,8 +150,26 @@ def test_private_site_tls_bound_replay_safe_and_restart(fresh, monkeypatch, mail
         post(c, "visit", expected=423, day=day, **appointment(hair, 600))
         assert not get(c)["visits"]
         (root / "FREEZE").unlink()
-        post(c, "visit", day=day, **appointment(hair, 600))
-        assert len(get(c)["visits"]) == 1
+        c.headers["Authorization"] = "Bearer " + users[team.DESK]
+        operation = dict(day=day, key=uuid4().hex, **appointment(hair, 600))
+        post(c, "visit", **operation)  # lose the response and retry after the restart
+        (visit,) = get(c)["visits"]
+        store = c.app.state.pumps[data["company"]].store
+        customer = visit["customer"]
+        with store._connect() as db:
+            memory.seed(db, customer, "Prazo", "Vencida", days=1)
+        witness = store.nonce
+        (root / "FREEZE").touch()
+        assert c.get("/api/state").is_success
+        observed = c.get("/api/memory/" + customer)
+        assert observed.is_success and "Vencida" not in observed.text
+        assert store.nonce == witness
+        with store._connect() as db:
+            assert db.execute("SELECT 1 FROM care_memory WHERE value='Vencida'").fetchone()
+        (root / "FREEZE").unlink()
+        assert c.get("/api/memory/" + customer).is_success
+        with store._connect() as db:
+            assert not db.execute("SELECT 1 FROM care_memory WHERE value='Vencida'").fetchone()
         c.headers["Authorization"] = "Bearer " + users[team.PRO]
         assert not get(c)["visits"]
         assert c.get("/api/crm").status_code == 403
@@ -157,12 +179,20 @@ def test_private_site_tls_bound_replay_safe_and_restart(fresh, monkeypatch, mail
         c.headers["Authorization"] = "Bearer " + admin
         user = next(u for u in c.get("/api/admin").json()["users"] if u["email"] == MANAGER)
         assert user["verified"]
+        change = dict(company=company["key"], email=team.DESK, previous=MANAGER)
+        assert c.post("/api/admin/manager", json=change).status_code == 409
         c.post(
             "/api/admin/user", json=dict(data, revision=user["revision"], active=False)
         ).raise_for_status()
         assert (
             c.get("/api/agenda", headers={"Authorization": "Bearer " + manager}).status_code == 401
         )
+        c.post("/api/admin/manager", json=change).raise_for_status()
+        assert c.post("/api/admin/manager", json=change).status_code == 409
+        assert c.get("/api/admin").json()["companies"][0]["manager"] == team.DESK
+        c.app.state.accounts.revoke_factor(MANAGER)
+        previous = next(u for u in c.get("/api/admin").json()["users"] if u["email"] == MANAGER)
+        assert not previous["active"] and not previous["verified"]
     with pytest.raises(ValueError):
         app.create_app(root, team=True, capture=True)
     with served(root, config, True) as c:
@@ -173,6 +203,14 @@ def test_private_site_tls_bound_replay_safe_and_restart(fresh, monkeypatch, mail
         assert c.get("/health").status_code == 200
         (pump,) = c.app.state.pumps.values()
         assert pump.store.manual_only and not pump.store.local_capture
+        desk_auth["otp"] = desk_totp.at(int(time.time()) + 30)
+        c.headers["Authorization"] = (
+            "Bearer " + c.post("/api/login", json=desk_auth).json()["token"]
+        )
+        post(c, "visit", **operation)
+        assert len(get(c)["visits"]) == 1
+        with pump.store._connect() as db:
+            assert db.execute("SELECT count(*) FROM manager_history").fetchone()[0] == 2
         pump.store.close()
         assert c.get("/health").status_code == 503
 
@@ -229,3 +267,82 @@ def test_mail_auth_only_after_validated_tls(port, monkeypatch):
     monkeypatch.setattr(online_access.smtplib, "SMTP", server)
     config.send(ADMIN, secrets.token_urlsafe(24), invitation=False)
     assert calls == ["tls", "login", "send"]
+
+
+def test_tls_smtp_round_trip_without_relay(tmp_path, monkeypatch):
+    import socket
+    from email import policy
+    from email.parser import BytesParser
+
+    from aiosmtpd.controller import Controller
+    from aiosmtpd.smtp import AuthResult, LoginPassword
+
+    cert, key = team.certificate(tmp_path)
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.load_cert_chain(cert, key)
+    trusted = ssl.create_default_context(cafile=cert)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    config = configuration().model_copy(update={"smtp_host": "127.0.0.1", "smtp_port": port})
+    messages = []
+
+    class Sink:
+        async def handle_DATA(self, server, session, envelope):
+            assert session.ssl and session.authenticated
+            assert envelope.rcpt_tos == [ADMIN]
+            messages.append(BytesParser(policy=policy.default).parsebytes(envelope.content))
+            return "250 OK"
+
+    def authenticate(server, session, envelope, mechanism, credentials):
+        assert session.ssl and isinstance(credentials, LoginPassword)
+        valid = (
+            credentials.login == config.smtp_user.get_secret_value().encode()
+            and credentials.password == config.smtp_password.get_secret_value().encode()
+        )
+        return AuthResult(success=valid, handled=valid)
+
+    smtp = Controller(
+        Sink(),
+        hostname="127.0.0.1",
+        port=port,
+        tls_context=server_context,
+        require_starttls=True,
+        auth_required=True,
+        authenticator=authenticate,
+    )
+    smtp.start()
+    try:
+        code = secrets.token_urlsafe(24)
+        with pytest.raises(ssl.SSLCertVerificationError):
+            config.send(ADMIN, code, invitation=False)
+        assert not messages
+        monkeypatch.setattr(online_access.ssl, "create_default_context", lambda: trusted)
+        config.send(ADMIN, code, invitation=True)
+        assert len(messages) == 1 and code in messages[0].get_content()
+    finally:
+        smtp.stop()
+
+
+def test_rolling_mail_limit_and_unconfirmed_factor_are_durable(fresh, mailbox):
+    config = configuration().model_copy(update={"mail_limit": 2})
+    root = fresh("quota")
+    with served(root, config, True) as c:
+        for email in [ADMIN, "unknown@agenda.test"]:
+            unauthorized = dict(company="a" * 32, email=email, role="operator", active=True)
+            assert c.post("/api/admin/user", json=unauthorized).status_code == 401
+        form = dict(email=ADMIN, password=secrets.token_urlsafe(24))
+        previous = None
+        for _ in range(2):
+            c.post("/api/forgot", json={"email": ADMIN}).raise_for_status()
+            c.post("/api/reset", json=dict(form, code=mailbox.pop(ADMIN)[0])).raise_for_status()
+            key = c.post("/api/login", json=form).json()["secret"]
+            assert key != previous
+            previous = key
+    with served(root, config) as c:
+        assert c.post("/api/forgot", json={"email": ADMIN}).json() == {"ok": True}
+        assert not mailbox
+        with c.app.state.accounts._connect() as db:
+            db.execute("UPDATE mail_attempts SET at=now()-interval '25 hours'")
+        c.post("/api/forgot", json={"email": ADMIN}).raise_for_status()
+        assert mailbox

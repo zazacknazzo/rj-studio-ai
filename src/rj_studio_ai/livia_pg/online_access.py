@@ -26,6 +26,7 @@ class Config(identity.Form):
     origin: str
     admin: identity.Email
     company: str
+    mail_limit: int = Field(default=80, ge=1, le=80)
     smtp_host: str
     smtp_port: Literal[465, 587, 2525]
     smtp_user: SecretStr
@@ -112,6 +113,9 @@ def migrate(db):
         CREATE UNIQUE INDEX IF NOT EXISTS only_admin ON accounts(role) WHERE role='admin';
         ALTER TABLE accounts ADD COLUMN IF NOT EXISTS factor bytea;
         ALTER TABLE accounts ADD COLUMN IF NOT EXISTS last_step bigint;
+        CREATE TABLE IF NOT EXISTS mail_attempts(
+            at timestamptz NOT NULL DEFAULT now(), account bytea NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS online_team(
             singleton int PRIMARY KEY CHECK(singleton=1),
             seal bytea NOT NULL
@@ -209,13 +213,27 @@ class OnlineIdentity(identity.Identity):
     def _send_code(self, email, *, invitation=False):
         code = secrets.token_urlsafe(24)
         digest = identity._digest(code)
+        account = identity._digest(email)
         with self._connect() as db:
+            # Serialize the rolling quota across invites, password resets and restarts.
+            # Failed and uncertain submissions consume the same allowance.
+            db.execute("SELECT pg_advisory_xact_lock(540008)")
+            db.execute("DELETE FROM mail_attempts WHERE at <= now()-interval '24 hours'")
+            attempts = db.execute(
+                "SELECT count(*) AS total, count(*) FILTER "
+                "(WHERE account=%s AND at>now()-interval '1 hour') AS hourly FROM mail_attempts",
+                (account,),
+            ).fetchone()
+            if attempts["total"] >= self.config.mail_limit or attempts["hourly"] >= 8:
+                LOG.warning("agenda_mail_quota")
+                return False
             if not db.execute(
                 "UPDATE accounts SET reset_hash=%s,reset_expires=now() + interval '15 minutes' "
                 "WHERE email=%s AND active",
                 (digest, email),
             ).rowcount:
                 return False
+            db.execute("INSERT INTO mail_attempts(account) VALUES(%s)", (account,))
         try:
             self.config.send(email, code, invitation=invitation)
         except (OSError, ValueError, smtplib.SMTPException):
@@ -238,6 +256,8 @@ class OnlineIdentity(identity.Identity):
         return identity.OK
 
     def user(self, request: Request, form: identity.User):
+        with self._connect() as db:
+            self._admin(request, db)
         if form.password is not None or form.email == self.config.admin:
             raise HTTPException(403, "Cada pessoa define a própria senha.")
         new = form.revision is None
@@ -265,8 +285,8 @@ class OnlineIdentity(identity.Identity):
         with self._connect() as db:
             if not db.execute(
                 "UPDATE accounts SET factor=NULL,last_step=NULL,password_hash=%s,"
-                "reset_hash=NULL,reset_expires=NULL,revision=%s WHERE email=%s AND active",
+                "reset_hash=NULL,reset_expires=NULL,revision=%s WHERE email=%s",
                 (self._hash(secrets.token_urlsafe(32)), uuid4().hex, email),
             ).rowcount:
-                raise ValueError("Conta ativa não encontrada.")
+                raise ValueError("Conta não encontrada.")
             db.execute("DELETE FROM sessions WHERE email=%s", (email,))

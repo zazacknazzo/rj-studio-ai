@@ -91,6 +91,13 @@ def create_app(
             from . import agenda_chat, crm, memory, tasks
 
             agenda.migrate(db)
+            if online is not None:
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS manager_history(
+                        id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(),
+                        actor text NOT NULL, previous text, replacement text NOT NULL
+                    )
+                """)
             agenda_chat.migrate(db)
             crm.migrate(db)
             memory.migrate(db)
@@ -352,10 +359,29 @@ def create_app(
                 ):
                     raise HTTPException(403, "Escolha uma conta ativa de operação desta empresa.")
                 store = pumps[form.company].store
-                with store.journal.lock:
-                    if manager(form.company):
-                        raise HTTPException(409, "A agenda já tem gerência.")
-                    agenda.manager(store, form.email)
+                with store.journal.lock, store._connect() as book:
+                    previous = manager(form.company)
+                    if previous != form.previous or (previous and online is None):
+                        raise HTTPException(409, "Confira a gerência atual antes de continuar.")
+                    if previous:
+                        if not db.execute(
+                            "SELECT 1 FROM accounts WHERE company=%s AND email=%s "
+                            "AND NOT active FOR SHARE",
+                            (form.company, previous),
+                        ).fetchone():
+                            raise HTTPException(409, "Suspenda a gerência anterior antes da troca.")
+                        book.execute(
+                            "UPDATE agenda_control SET manager=?,revision=revision+1 "
+                            "WHERE manager=?",
+                            (form.email, previous),
+                        )
+                    else:
+                        agenda.manager(store, form.email)
+                    if online is not None:
+                        book.execute(
+                            "INSERT INTO manager_history(actor,previous,replacement) VALUES(?,?,?)",
+                            (online.admin, previous, form.email),
+                        )
                 return identity.OK
 
     @app.exception_handler(RequestValidationError)
@@ -373,7 +399,11 @@ def create_app(
                 return Response(status_code=403)
             scheme = "https"
             path = request.url.path
-            if path.startswith(("/laboratorio", "/inbox", "/api/real/", "/api/diagnosis")):
+            if (
+                "//" in path
+                or "/." in path
+                or path.startswith(("/laboratorio", "/inbox", "/api/real/", "/api/diagnosis"))
+            ):
                 return Response(status_code=404)
         if (
             any(
@@ -445,7 +475,8 @@ def create_app(
             pump.store.journal.lock,
             accounts._connect() as db,
         ):
-            if frozen() and request.method == "POST":
+            read_only = frozen()
+            if read_only and request.method == "POST":
                 raise HTTPException(423, "Alterações em pausa. Procure a gerência.")
             marker = root / ("pending-" + key)
             if marker.exists() or marker.is_symlink():
@@ -519,12 +550,17 @@ def create_app(
                             )
                         ]
                         member = dict(member, operators=operators, reception=reception)
-            yield (
-                pump.store,
-                dict(member, session=identity._token(request))
-                if pump.store.interactive
-                else member,
-            )
+            # GETs also reconcile queue assignments and purge expired memory.
+            # In a frozen book show that projection without committing these effects.
+            with pump.store._connect() if read_only else nullcontext() as view:
+                yield (
+                    pump.store,
+                    dict(member, session=identity._token(request))
+                    if pump.store.interactive
+                    else member,
+                )
+                if read_only:
+                    view.rollback()
 
     if local_agenda or channels is not None:
         from . import assist, crm, memory, tasks
@@ -785,6 +821,8 @@ def create_app(
     @app.get("/api/state")
     def state(request: Request):
         with access(request) as (store, member):
+            if online is not None and not manager(member["company"]):
+                return {"pendingAccess": True}
             live = desk.workspace(store) if channels is not None else None
             if (local_agenda or live) and agenda.restricted(live or store, member):
                 return dict(

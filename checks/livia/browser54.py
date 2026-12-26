@@ -1,0 +1,114 @@
+"""Browser challenge and active-session revocation with no external network."""
+
+import os
+import secrets
+from urllib.parse import urlsplit
+
+import pytest
+
+pytest.importorskip("playwright")
+pytest.importorskip("pyotp")
+import pyotp
+from playwright.sync_api import expect, sync_playwright
+from test_agenda_online54 import ADMIN, MANAGER, ORIGIN, configuration, served
+from test_agenda_online54 import fresh as isolated  # noqa: F401
+from test_agenda_online54 import mailbox as delivered  # noqa: F401
+
+pytestmark = pytest.mark.skipif(
+    os.getenv("LIVIA_PG_TEST") != "1" or os.getenv("LIVIA_BROWSER54") != "1",
+    reason="isolated PostgreSQL + Playwright Chromium and WebKit required",
+)
+
+
+def access(browser, c, width, email, inbox, issues):
+    context = browser.new_context(
+        locale="pt-BR",
+        reduced_motion="reduce",
+        has_touch=True,
+        service_workers="block",
+        viewport=dict(width=width, height=844),
+    )
+
+    def intercept(route):
+        request = route.request
+        path = urlsplit(request.url).path
+        if not request.url.startswith(ORIGIN + "/") or path in {"/api/action", "/api/inbox"}:
+            issues.append("unexpected destination")
+            route.abort()
+            return
+        result = c.request(
+            request.method,
+            request.url,
+            content=request.post_data_buffer,
+            headers={
+                k: v
+                for k, v in request.headers.items()
+                if k in {"origin", "content-type", "authorization", "if-none-match"}
+            },
+        )
+        if result.status_code >= 500:
+            issues.append((path, result.status_code))
+        route.fulfill(status=result.status_code, headers=dict(result.headers), body=result.content)
+
+    context.route("**/*", intercept)
+    p = context.new_page()
+    p.set_default_timeout(18000)
+    p.on("pageerror", lambda e: issues.append(str(e)))
+    p.goto(ORIGIN)
+    p.fill("#email", email)
+    if email == ADMIN:
+        p.tap('[data-step="forgot"]')
+        p.tap("#auth .primary")
+    else:
+        p.tap('[data-step="reset"]')
+    expect(p.locator("#code")).to_be_visible()
+    password = secrets.token_urlsafe(26)
+    p.fill("#code", inbox[email][0])
+    p.fill("#password", password)
+    p.tap("#auth .primary")
+    expect(p.locator("#auth h1")).to_have_text("Acesso da equipe")
+    p.fill("#password", password)
+    p.tap("#auth .primary")
+    secret = p.locator(".factor-key code").inner_text()
+    assert p.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+    p.fill('[name="otp"]', pyotp.TOTP(secret).now())
+    p.tap("#auth .primary")
+    expect(p.locator('[data-action="profile"]')).to_be_visible()
+    assert not p.locator(".factor-key").count()
+    return p
+
+
+@pytest.mark.parametrize("engine,width", [("chromium", 390), ("webkit", 320)])
+def test_invitation_to_suspension(engine, width, isolated, delivered):  # noqa: F811
+    with served(isolated("site"), configuration(), True) as c, sync_playwright() as pw:
+        issues = []
+        browser = getattr(pw, engine).launch(channel="chrome" if engine == "chromium" else None)
+        try:
+            a = access(browser, c, 1366, ADMIN, delivered, issues)
+            a.tap('[data-action="user-new"]')
+            assert not a.locator("#user [name=password]").count()
+            a.fill('#user [name="email"]', MANAGER)
+            a.select_option('#user [name="role"]', "operator")
+            a.tap("#user .primary")
+            expect(a.locator("#dialog-title")).to_have_text("Convite enviado")
+            a.tap("dialog .primary")
+            assert not a.locator("[data-manager]").count()
+            p = access(browser, c, width, MANAGER, delivered, issues)
+            expect(p.locator("main h1")).to_have_text("Primeiro acesso concluído")
+            a.tap('[data-action="refresh"]')
+            a.tap("[data-manager]")
+            a.tap("#appoint-manager")
+            expect(a.locator(".admin-row p")).to_contain_text("Gerência")
+            p.tap('[data-action="normal"]')
+            expect(p.locator("#ag-date")).to_be_visible(timeout=24000)
+            assert p.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+            a.tap("[data-edit]")
+            a.uncheck('#user [name="active"]')
+            a.tap("#user .primary")
+            a.tap(".account-review .primary")
+            expect(a.locator(".admin-row .tag")).to_have_text("Revogado")
+            expect(p.locator("#auth h1")).to_have_text("Acesso da equipe", timeout=15000)
+            assert not p.locator("#ag-date").count()
+            assert not issues, issues
+        finally:
+            browser.close()

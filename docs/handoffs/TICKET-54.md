@@ -84,3 +84,20 @@ A primeira restauração Linux do CP4 chegou ao serviço saudável em 15 s,
 mas falhou na verificação posterior. Não aprovada. Ver próximo checkpoint.
 
     LIVIA_WORKER_TEST=1 LIVIA_PG_TEST=1 LIVIA_PG_PORT=<porta_descartável> .venv/bin/python -m pytest -ra tests/test_luna_owner54.py tests/test_turno54_canal.py
+
+## CP6 · revisão de recuperação
+
+CP5 1475d2b conferido. O ensaio anterior escolhia o primeiro elemento
+de snapshots agrupados por caminho. Podia assim restaurar o estado vazio.
+Agora usamos o ID produzido pelo próprio backup, exigimos uma referência
+única e comparamos registros e recibos. Impedimos ainda a abertura por
+um pacote divergente, idade negativa e cópia anterior à migração.
+Repetir até três vezes a captura se a testemunha avançar durante o dump.
+Sintaxe dos scripts, Ruff, formatação e JS conferidos. As provas locais
+de acesso incluem STARTTLS de loopback, espera pela habilitação de
+conta, recuperação, troca de gerência suspensa e cota de correio.
+[Operação e acesso](../operations/acesso54.md). Nenhum convite externo.
+Conferir o job Linux no SHA antes de liberar o artefato.
+
+    gh pr checks 55
+    LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 PYTHONPATH=src:tests:checks/livia LIVIA_PG_PORT=<porta_descartável> .venv/bin/python -m pytest -ra checks/livia/browser54*.py

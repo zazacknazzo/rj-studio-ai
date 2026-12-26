@@ -454,6 +454,20 @@ export function operate() {
 
   function render() {
     if (!main.isConnected) return;
+    if (!snapshot) {
+      nav.replaceChildren();
+      lastMenu = "";
+      main.innerHTML = mode === "waiting"
+        ? `<section class="panel stack" role="status">
+             <h1>Primeiro acesso concluído</h1>
+             <p>Avise a administração para definir a gerência da agenda. Sua tela será atualizada automaticamente.</p>
+             <button data-action="normal">Atualizar agora</button>
+           </section>`
+        : mode === "loading"
+          ? '<p role="status">Carregando…</p>'
+          : '<div role="alert">Não foi possível carregar os dados. <button data-action="normal">Tentar novamente</button></div>';
+      return;
+    }
     const focus = document.activeElement;
     const editing = focus instanceof HTMLTextAreaElement;
     const [path, id] = location.hash.slice(1).split("/");
@@ -489,13 +503,6 @@ export function operate() {
         [...nav.children]
           .find((a) => a.getAttribute("href") === returnToNav)
           ?.focus({ preventScroll: true });
-    }
-    if (!snapshot) {
-      main.innerHTML =
-        mode === "loading"
-          ? '<p role="status">Carregando o atendimento…</p>'
-          : '<div role="alert">Não foi possível carregar os dados. <button data-action="normal">Tentar novamente</button></div>';
-      return;
     }
     document
       .querySelector(".demo")
@@ -1018,6 +1025,14 @@ export function operate() {
     try {
       const { observedAt, ...next } = await request("state");
       if (generation !== sequence || !main.isConnected) return;
+      if (next.pendingAccess) {
+        if (snapshot) return location.reload();
+        if (mode !== "waiting") {
+          mode = "waiting";
+          render();
+        }
+        return;
+      }
       const changed = await loadQueue(next, generation);
       if (generation !== sequence || !main.isConnected) return;
       updated = observedAt;

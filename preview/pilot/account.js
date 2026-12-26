@@ -275,6 +275,9 @@ export function admin() {
     const rows = people ? data.users : data.companies;
     const names = new Map(data.companies.map((c) => [c.key, c.name]));
     const managers = new Map(data.companies.map((c) => [c.key, c.manager]));
+    const suspended = (company) => data.online && data.users.some(
+      (user) => user.email === managers.get(company) && !user.active,
+    );
     document.title = tabs[key] + " · Administração · Lívia";
     nav.innerHTML = Object.entries(tabs)
       .map(
@@ -328,7 +331,7 @@ export function admin() {
               return `<div class="admin-row">
               <div><strong>${safe(label)}</strong>
               <p>${detail}</p>
-              ${people && item.role === "operator" && item.active && (!data.online || item.verified) && managers.get(item.company) === null ? `<button class="ag-link" data-manager="${i}">Definir como gerente da agenda</button>` : ""}
+              ${people && item.role === "operator" && item.active && (!data.online || item.verified) && (managers.get(item.company) === null || suspended(item.company)) ? `<button class="ag-link" data-manager="${i}">${suspended(item.company) ? "Substituir gerência suspensa" : "Definir como gerente da agenda"}</button>` : ""}
               ${!people && item.used != null ? `<progress max="${item.limit}" value="${item.used}" aria-label="Uso de ${safe(label)}"></progress>` : ""}</div>
               <span class="tag ${inactive || limited || unavailable ? "caution" : ""}">${badge}</span>
               ${!unavailable && item.role !== "admin" ? `<button data-edit="${i}" aria-label="Editar ${safe(label)}">Editar</button>` : ""}
@@ -344,10 +347,15 @@ export function admin() {
     main.querySelectorAll("[data-manager]").forEach((button) => {
       button.onclick = () => {
         const { email, company } = rows[button.dataset.manager];
+        const previous = managers.get(company) || undefined;
         modal(
           "Definir gerência da agenda?",
           `<p><strong>${safe(email)}</strong> terá acesso às fichas e agendas de ${safe(names.get(company))} e poderá conceder permissões à equipe.</p>
-          <p>Esta escolha inicial é feita uma única vez.</p>
+          <p>${previous
+            ? "Esta pessoa substituirá " + safe(previous) + ". A conta anterior continuará suspensa."
+            : data.online
+              ? "Uma troca posterior exige suspender a gerência anterior."
+              : "Esta escolha inicial é feita uma única vez."}</p>
           <div class="decision"><button data-action="close" autofocus>Voltar</button>
           <button class="primary" id="appoint-manager">Definir gerente</button></div>`,
         );
@@ -356,7 +364,7 @@ export function admin() {
           if (busy) return;
           busy = appoint.disabled = true;
           try {
-            const result = await request("admin/manager", { company, email });
+            const result = await request("admin/manager", { company, email, previous });
             if (!result?.ok) throw new Error();
             if (appoint.isConnected) dialog.close();
             announce("Gerência da agenda definida.");

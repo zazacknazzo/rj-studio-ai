@@ -36,7 +36,10 @@ def main(argv=None):
     if args.init or args.recover_factor:
         try:
             if args.recover_factor:
-                email = Mail(email=getpass("E-mail confirmado em canal independente: ")).email
+                try:
+                    email = Mail(email=getpass("E-mail confirmado em canal independente: ")).email
+                except ValueError:
+                    raise ValueError("E-mail inválido.") from None
                 if input("Revogar senha, fator e sessões? Digite REVOGAR: ") == "REVOGAR":
                     app.state.accounts.revoke_factor(email)
                     print("Acesso revogado. Solicite um código no próximo acesso.")

@@ -51,6 +51,7 @@ class Mail(Form):
 
 class Manager(Mail):
     company: Key
+    previous: Email | None = None
 
 
 class Login(Mail):
@@ -243,6 +244,8 @@ class Identity:
             self._bootstrap_admin(db)
 
     def _bootstrap_admin(self, db):
+        if db.execute("SELECT to_regclass('public.online_team') AS site").fetchone()["site"]:
+            raise ValueError("Agenda online exige identidade própria.")
         if not db.execute("SELECT 1 FROM accounts WHERE role='admin'").fetchone():
             password = secrets.token_urlsafe(24)
             db.execute(

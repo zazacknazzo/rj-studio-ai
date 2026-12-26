@@ -23,6 +23,16 @@ mounted() {
   id=$(dc ps -q postgres)
   [[ -n $id && $(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}{{end}}{{end}}' "$id") == "$STATE/db" ]]
 }
+current() {
+  mounted
+  cmp -s REVISION "$STATE/REVISION"
+  [[ $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "livia-agenda:$REVISION") == "$REVISION" ]]
+}
+recent() {
+  local age
+  age=$(($(date +%s)-$(cat "$STATE/last-copy")))
+  [[ $age -ge 0 && $age -lt 900 ]]
+}
 load_image() {
   sha256sum -c SHA256SUMS
   docker load <agenda.tar.gz
@@ -82,17 +92,34 @@ backup() {
   local app_id
   app_id=$(dc ps -aq agenda)
   [[ -n $app_id && $(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$app_id") == "$(cat "$STATE/REVISION")" ]]
-  date +%s >"$stage/taken"
-  witness >"$stage/seal"
-  cp -a "$STATE"/{online,pg-owner,agenda.json,REVISION} "$stage/"
-  pg pg_dumpall -U postgres --roles-only |
-    grep -E '^(CREATE|ALTER) ROLE lv_[0-9a-f]{24}[ ;]' >"$stage/roles.sql"
-  [[ $(grep -c '^CREATE ROLE ' "$stage/roles.sql") == 2 ]]
-  pg pg_dump -U postgres -Fc -C "$control" >"$stage/control.dump"
-  pg pg_dump -U postgres -Fc -C "$company" >"$stage/company.dump"
-  witness >"$stage/after"
-  cmp -s "$stage/seal" "$stage/after"
-  (cd "$stage"; restic backup --quiet --tag "$project" .)
+  local attempt
+  for attempt in 1 2 3; do
+    date +%s >"$stage/taken"
+    witness >"$stage/seal"
+    rm -rf -- "$stage/online"
+    cp -a "$STATE"/{online,pg-owner,agenda.json,REVISION} "$stage/"
+    pg pg_dumpall -U postgres --roles-only |
+      grep -E '^(CREATE|ALTER) ROLE lv_[0-9a-f]{24}[ ;]' >"$stage/roles.sql"
+    [[ $(grep -c '^CREATE ROLE ' "$stage/roles.sql") == 2 ]]
+    pg pg_dump -U postgres -Fc -C "$control" >"$stage/control.dump"
+    pg pg_dump -U postgres -Fc -C "$company" >"$stage/company.dump"
+    witness >"$stage/after"
+    if cmp -s "$stage/seal" "$stage/after"; then break; fi
+    [[ $attempt -lt 3 ]]
+    sleep 1
+  done
+  (cd "$stage"; restic backup --json --tag "$project" .) |
+    python3 -c 'import json,re,sys
+entry, = (x for x in map(json.loads,sys.stdin) if x.get("message_type")=="summary")
+key=entry["snapshot_id"]
+if not re.fullmatch("[a-f0-9]{8,64}",key): sys.exit(1)
+print(key)' >"$stage/result"
+  restic snapshots --json "$(cat "$stage/result")" |
+    python3 -c 'import json,re,sys
+entry,=json.load(sys.stdin)
+if not re.fullmatch("[a-f0-9]{64}",entry["id"]): sys.exit(1)
+print(entry["id"])' >"$STATE/snapshot.next"
+  mv "$STATE/snapshot.next" "$STATE/snapshot"
   cp "$stage/taken" "$STATE/last-copy"
 }
 case "${1:-}" in
@@ -139,6 +166,7 @@ case "${1:-}" in
     load_image
     dc stop edge agenda
     backup
+    rm -f "$STATE/last-copy"
     dc run --rm --no-deps provision
     touch "$STATE/online/FREEZE"
     start
@@ -146,26 +174,26 @@ case "${1:-}" in
     ;;
   freeze) mounted; touch "$STATE/online/FREEZE"; dc stop edge ;;
   recover-factor)
-    mounted
+    current
     dc stop edge agenda
     dc run --rm --no-deps --entrypoint python agenda -m rj_studio_ai.livia_pg.online --recover-factor
     start
     ;;
   unfreeze)
-    mounted
+    current
     [[ ${2:-} == "$REVISION" && ${3:-} == "$DOMAIN" && -f "$STATE/online/FREEZE" ]]
-    [[ -s "$STATE/last-copy" && $(($(date +%s)-$(cat "$STATE/last-copy"))) -lt 900 ]]
+    recent
     witness >/dev/null
     rm "$STATE/online/FREEZE"
     ;;
   publish)
-    mounted
-    [[ -f "$STATE/last-copy" && $(($(date +%s)-$(cat "$STATE/last-copy"))) -lt 900 ]]
+    current
+    recent
     start
     dc up -d edge
     ;;
   monitor)
-    mounted
+    current
     id=$(dc ps -q agenda)
     if [[ -n $id && $(docker inspect -f '{{.State.Health.Status}}' "$id") == unhealthy ]]; then
       # One recovery attempt per incident. Never force a restart through a quarantine.
@@ -176,8 +204,7 @@ case "${1:-}" in
     fi
     [[ -n $id && $(docker inspect -f '{{.State.Health.Status}}' "$id") == healthy ]]
     [[ $(df -P "$STATE" | awk 'END {gsub(/%/,"",$5); print $5}') -lt 80 ]]
-    age=$(($(date +%s)-$(cat "$STATE/last-copy")))
-    [[ $age -ge 0 && $age -lt 900 ]]
+    recent
     curl -fsS --max-time 8 "https://$DOMAIN/health" -o /dev/null
     timeout 10 openssl s_client -connect "$DOMAIN:443" -servername "$DOMAIN" </dev/null 2>/dev/null |
       openssl x509 -checkend 1209600 -noout

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercise two clean Compose projects on a disposable Linux runner only.
-set -euo pipefail
+set -Eeuo pipefail
 umask 077
 [[ $EUID == 0 && ${GITHUB_ACTIONS:-} == true ]]
 root=$(mktemp -d /tmp/drill54-XXXXXXXX)
@@ -17,7 +17,7 @@ print(json.dumps(dict(origin="https://agenda.example.test",admin="admin@agenda.t
     smtp_user="test",smtp_password=secrets.token_hex(),mfa_key=secrets.token_hex())))
 PY
 dc() { docker compose -p "$SITE" -f compose.yaml "$@"; }
-trap 'dc logs --tail=50 agenda postgres edge || true' ERR
+trap 'echo "Drill failed at $LINENO" >&2; dc logs --tail=30 agenda postgres edge >&2 || true' ERR
 ./manage init "$root/config"
 ./manage backup
 ./manage unfreeze "$REVISION" "$DOMAIN"
@@ -35,7 +35,7 @@ digest() {
 }
 digest >"$root/before"
 ./manage backup
-snapshot=$(restic snapshots --latest 1 --json | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')
+snapshot=$(cat "$STATE/snapshot")
 restic check --read-data
 dc run --rm --no-deps -T --entrypoint caddy edge validate --config /etc/caddy/Caddyfile
 dc down
