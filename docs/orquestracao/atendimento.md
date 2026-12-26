@@ -35,6 +35,8 @@ Avaliar o ritmo na conversa inteira. Se a cliente completar ou corrigir o pedido
 
 ## Como a Arquitetura C protege esse atendimento
 
+**[D33](decisoes.md) · Avaliação de contexto.** A mesma resposta curta pode autorizar ações diferentes ou exigir esclarecimento conforme a pergunta anterior. O Luna 1 interpreta essa relação. O auditor confere a compatibilidade com as evidências. O software valida e executa somente a ação comprovada. [Provas da #53](missao-recepcao-agenda.md#prova-de-interpretação-contextual).
+
 1. **Contexto.** Agrupar as mensagens do turno. Fixar empresa, pessoa, revisão publicada, capacidades reais, hora local, histórico com autoria e dados permitidos. As conversas de referência ensinam estilo. A fonte do preço é o catálogo publicado.
 2. **Luna 1 · [direção da #52](https://github.com/zazacknazzo/rj-studio-ai/issues/52).** Interpreta o histórico e o turno atual, decide como ajudar e redige livremente. Uma resposta curta pode completar um pedido feito antes. Não deixar um filtro de palavras concluir que falta um serviço já entendido. Se a cliente corrigir um detalhe, manter os demais enquanto válidos. A agenda e o CRM precisam acompanhar essa leitura.
 3. **Luna 2.** Verifica alegações explícitas e implícitas contra fontes da mesma revisão e resultados reais. Na #52 também confere perdas de contexto demonstráveis, como perguntar por um dia já escolhido sem motivo. Um esclarecimento necessário diante de conflito não é erro. Não reescreve nem avalia simpatia, gramática, estratégia ou persuasão.

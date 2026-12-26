@@ -1,8 +1,8 @@
 # Da V2 em homologação à operação do RJ Studio
 
-[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D32](decisoes.md) · [Riscos e controles](operacao.md)
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D33](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Prioridade · [missão #53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** Ler a [especificação](missao-recepcao-agenda.md), conferir o [CP14 da #53](estado.md#revisão-de-7b7777c) e os avanços remotos e locais antes de escrever. A [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) continua como referência para as provas pendentes. Preservar as [decisões D28–D32](decisoes.md).
+**Prioridade · [missão #53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** Ler a [especificação](missao-recepcao-agenda.md), conferir o [CP14 da #53](estado.md#revisão-de-7b7777c) e os avanços remotos e locais antes de escrever. A [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) continua como referência para as provas pendentes. Preservar as [decisões D28–D33](decisoes.md). Aplicar a [direção do proprietário](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085108131) e relatar a [prova de interpretação contextual](missao-recepcao-agenda.md#prova-de-interpretação-contextual) antes do parecer final.
 
 ### Depois da amostra I
 

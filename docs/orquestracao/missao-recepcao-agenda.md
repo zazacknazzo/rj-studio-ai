@@ -40,6 +40,10 @@ Preservar a [experiência da V2](produto-v2.md#agendar-sem-conflito), a grade ex
 
 ## 4. A inteligência e as ferramentas
 
+**D33 · [Direção do proprietário em 26/12](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085108131).** O significado da conversa é decisão do Luna 1. Inspecionar a entrada, as ferramentas e cada consumidor da leitura. Eliminar caminhos que reinterpretam intenção, pessoas, correções, concordância, desistência, assunto, estratégia comercial ou tom pela presença de palavras, ordem de termos ou correspondência literal. Isso inclui decisões implícitas em campos obrigatórios e validações que exigem repetir informação já vinculada. Não substituir esses caminhos por um repertório de exemplos obrigatórios no prompt.
+
+A regra para revisar o código é perguntar o que ele está decidindo. Se a resposta depende de entender o português da cliente, a decisão cabe ao Luna. Se a resposta depende da validade de um fato ou operação, a aplicação confere a evidência. Preservar controles de canal, pausa, recusa de contato, intervenção humana, privacidade, escopo, limites, integridade, disponibilidade e recibos. A análise factual do segundo Luna precisa distinguir dados disponíveis por referência de dados realmente ausentes.
+
 **Objetivo de arquitetura.** Reduzir o número de vezes que o modelo precisa descrever a mesma escolha em lugares diferentes. A #52 já oferece operações estruturadas. Rastrear onde a decisão diverge e remover essa causa. Se optar por mudar a interface das ferramentas, demonstrar o benefício. Reaproveitar agenda, CRM, diário de operações, fila e controles que funcionam.
 
 1. **Luna 1 é a recepcionista.** Interpreta o diálogo útil de ambos os lados, correções, mensagens agrupadas, hesitação, urgência e intenção comercial. Pode responder, consultar, propor, pedir só o que falta, pedir uma decisão profissional ou encerrar. A [voz](atendimento.md) acompanha a cliente. Nada de catálogo de frases, listas de sinônimos para classificar intenções, questionário de CRM ou obrigação de fazer oferta em toda fala.
@@ -70,6 +74,14 @@ Os cenários são provas públicas de regressão. O avaliador cria outras situa�
 | I · Venda consultiva | Cliente insegura com procedimento sob avaliação. Acolher a preocupação, pedir foto apenas se útil e permitida, obter decisão interna fictícia, devolver orçamento autorizado e avançar se houver interesse. Corrigir o pedido durante a espera e impedir o uso de uma decisão desatualizada. |
 | J · Retorno e transição | Distinguir quem volta a falar, recusa e data corrigida. Manter só a tarefa vigente. No modo externo temporário, uma solicitação corrigida, nenhuma visita local e nenhuma promessa de vaga. No interno, gravar apenas com autorização válida. |
 | K · Operação degradada | Simular modelo indisponível, orçamento esgotado e pausa do canal. A equipe segue trabalhando na agenda. Não há envio indevido. O painel distingue operação concluída, comunicação pendente e atendimento assumido. |
+
+### Prova de interpretação contextual
+
+- Variar livremente as palavras, inclusive com informações em mensagens separadas, mantendo o mesmo objetivo. Conferir se o resultado e o efeito se preservam quando os fatos são os mesmos.
+- Repetir uma resposta curta idêntica após uma oferta única de horário, duas opções ainda plausíveis e um pedido de autorização para consultar a profissional. O histórico determina se há aceite inequívoco, se falta esclarecer a escolha ou se só a pergunta está autorizada. Inventar novos contrastes fora desses exemplos.
+- Variar por extenso, algarismos, correção do valor, pessoa e serviço. Um limite informado pela cliente não comprova preço do salão. Uma quantia sem prova para gravação numérica ainda pode orientar uma conversa ou uma solicitação fiel e autorizada. Não gravar um valor incerto. Validar a grandeza inteira sem confundir 80 e 180.
+- Exercitar uma oferta válida por referência, depois expirada, ocupada, revogada ou com dados contraditórios. Recuperar os fatos da oferta e auditar o que está vinculado. Não solicitar consentimento duas vezes nem concluir uma reserva sem ele.
+- No checkpoint, mostrar as decisões linguísticas removidas, controles objetivos mantidos e motivos, evidências antes e depois e o que ainda falha. Conferir resultado recebido, ficha, tarefa e visita. As novas provas usam o orçamento já delimitado pela D32 e os limites vigentes. Nenhuma ampliação.
 
 ## 6. Como decidir se a candidata melhorou
 

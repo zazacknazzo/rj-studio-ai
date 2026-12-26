@@ -2,7 +2,9 @@
 
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)
 
-**Prioridade atual · [#53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** [Especificação e matriz de aceite](missao-recepcao-agenda.md). Preparar a Agenda da Lívia para os funcionários com o WhatsApp e a IA desligados. Simplificar o atendimento com os dois Lunas, preservando o que falta demonstrar da [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52). A Agenda substituirá o Salon Soft quando estiver em produção e disponível para a equipe. Até a virada, o Salon Soft é a agenda oficial. Ver [D28 a D32](decisoes.md).
+**Prioridade atual · [#53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** [Especificação e matriz de aceite](missao-recepcao-agenda.md). Preparar a Agenda da Lívia para os funcionários com o WhatsApp e a IA desligados. Simplificar o atendimento com os dois Lunas, preservando o que falta demonstrar da [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52). A Agenda substituirá o Salon Soft quando estiver em produção e disponível para a equipe. Até a virada, o Salon Soft é a agenda oficial. Ver [D28 a D33](decisoes.md).
+
+**Orientação para a próxima revisão da #53.** Ler o [reforço no PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085108131) e demonstrar a [interpretação contextual](missao-recepcao-agenda.md#prova-de-interpretação-contextual). A direção foi publicada. A comprovação na implementação ainda está pendente.
 
 ## Revisão de 7b7777c
 
