@@ -12,7 +12,7 @@ from rj_studio_ai.automation_operations import automation_state
 from rj_studio_ai.domain import OutboundMessage
 from rj_studio_ai.livia_local.state import REASONS
 
-from . import pilot
+from . import interpret, pilot
 from .recovery import manual_blocked
 
 LABELS = {
@@ -101,7 +101,15 @@ WITH scope AS (
     AND (a.channel_id IS NULL OR a.channel_id=?)
     AND (?::text IS NULL OR ids.opaque_id=?)
 ), events AS (
-    SELECT s.id AS cid, m.created_at::timestamptz AS at, 'm'||m.id AS uid, m.id AS seq,
+    SELECT s.id AS cid, coalesce((
+        SELECT r.message_occurred_at::timestamptz FROM inbound_event_receipts r
+        WHERE m.direction='inbound' AND r.provider=m.provider
+        AND r.provider_message_id=m.provider_message_id AND r.channel_id=m.recipient_address
+        AND r.customer_address=s.customer_address
+        AND r.message_occurred_at::timestamptz<=least(r.occurred_at::timestamptz,
+                                                     r.received_at::timestamptz)
+        ORDER BY r.id LIMIT 1), m.created_at::timestamptz) AS at,
+        'm'||m.id AS uid, m.id AS seq,
         m.direction='inbound' AS incoming, m.body AS body, d.state AS delivery,
         (d.state IN ('failed','unknown') OR d.status_conflict=1) AS incident,
         d.updated_at::timestamptz AS changed
@@ -524,9 +532,17 @@ def read(company, member, query, *, reviewer=None, live=False):
                     windows.get(address, False),
                     supervised,
                 )
+                if getattr(store.pg, "desk", None) and data["reply_mode"] == "other":
+                    from .agenda import manager_access
+
+                    if manager_access(store.pg.desk, member):
+                        data.update(action="take", recover=True)
                 if (
                     getattr(journal, "suggestions_enabled", False)
-                    and (not supervised or "catalog" in snapshot)
+                    and (
+                        "catalog" in snapshot
+                        or (not supervised and interpret.mode() != "contextual")
+                    )
                     and windows.get(address)
                     and data["reply_mode"] in ("take", "ready")
                     and (assisted or data["chat"]["paused"] or data["chat"]["pending"])

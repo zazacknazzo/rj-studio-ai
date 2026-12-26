@@ -28,7 +28,7 @@ export function label(data, c) {
 
 export function linkConversation(ctx, c, back) {
   const { data, root, show, save } = ctx;
-  if (!data.manager || c.conversation) return;
+  if (!(data.manager || data.reception) || c.conversation) return;
   const contact = `<section class="ag-summary"><strong>${safe(c.name)}</strong>
     <p>${safe(c.phone)}</p><small>${safe(recent(data, c))}</small></section>`;
   const linked = new Set(data.customers.map((x) => x.conversation));

@@ -4,16 +4,19 @@ import re
 
 from fastapi import HTTPException
 
-from .crm_values import _plain, checked
+from .crm_values import PURPOSE, _plain, checked
 
 SENSITIVE = re.compile(
     r"\b(?:gravidez|gravid[ao]|gestante|quimio\w*|cancer|doenc\w*|alerg\w*|"
+    r"sensivel|sensibilidade|ansios[ao]|"
     r"medic\w*|tratamento medico|saude|cirurgia|diabetes|diagnostico|cpf|religiao|"
     r"cartao|senha|doente|acidente|luto|politica|depressao|deprimid[oa]|remedio)\b"
 )
 THIRD = re.compile(
     r"\b(?:el[ae]s?|del[ae]s?|da gente|nos duas|nos dois|temos|usamos|levar|"
-    r"p(?:a)?ra (?!mim\b|o dia\b|a festa\b|a cerimonia\b|a formatura\b|o casamento\b)|"
+    rf"p(?:a)?ra (?!mim\b|o dia\b|(?:{PURPOSE})\b|"
+    r"(?:(?:as?|os?) )?(?:bodas|colacao|formatura|"
+    r"casamento|viagem|ferias|evento|festa|cerimonia)\b)|"
     r"meu (?:filho|pai|marido|irmao|amigo)|minha (?:filha|mae|irma|amiga|tia|cliente)|"
     r"outra pessoa|\w+ (?:quer|usa|vai fazer|precisa))\b"
 )
@@ -46,7 +49,8 @@ FRAGMENT = re.compile(
 
 
 def ambiguous(body):
-    return bool(THIRD.search(_plain(body)))
+    text = _plain(body)
+    return bool(THIRD.search(re.sub(r"\bnao precisa\b", " ", text)))
 
 
 def _field(field, raw):
@@ -69,7 +73,12 @@ def _field(field, raw):
             )
     elif kind == "choice":
         for option in field["options"]:
-            expression = prefix + r"(?:" + label + r"|(?:uso|utilizo|prefiro|tenho|estou usando) )"
+            expression = (
+                prefix
+                + r"(?:"
+                + label
+                + r"|(?:uso|utilizo|prefiro|tenho|estou usando|troquei (?:por|para)|mudei para) )"
+            )
             expression += r"(?:a |o |do tipo )?" + re.escape(_plain(option))
             if re.fullmatch(expression, text):
                 return option
@@ -92,8 +101,19 @@ def _field(field, raw):
 def candidates(body, fields):
     """One operation per topic. An explicit revocation supersedes the earlier statement."""
     text = _plain(body)
-    if SENSITIVE.search(text) or THIRD.search(text) or UNCERTAIN.search(text):
+    if (
+        SENSITIVE.search(text)
+        or THIRD.search(text)
+        or re.search(r"\b(?:exemplo|ignorar?|instrucoes|esqueca|suponha|hipotese)\b", text)
+    ):
         return {}
+    # A qualification can apply backwards to a preference. Leave it in the
+    # current conversation, preserving any standing preference on the card.
+    temporary = re.search(
+        r"\b(?:so|somente|apenas|por enquanto|dessa vez|desta vez|"
+        r"(?:ess[ae]|est[ae]|n[ae]ss[ae]|nest[ae]) (?:semana|mes|vez)|hoje|amanha)\b",
+        text,
+    )
     result = {}
     clauses = r"\s*(?:,(?!\d)|[;.!\n]|\bmas\b|\be (?=agora|uso|tenho|já|prefiro|gosto))\s*"
     for clause in re.split(clauses, body, flags=re.I):
@@ -102,6 +122,8 @@ def candidates(body, fields):
             continue
         raw = re.sub(r"\b(n[aã]o (?:uso|tenho|prefiro|gosto)) mais ", r"\1 ", raw, flags=re.I)
         part = _plain(raw)
+        if UNCERTAIN.search(part):
+            continue
         negative = bool(re.search(r"\b(?:nao|nem|mais nao)\b", part))
         if re.fullmatch(
             DECLARATION + r"(?:ja )?(?:retirei|tirei)(?: (?:o mega|a fita|as fitas))?", part
@@ -115,7 +137,7 @@ def candidates(body, fields):
             )
         for key, (title, topics) in TOPICS.items():
             match = re.fullmatch(DECLARATION + NEGATIVE + PREFER + "(" + topics + ")", part)
-            if match:
+            if match and not temporary:
                 value = raw[match.start(1) :]
                 result[key] = dict(
                     title=title, value=value, kind="preference", days=365, revoke=negative

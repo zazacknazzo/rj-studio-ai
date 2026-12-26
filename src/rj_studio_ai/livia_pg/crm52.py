@@ -1,0 +1,1468 @@
+"""Contextual CRM. Bind the author's deltas once under the original processing lock.
+
+No language inference in the store. Event and GUIDE also load without PostgreSQL.
+"""
+
+from collections import defaultdict
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, time, timedelta
+from hashlib import sha256
+from time import perf_counter
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from .interpret import mode
+
+
+class Event(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    kind: Literal[
+        "interest",
+        "query",
+        "choose",
+        "withdraw",
+        "replace",
+        "objection",
+        "callback",
+        "refuse",
+        "introduction",
+        "preference",
+        "temporary",
+        "revoke",
+        "decline",
+        "field",
+        "episode",
+        "uncertain",
+        "check_request",
+        "handoff",
+        "consultation",
+        "use_decision",
+    ]
+    service: str | None
+    subject: Literal["self", "other", "unknown"]
+    quote: str
+    when: str | None
+    condition: str | None
+    field: str | None
+    value: str | None
+    value_source: str | None = None
+
+
+def _matches(code, facts):
+    """Resolve references against eligible publication IDs only, never service names."""
+    matches = []
+    if not code:
+        return matches
+    for key, item in facts.items():
+        if not key.startswith("service:") or not isinstance(item, dict):
+            continue
+        parent = key.removeprefix("service:")
+        if (
+            item.get("id") != parent
+            or item.get("status", "active") != "active"
+            or item.get("availability") not in {"available", "consult"}
+        ):
+            continue
+        if code == parent:
+            matches.append(parent)
+        for variant in item.get("price", {}).get("variants", []):
+            full = parent + ":" + variant["id"]
+            if code in {variant["id"], full}:
+                matches.append(full)
+    return matches
+
+
+def canonical_id(code, facts):
+    """The same uniquely identified variant must have one ID across all tools."""
+    matches = _matches(code, facts)
+    return matches[0] if len(matches) == 1 else code
+
+
+def canonicalize(events, facts):
+    result = []
+    for event in events:
+        key = canonical_id(event.service, facts)
+        if key == event.service and len(_matches(key, facts)) > 1:
+            raise ValueError("ambiguous_service")
+        result.append(event if key == event.service else event.model_copy(update={"service": key}))
+    return result
+
+
+GUIDE = """events registra só mudanças da ficha e do pedido. [] é normal. Use null onde
+não se aplica. Por assunto e beneficiário, service = id publicado (serviço:variante quando
+definida), inclusive por referência implícita. Eventos só para o que a cliente manifesta
+agora. O servidor vincula cada evento à mensagem atual completa.
+Histórico identifica o assunto, nunca renova autorização.
+handoff suspende imediatamente toda conversa. Só se ela quer transferência imediata ou
+há risco que exige intervenção. Não confunda com poder escolher profissional ou solicitar
+contato em outro momento. É possível conversar sobre retorno sem abrir tarefa.
+O registro de retorno autorizado cria uma pendência, sem garantia de envio.
+requires_staff indica uma oportunidade controlada pela equipe. A assistente
+não pode alterar o retorno dessa oportunidade nem afirmar que o registrou.
+condition guarda somente condição impeditiva pendente.
+query identifica uma consulta. Sobre item já reservado, não abre nova oportunidade.
+Use interest ou choose para nova demanda, inclusive do mesmo serviço. Na troca,
+withdraw só do que saiu, replace do novo. objection só se ela objetou ao preço.
+callback só se pediu contato para si agora, com when no formato AAAA-MM-DD local
+para o dia entendido. Uma atualização autorizada de retorno inclui o dia e serviço
+vigentes. value é a preferência opcional de hora local HH:MM da cliente ou null.
+Uma preferência não bloqueia o pedido e não agenda envio. Uma exigência que
+impeça contato sem garantia de horário fica em condition. Se incerto, use uncertain.
+Recusa ou iniciativa de procurar o salão
+é refuse, independente do interesse. service null para contato geral.
+introduction usa o nome completo declarado pela titular em value. Se a origem
+é anterior, value_source aponta a fala dela. A identificação não autoriza ações.
+Só registre em preference uma orientação duradoura expressa. Decisões circunstanciais,
+prioridades, hipóteses e orçamentos ficam no diálogo. Exceção em temporary, field para campo
+configurado. Use field = chave do assunto de care_context, nova chave breve ou ID do campo.
+Para salvar, use field com id configurado e fill=true. Nunca grave um valor ausente.
+Para retirar um dado da ficha a pedido da titular, use revoke com o mesmo id em
+field e value=null. Isso desativa o uso na ficha, sem apagar a conversa original.
+Em value copie o valor literal ou a opção configurada. value_source é a fala
+da própria cliente que contém o valor de ficha ou preferência (customer ou hN).
+Uma correção agora pode referir-se a um valor anterior. Não trate uma consulta
+à ficha como autorização de alteração. Para os demais eventos sem origem use value_source null.
+Para temporary, when limita a validade.
+revoke invalida o tópico, decline recusa coleta. episode exige serviço anterior realizado.
+Preserve a privacidade. Não memorize dados íntimos, sensíveis, hipóteses ou dados alheios.
+care_context só documenta a titular. Referências privadas não devem ser expostas a terceiros."""
+
+
+@contextmanager
+def agenda_write(db, inbound):
+    """Advance the lead fence only across our own atomic visit mutation."""
+    from . import crm_turn
+
+    record = db.execute(
+        "SELECT customer FROM crm_turns WHERE inbound=? AND result IS NULL", (inbound,)
+    ).fetchone()
+    if not record:
+        yield
+        return
+    customer = record[0]
+    before = crm_turn._version(db, customer)
+    yield
+    after = crm_turn._version(db, customer)
+    if before != after:
+        db.execute(
+            """UPDATE crm_turns SET fingerprint=? WHERE customer=? AND fingerprint=?
+            AND result IS NULL AND (inbound=? OR inbound IN (
+            SELECT member_id FROM waha_message_batches WHERE leader_id=?))""",
+            (after, customer, before, inbound, inbound),
+        )
+
+
+def _deadline(raw, now):
+    """Validate a local calendar date. Missing or invalid deadlines never default to today."""
+    try:
+        day = date.fromisoformat(raw)
+    except (ValueError, TypeError):
+        return
+    if day >= now.date() and day.isoformat() == raw:
+        return raw
+
+
+def _preferred(value):
+    """Only a normalized local clock may be copied to the team or assistant."""
+    if isinstance(value, str) and len(value) == 5:
+        try:
+            if time.fromisoformat(value).isoformat(timespec="minutes") == value:
+                return value
+        except ValueError:
+            pass
+    return None
+
+
+def callback_plan(events, context, today):
+    """Preview the entire write. Authorization and a durable receipt remain mandatory."""
+    requests = [e for e in events if e.kind == "callback"]
+    if not requests or not context.get("capabilities", {}).get("can_record_callback_request"):
+        return None
+    care = context.get("care_context", {})
+    staff = {i["service"] for i in care.get("interests", []) if i.get("requires_staff")}
+    restrictions = [e for e in events if e.kind in {"refuse", "uncertain", "withdraw"}]
+    keys = {e.service for e in requests}
+    if len(keys) != len(requests):
+        return None
+    if None in keys and (
+        len(keys) != 1 or (set(care.get("blocked", [])) | set(care.get("hold", []))) - {"*"}
+    ):
+        return None
+    result = []
+    for e in requests:
+        key = e.service
+        if (
+            e.subject != "self"
+            or e.condition is not None
+            or (e.value is not None and not _preferred(e.value))
+            or (key is not None and (_matches(key, context) != [key] or key in staff))
+        ):
+            return None
+        try:
+            due = date.fromisoformat(e.when)
+        except (ValueError, TypeError):
+            return None
+        if due < today or due.isoformat() != e.when:
+            return None
+        for restriction in restrictions:
+            if restriction.kind == "withdraw" and restriction.subject == "other":
+                continue
+            other = restriction.service
+            if (
+                restriction.subject != "self"
+                or key is None
+                or other is None
+                or other == key
+                or other.partition(":")[0] == key
+                or key.partition(":")[0] == other
+            ):
+                return None
+        result.append(dict(service=key, due=e.when, preferred_time=e.value))
+    return result
+
+
+def _superseded_variants(current, grouped):
+    """A singular choice refines an open family. Only a replacement changes a sibling."""
+    choices = defaultdict(set)
+    for key, changes in grouped.items():
+        family, _, variant = key.partition(":")
+        if variant and any(
+            e.kind in {"choose", "replace"} and e.condition is None for e in changes
+        ):
+            choices[family].add(key)
+    superseded = set()
+    for family, selected in choices.items():
+        if len(selected) != 1 or family in grouped:
+            continue
+        (new,) = selected
+        parent = current.get(family)
+        if parent and parent.get("automatic") and parent["stage"] in {"interest", "quoted"}:
+            superseded.add(family)
+        if not any(e.kind == "replace" and e.condition is None for e in grouped[new]):
+            continue
+        previous = [
+            key for key in current if key.partition(":")[0] == family and key not in {new, family}
+        ]
+        # Never guess which of multiple past alternatives has been replaced.
+        if (
+            len(previous) == 1
+            and previous[0] not in grouped
+            and current[previous[0]].get("automatic")
+        ):
+            superseded.add(previous[0])
+    return superseded
+
+
+def _commercial_events(db, batch, row, events):
+    """An inquiry does not reopen a booked item. New demand is an author's decision."""
+    job = (row.get("reading") or {}).get("agenda") or {}
+    search = job.get("op") == "slots" and job.get("subject") == "self"
+    target = job.get("visit") if search else None
+    if not target and not any(e.kind == "query" and e.subject == "self" for e in events):
+        return events
+    from .agenda52 import _ref
+
+    # A new slot search is explicit demand for its composition. A move can only
+    # reference the exact visit. Never choose among multiple future visits.
+    fresh = set(job.get("services", [])) if search and not target else set()
+    reserved, moving = set(), set()
+    for (visit,) in db.execute(
+        """SELECT body FROM agenda_records WHERE kind='visits' AND body->>'customer'=?
+        AND coalesce(body->>'sender',body->>'customer')=body->>'customer'
+        AND body->>'status' IN ('booked','pending','confirmed')
+        AND (body->>'day',(body->>'start')::int) > (?,?)""",
+        (batch.customer, batch.now.date().isoformat(), batch.now.hour * 60 + batch.now.minute),
+    ):
+        linked = {item["service"] for item in visit["items"]}
+        linked.update(key.partition(":")[0] for key in tuple(linked))
+        reserved.update(linked)
+        if target and _ref(visit) == target:
+            moving.update(linked)
+    inquiries = reserved - fresh
+    return [
+        e
+        for e in events
+        if e.subject != "self"
+        or not (
+            (e.kind == "query" and e.service in inquiries)
+            or (e.kind in {"interest", "choose", "replace"} and e.service in moving)
+        )
+    ]
+
+
+def _commercial(db, batch, services, events, *, approved, contact, booked):
+    from . import crm_leads
+
+    current, customer, now = batch.current, batch.customer, batch.now
+    prior = batch.prior
+    hold = set(prior.get("hold", []))
+    blocked = set(prior.get("blocked", []))
+    generic = prior.get("generic")
+    grouped = defaultdict(list)
+    trace = []
+    scopes = set(current) | {"*"}
+    stamp = int(now.timestamp() * 1000)
+    for e in events:
+        key = e.service if e.service is not None else "*"
+        if key in services:
+            scopes.add(key)
+        if e.subject != "self" or (e.service is not None and key not in services):
+            if e.kind in ("callback", "refuse", "uncertain") or (
+                e.kind == "withdraw" and e.subject != "other"
+            ):
+                contact = False
+            continue
+        grouped[key].append(e)
+        trace.append(
+            dict(kind=e.kind, service=key, offset=batch.body.index(e.quote), length=len(e.quote))
+        )
+    if not contact:
+        hold.update(scopes)
+    # A refusal takes immediate precedence. Restoring authority requires a new,
+    # audited current request for that exact scope. Nothing here sends messages.
+    if any(e.kind == "refuse" for e in grouped["*"]):
+        blocked.update(scopes)
+        generic = None
+        contact = False
+    if any(e.kind == "uncertain" for e in grouped["*"]):
+        hold.update(scopes)
+        contact = False
+    requests = [e for e in grouped["*"] if e.kind == "callback"]
+    if requests:
+        if (
+            contact
+            and len(requests) == 1
+            and requests[0].condition is None
+            and (requests[0].value is None or _preferred(requests[0].value))
+            and (due := _deadline(requests[0].when, now))
+        ):
+            generic = dict(at=stamp, due=due)
+            if requests[0].value:
+                generic["preferred_time"] = requests[0].value
+            hold.discard("*")
+            blocked.discard("*")
+        else:
+            hold.add("*")
+    # A service scope includes its published variants. A refusal of one
+    # variant overlaps an unspecific callback for the family, but never
+    # retires that family or any sibling. Grants always stay on their own ID.
+    restrictions = {"refuse", "withdraw", "uncertain"}
+    partial = {
+        key.partition(":")[0]
+        for key, changes in grouped.items()
+        if ":" in key and any(e.kind in restrictions for e in changes)
+    }
+    superseded = _superseded_variants(current, grouped) if approved else set()
+    for key in dict.fromkeys([*grouped, *current]):
+        if key == "*":
+            continue
+        old = current.get(key)
+        if key in superseded:
+            crm_leads.put(
+                db,
+                dict(
+                    old,
+                    superseded=True,
+                    stage="lost",
+                    version=old["version"] + 1,
+                    at=now.isoformat(),
+                    action="",
+                    due=None,
+                ),
+            )
+            continue
+        changes = grouped[key]
+        if ":" in key:
+            family = grouped.get(key.partition(":")[0], ())
+            changes = [*changes, *(e for e in family if e.kind in restrictions)]
+        kinds = {e.kind for e in changes if e.condition is None}
+        positive = bool(
+            kinds
+            & {
+                "interest",
+                "query",
+                "choose",
+                "replace",
+                "check_request",
+                "consultation",
+                "use_decision",
+            }
+        )
+        if any(e.kind == "refuse" for e in changes):
+            blocked.add(key)
+        if "withdraw" in kinds and approved:
+            if positive or "callback" in kinds or "uncertain" in kinds:
+                hold.add(key)
+                continue
+            blocked.add(key)
+            if old and old.get("automatic"):
+                crm_leads.retire(db, old, now)
+            continue
+        requests = [e for e in changes if e.kind == "callback"]
+        due = None
+        if key in partial or any(e.kind == "uncertain" for e in changes):
+            hold.add(key)
+        elif requests:
+            if (
+                contact
+                and len(requests) == 1
+                and "callback" in kinds
+                and (requests[0].value is None or _preferred(requests[0].value))
+                and all(e.kind != "refuse" for e in changes)
+                and (due := _deadline(requests[0].when, now))
+            ):
+                hold.discard(key)
+                blocked.discard(key)
+            else:
+                hold.add(key)
+        if old and not old.get("automatic"):
+            continue
+        if old and key in blocked and old["stage"] == "requested":
+            crm_leads.remove_callback(db, old, now)
+            continue
+        if not approved or key not in services or key in booked:
+            continue
+        objection = "objection" in kinds
+        if not (due or objection or (not old and positive)):
+            continue
+        item = dict(old) if old else crm_leads.new_interest(customer, services[key])
+        if objection:
+            item["objection"] = "Preço acima do esperado"
+        if due:
+            item.update(
+                actionVersion=item["version"] + 1,
+                callbackAt=stamp,
+                stage="requested",
+                action="Retornar sobre " + item["name"],
+                callbackPreferredTime=requests[0].value,
+                due=due,
+            )
+        crm_leads.put(db, dict(item, version=item["version"] + 1, at=now.isoformat()))
+    return dict(hold=sorted(hold), blocked=sorted(blocked), generic=generic, events=trace)
+
+
+def valid_name(value):
+    from .crm_values import _plain
+    from .memory_extract import SENSITIVE
+
+    return bool(
+        value
+        and len(value.split()) >= 2
+        and len(value) <= 80
+        and value.isprintable()
+        and not SENSITIVE.search(_plain(value))
+    )
+
+
+def contains_name(text, value):
+    """Check a selected literal as a whole, without assigning it to a speaker."""
+    import re
+
+    return valid_name(value) and bool(re.search(r"(?<!\w)" + re.escape(value) + r"(?!\w)", text))
+
+
+def current_declaration(stamp):
+    """The CRM 24-hour window starts when the person actually spoke."""
+    now = datetime.now(UTC)
+    return stamp is not None and now - timedelta(hours=24) < stamp <= now
+
+
+def named(event, reference=None):
+    if event.kind != "introduction" or event.subject != "self" or event.condition is not None:
+        return False
+    if event.value_source in {None, "customer"}:
+        return contains_name(event.quote, event.value)
+    return bool(
+        reference
+        and valid_name(event.value)
+        and reference["source"] == event.value_source
+        and reference["name"] == event.value
+        and current_declaration(datetime.fromisoformat(reference["declared_at"]))
+    )
+
+
+def _name(db, batch, events, reference=None):
+    """A signed primary contact can be labelled, never re-linked by utterance."""
+    from . import crm
+    from .crm_values import _plain
+
+    names = {e.value.strip() for e in events if named(e, reference)}
+    if not names:
+        return True
+    current = db.execute(
+        """SELECT name FROM crm_contacts WHERE id=? AND conversation=?
+        UNION ALL SELECT body->>'name' FROM agenda_records WHERE kind='customers' AND id=?
+        AND body->>'conversation'=?""",
+        (batch.customer, batch.opaque, batch.customer, batch.opaque),
+    ).fetchone()
+    if len(names) > 1 or (current[0] and _plain(current[0]) != _plain(next(iter(names)))):
+        profile = crm._profile(db, batch.customer)
+        profile.update(identityReview=True, version=profile.get("version", 0) + 1)
+        crm._put_profile(db, batch.customer, profile)
+        db.execute("UPDATE agenda_control SET revision=revision+1")
+        return False
+    if not current[0]:
+        db.execute(
+            """UPDATE crm_contacts SET name=?,declared_at=?,version=version+1
+            WHERE id=? AND conversation=? AND name=''""",
+            (
+                names.pop(),
+                datetime.fromisoformat(reference["declared_at"]) if reference else batch.now,
+                batch.customer,
+                batch.opaque,
+            ),
+        )
+    return True
+
+
+def _fact(db, batch, event, definitions, services, *, sourced=False):
+    from .crm_values import _plain, checked, supports
+    from .memory_extract import SENSITIVE
+
+    key = event.field
+    value = event.value
+    if event.subject != "self" or event.condition is not None:
+        return
+    if not value or not value.strip() or len(value) > 240 or SENSITIVE.search(_plain(value)):
+        return
+    if event.kind == "field":
+        f = definitions.get(key)
+        if (
+            not f
+            or not f["fill"]
+            or f["visibility"] != "care"
+            or (f["services"] and not services.intersection(f["services"]))
+            or SENSITIVE.search(_plain(f["name"] + " " + f["purpose"]))
+        ):
+            return
+        # Enumerated choices must be configured options. All other personal
+        # data comes directly from the authenticated statement.
+        if not sourced and (
+            event.value_source not in {None, "customer"} or not supports(f, value, event.quote)
+        ):
+            return
+        try:
+            value = checked(f, value)
+        except HTTPException:
+            return
+        return key, dict(
+            title=f["name"],
+            value=value,
+            kind="field",
+            days=f["days"],
+            field_version=f["version"],
+            allowed=f["use"],
+        )
+    if not sourced and (event.value_source not in {None, "customer"} or value not in event.quote):
+        return
+    if event.kind == "episode":
+        matches = db.execute(
+            """SELECT body->>'id' FROM agenda_records WHERE kind='visits'
+            AND body->>'customer'=? AND coalesce(body->>'sender',body->>'customer')=?
+            AND body->>'status'='done' AND (body->>'day')::date BETWEEN ?::date-730 AND ?::date
+            AND EXISTS(SELECT 1 FROM jsonb_array_elements(body->'items') s
+                       WHERE s->>'service'=?) LIMIT 2""",
+            (batch.customer, batch.customer, batch.now.date(), batch.now.date(), event.service),
+        ).fetchall()
+        if len(matches) == 1:
+            visit = matches[0][0]
+            return "episode:" + visit, dict(
+                title="Visita anterior", value=value, kind="episode", days=730, visit=visit
+            )
+        return
+    if not key or not key.strip() or len(key) > 80 or SENSITIVE.search(_plain(key)):
+        return
+    if event.kind == "preference":
+        return "preference:" + key.removeprefix("preference:"), dict(
+            title="Preferência", value=value, kind="preference", days=365
+        )
+    if event.kind == "temporary":
+        days = 7
+        if event.when is not None:
+            if not _deadline(event.when, batch.now):
+                return
+            # Respect the end of the named local day and the seven-day privacy cap.
+            span = (date.fromisoformat(event.when) - batch.now.date()).days
+            fraction = (batch.now.hour * 60 + batch.now.minute) / 1440
+            days = min(7, span + 1 - fraction)
+        return "temporary:" + key.removeprefix("temporary:"), dict(
+            title="Condição temporária", value=value, kind="temporary", days=days
+        )
+
+
+def _revocations(db, batch, events, row, vote, services):
+    """Bind the vote to exactly the fields and personal topics visible on this turn."""
+    requested = [e for e in events if e.kind == "revoke"]
+    projected = {k for k, v in (row.get("field_updates") or {}).items() if v is None}
+    if not requested and not projected:
+        return set()
+    if vote.get("contact") is not True or vote.get("suspend"):
+        return None
+    withdrawn = {
+        e.service
+        for e in events
+        if e.kind == "withdraw"
+        and e.subject == "self"
+        and e.condition is None
+        and e.quote == batch.body
+        and e.service in services
+    }
+    context = _context(db, batch)
+    fields = {f["id"] for f in context.get("fields", []) if f["fill"]}
+    topics = {
+        fact["field"]
+        for fact in context.get("facts", [])
+        if fact["kind"] in ("preference", "temporary")
+        and fact["field"].startswith(fact["kind"] + ":")
+    }
+    if projected and (vote.get("removals_confirmed") is not True or not projected <= fields):
+        return None
+    keys = set()
+    for e in requested:
+        if (
+            e.subject != "self"
+            or e.condition is not None
+            or e.value is not None
+            or e.quote != batch.body
+        ):
+            return None
+        # The withdrawal owns this commercial effect. A duplicate service-only
+        # event cannot grant access to memory, even if a topic has the same name.
+        if e.field is None and e.service in withdrawn:
+            continue
+        if e.field not in projected | topics:
+            return None
+        keys.add(e.field)
+    return keys if projected <= keys else None
+
+
+def _memory(db, inbound, batch, events, *, sourced=(), revocations=(), writable=()):
+    """Keep consent, tombstones, timing and manual overrides authoritative."""
+    from . import crm, memory
+
+    customer, stamp = batch.customer, batch.now
+    events = [e for e in events if e.subject == "self" and e.condition is None]
+    declined = any(e.kind == "decline" for e in events)
+    accepted = db.execute(
+        """INSERT INTO memory_events(inbound,customer,stamp,result)
+        SELECT ?,?,?,CASE WHEN EXISTS
+        (SELECT 1 FROM memory_events WHERE customer=? AND (stamp,inbound)>(?,?))
+        THEN 'late' ELSE ? END ON CONFLICT DO NOTHING RETURNING result""",
+        (inbound, customer, stamp, customer, stamp, inbound, "refused" if declined else "ignored"),
+    ).fetchone()
+    if not accepted or accepted[0] == "late":
+        return 0
+    memory._purge(db, customer)
+    definitions = {f["id"]: f for f in crm.fields(db) if f["id"] in writable}
+    services = crm.active_services(db, customer)
+    overrides = crm.overrides(db, customer)
+    changes = defaultdict(list)
+    for key in revocations:
+        if key not in overrides:
+            changes[key].append(None)
+    for e in events:
+        if e.kind not in {"preference", "temporary", "field", "episode"}:
+            continue
+        if candidate := _fact(db, batch, e, definitions, services, sourced=e in sourced):
+            key, fact = candidate
+            if key not in overrides and (fact is None or not declined):
+                changes[key].append(fact)
+    count = 0
+    for key, values in changes.items():
+        # Never silently pick between conflicting proposals for one field.
+        if None in values:
+            value = None
+        elif all(v == values[0] for v in values):
+            value = values[0]
+        else:
+            continue
+        old = db.execute(
+            """SELECT id,greatest(recorded_at,reviewed_at,
+               CASE WHEN state='expired' THEN expires_at END), edited_by, value, state
+               FROM care_memory WHERE customer=? AND topic=?
+               ORDER BY recorded_at DESC LIMIT 1""",
+            (customer, key),
+        ).fetchone()
+        if old:
+            if old[1] >= stamp or (value and old[2]):
+                continue
+            if value and old[3] == value["value"] and old[4] == "active":
+                continue
+            changed = db.execute(
+                """UPDATE care_memory SET state='inactive',version=version+1,allowed=false,
+                reviewed_at=? WHERE id=? AND state IN ('active','corrected')""",
+                (stamp, old[0]),
+            ).rowcount
+            count += changed
+        if value:
+            memory._insert(db, customer, key, stamp=stamp, inbound=inbound, **value)
+            count += 1
+    if count and not declined:
+        db.execute("UPDATE memory_events SET result='saved' WHERE inbound=?", (inbound,))
+    memory._purge(db, customer)
+    return count
+
+
+def catalog(edition):
+    """An interest may concern a consultation or a service before choosing its variant."""
+    refs = {}
+    for s in edition.services or ():
+        if s.status == "active" and s.availability != "unavailable":
+            refs[s.id] = dict(id=s.id, name=s.name)
+            for variant in s.price.variants:
+                key = s.id + ":" + variant.id
+                refs[key] = dict(id=key, name=s.name + " · " + variant.name)
+    return refs
+
+
+class _MissingCallback(Exception):
+    """Roll back a proposed grant before recording protective restrictions."""
+
+
+def _callback_receipt(db, batch, inbound, events):
+    """Materialize the same queue projection the team sees, for this request only."""
+    from . import crm_leads, tasks
+
+    policy = db.execute(
+        """SELECT result FROM crm_turns WHERE inbound=? AND customer=? AND conversation=?""",
+        (inbound, batch.customer, batch.opaque),
+    ).fetchone()
+    requests = [event for event in events if event.kind == "callback"]
+    if not requests or not policy or not policy[0]:
+        raise _MissingCallback
+    policy = dict(policy[0])
+    current = crm_leads.active(db, batch.customer)
+    stamp = int(batch.now.timestamp() * 1000)
+    expected = []
+    leads = []
+    for event in requests:
+        due = _deadline(event.when, batch.now)
+        if (
+            not due
+            or event.subject != "self"
+            or event.condition is not None
+            or event.value is not None
+            and not _preferred(event.value)
+        ):
+            raise _MissingCallback
+        key = event.service
+        if key is None:
+            generic = dict(at=stamp, due=due)
+            if event.value:
+                generic["preferred_time"] = event.value
+            if (
+                len(requests) != 1
+                or policy.get("generic") != generic
+                or policy["generic"] == batch.prior.get("generic")
+            ):
+                raise _MissingCallback
+        else:
+            lead = current.get(key)
+            if (
+                not lead
+                or not lead.get("automatic")
+                or lead["stage"] != "requested"
+                or lead.get("callbackAt") != stamp
+                or lead["due"] != due
+                or lead.get("callbackPreferredTime") != event.value
+                or lead.get("actionVersion") == batch.current.get(key, {}).get("actionVersion")
+            ):
+                raise _MissingCallback
+            leads.append(crm_leads.public(lead, {}))
+            policy.pop("generic", None)
+        expected.append(dict(service=key, due=due, preferred_time=event.value))
+
+    # The ordinary full-queue sync runs lazily. Do not touch unrelated tasks
+    # or let an earlier return, a manual lead or a review count as a receipt.
+    person = dict(id=batch.customer, leads=leads)
+    chat = dict(
+        id=batch.opaque,
+        messages=[dict(author="Cliente", text=batch.body, at=stamp)],
+        pending=False,
+        processing=True,
+    )
+    created = list(tasks._signals(person, chat, batch.now, policy))
+    if len(created) != len(expected):
+        raise _MissingCallback
+    for task, item in zip(created, expected, strict=True):
+        if task["kind"] != "return" or task["due"] != item["due"]:
+            raise _MissingCallback
+        if item["preferred_time"] and item["preferred_time"] not in task["action"]:
+            raise _MissingCallback
+        source = (task["source"],)
+        if db.execute("SELECT 1 FROM care_tasks WHERE source=?", source).fetchone():
+            raise _MissingCallback
+        tasks._save(db, task, "Criada", batch.now)
+        if db.execute("SELECT body FROM care_tasks WHERE source=?", source).fetchone() != (task,):
+            raise _MissingCallback
+    return expected
+
+
+class _MissingField(Exception):
+    pass
+
+
+def reconcile(store, db, inbound, row):
+    vote = row.get("reaudit") or row.get("audit") or {}
+    claim = any(c.get("category") == "callback_record" for c in vote.get("claims", []))
+    claimed_plan = row.get("callback_plan") is not None
+    verify_fields = bool(row.get("field_updates"))
+    if (
+        not (claim or claimed_plan or verify_fields)
+        or row["status"] != "approved"
+        or mode() != "contextual"
+    ):
+        return _reconcile(store, db, inbound, row)
+    try:
+        with db._db.transaction():
+            proposal = dict(row)
+            proposal.setdefault("events", [])
+            _reconcile(store, db, inbound, proposal, require_callback=claim or claimed_plan)
+            if verify_fields and proposal["status"] == "approved":
+                for key, value in proposal["field_updates"].items():
+                    result = db.execute(
+                        """SELECT value FROM care_memory WHERE customer=? AND topic=?
+                        AND kind='field' AND state IN ('active','corrected') AND expires_at>now()
+                        ORDER BY recorded_at DESC,id DESC LIMIT 1""",
+                        (proposal["field_customer"], key),
+                    ).fetchone()
+                    if value is None:
+                        from . import crm
+
+                        if (
+                            result
+                            or key in crm.overrides(db, proposal["field_customer"])
+                            or vote.get("removals_confirmed") is not True
+                        ):
+                            raise _MissingField
+                    elif not result or result[0] != value:
+                        raise _MissingField
+                proposal.pop("field_customer")
+        row.update(proposal)
+    except (_MissingCallback, _MissingField) as error:
+        row.update(
+            status="review",
+            final=None,
+            effects_denied=True,
+            validation="callback_unverified"
+            if isinstance(error, _MissingCallback)
+            else "field_unverified",
+        )
+        row.pop("appointment", None)
+        row.pop("quote", None)
+        _reconcile(store, db, inbound, row)
+
+
+def _accessory_only(events, vote, proof, row):
+    kinds = {e.kind for e in events}
+    claims = vote.get("claims", [])
+    return (
+        "preference" in kinds
+        and kinds <= {"preference", "introduction", "query", "interest", "choose"}
+        and all(e.subject == "self" and e.condition is None for e in events)
+        and not row.get("field_updates")
+        and proof.get("kind") == "receipt"
+        and proof.get("saved")
+        and vote.get("contact") is True
+        and claims
+        and all(c["category"] == "operation" and c["references"] == ["result"] for c in claims)
+    )
+
+
+def _reconcile(store, db, inbound, row, *, require_callback=False):
+    """Consume only the latest proposal with the matching independent verdict."""
+    from . import crm_leads, crm_turn, memory
+
+    if mode() != "contextual" or "events" not in row or row["status"] == "superseded":
+        return
+    token = row.get("care_snapshot")
+    batch = crm_turn.current_batch(store, db, inbound)
+    if not batch or not token or token[0] != batch.opaque or not memory.unchanged(db, token):
+        row.update(status="superseded", final=None)
+        return
+    services = catalog(store.profile.edition)
+    vote = row.get("reaudit") or row.get("audit") or {}
+    approved = (
+        not row.get("effects_denied")
+        and row["status"] == "approved"
+        and all(vote.get(key) is True for key in ("approved", "authorized", "coherent"))
+    )
+    events = []
+    complete = isinstance(row["events"], list)
+    for raw in row["events"] if complete else ():
+        try:
+            event = Event.model_validate(raw)
+        except ValidationError:
+            complete = False
+            continue
+        if not event.quote.strip() or event.quote not in batch.body:
+            complete = False
+            continue
+        if event.kind == "field" and event.quote != batch.body:
+            event = event.model_copy(update={"quote": batch.body})
+        if (
+            event.kind == "field"
+            and event.value is None
+            and event.field
+            and event.field in (row.get("field_updates") or {})
+            and approved
+            and vote.get("removals_confirmed") is True
+        ):
+            event = event.model_copy(update={"kind": "revoke"})
+        if event not in events:
+            events.append(event)
+    if approved:
+        revocations = _revocations(db, batch, events, row, vote, services)
+        if revocations is None or (revocations and not complete):
+            row.update(
+                status="review", final=None, effects_denied=True, validation="removal_unverified"
+            )
+            approved = False
+    # A configured ID alone grants nothing. Bind positive writes to the same
+    # visible projection as removals, before commercial effects can change it.
+    writable = set()
+    updates = {k for k, v in (row.get("field_updates") or {}).items() if v is not None}
+    if approved and (updates or any(e.kind == "field" for e in events)):
+        writable = {f["id"] for f in _context(db, batch).get("fields", []) if f["fill"]}
+        if not updates <= writable:
+            raise _MissingField
+    if approved and complete and row.get("quoted_for") == "self" and row.get("quote"):
+        # The author scopes the comparison once. Do not require another list of
+        # the same items in CRM events. Only actually communicated groups count.
+        keys = dict.fromkeys(p["service"] for g in row["quote"] for p in g["items"])
+        if all(
+            e.subject == "self" and e.kind not in {"withdraw", "decline", "revoke", "uncertain"}
+            for e in events
+        ):
+            for key in keys:
+                if key in services and not any(e.service == key for e in events):
+                    events.append(
+                        Event(
+                            kind="query",
+                            service=key,
+                            subject="self",
+                            quote=batch.body,
+                            when=None,
+                            condition=None,
+                            field=None,
+                            value=None,
+                        )
+                    )
+    contact = approved and complete and vote.get("contact") is True
+    if (
+        "callback_plan" in row
+        and not row["callback_plan"]
+        and any(e.kind == "callback" for e in events)
+    ):
+        contact = False
+    if approved and any(e.kind == "use_decision" for e in events):
+        from . import team_review
+
+        decision = team_review.available(db, batch, inbound, store.profile.version)
+        if not decision or not any(
+            e.kind == "use_decision" and e.subject == "self" and e.service == decision["service"]
+            for e in events
+        ):
+            row.update(status="superseded", final=None)
+            return
+        if decision.get("cents"):
+            # This proof binds the customer-specific amount, never the private text.
+            row["individual_price"] = {decision["service"]: decision["cents"]}
+            row["estimate_revision"] = _estimate_revision(db, batch.customer, store.profile.version)
+    if approved and row.get("withdraw_consultation"):
+        from . import team_review
+
+        if not team_review.withdraw(db, batch, inbound, row, events):
+            row.update(status="superseded", final=None)
+            return
+    if approved and not _name(db, batch, events, row.get("verified_introduction")):
+        crm_turn.finish(db, inbound, dict(identity_review=True, pending=True))
+        row.update(status="review", final=None)
+        return
+    proof = (row.get("evidence") or {}).get("agenda_proof") or {}
+    booked = set()
+    if proof.get("completed") in ("book", "reschedule") and proof.get("saved"):
+        booked = {
+            k
+            for (k,) in db.execute(
+                """SELECT s->>'service' FROM agenda_records r,
+            jsonb_array_elements(r.body->'items') s WHERE kind='visits' AND id=?
+            AND r.body->>'customer'=?""",
+                (proof["saved"]["id"], batch.customer),
+            )
+        }
+    commercial = _commercial_events(db, batch, row, events)
+    outcome = _commercial(
+        db, batch, services, commercial, approved=approved, contact=contact, booked=booked
+    )
+    if complete and row["status"] == "review" and row.get("internal_question"):
+        from . import team_review
+
+        if team_review.independent(events, row):
+            question = team_review.scope(events, {"service:" + k: v for k, v in services.items()})
+            if question == row["internal_question"]:
+                outcome["consultation"] = team_review.ask(
+                    db, batch, inbound, question, store.profile.version
+                )
+    if approved:
+        if row.get("consultation"):
+            from .team_review import ask
+
+            outcome["consultation"] = ask(
+                db, batch, inbound, row["consultation"], store.profile.version
+            )
+        subjects = {
+            e.service
+            for e in commercial
+            if e.kind
+            in {
+                "interest",
+                "query",
+                "choose",
+                "replace",
+                "objection",
+                "check_request",
+                "use_decision",
+            }
+            and e.subject == "self"
+            and e.service in services
+            and e.condition is None
+        }
+        subjects.difference_update(e.service for e in events if e.subject != "self")
+        row["quote_subjects"] = sorted(subjects)
+        start = perf_counter()
+        sourced = [
+            e
+            for idx, e in enumerate(events)
+            if idx in row.get("sourced_values", [])
+            and e.value_source
+            and row["events"][idx] == e.model_dump()
+            and e.kind in ("field", "preference", "temporary")
+        ]
+        # Only a nonessential preference may fail separately from a verified
+        # visit. Never discount a revocation, a field receipt, a contact
+        # decision, a privacy concern or a fact cited in the proposed reply.
+        if contact and _accessory_only(events, vote, proof, row):
+            import psycopg
+
+            try:
+                with db._db.transaction():
+                    outcome["memory_changes"] = _memory(db, inbound, batch, events, sourced=sourced)
+            except (psycopg.DataError, psycopg.IntegrityError):
+                from . import tasks
+
+                pending = tasks._new(
+                    f"preference:{inbound}",
+                    batch.customer,
+                    "Preferência não gravada",
+                    "Confira a ficha e a conversa. Esta tarefa não autoriza contato.",
+                    batch.now.date().isoformat(),
+                    owner="Recepção",
+                )
+                tasks._save(db, pending, "Anotação pendente de conferência", batch.now)
+                outcome.update(memory_changes=0, preference_pending=True)
+        else:
+            outcome["memory_changes"] = _memory(
+                db,
+                inbound,
+                batch,
+                events,
+                sourced=sourced,
+                revocations=revocations,
+                writable=writable,
+            )
+        if row.get("field_updates"):
+            row["field_customer"] = batch.customer
+        memory._metric(db, "extract", start, failed=bool(outcome.get("preference_pending")))
+    crm_turn.finish(db, inbound, outcome)
+    if require_callback:
+        if not contact:
+            raise _MissingCallback
+        receipt = _callback_receipt(db, batch, inbound, events)
+        if "callback_plan" in row and receipt != row["callback_plan"]:
+            raise _MissingCallback
+        outcome["callback_record"] = receipt
+    row["care_snapshot"] = [batch.opaque, memory.fingerprint(db, batch.opaque)]
+    # Keep diagnostics separate from consent. A quote only becomes effective
+    # later, on the matching accepted delivery receipt.
+    after = crm_leads.active(db, batch.customer)
+    row["crm"] = dict(
+        outcome,
+        changes=[
+            dict(service=key, stage=after[key]["stage"] if key in after else "lost")
+            for key in sorted(batch.current.keys() | after.keys())
+            if batch.current.get(key) != after.get(key)
+        ],
+    )
+
+
+def _context(db, batch):
+    """Project facts, never the private card, notes, addresses or visit identifiers."""
+    from . import crm
+    from .crm_turn import contact_status
+    from .crm_values import _plain
+    from .memory_extract import SENSITIVE
+
+    customer = batch.customer
+    context = {}
+    interests = []
+    for key, item in sorted(batch.current.items(), key=lambda pair: pair[1]["at"], reverse=True):
+        info = dict(service=key, stage=item["stage"], requires_staff=not item.get("automatic"))
+        if item["stage"] == "requested":
+            problem = contact_status(batch.prior, key)
+            if problem:
+                info["restriction"] = problem
+            else:
+                info["due"] = item["due"]
+                if item.get("automatic") and (
+                    preferred := _preferred(item.get("callbackPreferredTime"))
+                ):
+                    info["preferred_time"] = preferred
+        interests.append(info)
+    if interests:
+        context["interests"] = interests[:24]
+    for key in ("blocked", "hold"):
+        if batch.prior.get(key):
+            context[key] = batch.prior[key]
+    if generic := batch.prior.get("generic"):
+        context["generic"] = dict(at=generic["at"], due=generic["due"])
+        if not (context.get("hold") or context.get("blocked")) and (
+            preferred := _preferred(generic.get("preferred_time"))
+        ):
+            context["generic"]["preferred_time"] = preferred
+    configured = []
+    fields = {f["name"]: f for f in crm.context(db, customer)["fields"]}
+    manual = crm.overrides(db, customer)
+    # A missing value can also mean withheld, hidden by scope, or edited by staff.
+    # Only certify a negative for a visible, readable field with no live entry.
+    present = (
+        {
+            topic
+            for (topic,) in db.execute(
+                """SELECT DISTINCT topic FROM care_memory WHERE customer=? AND kind='field'
+            AND state IN ('active','corrected') AND expires_at>clock_timestamp()""",
+                (customer,),
+            )
+        }
+        if fields
+        else set()
+    )
+    for f in crm.fields(db):
+        if f["visibility"] != "care" or SENSITIVE.search(_plain(f["name"] + " " + f["purpose"])):
+            continue
+        existing = fields.get(f["name"])
+        if not existing and not f["fill"]:
+            continue
+        item = dict(id=f["id"], name=f["name"], type=f["type"], fill=f["fill"], ask=False)
+        if existing:
+            item.update(existing)
+            if f["use"] and "value" not in existing and f["id"] not in present | manual:
+                item["current_status"] = "no_active_value"
+        if f["id"] in manual:
+            item["fill"] = False
+        if f.get("unit"):
+            item["unit"] = f["unit"]
+        if f["options"]:
+            item["options"] = f["options"]
+        if f["services"]:
+            item["services"] = f["services"]
+        configured.append(item)
+    if configured:
+        context["fields"] = configured[:10]
+    facts = [
+        dict(field=topic, kind=kind, title=title, value=value, date=at.date().isoformat())
+        for topic, kind, title, value, at in db.execute(
+            """SELECT topic,kind,title,value,recorded_at FROM care_memory
+            WHERE customer=? AND state IN ('active','corrected') AND allowed
+            AND kind IN ('preference','temporary') AND expires_at>clock_timestamp()
+            ORDER BY recorded_at DESC,id LIMIT 8""",
+            (customer,),
+        )
+    ]
+    if facts:
+        context["facts"] = facts
+    return context
+
+
+_STAMP = "%Y-%m-%d %H:%M:%S.%f"
+
+
+def pointers(values):
+    """Keep only canonical message times and the turn-local inbound pointer."""
+    if not isinstance(values, list):
+        return []
+    result = []
+    for stamp in values:
+        if not isinstance(stamp, str) or stamp in result:
+            continue
+        if stamp != "$current":
+            try:
+                if datetime.fromisoformat(stamp).strftime(_STAMP) != stamp:
+                    continue
+            except ValueError:
+                continue
+        result.append(stamp)
+        if len(result) == 5:
+            break
+    return result
+
+
+def _estimate_revision(db, customer, publication):
+    """Private equality proof of the exact release, including its owner and grant."""
+    row = db.execute(
+        """SELECT body::text FROM care_tasks
+        WHERE source=? AND body->>'customer'=? AND body->>'publication'=?
+        AND body->>'kind'='technical' AND body->>'status'='done'
+        AND (body->>'expires')::timestamptz>clock_timestamp()""",
+        ("technical:" + customer, customer, str(publication)),
+    ).fetchone()
+    return sha256(row[0].encode()).hexdigest() if row else None
+
+
+def _past_estimate(db, store, batch, inbound, original, binding, revision, quotes, reply):
+    """Remember one communicated estimate, never issue it as a fresh quotation."""
+    from . import team_review
+
+    version = store.profile.version
+    if (
+        not revision
+        or not binding
+        or binding.get("format") != 1
+        or binding.get("customer") != batch.customer
+        or binding.get("publication") != str(version)
+        or binding.get("inbound") != original
+        or binding.get("groups") != quotes
+        or binding.get("digest") != sha256(reply.encode()).hexdigest()
+        or len(quotes) != 1
+        or revision != _estimate_revision(db, batch.customer, version)
+    ):
+        return
+    # Recheck the authorization at the original point of use. The current
+    # inbound gets no human_decision and no authority to book or change terms.
+    decision = team_review.available(db, batch, original, version)
+    if not decision:
+        return
+    key, cents = decision["service"], decision["cents"]
+    target = binding.get("leads", {}).get(key)
+    if (
+        type(cents) is not int
+        or cents <= 0
+        or binding.get("individual") != {key: cents}
+        or not target
+        or quotes[0].get("items") != [dict(service=key, qty=1, unit=cents, kind="fixed")]
+        or quotes[0].get("total") != cents
+        or quotes[0].get("minimum")
+        or quotes[0].get("maximum") is not None
+    ):
+        return
+    # Acceptance advances this lead by exactly one version. Any further edit,
+    # automation change or intervening request makes the old scope uncertain.
+    if db.execute(
+        """SELECT 1 FROM crm_leads l
+        JOIN message_processing p ON p.inbound_message_id=?
+        JOIN message_processing n ON n.inbound_message_id=?
+        WHERE p.automation_revision=n.automation_revision
+        AND l.id=? AND l.customer=? AND l.body->>'service'=? AND l.body->>'stage'='quoted'
+        AND l.body->>'visit' IS NULL AND l.body->>'cents'=? AND l.body->>'version'=?
+        AND NOT EXISTS (SELECT 1 FROM crm_turns z
+            WHERE z.conversation=? AND z.inbound>? AND z.inbound<?
+            AND NOT EXISTS (SELECT 1 FROM waha_message_batches b
+                WHERE b.leader_id=? AND b.member_id=z.inbound))""",
+        (
+            original,
+            inbound,
+            target[0],
+            batch.customer,
+            key,
+            str(cents),
+            str(target[1] + 1),
+            batch.opaque,
+            original,
+            inbound,
+            original,
+        ),
+    ).fetchone():
+        return dict(service=key, cents=cents)
+
+
+def _baskets(db, store, batch, inbound, args, *, boundary=None):
+    """Only calculations actually quoted in the visible conversation can be reused."""
+    args["facts"].pop("past_estimates", None)
+    args["facts"].pop("basket_sources", None)
+    zone = ZoneInfo(args.get("zone", "America/Sao_Paulo"))
+    times, history = args["timestamps"], args["history"]
+    visible = set(times)
+    if not visible:
+        return
+    rows = db.execute(
+        """
+        SELECT t.details::jsonb->'quote',m.created_at::timestamptz,o.created_at::timestamptz,
+            m.id,t.details::jsonb->'quote_binding',t.details::jsonb->>'estimate_revision',
+            m.body,o.body,r.digest
+        FROM private_turns t JOIN messages m ON m.id=t.inbound
+        JOIN crm_turns c ON c.inbound=m.id
+        JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
+        JOIN messages o ON o.in_reply_to_message_id=m.id AND o.conversation_id=m.conversation_id
+        JOIN outbound_deliveries d ON d.outbound_message_id=o.id
+        LEFT JOIN crm_receipts r ON r.actor='system:quote' AND r.operation=d.id::text
+            AND r.target=m.id::text
+        WHERE m.id<? AND m.direction='inbound' AND o.direction='outbound'
+        AND i.opaque_id=? AND c.conversation=i.opaque_id AND c.customer=?
+        AND t.version=? AND t.control=? AND t.details::jsonb->>'status'='approved'
+        AND t.details::jsonb->'quote' IS NOT NULL AND d.status_conflict=0
+        AND d.accepted_at IS NOT NULL AND d.state IN ('accepted','sent','delivered','read')
+        ORDER BY m.id DESC LIMIT 4""",
+        (inbound, batch.opaque, batch.customer, store.profile.version, store.revision),
+    )
+    choices = []
+    for quotes, received, delivered, original, binding, revision, question, reply, digest in rows:
+        stamp = received.astimezone(zone).strftime(_STAMP)
+        sent = delivered.astimezone(zone).strftime(_STAMP)
+        if stamp not in visible or sent not in visible:
+            continue
+        if (
+            not boundary
+            and revision
+            and digest
+            and digest == (binding or {}).get("digest")
+            and times.count(stamp) == times.count(sent) == 1
+            and (begin := times.index(stamp)) < (end := times.index(sent)) < len(history)
+            and history[begin] == dict(role="user", content=question)
+            and history[end] == dict(role="assistant", content=reply)
+            and (
+                past := _past_estimate(
+                    db, store, batch, inbound, original, binding, revision, quotes, reply
+                )
+            )
+        ):
+            args["facts"]["past_estimates"] = [dict(stamp=stamp, delivered=sent, **past)]
+        for group in quotes or []:
+            items = [x["service"] for x in group["items"] for _ in range(x["qty"])]
+            if items and len(items) <= 12 and (stamp, items) not in choices:
+                choices.append((stamp, items))
+    if choices:
+        args["facts"]["basket_sources"] = choices[:6]
+
+
+def _focus(db, store, batch, inbound, args):
+    """An accepted reading can only point into the already-authorized window."""
+    times = args["timestamps"]
+    if not times:
+        return
+    prior = db.execute(
+        """SELECT t.details::jsonb->'focus',m.created_at::timestamptz
+        FROM private_turns t JOIN messages m ON m.id=t.inbound
+        JOIN crm_turns c ON c.inbound=m.id
+        JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
+        JOIN messages o ON o.in_reply_to_message_id=m.id AND o.conversation_id=m.conversation_id
+        JOIN outbound_deliveries d ON d.outbound_message_id=o.id
+        WHERE m.id<? AND m.direction='inbound' AND o.direction='outbound'
+        AND i.opaque_id=? AND c.conversation=i.opaque_id AND c.customer=?
+        AND t.version=? AND t.control=? AND t.details::jsonb->>'status'='approved'
+        AND d.status_conflict=0 AND d.accepted_at IS NOT NULL
+        AND d.state IN ('accepted','sent','delivered','read')
+        ORDER BY m.id DESC LIMIT 1""",
+        (inbound, batch.opaque, batch.customer, store.profile.version, store.revision),
+    ).fetchone()
+    if not prior:
+        return
+    anchor = prior[1].astimezone(ZoneInfo(args.get("zone", "America/Sao_Paulo"))).strftime(_STAMP)
+    focus = []
+    for pointer in pointers(prior[0]):
+        stamp = anchor if pointer == "$current" else pointer
+        if stamp not in focus and times.count(stamp) == 1:
+            focus.append(stamp)
+    if focus:
+        args["facts"]["focus"] = focus
+
+
+def enrich(store, inbound, args):
+    """Recent history and hybrid recall use only the verified customer's data."""
+    from . import crm_turn, embeddings, memory
+
+    args["facts"].pop("focus", None)
+
+    def unavailable():
+        args["facts"].pop("focus", None)
+        args["facts"].pop("past_estimates", None)
+        args["facts"].pop("basket_sources", None)
+        args.update(history=[], timestamps=[], pending_request=None)
+        args["facts"]["history_incomplete"] = True
+        args["facts"].pop("care_context", None)
+
+    with store._connect() as db:
+        batch = crm_turn.current_batch(store, db, inbound)
+        if not batch:
+            return unavailable()
+        customer = batch.customer
+        memory._purge(db, customer)
+        saved = memory.fingerprint(db, batch.opaque)
+        n = len(args["history"])
+        # A relink or an identity dispute is a privacy boundary even when
+        # no structured memory existed. Exclude earlier replies too.
+        boundary = db.execute(
+            """SELECT max(m.created_at::timestamptz)
+            FROM messages m JOIN conversation_operation_ids i USING(conversation_id)
+            LEFT JOIN crm_turns t ON m.id=t.inbound
+            WHERE i.opaque_id=? AND m.direction='inbound' AND m.id<?
+            AND (t.customer IS DISTINCT FROM ? OR t.result->>'identity_review'='true')""",
+            (batch.opaque, inbound, customer),
+        ).fetchone()[0]
+        memory._safe_history(db, customer, batch.opaque, args, boundary=boundary)
+        _focus(db, store, batch, inbound, args)
+        _baskets(db, store, batch, inbound, args, boundary=boundary)
+        if (
+            boundary
+            and (request := args.get("pending_request"))
+            and datetime.fromisoformat(request["recorded_at"]) <= boundary
+        ):
+            args["pending_request"] = None
+        if len(args["history"]) < n:
+            args["facts"]["history_incomplete"] = True
+            args["pending_request"] = None
+        prior = [item["content"] for item in args["history"] if item["role"] == "user"]
+        query = "\n".join([args["message"], *reversed(prior[-4:])])[:600]
+        from .team_review import available, pending
+
+        if not boundary and (decision := available(db, batch, inbound, store.profile.version)):
+            args["facts"]["human_decision"] = decision
+        if not boundary and (question := pending(db, batch, inbound, store.profile.version)):
+            args["facts"]["pending_consultation"] = question
+        context = _context(db, batch)
+        episodes = db.execute(
+            """SELECT 1 FROM care_memory WHERE customer=? AND allowed AND kind='episode'
+            AND state IN ('active','corrected') AND expires_at>clock_timestamp() LIMIT 1""",
+            (customer,),
+        ).fetchone()
+        semantic = episodes and memory._vectors(db)
+    if episodes:
+        start = perf_counter()
+        if semantic:
+            memory.rebuild(store, customer=customer, limit=8)
+        vector = embeddings.encode(query) if semantic else None
+        with store._connect() as db:
+            if not memory.unchanged(db, [batch.opaque, saved]):
+                return unavailable()
+            # Ranking is retrieval, never a decision to mention a visit.
+            found = memory.search(db, customer, query, vector, expand=False)
+            hits = {}
+            for _, title, detail, kind, _, receipt, *_ in found:
+                if kind == "episode" and receipt:
+                    hits.setdefault(
+                        receipt["id"],
+                        dict(
+                            day=receipt["day"],
+                            title=title,
+                            detail=detail,
+                            services=[item["name"] for item in receipt["items"][:5]],
+                        ),
+                    )
+            if hits:
+                context["visits"] = list(hits.values())
+            memory._metric(db, "search", start, not vector)
+    if context:
+        args["facts"]["care_context"] = context
+    return [batch.opaque, saved]

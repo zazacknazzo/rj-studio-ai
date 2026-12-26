@@ -2,11 +2,12 @@
 
 import fcntl
 import sqlite3
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import UTC, datetime
 from functools import partial
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 
 import psycopg
 from fastapi import FastAPI, HTTPException, Request
@@ -20,8 +21,10 @@ from rj_studio_ai.livia_local.company_store import CompanyCapture, Settings
 from rj_studio_ai.livia_local.pipeline import Pump, execute
 from rj_studio_ai.persistence import PersistenceUnavailable
 
-from . import identity, inbox, manual, readiness, suggestions
+from . import agenda, desk, identity, manual, readiness, suggestions
+from . import inbox as inbox_api
 from .cluster import credentials, provision_db
+from .interpret import mode as interpretation_mode
 from .operation import intervene, overview, reviewed_intervention, serve_gateway
 from .simulation import Simulator
 from .store import PgStore
@@ -39,14 +42,39 @@ ORIGIN = "http://127.0.0.1:4185"
 FAILURES = (psycopg.Error, PersistenceUnavailable, OSError, sqlite3.Error)
 
 
-def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, agenda_demo=False):
+def create_app(
+    root: Path,
+    *,
+    channels=None,
+    rehearsal=None,
+    interactive=None,
+    agenda_demo=False,
+    team=False,
+    capture=False,
+    origin=None,
+    smtp_port=None,
+    inbox=None,
+):
+    """Team owns the internal book. Only the optional capture adapter can talk to it."""
+    if team and (agenda_demo or channels is not None or rehearsal or (interactive and not capture)):
+        raise ValueError("Use somente a agenda interna e a captura isolada.")
+    if not team and (capture or smtp_port is not None or inbox is not None):
+        raise ValueError("Opções exclusivas da instalação da equipe.")
+    origin = identity.validate_origin(ORIGIN if origin is None else origin)
+    if team and origin.startswith("https:") and not smtp_port:
+        raise ValueError("Configure a caixa local de recuperação.")
+    if inbox:
+        identity.validate_origin(inbox)
+    manual_only = team and not capture
+    local_agenda = team or agenda_demo
+    captured_agenda = capture or agenda_demo
     if agenda_demo and (channels is not None or rehearsal):
         raise ValueError("Agenda exige captura isolada")
 
     def migrate_company(db):
         migrate_private(db)
-        if agenda_demo:
-            from . import agenda, agenda_chat, crm, memory, tasks
+        if local_agenda:
+            from . import agenda_chat, crm, memory, tasks
 
             agenda.migrate(db)
             agenda_chat.migrate(db)
@@ -63,6 +91,16 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
         raise PermissionError()
     lease = (root / "operator.lock").open("a")
     fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    # A team root cannot be accidentally reopened through the old unscoped simulator.
+    team_file = root / "team-v1"
+    if team_file.is_symlink() or (team_file.exists() and not team):
+        lease.close()
+        raise ValueError("Instalação exclusiva da equipe.")
+    if team and not team_file.exists():
+        if (root / "db-control").exists():
+            lease.close()
+            raise ValueError("Use uma instalação independente para a equipe.")
+        team_file.touch(mode=0o600, exist_ok=False)
     pumps = {}
 
     def usage(key):
@@ -70,7 +108,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
             return None
         store = pumps[key].store
         with store.journal.lock:
-            if not store.running:
+            if not manual_only and not store.running:
                 return None
             return dict(used=store.used, paused=bool(store.paused), revision=store.revision)
 
@@ -91,28 +129,36 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
             dsn = provision_db(root, key, migrate_company)
             store = PgStore(dsn, root / key, key, "simulation-" + key, settings)
             try:
+                store.agenda_enabled = local_agenda
                 store.agenda_demo = agenda_demo
+                store.local_capture = captured_agenda
+                store.manual_only = manual_only
                 store.profile = Published(store, company["name"], create)
                 if create and company["paused"]:
                     store.pause(True, store.admission())
                 store.interactive = (
                     interactive if interactive and key == interactive.company else None
                 )
-                pump = Pump(
-                    store,
-                    model=Simulator(store),
-                    # Allow up to four serial calls inside the 30 s generation lease.
-                    responder_type=partial(StudioResponder, processing_total_seconds=25)
-                    if store.interactive
-                    else StudioResponder,
-                    sender=CompanyCapture(store),
-                    generator=store.interactive.generator(store) if store.interactive else None,
+                # No worker, simulated model, provider keys or dispatch queue reader in manual mode.
+                pump = (
+                    SimpleNamespace(store=store)
+                    if manual_only
+                    else Pump(
+                        store,
+                        model=Simulator(store),
+                        # Allow up to four serial calls inside the 30 s generation lease.
+                        responder_type=partial(StudioResponder, processing_total_seconds=25)
+                        if store.interactive or interpretation_mode() == "contextual"
+                        else StudioResponder,
+                        sender=CompanyCapture(store),
+                        generator=store.interactive.generator(store) if store.interactive else None,
+                    )
                 )
                 yield
                 if create:
                     marker.unlink()
                 pumps[key] = pump
-                if not boot:
+                if not boot and not manual_only:
                     pump.thread.start()
             except BaseException:
                 store.close()
@@ -140,11 +186,23 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                     marker.unlink()
                 except BaseException:
                     store.running = False
-                    pumps[key].stop.set()
+                    if not manual_only:
+                        pumps[key].stop.set()
                     raise
 
+    def manager(key):
+        if key in pumps:
+            with pumps[key].store._connect() as db:
+                row = db.execute("SELECT manager FROM agenda_control").fetchone()
+                return row[0] if row else None
+
     accounts = identity.Identity(
-        provision_db(root, "control", identity.migrate), root, provision, usage
+        provision_db(root, "control", identity.migrate),
+        root,
+        provision,
+        usage,
+        manager=manager if team else None,
+        smtp_port=smtp_port,
     )
     accounts.bootstrap()
     for company in accounts.companies():
@@ -158,20 +216,45 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
     async def lifespan(app):
         with lease:
             for pump in pumps.values():
-                pump.thread.start()
+                if not manual_only:
+                    pump.thread.start()
             try:
                 async with serve_gateway(channels, pumps):
                     yield
             finally:
                 for pump in pumps.values():
-                    pump.stop.set()
+                    if not manual_only:
+                        pump.stop.set()
                 for pump in pumps.values():
-                    pump.thread.join()
+                    if not manual_only:
+                        pump.thread.join()
                     pump.store.close()
 
     app = FastAPI(lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
     app.state.pumps = pumps
     app.include_router(accounts.router)
+
+    if team:
+
+        @app.post("/api/admin/manager")
+        def appoint(request: Request, form: identity.Manager):
+            with accounts._connect() as db:
+                accounts._admin(request, db)
+                if (
+                    form.company not in pumps
+                    or not db.execute(
+                        "SELECT 1 FROM accounts WHERE company=%s AND email=%s "
+                        "AND active AND role='operator' FOR SHARE",
+                        (form.company, form.email),
+                    ).fetchone()
+                ):
+                    raise HTTPException(403, "Escolha uma conta ativa de operação desta empresa.")
+                store = pumps[form.company].store
+                with store.journal.lock:
+                    if manager(form.company):
+                        raise HTTPException(409, "A agenda já tem gerência.")
+                    agenda.manager(store, form.email)
+                return identity.OK
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
@@ -185,15 +268,15 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                 len(h.getlist(k)) > 1
                 for k in ("host", "authorization", "content-length", "content-type", "origin")
             )
-            or "http://" + h.get("host", "") != ORIGIN
+            or request.url.scheme + "://" + h.get("host", "") != origin
             or request.url.query
             or request.method not in ("GET", "POST")
-            or h.get("origin", ORIGIN) != ORIGIN
+            or h.get("origin", origin) != origin
         ):
             return Response(status_code=403)
         if request.method == "POST":
             if (
-                h.get("origin") != ORIGIN
+                h.get("origin") != origin
                 or h.get("content-type", "").split(";")[0] != "application/json"
             ):
                 return Response(status_code=403)
@@ -233,7 +316,19 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
             or pump.store.channel != "simulation-" + key
         ):
             raise HTTPException(503)
-        with pump.store.journal.lock, accounts._connect() as db:
+        live = desk.workspace(pump.store) if channels is not None else None
+        required = pump.store.pause_file.with_name("v2-required")
+        if not live and (
+            getattr(pump.store, "requires_desk", False)
+            or required.exists()
+            or required.is_symlink()
+        ):
+            raise HTTPException(503, "Mesa operacional indisponível.")
+        with (
+            live.journal.lock if live else nullcontext(),
+            pump.store.journal.lock,
+            accounts._connect() as db,
+        ):
             marker = root / ("pending-" + key)
             if marker.exists() or marker.is_symlink():
                 raise HTTPException(503)
@@ -254,12 +349,58 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                     ).fetchone()
 
                 request.state.inbox_expired = expired
-            if (
-                agenda_demo
-                and request.url.path not in ("/api/agenda", "/api/state")
-                and agenda.restricted(pump.store, member)
-            ):
+            target = live or pump.store
+            path = request.url.path
+            if manual_only:
+                agenda.allowed(
+                    path
+                    in {
+                        "/api/state",
+                        "/api/agenda",
+                        "/api/crm",
+                        "/api/tasks",
+                        "/api/memory",
+                        "/api/config",
+                    }
+                    or path.startswith("/api/memory/")
+                )
+            if path == "/api/action" and live:
                 raise HTTPException(403)
+            if (local_agenda or live) and request.url.path != "/api/agenda":
+                path = request.url.path
+                if agenda.restricted(target, member):
+                    agenda.allowed(path == "/api/state")
+                else:
+                    reception = not agenda.manager_access(target, member)
+                    if reception:
+                        agenda.allowed(
+                            path
+                            in {
+                                "/api/state",
+                                "/api/crm",
+                                "/api/tasks",
+                                "/api/tasks/transfer",
+                                "/api/action",
+                                "/api/action/check",
+                                "/api/memory",
+                                "/api/real/inbox/action",
+                                "/api/real/inbox/reply",
+                                "/api/real/inbox/receipt",
+                                "/api/real/inbox/suggest",
+                            }
+                            or path.startswith("/api/memory/")
+                        )
+                    # Pin the destination account until a reassignment commits.
+                    if path in {"/api/state", "/api/tasks", "/api/tasks/transfer", "/api/action"}:
+                        operators = [
+                            r["email"]
+                            for r in db.execute(
+                                "SELECT email FROM accounts WHERE company=%s AND role='operator' "
+                                "AND active ORDER BY email FOR SHARE",
+                                (key,),
+                            )
+                        ]
+                        member = dict(member, operators=operators, reception=reception)
             yield (
                 pump.store,
                 dict(member, session=identity._token(request))
@@ -267,17 +408,25 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                 else member,
             )
 
-    if agenda_demo:
-        from . import agenda, assist, crm, memory, tasks
+    if local_agenda or channels is not None:
+        from . import assist, crm, memory, tasks
 
-        agenda.install(app, access, accounts)
-        crm.install(app, access)
-        memory.install(app, access)
-        tasks.install(app, access)
+        @contextmanager
+        def desk_access(request, write=False):
+            with access(request, write) as (store, member):
+                target = store if local_agenda else desk.workspace(store)
+                if not target:
+                    raise HTTPException(403)
+                yield target, member
+
+        agenda.install(app, desk_access, accounts)
+        crm.install(app, desk_access)
+        memory.install(app, desk_access)
+        tasks.install(app, desk_access)
 
         @app.post("/api/action/check")
         def check_capture(request: Request, command: StudioCommand):
-            if command.action != "manual":
+            if not captured_agenda or command.action != "manual":
                 raise HTTPException(409)
             with access(request, True) as (store, member), store._connect() as db:
                 row = db.execute(
@@ -286,7 +435,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                 ).fetchone()
                 return {"captured": bool(row and row[0] == assist.digest(command.model_dump()))}
 
-    if channels is None and rehearsal is None:
+    if channels is None and rehearsal is None and not manual_only:
         install_diagnostics(app, access)
 
     if channels is not None and rehearsal is None:
@@ -301,12 +450,67 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
     @app.get("/api/context")
     def context():
         # Only identifies the sign-in screen. Never use this to authorize actions.
+        if team:
+            return dict(
+                mode="team",
+                team=True,
+                capture=capture,
+                inbox=inbox,
+                recovery="mail" if smtp_port else "disabled",
+            )
         return {"mode": "live" if channels is not None else "demo"}
 
     panel = bool(getattr(rehearsal, "panel", False))
 
+    def team_scope(store, member):
+        if not team:
+            return {}
+        with store._connect() as db:
+            book = agenda.Book(store, db, member)
+            return dict(
+                team=True,
+                capture=capture,
+                manager=book.manager,
+                role=member["role"],
+                reception=book.reception,
+                canBook=book.own_agenda and any(book.can(k, "write") for k in book.state["staff"]),
+            )
+
     def present(store, member, data):
+        data = workspace_view(store, member, data)
+        if team:
+            data.update(team_scope(store, member), restricted=False)
+        return data
+
+    def workspace_view(store, member, data):
         writable = member["role"] == "operator"
+        if manual_only or (local_agenda and member.get("reception")):
+            # No budget, publication, diagnostic, or infrastructure metadata on the desk.
+            with store._connect() as db:
+                drafts = assist.private_chats(db)
+            data["chats"] = [c for c in data["chats"] if c["id"] not in drafts]
+            active = sum(c["control"] == "auto" for c in data["chats"])
+            data["counts"] = dict(active=active, paused=len(data["chats"]) - active)
+            if not manual_only:
+                assist.decorate(store, member, data["chats"])
+            queue = tasks.snapshot(store, member, data["chats"])
+            data["counts"]["pending"] = queue["count"]
+            return dict(
+                agenda=True,
+                reception=member.get("reception", False),
+                ready=False if manual_only else data["ready"],
+                canStart=False,
+                **(
+                    {"configRevision": store.profile.revision}
+                    if not member.get("reception")
+                    else {}
+                ),
+                opened=data.get("opened"),
+                writable=True,
+                queue=queue,
+                company=store.profile.name,
+                **{k: data[k] for k in ("observedAt", "chats", "counts", "admission", "paused")},
+            )
         # This listener is the offline environment, never a credential or webhook API.
         with store._connect() as db:
             tokens_in, tokens_out = db.execute(
@@ -437,7 +641,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                 and store.profile.draft != store.profile.edition
             ):
                 data["draftRevision"] = store.profile.revision
-        if agenda_demo and not agenda.restricted(store, member):
+        if captured_agenda and not agenda.restricted(store, member):
             assist.decorate(store, member, data["chats"])
             data["agenda"] = True
             data["queue"] = tasks.snapshot(store, member, data["chats"])
@@ -454,20 +658,40 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
             budget=budget(store),
         )
 
+    if captured_agenda:
+        from .lab import install
+
+        install(app, access)
+
     @app.get("/api/state")
     def state(request: Request):
         with access(request) as (store, member):
-            if agenda_demo and agenda.restricted(store, member):
+            live = desk.workspace(store) if channels is not None else None
+            if (local_agenda or live) and agenda.restricted(live or store, member):
                 return dict(
                     agenda=True,
                     restricted=True,
+                    **team_scope(store, member),
                     company=store.profile.name,
                     counts=dict(pending=0),
                     chats=[],
                     observedAt=datetime.now(UTC),
                 )
+            if live and member.get("reception"):
+                return live.present(
+                    member,
+                    dict(
+                        operational=True,
+                        company=store.profile.name,
+                        observedAt=datetime.now(UTC),
+                        writable=True,
+                        reception=True,
+                    ),
+                )
             data = present(store, member, store.view())
-            if agenda_demo:
+            if live:
+                return live.present(member, data)
+            if local_agenda:
                 data["agenda"] = True
             return data
 
@@ -475,14 +699,14 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
         rehearsal.install(app, access)
 
     @app.post("/api/inbox")
-    def reception(request: Request, form: inbox.Query):
+    def reception(request: Request, form: inbox_api.Query):
         with access(request) as (store, member):
             if rehearsal:
                 result = rehearsal.read(store, member, form)
                 if panel:
                     result["panel"] = True
                 return result
-            return inbox.read(store, member, form, live=channels is not None)
+            return inbox_api.read(store, member, form, live=channels is not None)
 
     if channels is not None:
 
@@ -499,7 +723,37 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
         @app.post("/api/real/inbox/suggest")
         def suggest(request: Request, form: suggestions.Request):
             with access(request, True) as (store, member):
-                return suggestions.create(store, member, form, request.state.inbox_expired)
+                channel = getattr(store, "external_channel", None)
+                if (
+                    not channel
+                    or not channel.state.store.pg
+                    or "catalog" not in channel.state.store.pg.get()
+                ):
+                    return suggestions.create(store, member, form, request.state.inbox_expired)
+
+            # A slow Responses request must not pin the company or account for its lifetime.
+            # Re-enter the ordinary role, company, session and agenda checks at every stage.
+            def expired():
+                try:
+                    with access(request, True) as (current, actor):
+                        return (
+                            current is not store
+                            or actor != member
+                            or current.external_channel is not channel
+                            or request.state.inbox_expired()
+                        )
+                except HTTPException:
+                    return True
+
+            return suggestions.create(store, member, form, expired, concurrent=True)
+
+        @app.post("/api/real/inbox/receipt")
+        def receipt(request: Request, form: manual.Reply):
+            with access(request, True) as (store, member):
+                live = desk.workspace(store)
+                if not live:
+                    raise HTTPException(403)
+                return manual.receipt(live.store, member, form)
 
         @app.post("/api/real/inbox/reply")
         def reception_reply(request: Request, form: manual.Reply):
@@ -507,7 +761,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                 return manual.send(store, member, form, request.state.inbox_expired)
 
         @app.post("/api/real/inbox/action")
-        def reception_action(request: Request, form: inbox.Intervention):
+        def reception_action(request: Request, form: inbox_api.Intervention):
             with access(request, True) as (store, member):
                 return reviewed_intervention(store, member, form, request.state.inbox_expired)
 
@@ -581,7 +835,12 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
             return present(store, member, store.view())
 
     def action_view(store, member, command, data):
-        if agenda_demo and command.action == "customer":
+        # access() holds the processing lock through validation and ingestion.
+        # Only arm an accepted inbound. A replay or stale command cannot alter
+        # the original turn's permission or opt a second session into charges.
+        if store.interactive and command.action == "customer":
+            store.interactive.admit(member["session"], command.operation)
+        if captured_agenda and command.action == "customer":
             with store._connect() as db:
                 data["opened"] = db.execute(
                     "SELECT i.opaque_id FROM messages m "
@@ -595,20 +854,43 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
     def action(request: Request, command: StudioCommand):
         now = datetime.now(UTC)
         with access(request, True) as (store, member):
+            if team and member.get("reception") and command.action == "customer":
+                raise HTTPException(403)
             if command.action == "customer" and (
                 command.review or (command.confirmed and not store.interactive)
             ):
                 raise HTTPException(409)
             try:
                 if store.interactive and command.action == "customer":
-                    store.interactive.admit(
+                    store.interactive.check_admission(
                         store,
                         member,
                         identity._token(request),
                         command.operation,
                         command.confirmed,
                     )
+                if command.external_request:
+                    from .interpret import mode
+
+                    if (
+                        not captured_agenda
+                        or mode() != "contextual"
+                        or command.id
+                        or command.action != "customer"
+                        or command.draft_revision is not None
+                    ):
+                        raise ValueError("new_capture_only")
+                    with store.journal.lock, store._connect() as db:
+                        data = assist.execute(store, member, command, now)
+                        db.execute(
+                            "INSERT INTO private_external SELECT conversation_id FROM messages "
+                            "WHERE direction='inbound' AND provider_message_id=?",
+                            (command.operation,),
+                        )
+                    return action_view(store, member, command, data)
                 if command.draft_revision is not None:
+                    if member.get("reception"):
+                        raise HTTPException(403)
                     if (
                         channels is not None
                         or rehearsal
@@ -630,14 +912,12 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, a
                             (command.id, store.profile.revision),
                         ).fetchone():
                             raise ValueError("stale_draft")
-                if agenda_demo:
+                if captured_agenda:
                     return action_view(
                         store, member, command, assist.execute(store, member, command, now)
                     )
-                return present(store, member, execute(store, command, now))
+                return action_view(store, member, command, execute(store, command, now))
             except ValueError:
-                if store.interactive:
-                    store.interactive.pending.discard(command.operation)
                 raise HTTPException(409) from None
 
     @app.post("/api/automation")

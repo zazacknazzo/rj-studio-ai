@@ -63,11 +63,29 @@ def manager(store, email, zone="America/Sao_Paulo"):
         )
 
 
+def bound(store, member):
+    if hasattr(store, "company_key"):
+        return store.company_key == member["company"] and store.store.pg.desk is store
+    return store.channel == "simulation-" + member["company"]
+
+
 def restricted(store, member):
+    """A calendar grant never implies permission to see the company inbox."""
+    if member["role"] != "operator":
+        return True
     with store._connect() as db:
-        return (
-            member["role"] != "operator"
-            or not db.execute(
+        return not db.execute(
+            """SELECT 1 FROM agenda_control WHERE manager=?
+               UNION ALL SELECT 1 FROM agenda_records WHERE kind='grants'
+                 AND id=? AND body->'reception'='true'::jsonb""",
+            (member["email"], member["email"]),
+        ).fetchone()
+
+
+def manager_access(store, member):
+    with store._connect() as db:
+        return member["role"] == "operator" and bool(
+            db.execute(
                 "SELECT 1 FROM agenda_control WHERE manager=?", (member["email"],)
             ).fetchone()
         )
@@ -96,6 +114,8 @@ def span_label(visit):
 class Book:
     def __init__(self, store, db, member, *, lock=False):
         self.db = db
+        self.own_agenda = getattr(store, "own_agenda", True)
+        self.connected = hasattr(store, "company_key")
         self.profile = store.profile
         self.state = {group: {} for group in GROUPS}
         # Every competing writer acquires this company row before reading any occupation,
@@ -112,8 +132,10 @@ class Book:
         for group, key, body in db.execute("SELECT kind,id,body FROM agenda_records ORDER BY seq"):
             self.state[group][key] = body
         self.ai = member is None
-        if member is not None:
-            allowed(store.channel == "simulation-" + member["company"])
+        if self.ai:
+            allowed(not getattr(store, "manual_only", False))
+        else:
+            allowed(bound(store, member))
         self.actor = "Lívia" if self.ai else member["email"]
         self.writable = self.ai or member["role"] == "operator"
         self.manager = self.writable and self.actor == self.owner
@@ -121,6 +143,9 @@ class Book:
         self.home = grant.get("home")
         self.rights = {r["staff"]: r for r in grant.get("rights", [])}
         self.full = self.manager or self.ai
+        # Reception has company-wide customer access, but calendar access stays per staff.
+        self.reception = self.writable and grant.get("reception", False)
+        self.care = self.manager or self.reception
         self.publication = None
         self.block_history = []
         if not self.ai:
@@ -176,11 +201,14 @@ class Book:
         customers = [
             dict(
                 {k: v for k, v in c.items() if k != "author"},
-                conversation=c["conversation"] if self.full else None,
+                conversation=c["conversation"] if self.full or self.reception else None,
                 preferences="" if self.ai else c["preferences"],
             )
             for key, c in self.state["customers"].items()
-            if self.full or key in seen or (can_register and c["author"] == self.actor)
+            if self.full
+            or self.reception
+            or key in seen
+            or (can_register and c["author"] == self.actor)
         ]
         return visits, customers
 
@@ -203,6 +231,8 @@ class Book:
         visits, customers = self.visible()
         return dict(
             manager=self.manager,
+            externalAgenda=not self.own_agenda,
+            reception=self.reception,
             home=self.home,
             revision=self.revision,
             today=self.now.date().isoformat(),
@@ -216,9 +246,9 @@ class Book:
             staff=[
                 dict(
                     s,
-                    write=self.can(k, "write"),
-                    block=self.can(k, "block"),
-                    fit=self.can(k, "fit"),
+                    write=self.own_agenda and self.can(k, "write"),
+                    block=self.own_agenda and self.can(k, "block"),
+                    fit=self.own_agenda and self.can(k, "fit"),
                 )
                 for k, s in self.state["staff"].items()
                 if self.can(k, "read")
@@ -256,6 +286,10 @@ class Book:
                     if item["staff"] == f.id and outside(data, day.isoweekday(), item):
                         conflict(f"Há uma visita em {span_label(visit)}. Remarque antes de mudar.")
         if f.newServices:
+            require(
+                not self.connected,
+                "Publique o serviço na aba Serviços antes de habilitá-lo.",
+            )
             self.publication = append_services(self.db, self.profile, self.actor, f.newServices)
         return self.put("staff", data["id"], data)
 
@@ -368,6 +402,10 @@ class Book:
         return {"id": f.id, "ids": [b["id"] for b in selected]}
 
     def ensure_unlinked(self, conversation):
+        if self.db.execute("SELECT to_regclass('public.private_drafts')").fetchone()[0]:
+            from .assist import private_chats
+
+            allowed(conversation not in private_chats(self.db))
         allowed(
             self.db.execute(
                 "SELECT 1 FROM conversation_operation_ids WHERE opaque_id=?", (conversation,)
@@ -378,7 +416,7 @@ class Book:
 
     def link(self, f):
         old = self.state["customers"].get(f.id)
-        allowed(self.manager and old)
+        allowed(self.care and old)
         version = edited(old, f.version)
         if old["conversation"]:
             conflict("Esta ficha já tem uma conversa vinculada.")
@@ -411,17 +449,19 @@ class Book:
         crm.relink(self, f)
         return self.put("customers", f.id, dict(old, conversation=f.conversation, version=version))
 
-    def customer(self, f):
+    def customer(self, f, *, from_profile=False):
         customers = self.state["customers"]
-        allowed(self.full or any(self.can(k, "write") for k in self.state["staff"]))
+        allowed(
+            self.full or self.reception or any(self.can(k, "write") for k in self.state["staff"])
+        )
         old = customers.get(f.id)
         if f.id:
-            allowed(self.manager and old)
+            allowed(self.care and old)
         version = edited(old, f.version)
         conversation = (old or {}).get("conversation")
         if "conversation" in f.model_fields_set:
             # Editing contact details must never assign, replace or clear ownership.
-            allowed(self.full and not old)
+            allowed((self.full or (self.reception and from_profile)) and not old)
             conversation = f.conversation
             if conversation:
                 self.ensure_unlinked(conversation)
@@ -485,6 +525,15 @@ class Book:
     def status(self, f):
         old = self.previous(f)
         allowed(not self.ai or f.status in {"confirmed", "cancelled"})
+        if f.status in {"active", "done", "missed"}:
+            limit = old["end" if f.status == "done" else "start"]
+            require(
+                (old["day"], limit)
+                <= (self.now.date().isoformat(), self.now.hour * 60 + self.now.minute),
+                "Aguarde o fim da visita para finalizar."
+                if f.status == "done"
+                else "Aguarde o horário marcado para registrar presença ou falta.",
+            )
         if old["status"] == f.status:
             return {"id": old["id"]}
         return self.save_visit(
@@ -573,6 +622,10 @@ class Book:
                 "Esse horário já passou. Escolha um horário futuro.",
                 availability.slots(f.day, items, self.now),
             )
+        require(
+            f.status in {"booked", "pending", "confirmed"},
+            "A visita futura só pode ficar agendada, a confirmar ou confirmada.",
+        )
         problem = availability.check(f.day, items, f.fit)
         if problem:
             conflict(problem, availability.slots(f.day, items, self.now))
@@ -622,6 +675,8 @@ class Book:
                 allowed(self.linked(f.conversation, result["id"]))
             else:
                 allowed(result["id"] in {c["id"] for c in self.visible()[1]})
+        elif f.op == "link":
+            allowed(self.care)
         elif f.op == "block":
             allowed(not f.all and self.can(f.staff, "block"))
         elif f.op == "unblock":
@@ -638,6 +693,8 @@ class Book:
 
     def apply(self, f):
         allowed(self.writable)
+        if not self.own_agenda and f.op in {"visit", "status", "slots", "next", "block", "unblock"}:
+            raise HTTPException(409, "Confirme a vaga na agenda oficial.")
         if self.ai:
             allowed(f.op in {"customer", "slots", "visit", "status"} and f.conversation)
         handlers = {
@@ -722,10 +779,16 @@ def install(app, access, accounts):
     @app.post("/api/agenda")
     def change_agenda(request: Request, payload: dict):
         with access(request, True) as (store, member):
-            if restricted(store, member):
+            if not manager_access(store, member):
                 return execute(store, member, payload)
             with accounts._connect() as db:
                 directory = members(member, db)
                 if payload.get("op") == "grant":
-                    allowed(payload.get("email") in [m["email"] for m in directory])
+                    allowed(
+                        any(
+                            m["email"] == payload.get("email")
+                            and (not payload.get("reception") or m["role"] == "operator")
+                            for m in directory
+                        )
+                    )
                 return dict(execute(store, member, payload), accounts=directory)

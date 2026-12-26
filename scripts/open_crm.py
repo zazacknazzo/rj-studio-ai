@@ -45,7 +45,7 @@ def ensure():
             return
         ctl = [str(PG_CTL), "-D", str(BASE / "data")]
         if subprocess.run([*ctl, "status"], capture_output=True).returncode:
-            if listening(56449):
+            if listening(56459):
                 raise RuntimeError("Porta do banco em uso.")
             subprocess.run([*ctl, "-l", str(BASE / "pg.log"), "-w", "start"], check=True)
         with (BASE / "server.log").open("a") as log:
@@ -56,7 +56,7 @@ def ensure():
                 stdout=log,
                 stderr=log,
                 start_new_session=True,
-                env=dict(os.environ, LIVIA_PG_PORT="56449", LIVIA_COMPOSE="0"),
+                env=dict(os.environ, LIVIA_PG_PORT="56459", LIVIA_COMPOSE="0"),
             )
         for _ in range(240):
             if process.poll() is not None:
@@ -90,7 +90,9 @@ def window(role, verify):
         page.fill("#email", user)
         page.fill("#password", password)
         page.click("#auth .primary")
-        page.wait_for_selector(".care-list" if role == "gerencia" else "#ag-date", timeout=45000)
+        desk = role in ("gerencia", "recepcao", "turno")
+        page.wait_for_url(URL + ("/#pendencias" if desk else "/#agenda"), timeout=45000)
+        page.wait_for_selector(".care-list" if desk else "#ag-date", timeout=45000)
         page.bring_to_front()
         print(f"Lívia V2 aberta · {role}", flush=True)
         if not verify:
@@ -108,7 +110,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--verify", action="store_true")
     parser.add_argument(
-        "--role", choices=["gerencia", "leitura", "helena", "recepcao"], default="gerencia"
+        "--role", choices=["gerencia", "leitura", "helena", "recepcao", "turno"], default="recepcao"
     )
     args = parser.parse_args()
     ensure()

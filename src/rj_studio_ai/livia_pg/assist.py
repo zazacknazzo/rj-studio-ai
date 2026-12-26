@@ -4,6 +4,9 @@ import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+
 from rj_studio_ai.conversation_context import ConversationContextLimits, ConversationContextTooLarge
 from rj_studio_ai.domain import (
     EventOrigin,
@@ -17,13 +20,14 @@ from rj_studio_ai.providers.waha import is_waha_opt_out
 
 from . import agenda, agenda_chat_double, crm, memory
 from .inbox import digest
+from .interpret import mode as interpretation_mode
 from .luna import run_turn
 from .turn import inputs, required
 
 
 def seed(store, text, *, since=0, reason="human_review_required", history=(), attempt=1):
     """Synthetic history, alternating client/team; the last inbound is held for reception."""
-    if not store.agenda_demo or store.interactive or getattr(store, "external_channel", None):
+    if not store.local_capture or store.interactive or getattr(store, "external_channel", None):
         raise ValueError("isolated_capture_only")
     with store.journal.lock, store._connect() as db:
         customer = store.customer(None)
@@ -122,12 +126,15 @@ def _simulated(store, inbound, message):
         salon_knowledge=store.profile,
         limits=ConversationContextLimits(total_input_token_budget=32768),
     ).build(inbound_message_id=inbound, current_body=message.body)
-    args = inputs(frozen, context, message, store.channel)
+    args = inputs(frozen, context, message, store.channel, desk=store)
     memory.enrich(store, inbound, args)
 
     def call(purpose, wire):
         if purpose in {"generation", "correction"}:
-            return _example(message.body, args["facts"].get("care_context", {})), None
+            text = _example(message.body, args["facts"].get("care_context", {}))
+            if wire.get("text", {}).get("format", {}).get("name") == "conversation":
+                return json.dumps(dict(message=text, events=[])), None
+            return text, None
         sample = json.loads(wire["input"][0]["content"])
         evidence = sample["evidence"]
         # Check against the finite synthetic script, never unconditionally approve.
@@ -183,7 +190,7 @@ def decorate(store, member, chats, *, refresh=False):
         return
     with store.journal.lock, store._connect() as db:
         agenda.allowed(
-            store.agenda_demo
+            store.local_capture
             and not agenda.restricted(store, member)
             and store.channel == "simulation-" + member["company"]
         )
@@ -243,15 +250,18 @@ def decorate(store, member, chats, *, refresh=False):
                 valid,
             )
             until = datetime.fromisoformat(at) + timedelta(hours=24)
-            mode = "ready" if chat["manual"] else "take"
-            if (
-                chat["manual"]
-                and owner
-                and owner != digest(member["email"])
-                and owner != store.operator
-            ):
-                mode = "other"
-                chat["action"] = None
+            mode = "take"
+            recover = False
+            if chat["manual"]:
+                if owner == digest(member["email"]):
+                    mode = "ready"
+                elif not owner or owner == store.operator:
+                    # A phone intervention or company pause does not confer ownership.
+                    chat["action"] = "take"
+                else:
+                    mode = "other"
+                    recover = agenda.manager_access(store, member)
+                    chat["action"] = "take" if recover else None
             if blocked or not store.delivery_enabled() or (not chat["action"] and mode != "other"):
                 mode = "blocked"
             elif now >= until:
@@ -269,6 +279,8 @@ def decorate(store, member, chats, *, refresh=False):
                 review=digest(chat["review"], key, mode, member["email"]),
                 reply_mode=mode,
                 can_reply=mode == "ready",
+                recover=recover,
+                transferable=mode == "ready",
             )
             if (
                 mode not in ("ready", "take")
@@ -279,6 +291,9 @@ def decorate(store, member, chats, *, refresh=False):
                 # A pre-inference hold is eligible. Never retry an audited veto
                 # or reuse a model reservation for the same incoming message.
                 or attempted
+                # This local fixture has no model budget. Never present a
+                # heuristic example as an audited contextual suggestion.
+                or interpretation_mode() == "contextual"
                 or not person
                 or body.lstrip().casefold().startswith("[foto]")
                 or required(body)
@@ -301,14 +316,27 @@ def decorate(store, member, chats, *, refresh=False):
                 chat["suggestion"] = cache[ref]
 
 
+def private_chats(db):
+    return {
+        r[0]
+        for r in db.execute(
+            """SELECT opaque_id FROM private_drafts d JOIN conversation_operation_ids ids
+            ON ids.conversation_id=d.conversation"""
+        )
+    }
+
+
 def execute(store, member, command, now):
     """Review and capture share a transaction and the execution lock used by the pump."""
+    if member.get("reception") and command.id:
+        with store._connect() as db:
+            agenda.allowed(command.id not in private_chats(db))
     if command.action == "customer":
         return pipeline.execute(store, command, now)
     with store.journal.lock, store._connect() as db:
         actor = member["email"]
         agenda.allowed(
-            store.agenda_demo
+            store.local_capture
             and not agenda.restricted(store, member)
             and store.channel == "simulation-" + member["company"]
         )
@@ -335,6 +363,8 @@ def execute(store, member, command, now):
         elif command.action != chat["action"] or command.text:
             raise ValueError("invalid_transition")
         if command.action == "take":
+            if chat["recover"] and not command.confirmed:
+                raise ValueError("confirm_recovery")
             current = store.get_automation_state(command.id)
             store.change_automation(
                 command.id, "pause", command.operation, current["revision"], digest(actor)
@@ -342,7 +372,54 @@ def execute(store, member, command, now):
             result = store.view()
         else:
             result = pipeline.execute(store, command.model_copy(update={"review": before}), now)
+            if command.action == "manual":
+                # Captured messages also generate a phone pause. Bind the new revision
+                # to the actual author, otherwise a second tab can inherit the reply.
+                current = store.get_automation_state(command.id)
+                store.change_automation(
+                    command.id, "pause", uuid4().hex, current["revision"], digest(actor)
+                )
+                result = store.view()
         db.execute(
             "INSERT INTO agenda_receipts VALUES (?,?,?,'{}'::jsonb)", (actor, operation, key)
         )
         return result
+
+
+class Transfer(BaseModel, extra="forbid"):
+    conversation: str = Field(pattern="^[a-f0-9]{32}$")
+    review: str = Field(pattern="^[a-f0-9]{64}$")
+    operation: str = Field(pattern="^[a-f0-9]{32}$")
+    owner: str = Field(max_length=200)
+
+
+def transfer(store, member, form, owners):
+    """An assignment is never a transfer. Keep the automation paused throughout."""
+    agenda.allowed(form.owner in owners and form.owner != member["email"])
+    agenda.allowed(store.local_capture and not getattr(store, "external_channel", None))
+    with store.journal.lock, store._connect() as db:
+        agenda.allowed(form.conversation not in private_chats(db))
+        chat = store.reviewed_chat(form.conversation)
+        if not chat:
+            raise HTTPException(409)
+        decorate(store, member, [chat], refresh=True)
+        if not chat.get("transferable") or form.review != chat["review"]:
+            raise HTTPException(409, "A conversa mudou. Confira quem está atendendo.")
+        current = store.get_automation_state(form.conversation)
+        try:
+            result = store.change_automation(
+                form.conversation, "pause", form.operation, current["revision"], digest(form.owner)
+            )
+        except ValueError:
+            raise HTTPException(409) from None
+        db.execute(
+            "INSERT INTO agenda_receipts VALUES (?,?,?,?::jsonb)",
+            (
+                member["email"],
+                "transfer:" + form.operation,
+                digest(form.model_dump()),
+                json.dumps(
+                    dict(to=form.owner, conversation=form.conversation, revision=result["revision"])
+                ),
+            ),
+        )

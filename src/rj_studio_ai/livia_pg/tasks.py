@@ -1,6 +1,7 @@
 """Reception's daily queue. Reconcile events by stable source, never by row position."""
 
 import re
+from contextlib import suppress
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 from typing import Literal
@@ -13,9 +14,12 @@ from pydantic import Field
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.providers.waha import is_waha_opt_out
 
-from . import agenda, crm
+from . import agenda, crm, crm_leads, crm_turn
+from .agenda_catalog import mentions
+from .agenda_chat import _day, _plain
 from .agenda_forms import Day, Edit, Ref
 from .agenda_rules import require
+from .interpret import mode
 
 
 def migrate(db):
@@ -31,11 +35,13 @@ def migrate(db):
 
 
 class Change(Edit):
-    op: Literal["create", "assign", "later", "done"]
+    op: Literal["create", "assign", "later", "done", "answer"]
+    answer: str | None = Field(default=None, max_length=360)
+    cents: int | None = Field(default=None, gt=0, le=100000000)
     customer: Ref | None = None
     reason: str = Field(default="", max_length=240)
     due: Day | None = None
-    owner: str = Field(default="", max_length=120)
+    owner: str = Field(default="", max_length=200)
     urgent: bool = False
 
 
@@ -74,18 +80,84 @@ def relink(db, old, customer):
         _save(db, row, "Vínculo conferido", now, manager)
 
 
-def _signals(person, chat, now):
+def await_contact(row):
+    row.update(
+        kind="review", reason="Pedido em conferência", action="Conferir permissão de contato"
+    )
+
+
+def _commitment(items, policy=None):
+    """Fold the original event timeline. A social reply never closes an obligation."""
+    if mode() == "contextual":
+        # Only the audited decision owns a generic callback. Staff changes are
+        # explicit actions on the task. Chat prose is not a delivery receipt.
+        request = (policy or {}).get("generic")
+        return ("request", request) if request else None
+    event = None
+    for line in sorted(items, key=lambda m: m["at"]):
+        inbound = line["author"] == "Cliente"
+        if inbound and policy is not None:
+            continue
+        text = _plain(line["text"])
+        if inbound and (
+            is_waha_opt_out(text)
+            or re.search(
+                r"\b(?:nao (?:precisa|quero|desejo|me)|dispenso|cancele) "
+                r"(?:(?:mais|me|de|um|o) )*(?:liga[rme]?|cham[ae]r?|retorn[ao]r?)\b",
+                text,
+            )
+        ):
+            event = ("cancel", line)
+        elif inbound and crm_leads.callback(text):
+            event = ("request", line)
+        elif line["author"] in {"Você", "Equipe"} and line.get("delivery") not in {
+            "pending",
+            "unknown",
+            "failed",
+            "sending",
+            "conflict",
+            "cancelled",
+        }:
+            if re.search(
+                r"\b(?:te retorno|vou te (?:ligar|chamar|retornar)|volto a falar)\b", text
+            ):
+                if not crm_leads._DOUBT.search(text) and not crm_turn.conditional(text):
+                    event = ("promise", line)
+            elif re.search(
+                r"\b(?:estou retornando|conforme combinado|retomando nosso contato)\b", text
+            ):
+                event = ("done", line)
+    if (
+        policy
+        and (requested := policy.get("generic"))
+        and (not event or event[1]["at"] < requested["at"])
+    ):
+        return "request", requested
+    return event
+
+
+def _return_action(action, preference):
+    from .crm52 import _preferred
+
+    if preferred := _preferred(preference):
+        return f"{action} · Horário sugerido {preferred}"
+    return action
+
+
+def _channel_stop(chat):
+    """Use the same channel control for new and already materialized tasks."""
+    return any(
+        is_waha_opt_out(line)
+        for m in chat["messages"]
+        if m["author"] == "Cliente"
+        for line in m["text"].splitlines()
+    )
+
+
+def _signals(person, chat, now, policy=None):
     """Only explicit requests and observed states. A quote by itself is not a reminder."""
     cid = person["id"]
-    if chat and (
-        chat.get("draft_revision")
-        or any(
-            is_waha_opt_out(line)
-            for m in chat["messages"]
-            if m["author"] == "Cliente"
-            for line in m["text"].splitlines()
-        )
-    ):
+    if chat and (chat.get("draft_revision") or _channel_stop(chat)):
         return
     if person.get("identityReview"):
         yield _new(
@@ -98,7 +170,8 @@ def _signals(person, chat, now):
             kind="identity",
         )
         return
-    items = (chat or {}).get("messages", [])
+    items = sorted((chat or {}).get("messages", []), key=lambda m: m["at"])
+    event = _commitment(items, policy)
     ask = next((m for m in reversed(items) if m["author"] == "Cliente"), None)
     issue = (chat or {}).get("issue") or {}
     requested = False
@@ -111,21 +184,35 @@ def _signals(person, chat, now):
         ):
             continue
         call = lead["stage"] == "requested"
+        if call and policy and lead["service"] in policy.get("blocked", []):
+            continue
+        if (
+            call
+            and event
+            and event[0] in ("cancel", "done")
+            and lead.get("callbackAt", float("inf")) <= event[1]["at"]
+        ):
+            continue
         # An old commercial callback must never hide a new operational incident.
         # Coalesce only a callback derived from this exact inbound.
         same = call and ask and lead.get("callbackAt") == ask["at"]
         if same and issue.get("resolved"):
             continue
         requested |= bool(same)
-        yield _new(
+        task = _new(
             "lead:" + lead["id"] + ":" + str(lead.get("actionVersion", lead["version"])),
             cid,
             lead["priority"] + " · " + lead["name"],
-            lead["action"],
+            _return_action(lead["action"], lead.get("callbackPreferredTime"))
+            if call and lead.get("automatic")
+            else lead["action"],
             lead["due"] or lead["at"][:10],
             kind="return" if call else "lead",
             urgent=bool(same and chat["pending"]),
         )
+        if call and policy and (policy.get("pending") or lead["service"] in policy.get("hold", [])):
+            await_contact(task)
+        yield task
     if not chat or not ask:
         return
     last = items[-1]
@@ -133,36 +220,77 @@ def _signals(person, chat, now):
     stamp = issue.get("since", ask["at"]) if pending else ask["at"]
     at = datetime.fromtimestamp(stamp / 1000, now.tzinfo)
     due = at.date()
-    txt = ask["text"].lower()
+    # A transport photo marker or punctuation in customer prose cannot
+    # classify a contextual conversation. Pending states are authoritative.
+    txt = "" if mode() == "contextual" else ask["text"].lower()
     photo = txt.startswith("[foto]")
-    callback = (
-        not requested
-        and re.search(
-            r"\b(?:me (?:retorn[ae]|ligue|liga|cham[ae]|avis[ae])|"
-            r"(?:quero|aguardo|peço) (?:um )?retorno|(?:me )?retornar (?:hoje|amanhã))\b",
-            txt,
-        )
-        and not re.search(r"\b(?:não|dispenso|desisti|pare)\b", txt)
-    )
-    promise = last["author"] == "Você" and re.search(
-        r"\b(?:te retorno|vou te (?:ligar|chamar|retornar)|volto a falar)\b", last["text"].lower()
-    )
+    callback = bool(event and event[0] == "request" and event[1] == ask and not requested)
+    if event and event[0] in ("promise", "request"):
+        kind, origin = event
+        promise = kind == "promise"
+        represented = any(lead.get("callbackAt") == origin["at"] for lead in person["leads"])
+        base = datetime.fromtimestamp(origin["at"] / 1000, now.tzinfo).date()
+        scheduled = origin.get("due")
+        if not scheduled and mode() != "contextual":
+            scheduled = _day(_plain(origin["text"]), base)
+        # A later human confirmation of the same named obligation is one
+        # task. Different dates, subjects and unspecified promises stay distinct.
+        if promise and scheduled:
+            obligations = [
+                lead
+                for lead in person["leads"]
+                if lead["stage"] == "requested"
+                and lead["due"] == scheduled
+                and lead.get("callbackAt", float("inf")) <= origin["at"]
+            ]
+            matches = list(mentions(_plain(origin["text"]), obligations))
+            represented |= len(matches) == 1 and matches[0][1] is not None
+        denied = policy and "*" in policy.get("blocked", [])
+        if (
+            not denied
+            and not represented
+            and (promise or not (issue.get("resolved") and origin == ask))
+        ):
+            task = _new(
+                f"{'out' if promise else 'in'}:{chat['id']}:{origin['at']}",
+                cid,
+                "Retorno prometido" if promise else "Pediu retorno",
+                "Conferir o combinado"
+                if promise
+                else _return_action("Retornar à cliente", origin.get("preferred_time")),
+                scheduled or base.isoformat(),
+                urgent=bool(callback and pending),
+                kind="return",
+            )
+            # A generic commitment has no proven service boundary. A scoped
+            # restriction can intersect it, so preserve it only for review.
+            if policy and (policy.get("pending") or policy.get("hold") or policy.get("blocked")):
+                await_contact(task)
+            yield task
     if pending:
         reason = issue.get("reason", "")
         if not reason or "·" in reason or "Falha" in reason:
             reason = "Dúvida sem resposta"
         if photo:
             reason = "Foto para avaliação"
-        elif callback:
-            reason = "Pediu retorno"
-        if callback and "amanhã" in txt:
-            due += timedelta(days=1)
-        if not requested or photo or reason in ("Reclamação", "Problema com pagamento"):
+        if (
+            not (requested or callback)
+            or photo
+            or reason in ("Reclamação", "Problema com pagamento")
+        ):
+            check_contact = policy and (
+                policy.get("pending")
+                or any(e["kind"] == "refuse" for e in policy.get("events", []))
+            )
             yield _new(
                 f"chat:{chat['id']}:{stamp}",
                 cid,
                 reason,
-                "Avaliar foto" if photo else "Responder à cliente",
+                "Avaliar foto"
+                if photo
+                else "Conferir se cabe resposta"
+                if check_contact
+                else "Responder à cliente",
                 due.isoformat(),
                 urgent=True,
                 kind="photo" if photo else "chat",
@@ -171,44 +299,75 @@ def _signals(person, chat, now):
         not issue.get("resolved")
         and last["author"] == "Cliente"
         and not requested
+        and not callback
         and not chat["processing"]
-        and (photo or callback or ("?" in txt and now - at >= timedelta(minutes=5)))
+        and (photo or ("?" in txt and now - at >= timedelta(minutes=5)))
     ):
         kind, reason, action = (
             ("photo", "Foto para avaliação", "Avaliar foto")
             if photo
-            else ("return", "Pediu retorno", "Retornar à cliente")
-            if callback
             else ("answer", "Dúvida sem resposta", "Conferir conversa")
         )
-        if callback and "amanhã" in txt:
-            due += timedelta(days=1)
         yield _new(
             f"in:{chat['id']}:{stamp}",
             cid,
             reason,
             action,
             due.isoformat(),
-            urgent=not callback,
+            urgent=True,
             kind=kind,
         )
-    if promise:
-        day = datetime.fromtimestamp(last["at"] / 1000, now.tzinfo).date()
-        if "amanhã" in last["text"].lower():
-            day += timedelta(days=1)
-        yield _new(
-            f"out:{chat['id']}:{last['at']}",
-            cid,
-            "Retorno prometido",
-            "Conferir o combinado",
-            day.isoformat(),
-            kind="return",
+
+
+def _capture_intakes(db, people, now):
+    """Project the isolated external book. Live channels own their own inbox episodes."""
+    by_chat = {
+        p["conversation"]: p["id"]
+        for p in people.values()
+        if p["kind"] == "customer" and not p.get("identityReview") and p["conversation"]
+    }
+    for ref, episode, services, day, period, professional in db.execute(
+        """SELECT ids.opaque_id, i.episode_token, i.desired_service, i.preferred_day,
+                  i.preferred_time, i.professional_preference
+             FROM private_external e
+             JOIN appointment_intakes i ON i.conversation_id=e.conversation
+             JOIN conversation_operation_ids ids USING(conversation_id)
+            WHERE i.state='handoff' AND i.request_kind='interest'"""
+    ):
+        if ref not in by_chat:
+            continue
+        if day:
+            # Retain the original preference on older, free-form requests.
+            with suppress(ValueError):
+                day = date.fromisoformat(day).strftime("%d/%m/%Y")
+        details = [services, day, period, professional]
+        task = _new(
+            "intake:" + ref,
+            by_chat[ref],
+            "Pedido para a agenda externa",
+            "Conferir disponibilidade · " + " · ".join(v for v in details if v),
+            now.date().isoformat(),
+            urgent=True,
+            kind="intake",
         )
+        # Bind the task version to the request, including an otherwise identical
+        # replacement. The private episode token never goes to the browser.
+        task["requestRevision"] = sha256(episode.encode()).hexdigest()
+        yield task
 
 
-def _sync(db, people, chats, now):
+def _sync(db, people, chats, now, *, capture=False):
     rows = {r["source"]: r for (r,) in db.execute("SELECT body FROM care_tasks")}
+    policies = crm_turn.policies(db)
     wanted = {}
+    if capture:
+        for intake in _capture_intakes(db, people, now):
+            wanted[intake["source"]] = intake
+    if mode() == "contextual":
+        from .team_review import pending_receipts
+
+        for receipt in pending_receipts(db, people, now):
+            wanted[receipt["source"]] = receipt
     for person in people.values():
         chat = chats.get(person["conversation"])
         if chat:
@@ -218,7 +377,7 @@ def _sync(db, people, chats, now):
                 name=person["name"] or chat["name"],
             )
         if person["kind"] == "customer":
-            for task in _signals(person, chat, now):
+            for task in _signals(person, chat, now, crm_turn.policy(policies, person)):
                 wanted[task["source"]] = task
     for source, task in wanted.items():
         if source not in rows:
@@ -232,6 +391,9 @@ def _sync(db, people, chats, now):
             restore = row["status"] == "cancelled" and row.pop("awaitingIdentity", False)
             if restore:
                 row["status"] = "open"
+            updated = task.get("requestRevision") != row.get("requestRevision")
+            if updated and row["status"] != "open":
+                row.update(status="open", due=task["due"], owner="")
             if row["status"] != "open":
                 continue
             changed = {
@@ -239,14 +401,44 @@ def _sync(db, people, chats, now):
                 for key in ("customer", "reason", "action", "urgent", "kind")
                 if row[key] != task[key]
             }
+            if updated:
+                changed["requestRevision"] = task["requestRevision"]
             if changed or restore:
                 row.update(changed)
                 _save(db, row, "Cadastro conferido" if restore else "Pedido atualizado", now)
     for source, row in rows.items():
-        if row["status"] != "open" or row["kind"] == "manual" or source in wanted:
+        if row["status"] != "open" or row["kind"] in ("manual", "technical") or source in wanted:
             continue
         p = people.get(row["customer"])
         chat = p and chats.get(p["conversation"])
+        if (
+            row["kind"] in ("return", "review")
+            and chat
+            and p["kind"] == "customer"
+            and not p.get("identityReview")
+        ):
+            policy = crm_turn.policy(policies, p)
+            opted_out = _channel_stop(chat)
+            if not opted_out and policy and policy.get("pending") and row["kind"] == "review":
+                continue
+            event = _commitment(chat["messages"], policy)
+            if not opted_out and event and event[0] in ("done", "cancel"):
+                row["status"] = "done" if event[0] == "done" else "cancelled"
+                _save(
+                    db, row, "Retorno cumprido" if event[0] == "done" else "Retorno dispensado", now
+                )
+                continue
+            if (
+                not opted_out
+                and source.startswith(("in:", "out:"))
+                and not (policy and "*" in policy.get("blocked", []))
+            ):
+                # Scrolling old messages out of a paged history isn't a cancellation.
+                if not event or event[1]["at"] <= int(source.rsplit(":", 1)[1]):
+                    continue
+                row["status"] = "cancelled"
+                _save(db, row, "Retorno reagendado", now)
+                continue
         # Resolution ends an episode. A new request gets a new source.
         resolved = chat and (chat.get("issue") or {}).get("resolved") and source.startswith("chat:")
         row["status"] = "done" if resolved else "cancelled"
@@ -256,7 +448,7 @@ def _sync(db, people, chats, now):
     return {r["id"]: r for r in rows.values() if r["customer"] in people}
 
 
-def _change(db, form, rows, people, now, actor, owners):
+def _change(db, form, rows, people, now, actor, owners, manager, grants):
     digest = sha256(canonical(form.model_dump()).encode()).hexdigest()
     old = db.execute(
         "SELECT digest FROM care_commands WHERE actor=? AND operation=?", (actor, form.key)
@@ -296,14 +488,31 @@ def _change(db, form, rows, people, now, actor, owners):
         row = rows.get(form.id)
         if not row or row["version"] != form.version or row["status"] != "open":
             raise HTTPException(409, "A tarefa mudou. Confira a fila.")
-        if form.op == "assign":
-            row["owner"] = form.owner
-            event = "Responsável · " + (form.owner or "Equipe")
+        technical = row["kind"] == "technical"
+        delegated = form.owner
+        if technical:
+            # Assignment, deferral and closing must not bypass the decision owner.
+            agenda.allowed(actor in (manager, row["owner"]))
+            if form.op == "assign" or form.op == "later" and "owner" in form.model_fields_set:
+                delegated = manager if form.owner == "Gerência" else form.owner
+                require(delegated in grants, "Escolha uma pessoa responsável pela decisão.")
+                if delegated == manager:
+                    row.pop("ownerGrant", None)
+                else:
+                    row["ownerGrant"] = grants[delegated]
+        if form.op == "answer":
+            from .team_review import answer
+
+            answer(db, row, form, now, actor)
+            event = "Decisão liberada para a próxima resposta"
+        elif form.op == "assign":
+            row["owner"] = delegated
+            event = "Responsável · " + (delegated or "Equipe")
         elif form.op == "later":
             require(form.due, "Escolha uma data.")
             row["due"] = form.due
             if "owner" in form.model_fields_set:
-                row["owner"] = form.owner
+                row["owner"] = delegated
             event = "Adiada para " + due.strftime("%d/%m/%Y")
         else:
             require(not row["source"].startswith("chat:"), "Assuma e resolva pela conversa.")
@@ -314,37 +523,111 @@ def _change(db, form, rows, people, now, actor, owners):
     db.execute("INSERT INTO care_commands VALUES(?,?,?)", (actor, form.key, digest))
 
 
+def _grants(db, member, manager):
+    """Intersect the account snapshot with this company's current reception grants."""
+    eligible = dict(
+        db.execute(
+            """SELECT id,(body->>'version')::int FROM agenda_records WHERE kind='grants'
+        AND body->'reception'='true'::jsonb"""
+        )
+    )
+    eligible[manager] = 0
+    return {email: eligible[email] for email in member.get("operators", []) if email in eligible}
+
+
 def snapshot(store, member, chats, form=None):
     with store._connect() as db:
-        agenda.allowed(
-            not agenda.restricted(store, member)
-            and store.channel == "simulation-" + member["company"]
-        )
-        zone = db.execute("SELECT zone FROM agenda_control FOR UPDATE").fetchone()[0]
+        agenda.allowed(not agenda.restricted(store, member) and agenda.bound(store, member))
+        zone, manager = db.execute("SELECT zone,manager FROM agenda_control FOR UPDATE").fetchone()
         now = datetime.now(ZoneInfo(zone))
         today = now.date().isoformat()
         crm_data = crm.snapshot(store, member)
         people = {p["id"]: p for p in crm_data["customers"]}
-        owners = ["Recepção", "Gerência"] + [
-            s["name"]
-            for (s,) in db.execute(
-                "SELECT body FROM agenda_records WHERE kind='staff' ORDER BY seq"
+        grants = _grants(db, member, manager)
+        desk = list(grants)
+        actor = member["email"]
+        if "operators" in member:
+            agenda.allowed(actor in grants)
+        owners = ["Recepção", "Gerência", *desk]
+        if "operators" not in member:
+            # Legacy import of the local fixture only. Staff names are not login IDs.
+            owners.extend(
+                s["name"]
+                for (s,) in db.execute(
+                    "SELECT body FROM agenda_records WHERE kind='staff' ORDER BY seq"
+                )
             )
-        ]
-        rows = _sync(db, people, {c["id"]: c for c in chats}, now)
+        rows = _sync(
+            db,
+            people,
+            {c["id"]: c for c in chats},
+            now,
+            capture=getattr(store, "local_capture", False) or getattr(store, "manual_only", False),
+        )
+        for task in rows.values():
+            if task["status"] != "open":
+                continue
+            owner = task["owner"]
+            if task["kind"] == "technical":
+                # A regrant with the same email is a new authority. Never turn a
+                # revoked or legacy assignment into a decision by the whole desk.
+                if owner != manager and (
+                    owner not in grants or task.get("ownerGrant") != grants[owner]
+                ):
+                    task["owner"] = manager
+                    task.pop("ownerGrant", None)
+                    _save(db, task, "Delegação encerrada · devolvida à gerência", now)
+            elif "operators" in member and "@" in owner and owner not in desk:
+                task["owner"] = ""
+                _save(db, task, "Responsável sem acesso · devolvida à equipe", now)
         if form:
-            _change(db, form, rows, people, now, member["email"], owners)
+            _change(db, form, rows, people, now, actor, owners, manager, grants)
+        for task in rows.values():
+            if task["kind"] == "technical":
+                from . import team_review
+
+                opened = task["status"] == "open"
+                task.update(
+                    canManage=opened and actor in (manager, task["owner"]),
+                    canAnswer=opened and actor == task["owner"] and team_review.current(db, task),
+                )
         result = sorted(
             rows.values(),
             key=lambda r: (r["kind"] == "lead", not r["urgent"], r["due"], r["history"][0]["at"]),
         )
         count = len({r["customer"] for r in result if r["status"] == "open" and r["due"] <= today})
-        return dict(today=today, zone=zone, owners=owners, items=result, count=count, crm=crm_data)
+        return dict(
+            today=today,
+            zone=zone,
+            owners=owners,
+            operators=desk,
+            me=member["email"],
+            items=result,
+            count=count,
+            crm=crm_data,
+        )
 
 
 def install(app, access):
+    from . import assist
+
+    @app.post("/api/tasks/transfer")
+    def transfer(request: Request, form: assist.Transfer):
+        with access(request, True) as (store, member), store._connect() as db:
+            agenda.allowed(agenda.bound(store, member) and not agenda.restricted(store, member))
+            manager = db.execute("SELECT manager FROM agenda_control FOR UPDATE").fetchone()[0]
+            desk = list(_grants(db, member, manager))
+            agenda.allowed(member["email"] in desk and form.owner in desk)
+            # Transferring the live conversation does not delegate a technical decision.
+            if hasattr(store, "transfer"):
+                store.transfer(member, form, desk)
+            else:
+                assist.transfer(store, member, form, desk)
+            return {"saved": True}
+
     @app.post("/api/tasks")
     def change(request: Request, form: Change):
         with access(request, True) as (store, member):
-            snapshot(store, member, store.view()["chats"], form)
+            chats = store.chats(member) if hasattr(store, "chats") else store.view()["chats"]
+            snapshot(store, member, chats, form)
             return {"saved": True}

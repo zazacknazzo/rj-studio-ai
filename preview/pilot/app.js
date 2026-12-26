@@ -28,7 +28,7 @@ document.addEventListener("click", (event) => {
       `
       <dl class="profile">
         <div><dt>E-mail</dt><dd>${safe(identity.email)}</dd></div>
-        <div><dt>Acesso</dt><dd>${roles[identity.role]}</dd></div>
+        <div><dt>Acesso</dt><dd>${account.dataset.access || roles[identity.role]}</dd></div>
         ${account.dataset.company ? `<div><dt>Empresa</dt><dd>${safe(account.dataset.company)}</dd></div>` : ""}
       </dl>
       ${hasChanges() ? '<p class="error">Ao sair, você perderá as alterações que ainda não salvou.</p>' : ""}
@@ -48,7 +48,7 @@ document.addEventListener("click", (event) => {
 async function init() {
   if (!signedIn) {
     const context = await request("context").catch(() => null);
-    return login(context?.mode);
+    return login(context || {});
   }
   try {
     identity = await request("me");

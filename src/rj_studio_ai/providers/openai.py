@@ -116,7 +116,11 @@ class OpenAIReplyGenerator:
                 elif response_status(data) != "completed":
                     error_code = "provider_incomplete"
                 elif context is None:
-                    decision = response_text(data)
+                    contract = payload.get("text", {}).get("format", {})
+                    decision = response_text(
+                        data,
+                        final_only=contract.get("name") in {"reading52", "audit52", "answer52"},
+                    )
                     if not isinstance(decision, str):
                         raise ValueError("missing_text")
                 elif context.business_name is not None and context.response_mode == "llm":

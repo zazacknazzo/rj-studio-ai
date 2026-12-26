@@ -87,9 +87,17 @@ def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
             return stage.key(message) in journal.credits
 
     try:
+        from .livia_pg.pilot import draft_authority
+
+        draft = draft_authority.get()
         with gate.lock:
             if not gate.permitted():
                 raise GenerationFailure("channel_disabled")
+            if draft is None:
+                output, metric = invoke()
+        if draft is not None:
+            # One durable model reservation is still outstanding. No second paid
+            # call can enter, but the panel can take another conversation.
             output, metric = invoke()
     except GenerationFailure as error:
         if error.metric is None and error.error_code in {

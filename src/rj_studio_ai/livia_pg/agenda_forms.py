@@ -149,6 +149,7 @@ class Right(Form):
 
 class Grant(Operation):
     op: Literal["grant"]
+    reception: bool = False
     email: Email
     home: Ref | None = None
     rights: list[Right]

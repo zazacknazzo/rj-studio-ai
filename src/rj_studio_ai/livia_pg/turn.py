@@ -19,6 +19,7 @@ from rj_studio_ai.livia_local.pipeline import Command
 from rj_studio_ai.livia_persona import LiviaPersona
 from rj_studio_ai.providers.waha import is_waha_opt_out
 
+from . import interpret
 from .luna import Record, encode, run_turn
 from .metrics import report
 from .studio import migrate_studio
@@ -26,6 +27,9 @@ from .studio import migrate_studio
 
 def migrate_private(db):
     migrate_studio(db)
+    db.execute("""CREATE TABLE IF NOT EXISTS private_external (
+        conversation bigint PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE
+    )""")
     db.execute("""CREATE TABLE IF NOT EXISTS private_drafts (
         conversation bigint PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
         revision bigint NOT NULL
@@ -43,6 +47,7 @@ def migrate_private(db):
 
 
 class StudioCommand(Command):
+    external_request: bool = False
     draft_revision: int | None = Field(default=None, ge=1)
 
 
@@ -62,7 +67,11 @@ def choose_draft(store, command, db):
     )
 
 
-def inputs(snapshot, context, message, company):
+def inputs(snapshot, context, message, company, *, desk=None):
+    zone = "America/Sao_Paulo"
+    if desk is not None:
+        with desk._connect() as db:
+            zone = db.execute("SELECT zone FROM agenda_control").fetchone()[0]
     doc = snapshot["document"]
     voice = dict(
         doc["personality"],
@@ -90,6 +99,9 @@ def inputs(snapshot, context, message, company):
         dict(role="user" if t.role == "customer" else "assistant", content=t.body)
         for t in context.history
     ]
+    if interpret.mode() == "contextual":
+        facts["history_incomplete"] = context.history_may_be_incomplete
+        facts["service_guidance"] = snapshot["guidance"]
     prior = context.appointment_intake
     pending = None
     if prior and prior.state == "handoff" and prior.request_kind == "interest":
@@ -98,19 +110,18 @@ def inputs(snapshot, context, message, company):
             preferred_day=prior.preferred_day,
             preferred_time=prior.preferred_time,
             professional_preference=prior.professional_preference,
-            recorded_at=prior.updated_at.astimezone(ZoneInfo("America/Sao_Paulo")).isoformat(),
+            recorded_at=prior.updated_at.astimezone(ZoneInfo(zone)).isoformat(),
         )
     return dict(
         pending_request=pending,
+        zone=zone,
         company=company,
         version=str(snapshot["id"]),
         voice=voice,
         facts=facts,
         history=history,
         timestamps=[
-            t.at.astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m-%d %H:%M")
-            if t.at
-            else None
+            t.at.astimezone(ZoneInfo(zone)).strftime("%Y-%m-%d %H:%M:%S.%f") if t.at else None
             for t in context.history
         ],
         message=message.body,
@@ -135,8 +146,11 @@ def booking(result, context):
 
 
 def required(body):
+    """Channel opt-outs precede inference. Contextual risk uses handoff or suspend."""
     if any(is_waha_opt_out(line) for line in body.splitlines()):
         return HandoffReason.EXPLICIT_HUMAN_REQUEST
+    if interpret.mode() == "contextual":
+        return None
     if appointment_change_requested(body):
         return HandoffReason.APPOINTMENT_CHANGE
     return LiviaPersona().required_handoff_reason(body)
@@ -189,6 +203,13 @@ def owned(store, claim, version, control):
 
 
 class StudioResponder(MessageResponder):
+    def _complete_failure(self, claim, message, deadline, *, transient=False):
+        if interpret.mode() != "contextual":
+            return super()._complete_failure(claim, message, deadline, transient=transient)
+        # A lost attempt cannot authorize a V1 confirmation or retry an effect.
+        with self._store.journal.lock, self._store._connect() as db:
+            hold(db, claim, HandoffReason.GENERATION_UNAVAILABLE)
+
     def _generate_and_complete(self, message, claim, deadline, safe_permanent_failure=False):
         store = self._store
         with store.journal.lock, store._connect() as db:
@@ -197,6 +218,14 @@ class StudioResponder(MessageResponder):
                 "ON d.conversation=m.conversation_id WHERE m.id=?",
                 (claim.inbound_message_id,),
             ).fetchone()
+            external_demo = interpret.mode() == "contextual" and bool(
+                db.execute(
+                    "SELECT 1 FROM private_external e JOIN messages m "
+                    "ON m.conversation_id=e.conversation "
+                    "WHERE m.id=?",
+                    (claim.inbound_message_id,),
+                ).fetchone()
+            )
             profile = store.profile
             if draft:
                 if draft[0] != profile.revision or profile.draft.services is None:
@@ -208,10 +237,16 @@ class StudioResponder(MessageResponder):
                 profile.document = profile.edition.compile(datetime.now(UTC).isoformat())
             snapshot = profile.snapshot()
             control = store.revision
+            if "catalog" not in snapshot and interpret.mode() == "contextual":
+                hold(db, claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
+                return None
         if "catalog" not in snapshot:
             return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
-        version = snapshot["id"]
 
+        # The publication guard must also work without the PostgreSQL memory adapter.
+        from . import memory
+
+        version = snapshot["id"]
         care_snapshot = None
 
         def current():
@@ -230,7 +265,7 @@ class StudioResponder(MessageResponder):
             return self._generator.infer(wire, deadline.work_budget())
 
         reason = required(message.body)
-        scheduled = getattr(store, "agenda_demo", False) and not draft
+        scheduled = getattr(store, "local_capture", False) and not draft
         if scheduled and reason == HandoffReason.APPOINTMENT_CHANGE:
             # Keep stop, risk and intervention policies ahead of any scheduling tool.
             reason = LiviaPersona().required_handoff_reason(message.body)
@@ -262,20 +297,43 @@ class StudioResponder(MessageResponder):
                 else:
                     context = self._build_context(claim, message, deadline)
                 if context.knowledge_version == version:
-                    kwargs = inputs(snapshot, context, message, store.channel)
-                    if scheduled:
-                        from . import memory
-                        from .agenda_chat import prepare
+                    kwargs = inputs(
+                        snapshot, context, message, store.channel, desk=store if scheduled else None
+                    )
+                    contextual = interpret.mode() == "contextual"
+                    external = False
+                    if contextual and scheduled:
+                        from . import crm52
+                        from .dialogue import Calendar
+
+                        care_snapshot = crm52.enrich(store, claim.inbound_message_id, kwargs)
+                        external = external_demo or getattr(store, "own_agenda", True) is False
+                        if not external and care_snapshot:
+                            kwargs["tools"] = Calendar(
+                                store, claim, message, current, deadline, care_snapshot
+                            )
+                    elif scheduled:
+                        from .agenda_chat import Candidate, prepare, resolve
 
                         proof = prepare(store, claim, message, current)
+                        if isinstance(proof, Candidate):
+                            candidate = proof
+
+                            def decide(events):
+                                if deadline.work_budget() < 1:
+                                    return None
+                                return resolve(store, claim, message, current, candidate, events)
+
+                            kwargs["resolve_agenda"] = decide
+                            proof = candidate.proof
                         if proof:
                             kwargs["facts"]["agenda_proof"] = proof
                             care_snapshot = memory.enrich(store, claim.inbound_message_id, kwargs)
-                    if not scheduled or proof:
+                    if contextual or not scheduled or proof:
                         row = run_turn(
                             **kwargs,
                             source=source,
-                            intake=not scheduled,
+                            intake=external or (not contextual and not scheduled),
                             call=call,
                             current=current,
                         )
@@ -288,6 +346,12 @@ class StudioResponder(MessageResponder):
                 row.update(status="superseded", final=None)
             elif deadline.work_budget() <= 0:
                 row.update(status="timeout", final=None)
+            if care_snapshot:
+                row["care_snapshot"] = care_snapshot
+            if scheduled:
+                from .interpret import reconcile
+
+                reconcile(store, db, claim.inbound_message_id, row)
             result = None
             if row["final"] is not None:
                 result = self._complete_owned_reply(
@@ -300,8 +364,6 @@ class StudioResponder(MessageResponder):
                     reason = None
                 if not hold(db, claim, reason):
                     return None
-            if care_snapshot:
-                row["care_snapshot"] = care_snapshot
             if source == "real":
                 db.execute(
                     "UPDATE private_usage SET inputs=inputs+?, outputs=outputs+?",
@@ -310,6 +372,12 @@ class StudioResponder(MessageResponder):
                         sum(stage["output_tokens"] or 0 for stage in row["stages"]),
                     ),
                 )
+            if scheduled and interpret.mode() == "contextual":
+                row["authority"] = "external" if external_demo else "internal"
+            if scheduled and row.get("quote"):
+                from .crm_leads import bind_quote
+
+                row["quote_binding"] = bind_quote(db, claim.inbound_message_id, row)
             db.execute(
                 "INSERT INTO private_turns VALUES(?,?,?,?,?,NULL)",
                 (claim.inbound_message_id, uuid4().hex, version, control, encode(row)),

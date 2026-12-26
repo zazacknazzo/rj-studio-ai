@@ -138,6 +138,14 @@ def test_company_fields_leads_and_versioned_privacy(crm_company):
             customer=customer,
             items=[dict(staff=staff, service="cut", start=790)],
         )["visits"][0]
+        # Advance the fixture beyond the end of the visit to exercise actual outcomes.
+        with store._connect() as db:
+            db.execute(
+                """UPDATE agenda_records
+                SET body=jsonb_set(body,'{day}',to_jsonb((current_date-1)::text))
+                WHERE kind='visits' AND id=?""",
+                (visit["id"],),
+            )
         for i, status in enumerate(("missed", "done", "cancelled"), 1):
             post(c, "status", id=visit["id"], version=i, status=status)
             leads = read(c)["customers"][0]["leads"]

@@ -276,7 +276,7 @@ function access(ctx) {
         .map((a, i) => `<option value="${i}">${safe(a.email)}</option>`)
         .join("")}</select></label>
       <div data-rights class="at-flow"></div>
-      <small>Encaixar permite sobreposição excepcional. Desmarque todas as agendas para retirar o acesso.</small>`
+      <small>Encaixar permite sobreposição excepcional. O acesso à recepção é separado das permissões de agenda.</small>`
       : "<p>Cadastre uma conta de operação ou leitura na Administração. Depois, escolha aqui as agendas que ela poderá acessar.</p>",
     "Salvar acessos",
     () => team(ctx),
@@ -293,6 +293,7 @@ function access(ctx) {
     grant = data.grants.find((g) => g.email === email);
     const reader = role === "reader";
     panel.innerHTML = `
+      ${reader ? "" : check("reception", "Recepção · conversas, tarefas e fichas da empresa", grant?.reception)}
       <label>Agenda inicial<select name="home">
         <option value="">Todas as permitidas</option>${options(data.staff, grant?.home)}
       </select></label>
@@ -341,6 +342,7 @@ function access(ctx) {
     }));
     save({
       op: "grant",
+      reception: Boolean(form.elements.reception?.checked),
       version: grant?.version,
       email: accounts[account.value].email,
       home: form.elements.home.value || null,
@@ -357,6 +359,7 @@ function professional(ctx, person = {}) {
     person.id ? "Editar profissional" : "Nova profissional",
     `
     <label>Nome<input name="person" required maxlength="120" autocomplete="off" value="${safe(person.name)}"></label>
+    ${person.id ? "" : "<small>Este cadastro abre uma coluna na agenda. Para dar acesso à pessoa, use Acessos individuais.</small>"}
     <label>Especialidade<input name="specialty" maxlength="80" placeholder="Ex. Cabeleireira" value="${safe(person.title)}"></label>
     <div class="at-group">
       <h3>Expediente</h3>

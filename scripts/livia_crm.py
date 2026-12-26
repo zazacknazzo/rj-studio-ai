@@ -1,17 +1,19 @@
 """Synthetic, repeatable evaluation installation. No commercial settings or transport."""
 
 import os
+import secrets
 from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
 import livia_agenda as base
 import uvicorn
+from fastapi.testclient import TestClient
 
 from rj_studio_ai.livia_pg import agenda, app, assist, cluster, crm, memory, tasks
 
-PORT = 4247
-ROOT = Path(__file__).resolve().parents[1] / ".local" / "crm47"
+PORT = 4249
+ROOT = Path(__file__).resolve().parents[1] / ".local" / "crm49"
 PEOPLE = [
     (
         "Consegue me retornar hoje sobre a manutenção?",
@@ -61,11 +63,51 @@ PEOPLE = [
 ]
 
 
+def add_shift():
+    """Give the second desk operator the same permissions, with separate credentials."""
+    with TestClient(
+        app.create_app(ROOT, agenda_demo=True), base_url=app.ORIGIN, headers={"Origin": app.ORIGIN}
+    ) as client:
+
+        def login(handle):
+            user, secret = (ROOT / (handle + ".txt")).read_text().splitlines()
+            response = client.post("/api/login", json=dict(email=user, password=secret))
+            response.raise_for_status()
+            client.headers["Authorization"] = "Bearer " + response.json()["token"]
+
+        login("admin")
+        (company,) = client.app.state.pumps
+        email, password = "turno@livia.local", secrets.token_urlsafe(24)
+        client.post(
+            "/api/admin/user",
+            json=dict(
+                email=email, password=password, role="operator", active=True, company=company
+            ),
+        ).raise_for_status()
+        login("gerencia")
+        response = client.get("/api/agenda")
+        response.raise_for_status()
+        desk = next(
+            g
+            for g in response.json()["grants"]
+            if g["email"] == "recepcao@livia.local" and g["reception"]
+        )
+        client.post(
+            "/api/agenda",
+            json=dict(
+                op="grant", key=uuid4().hex, email=email, reception=True, rights=desk["rights"]
+            ),
+        ).raise_for_status()
+        with (ROOT / "turno.txt").open("x") as out:
+            out.write(email + "\n" + password + "\n")
+
+
 def populate(store):
     actor = dict(
         email="gerencia@livia.local",
         company=store.channel.removeprefix("simulation-"),
         role="operator",
+        operators=["gerencia@livia.local", "recepcao@livia.local", "turno@livia.local"],
     )
 
     def save(op, **kw):
@@ -239,9 +281,9 @@ def populate(store):
         )
     memory.rebuild(store)
     for i, reason, delta, owner in [
-        (11, "Conferir alteração de horário com Helena", -1, "Recepção"),
-        (12, "Revisar a duração da visita", 0, "Helena Lima"),
-        (13, "Separar a referência de cor", 2, "Gerência"),
+        (11, "Conferir alteração de horário com Helena", -1, "recepcao@livia.local"),
+        (12, "Revisar a duração da visita", 0, "turno@livia.local"),
+        (13, "Separar a referência de cor", 2, "gerencia@livia.local"),
     ]:
         tasks.snapshot(
             store,
@@ -267,7 +309,7 @@ def populate(store):
             key=uuid4().hex,
             customer=cards[14]["id"],
             reason="Conferir o horário da prova de penteado",
-            owner="Recepção",
+            owner="recepcao@livia.local",
             due=today.isoformat(),
         ),
     )
@@ -287,7 +329,7 @@ def populate(store):
 
 def run():
     os.umask(0o077)
-    if cluster.LOCAL["host"] != "127.0.0.1" or cluster.LOCAL["port"] not in (56448, 56449):
+    if cluster.LOCAL["host"] != "127.0.0.1" or cluster.LOCAL["port"] != 56459:
         raise SystemExit("Use somente a instalação isolada da V2.")
     app.ORIGIN = f"http://127.0.0.1:{PORT}"
     base.ROOT = ROOT
@@ -295,6 +337,8 @@ def run():
         base.initialize()
     if not (ROOT / "ready").exists():
         raise SystemExit("Base incompleta. Confira o log local.")
+    if not (ROOT / "turno.txt").exists():
+        add_shift()
     demo = app.create_app(ROOT, agenda_demo=True)
     (pump,) = demo.state.pumps.values()
     if not (ROOT / "complete").exists():

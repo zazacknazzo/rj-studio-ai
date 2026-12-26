@@ -26,11 +26,14 @@ def turn(messages, customer="Dois cortes e uma escova", history=(), pending=None
         claim = dict(
             category="oferta",
             excerpt=1,
-            references=["service:cut"],
+            references=["price_proof"]
+            if "price_proof" in data["evidence"]["sources"]
+            else ["service:cut"],
             reason="Serviço publicado.",
             status="supported",
         )
-        return json.dumps(dict(company="salon", version="1", claims=[claim], approved=True)), None
+        claims = [dict(claim, excerpt=int(i)) for i in data["trechos"]]
+        return json.dumps(dict(company="salon", version="1", claims=claims, approved=True)), None
 
     row = run_turn(
         company="salon",

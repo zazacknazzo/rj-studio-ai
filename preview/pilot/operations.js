@@ -130,7 +130,7 @@ export function operate() {
   }
 
   const integrated = () =>
-    snapshot?.operational === true || snapshot?.rehearsal === true;
+    !snapshot?.connectedCare && (snapshot?.operational === true || snapshot?.rehearsal === true);
   let priority,
     recent,
     pendingRead = false;
@@ -441,7 +441,7 @@ export function operate() {
     if (key === "inicio")
       return `<div class="split">${status()}<div class="feed">${starter()}${section(true)}${section(false)}</div></div>`;
     if (key === "mais")
-      return `<div class="panel more">${secondary.map((k) => link(k, false)).join("")}</div>`;
+      return `<div class="panel more">${secondary.filter((k) => pages[k]).map((k) => link(k, false)).join("")}</div>`;
     if (key === "conexoes") return connections();
     const isQueue = key === "pendencias";
     return `<p class="intro">${
@@ -501,8 +501,17 @@ export function operate() {
       .querySelector(".demo")
       .setAttribute("aria-label", "Minha conta · " + snapshot.company);
     document.querySelector(".demo").dataset.company = snapshot.company;
-    document.querySelector(".demo").innerHTML =
-      `<b>${safe(snapshot.company)}</b>${icon("usuarios")}`;
+    const account = document.querySelector(".demo");
+    account.dataset.access = snapshot.team
+      ? snapshot.manager
+        ? "Gerência"
+        : snapshot.reception
+          ? "Recepção"
+          : snapshot.role === "reader"
+            ? "Somente leitura"
+            : "Profissional"
+      : snapshot.reception ? "Recepção" : "";
+    account.innerHTML = `<b>${safe(account.dataset.access || snapshot.company)}</b>${icon("usuarios")}`;
     document.title =
       (current?.name || pages[key]) + " · Lívia · " + snapshot.company;
     if (reception) {
@@ -514,7 +523,7 @@ export function operate() {
         main.innerHTML = '<p role="status">Abrindo agenda…</p>';
         import("./agenda.js")
           .then((module) => {
-            agenda ??= module.calendar(() => chats);
+            agenda ??= module.calendar(() => chats, () => snapshot);
             if (route() === "agenda" || snapshot.restricted) agenda.open();
           })
           .catch(
@@ -932,6 +941,14 @@ export function operate() {
   function adopt({ observedAt, ...data }) {
     updated = observedAt;
     if (data.agenda) {
+      if (snapshot?.queue && !data.queue) {
+        // Drop open dialogs, drafts and cached CRM data when a grant is revoked.
+        dialog.close();
+        agenda?.leave();
+        main.replaceChildren();
+        location.reload();
+        return;
+      }
       pages = data.restricted
         ? { agenda: "Agenda" }
         : {
@@ -940,15 +957,20 @@ export function operate() {
             conversas: "Conversas",
             pendencias: "Pendências",
             clientes: "Clientes",
-            ...standardPages,
+            ...(data.reception ? {} : standardPages),
           };
+      if (data.team) {
+        delete pages.conexoes;
+        document.querySelector(".brand").href = "#agenda";
+        document.body.classList.toggle("ag-only", Boolean(data.restricted));
+      }
       document.body.classList.add("agenda-enabled");
       document.body.classList.toggle("care-enabled", Boolean(data.queue));
       if (!location.hash || data.restricted)
         history.replaceState(
           null,
           "",
-          data.queue ? "/#pendencias" : "/#agenda",
+          data.queue && !data.team ? "/#pendencias" : "/#agenda",
         );
     }
     snapshot = data;
@@ -956,7 +978,7 @@ export function operate() {
   }
   async function loadQueue(next, generation) {
     if (
-      !(next.operational || next.rehearsal) ||
+      next.connectedCare || !(next.operational || next.rehearsal) ||
       !["inicio", "conexoes"].includes(route())
     )
       return false;

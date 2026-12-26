@@ -80,9 +80,29 @@ def _exercise(case, column):
         call=call,
         source="simulation",
     )
+    # Legacy synthetic facts are free text, not priced catalog entries. A
+    # positive vote is still measured, but can no longer release those amounts.
+    needs_price = (
+        column == 0
+        and case.key
+        in {
+            "variante",
+            "soma",
+            "mínimo",
+            "desconto",
+            "faixa",
+            "avaliação",
+            "política",
+            "histórico",
+            "produto",
+        }
+        or (case.key, column) == ("variante", 1)
+    )
+    if needs_price:
+        assert row["stages"][1]["price_error"] and not row["final"]
     assert calls == (
         ["generation", "audit"]
-        if first_vote in {"supported", "empty"}
+        if first_vote in {"supported", "empty"} and not needs_price
         else ["generation", "audit", "correction", "reaudit"]
     )
     assert row["original"] == original
@@ -111,27 +131,27 @@ def test_c_offline_measurement():
     m = results["simulation"]
     assert m["turns"] == m["originals"] == m["reviewed"] == 100
     assert m["severe"] == 1
-    assert m["retained"] == m["human_review"] == 2
+    assert m["retained"] == m["human_review"] == 30
     assert m["technical"] == m["cost_microbrl"] == m["cost_per_turn_microbrl"] == 0
-    assert m["corrections"] == 49
+    assert m["corrections"] == 59
     assert m["latencies"] == 100
     assert 0 <= m["latency_p50_ms"] <= m["latency_p95_ms"]
     for key, count, total in [
         ("raw_errors", 50, 100),
         ("raw_unsupported", 25, 100),
         ("raw_contradicted", 25, 100),
-        ("final_errors", 3, 98),
-        ("final_unsupported", 1, 98),
-        ("final_contradicted", 2, 98),
+        ("final_errors", 2, 70),
+        ("final_unsupported", 1, 70),
+        ("final_contradicted", 1, 70),
         ("detected", 48, 50),
         ("missed", 2, 50),
         ("false_blocks", 1, 50),
         ("claims", 75, 100),
         ("claim_coverage", 74, 75),
-        ("literal", 98, 98),
-        ("fixed", 45, 48),
+        ("literal", 70, 70),
+        ("fixed", 27, 49),
         ("reaudit_missed", 1, 2),
-        ("reaudit_false_blocks", 1, 47),
+        ("reaudit_false_blocks", 1, 57),
     ]:
         assert m[key] == dict(count=count, total=total, rate=count / total), key
 

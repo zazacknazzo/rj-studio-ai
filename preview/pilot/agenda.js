@@ -12,7 +12,8 @@ import { matches, filters, display, preferences } from "./agenda-display.js";
 import { openings } from "./agenda-openings.js";
 import { team } from "./agenda-team.js";
 import { reception } from "./agenda-visit.js";
-function calendar(chats) {
+import { dayIndex, navigateGrid } from "./agenda-day.js";
+function calendar(chats, scope = () => ({})) {
   let view = preferences();
   const media = matchMedia("(max-width:759px)");
   const root = document.createElement("dialog");
@@ -39,6 +40,9 @@ function calendar(chats) {
   const ctx = {
     root,
     chats,
+    get manualOnly() {
+      return scope().team && !scope().capture;
+    },
     show,
     close: () => root.close(),
     time,
@@ -114,7 +118,7 @@ function calendar(chats) {
         .forEach((b, i) => (b.onclick = () => choose(alternatives[i])));
     }
   }
-  async function save(payload, choose) {
+  async function save(payload, choose, revise) {
     if (busy) return false;
     const hash = JSON.stringify(payload);
     if (pending?.hash !== hash) pending = { hash, key: crypto.randomUUID() };
@@ -123,29 +127,40 @@ function calendar(chats) {
     root.inert = true;
     try {
       const update = await request("agenda", { ...payload, key: pending.key });
+      if (!active) return true;
       data = update;
       online = true;
-      if (payload.op === "visit") {
-        day = payload.day;
+      const current = ["visit", "status"].includes(payload.op)
+        ? update.visits.find((v) => v.id === update.result.id)
+        : null;
+      if (current) {
+        day = current.day;
         week = false;
-        selected = update.result.id;
+        selected = current.id;
         if (
           filter &&
-          !payload.items.some((i) =>
+          !current.items.some((i) =>
             data.staff.some((p) => p.id === i.staff && matches(p, filter)),
           )
         )
-          filter = payload.items[0].staff;
+          filter = current.items[0].staff;
       }
       root.close();
       pending = null;
       if (active) {
         draw();
-        if (payload.op === "visit") reveal(selected);
+        if (current) reveal(selected);
+      }
+      // Replaying a key confirms the original action, not the latest state.
+      if (current && current.version > (payload.version || 0) + 1) {
+        desk.details(current.id);
+        notice("A equipe alterou esta visita depois da sua solicitação. Confira a versão atual.");
+        return true;
       }
       announce(
         {
           visit: payload.id ? "Visita atualizada." : "Agendamento salvo.",
+          status: payload.status === "cancelled" ? "Visita cancelada. Histórico mantido." : "Situação atualizada.",
           block: "Horário bloqueado.",
           unblock: "Horário liberado.",
           customer: "Ficha salva.",
@@ -155,11 +170,48 @@ function calendar(chats) {
       );
       return true;
     } catch (e) {
+      if (!active || !root.open) return false;
+      if (["403", "409"].includes(e.message)) {
+        // Refresh the grid now, keeping the human draft in its own dialog.
+        await refresh(true);
+        if (!active || !root.open) return false;
+      }
       notice(
         e.conflict?.message || e.detail || explain(e),
         e.conflict?.alternatives,
         choose,
       );
+      const box = root.querySelector(".ag-error");
+      const offer = (label, fn) => {
+        const button = document.createElement("button");
+        button.textContent = label;
+        button.onclick = fn;
+        box.append(button);
+      };
+      if (e.message === "409" && online && !e.conflict?.alternatives?.length) {
+        const current = data.visits.find((v) => v.id === payload.id);
+        if (current && current.version !== payload.version) {
+          if (revise && !current.partial &&
+              current.customer === payload.customer && current.sender === payload.sender &&
+              ["confirmed", "booked", "pending"].includes(current.status))
+            offer("Comparar com meu rascunho", () => revise(current));
+          offer("Ver visita atual", () => desk.details(current.id));
+        } else if (revise)
+          offer("Atualizar valores e horários", revise);
+      } else if (!/^4\d\d$/.test(e.message)) {
+        // A response lost after commit is ambiguous. Retry the exact same
+        // command and key, never a silently altered form or an automatic POST.
+        root.querySelector(".ag-body").inert = true;
+        root.querySelector(".ag-footer").inert = true;
+        box.textContent = "Não recebemos a confirmação. Reenvie a mesma solicitação para conferir o resultado sem duplicar a operação.";
+        offer("Conferir e tentar de novo", () => {
+          root.querySelector(".ag-body").inert = false;
+          root.querySelector(".ag-footer").inert = false;
+          save(payload, choose, revise);
+        });
+      }
+      box.tabIndex = -1;
+      queueMicrotask(() => box.focus());
       return false;
     } finally {
       root.inert = false;
@@ -182,9 +234,13 @@ function calendar(chats) {
         ?.focus({ preventScroll: true });
   }
   function newBooking(customer) {
+    if (!data.staff.some((p) => p.write)) {
+      announce("Esta conta não pode agendar. Consulte a gerência.");
+      return;
+    }
     openings(
       ctx,
-      { customer, day, items: [{ staff: filter, start: 0 }] },
+      { customer, day: day < data.today ? data.today : day, items: [{ staff: filter, start: 0 }] },
       (slot) =>
         desk.create(
           slot.staff,
@@ -214,8 +270,8 @@ function calendar(chats) {
     el?.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (el) focusKey = el.dataset.focus;
   }
-  async function refresh() {
-    if (!active || loading || busy || drag || document.hidden) return;
+  async function refresh(forced = false) {
+    if (!active || (forced !== true && (loading || busy || drag || document.hidden))) return;
     const seq = gen;
     loading = true;
     try {
@@ -225,13 +281,15 @@ function calendar(chats) {
         data &&
         !next.manager &&
         (data.manager ||
+          (data.reception && !next.reception) ||
           data.staff.some(
             (p) =>
               !next.staff.some(
                 (s) =>
                   s.id === p.id &&
                   (!p.write || s.write) &&
-                  (!p.block || s.block),
+                  (!p.block || s.block) &&
+                  (!p.fit || s.fit),
               ),
           ))
       ) {
@@ -240,10 +298,12 @@ function calendar(chats) {
       }
       if (
         !online ||
+        forced === true ||
         data?.revision !== next.revision ||
         data?.now !== next.now ||
         data?.publication !== next.publication ||
-        JSON.stringify(data?.staff) !== JSON.stringify(next.staff)
+        JSON.stringify(data?.staff) !== JSON.stringify(next.staff) ||
+        JSON.stringify(data?.accounts) !== JSON.stringify(next.accounts)
       ) {
         const initial = !day;
         if (initial) {
@@ -272,7 +332,7 @@ function calendar(chats) {
         ) {
           back = null;
           newBooking(ref);
-        } else if (back) {
+        } else if (back && !root.open) {
           const id = back;
           back = null;
           if (id.customer) desk.profile(id.customer);
@@ -328,6 +388,7 @@ function calendar(chats) {
     if (keep) capture();
     const mobile = media.matches;
     if (!data.staff.some((p) => matches(p, filter))) filter = "";
+    if (data.staff.length === 1) filter = data.staff[0].id;
     const members = data.staff.filter((p) => matches(p, filter));
     const specialty = filter?.startsWith("@");
     const list = mobile && (!filter || specialty);
@@ -337,11 +398,16 @@ function calendar(chats) {
       month: mobile ? "short" : "long",
       year: mobile ? undefined : "numeric",
     });
+    const index = !week && !data.externalAgenda && dayIndex(ctx, members, (id) => {
+      selected = id;
+      reveal(id);
+      desk.details(id);
+    });
     const writable = members.find((p) => p.write);
     const blocking = members.find((p) => p.block);
-    main.innerHTML = `<div class="ag-top"><h1>Agenda</h1>
+    main.innerHTML = `<div class="ag-top"><h1>${data.externalAgenda ? "Salon Soft · confirmação humana" : "Agenda"}</h1>
  <button id="ag-view" aria-label="Exibição da agenda" title="Exibição da agenda"><svg viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h8m5 0h5"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="13.5" cy="17" r="2.5"/></svg></button>
- <button id="ag-search" aria-label="Buscar cliente">${icon("search")}<span>Buscar cliente</span></button>
+ ${data.manager || data.reception || data.customers.length || writable ? `<button id="ag-search" aria-label="Buscar cliente">${icon("search")}<span>Buscar cliente</span></button>` : ""}
  ${data.manager ? `<button id="ag-team" aria-label="Gerenciar equipe">${icon("usuarios")}<span>Equipe</span></button>` : ""}
  ${blocking ? `<button id="ag-block" title="Bloquear horário" aria-label="Bloquear horário"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></button>` : ""}
  ${writable ? `<button class="primary" id="ag-new" aria-label="Novo agendamento">${icon("add")}<span>Novo agendamento</span></button>` : ""}</div>
@@ -349,15 +415,18 @@ function calendar(chats) {
  <button id="ag-date">${title}${icon("agenda")}</button>
  <select aria-label="Filtrar equipe" id="ag-filter">${filters(data.staff, filter)}</select>
  <div class="ag-switch"><button aria-pressed="${!week}">Dia</button><button aria-pressed="${week}">Semana</button></div></div>
- ${mobile ? `<div class="ag-people"><button data-p="" aria-pressed="${!filter}">${icon("usuarios")}Todos</button>${specialty ? `<button data-p="${safe(filter)}" aria-pressed="true">${icon("usuarios")}${safe(members[0].title)}</button>` : ""}${data.staff.map((p, i) => `<button data-p="${p.id}" aria-pressed="${filter === p.id}">${avatar(p, i)}${safe(p.name.split(" ")[0])}</button>`).join("")}</div>` : ""}
- <div class="ag-note" role="status"></div><div class="ag-scroll"></div>`;
+ ${mobile && data.staff.length ? `<div class="ag-people">${data.staff.length > 1 ? `<button data-p="" aria-pressed="${!filter}">${icon("usuarios")}Todos</button>` : ""}${specialty ? `<button data-p="${safe(filter)}" aria-pressed="true">${icon("usuarios")}${safe(members[0].title)}</button>` : ""}${data.staff.map((p, i) => `<button data-p="${p.id}" aria-pressed="${filter === p.id}">${avatar(p, i)}${safe(data.staff.length === 1 ? p.name : p.name.split(" ")[0])}</button>`).join("")}</div>` : ""}
+ ${index ? index.html : ""}
+ <div class="ag-note" role="status"></div>
+ <div class="ag-stage"><div class="ag-scroll"></div>${index && !mobile ? index.beside : ""}</div>`;
     const sc = $(".ag-scroll");
-    if (!online)
-      $(".ag-note").textContent = "Sem conexão · tentando reconectar…";
+    sc.onkeydown = navigateGrid;
     if (members.length)
       grid(sc, data, day, members, week, mobile, list, view.columns);
     else
       sc.innerHTML = `<p class="ag-loading">${data.manager ? "Cadastre profissionais em Equipe para começar." : "Nenhuma agenda atribuída. Fale com a gerência."}</p>`;
+    if (!online)
+      $(".ag-note").textContent = "Sem conexão · tentando reconectar…";
     sc.scrollTop = top;
     sc.scrollLeft = left;
     const press = (s, f) => {
@@ -365,9 +434,11 @@ function calendar(chats) {
       if (b) b.onclick = f;
     };
     const move = (d) => {
+      const pastClose = day === data.today && members.every((p) => data.now >= p.end);
       day = d;
       draw();
       if (view.start !== null) showCurrentTime();
+      else if (pastClose && day > data.today) $(".ag-scroll").scrollTop = 0;
     };
     press("#ag-prev", () => move(offset(day, week ? -7 : -1)));
     press("#ag-next", () => move(offset(day, week ? 7 : 1)));
@@ -419,6 +490,14 @@ function calendar(chats) {
           );
       }),
     );
+    if (index) {
+      main.querySelectorAll("[data-jump]").forEach((b) => {
+        b.onclick = () => index.open(b.dataset.jump);
+      });
+      press("#ag-daylist", index.all);
+      press("#ag-pending", index.pending);
+      press("#ag-coming", index.next);
+    }
     press("#ag-search", () => desk.search());
     press("#ag-team", () => team(ctx));
     press("#ag-block", () =>

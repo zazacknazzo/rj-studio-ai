@@ -20,6 +20,7 @@ class Definition(Edit):
     op: Literal["field"]
     name: Name
     type: Literal["text", "choice", "number", "birthday"]
+    unit: Literal["g", "kg", "mg", "cm", "mm", "ml", "m", "min"] | None = None
     options: list[Name] = Field(default_factory=list, max_length=50)
     services: list[Ref] = Field(default_factory=list, max_length=150)
     purpose: str = Field(min_length=1, max_length=320)
@@ -57,7 +58,12 @@ def define(book, form, key):
         and len({s.casefold() for s in form.options}) == len(form.options),
         "Informe as opções do campo de escolha, sem repetições.",
     )
-    body = dict(form.model_dump(exclude={"op", "key"}), id=key, version=version)
+    require(not form.unit or form.type == "number", "Confira a unidade do campo.")
+    body = dict(
+        form.model_dump(exclude={"op", "key"} if form.unit else {"op", "key", "unit"}),
+        id=key,
+        version=version,
+    )
     if previous and body == dict(previous, version=version):
         return
     book.db.execute(

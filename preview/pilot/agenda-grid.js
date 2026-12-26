@@ -276,10 +276,15 @@ function grid(target, data, day, staff, week, mobile, list, columns) {
     }
   }
   if (!free)
-    target.parentElement.querySelector(".ag-note").textContent =
-      "Sem vagas neste dia";
+    target.closest(".ag-main").querySelector(".ag-note").textContent =
+      data.externalAgenda
+        ? "Confirme a disponibilidade no Salon Soft."
+        : day < data.today ? "Histórico do dia"
+        : day === data.today && staff.every((p) => p.end <= data.now)
+          ? "Expediente encerrado. Avance a data para ver novos horários."
+          : "Sem vagas neste dia";
   else if (!cols.some((c) => c.events.some((e) => e.v)))
-    target.parentElement.querySelector(".ag-note").textContent =
+    target.closest(".ag-main").querySelector(".ag-note").textContent =
       "Dia sem visitas";
 }
 export { grid, avatar, format, offset, time, minutes, status, entries };

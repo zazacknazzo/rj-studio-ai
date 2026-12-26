@@ -511,10 +511,9 @@ def test_provider_boundary_natural_dialogue(tmp_path, monkeypatch):
         chat, ask = demo.send("Quero um corte", confirmed=True)
         assert "dia" in ask
         _, offer = demo.send("amanhã às 14h", chat)
-        assert "14h00 com Helena" in offer and "14h15" in offer
-        assert "Qual dessas opções" in demo.send("pode marcar", chat)[1]
+        assert "14h00 com Helena" in offer and "14h15" not in offer
+        assert "nome e sobrenome" in demo.send("pode marcar", chat)[1]
         assert not demo.agenda()["visits"] and not demo.agenda()["customers"]
-        choose(demo, chat, "às 14h com a Helena")
         assert not demo.agenda()["customers"]
         assert "confirmado" in demo.send("Sou Ana Silva", chat)[1]
         assert "14h00" in demo.send("Meus horários", chat)[1]
@@ -526,7 +525,6 @@ def test_provider_boundary_natural_dialogue(tmp_path, monkeypatch):
         assert len(visits) == 1 and visits[0]["status"] == "cancelled" and visits[0]["start"] == 960
         assert [kind for _, kind in calls[::2]] == [
             "ask_time",
-            "options",
             "options",
             "need_name",
             "receipt",

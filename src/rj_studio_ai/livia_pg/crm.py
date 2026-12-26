@@ -12,15 +12,18 @@ from pydantic import Field, TypeAdapter
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.providers.waha import is_waha_opt_out
 
-from . import agenda, crm_leads
+from . import agenda, crm_leads, crm_turn
 from .agenda_catalog import offers
 from .agenda_chat import _identity, _plain
 from .agenda_forms import Contact, Customer, Link, Operation, Ref
 from .agenda_rules import conflict, require
 from .crm_fields import Definition, Value, current_values, define, fields, manual_values
+from .crm_turn import resolve as resolve
+from .interpret import mode
 
 
 def migrate(db):
+    crm_turn.migrate(db)
     # No transcript backfill. Preserve existing Agenda identifiers and receipts.
     db.execute("""
         CREATE TABLE IF NOT EXISTS crm_contacts (
@@ -164,19 +167,49 @@ def observe(store, db, inbound):
         "INSERT INTO crm_processed VALUES(?) ON CONFLICT DO NOTHING RETURNING inbound", (inbound,)
     ).fetchone():
         return
+    # Only the private simulator has editorial drafts. Channel events
+    # already passed authenticated ingress and the audience check.
+    draft_filter = (
+        ""
+        if hasattr(store, "company_key")
+        else (" AND NOT EXISTS(SELECT 1 FROM private_drafts d WHERE d.conversation=c.id)")
+    )
     row = db.execute(
         """SELECT i.opaque_id, c.customer_address, m.body, m.created_at, a.zone
         FROM messages m JOIN conversations c ON c.id=m.conversation_id
         JOIN conversation_operation_ids i ON i.conversation_id=c.id
         CROSS JOIN agenda_control a
         WHERE m.id=? AND m.direction='inbound' AND m.recipient_address=?
-        AND NOT EXISTS(SELECT 1 FROM private_drafts d WHERE d.conversation=c.id)""",
+        """
+        + draft_filter,
         (inbound, store.channel),
     ).fetchone()
-    if not row or is_waha_opt_out(row[2]) or not store._contact_number(row[1]):
+    if not row or not store._contact_number(row[1]):
         return
     opaque, phone, body, stamp, zone = row
     now = datetime.fromisoformat(stamp).astimezone(ZoneInfo(zone))
+    if any(is_waha_opt_out(line) for line in body.splitlines()):
+        if customer := _linked(db, opaque):
+            crm_turn.receive(store, db, opaque, customer, inbound, now)
+        return
+    if hasattr(store, "company_key"):
+        from .desk import occurrence
+
+        actual = occurrence(db, inbound)
+        if not actual:
+            if customer := _linked(db, opaque):
+                crm_turn.receive(store, db, opaque, customer, inbound, now)
+            if mode() == "contextual":
+                if customer:
+                    db.execute(
+                        """INSERT INTO memory_events VALUES(?,?,?,'late')
+                        ON CONFLICT DO NOTHING""",
+                        (inbound, customer, now),
+                    )
+            elif memory := _memory(db):
+                memory.observe(db, opaque, inbound)
+            return
+        now = actual.astimezone(ZoneInfo(zone))
     if not _linked(db, opaque):
         db.execute(
             "INSERT INTO crm_contacts(id,conversation,phone) VALUES(?,?,?)",
@@ -185,7 +218,16 @@ def observe(store, db, inbound):
     customer = person(db, opaque)
     if not customer:
         return
-    if name := _identity(body):
+    managed = crm_turn.receive(store, db, opaque, customer, inbound, now)
+    # Interpretation runs after admission. This path may establish a contact
+    # and suspend stale returns, but it does not read names or extract facts.
+    if mode() == "contextual":
+        return
+    name = _identity(body)
+    # A weak or lower-case introduction may signal a shared phone. It can
+    # suspend use of a conflicting card but can never supply a name for a write.
+    candidate = name or _identity(body, review_only=True)
+    if candidate:
         # Agenda only accepts first-person declarations. A provisional contact
         # cannot silently reassign an already verified card to a new person.
         current = db.execute(
@@ -193,12 +235,13 @@ def observe(store, db, inbound):
             UNION ALL SELECT body->>'name' FROM agenda_records WHERE kind='customers' AND id=?""",
             (customer, customer),
         ).fetchone()
-        if current and current[0] and _plain(current[0]) != _plain(name):
+        if current and current[0] and _plain(current[0]) != _plain(candidate):
             profile = _profile(db, customer)
             profile.update(identityReview=True, version=profile.get("version", 0) + 1)
             _put_profile(db, customer, profile)
             db.execute("UPDATE agenda_control SET revision=revision+1")
             return
+    if name and not managed:
         # A reply to an expired/abandoned offer can label the provisional card,
         # but must not identify the beneficiary of another booking.
         prior = db.execute(
@@ -212,10 +255,45 @@ def observe(store, db, inbound):
             WHERE id=? AND name=''""",
             (name, None if prior else now, customer),
         )
-    services = list(offers(store.profile.edition))
-    crm_leads.observe(db, customer, body, services, now)
+    if not managed:
+        crm_leads.observe(db, customer, body, list(offers(store.profile.edition)), now)
     if memory := _memory(db):
         memory.observe(db, opaque, inbound)
+
+
+def apply_introduction(db, inbound, events):
+    """An introduction can label a blank provisional card, never authenticate a sender."""
+    from .agenda_chat import _identity
+
+    match = db.execute(
+        """SELECT t.customer,m.body,t.received FROM crm_turns t
+        JOIN messages m ON m.id=t.inbound JOIN crm_contacts c ON c.id=t.customer
+        AND c.conversation=t.conversation WHERE t.inbound=? AND t.result IS NOT NULL
+        AND c.name='' AND NOT EXISTS(SELECT 1 FROM agenda_dialog d JOIN messages prior
+        ON prior.id=d.inbound WHERE prior.conversation_id=m.conversation_id
+        AND prior.id<m.id
+        AND (d.state->'choices' IS NOT NULL OR d.state->'selected' IS NOT NULL))""",
+        (inbound,),
+    ).fetchone()
+    if not match:
+        return
+    customer, body, received = match
+    name = _identity(body)
+    if not name:
+        return
+    if any(
+        e["kind"] == "introduction"
+        and e["subject"] == "self"
+        and not e["condition"]
+        and name in e["quote"]
+        and e["quote"] in body
+        for e in events
+    ):
+        db.execute(
+            """UPDATE crm_contacts SET name=?,declared_at=?,version=version+1
+            WHERE id=? AND name=''""",
+            (name, received, customer),
+        )
 
 
 def declared_name(db, opaque):
@@ -288,9 +366,9 @@ command = TypeAdapter(
 
 
 def _cards(book):
-    data = {
-        r["id"]: dict(r, provisional=False, agendaVersion=r["version"]) for r in book.visible()[1]
-    }
+    visits, customers = book.visible()
+    visible = {(v["id"], v["customer"], i["service"]) for v in visits for i in v["items"]}
+    data = {r["id"]: dict(r, provisional=False, agendaVersion=r["version"]) for r in customers}
     for key, opaque, name, phone, version in book.db.execute(
         "SELECT id,conversation,name,phone,version FROM crm_contacts ORDER BY id"
     ):
@@ -336,16 +414,28 @@ def _cards(book):
             leads=[],
             values={**structured, **current_values(manual, definitions)},
         )
+    policies = crm_turn.policies(book.db)
     for key, item in book.db.execute("SELECT customer,body FROM crm_leads ORDER BY seq DESC"):
         if key in data and data[key]["kind"] == "customer":
-            data[key]["leads"].append(crm_leads.public(item, book.state["visits"]))
+            # A shared appointment can include services outside the employee's
+            # columns. Project each lead only through its own visible item.
+            if item["visit"] and (item["visit"], key, item["service"]) not in visible:
+                continue
+            lead = crm_leads.public(item, book.state["visits"])
+            if lead["stage"] == "requested":
+                status = crm_turn.contact_status(
+                    crm_turn.policy(policies, data[key]), lead["service"]
+                )
+                if status:
+                    lead["priority"] = status
+            data[key]["leads"].append(lead)
     return data
 
 
 def snapshot(store, member):
     with store._connect() as db:
         book = agenda.Book(store, db, member)
-        agenda.allowed(book.manager)
+        agenda.allowed(book.care)
         return dict(
             customers=list(_cards(book).values()),
             fields=fields(db),
@@ -436,7 +526,10 @@ def _save_profile(book, form, row):
             kwargs = dict(conversation=row["conversation"])
         else:
             kwargs = dict(id=form.id, version=row["agendaVersion"])
-        book.customer(Customer(op="customer", key=form.key, **kwargs, **contact.model_dump()))
+        book.customer(
+            Customer(op="customer", key=form.key, **kwargs, **contact.model_dump()),
+            from_profile=True,
+        )
         db.execute("UPDATE agenda_control SET revision=revision+1")
     if row["kind"] != updated["kind"] and updated["kind"] != "customer" and (memory := _memory(db)):
         memory.unlink(db, form.id)
@@ -454,7 +547,9 @@ def execute(store, member, payload):
         raise HTTPException(422, "Confira os dados e o tamanho dos campos.") from None
     with store._connect() as db:
         book = agenda.Book(store, db, member, lock=True)
-        agenda.allowed(book.manager)
+        agenda.allowed(book.care)
+        if isinstance(form, Definition):
+            agenda.allowed(book.manager)
         previous = db.execute(
             "SELECT digest,target FROM crm_receipts WHERE actor=? AND operation=?",
             (book.actor, form.key),

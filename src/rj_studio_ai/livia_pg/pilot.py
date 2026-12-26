@@ -210,7 +210,8 @@ def current_generation(store, message):
             if draft is not None:
                 return (
                     journal.suggestions_enabled
-                    and draft == (store, message, journal.control_revision, journal.db_digest)
+                    and draft[:3] == (store, message, journal.control_revision)
+                    and draft[3](db)
                     and not blocked(db, journal)
                 )
             return not blocked(db, journal) and bool(

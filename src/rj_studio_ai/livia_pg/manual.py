@@ -173,6 +173,30 @@ def record(store, message, conversation, identity):
     store.journal.refresh()
 
 
+def receipt(store, member, form):
+    """A read-only lookup. It can never create or retry a submission."""
+    j = store.journal
+    with j.lock, store._connect() as db:
+        key = inbox.digest("manual-v1", j.scope, form.operation)
+        prior = j.manual_attempts.get(key)
+        if not prior:
+            return dict(captured=False, uncertain=False)
+        address = pilot.recipient(db, store.settings, form.conversation)
+        if not address:
+            raise HTTPException(409)
+        message = OutboundMessage(
+            store.settings.ycloud_phone, address, form.text, submission_key=key
+        )
+        if (
+            prior["conversation"] != form.conversation
+            or prior["cursor"] != form.cursor
+            or prior["digest"] != sha256(encode_message(message)).hexdigest()
+            or prior["actor"] != sha256(member["email"].encode()).hexdigest()
+        ):
+            raise HTTPException(409)
+        return dict(captured=key in j.manual_accepted, uncertain=key not in j.manual_accepted)
+
+
 def send(company, member, form, expired):
     if member["role"] != "operator":
         raise HTTPException(403)

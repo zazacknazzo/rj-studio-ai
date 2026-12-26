@@ -173,7 +173,8 @@ def manager_values(db, definitions):
 
 
 def fingerprint(db, conversation):
-    from . import crm
+    from . import crm, crm_turn
+    from .interpret import mode
 
     person = crm.person(db, conversation)
     if not person:
@@ -190,6 +191,21 @@ def fingerprint(db, conversation):
         (person,),
     ).fetchone()[0]
     source = (person, revisions, crm.context(db, person), declined)
+    if mode() == "contextual":
+        # Descriptors and active opportunities are part of the contextual
+        # author input. Invalidate even when only a permission changed.
+        source += (
+            crm_turn._version(db, person),
+            [(f["id"], f["version"]) for f in crm.fields(db)],
+            db.execute(
+                """SELECT t.body->>'version', a.manager, g.body->>'version',
+                    (t.body->>'expires')::timestamptz > clock_timestamp()
+                FROM care_tasks t CROSS JOIN agenda_control a
+                LEFT JOIN agenda_records g ON g.kind='grants' AND g.id=t.body->>'owner'
+                WHERE t.source=? AND t.body->>'status'='done' AND t.body->'decision' IS NOT NULL""",
+                ("technical:" + person,),
+            ).fetchone(),
+        )
     return sha256(json.dumps(source, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -201,7 +217,21 @@ class Review(Form):
     value: str | None = Field(default=None, min_length=1, max_length=240)
 
 
-def _profile(db, customer, ids=None):
+def _visible_visits(store, db, member, customer, *, lock=False):
+    # An episode can describe several services in prose. It cannot be safely
+    # split like a grid item, so require access to the entire linked visit.
+    book = agenda.Book(store, db, member, lock=lock)
+    agenda.allowed(book.care)
+    return [
+        v["id"]
+        for v in book.state["visits"].values()
+        if v["customer"] == customer
+        and v["items"]
+        and all(book.can(i["staff"], "read") for i in v["items"])
+    ]
+
+
+def _profile(db, customer, visible_visits, ids=None):
     _purge(db, customer)
     rows = db.execute(
         """SELECT c.id,c.version,c.title,c.value,c.kind,c.state,c.recorded_at,c.expires_at,
@@ -213,8 +243,9 @@ def _profile(db, customer, ids=None):
         LEFT JOIN crm_fields f ON c.kind='field' AND f.id=c.topic
         WHERE c.customer=? AND c.state NOT IN ('deleted','expired')
         AND c.expires_at>clock_timestamp() AND (?=1 OR c.id=ANY(?::text[]))
+        AND (c.visit IS NULL OR c.visit=ANY(?::text[]))
         ORDER BY c.recorded_at DESC, c.id LIMIT 150""",
-        (customer, ids is None, ids or []),
+        (customer, ids is None, ids or [], visible_visits),
     )
     memories = []
     for (
@@ -260,16 +291,18 @@ def _profile(db, customer, ids=None):
     return dict(memories=memories, semantic=_vectors(db) and embeddings.available())
 
 
-def review(db, form, actor):
+def review(db, form, actor, *, visible_visits=None):
     row = db.execute(
-        """SELECT kind,topic,state,allowed,value,field_version FROM care_memory
+        """SELECT kind,topic,state,allowed,value,field_version,visit FROM care_memory
         WHERE customer=? AND id=? AND version=? AND state NOT IN ('deleted','expired')
         AND expires_at>clock_timestamp() FOR UPDATE""",
         (form.customer, form.id, form.version),
     ).fetchone()
     if not row or (row[2] == "inactive" and form.action != "delete"):
         raise HTTPException(409, "A memória mudou. Abra a ficha novamente.")
-    kind, topic, state, allowed, value, field_version = row
+    kind, topic, state, allowed, value, field_version, visit = row
+    if visible_visits is not None and visit:
+        agenda.allowed(visit in visible_visits)
     if form.action == "delete":
         # Keep the tombstone and source reference to prevent replay, never the text.
         db.execute(
@@ -346,9 +379,10 @@ def install(app, access):
             rebuild(store, customer=customer, limit=8)
             vector = embeddings.encode(form.query) if _vectors(db) else None
             result = dict(results=[], semantic=False, ambiguous=False)
-            rows = search(db, customer, form.query, vector, status=result)
+            scope = _visible_visits(store, db, member, customer)
+            rows = search(db, customer, form.query, vector, status=result, visible_visits=scope)
             visits = set()
-            matches = _profile(db, customer, [row[0] for row in rows])["memories"]
+            matches = _profile(db, customer, scope, [row[0] for row in rows])["memories"]
             current = {item["id"]: item for item in matches if item["allowed"]}
             for uid, _, _, kind, _, receipt, *_ in rows:
                 if uid not in current:
@@ -372,7 +406,7 @@ def install(app, access):
             agenda.allowed(not agenda.restricted(store, member))
             if not _exists(db, customer):
                 raise HTTPException(404, "Ficha indisponível.")
-            return _profile(db, customer)
+            return _profile(db, customer, _visible_visits(store, db, member, customer))
 
     @app.post("/api/memory")
     def update(request: Request, form: Review):
@@ -380,8 +414,21 @@ def install(app, access):
             agenda.allowed(not agenda.restricted(store, member))
             if not _exists(db, form.customer):
                 raise HTTPException(404, "Ficha indisponível.")
-            review(db, form, member["email"])
-            return _profile(db, form.customer)
+            scope = _visible_visits(store, db, member, form.customer, lock=True)
+            review(db, form, member["email"], visible_visits=scope)
+            return _profile(db, form.customer, scope)
+
+
+def _same_value(topic, old, new):
+    from .crm_values import _plain
+
+    def value(text):
+        words = _plain(text).split()
+        if topic == "period" and words and words[0] in {"a", "de", "pela", "no"}:
+            words.pop(0)
+        return words
+
+    return value(old) == value(new)
 
 
 def _remember(db, opaque, inbound):
@@ -461,13 +508,13 @@ def _remember(db, opaque, inbound):
         if old and old[1] >= stamp:
             late += 1
             continue
-        if old and old[2]:
-            continue
         revoke = fact.pop("revoke", False)
-        if old and (not revoke or _plain(old[3]) == _plain(fact["value"])):
+        if old and old[2] and not revoke:
+            continue
+        if old and (not revoke or _same_value(topic, old[3], fact["value"])):
             db.execute(
                 """UPDATE care_memory SET state='inactive',version=version+1,allowed=false,
-                   reviewed_at=? WHERE id=? AND state='active'""",
+                   reviewed_at=? WHERE id=? AND state IN ('active','corrected')""",
                 (stamp, old[0]),
             )
         if not revoke:
@@ -559,6 +606,7 @@ _SEARCH = """
         SELECT m.*,v.body AS receipt FROM care_memory m
 {verified}
         WHERE m.customer=? AND {allowed}
+          AND (?=1 OR m.visit IS NULL OR m.visit=ANY(?::text[]))
     ), lexical AS (
         SELECT id, row_number() OVER (
             ORDER BY ts_rank_cd(words,terms) DESC,recorded_at DESC,id
@@ -586,9 +634,23 @@ _VECTOR = """
 _NO_VECTOR = "SELECT NULL::text AS id, NULL::bigint AS ranking WHERE false"
 
 
-def search(db, customer, query, vector, *, status=None):
+def search(db, customer, query, vector, *, status=None, expand=True, visible_visits=None):
     """Internal lookup only. No route accepts an arbitrary search scope or a vector."""
-    args = (query[:600], customer)
+    # Portuguese stemming does not link derivatives such as seco/ressecado.
+    # Expand only in the retrieval query. A related term never proves a visit.
+    import re
+
+    from .crm_values import _plain
+
+    terms = query[:600]
+    if expand:
+        for pattern, expansion in (
+            (r"\b(?:res)?sec(?:[oa]s?|ad[oa]s?|amento)\b", "ressecado seco ressecamento"),
+            (r"\b(?:colacao|diploma|formatura)\b", "formatura diploma colação"),
+        ):
+            if re.search(pattern, _plain(terms)):
+                terms += " " + expansion
+    args = (terms, customer, visible_visits is None, visible_visits or [])
     if vector and _vectors(db):
         try:
             with db._db.transaction():
@@ -607,7 +669,7 @@ def search(db, customer, query, vector, *, status=None):
     ).fetchall()
 
 
-def _safe_history(db, person, opaque, args):
+def _safe_history(db, person, opaque, args, *, boundary=None):
     """Do not reintroduce an obsolete value via a verbatim replay or an assistant echo."""
     from . import crm
 
@@ -644,10 +706,13 @@ def _safe_history(db, person, opaque, args):
     ).fetchone()[0]
     if delayed:
         hidden.append(delayed)
+    if boundary:
+        hidden.append(boundary)
     if hidden:
         from zoneinfo import ZoneInfo
 
-        cutoff = max(hidden).astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m-%d %H:%M")
+        zone = ZoneInfo(args.get("zone", "America/Sao_Paulo"))
+        cutoff = max(hidden).astimezone(zone).strftime("%Y-%m-%d %H:%M:%S.%f")
         times = args.get("timestamps", [])
         offset = next(
             (
@@ -668,19 +733,55 @@ def _reference(query):
 
     return bool(
         re.search(
-            r"\b(?:aquel[ae]s?|antes|anterior|ultima vez|lembra|repetir|mesm[oa]|"
+            r"\b(?:aquel[ae]s?|antes (?:do|da)|anterior|ultima vez|lembra|repetir|"
+            r"(?:o|a) mesm[oa]|"
             r"igual|fiz|feito|fizeram|ocasiao|de novo|outra vez|como ficou|pintei|"
-            r"estava|tratamos|qual era|lembro|fiquei|cortei|usei|tinha)\b",
+            r"estava|tratamos|(?:como|qual|que) (?:era|foi)|lembro|fiquei|cortei|"
+            r"usei|tinha|escolhi|comprei|cuidaram|retornei)\b",
             _plain(query),
         )
     )
+
+
+def _episode_query(query, history):
+    """Carry a reference across a short chain of comparisons, never across a new topic."""
+    import re
+
+    from . import memory_extract
+    from .crm_values import _plain
+
+    def relative(utterance):
+        # The reference can be comparative without naming any past service.
+        return re.search(
+            r"\b(?:parecid\w*|(?:mais|menos|um pouco|bem) (?!de |do |da |um |uma )[a-z]+|"
+            r"[oa] mesm[oa]|"
+            r"[dn]ess[ae]|igual|ess[ae] (?:tom|cor|vez)|assim)\b|(?:^| )\+ *[a-z]",
+            _plain(utterance),
+        )
+
+    if memory_extract.ambiguous(query):
+        return None
+    if _reference(query) and not re.search(r"\b(?:igual|[oa] mesm[oa])\b", _plain(query)):
+        return query
+    if relative(query):
+        for item in reversed(history[-6:]):
+            if item["role"] != "user":
+                continue
+            past = item["content"]
+            if memory_extract.ambiguous(past):
+                break
+            if _reference(past):
+                return past
+            if not relative(past):
+                break
+    return query if _reference(query) else None
 
 
 def enrich(store, inbound_id, args):
     """Attach only authorized, current data. Never alter an offer or a booking."""
     from . import crm, memory_extract
 
-    if not getattr(store, "agenda_demo", False):
+    if not getattr(store, "agenda_enabled", getattr(store, "agenda_demo", False)):
         return None
     query = args["message"]
     with store._connect() as db:
@@ -697,29 +798,40 @@ def enrich(store, inbound_id, args):
         opaque = record[0]
         person = crm.person(db, opaque)
         if not person or memory_extract.ambiguous(query):
-            args.update(history=[], timestamps=[])
+            args.update(history=[], timestamps=[], pending_request=None)
             return None
         _safe_history(db, person, opaque, args)
+        # A beneficiary change breaks the chain of references, including the
+        # assistant's subsequent reply. Do not replay a third party's turn.
+        start_at = 0
+        for i, past in enumerate(args["history"]):
+            if past["role"] == "user" and memory_extract.ambiguous(past["content"]):
+                start_at = i + 1
+        if start_at:
+            while start_at < len(args["history"]) and args["history"][start_at]["role"] != "user":
+                start_at += 1
+            args["history"] = args["history"][start_at:]
+            args["timestamps"] = args.get("timestamps", [])[start_at:]
         if args["facts"].get("agenda_proof", {}).get("kind") in {
             "receipt",
+            "candidate",
             "check",
             "options",
             "which",
             "list",
             "confirm_name",
             "need_name",
-            "price",
         }:
             return None
-        historical = _reference(query)
+        historical = _episode_query(query, args.get("history", []))
         semantic = historical and _vectors(db)
     start = perf_counter()
     if semantic:
         rebuild(store, customer=person, limit=8)
-    vector = embeddings.encode(query) if semantic else None
+    vector = embeddings.encode(historical) if semantic else None
     with store._connect() as db:
         if crm.person(db, opaque) != person:
-            args.update(history=[], timestamps=[])
+            args.update(history=[], timestamps=[], pending_request=None)
             return None
         _purge(db, person)
         _safe_history(db, person, opaque, args)
@@ -740,9 +852,13 @@ def enrich(store, inbound_id, args):
                 dict(title=t, value=v, date=d.date().isoformat()) for t, v, d in rows
             ]
         if historical:
-            found = search(db, person, query, vector)
+            found = search(db, person, historical, vector)
             visits = {}
-            for _, title, detail, kind, _, receipt, *_ in found:
+            # If lexical search and the independent multilingual encoder
+            # both match, discard weaker single-modality distractors. Keep
+            # all competing corroborated visits, however old.
+            corroborated = [r for r in found if r[5] and r[7] and r[8]]
+            for _, title, detail, kind, _, receipt, *_ in corroborated or found:
                 if kind == "episode" and receipt and receipt["id"] not in visits:
                     visits[receipt["id"]] = dict(
                         day=receipt["day"],

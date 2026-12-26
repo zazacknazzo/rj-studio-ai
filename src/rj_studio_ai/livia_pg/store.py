@@ -47,6 +47,23 @@ class PgStore(CompanyStore):
             self.close()
             raise
 
+    def _delivery_blocks_successor(self):
+        # Only CompanyCapture can prove a terminal refusal without any remote side
+        # effect. Never retry that message. A later inbound gets a fresh turn.
+        gate = super()._delivery_blocks_successor()
+        if not getattr(self, "local_capture", False) or not self.channel.startswith("simulation-"):
+            return gate
+        return f"""({gate}) AND NOT coalesce((
+            predecessor_delivery.state='failed' AND predecessor_delivery.status_conflict=0
+            AND predecessor_delivery.safe_error_code='provider_permanent'
+            AND predecessor_delivery.accepted_at IS NULL
+            AND predecessor_delivery.provider_message_id IS NULL
+            AND predecessor_delivery.provider_channel_id=(SELECT channel FROM local_company)
+            AND EXISTS (SELECT 1 FROM delivery_attempts da
+                WHERE da.outbound_delivery_id=predecessor_delivery.id
+                AND da.outcome='failed' AND da.safe_error_code='provider_permanent')
+        ),false)"""
+
     def load_recent_context_history(self, **kwargs):
         from .history import visible_history
 
@@ -118,14 +135,14 @@ class PgStore(CompanyStore):
 
     def _get_or_create_inbound(self, connection, message, timestamp):
         inbound = super()._get_or_create_inbound(connection, message, timestamp)
-        if getattr(self, "agenda_demo", False):
+        if getattr(self, "local_capture", False):
             from . import crm
 
             crm.observe(self, connection, inbound)
         return inbound
 
     def finalize_delivery(self, **kwargs):
-        if not getattr(self, "agenda_demo", False):
+        if not getattr(self, "local_capture", False):
             return super().finalize_delivery(**kwargs)
         from . import crm_leads
         from .agenda_catalog import offers
@@ -133,7 +150,9 @@ class PgStore(CompanyStore):
         with self._connect() as db:
             applied = super().finalize_delivery(**kwargs)
             if applied:
-                crm_leads.accepted(db, kwargs["delivery_id"], offers(self.profile.edition))
+                crm_leads.accepted(
+                    db, kwargs["delivery_id"], offers(self.profile.edition), self.profile.version
+                )
             return applied
 
     def _contact_number(self, address):
@@ -217,7 +236,7 @@ class PgStore(CompanyStore):
                             self.revision,
                         )
                     )
-                    if row and getattr(self, "agenda_demo", False):
+                    if row and getattr(self, "local_capture", False):
                         from .agenda_chat import current_delivery
 
                         stale = (
