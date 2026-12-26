@@ -282,3 +282,23 @@ papéis, até quatro chamadas e sem nova tabela. Para recuar, suspender a
 automação, preservar fila, recibos e consumo e usar o modo manual após
 conferir os registros. Rebaixar o código não recompõe compromissos que
 só existam em texto. [Evidências e limites](../evidence/53/contexto.md).
+
+### CP17 · efeito recusado e referência histórica
+
+A [regressão Q](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8093925601)
+demonstrou o custo de um veto geral sobre o plano original. A ferramenta
+retira a gravação recusada. A pergunta autorizada em separado pode voltar
+ao segundo Luna dentro das quatro chamadas, sem estender a autoridade do
+primeiro voto. A transação conserva a versão e o restante das proteções.
+
+Reemitir uma decisão profissional já utilizada alargaria a autorização.
+Tratar o texto anterior da assistente como tabela de preços dispensaria
+o comprovante. Preferimos projetar um único valor individual da entrega
+aceita, restrito à comparação imediata pela mesma titular. Uma impressão
+privada da decisão permite conferir versão e concessão sem expor o registro
+ao modelo. A cotação histórica não alimenta uma nova venda. A projeção
+faz leituras adicionais no PostgreSQL, sem nova tabela ou serviço.
+A perda de escopo, versão ou prova invalida o uso. Para recuar, suspender
+o automático, conciliar saídas e voltar ao manual com o mesmo diário.
+Preservar os recibos e consumos. A versão anterior ignora a impressão.
+[Provas e limites](../evidence/53/contexto.md).

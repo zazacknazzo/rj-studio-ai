@@ -105,3 +105,56 @@ Gravação, voto e conferência usam agora a mesma forma canônica com dia
 e mês válidos. O ano só pode constar se informado na origem. A correção
 12/7/1993 ficou em 12/07/1993. Duas tentativas inválidas posteriores
 não substituíram o valor. Foram 18 testes novos aprovados em 11,94 s.
+
+## Regressão de consulta e proposta individual após o CP16
+
+[Q, com os modelos reais](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8093925601)
+mostrou duas falhas independentes em 97e8ca0. O primeiro Luna entendeu a
+consulta, o limite de quatrocentos reais e o peso por extenso. O segundo
+autorizou a consulta e vetou a gravação do peso. O aplicativo perdeu
+ambos os pedidos. Depois de a cliente reiterar a consulta e receber a
+proposta condicionada de R$ 395,50, o cálculo interrompeu outra resposta
+antes do voto. A decisão que autorizava emitir o orçamento já tinha sido
+consumida. A pergunta nova era quanto sobrava do limite e quanto custava
+o corte avulso. Na outra jornada a reserva foi concluída no primeiro
+aceite e uma consulta de preço preservou a única oportunidade agendada.
+
+### O que foi corrigido e como contrariar
+
+- [Pergunta e ficha](../../../tests/test_agenda_context53.py). Três casos
+  adicionais falharam antes da correção. A proposta submetida ao voto
+  exclui a atualização expressamente recusada pela ferramenta. O diário
+  mantém a leitura e a causa. Se a recusa geral atingir uma pergunta
+  autorizada em separado, as fontes do voto e os efeitos precisam provar
+  que restou só a pergunta. A revisão final precisa certificar a pergunta
+  e o conjunto reduzido. Sem isso não há pergunta nem mensagem confirmando
+  registro. Em duas formas de citar a fonte, a mesma pergunta chegou uma
+  vez à fila, sem peso, cotação ou visita. São provas com modelos simulados.
+- [Cálculo e origem](../../../tests/test_luna_context53.py). Antes da
+  correção sete casos paravam sem chegar ao auditor. Uma resposta
+  entregue em outro turno agora pode comprovar o valor histórico para
+  comparar. O limite veio da fala da cliente. A diferença de R$ 4,50 e o
+  preço antigo ficaram fora da nova cotação. Fonte ausente, trocada,
+  ambígua ou de outra pessoa deixa o grupo sem preço. A informação avulsa
+  publicada continua utilizável. Também se verifica o uso histórico em uma
+  diferença entre propostas, sem publicar essa diferença como preço.
+- [Prova transacional](../../../tests/test_agenda_history53.py). Outro
+  catálogo e dois papéis programados. A proposta anterior de R$ 369,50
+  sob avaliação deixou R$ 30,50 no teto de quatrocentos reais. Na nova
+  entrega só o corte de R$ 95 ganhou recibo de cotação. Versão e valor
+  da oportunidade de luzes intactos, nenhuma visita ou tarefa pendente.
+  Trocar titular, permissão, edição, versão, validade, ordem de mensagens,
+  trecho visível, recibo ou estado de entrega impede a projeção.
+- [Publicação incompleta](../../../tests/test_luna_boundary53.py). A CI
+  sem driver de banco falhou ao importar o adaptador antes da verificação
+  do catálogo. A verificação agora precede o carregamento. O teste passou
+  localmente com importação do driver proibida.
+
+O recibo de comparação vale na entrada seguinte. A projeção exige uma
+proposta de um único item e o contexto preservado. Propostas antigas sem
+prova de versão não são elegíveis. A referência não autoriza renovar o
+orçamento nem incluir novos serviços. O auditor ainda pode interpretar
+mal as condições ou deixar passar uma afirmação implícita. A captura
+sintética prova a entrega ao transporte de ensaio.
+
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=56653 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda_history53.py tests/test_agenda_context53.py tests/test_luna_context53.py tests/test_luna_boundary53.py

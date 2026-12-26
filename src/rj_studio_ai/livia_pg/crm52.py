@@ -6,6 +6,7 @@ No language inference in the store. Event and GUIDE also load without PostgreSQL
 from collections import defaultdict
 from contextlib import contextmanager
 from datetime import date, datetime, time
+from hashlib import sha256
 from time import perf_counter
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -945,6 +946,7 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         if decision.get("cents"):
             # This proof binds the customer-specific amount, never the private text.
             row["individual_price"] = {decision["service"]: decision["cents"]}
+            row["estimate_revision"] = _estimate_revision(db, batch.customer, store.profile.version)
     if approved and row.get("withdraw_consultation"):
         from . import team_review
 
@@ -1183,20 +1185,105 @@ def pointers(values):
     return result
 
 
-def _baskets(db, store, batch, inbound, args):
+def _estimate_revision(db, customer, publication):
+    """Private equality proof of the exact release, including its owner and grant."""
+    row = db.execute(
+        """SELECT body::text FROM care_tasks
+        WHERE source=? AND body->>'customer'=? AND body->>'publication'=?
+        AND body->>'kind'='technical' AND body->>'status'='done'
+        AND (body->>'expires')::timestamptz>clock_timestamp()""",
+        ("technical:" + customer, customer, str(publication)),
+    ).fetchone()
+    return sha256(row[0].encode()).hexdigest() if row else None
+
+
+def _past_estimate(db, store, batch, inbound, original, binding, revision, quotes, reply):
+    """Remember one communicated estimate, never issue it as a fresh quotation."""
+    from . import team_review
+
+    version = store.profile.version
+    if (
+        not revision
+        or not binding
+        or binding.get("format") != 1
+        or binding.get("customer") != batch.customer
+        or binding.get("publication") != str(version)
+        or binding.get("inbound") != original
+        or binding.get("groups") != quotes
+        or binding.get("digest") != sha256(reply.encode()).hexdigest()
+        or len(quotes) != 1
+        or revision != _estimate_revision(db, batch.customer, version)
+    ):
+        return
+    # Recheck the authorization at the original point of use. The current
+    # inbound gets no human_decision and no authority to book or change terms.
+    decision = team_review.available(db, batch, original, version)
+    if not decision:
+        return
+    key, cents = decision["service"], decision["cents"]
+    target = binding.get("leads", {}).get(key)
+    if (
+        type(cents) is not int
+        or cents <= 0
+        or binding.get("individual") != {key: cents}
+        or not target
+        or quotes[0].get("items") != [dict(service=key, qty=1, unit=cents, kind="fixed")]
+        or quotes[0].get("total") != cents
+        or quotes[0].get("minimum")
+        or quotes[0].get("maximum") is not None
+    ):
+        return
+    # Acceptance advances this lead by exactly one version. Any further edit,
+    # automation change or intervening request makes the old scope uncertain.
+    if db.execute(
+        """SELECT 1 FROM crm_leads l
+        JOIN message_processing p ON p.inbound_message_id=?
+        JOIN message_processing n ON n.inbound_message_id=?
+        WHERE p.automation_revision=n.automation_revision
+        AND l.id=? AND l.customer=? AND l.body->>'service'=? AND l.body->>'stage'='quoted'
+        AND l.body->>'visit' IS NULL AND l.body->>'cents'=? AND l.body->>'version'=?
+        AND NOT EXISTS (SELECT 1 FROM crm_turns z
+            WHERE z.conversation=? AND z.inbound>? AND z.inbound<?
+            AND NOT EXISTS (SELECT 1 FROM waha_message_batches b
+                WHERE b.leader_id=? AND b.member_id=z.inbound))""",
+        (
+            original,
+            inbound,
+            target[0],
+            batch.customer,
+            key,
+            str(cents),
+            str(target[1] + 1),
+            batch.opaque,
+            original,
+            inbound,
+            original,
+        ),
+    ).fetchone():
+        return dict(service=key, cents=cents)
+
+
+def _baskets(db, store, batch, inbound, args, *, boundary=None):
     """Only calculations actually quoted in the visible conversation can be reused."""
+    args["facts"].pop("past_estimates", None)
+    args["facts"].pop("basket_sources", None)
     zone = ZoneInfo(args.get("zone", "America/Sao_Paulo"))
-    visible = set(args["timestamps"])
+    times, history = args["timestamps"], args["history"]
+    visible = set(times)
     if not visible:
         return
     rows = db.execute(
         """
-        SELECT t.details::jsonb->'quote',m.created_at::timestamptz,o.created_at::timestamptz
+        SELECT t.details::jsonb->'quote',m.created_at::timestamptz,o.created_at::timestamptz,
+            m.id,t.details::jsonb->'quote_binding',t.details::jsonb->>'estimate_revision',
+            m.body,o.body,r.digest
         FROM private_turns t JOIN messages m ON m.id=t.inbound
         JOIN crm_turns c ON c.inbound=m.id
         JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
         JOIN messages o ON o.in_reply_to_message_id=m.id AND o.conversation_id=m.conversation_id
         JOIN outbound_deliveries d ON d.outbound_message_id=o.id
+        LEFT JOIN crm_receipts r ON r.actor='system:quote' AND r.operation=d.id::text
+            AND r.target=m.id::text
         WHERE m.id<? AND m.direction='inbound' AND o.direction='outbound'
         AND i.opaque_id=? AND c.conversation=i.opaque_id AND c.customer=?
         AND t.version=? AND t.control=? AND t.details::jsonb->>'status'='approved'
@@ -1206,10 +1293,27 @@ def _baskets(db, store, batch, inbound, args):
         (inbound, batch.opaque, batch.customer, store.profile.version, store.revision),
     )
     choices = []
-    for quotes, received, delivered in rows:
+    for quotes, received, delivered, original, binding, revision, question, reply, digest in rows:
         stamp = received.astimezone(zone).strftime(_STAMP)
-        if stamp not in visible or delivered.astimezone(zone).strftime(_STAMP) not in visible:
+        sent = delivered.astimezone(zone).strftime(_STAMP)
+        if stamp not in visible or sent not in visible:
             continue
+        if (
+            not boundary
+            and revision
+            and digest
+            and digest == (binding or {}).get("digest")
+            and times.count(stamp) == times.count(sent) == 1
+            and (begin := times.index(stamp)) < (end := times.index(sent)) < len(history)
+            and history[begin] == dict(role="user", content=question)
+            and history[end] == dict(role="assistant", content=reply)
+            and (
+                past := _past_estimate(
+                    db, store, batch, inbound, original, binding, revision, quotes, reply
+                )
+            )
+        ):
+            args["facts"]["past_estimates"] = [dict(stamp=stamp, delivered=sent, **past)]
         for group in quotes or []:
             items = [x["service"] for x in group["items"] for _ in range(x["qty"])]
             if items and len(items) <= 12 and (stamp, items) not in choices:
@@ -1258,6 +1362,8 @@ def enrich(store, inbound, args):
 
     def unavailable():
         args["facts"].pop("focus", None)
+        args["facts"].pop("past_estimates", None)
+        args["facts"].pop("basket_sources", None)
         args.update(history=[], timestamps=[], pending_request=None)
         args["facts"]["history_incomplete"] = True
         args["facts"].pop("care_context", None)
@@ -1282,7 +1388,7 @@ def enrich(store, inbound, args):
         ).fetchone()[0]
         memory._safe_history(db, customer, batch.opaque, args, boundary=boundary)
         _focus(db, store, batch, inbound, args)
-        _baskets(db, store, batch, inbound, args)
+        _baskets(db, store, batch, inbound, args, boundary=boundary)
         if (
             boundary
             and (request := args.get("pending_request"))

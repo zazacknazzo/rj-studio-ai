@@ -14,7 +14,21 @@ from test_memory_pg import field
 pytestmark = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="isolated PG")
 
 
-@pytest.mark.parametrize("outcome", ["answer", "veto_text", "denied", "risk", "no_proof"])
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        "answer",
+        "veto_text",
+        "denied",
+        "risk",
+        "no_proof",
+        "field_only",
+        "claim_only",
+        "general_denial",
+        "second_denial",
+        "no_recheck",
+    ],
+)
 def test_consultation_is_independent_of_unproven_measurement(tmp_path, monkeypatch, outcome):
     with client(tmp_path / "desk") as c:
         d = setup(c, tmp_path / "desk")
@@ -30,7 +44,26 @@ def test_consultation_is_independent_of_unproven_measurement(tmp_path, monkeypat
             ],
         )
         pair.override[2] = vote("customer", "consultation", consultation_authorized=True)
-        safe = outcome == "answer"
+        limited = outcome in {
+            "field_only",
+            "second_denial",
+            "no_recheck",
+            "claim_only",
+            "general_denial",
+        }
+        if limited:
+            pair.override[2] = vote(
+                "customer",
+                "consultation",
+                "field_unverified",
+                consultation_authorized=True,
+                issue="O peso não foi comprovado.",
+                authorized=False,
+            )
+        if outcome == "claim_only":
+            pair.override[2]["references"].remove("consultation")
+            pair.override[2]["claims"] = [dict(category="operation", references=["consultation"])]
+        safe = outcome in {"answer", "field_only", "claim_only"}
         pair.reply = (
             "Registrei a pergunta na equipe. Qual é o peso em algarismos?"
             if safe
@@ -39,13 +72,22 @@ def test_consultation_is_independent_of_unproven_measurement(tmp_path, monkeypat
         pair.override[4] = vote(
             "customer",
             "consultation",
-            consultation_authorized=outcome not in {"no_proof", "denied"},
+            consultation_authorized=outcome not in {"no_proof", "denied", "second_denial"},
             claims=[("operation", "consultation")],
             issue=None if safe else "A profissional não confirmou.",
-            authorized=outcome != "denied",
+            authorized=outcome not in {"denied", "general_denial"},
             suspend=outcome == "risk",
         )
+        if outcome == "no_recheck":
+            pair.override[4] = vote(
+                "customer", "consultation", claims=[("operation", "consultation")]
+            )
         ref, reply = d.send(body, hold=not safe)
+        if limited:
+            for _, data, _ in pair.calls[1:]:
+                assert [e["kind"] for e in data["reading"]["events"]] == ["consultation"]
+                assert data["consultation"]["question"] == question
+                assert not data.get("field_updates") and data["field_unverified"][0]["field"] == key
         assert bool(reply) == safe and len(accepted(d)) == int(safe)
         assert not d.agenda()["visits"]
         assert key not in d.post("inspection", conversation=ref)["memory"]
@@ -53,7 +95,7 @@ def test_consultation_is_independent_of_unproven_measurement(tmp_path, monkeypat
         rows = [t for t in d.state()["queue"]["items"] if t["kind"] == "technical"]
         row = trace(d)[-1][0]
         assert not row.get("quote") and not row.get("appointment")
-        if outcome in {"answer", "veto_text"}:
+        if outcome in {"answer", "veto_text", "field_only", "claim_only"}:
             (task,) = rows
             assert task["action"] == question and task["status"] == "open"
             assert task["id"] == row["crm"]["consultation"]

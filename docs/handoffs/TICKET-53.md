@@ -423,3 +423,50 @@ Votação do proprietário e da recepção continua separada do parecer técnico
     git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna*53.py tests/test_eval53.py
     LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py
+
+## CP17 · consulta independente e retomada de proposta · 26/12
+
+Base 97e8ca007c00c62dc74cffd2cdf6de01b34f812f conferida em origin,
+divergência 0/0. Releitura da main 3b8b4d31e9f9bd15695912a91cf80e94a54614c9,
+[missão](https://github.com/zazacknazzo/rj-studio-ai/issues/53) e
+[orientação D33](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085108131).
+A entrada manual existe desde CP16. E-mail e recuperação administrativa
+fora do laboratório, operação remota e conferência real da virada seguem
+pendentes. Não remover o Salon Soft.
+
+A [regressão Q no CP16](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8093925601)
+confirmou a reserva e o CRM único, mas reprovou a consulta inicial e
+a retomada da proposta. [Primeiro desvio, generalização e limites](../evidence/53/contexto.md).
+O CRM registra a prova da versão liberada. O cálculo do histórico não
+introduz outra autoridade nem duplica a venda. A consulta pode ser
+reavaliada sozinha após uma recusa da ferramenta de ficha. As condições
+da pergunta e do voto permanecem obrigatórias.
+
+O [CP16 na CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51901966663)
+passou em PostgreSQL e nas fixtures do canal, falhou sem o driver na
+verificação de publicação incompleta. A repetição local do erro de importação
+passou após adiar a carga de memória. A seleção simulando ausência do driver
+teve 14 aprovações e 4 exclusões de integração. A execução local longa
+de CP16 teve 232 aprovações e 4 falhas em consulta de estado e prazos,
+com 11 aprovações de navegador. Repetir todas na nova revisão.
+Na árvore do CP17, 376 aprovações e 89 exclusões de ambiente em
+test_luna* e test_eval53. As duas novas provas do histórico no PostgreSQL
+passaram. Ruff, formato e diff conferidos.
+
+Até Q, 846 chamadas conciliadas, reserva de R$ 88,363008 e estimativa
+de R$ 4,968072. Da extensão, 65 usadas e no máximo 175 restantes.
+R repete a primeira entrada de Q1 com até quatro chamadas, manifesto
+b5476811d716cb61c7d691048a3545038b789fa69776fe68d5b5ea753d7cc987.
+P conserva o manifesto reservado no CP16 e até 160 chamadas. A contagem
+e o teto financeiro mais restritivos continuam obrigatórios. As provas
+pagas não podem ser retomadas por outro executor a partir deste registro.
+Guardar os votos separados e deixar o saldo pessoal intacto.
+Registrar no PR os resultados, falhas, SHA exato e pareceres. Nada de
+republicar um SHA diferente apenas para documentar a prova.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    git rev-list --left-right --count 'HEAD...@{u}'
+    export LIVIA_PG_TEST=1 LIVIA_PG_PORT=56653 PYTHONPATH=src:tests:checks/livia
+    .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna*53.py tests/test_eval53.py
+    LIVIA_BROWSER53=1 .venv/bin/python -m pytest -ra checks/livia/browser53*.py

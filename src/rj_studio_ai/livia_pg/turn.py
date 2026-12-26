@@ -211,8 +211,6 @@ class StudioResponder(MessageResponder):
             hold(db, claim, HandoffReason.GENERATION_UNAVAILABLE)
 
     def _generate_and_complete(self, message, claim, deadline, safe_permanent_failure=False):
-        from . import memory
-
         store = self._store
         with store.journal.lock, store._connect() as db:
             draft = db.execute(
@@ -244,8 +242,11 @@ class StudioResponder(MessageResponder):
                 return None
         if "catalog" not in snapshot:
             return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
-        version = snapshot["id"]
 
+        # The publication guard must also work without the PostgreSQL memory adapter.
+        from . import memory
+
+        version = snapshot["id"]
         care_snapshot = None
 
         def current():

@@ -61,6 +61,24 @@ def scope(events, context):
     return None
 
 
+def can_isolate(events, rejected, vote, used):
+    """The only remaining operation must be the separately granted question."""
+    return (
+        bool(rejected)
+        and vote.get("consultation_authorized") is True
+        and {"consultation", "field_unverified"} <= used
+        and sum(e.kind == "consultation" for e in events) == 1
+        and all(
+            e.subject == "self"
+            and e.condition is None
+            and (
+                e.kind == "consultation" or (e.kind == "field" and e.field in rejected and e.value)
+            )
+            for e in events
+        )
+    )
+
+
 def independent(events, row):
     """Both votes must independently certify the same internal-only question."""
     if row.get("effects_denied") or row.get("handoff") or row.get("final"):

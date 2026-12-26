@@ -86,6 +86,7 @@ class Difference(Record):
 
 
 class Verdict(Record):
+    historical_only: bool | None = None
     consultation_authorized: bool | None = None
     unverified_money: bool = False
     differences: list[Difference] | None = None
@@ -308,6 +309,15 @@ Esse compromisso do servidor não vale para reservas, envios nem decisões da eq
 consultation registra a pergunta interna na fila de gerência, que pode atribuí-la
 à profissional. receipt_by_staff informa se existe prova de recebimento por alguém.
 O registro sozinho não comprova entrega a uma profissional, execução nem retorno."""
+    if data.get("past_estimates"):
+        guide += """
+past_estimates comprova apenas o orçamento anterior e suas condições na fala
+source. Para comparar ou calcular, referencie essa fala e o serviço isolado em
+groups. Não renova a proposta, inclui novos itens nem autoriza operação."""
+    if data.get("unpriced_groups"):
+        guide += """
+unpriced_groups não têm total autorizado. Cada entrada de prices identifica
+as parcelas que puderam ser calculadas de forma independente."""
     if data.get("field_unverified"):
         guide += """
 field_unverified é uma recusa do valor desta entrada. O campo continua gravável.
@@ -322,6 +332,14 @@ Isto não requer encaminhamento nem impede responder a uma pergunta independente
     payload["text"] = dict(format=dict(type="json_schema", name=name, strict=True, schema=schema))
     if name == "audit52":
         schema["properties"]["suspend"].pop("default", None)
+        if any("historical_reference" in g for g in data.get("prices", [])):
+            schema["properties"]["historical_only"] = {"type": "boolean"}
+            payload["instructions"] += """
+historical_only exige que qualquer uso do orçamento anterior respeite a mesma
+titular, escopo e condições, apenas como referência histórica. Confira
+historical_reference e cite prices. Vete uma nova oferta baseada nele."""
+        else:
+            schema["properties"].pop("historical_only")
         if data.get("consultation") and not data.get("effects_denied"):
             schema["properties"]["consultation_authorized"] = {"type": "boolean"}
             payload["instructions"] += """
@@ -606,6 +624,65 @@ def calculate(groups, facts):
     return totals
 
 
+def visible_estimates(receipts, stamps, history):
+    """History may have been shortened after the private CRM projection."""
+    for item in receipts:
+        start, end = item["stamp"], item["delivered"]
+        if not start or not end or stamps.count(start) != 1 or stamps.count(end) != 1:
+            continue
+        first, last = stamps.index(start), stamps.index(end)
+        if (
+            first < last < len(history)
+            and history[first]["role"] == "user"
+            and history[last]["role"] == "assistant"
+        ):
+            yield dict(source=f"h{last}", service=item["service"], cents=item["cents"])
+
+
+def calculations(plan, context):
+    """Separate published prices, historical arithmetic and unavailable baskets."""
+    prices, missing = [], []
+    compare = (
+        plan.quote_subject == "self"
+        and not getattr(plan, "agenda", None)
+        and not getattr(plan, "intake", None)
+        and all(
+            e.kind == "query"
+            and e.subject == "self"
+            and e.condition is None
+            and e.service
+            and context.get("service:" + e.service, {}).get("availability") == "available"
+            for e in plan.events
+        )
+    )
+    for group in plan.groups:
+        reviews = [
+            k for k in group if context.get("service:" + k, {}).get("availability") == "consult"
+        ]
+        if not reviews:
+            prices.extend(calculate([group], context))
+            continue
+        proofs = [
+            p
+            for p in context.get("past_estimates", [])
+            if compare and group == [p["service"]] and p["source"] in plan.refs
+        ]
+        if len(proofs) != 1:
+            missing.append(group)
+            continue
+        proof = proofs[0]
+        key, cents = proof["service"], proof["cents"]
+        prices.append(
+            dict(
+                parts=[dict(id=key, service="service:" + key, qty=1, unit_cents=cents)],
+                total_cents=cents,
+                minimum=False,
+                historical_reference=proof["source"],
+            )
+        )
+    return prices, missing
+
+
 def order_for(intake, events, message, facts, today):
     if intake is None:
         return None
@@ -740,6 +817,7 @@ def price_proof(vote, context, prices, actual):
         if (
             key not in primary
             and item
+            and item.get("availability") == "available"
             and item["price"]["kind"] in {"fixed", "minimum", "free", "range"}
         ):
             extra.append([item["id"]])
@@ -807,6 +885,15 @@ def commercial_amounts(actual, vote, calculated):
 
 
 def price_error(proposal, prices, refs, vote, evidence):
+    compared = {
+        index for diff in vote.get("differences") or [] for index in (diff["first"], diff["second"])
+    }
+    historical = any("historical_reference" in g for g in prices) or any(
+        i in compared and "historical_reference" in g
+        for i, g in enumerate(evidence.get("calculations", []))
+    )
+    if historical and (vote.get("historical_only") is not True or "prices" not in refs):
+        return "O orçamento anterior só comprova o que já foi informado, nas mesmas condições."
     if vote.get("unverified_money"):
         return "Confira a afirmação monetária e identifique os valores em reais para verificação."
     # Validate the outbound amounts only. Never derive a basket from anyone's words.
@@ -1115,6 +1202,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
     stamps = list(timestamps)
     focus = set(context.pop("focus", []))
     baskets = context.pop("basket_sources", [])
+    receipts = context.pop("past_estimates", [])
 
     def ask(stage, name, model, prompt, data, turns=()):
         payload = wire(name, model, prompt, data, turns)
@@ -1133,6 +1221,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             context["active_refs"] = [
                 k for k, stamp in context["timeline"].items() if stamp and stamp in focus
             ]
+            context.pop("past_estimates", None)
+            if past := list(visible_estimates(receipts, stamps, history)):
+                context["past_estimates"] = past
             context.pop("baskets", None)
             available = {
                 f"@{i}": items for i, (stamp, items) in enumerate(baskets) if stamp in stamps
@@ -1264,7 +1355,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                     price=dict(kind="fixed", cents=decision["cents"]),
                     personal=True,
                 )
-        prices = calculate(plan.groups, context)
+        prices, missing = calculations(plan, context)
         order = order_for(check, plan.events, message, context, now.date())
         if prices:
             row["evidence"]["prices"] = prices
@@ -1276,6 +1367,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         )
         callback_plan = crm52.callback_plan(plan.events, context, now.date())
         data = dict(context, prices=prices, reading=bound, intake=order)
+        if missing:
+            data["unpriced_groups"] = missing
         if order:
             data["intake_change"] = dict(
                 mode="replace" if pending_request else "create",
@@ -1296,8 +1389,16 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 receipt_by_staff=False,
             )
         unavailable = unverified_fields(plan.events, context, fields, refs)
+        rejected = {f["field"] for f in unavailable}
         if unavailable:
+            # Keep the original reading in the journal. A tool refusal is not
+            # a pending mutation. Remove it from the actionable plan.
             data["field_unverified"] = unavailable
+            bound["events"] = [
+                event
+                for event in bound["events"]
+                if not (event["kind"] == "field" and event["field"] in rejected and event["value"])
+            ]
         if callback_plan:
             data["callback"] = callback_plan
         if fields:
@@ -1366,12 +1467,30 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 break
             issue = vote["issue"]
             blocked_question = data.get("consultation") and vote["consultation_authorized"] is False
+            if row.get("consultation_only") and (
+                vote["consultation_authorized"] is not True or "consultation" not in used
+            ):
+                blocked_question = True
             if blocked_question and stage == "reaudit":
                 row.update(status="review", validation="consultation_denied", effects_denied=True)
                 break
-            if stage == "audit" and (
+            denied = (
                 blocked_question or not vote["authorized"] or (planning and not vote["approved"])
+            )
+            if (
+                stage == "audit"
+                and denied
+                and question
+                and not (job or order or fields or removals or withdrawal or prices)
+                and team_review.can_isolate(plan.events, rejected, vote, used)
             ):
+                # Never override the veto. Present a strictly smaller set
+                # to the final review and only persist its certified effect.
+                row["consultation_only"] = True
+                row["events"] = [e for e in row["events"] if e["kind"] == "consultation"]
+                row.pop("sourced_values", None)
+                issue = "Só a pergunta interna pode ser reavaliada. " + (issue or "")
+            elif stage == "audit" and denied:
                 # An operation veto is final. It need not silence the receptionist.
                 # The second proposal has no command, authority or writable events.
                 # Preserve the original journal for review and protective restrictions.
@@ -1441,10 +1560,17 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                         if fields or removals:
                             row["field_updates"] = fields | dict.fromkeys(removals)
                     roles = (vote.get("budget") or {}).get("roles")
-                    if proven and (not roles or "price" in roles) and not row.get("effects_denied"):
+                    if (
+                        proven
+                        and (not roles or "price" in roles)
+                        and not row.get("effects_denied")
+                        and not row.get("consultation_only")
+                    ):
                         row["evidence"]["prices"] = proven
-                        row["quote"] = _quote_rows(proven, context)
-                        row["quoted_for"] = plan.quote_subject
+                        fresh = [g for g in proven if "historical_reference" not in g]
+                        if fresh:
+                            row["quote"] = _quote_rows(fresh, context)
+                            row["quoted_for"] = plan.quote_subject
                     if order:
                         row["appointment"] = order
                     break
@@ -1477,7 +1603,14 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                     row.update(status="review", handoff=True, validation="identity_review")
                     break
             row["continuation"] = continuation
-            repair_type = Recalculation if issue and prices and not (job or order) else Answer
+            recalculate = (
+                issue
+                and prices
+                and not (
+                    job or order or missing or any("historical_reference" in g for g in prices)
+                )
+            )
+            repair_type = Recalculation if recalculate else Answer
             raw = ask(
                 "correction",
                 "answer52",

@@ -94,3 +94,138 @@ def test_mixed_numeric_scale_never_proves_a_partial_price_or_budget(source):
     assert currency_amounts(source) is None
     assert currency_amounts("Quarenta e cinco mil reais.") == [4500000]
     assert currency_amounts("R$ 45.000,00") == [4500000]
+
+
+def past_case(*, subject="self", ref="h1", receipts=None, audit=None, query=False):
+    from test_luna_review52 import FACTS
+
+    stamps = ["2026-12-09 17:05", "2026-12-09 17:06"]
+    if receipts is None:
+        receipts = [dict(stamp=stamps[0], delivered=stamps[1], service="iris", cents=39550)]
+    facts = FACTS | {
+        "service:iris": dict(
+            id="iris", name="Design", availability="consult", price=dict(kind="consult")
+        ),
+        "past_estimates": receipts,
+    }
+    history = [
+        dict(role="user", content="Tenho quatrocentos reais. A equipe respondeu?"),
+        dict(role="assistant", content="A proposta é de R$ 395,50, sob avaliação."),
+    ]
+    draft = (
+        "Dos R$ 400 sobrariam R$ 4,50 com a proposta de R$ 395,50. A coloração avulsa custa R$ 137."
+    )
+    return run(
+        reading(
+            draft,
+            groups=[["iris"], ["verb"]],
+            quote_subject=subject,
+            refs=["customer", ref],
+            events=[
+                dict(
+                    kind="query",
+                    service="verb",
+                    subject="self",
+                    when=None,
+                    condition=None,
+                    field=None,
+                    value=None,
+                )
+            ]
+            if query
+            else [],
+        ),
+        audit
+        or vote(
+            "prices",
+            "past_estimates",
+            "h1",
+            "h0",
+            historical_only=True,
+            claims=[("price", "prices"), ("customer_amount", "h0")],
+            quoted=[0, 1],
+            budget=dict(
+                roles=["limit", "balance", "price", "price"], limit_cents=40000, reference="h0"
+            ),
+        ),
+        message="Quanto fica sobrando? E a coloração sozinha?",
+        repair=answer("A coloração custa R$ 137."),
+        again=vote("prices", claims=[("price", "prices")], quoted=[0]),
+        history=history,
+        timestamps=stamps,
+        facts=facts,
+    )
+
+
+@pytest.mark.parametrize("query", [False, True])
+def test_past_receipt_supports_arithmetic_but_only_new_offer_is_quoted(query):
+    from test_luna_review52 import data
+
+    row, calls = past_case(query=query)
+    assert row["final"] == row["original"] and row["final"] and len(calls) == 2, row
+    assert data(calls["audit"])["prices"][0]["historical_reference"] == "h1"
+    assert data(calls["generation"])["service:iris"]["availability"] == "consult"
+    assert [item["total"] for item in row["quote"]] == [13700]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        dict(ref="h0"),
+        dict(subject="other"),
+        dict(subject="unknown"),
+        dict(receipts=[]),
+        dict(
+            receipts=[
+                dict(
+                    stamp="2026-12-09 17:06",
+                    delivered="2026-12-09 17:05",
+                    service="iris",
+                    cents=39550,
+                )
+            ]
+        ),
+        dict(
+            receipts=[
+                dict(
+                    stamp="2026-12-09 17:05", delivered="2026-12-09 17:06", service="iris", cents=v
+                )
+                for v in (39550, 9000)
+            ]
+        ),
+    ],
+)
+def test_unbound_estimate_cannot_hide_a_published_price(args):
+    from test_luna_review52 import data
+
+    row, calls = past_case(**args, audit=vote("prices", "customer", issue="Falta a proposta."))
+    assert row["final"] == "A coloração custa R$ 137.", row
+    assert [item["total"] for item in row["quote"]] == [13700]
+    assert data(calls["audit"])["unpriced_groups"] == [["iris"]]
+    assert data(calls["audit"])["prices"][0]["total_cents"] == 13700
+
+
+def test_past_estimate_cannot_be_renewed_by_a_general_vote():
+    row, _ = past_case(
+        audit=vote(
+            "prices",
+            "h1",
+            claims=[("price", "prices")],
+            quoted=[0, 1],
+            budget=dict(
+                roles=["limit", "balance", "price", "price"], limit_cents=40000, reference="h0"
+            ),
+        )
+    )
+    assert row["final"] is None and not row.get("quote")
+
+
+def test_difference_is_also_bound_to_historical_scope():
+    vote_data = vote("prices", differences=[dict(first=0, second=1, position=0)])
+    evidence = dict(
+        calculations=[dict(total_cents=7200, historical_reference="h5"), dict(total_cents=8120)]
+    )
+    assert dialogue.price_error("R$ 9,20", [], {"prices"}, vote_data, evidence)
+    vote_data["historical_only"] = True
+    assert not dialogue.price_error("R$ 9,20", [], {"prices"}, vote_data, evidence)
+    assert dialogue.price_error("R$ 9,19", [], {"prices"}, vote_data, evidence)
