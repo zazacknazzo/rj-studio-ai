@@ -88,3 +88,42 @@ def test_empty_field_evidence_does_not_infer_from_missing_values(box):
     assert facts()[key]["current_status"] == "no_active_value"
     assert "124,25" not in str(box.args["facts"])
     box.apply()
+
+
+def test_measurement_quote_keeps_only_the_scalar_after_clarification(tmp_path, monkeypatch):
+    from test_agenda52 import event, setup
+    from test_agenda_interruption53 import Pair
+    from test_agenda_pg import client
+    from test_luna_review52 import reading, vote
+
+    root = tmp_path / "clarification"
+    pair = Pair(monkeypatch)
+    with client(root) as c:
+        d = setup(c, root)
+        key = field(d, "Quantidade", "number", unit="g")
+        msg = "Guarde quarenta e oito gramas e meia, por favor."
+
+        def plan(value, text):
+            return reading(
+                text, agenda=None, events=[dict(event("field", msg, value=value), field=key)]
+            )
+
+        pair.plan = plan("48,5", "Guardei.")
+        pair.override[2] = vote("customer", "field_unverified", issue="Sem comprovação.")
+        pair.reply = "Você pode confirmar o peso em algarismos, com a unidade?"
+        ref, reply = d.send(msg)
+        assert reply == pair.reply and not d.post("inspection", conversation=ref)["memory"]
+        assert pair.calls[2][1]["field_unverified"][0]["writable"]
+        pair.calls.clear()
+        msg = "Guarde 48,5 g de cabelo."
+        pair.plan = plan("48,5 g de cabelo", "Guardei a quantidade na ficha.")
+        pair.override[2] = vote(
+            "customer", "field_updates", claims=[("operation", "field_updates")]
+        )
+        _, reply = d.send(msg, ref)
+        assert reply == pair.plan["message"]
+        assert d.post("inspection", conversation=ref)["memory"] == {key: "48,5"}
+        with d.store._connect() as db:
+            assert db.execute(
+                "SELECT value FROM care_memory WHERE topic=? AND allowed", (key,)
+            ).fetchall() == [("48,5",)]

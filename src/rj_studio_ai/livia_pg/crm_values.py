@@ -91,17 +91,38 @@ def measurement_unit(field):
     return unit
 
 
-def scalar(field, value):
+def rejection(field, source):
+    """Distinguish a missing literal in a source from a disabled capability."""
+    reason = "value_not_verified"
+    if field.get("type") == "number" and source is not None and not _QUANTITY.search(source):
+        reason = "missing_numeric_literal_in_customer_text"
+    return dict(field=field["id"], required=input_format(field), reason=reason, writable=True)
+
+
+def scalar(field, value, source=None):
     """Accept a typed scalar or the same quantity with an explicit matching dimension."""
     unit = measurement_unit(field)
     if field.get("type") == "number" and value and unit in _UNITS:
-        match = re.fullmatch(
-            rf"({_DECIMAL})\s*(?:{unit}|{_UNITS[unit]}s?)",
-            value.strip(),
+        selected = value.strip()
+        match = re.match(
+            rf"({_DECIMAL})\s*(?:{unit}|{_UNITS[unit]}s?)(?=\s|$)",
+            selected,
             re.I,
         )
         if match:
-            return match[1]
+            tail = selected[match.end() :]
+            if not tail:
+                return match[1]
+            # A description must be a literal excerpt with a single explicit
+            # measurement, never a model-generated expression or another unit.
+            # supports() still checks the complete source, including boundaries.
+            if (
+                source
+                and selected in source
+                and not any(c.isnumeric() for c in tail)
+                and not tail.lstrip().startswith(("/", "²", "³"))
+            ):
+                return match[1]
     return value
 
 

@@ -140,3 +140,28 @@ da decisão obsoleta. A [prova de esclarecimento](../../../tests/test_luna_evide
 injeta um valor sem representação verificável, um veto e uma nova proposta
 segura. Ela só demonstra a informação disponível para o reparo. A liberdade
 dos modelos de aproveitar essa informação exige ensaio próprio.
+
+## Esclarecimento de medidas na ficha
+
+A [regressão J](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8084871932)
+repetiu dois objetivos da amostra aberta e uma variação. Funcionou
+a retirada da decisão técnica, inclusive a recusa da versão anterior.
+O esclarecimento induziu a retirar a vírgula de uma quantidade. Nenhum
+valor errado foi salvo. A [regressão K](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8084925963)
+usou o novo contrato decimal. Não houve a mesma orientação. Em uma
+das duas tentativas faltou pedir a confirmação adequada. Na outra,
+o modelo incluiu a descrição do material no valor. A gravação falhou
+apesar da informação suficiente e a resposta admitiu não ter confirmação.
+
+As [contraprovas](../../../tests/test_luna_evidence53.py) posteriores
+reproduziram a falha com outra medida em gramas e uma em centímetros.
+O valor acompanhado de descrição precisa ser um trecho literal da
+mensagem atual, começar pela medida com sua unidade e não trazer outro
+numeral. O servidor confere o valor inteiro na fonte completa. Rejeita
+recorte, aproximação, dimensão trocada, medida composta e duas quantidades.
+Para um dado por extenso, o resultado da ferramenta distingue a falta de
+uma representação numérica na origem da falta de autorização para editar.
+A [prova em PG](../../../tests/test_agenda_ficha53.py) conferiu a pergunta de
+esclarecimento, a ausência de campo no primeiro turno, a confirmação com
+unidade e descrição e o único valor decimal no segundo turno. Modelos
+programados. A comparação inédita é separada e não repete essa regressão.

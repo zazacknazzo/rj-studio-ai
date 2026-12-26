@@ -306,3 +306,31 @@ posterior de produto requer nova avaliação inédita.
     git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py
     LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py
+
+## CP14 · medida em uma descrição selecionada pela recepcionista
+
+Ponta anterior f5da4092f6124f6728801435be1b01d8413b5433 conferida, 0/0.
+[CI anterior](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51898945925).
+[Regressão K](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8084925963)
+em quatro entradas. Uma quantidade exata persistida em duas tentativas.
+Nenhum erro de arredondamento ou falsa confirmação entregue. A experiência
+foi reprovada. [Falha e correção](../evidence/53/README.md). 2/8 falhas
+reproduzidas na nova prova, depois 8/8. 309 aprovações no conjunto rápido
+e 82 exclusões PG ou workerd. Esclarecimento e persistência no PostgreSQL
+em 11,21 s com respostas programadas. Ruff, formato e diff conferidos.
+A revisão anterior abriu pelos dois aplicativos locais e conservou oito
+visitas, nenhum histórico pessoal e zero uso. Atualizar sem reinicializar.
+
+E, F, G, H, J e K somam 717 chamadas, R$ 74,889216 de reserva e
+R$ 4,157952 estimados. I continua inédita, até 80 chamadas, com o
+manifesto indicado no CP12. Registrar a execução no PR com o SHA
+publicado e o controle 038656e, as repetições, limites, exclusões,
+CI, experiência local, três pareceres e o que ainda reprova a operação.
+Não substituir o SHA avaliado por um fecho meramente documental.
+Manter em aberto o aceite humano e a decisão de virada do salão.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py
+    LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py

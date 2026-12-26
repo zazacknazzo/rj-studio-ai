@@ -297,9 +297,10 @@ desativa o dado na ficha, preservando o histórico. Falha na gravação impede a
 Esse compromisso do servidor não vale para reservas, envios nem decisões da equipe."""
     if data.get("field_unverified"):
         guide += """
-field_unverified identifica os campos cujo valor o servidor não conseguiu comprovar
-na origem. Não há atualização desses campos. O formato aceito está em required.
-Se a cliente quiser registrar o valor, é possível pedir o dado nesse formato.
+field_unverified é uma recusa do valor desta entrada. O campo continua gravável.
+reason informa a causa. missing_numeric_literal_in_customer_text exige que a
+própria cliente forneça a quantidade em algarismos e a unidade de required.
+O valor proposto pelo modelo não substitui essa fonte.
 Isto não requer encaminhamento nem impede responder a uma pergunta independente."""
     # All untrusted text, including CRM notes, remains outside privileged instructions.
     guide += "\nResponda em uma única mensagem final estruturada, sem mensagens intermediárias."
@@ -844,7 +845,8 @@ def bind_selection(plan, context, message):
     fields = {f["id"]: f for f in context.get("care_context", {}).get("fields", [])}
     for event in plan.events:
         if event.kind == "field" and event.field in fields:
-            event.value = scalar(fields[event.field], event.value)
+            source = message if event.value_source in (None, "customer") else None
+            event.value = scalar(fields[event.field], event.value, source)
     previous = context.get("baskets", {})
 
     def expand(items, choices):
@@ -942,17 +944,19 @@ def field_changes(events, refs, context):
     return updates, sourced
 
 
-def unverified_fields(events, context, verified):
+def unverified_fields(events, context, verified, refs):
     """Return the input contract instead of asking the model to infer a tool failure."""
-    from .crm_values import input_format
+    from .crm_values import rejection
 
     attempted = {
-        e.field
+        e.field: e.quote
+        if e.value_source in (None, "customer")
+        else (refs.get(e.value_source) or {}).get("content")
         for e in events
         if e.kind == "field" and e.value and e.subject == "self" and e.condition is None
     }
     return [
-        dict(field=f["id"], required=input_format(f))
+        rejection(f, attempted[f["id"]])
         for f in context.get("care_context", {}).get("fields", [])
         if f.get("fill") and f["id"] in attempted and f["id"] not in verified
     ]
@@ -1264,7 +1268,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 status_at_delivery="open",
                 receipt_by_staff=False,
             )
-        unavailable = unverified_fields(plan.events, context, fields)
+        unavailable = unverified_fields(plan.events, context, fields, refs)
         if unavailable:
             data["field_unverified"] = unavailable
         if callback_plan:

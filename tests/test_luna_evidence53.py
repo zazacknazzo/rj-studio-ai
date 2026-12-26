@@ -350,6 +350,10 @@ def test_measurement_without_numeric_proof_can_be_clarified(monkeypatch):
     for stage in ("audit", "correction", "reaudit"):
         (rejected,) = data(wires[stage])["field_unverified"]
         assert rejected["field"] == "f1"
+        assert (
+            rejected["writable"]
+            and rejected["reason"] == "missing_numeric_literal_in_customer_text"
+        )
         required = rejected["required"]
         assert required["unit"] == "g" and required["format"] == "decimal"
         assert required["decimal_separators"] == [",", "."]
@@ -392,3 +396,29 @@ def test_numeric_input_contract_matches_verified_boundaries(explicit):
             crm_values.checked(field, value + "1")
         with pytest.raises(HTTPException):
             crm_values.checked(field, "1" + value)
+
+
+@pytest.mark.parametrize(
+    "proposal,source,accepted",
+    [
+        ("126,35 g de cabelo", "Anote 126,35 g de cabelo.", True),
+        ("42 cm de comprimento", "São 42 cm de comprimento.", True),
+        ("26,35 g de cabelo", "Anote 126,35 g de cabelo.", False),
+        ("126,3 g de cabelo", "Anote 126,35 g de cabelo.", False),
+        ("126,35 g em 2 partes", "São 126,35 g em 2 partes.", False),
+        ("126,35 g/m", "Anote 126,35 g/m.", False),
+        ("126,35 g ou 85 g", "126,35 g ou 85 g", False),
+        ("126,35 g de cabelo", "Anote 126,35 cm de cabelo.", False),
+    ],
+)
+def test_typed_measurement_inside_a_selected_description(monkeypatch, proposal, source, accepted):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    unit = "cm" if proposal.startswith("42 ") else "g"
+    facts = dict(FACTS, care_context=dict(fields=[dict(WEIGHT, unit=unit)]))
+    plan = reading("Certo.", events=[measurement(proposal)], intake=None)
+    row, wires = run(plan, vote("customer"), facts=facts, message=source, intake=True)
+    assert bool(row.get("field_updates")) == accepted
+    if accepted:
+        assert row["field_updates"] == {"f1": proposal.split()[0]}
+    else:
+        assert data(wires["audit"])["field_unverified"][0]["field"] == "f1"
