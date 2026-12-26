@@ -73,3 +73,17 @@ Oito visitas, nenhuma duplicada. 50 saídas e quatro turnos sem resposta. Houve 
 No painel, a leitura da fila sincroniza tarefas sob demanda. A remarcação sem saída no CP14 gerou alerta, confirmado no próprio retorno autenticado. Outro alerta persistia mesmo quando o recibo de uma tentativa interrompida era comunicado no turno seguinte. Corrigida a baixa vinculando mensagem, recibo, visita vigente, titular, publicação, texto aprovado e entrega. A simples menção do estado da visita não fecha a tarefa. Conflito de entrega posterior volta a exigir revisão.
 
 O auditor distingue a ficha prévia da apresentação literal atual. Titularidade e consentimento continuam sob avaliação independente. Os modelos recebem o calendário local por dia da semana e há mais espaço para conversa com a retirada de títulos redundantes do esquema. Voz revista para atender em nome do salão e reduzir referências internas. Nenhuma mudança em instalações ou políticas. A revisão exige nova prova real.
+
+## CP16 reprovado · 636fa47
+
+14 jornadas, 52 de 56 turnos, 60 entradas e sete reentregas. Cinco tentativas substituídas e 47 saídas aceitas. Houve seis criações, dois cancelamentos e duas remarcações. As duas baixas e uma das remarcações ficaram corretas inclusive na saída. A outra remarcação foi retida por falta de prova do total de dois serviços. Uma visita foi gravada antes da interrupção, mas a resposta posterior falhou ao reatribuir a declaração de nome à entrada atual. Outras duas reservas pararam por falta de cobertura da sequência no parecer e por autorização ambígua seguida de pergunta redundante. Uma conexão expirou durante consulta.
+
+Sete de 14 passaram na avaliação conversacional cega. Além das cinco ausências, a repetição de restrições e a forma de tratar a avaliação técnica prejudicaram o atendimento. A revisão posterior encontrou uma negativa excessivamente ampla. A busca com chegada mínima às 10h e limite de saída às 11h impedia 75 minutos de serviço e não verificou alternativas antes das 10h. A resposta deixou de propor uma alternativa válida.
+
+Foram 57 leituras, 36 continuações e 87 auditorias. Mediana de 12,7 s e P95 de 20,0 s. Reserva bruta de R$ 18,800640. Das 180 chamadas, 179 têm métrica, com 736.924 tokens de entrada e 46.525 de saída e estimativa de R$ 1,252500. Total técnico até esta etapa de 681 chamadas e R$ 71,129088 reservados. Estimativa de R$ 4,566636 para as 678 com métrica. Três tentativas sem métrica continuam cobertas pelo limite bruto.
+
+## CP17 · reteste dirigido
+
+A auditoria de uma escrita interrompida discrimina cada mensagem, inclusive a última. Um conflito ou incerteza impede o efeito. Uma atribuição histórica errada só pode apontar para outra fala de cliente que o autor citou, com as proteções de origem e prazo. Sem ação ou eventos, o eco comprovado do mesmo nome já vinculado não renova sua declaração. A remarcação usa as cobranças da visita comprovada e só fornece o cálculo incidental se todos os preços fixos coincidirem. A busca explicita os limites usados e o intervalo da visita.
+
+Essas mudanças não flexibilizam uma negativa de operação. A origem e o aceite continuam necessários. Repetir no canal com nova cópia limpa, manter as falhas e a amostra independente separadas e documentar o resultado pelo SHA congelado antes de qualquer transferência ao Mac.

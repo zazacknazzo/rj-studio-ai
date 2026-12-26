@@ -83,7 +83,8 @@ Use slots para consultar a composição inteira (services em ordem,
 ids sem prefixo, variantes com :), inclusive ao mudar uma parte. day é a data
 local AAAA-MM-DD, weekday é o dia da semana se mencionado (segunda 1 a domingo 7).
 Horas HH:MM, start é a chegada exata, earliest/latest limitam a chegada e departure
-limita o fim. Use start só para um horário específico. Os limites da busca orientam
+limita o fim. Uma chegada preferida é start. Reserve earliest para uma
+restrição real de chegada, pois exclui alternativas mais cedo. Os limites orientam
 a ferramenta. Não os atribua à cliente sem apoio na conversa. As opções são uma
 amostra de propostas disponíveis na consulta. Elas não estabelecem preferência
 nem garantem vaga ou reserva. Confira a data de cada alternativa.
@@ -369,8 +370,14 @@ class _Calendar(CaptureTurn):
 
     def proof(self, receipt):
         proof = super().proof(receipt)
-        if proof.get("completed") == "reschedule" and "replaced_slot" in receipt:
-            proof["replaced_slot"] = receipt["replaced_slot"]
+        if proof.get("completed") == "reschedule":
+            if "replaced_slot" in receipt:
+                proof["replaced_slot"] = receipt["replaced_slot"]
+            # super().proof already required this exact owner and version.
+            visit = next(v for v in self.view["visits"] if v["id"] == receipt["id"])
+            proof["charges"] = [
+                dict(service=i["service"], cents=i.get("cents")) for i in visit["items"]
+            ]
         return proof
 
     def valid(self, state):
@@ -708,8 +715,9 @@ class _Calendar(CaptureTurn):
                 id=uuid4().hex[:12],
                 day=day,
                 action="reschedule" if target else "book",
-                stages=self._stages(choice["items"]),
+                arrival=_clock(at),
                 finish=_clock(at + minutes),
+                stages=self._stages(choice["items"]),
                 subject=request.subject,
             )
             if target:
@@ -729,6 +737,13 @@ class _Calendar(CaptureTurn):
             partial=truncated,
             needs_name=not self.declared(),
         )
+        limits = {
+            k: getattr(request, k)
+            for k in ("earliest", "latest", "departure")
+            if getattr(request, k) is not None
+        }
+        if limits:
+            proof["search_limits"] = limits
         return self.keep(proof, entries, renew=True)
 
     def commit(self, request, body):
@@ -844,6 +859,21 @@ class _Calendar(CaptureTurn):
             )
         )
         return dict(self.read(retry), conflict=True)
+
+
+def matches_linked_customer(store, claim, value):
+    """Check equality privately without disclosing, assigning or renewing a name."""
+    from . import crm52
+
+    if not getattr(store, "own_agenda", True) or not crm52.valid_name(value):
+        return False
+    with store.journal.lock, store._connect() as db:
+        cal = _Calendar(store, db, claim.inbound_message_id)
+        return bool(
+            cal.customer
+            and cal.person == cal.customer["id"]
+            and crm52.name_key(cal.declared()) == crm52.name_key(value)
+        )
 
 
 def context(store, claim):

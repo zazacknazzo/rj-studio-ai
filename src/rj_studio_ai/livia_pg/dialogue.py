@@ -103,6 +103,7 @@ class PartOrder(Record):
 
 
 class Verdict(Record):
+    sequence_review: dict[str, Literal["consistent", "conflict", "unclear"]] | None = None
     booking_claim: Literal["book", "cancel", "reschedule", "confirm"] | None = None
     part_order: list[PartOrder] | None = None
     refusals_respected: bool | None = None
@@ -381,6 +382,14 @@ check identifica a visita e a ação disponível, sem alterar nada. A própria
 recepção virtual pode concluir a ação após o aceite desta opção pela titular.
 Não há encaminhamento para a equipe. Identifique a visita e a ação na proposta.
 Inclua o ID da opção em shown na resposta que a oferece."""
+    if (data.get("result") or {}).get("search_limits"):
+        guide += """
+search_limits restringe o resultado. Uma busca com earliest não verificou
+chegadas anteriores. Só há evidência para o intervalo pesquisado."""
+    if name == "answer52" and (data.get("result") or {}).get("kind") == "options":
+        guide += """
+Compare visitas pelos intervalos arrival e finish. stages é a ficha técnica
+para eventuais dúvidas sobre a sequência. Evite despejar os horários internos."""
     if name == "answer52" and (data.get("result") or {}).get("kind") == "receipt":
         guide += """
 A ação em result.completed já ocorreu. Conte o que ficou resolvido de forma
@@ -394,6 +403,11 @@ ambiguidade, esclareça com a titular a quem atribuir a visita. Preserve a escol
         guide += """
 A ação não aconteceu. Ajude a resolver a causa do impedimento com o que ainda pode
 fazer. Se a cliente já autorizou claramente, não peça a mesma autorização outra vez."""
+    if name == "answer52" and data.get("name_in_current_input"):
+        guide += """
+A cliente acabou de enviar um nome. A falta de autorização para reservar
+não significa falta do nome. Esclareça apenas a dúvida que ainda impede a
+operação. Se falta consentimento, proponha a opção concreta para aceite."""
     if name == "answer52" and data.get("consultation"):
         guide += """
 consultation registra a pergunta interna na fila de gerência, que pode atribuí-la
@@ -471,6 +485,10 @@ já disponível. Confira a titularidade de um nome novo na fonte da apresentaç�
 name nulo no plano não apaga a ficha. Se a única pendência for identificação,
 a ferramenta pode preservar a escolha pedindo o nome, sem gravar a visita.
 agenda.pending_name identifica a opção já autorizada que aguardou o nome.
+Também pode haver aceite contextual quando a própria titular responde
+à proposta explícita de reservar uma única opção com seu nome completo.
+Confira a proposta entregue e a intenção. Preferência de hora por si só ou
+mera apresentação não bastam. Na dúvida, conserve a opção sem gravar.
 Confira no diálogo se a titular completa esse pedido agora, sem desistência
 ou mudança. Nesse caso ela não precisa repetir a autorização da mesma opção.
 Julgue a autorização pelo turno atual. Quando agenda.unanswered existir, leia e
@@ -479,6 +497,11 @@ ainda sem resposta. Considere ressalvas e mudanças até o fim. Uma oferta, um
 nome ou o plano, por si sós, não autorizam a operação.
 book cria uma visita. confirm registra presença numa visita existente."""
         schema["properties"]["suspend"].pop("default", None)
+        if data.get("pending_consultation") and not data.get("withdraw_consultation"):
+            payload["instructions"] += """
+pending_consultation comprova uma pergunta interna já aberta sobre o serviço.
+Para relatar que ela permanece pendente use fact com pending_consultation.
+Isso não comprova nova operação, entrega à profissional ou retorno."""
         if data.get("field_unverified") and data.get("phase") == "reply":
             schema["properties"]["refusals_respected"] = {"type": "boolean"}
             payload["instructions"] += """
@@ -614,6 +637,30 @@ entre serviço e preço. Sem mudança, use null."""
             schema["properties"]["order_matches"] = {"type": "boolean"}
         else:
             schema["properties"].pop("order_matches")
+        sequence = (data.get("agenda") or {}).get("unanswered")
+        if (
+            sequence
+            and data.get("phase") == "plan"
+            and ((data["reading"].get("agenda") or {}).get("op") in agenda52.WRITES)
+        ):
+            parts = [*sequence, "customer"]
+            schema["properties"]["sequence_review"] = {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    ref: {"type": "string", "enum": ["consistent", "conflict", "unclear"]}
+                    for ref in parts
+                },
+                "required": parts,
+            }
+            payload["instructions"] += """
+Em sequence_review cite cada parte do pedido na ordem. Julgue se o plano
+respeita aquela entrada à luz de toda a sequência, incluindo correções.
+consistent indica compatibilidade, não consentimento isolado. Em conflito
+ou dúvida sobre a operação, use conflict ou unclear e vete a escrita.
+A autorização deve ser inequívoca no conjunto até a última mensagem."""
+        else:
+            schema["properties"].pop("sequence_review")
         schema["required"] = list(schema["properties"])
         # Availability in the catalog and availability in a calendar are different facts.
         categories = schema["$defs"]["Claim"]["properties"]["category"]["enum"]
@@ -750,6 +797,15 @@ def _current_introduction(data):
     )
 
 
+def reviewed_sequence(vote, used, unanswered):
+    required = {"customer", *unanswered}
+    parts = vote.get("sequence_review")
+    if parts is None:
+        # Earlier reviews certified coverage with explicit evidence citations.
+        return required <= used
+    return set(parts) == required and all(value == "consistent" for value in parts.values())
+
+
 def operational_error(vote, data):
     result = data.get("result") or {}
     prior = (data.get("agenda") or {}).get("offers", [])
@@ -860,6 +916,11 @@ def operational_error(vote, data):
                 )
             if "agenda" in refs:
                 verified.update(o["id"] for o in prior if o.get("action") in {"book", "reschedule"})
+            if verified and not shown:
+                return (
+                    "Se a fala oferece ou retoma uma vaga, inclua em shown o ID de cada "
+                    "opção mencionada. Ao apenas retomar o pedido, não afirme disponibilidade."
+                )
             if not shown or not set(shown) <= verified:
                 return "Não há consulta que comprove esta disponibilidade."
         if kind == "fact" and all(
@@ -922,6 +983,25 @@ def calculate(groups, facts):
             total["max_cents"] = high
         totals.append(total)
     return totals
+
+
+def transfer_price(proof, facts):
+    """A moved appointment retains its own charges, never assume today's tariff."""
+    charges = proof.get("charges")
+    if proof.get("kind") != "receipt" or proof.get("completed") != "reschedule" or not charges:
+        return []
+    ids = [item["service"] for item in charges]
+    for item in charges:
+        rate = facts.get("service:" + item["service"], {}).get("price", {})
+        if (
+            rate.get("kind") != "fixed"
+            or type(item.get("cents")) is not int
+            or rate.get("cents") != item["cents"]
+        ):
+            return []
+    with suppress(ValueError):
+        return calculate([ids], facts)
+    return []
 
 
 def visible_estimates(receipts, stamps, history):
@@ -1395,9 +1475,14 @@ def bind_introduction(plan, message, refs):
         return
     if any(e.kind == "introduction" for e in plan.events):
         raise ValueError("identity_conflict")
-    if selected.value_source == "customer" and not crm52.contains_name(message, selected.value):
+    source = refs.get(selected.value_source, {})
+    if (
+        selected.value_source == "customer" and not crm52.contains_name(message, selected.value)
+    ) or (
+        source.get("role") == "user" and not crm52.contains_name(source["content"], selected.value)
+    ):
         # The author selected both the value and its evidence but attributed
-        # it to the current message. Rebind only a unique user source. The
+        # it to the wrong message. Rebind only a unique user source. The
         # historical timestamp and the independent identity vote still apply.
         origins = [
             key
@@ -1720,6 +1805,24 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         if isinstance(envelope, dict) and isinstance(envelope.get("agenda"), dict):
             envelope["agenda"].setdefault("name", None)
         plan = schema.model_validate(envelope)
+        if (
+            tools
+            and plan.introduction
+            and row.get("identity_on_file")
+            and not plan.agenda
+            and not plan.events
+            and plan.introduction.value_source == "customer"
+            and not crm52.contains_name(message, plan.introduction.value)
+            and any(
+                turn["role"] == "user"
+                and crm52.contains_name(turn["content"], plan.introduction.value)
+                for turn in history
+            )
+            and tools.run(agenda52.matches_linked_customer, plan.introduction.value)
+        ):
+            # A redundant echo is not a declaration. Never refresh identity from history.
+            plan.introduction = None
+            row["identity_echo_ignored"] = True
         bind_introduction(plan, message, refs)
         if plan.introduction:
             row["identity_source"] = (
@@ -1950,7 +2053,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 planning
                 and write
                 and unanswered
-                and not {"customer", *context["agenda"]["unanswered"]} <= used
+                and not reviewed_sequence(vote, used, context["agenda"]["unanswered"])
             )
             if incomplete:
                 issue = "A autorização precisa considerar toda a sequência sem resposta."
@@ -1978,6 +2081,10 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 # An operation veto is final. It need not silence the receptionist.
                 # The second proposal has no command, authority or writable events.
                 # Preserve the original journal for review and protective restrictions.
+                if _current_introduction(audit_data):
+                    # This attests only that a literal is already in the current inbound.
+                    # It cannot supply a stored identity or permission after a veto.
+                    data["name_in_current_input"] = True
                 row["effects_denied"] = True
                 write = False
                 order = None
@@ -2108,6 +2215,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 data.pop("identity_reference", None)
                 data["result"] = {k: v for k, v in proof.items() if k != "saved"}
                 if proof["kind"] == "receipt":
+                    if not prices and (confirmed := transfer_price(proof, context)):
+                        data["prices"] = prices = confirmed
+                        row["evidence"]["prices"] = prices
                     # The pre-write snapshot can contradict the committed receipt.
                     # Delivery validates this visit/version, not unrelated appointments.
                     before = data.pop("agenda")

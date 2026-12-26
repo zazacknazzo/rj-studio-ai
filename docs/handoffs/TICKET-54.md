@@ -312,3 +312,19 @@ Reversão por outra cópia sob pausa, preservando histórico e comprovantes.
 
     git fetch origin && git rev-parse HEAD '@{u}' origin/main
     LIVIA_PG_PORT=<porta_descartável> LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_interruption53.py tests/test_luna_recovery54.py tests/test_agenda_status54.py tests/test_luna_scope54.py tests/test_luna_owner_voice54.py
+
+## CP17 · cobertura das mensagens e comprovação do preço da visita
+
+CP16 conferido em 636fa47be196f09bd7be6a13dede79a427ca1a8e. [Falhas,
+custos e limites](../orquestracao/homologacao-54.md). A série anterior
+falhou em identificação, retomada, comunicação de transferência, limites
+de consulta e condução comercial. O reteste dirigido inclui nome separado,
+nome de ficha já vinculada, remarcação, aceite condicionado e consulta
+técnica. Seleção de 67 casos com PostgreSQL descartável aprovada. Repetir
+a avaliação independente e consultar a CI. Não usar a amostra reservada
+para depuração. A instalação não mudou. Para recuar, manter a pausa e
+separar nova cópia do SHA anterior sem restaurar autoridade de envio.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_sequence54.py tests/test_luna_scope54.py tests/test_luna_identity54.py
+    LIVIA_PG_PORT=<porta_descartável> LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_status54.py tests/test_agenda_coordinates54.py
