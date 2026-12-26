@@ -53,3 +53,50 @@ revogado. Referências expiráveis aproveitam o diário existente, ao custo de
 uma consulta de histórico e de espaço no contexto. Não há novo modelo,
 chamada escondida nem aumento do limite de quatro. O erro comum dos modelos
 em titularidade ou sentido de uma pergunta permanece um risco material.
+
+## Acesso e restauração
+
+A opção de equipe usa as mesmas transações da agenda da V2, uma pasta
+exclusiva e PostgreSQL com pgvector. Uma demonstração isolada por perfil
+perderia a disputa de vagas e as edições da equipe. Um gateway dependente
+do canal também deixaria a recepção dependente de uma indisponibilidade
+externa. A montagem manual dispensa o processo de mensagens. Ao reiniciar
+com captura, muda apenas o adaptador. A instalação anterior continua
+separada. Para desligar a captura, terminar o processo da instalação de
+ensaio e reabrir a mesma raiz em modo manual. Manter credenciais, testemunha
+de persistência, bases de controle e de empresa e recibos juntos. Medir a
+[restauração](../evidence/53/acesso.md) antes de qualquer virada. Restaurar
+sempre em destino isolado, reconciliar diferenças e preservar contadores.
+
+A recuperação local utiliza caixa SMTP fictícia, senha própria e origem
+HTTPS independente. Os certificados locais são aceitos apenas no navegador
+isolado do ensaio. Um endereço público exigirá TLS confiável, transporte de
+e-mail real validado, acesso remoto testado, monitoração, cópias externas
+e responsáveis pelos incidentes. Não foram cotados serviços de hospedagem,
+suporte ou envio. O teste local dispensa contratar esses serviços.
+
+## Ajustes após E
+
+A prova de dois totais fixos permite conferir uma diferença exata em
+centavos, sem armazená-la como desconto ou preço. Quando há troca de pedido
+externo, o auditor recebe o pedido anterior e o resultado esperado na mesma
+transação. Um erro anterior de anotação ou entrega não permite um retorno
+proativo. Ele tampouco invalida uma decisão liberada para responder a uma
+nova entrada válida. A troca da concessão invalida a autorização delegada.
+O aceite pelo adaptador e a menção explícita ao recibo são sinais distintos.
+Sem essa menção comprovada, a equipe recebe a pendência mesmo após o aceite.
+Uma colisão de identidade interrompe a escrita antes da redação final.
+
+A fila reaproveita uma única definição de precedência nas cinco consultas.
+Somente a captura isolada admite nova entrada após rejeição permanente
+comprovada do transporte local. O diário preserva a tentativa recusada.
+Nenhum canal real recebe essa exceção. Resultado incerto, conflito de
+estado e pausa continuam bloqueando. Em canal externo, ainda é necessário
+um procedimento de conciliação verificado antes da ativação.
+
+O consumo dos dois Lunas no [ensaio E](../evidence/53/amostra-e.md) foi
+estimado em R$ 0,914256, com R$ 16,293888 comprometidos preventivamente.
+Manter a reserva por tentativa, inclusive falhas. O máximo autorizado de
+pesquisa é R$ 83,56 e 800 chamadas na missão. O teste individual é outro
+saldo de até R$ 10 e 95 chamadas, com confirmação explícita por sessão.
+Nenhuma das reservas autoriza contato com clientes.

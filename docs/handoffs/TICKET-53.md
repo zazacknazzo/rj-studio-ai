@@ -130,3 +130,26 @@ SHA-256 1fc52903abde2a608cf4e1b1648450ea2e25eed4708fc537fe0e8035c7caec8f.
 Até 224 chamadas somente se houver correção depois de F e saldo para repeti-la.
 
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_agenda_delegation53.py tests/test_agenda_choice53.py tests/test_luna_evidence53.py
+
+## CP8 · congelamento de F e instalação
+
+Remoto anterior 4b5cad98bfeb4941226038b846d5b3bcfd14cc15 conferido, 0/0.
+281 aprovações na seleção local e 79 exclusões dependentes de workerd.
+[Agenda compartilhada](../evidence/53/compartilhada.md) 2/2 em 46,36 s.
+[Laboratório](../evidence/53/laboratorio.md) com autorização, interrupção,
+reserva e ficha em navegador isolado. A verificação detectou a colisão
+entre telefones iniciais e a faixa do simulador. Corrigida a origem dos
+oito números e barrada a redação após conflito de identidade, com prova PG
+própria em 10,77 s. A montagem escolhe o próximo dia quando o início do turno
+já passou. O login aceita senha redefinida sem armazenar o novo segredo.
+
+Congelar o SHA remoto deste CP antes de abrir F. Controle 038656e e amostra
+reservada de até 400 chamadas. Registrar SHA, métricas, CI e parecer no PR.
+Instalar em cópia privada com revisão conferida, preservando cluster, pastas
+privadas e saldo. Os atalhos abrem a grade e a conversa na mesma empresa.
+Conferir sem enviar mensagens pessoais, inclusive depois de reiniciar.
+
+    LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53_lab.py tests/test_agenda_shared53.py
+    .venv/bin/ruff check .
+    .venv/bin/ruff format --check .
+    git diff --check

@@ -71,6 +71,20 @@ def inspect(store, ref):
         ]
         return dict(
             turns=observations,
+            tasks=[
+                dict(
+                    kind=t["kind"],
+                    reason=t["reason"],
+                    action=t["action"],
+                    status=t["status"],
+                    owner=t["owner"],
+                )
+                for (t,) in db.execute(
+                    "SELECT body FROM care_tasks WHERE body->>'customer'=? "
+                    "AND body->>'status'='open'",
+                    (person,),
+                )
+            ],
             leads=list(crm_leads.active(db, person).values()),
             memory=memory.values(db, person)
             | dict(

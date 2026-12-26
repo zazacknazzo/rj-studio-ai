@@ -302,3 +302,13 @@ nos comentários do PR, sem trocar a revisão avaliada por um commit documental.
     git rev-parse HEAD '@{u}'
     git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_*52.py
+
+## Continuidade em 26/12 · missão 53
+
+A [#53](TICKET-53.md) preservou 038656e como controle, inclusive o CP13.
+A nova instalação, os orçamentos e as galerias são separados. D continua
+reservada. A amostra E reprovou a primeira candidata. O novo vínculo de
+origem da ficha, composição da agenda, retorno da equipe e interrupções
+têm contraprovas no [diretório de evidências](../evidence/53). Parecer
+humano, abertura comercial da agenda e ativação da IA continuam sujeitos
+a decisões próprias. Não transportar os saldos desta missão.

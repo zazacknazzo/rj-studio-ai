@@ -60,6 +60,8 @@ const events = {
   revoke: "Revogação",
   decline: "Coleta recusada",
   field: "Ficha",
+  consultation: "Pergunta à equipe",
+  use_decision: "Decisão da equipe",
   episode: "Atendimento anterior",
   uncertain: "Indefinido",
   check_request: "Pedido à equipe",
@@ -68,6 +70,8 @@ const events = {
 let state,
   ref = null,
   selected = null,
+  sequence = 0,
+  sending = false,
   busy = false,
   consent = false;
 function confirmation() {
@@ -129,7 +133,11 @@ function inspect() {
   const mem = Object.entries(state.memory || {})
     .map(([k, v]) => card(k, typeof v === "string" ? v : JSON.stringify(v)))
     .join("");
+  const tasks = (state.tasks || []).map((t) =>
+    card(t.reason, t.action, t.owner?.split("@")[0] || "Equipe"),
+  ).join("");
   el("effects").innerHTML =
+    (tasks ? group("Pendências", tasks) : "") +
     group(
       "Oportunidades",
       leads || "<small>Nenhum interesse em aberto.</small>",
@@ -158,7 +166,7 @@ function inspect() {
     safe(t.text) +
     "</p><small>" +
     t.stages.length +
-    " chamadas · " +
+    (t.stages.length === 1 ? " chamada · " : " chamadas · ") +
     (t.latency == null ? "—" : (t.latency / 1000).toFixed(1) + " s") +
     " · " +
     (t.cost == null
@@ -211,9 +219,9 @@ function render() {
     (state.revision || "teste").slice(0, 9);
   el("usage").textContent =
     state.calls +
-    " chamadas · " +
+    (state.calls === 1 ? " chamada · " : " chamadas · ") +
     state.remaining +
-    " disponíveis · " +
+    (state.remaining === 1 ? " disponível · " : " disponíveis · ") +
     brl(state.reserved / 1e6) +
     " reservados de " +
     brl(state.limit);
@@ -268,22 +276,26 @@ function render() {
   );
   log.scrollTop = log.scrollHeight;
   const locked = !state.model || state.remaining < 4 || state.paused;
-  el("send").disabled = el("msg").disabled = busy || locked;
+  el("send").disabled = sending || locked;
+  el("msg").disabled = locked;
   notify(
     busy
-      ? "Aguardando os dois Lunas…"
+      ? "Você pode complementar o pedido enquanto a Lívia responde."
       : locked
         ? "Inferência indisponível. Sem cobrança."
         : "Só dados fictícios. Enter envia. Shift + Enter quebra a linha.",
   );
   inspect();
 }
-async function load() {
-  state = await request("inspection", { conversation: ref });
+async function load(ticket = sequence) {
+  const fresh = await request("inspection", { conversation: ref });
+  if (ticket !== sequence) return false;
+  state = fresh;
   render();
+  return true;
 }
 function failed() {
-  busy = false;
+  busy = sending = false;
   el("send").disabled = true;
   notify(
     "Não foi possível conferir a operação. Reabra o atalho e consulte o histórico antes de reenviar.",
@@ -322,11 +334,11 @@ el("msg").onkeydown = (e) => {
 document.querySelector("form").onsubmit = async (e) => {
   e.preventDefault();
   const text = el("msg").value.trim();
-  if (busy || !text || el("send").disabled) return;
+  if (sending || !text || el("send").disabled) return;
   const confirmed = state.admitted || consent || (await confirmation());
   if (!confirmed) return;
-  const prev = state.turns?.length || 0;
-  busy = true;
+  const ticket = ++sequence;
+  busy = sending = true;
   selected = null;
   render();
   try {
@@ -340,12 +352,14 @@ document.querySelector("form").onsubmit = async (e) => {
       external_request: !ref && el("authority").value === "external",
     });
     ref = result.opened;
-    el("msg").value = "";
+    if (el("msg").value.trim() === text) el("msg").value = "";
+    sending = false;
+    el("msg").focus();
     for (let n = 0; n < 90; n++) {
-      await load();
+      if (!(await load(ticket))) return;
       const last = state.turns.at(-1);
       if (
-        state.turns.length > prev &&
+        last &&
         (last.delivery === "accepted" ||
           ["cancelled", "failed", "unknown"].includes(last.delivery) ||
           [
@@ -366,9 +380,9 @@ document.querySelector("form").onsubmit = async (e) => {
       }
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
-    failed();
+    if (ticket === sequence) failed();
   } catch {
-    failed();
+    if (ticket === sequence) failed();
   }
 };
 if (signedIn)

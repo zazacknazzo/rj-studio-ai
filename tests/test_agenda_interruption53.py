@@ -552,3 +552,18 @@ def test_terminal_local_refusal_allows_new_question_without_replaying(tmp_path, 
         assert count(d, "SELECT attempt_count FROM outbound_deliveries WHERE state='failed'") == [
             (1,)
         ]
+
+
+def test_existing_unlinked_identity_stops_before_the_second_draft(tmp_path, monkeypatch):
+    pair = Pair(monkeypatch)
+    root = tmp_path / "collision"
+    with client(root) as c:
+        d = setup(c, root)
+        post(c, "customer", name="Outra pessoa", phone=d.store.customer(None))
+        ref = pair.offer(d)
+        inject(d, YES, ref)
+        wait_for(lambda: len(trace(d)) == 2)
+        row = trace(d)[-1][0]
+        assert row["status"] == "review" and not row.get("final")
+        assert row["validation"] == "identity_review" and len(pair.calls) == 2
+        assert not d.agenda()["visits"] and len(accepted(d)) == 1

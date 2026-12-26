@@ -1197,6 +1197,11 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                     raise GenerationFailure("superseded")
                 row["evidence"]["agenda_proof"] = proof
                 data["result"] = {k: v for k, v in proof.items() if k != "saved"}
+                if proof["kind"] == "identity_review":
+                    # A collision is a protected handoff, even if both models
+                    # would approve a message with no operation claims.
+                    row.update(status="review", handoff=True, validation="identity_review")
+                    break
             row["continuation"] = continuation
             repair_type = Recalculation if issue and prices and not (job or order) else Answer
             raw = ask(
