@@ -127,3 +127,66 @@ em pausa e por homologação sem dados reais no destino autorizado.
     git rev-parse HEAD '@{u}' origin/main
     gh pr checks 55
     npm test --prefix infra/waha-authority
+
+## CP8 · inteligência e sessão privada
+
+A pedido do proprietário, suspender a produção e preservar a interface.
+O Salon Soft continua oficial. A partir de 79acc44, trabalhar apenas na
+inteligência e nas provas, em branch separada. O CP7 fica congelado.
+
+Na sessão privada com a revisão anterior houve uma entrega comprovada
+ao único destino autorizado e duas entradas suprimidas. Quatro chamadas,
+um envio, nenhum destino externo à lista. Pausa local e remota conferida,
+sem acertos de consumo pendentes. Retirada a autorização local daquela
+janela. Não repetir as entradas nem retomar automaticamente.
+
+A inspeção reproduziu em cópia uma causa possível de pausa entre turnos.
+O diário reconstrói primeiro um estado pausado. Uma leitura concorrente
+podia invalidar definitivamente a janela. Agora a leitura aguarda a revisão
+completa. A ordem de aquisição é canal e depois empresa. Liberar ambos
+antes da chamada pessoal. Na base, duas falhas unitárias e perda da
+janela no teste integrado. Após a correção, cinco provas passaram com
+PostgreSQL descartável e Worker assinado local, inclusive segundo turno,
+vencimento, intervenção, revogação e retirada do comprovante. Isso não
+atribui causalidade à pausa real. A mudança não está instalada.
+
+Próximo passo em homologação, com banco e Worker exclusivamente locais.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_PG_PORT=<porta_descartável> PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_owner_replay54.py tests/test_luna_replay54.py tests/test_luna_owner54.py
+
+## CP9 · continuidade e auditoria factual
+
+CP8 8d61b45e27ff39e5a579e562b6674a68f3bf1d6a conferido. [ADR 0051](../decisions/0051-auditoria-de-compromissos.md)
+e [evidências](../evidence/54/inteligencia.md). Incorpora os casos de
+concorrência, memória de cotação entregue, correção do alvo de uma
+visita, recusa de recibos incompatíveis e distinção entre orçamento
+pessoal, saldo, preço e gratuidade. No controle de cálculo não utilizado
+a fonte fica nas referências gerais. O voto que alega indevidamente um
+preço sem unidade agora é testado como contraprova.
+
+Ruff e 711 testes locais sem serviços aprovados. Cinco casos integrados
+com transporte capturado passaram. Conferir a regressão ampliada e os
+jobs da revisão publicada. Não instalar na sessão real. Produção e
+mudanças visuais suspensas. Sem gasto adicional em modelos.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    gh pr checks
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q -o addopts='' tests/test_luna_*54.py tests/test_owner_replay54.py tests/test_agenda_coordinates54.py
+
+## CP10 · regressões de histórico, comparação e desistência
+
+CP9 868a11d0ab2fc94472b028b06c32165201065841 conferido. A integração
+reprovou quatro casos. Reprodução local em histórico e desistência,
+quatro falhas em dez antes da correção, dez aprovados depois, sem
+editar os testes afetados. [Evidências e riscos](../evidence/54/inteligencia.md).
+Treze casos adicionais. Ruff aprovado. Repetir a integração inteira no
+SHA novo. Verificar resultados no PR 57 sem promover a revisão. Nenhuma
+mudança na interface ou na instalação. Respeitar D33 e D37.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    gh pr checks 57
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=<porta_descartável> PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q -o addopts='' tests/test_agenda_history53.py tests/test_agenda_retire53.py tests/test_luna_provenance54.py

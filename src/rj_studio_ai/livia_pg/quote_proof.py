@@ -17,7 +17,7 @@ from .money import (
 )
 
 
-def _index(sources):
+def _index(sources, *, qualified=False):
     """Resolve only unambiguous published IDs, including cross-service variant IDs."""
     lookup = {}
     for key, item in sources.items():
@@ -40,6 +40,10 @@ def _index(sources):
             options = [(service, 0, False)]
         elif price.kind == "variant":
             options = [(v.id, v.cents, False) for v in price.variants]
+            if qualified:
+                # A qualified identifier disambiguates a variant across services.
+                # It still needs the same active publication and validated price.
+                options.extend((f"{service}:{v.id}", v.cents, False) for v in price.variants)
             options.append((service, min(v.cents for v in price.variants), True))
         else:
             continue

@@ -160,6 +160,11 @@ class ChannelDesk:
         )
         if result.get("status") == "approved":
             details.update(status="approved", focus=crm52.pointers(result.get("focus")))
+            # CRM rechecks delivery, identity and publication before restoring a basket.
+            if result.get("quote"):
+                details["quote"] = result["quote"]
+                if result.get("estimate_revision"):
+                    details["estimate_revision"] = result["estimate_revision"]
         with self._connect() as db:
             if binding := crm_leads.bind_quote(db, inbound, result):
                 details["quote_binding"] = binding

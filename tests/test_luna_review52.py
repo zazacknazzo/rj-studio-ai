@@ -479,7 +479,8 @@ def test_absence_of_effect_and_claim_of_completed_operation_are_distinct():
 
 def test_unused_calculation_is_neither_a_spoken_price_nor_an_obligation():
     plan = reading("De manhã ou mais tarde?", groups=[["iris", "verb"]])
-    row, _ = run(plan, vote("customer", "prices", claims=[("price", "prices")]))
+    # A tool reference is not a claim that a price was spoken.
+    row, _ = run(plan, vote("customer", "prices"))
     assert row["final"] == plan["message"] and not row.get("quote")
     assert row["evidence"]["prices"][0]["total_cents"] == 20000
     row, _ = run(plan, vote("customer"))

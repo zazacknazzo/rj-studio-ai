@@ -4,7 +4,7 @@ import json
 import os
 import re
 from collections import Counter
-from contextlib import AsyncExitStack, ExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -115,7 +115,10 @@ class CompanyGate:
                 return generator.is_configured()
 
             def infer(inner, wire, remaining_budget):
-                with self.lock:
+                # Channel before company, as in the turn fence. Release both
+                # before waiting on the personal provider.
+                lock = journal.lock if owner_session.personal(settings) else nullcontext()
+                with lock, self.lock:
                     if not self.permitted() or self.private_test:
                         raise GenerationFailure("channel_disabled")
                     if owner_session.personal(settings):

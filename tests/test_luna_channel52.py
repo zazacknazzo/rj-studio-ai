@@ -148,6 +148,7 @@ def test_external_composition(salon, monkeypatch):
     assert [m["role"] for m in author[1:]] == ["user", "assistant", "user"]
     assert author[-2]["content"] == lab.sent[0]["text"]["body"]
     context = json.loads(author[0]["content"])
+    assert context["baskets"] == {"@0": IDS}
     assert {i["service"] for i in context["care_context"]["interests"]} == set(IDS)
     ask(lab, "pras duas mesmo", "Sim, pras duas. De manhã ou à tarde?", refs=["h0", "h2"])
     ask(lab, "depois do almoço, umas 14", "Posso pedir à equipe que confira as duas às 14h?")

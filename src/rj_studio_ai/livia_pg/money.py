@@ -1,6 +1,7 @@
 """BRL literals and monetary spans. No customer-intent or service classifier."""
 
 import re
+import unicodedata
 from typing import NamedTuple
 
 from .crm_values import _plain
@@ -34,6 +35,9 @@ _VALUES = {
 _WORD = "(?:" + "|".join(_VALUES) + ")"
 _WORDS = rf"\b{_WORD}(?:\s+(?:e\s+)?{_WORD}){{0,10}}\b"
 _VALUE = re.compile(rf"(?:{_NUMBER.pattern}|{_WORDS})")
+_UNSUPPORTED_SCALE = re.compile(r"\s+(?:milh|bilh|trilh)(?:ao|oes)\b")
+_CENTAVOS = re.compile(r"\s*centavos?\b")
+_BRL_SUFFIX = re.compile(r"\s+brl\b(?!\s*\d)")
 _REAIS = re.compile(r"\s*(?:reais|real)\b")
 _CHANGE = re.compile(rf"\s+e\s+({_WORDS}|\d{{1,2}})\s+centavos?\b")
 _PRICE = re.compile(
@@ -45,6 +49,26 @@ _UNIT = re.compile(
 )
 _RATE = re.compile(r"\s*(?:%|por cento\b(?! e ))")
 _INSTALLMENTS = re.compile(r"\b(\d+)\s*x\b")
+
+
+# Explicit monetary units, never exchange rates or a classifier of customer intent.
+_OTHER_CURRENCY = (
+    r"(?:usd|eur|gbp|chf|cad|aud|nzd|jpy|cny|hkd|ars|uyu|pyg|clp|cop|mxn|pen|bob|"
+    r"krw|inr|rub|zar|sek|nok|dkk|aed|btc|us\$|c\$|dolar(?:es)?|dollars?|euros?|"
+    r"libras?|pesos?|ienes?|francos?|yuan(?:s)?|bitcoins?)"
+)
+_OTHER_BEFORE = re.compile(rf"\b{_OTHER_CURRENCY}$")
+_OTHER_AFTER = re.compile(rf"{_OTHER_CURRENCY}(?!\w)")
+
+
+def _other_currency(before, after):
+    before, after = before.rstrip(), after.lstrip()
+    return bool(
+        (before and unicodedata.category(before[-1]) == "Sc")
+        or (after and unicodedata.category(after[0]) == "Sc")
+        or _OTHER_BEFORE.search(before)
+        or _OTHER_AFTER.match(after)
+    )
 
 
 def installments(text):
@@ -130,6 +154,7 @@ def money(text, *, explicit=False):
     """Return positions in display order. A malformed explicit value invalidates all proof."""
     text = _plain(text)
     result = []
+    suffixes = set()
     through = 0
     for value in _VALUE.finditer(text):
         if value.start() < through:
@@ -147,13 +172,58 @@ def money(text, *, explicit=False):
             r"(?:R\$|\bBRL\b)\s*$", text[max(0, value.start() - 12) : value.start()], re.I
         )
         start = value.start() - (len(prefix[0]) if prefix else 0)
+        if prefix and start in suffixes:
+            return None  # a single unit cannot qualify two separate values
         unit = _REAIS.match(text, value.end())
+        if explicit and not unit and (suffix := _BRL_SUFFIX.match(text, value.end())):
+            suffixes.add(suffix.end() - 3)
+            unit = suffix
         end = unit.end() if unit else value.end()
         before = text[max(0, start - 48) : start]
-        if (prefix or unit) and re.search(r"\d[,.]$", before):
+        # Never validate the mantissa alone as a BRL amount. Mixed scales are
+        # unsupported, and the unit of a standalone fractional amount is cents.
+        if (
+            explicit
+            and (scale := _UNSUPPORTED_SCALE.match(text, value.end()))
+            and (prefix or re.match(r"\s+(?:de\s+)?reais\b", text[scale.end() :]))
+        ):
             return None
+        cents_unit = _CENTAVOS.match(text, value.end()) if explicit else None
+        if (prefix or unit or cents_unit) and re.search(r"\d[,.]$", before):
+            return None
+        if explicit and (prefix or unit or cents_unit):
+            left, right = before, text[end:]
+            if cents_unit:
+                left = left.removesuffix(" e ")
+                right = text[cents_unit.end() :].lstrip().removeprefix("de ")
+            if _other_currency(left, right):
+                if cents_unit and not prefix:
+                    continue
+                return None
+            # A unary minus cannot attest a positive price. A hyphen between
+            # two complete amounts may delimit a range, checked by the caller.
+            dash = before.endswith(("-", "–"))
+            if before.rstrip().endswith("−") or (
+                dash and not (result and text[result[-1].end : start].strip() in {"-", "–"})
+            ):
+                return None
+        if cents_unit:
+            if prefix or (value[1] and (value[2] or len(value[1]) > 2)):
+                return None
+            try:
+                fraction = _cardinal(value[0])
+            except ValueError:
+                return None
+            if fraction >= 100:
+                return None
+            result.append(Amount(start, cents_unit.end(), fraction))
+            through = cents_unit.end()
+            continue
         if not (prefix or unit):
             if explicit:
+                # A foreign major unit can also own the fractional suffix.
+                if _other_currency(before, "") and (change := _CHANGE.match(text, end)):
+                    through = change.end()
                 continue
             range_end = result and text[result[-1].end : start].strip() in {"a", "ate", "-"}
             if (
@@ -198,11 +268,16 @@ def money(text, *, explicit=False):
                     return None
                 cents += fraction
                 end = change.end()
+                if explicit and _other_currency("", text[end:].lstrip().removeprefix("de ")):
+                    return None
         except ValueError:
             return None
         result.append(Amount(start, end, cents))
         through = end
-    if any(not any(m.start == mark.start() for m in result) for mark in _BRL.finditer(text)):
+    if any(
+        mark.start() not in suffixes and not any(m.start == mark.start() for m in result)
+        for mark in _BRL.finditer(text)
+    ):
         return None
     if explicit:
         return result
@@ -237,6 +312,9 @@ def source_amounts(text):
         before, after = normalized[: token.start()].rstrip(), normalized[token.end() :].lstrip()
         if (
             re.search(r"(?:\d[.,]|[+−–/:€£$-])$", before)
+            or _other_currency(before, after)
+            or _CENTAVOS.match(after)
+            or _UNSUPPORTED_SCALE.match(normalized, token.end())
             or after.startswith(("%", "/", ":", "²", "³"))
             or _UNIT.match(after)
             or _RATE.match(after)

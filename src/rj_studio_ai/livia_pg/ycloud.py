@@ -316,16 +316,16 @@ def supports_audit(store, remote=None):
             remote = store.witness.command("status")
         except OutboundOutcomeUnknown:
             return False
-    return (
-        (
-            not owner_session.personal(store.settings)
-            or (
+    if owner_session.personal(store.settings):
+        with store.journal.lock:
+            if not (
                 owner_session.current(store)
                 and store.owner_window.matches(remote)
                 and pilot.matches(store.settings, store.journal.scope, remote)
-            )
-        )
-        and remote.get("purpose_version") == 1
+            ):
+                return False
+    return (
+        remote.get("purpose_version") == 1
         and remote.get("active") is True
         and remote.get("revoked") is False
         and (remote.get("policy") or {}).get("id") == store.witness.policy_id

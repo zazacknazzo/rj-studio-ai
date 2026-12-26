@@ -279,6 +279,11 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
         )
 
     def active(self, *, manual=False):
+        lock = self.journal.lock if owner_session.personal(self.settings) else nullcontext()
+        with lock:
+            return self._active_snapshot(manual)
+
+    def _active_snapshot(self, manual):
         if owner_session.personal(self.settings) and (manual or not owner_session.current(self)):
             return False
         if not manual and getattr(self.journal, "manual_only", False):

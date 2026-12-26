@@ -1,6 +1,7 @@
 """Reserve exactly one Responses request in both ledgers of a continuous channel."""
 
 import json
+from contextlib import nullcontext
 
 from .generation import GenerationFailure
 from .waha_monthly_budget import MODEL
@@ -95,9 +96,10 @@ def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
         from .livia_pg.pilot import draft_authority
 
         draft = draft_authority.get()
-        with gate.lock:
-            from .livia_pg.owner_session import current, personal
+        from .livia_pg.owner_session import current, personal
 
+        lock = journal.lock if personal(settings) else nullcontext()
+        with lock, gate.lock:
             if not gate.permitted() or (
                 personal(settings) and not current(accounting.witness.pilot_store)
             ):
