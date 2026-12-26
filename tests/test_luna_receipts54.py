@@ -99,7 +99,9 @@ def test_private_owner_keeps_both_decisions_without_plaintext(monkeypatch):
     )
     issue = "A pessoa mudou de ideia."
     result = dict(
-        reading=dict(agenda=dict(op="book", consent="private message")),
+        reading=dict(agenda=dict(op="book", consent="private message", name="Test Person")),
+        identity_source="current",
+        identity_on_file=False,
         audit=vote("customer", issue=issue, authorized=False),
         reaudit=vote("customer"),
         effects_denied=True,
@@ -107,8 +109,11 @@ def test_private_owner_keeps_both_decisions_without_plaintext(monkeypatch):
     )
     sealed = live_diagnosis.protect(store, 9, result)
     raw = live_diagnosis.box(store, 9).decrypt(b64decode(sealed))
-    assert b"private message" not in raw
+    assert b"private message" not in raw and b"Test Person" not in raw
     decision = json.loads(raw)
+    assert decision["identity"] == dict(
+        source="current", on_file=False, bound_to_action=True, reconciled=None, refused=False
+    )
     assert decision["op"] == "book" and decision["effects_denied"]
     assert decision["audit"]["issue"] == issue
     assert not decision["audit"]["authorized"] and decision["reaudit"]["approved"]
