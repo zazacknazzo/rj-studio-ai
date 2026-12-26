@@ -107,7 +107,9 @@ não pode alterar o retorno dessa oportunidade nem afirmar que o registrou.
 condition guarda somente condição impeditiva pendente.
 query identifica uma consulta. Sobre item já reservado, não abre nova oportunidade.
 Use interest ou choose para nova demanda, inclusive do mesmo serviço. Na troca,
-withdraw só do que saiu, replace do novo. objection só se ela objetou ao preço.
+withdraw encerra interesse no serviço que saiu, replace identifica o novo.
+Adiar a data ou desistir do horário não encerra por si o interesse no serviço
+nem solicita contato. objection só se ela objetou ao preço.
 callback só se pediu contato para si agora, com when no formato AAAA-MM-DD local
 para o dia entendido. Uma atualização autorizada de retorno inclui o dia e serviço
 vigentes. value é a preferência opcional de hora local HH:MM da cliente ou null.

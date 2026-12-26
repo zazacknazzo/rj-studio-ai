@@ -39,3 +39,23 @@ A revisão comercial apontou enumerações de etapas, reiteradas justificativas 
 O cálculo da composição selecionada acompanha a criação da reserva mesmo se o autor não repetir o pedido de orçamento. Não se recalcula automaticamente uma visita antiga. O recibo não é uma oferta de vaga. Mantida a exigência de comprovação de preços e de veto a vagas inventadas. A reatribuição de origem só usa uma fala da cliente já citada pelo autor, única, dentro do prazo e com revisão de titularidade. A auditoria discrimina pergunta geral, dúvida de autorização e solicitação de envio à equipe. A voz revisada busca usar o intervalo da visita e o objetivo da cliente. Preservados rascunhos e proteções do catálogo.
 
 Uma tentativa intermediária deixou passar até a auditoria um serviço não publicado. A regressão foi revertida mantendo a contraprova original. Seleção local de Luna com 639 aprovações e 114 casos condicionais fora desta execução. CI e reteste real pendentes. O ambiente instalado segue preservado.
+
+## CP14 reprovado · bd9e4a1
+
+| Lote real | Jornadas | Turnos processados / previstos | Entradas + reentregas | Autor (leitura + continuação) | Auditor | Mediana / P95 em s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CP12 | 3 | 5 / 12 | 6 + 2 | 6 + 4 | 8 | 10,9 / 17,2 |
+| CP13 | 10 | 33 / 43 | 39 + 8 | 36 + 20 | 54 | 11,3 / 21,0 |
+| CP14 | 15 | 58 / 62 | 66 + 9 | 63 + 38 | 98 | 10,5 / 18,7 |
+
+Tempos do processamento local, inclusive reprocessamento e simulação de reentrega, sem esperar a janela de agrupamento. Interrupções injetadas na fronteira da inferência, sem medir o instante de recepção pelo provedor. Cinco substituições no CP14. Dos 58 turnos, 55 chegaram à saída simulada e três ficaram retidos. 199 chamadas com 765.649 tokens de entrada e 57.866 de saída. Reserva de R$ 20,785152 e custo estimado de R$ 1,322832. Acumulado de 327 chamadas, R$ 34,154496 reservados e R$ 2,150136 estimados. Sem consumo da reserva de validação independente ou da pessoal.
+
+Conferências independentes das requisições, leituras autenticadas, recibos e entregas. As duas jornadas dirigidas de pé, mão e corte com identificação em minúsculas chegaram ao painel. Houve nove criações e uma remarcação sem duplicidade. Uma busca com horário adequado foi recusada por também conter alternativas. O cancelamento de uma reserva não avançou porque o modelo tentou executar sem opção entregue. A remarcação ocorreu, mas a mensagem foi retida por confundir transferência e cancelamento. Outra reserva sobreviveu à interrupção e foi comunicada. A despedida posterior foi retida por confusão entre reserva confirmada e confirmação de presença.
+
+Avaliação cega de agente sobre as conversas misturadas. Duas das 13 primeiras passaram na experiência visível, depois nove das 15 no CP14. Isso não aprova a operação. Um adiamento encerrou indevidamente dois interesses no CRM. Outros problemas foram exposição de instruções de publicação, oferta indevida de intermediação para terceiro, dúvida artificial sobre simultaneidade e promessa de consulta sem resultado. Uma pergunta técnica expressamente solicitada criou uma única tarefa. O caso sem autorização não abriu tarefa.
+
+## CP15 · correções em validação
+
+Uma objeção à amplitude da consulta preserva somente a evidência de vagas públicas, se autorizada. Qualquer oferta ainda exige outra revisão e validação da agenda. Nenhuma escrita é recuperada do plano recusado. O contrato distingue as capacidades por beneficiário, a consulta prévia ao cancelamento, o estado da reserva e a transferência de horário. Adiar não implica recusa do serviço. Mantida a separação entre voz do autor e verificação do auditor. O diagnóstico individual cifrado inclui motivo da falha e tipo de operação alegada.
+
+Amostra independente preparada antes do congelamento, ainda fechada. SHA-256 do arquivo privado d426343abe045b75ff35331b69c748440343bff8e175bd2e66b7d8d468b7046f. Os ensaios até aqui são de desenvolvimento e não substituem a prova de generalização.

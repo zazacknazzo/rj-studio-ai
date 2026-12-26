@@ -930,9 +930,12 @@ class CaptureTurn:
             completed = "reschedule" if action.get("id") else "book"
         else:
             completed = "cancel" if current["status"] == "cancelled" else "confirm"
-        receipt = dict(id=current["id"], version=current["version"], completed=completed)
+        receipt = self.make_receipt(current, completed)
         self.view = saved
         return self.remember(self.proof(receipt), receipt=receipt)
+
+    def make_receipt(self, current, completed):
+        return dict(id=current["id"], version=current["version"], completed=completed)
 
     def retry(self, action, alternatives):
         if not alternatives:

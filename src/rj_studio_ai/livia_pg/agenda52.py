@@ -338,9 +338,40 @@ class _Calendar(CaptureTurn):
 
     def visits(self):
         return [
-            dict(id=_ref(v), day=v["day"], stages=self._stages(v["items"]), status=v["status"])
+            dict(
+                id=_ref(v),
+                day=v["day"],
+                stages=self._stages(v["items"]),
+                finish=_clock(v["end"]),
+                status=v["status"],
+            )
             for v in self.future
         ]
+
+    def make_receipt(self, current, completed):
+        receipt = super().make_receipt(current, completed)
+        if completed == "reschedule":
+            # Only the immediately preceding, owner-scoped version proves a transfer.
+            for old in self.future:
+                if (
+                    old["id"] == current["id"]
+                    and old["version"] + 1 == current["version"]
+                    and (old["day"], old["start"]) != (current["day"], current["start"])
+                ):
+                    receipt["replaced_slot"] = dict(
+                        day=old["day"], start=_clock(old["start"]), finish=_clock(old["end"])
+                    )
+                    break
+        return receipt
+
+    def details(self, visit):
+        return dict(super().details(visit), status=visit["status"], finish=_clock(visit["end"]))
+
+    def proof(self, receipt):
+        proof = super().proof(receipt)
+        if proof.get("completed") == "reschedule" and "replaced_slot" in receipt:
+            proof["replaced_slot"] = receipt["replaced_slot"]
+        return proof
 
     def valid(self, state):
         if self.person != state.get("subject_id") or state.get("owner") != self.owner():
@@ -428,10 +459,9 @@ class _Calendar(CaptureTurn):
         proof = self.proof(row[0])
         if proof.get("kind") != "receipt":
             return None
+        keys = ("completed", "visit", "cancelled", "status", "finish", "replaced_slot")
         return dict(
-            completed=proof["completed"],
-            visit=proof["visit"],
-            cancelled=proof["cancelled"],
+            **{key: proof[key] for key in keys if key in proof},
             delivery_confirmed=row[2],
             receipt_reported=row[2] and row[3] == "true",
         )
@@ -533,7 +563,9 @@ class _Calendar(CaptureTurn):
             ):
                 return reject(dict(kind="scope"))
             entries = {option["id"]: dict(public=option, command=cmd)}
-            return self.keep(dict(kind="check", options=[option]), entries, renew=True)
+            return self.keep(
+                dict(kind="check", options=[option], requires_acceptance=True), entries, renew=True
+            )
         if not request.day:
             return dict(kind="missing_day")
         if error := _validate_day(request, self.today):
@@ -695,6 +727,17 @@ class _Calendar(CaptureTurn):
     def commit(self, request, body):
         from . import crm52
 
+        if (
+            request.op in {"cancel", "confirm"}
+            and request.offer is None
+            and request.visit
+            and request.condition is None
+        ):
+            # An appointment reference permits a lookup only. A missing offer
+            # never substitutes for delivery and a separate acceptance.
+            return self.read(
+                request.model_copy(update=dict(op="check_" + request.op, consent=None))
+            )
         entry = self.delivered().get(request.offer)
         if not entry:
             return dict(kind="expired")

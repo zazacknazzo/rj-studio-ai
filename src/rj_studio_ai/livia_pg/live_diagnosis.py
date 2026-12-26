@@ -41,6 +41,9 @@ def protect(store, inbound, result):
             "effects_denied": bool(result.get("effects_denied")),
             "proof": proof.get("kind"),
             "completed": proof.get("completed"),
+            "reported": result.get("receipt_reported"),
+            "failure": result.get("failure"),
+            "validation": result.get("validation"),
             "identity": {
                 "on_file": result.get("identity_on_file"),
                 "source": result.get("identity_source"),
@@ -54,7 +57,15 @@ def protect(store, inbound, result):
             vote = result.get(stage) or {}
             detail[stage] = {
                 key: vote.get(key)
-                for key in ("approved", "authorized", "coherent", "contact", "issue")
+                for key in (
+                    "approved",
+                    "authorized",
+                    "coherent",
+                    "contact",
+                    "suspend",
+                    "issue",
+                    "booking_claim",
+                )
             }
         return b64encode(box(store, inbound).encrypt(json.dumps(detail).encode())).decode()
     if not enabled(store):

@@ -281,3 +281,18 @@ Reversão por cópia independente sob pausa, sem mexer na instalação anterior.
 
     git fetch origin && git rev-parse HEAD '@{u}'
     PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_outcome54.py tests/test_luna_source54.py tests/test_luna_owner_voice54.py
+
+## CP15 · consulta, estado e transferência
+
+CP14 conferido em bd9e4a110e4fe57fc7d1380ebd90a6715f1bd504. Reprovado em
+15 jornadas. [Evidências e limites](../orquestracao/homologacao-54.md).
+A opção de presença ou cancelamento exige entrega e aceite. Busca mais ampla
+não permite qualquer alteração. O recibo distingue visita transferida e
+cancelamento. Seleção local de Luna com 647 aprovações e 114 condicionais
+fora da execução. Status e coordenadas com 22 aprovações incluindo PostgreSQL.
+Ruff passou. Retestar o mesmo conjunto no canal isolado e conferir o CRM
+inclusive sem reserva. Verificar CI e auditoria independente antes de congelar.
+Recuperação em cópia separada sem repetir eventos. Instalação anterior intacta.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    LIVIA_PG_PORT=<porta_descartável> LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_status54.py tests/test_luna_scope54.py tests/test_luna_recovery54.py
