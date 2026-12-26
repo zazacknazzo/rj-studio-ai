@@ -2,9 +2,13 @@
 
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)
 
-**Prioridade atual · [#54](https://github.com/zazacknazzo/rj-studio-ai/issues/54).** [Agenda em produção para os funcionários e teste pessoal pelo WhatsApp](producao-agenda-whatsapp.md). A missão foi publicada para o executor. O pedido do proprietário é que a Agenda avance enquanto ele avalia os dois Lunas pelo próprio telefone. Manter CRM e agenda de teste separados dos compromissos do RJ. Conferir a [D34](decisoes.md) e o [escopo operacional](operacao.md#missão-54).
+**Prioridade da [#54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [D37](decisoes.md).** Apenas inteligência e testes. Aguardar nova autorização para avançar com a produção e preservar a interface. O Salon Soft permanece oficial. [Limites operacionais](operacao.md#missão-54).
 
-**Base verificada em 26/12.** [CP19 da #53](#revisão-de-aa1eea8) no PR #50. A #54 começa com o teste privado e a preparação do serviço remoto em paralelo. A publicação no GitHub não ativou nenhum canal, servidor, convite ou transferência. Até a virada supervisionada, o Salon Soft é a única agenda oficial. Sem atendimento automático às clientes por esta missão.
+## Inteligência e testes
+
+O CP7 da #54 foi instalado no ensaio pessoal, isolado dos registros do salão. Houve uma entrega ao único destinatário autorizado, com texto e destino conferidos, e duas entradas seguintes suprimidas. Falta a confirmação da experiência no aparelho. Quatro chamadas conciliadas, nenhum envio a outro número e nenhuma visita criada. Confirmadas a pausa local e a remota. A autorização da sessão foi retirada. Não repetir as mensagens nem renovar a janela.
+
+O [PR #57](https://github.com/zazacknazzo/rj-studio-ai/pull/57) deriva de 79acc44 e mantém as mudanças fora da versão instalada. O [CP8](https://github.com/zazacknazzo/rj-studio-ai/commit/8d61b45e27ff39e5a579e562b6674a68f3bf1d6a) protege a autorização durante a releitura do diário. Foi possível reproduzir uma pausa semelhante, sem demonstrar a causa histórica. O [CP9](https://github.com/zazacknazzo/rj-studio-ai/commit/868a11d0ab2fc94472b028b06c32165201065841) reforça a memória das cotações entregues, os cálculos, o alvo e o comprovante das operações. Conferir as [contraprovas](https://github.com/zazacknazzo/rj-studio-ai/blob/868a11d0ab2fc94472b028b06c32165201065841/docs/evidence/54/inteligencia.md) e a [CI da revisão](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51988023751). Os testes novos usam retornos programados dos Lunas. Sem aceite de naturalidade ou habilitação para clientes.
 
 **Exportação do Salon Soft · 26/12.** O proprietário confirmou que a exportação está disponível. Falta [conferir em privado](agenda-equipe.md) o formato e a cobertura das visitas futuras e dos bloqueios por profissional. A confirmação não autoriza a migração.
 

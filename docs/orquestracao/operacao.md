@@ -13,6 +13,8 @@
 
 ## Missão 54
 
+**Vigência da [D37](decisoes.md).** Produção e alterações de interface suspensas. A D36 abaixo é histórica. Não executar compras, configurações externas ou transição. A sessão do CP7 terminou com uma entrega conferida e duas entradas suprimidas. Pausa confirmada no diário e na autoridade, sem acertos de IA pendentes. A autorização local da janela foi retirada. Não há autorização para outra sessão, gasto de laboratório ou atendimento a clientes. [Inteligência e testes](estado.md#inteligência-e-testes).
+
 [Ordem do proprietário](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [Especificação de execução](producao-agenda-whatsapp.md) · [D34](decisoes.md). Objetivo de produção para a Agenda manual e teste real apenas para o proprietário em paralelo. O canal de avaliação não pode ler ou modificar os dados operacionais da equipe. Preservar a separação entre origem dos dados, autorização de gasto, sessão do titular e autorização de envio.
 
 - **WhatsApp.** Iniciar em pausa. Provar exclusividade do destinatário e público geral desligado nos dois sentidos. Usar um único emissor por número e a autoridade válida. Se não houver isolamento, manter o atendimento humano do salão e o teste desativado até resolver. Informar como abrir, pausar e confirmar recebimento. [Procedimento anterior](https://github.com/zazacknazzo/rj-studio-ai/blob/aa1eea88c310f29729e4650577b78293840e14d9/docs/operations/corte-34.md) e [critérios da #54](producao-agenda-whatsapp.md#a2-provar-o-alcance-antes-da-primeira-resposta).

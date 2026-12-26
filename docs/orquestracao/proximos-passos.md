@@ -1,12 +1,12 @@
 # Da V2 em homologação à operação do RJ Studio
 
-[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D36](decisoes.md) · [Riscos e controles](operacao.md)
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D37](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Prioridade · [#54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [Especificação de execução](producao-agenda-whatsapp.md).** Retomar no [CP7](estado.md#revisão-de-79acc44). Ver [limites da D36](operacao.md#missão-54). Identificação e cobrança dependem do titular.
+**Prioridade · [D37](decisoes.md) · [#54](producao-agenda-whatsapp.md).** Trabalhar somente em inteligência e testes. Preservar a interface e a instalação. [Estado](estado.md#inteligência-e-testes).
 
-1. **Teste pessoal.** Conferir o estado efetivo antes de repetir qualquer etapa da [manutenção em pausa](https://github.com/zazacknazzo/rj-studio-ai/blob/79acc44ab2cb21b56592061e74f4951eb4f69f51/docs/operations/canal54.md). Conferir instalação, tarifa e saldo. Preservar o vínculo ao titular. Não recriar uma sessão em curso. Confrontar a fala aprovada com o recibo, o telefone e a reserva fictícia. Fechar e conciliar.
-2. **Equipe em paralelo.** Finalizar a identificação e a cobrança no escopo aprovado, verificar o [artefato](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51982981226) e instalar a Agenda privada em ensaio. Validar o [acesso](https://github.com/zazacknazzo/rj-studio-ai/blob/79acc44ab2cb21b56592061e74f4951eb4f69f51/docs/operations/acesso54.md) em celular físico e computador sem o Mac, e-mail, perfis, concorrência, alarme e restauração fora do servidor. Confirmar equipe e catálogo em ambiente privado.
-3. **Virada.** Confirmar formato vazio de exportação ou lançamento assistido, responsáveis e limites de interrupção. Aplicar o [roteiro de conferência e retorno](https://github.com/zazacknazzo/rj-studio-ai/blob/79acc44ab2cb21b56592061e74f4951eb4f69f51/docs/evidence/54/turno.md#procedimento-de-corte-e-retorno-da-agenda-oficial) quando houver autorização. Exigir janela aprovada e uma única agenda gravável.
+1. Conferir SHA, jobs, falhas e [contraprovas](https://github.com/zazacknazzo/rj-studio-ai/blob/868a11d0ab2fc94472b028b06c32165201065841/docs/evidence/54/inteligencia.md) do [PR #57](https://github.com/zazacknazzo/rj-studio-ai/pull/57). Retestar em cópia descartável. Examinar o efeito final em ficha e visita além da resposta. Manter a liberdade do primeiro Luna e a verificação factual do segundo.
+2. Manter pausado o WhatsApp. Não reaproveitar mensagens, janela, saldos ou autorização da sessão já encerrada. Um novo ensaio no telefone precisa de confirmação própria.
+3. Aguardar orientação sobre a interface e nova autorização de produção. Manter suspensos contratação, provisionamento, convites, migração e corte. O Salon Soft segue oficial.
 
 ### Referência de homologação
 
