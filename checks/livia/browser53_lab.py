@@ -271,3 +271,52 @@ def test_complement_and_booking(live_lab, lab):
     expect(next_visit).to_have_attribute("href", "#agenda/visita/" + visit)
     expect(next_visit).to_contain_text("Pedicure")
     expect(next_visit).to_contain_text("17:00")
+
+
+def test_manual_reply_and_unconfirmed_delivery(live_lab, lab, monkeypatch):
+    page, pump, _ = live_lab
+    page.click("#activate")
+    lab.plan = reading("Posso conferir com a equipe.", agenda=None)
+    page.fill("#msg", "Me conta mais sobre os atendimentos.")
+    page.click("#send")
+    expect(page.locator("#chat")).to_contain_text(lab.plan["message"])
+    expect(page.locator("#new")).to_be_enabled()
+    before = len(lab.calls)
+    page.fill("#msg", "Ainda estou escrevendo.")
+    page.evaluate("""async () => {
+        const {request} = await import('/ui.js');
+        for (const action of ['take','manual']) {
+            const chat = (await request('state')).chats[0];
+            await request("action",{action, id:chat.id, review:chat.review,
+                operation:crypto.randomUUID().replaceAll('-',''),
+                text:action==='take'?null:'Aqui é a Lia, já vou te ajudar.'});
+        }
+    }""")
+    page.click("#refresh")
+    expect(page.locator("#chat .team")).to_contain_text("Aqui é a Lia")
+    expect(page.locator("#effects")).to_contain_text("Recepção assumiu")
+    expect(page.locator("#msg")).to_have_value("Ainda estou escrevendo.")
+    assert before == len(lab.calls)
+    snap(page, "manual")
+    from rj_studio_ai.livia_local.company_store import CompanyCapture
+    from rj_studio_ai.providers.base import OutboundOutcomeUnknown
+
+    def interrupt(self, message, *, timeout_seconds):
+        raise OutboundOutcomeUnknown("ambiguous_capture")
+
+    monkeypatch.setattr(CompanyCapture, "send", interrupt)
+    page.click("#new")
+    lab.calls.clear()
+    lab.plan = reading("Consigo te ajudar.", agenda=None)
+    page.fill("#msg", "Tenho uma dúvida.")
+    page.click("#send")
+    expect(page.locator("#chat")).to_contain_text("Entrega incerta", timeout=15000)
+    expect(page.locator("#chat")).not_to_contain_text(lab.plan["message"])
+    expect(page.locator("#trace")).to_contain_text("Entrega incerta")
+    expect(page.locator("#chat .team")).to_have_count(0)
+    expect(page.locator("#effects")).not_to_contain_text("Recepção assumiu")
+    with pump.store._connect() as db:
+        assert db.execute(
+            "SELECT count(*) FROM outbound_deliveries WHERE state='unknown'"
+        ).fetchone() == (1,)
+    snap(page, "incerteza")

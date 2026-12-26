@@ -207,7 +207,11 @@ def access(sha):
         return private_read(Path(private_read(LOCAL / "test-key-path")))
 
     return InteractiveAccess(
-        private_read(LOCAL / "company"), OPERATOR, key, limit_brl=policy["limit_brl"]
+        private_read(LOCAL / "company"),
+        OPERATOR,
+        key,
+        limit_brl=policy["limit_brl"],
+        expires_at=expiry,
     )
 
 

@@ -214,3 +214,27 @@ final, os pareceres e as pendências. Sem revisão comercial ou aceite humano.
     git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py
     LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py
+
+## CP11 · sessão pessoal e inspeção da recepção
+
+Ponta anterior 9722fa8053b8cc5e76a6206eba0e1943613782cf, 0/0,
+[CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51897258734).
+Antes de abrir H, uma inspeção adversarial do laboratório encontrou falhas
+de autorização na repetição de ingresso, na recusa e no vencimento.
+[Reprodução e resultados](../evidence/53/laboratorio.md). 12 casos de
+compatibilidade com PG e quatro provas de laboratório no Chrome. Todas
+essas provas usaram respostas programadas. H continua inédita, com o mesmo
+limite de 192 chamadas. Nenhum débito pessoal durante a preparação.
+Ruff e diff conferidos. A revisão não troca o contrato das duas IAs ou
+o banco da instalação. Atualizar a cópia local sem recriar a empresa.
+
+Congelar e identificar no PR a revisão instalada e a usada pelo avaliador.
+Atualizar resultados, falhas, data, saldo, testes ignorados e os três
+pareceres no próprio PR. Não usar o resultado de outro commit como aceite.
+Sem uso da amostra D, contato ou liberação comercial.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py
+    LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py

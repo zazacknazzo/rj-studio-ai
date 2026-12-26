@@ -155,3 +155,14 @@ hora exata pedida. Venda, reserva e consulta continuam separadas.
 Não há nova chamada, autorização de contato ou mudança de esquema.
 Para recuar, desconectar a captura e manter o balcão no banco atual.
 Preservar saldos, tarefas e recibos antes de qualquer troca de versão.
+
+## Sessão pessoal
+
+O ingresso aceito e o prazo vigente governam o processamento. O mesmo
+bloqueio protege verificação, ingresso e vinculação da operação à sessão.
+Revogar por identificador ao tratar um conflito poderia interromper um turno
+já autorizado em outra aba. Preservar a tentativa original também nesse caso.
+A consulta de inspeção não ativa o modelo e separa a fala humana da entrega
+automática. A releitura tem o custo de consultar o histórico daquela conversa.
+O botão de atualização e a volta do foco permitem conferir edições sem
+enviar mensagens. Conta vencida mantém o acesso à rotina manual.

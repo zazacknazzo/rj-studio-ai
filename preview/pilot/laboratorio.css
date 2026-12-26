@@ -374,3 +374,14 @@ dialog h2 {
   background: var(--green);
   color: white;
 }
+
+aside > .row {
+  flex-wrap: wrap;
+}
+#refresh {
+  font-size: 14px;
+}
+.bubble.team {
+  background: #fff2da;
+  border: 1px solid #ebdabe;
+}

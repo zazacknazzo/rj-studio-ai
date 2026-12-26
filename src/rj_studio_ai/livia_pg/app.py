@@ -835,6 +835,11 @@ def create_app(
             return present(store, member, store.view())
 
     def action_view(store, member, command, data):
+        # access() holds the processing lock through validation and ingestion.
+        # Only arm an accepted inbound. A replay or stale command cannot alter
+        # the original turn's permission or opt a second session into charges.
+        if store.interactive and command.action == "customer":
+            store.interactive.admit(member["session"], command.operation)
         if captured_agenda and command.action == "customer":
             with store._connect() as db:
                 data["opened"] = db.execute(
@@ -857,7 +862,7 @@ def create_app(
                 raise HTTPException(409)
             try:
                 if store.interactive and command.action == "customer":
-                    store.interactive.admit(
+                    store.interactive.check_admission(
                         store,
                         member,
                         identity._token(request),
@@ -911,10 +916,8 @@ def create_app(
                     return action_view(
                         store, member, command, assist.execute(store, member, command, now)
                     )
-                return present(store, member, execute(store, command, now))
+                return action_view(store, member, command, execute(store, command, now))
             except ValueError:
-                if store.interactive:
-                    store.interactive.pending.discard(command.operation)
                 raise HTTPException(409) from None
 
     @app.post("/api/automation")

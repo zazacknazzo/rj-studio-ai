@@ -24,7 +24,7 @@ MAX_ATTEMPTS = CAP_MICROBRL // RESERVE_MICROBRL
 
 
 class InteractiveAccess:
-    def __init__(self, company, operator, key_reader, *, limit_brl=1):
+    def __init__(self, company, operator, key_reader, *, limit_brl=1, expires_at=None):
         # Local composition only. Changing the ceiling never clears earlier reservations.
         if type(limit_brl) is not int or not 1 <= limit_brl <= 10:
             raise ValueError("private_limit")
@@ -33,17 +33,30 @@ class InteractiveAccess:
         self.company = company
         self.operator = operator
         self.key_reader = key_reader
-        self.session = None
+        self.expires_at = expires_at
+        self._session = None
         self.pending = set()
 
+    @property
+    def valid(self):
+        return self.expires_at is None or datetime.now(UTC) < self.expires_at
+
+    @property
+    def session(self):
+        return self._session if self.valid else None
+
     def remaining(self, store):
+        if not self.valid:
+            return 0
         with store._connect() as db:
             free = db.execute("SELECT simulated FROM private_usage").fetchone()[0]
         return max(0, min(store.settings.limit, self.max_attempts + free) - store.used)
 
-    def admit(self, store, member, session, operation, confirmed):
+    def check_admission(self, store, member, session, operation, confirmed):
+        # A failed or repeated request must never consume another turn's permission.
         if (
             store.channel != "simulation-" + self.company
+            or operation in self.pending
             or member["email"] != self.operator
             or member["company"] != self.company
             or member["role"] != "operator"
@@ -52,7 +65,9 @@ class InteractiveAccess:
             or (session != self.session and not confirmed)
         ):
             raise ValueError("interactive_authorization_required")
-        self.session = session
+
+    def admit(self, session, operation):
+        self._session = session
         self.pending.add(operation)
 
     def can_generate(self, store, message):

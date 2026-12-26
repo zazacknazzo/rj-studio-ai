@@ -67,3 +67,33 @@ o PostgreSQL local descartável e recusa a porta do laboratório pessoal.
 Não executa o atalho do proprietário, não abre seu banco e não mede
 naturalidade. O celular é emulado. A reabertura por atalho e a comparação
 com os dois Lunas reais exigem evidências próprias.
+
+## Admissão e intervenção da recepção
+
+A revisão independente do laboratório encontrou três problemas na autorização.
+Uma mensagem rejeitada por revisão antiga ativava uma sessão. Repetir uma
+requisição em andamento removia a permissão da operação original. Uma janela
+aberta não refletia o vencimento de um limite individual menor que o tarifário.
+As [três contraprovas](../../../tests/test_agenda_admission53.py) falharam
+em 18,83 s no estado anterior. O novo caminho verifica a permissão antes da
+entrada e só ativa a sessão depois do ingresso aceito sob o mesmo bloqueio.
+Uma falha não descarta operações de outros pedidos. O saldo disponível cai
+para zero no vencimento. A chave continua restrita ao provedor de teste.
+
+Com PostgreSQL isolado e adaptador programado, passaram 12 casos em 54,49 s
+e a repetição das três contraprovas em 26,05 s. Não houve inferência real.
+O atalho de conversa requer a autorização vigente. Após o prazo, a equipe
+pode reabrir a Agenda manual e consultar Conversas.
+
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda_admission53.py tests/test_pg_product.py::test_interactive_requires_explicit_session_and_keeps_attempts tests/test_pg_turn.py tests/test_agenda_chat.py::test_provider_boundary_natural_dialogue
+
+O ensaio complementar do Chrome usa uma sessão isolada e comandos da mesa
+pela API autenticada. A [mensagem da recepção](ux/lab-manual.png) aparece
+com autoria própria após a tomada da conversa. A releitura preserva o
+rascunho em edição e não consome inferência. Em outra cliente, uma
+[entrega incerta](ux/lab-incerteza.png) não exibe a resposta como recebida.
+A tentativa inicial de alterar uma entrega aceita diretamente por SQL
+foi recusada no banco de teste. A prova final injeta a falha na captura
+e lê o resultado no banco. As quatro provas do laboratório passaram em
+38,42 s. O teste de intervenção usa a mesma sessão de gerência. A disputa
+entre dois usuários tem prova separada no [ensaio da Agenda](ux.md).

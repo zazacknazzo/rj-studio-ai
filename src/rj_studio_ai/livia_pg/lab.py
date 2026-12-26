@@ -55,6 +55,30 @@ def inspect(store, ref):
                     failure=row.get("failure"),
                 )
             )
+        # Manual replies belong to the conversation, not the Luna's proposal.
+        # Match the last preceding inbound without leaking another chat or
+        # presenting human activity as an automatic delivery receipt.
+        by_id = {t["id"]: t for t in observations}
+        for inbound, body in db.execute(
+            """SELECT (SELECT max(m.id) FROM messages m
+                   WHERE m.conversation_id=h.conversation_id AND m.direction='inbound'
+                     AND m.created_at::timestamptz<=h.received_at::timestamptz),h.body
+               FROM human_message_context h JOIN conversation_operation_ids i USING(conversation_id)
+               WHERE i.opaque_id=? AND h.channel_id=? AND h.provider=?
+                 AND NOT EXISTS (SELECT 1 FROM outbound_deliveries d
+                      WHERE d.provider=h.provider AND d.provider_channel_id=h.channel_id
+                        AND d.provider_message_id=h.provider_message_id)
+               ORDER BY h.received_at::timestamptz,h.id""",
+            (ref, store.channel, store.batching_provider),
+        ):
+            if inbound in by_id:
+                by_id[inbound].setdefault("team", []).append(body)
+        taken = db.execute(
+            """SELECT 1 FROM conversation_automation_controls a
+               JOIN conversation_operation_ids i USING(conversation_id)
+               WHERE i.opaque_id=? AND a.paused=1""",
+            (ref,),
+        ).fetchone()
         pending = db.execute(
             """SELECT desired_service, preferred_day, preferred_time,professional_preference
                FROM appointment_intakes JOIN conversation_operation_ids USING(conversation_id)
@@ -71,6 +95,8 @@ def inspect(store, ref):
         ]
         return dict(
             turns=observations,
+            taken=bool(taken),
+            memory_names={f["id"]: f["name"] for f in crm.fields(db) if f["visibility"] == "care"},
             tasks=[
                 dict(
                     kind=t["kind"],
@@ -131,7 +157,7 @@ def install(app, access):
                     detail = inspect(store, form.conversation)
                 return dict(
                     revision=getattr(store, "lab_revision", None),
-                    model="gpt-6-luna" if cap else None,
+                    model="gpt-6-luna" if cap and cap.valid else None,
                     remaining=cap.remaining(store) if cap else 0,
                     limit=cap.limit_brl if cap else 0,
                     reserved=(store.used - simulated) * RESERVE_MICROBRL,

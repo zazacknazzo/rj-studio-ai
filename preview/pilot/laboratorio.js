@@ -18,7 +18,10 @@ const stage = {
 };
 const labels = {
   review: "Revisão da equipe",
-  approved: "Auditada",
+  approved: "Aguardando a captura…",
+  unknown: "Entrega incerta · confira antes de reenviar",
+  failed: "Resposta não entregue · confira a agenda",
+  cancelled: "Envio cancelado",
   budget: "Limite atingido",
   technical: "Falha técnica",
   timeout: "Prazo encerrado",
@@ -131,12 +134,13 @@ function inspect() {
       )
     : "";
   const mem = Object.entries(state.memory || {})
-    .map(([k, v]) => card(k, typeof v === "string" ? v : JSON.stringify(v)))
+    .map(([k, v]) => card(state.memory_names?.[k] || k, typeof v === "string" ? v : JSON.stringify(v)))
     .join("");
   const tasks = (state.tasks || []).map((t) =>
     card(t.reason, t.action, t.owner?.split("@")[0] || "Equipe"),
   ).join("");
   el("effects").innerHTML =
+    (state.taken ? card("Recepção assumiu", "A Lívia está em pausa nesta conversa.") : "") +
     (tasks ? group("Pendências", tasks) : "") +
     group(
       "Oportunidades",
@@ -186,7 +190,11 @@ function inspect() {
     panel("Nova auditoria", t.reaudit) +
     panel("Chamadas e limites", t.stages) +
     panel("Falha", t.failure);
-  if (!busy && t.status === "review")
+  if (!busy && t.delivery === "unknown")
+    notify("A entrega precisa de conferência na recepção. Não repita a operação.");
+  else if (!busy && state.taken)
+    notify("Recepção no atendimento. Atualize para conferir novas respostas.");
+  else if (!busy && t.status === "review")
     notify(
       "A resposta ficou retida. Confira o resultado da agenda antes de retomar.",
     );
@@ -230,6 +238,7 @@ function render() {
     el("authority").value = current.external ? "external" : "internal";
   el("authority").disabled = busy || !!current;
   el("history").disabled = el("new").disabled = busy;
+  el("refresh").disabled = busy || !ref;
   const log = el("chat"),
     external = el("authority").value === "external";
   const intro = external
@@ -255,8 +264,11 @@ function render() {
               safe(t.reply) +
               "</button>"
             : "<small>" +
-              safe(labels[t.status] || "Aguardando a captura…") +
-              "</small>"),
+              safe(labels[t.delivery] || labels[t.status] || "Aguardando a captura…") +
+              "</small>") +
+          (t.team || []).map((message) =>
+            '<div class="bubble team"><small>Recepção</small>' + safe(message) + "</div>"
+          ).join(""),
       )
       .join("") ||
     '<div class="empty"><div class="eyebrow">TESTE PRIVADO · SEM WHATSAPP</div><h2>Converse como cliente</h2><p>Escolha o modo de agenda e escreva livremente. Use somente dados fictícios.</p><p>' +
@@ -302,9 +314,29 @@ function failed() {
   );
   el("new").disabled = el("history").disabled = false;
 }
+async function refresh() {
+  if (!ref || busy || sending || el("refresh").disabled) return;
+  const chat = ref, ticket = sequence;
+  el("refresh").disabled = true;
+  try {
+    const fresh = await request("inspection", { conversation: chat });
+    if (ticket === sequence && ref === chat && !busy && !sending) {
+      state = fresh;
+      render();
+    }
+  } catch {
+    if (ticket === sequence && ref === chat && !busy)
+      notify("Não foi possível atualizar. Confira a conexão e tente de novo.");
+  } finally {
+    el("refresh").disabled = busy || !ref;
+  }
+}
+el("refresh").onclick = refresh;
+window.addEventListener("focus", refresh);
 el("authority").onchange = () => render();
 async function switchTo(id) {
   if (busy) return;
+  sequence++;
   busy = true;
   ref = id;
   selected = null;
@@ -339,6 +371,7 @@ document.querySelector("form").onsubmit = async (e) => {
   if (!confirmed) return;
   const ticket = ++sequence;
   busy = sending = true;
+  el("msg").value = "";
   selected = null;
   render();
   try {
@@ -352,7 +385,6 @@ document.querySelector("form").onsubmit = async (e) => {
       external_request: !ref && el("authority").value === "external",
     });
     ref = result.opened;
-    if (el("msg").value.trim() === text) el("msg").value = "";
     sending = false;
     el("msg").focus();
     for (let n = 0; n < 90; n++) {
@@ -382,7 +414,10 @@ document.querySelector("form").onsubmit = async (e) => {
     }
     if (ticket === sequence) failed();
   } catch {
-    if (ticket === sequence) failed();
+    if (ticket === sequence) {
+      if (sending && !el("msg").value) el("msg").value = text;
+      failed();
+    }
   }
 };
 if (signedIn)
