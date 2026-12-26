@@ -770,6 +770,9 @@ class CaptureTurn:
         )
 
     def context(self):
+        return self._previous_delivery(self.inbound)
+
+    def _previous_delivery(self, inbound):
         # Only the immediately preceding inbound counts. A pause, takeover,
         # unpublished reply, CRM relink or catalog change invalidates its authority.
         row = self.db.execute(
@@ -802,7 +805,7 @@ class CaptureTurn:
                   WHERE r.provider=z.provider AND r.provider_message_id=z.provider_message_id
                   AND r.channel_id=z.recipient_address AND r.customer_address=a.recipient_address
                   AND r.message_occurred_at::timestamptz > a.accepted_at::timestamptz)))))""",
-            (self.inbound, self.store.revision, self.store.profile.version),
+            (inbound, self.store.revision, self.store.profile.version),
         ).fetchone()
         if not row or row[0].get("owner") != self.owner():
             return {}, None

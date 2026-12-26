@@ -3,6 +3,8 @@
 No language inference in the store. Event and GUIDE also load without PostgreSQL.
 """
 
+import re
+import unicodedata
 from collections import defaultdict
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, time, timedelta
@@ -113,8 +115,12 @@ Uma preferência não bloqueia o pedido e não agenda envio. Uma exigência que
 impeça contato sem garantia de horário fica em condition. Se incerto, use uncertain.
 Recusa ou iniciativa de procurar o salão
 é refuse, independente do interesse. service null para contato geral.
-introduction usa o nome completo declarado pela titular em value. Se a origem
-é anterior, value_source aponta a fala dela. A identificação não autoriza ações.
+Fora de events, em introduction, vincule o nome completo que a própria titular
+declarou. value é a grafia dela e value_source é customer ou a fala anterior
+que contém esse nome. Em pedido de reserva sem nome na ficha, examine também as
+mensagens agrupadas e o histórico visível. Se não há declaração segura, use null.
+Nunca use nome de acompanhante, de profissional, de citação ou de exemplo.
+Identificar a pessoa não dá permissão para reservar.
 Só registre em preference uma orientação duradoura expressa. Decisões circunstanciais,
 prioridades, hipóteses e orçamentos ficam no diálogo. Exceção em temporary, field para campo
 configurado. Use field = chave do assunto de care_context, nova chave breve ou ID do campo.
@@ -457,11 +463,17 @@ def valid_name(value):
     )
 
 
-def contains_name(text, value):
-    """Check a selected literal as a whole, without assigning it to a speaker."""
-    import re
+def name_key(value):
+    """Ignore case and horizontal spacing, retaining accents and message boundaries."""
+    return re.sub(r"[ \t]+", " ", unicodedata.normalize("NFC", value).casefold()).strip()
 
-    return valid_name(value) and bool(re.search(r"(?<!\w)" + re.escape(value) + r"(?!\w)", text))
+
+def contains_name(text, value):
+    """Check only the name already selected by the author, never find a name."""
+    if not valid_name(value):
+        return False
+    token = re.escape(name_key(value))
+    return bool(re.search(r"(?<![\w'’‐‑-])" + token + r"(?![\w'’‐‑-])", name_key(text)))
 
 
 def current_declaration(stamp):
@@ -486,10 +498,15 @@ def named(event, reference=None):
 
 def _name(db, batch, events, reference=None):
     """A signed primary contact can be labelled, never re-linked by utterance."""
-    from . import crm
-    from .crm_values import _plain
-
-    names = {e.value.strip() for e in events if named(e, reference)}
+    names = set()
+    for e in events:
+        if e.kind != "introduction" or e.subject != "self" or e.condition is not None:
+            continue
+        if not valid_name(e.value):
+            continue  # Partial self-introductions cannot label a contact.
+        if not named(e, reference):
+            return False
+        names.add(e.value.strip())
     if not names:
         return True
     current = db.execute(
@@ -498,23 +515,28 @@ def _name(db, batch, events, reference=None):
         AND body->>'conversation'=?""",
         (batch.customer, batch.opaque, batch.customer, batch.opaque),
     ).fetchone()
-    if len(names) > 1 or (current[0] and _plain(current[0]) != _plain(next(iter(names)))):
+    if current is None:
+        return False
+    if len(names) > 1 or (current[0] and name_key(current[0]) != name_key(next(iter(names)))):
+        from . import crm
+
         profile = crm._profile(db, batch.customer)
         profile.update(identityReview=True, version=profile.get("version", 0) + 1)
         crm._put_profile(db, batch.customer, profile)
         db.execute("UPDATE agenda_control SET revision=revision+1")
         return False
     if not current[0]:
-        db.execute(
+        saved = db.execute(
             """UPDATE crm_contacts SET name=?,declared_at=?,version=version+1
-            WHERE id=? AND conversation=? AND name=''""",
+            WHERE id=? AND conversation=? AND name='' RETURNING id""",
             (
                 names.pop(),
                 datetime.fromisoformat(reference["declared_at"]) if reference else batch.now,
                 batch.customer,
                 batch.opaque,
             ),
-        )
+        ).fetchone()
+        return bool(saved and saved[0] == batch.customer)
     return True
 
 
@@ -979,9 +1001,12 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
             row.update(status="superseded", final=None)
             return
     if approved and not _name(db, batch, events, row.get("verified_introduction")):
+        row["identity_reconciled"] = False
         crm_turn.finish(db, inbound, dict(identity_review=True, pending=True))
         row.update(status="review", final=None)
         return
+    if approved and any(named(e, row.get("verified_introduction")) for e in events):
+        row["identity_reconciled"] = True
     proof = (row.get("evidence") or {}).get("agenda_proof") or {}
     booked = set()
     if proof.get("completed") in ("book", "reschedule") and proof.get("saved"):

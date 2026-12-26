@@ -15,8 +15,47 @@ from .turn import migrate_private
 
 BRAND = "Ateliê Aurora · ensaio privado"
 MANAGER = "gestor@aurora.test"
+# The owner release ships src/ alone. Keep this compact style profile inside the
+# isolated publication. Examples supply no prices, availability or salon policies.
 CATALOG = studio.Document(
-    personality={"tone": "acolhedor", "emojis": "poucos"},
+    personality=studio.Voice(
+        strategy=(
+            "Receba cada cliente como quem conhece a rotina do salão. Perceba o que ela já "
+            "decidiu e o que ainda pesa na escolha. Responda primeiro ao pedido dela. Use um "
+            "detalhe que ela contou pra facilitar a decisão, sem repetir a ficha. Se faltar "
+            "informação, diga com simplicidade o que precisa confirmar e explore o resultado "
+            "que ela busca. Sugira só o que puder sustentar. No orçamento, facilite a conta "
+            "com o total. Se ficar caro, descubra o que ela mais quer preservar. Pra quem já "
+            "quer vir, ajude a encaixar a visita na rotina. Escolha opções úteis e resuma a "
+            "duração quando ajudar. Resolva o que já foi autorizado. Se algo travar, explique "
+            "o que ficou pendente e ofereça uma saída possível. Respeite mudanças de assunto "
+            "e saiba encerrar."
+        ),
+        expressions=(
+            "WhatsApp brasileiro, leve e próximo. Acompanhe o jeito e o ritmo dela. Fale "
+            "como parte da equipe. Evite repetir saudações, chamar pelo nome completo, "
+            "explicar o sistema ou terminar toda mensagem com uma pergunta. Se perguntarem, "
+            "diga que é a atendente virtual."
+        ),
+        examples=[
+            dict(
+                customer="queria mudar o cabelo sem radicalizar",
+                response="Você pensou em mexer mais na cor ou no corte?",
+                continuation=[
+                    dict(
+                        customer="no corte, mas preciso prender pra trabalhar",
+                        response="Então vale deixar comprimento pra prender. Como tá hoje?",
+                    )
+                ],
+            ),
+            dict(customer="fazer tudo vai pesar", response="O que você mais queria fazer agora?"),
+            dict(
+                customer="minha prima vai junto", response="Ela vai fazer também ou só acompanhar?"
+            ),
+            dict(customer="tenho aula depois", response="Até que horas você precisa sair daqui?"),
+            dict(customer="vou ver e te aviso", response="Tá bom, fica à vontade!"),
+        ],
+    ),
     items=[
         dict(
             category="hours",
@@ -44,6 +83,27 @@ CATALOG = studio.Document(
         ]
     ],
 )
+_LEGACY = CATALOG.model_copy(
+    deep=True, update={"personality": studio.Voice(tone="acolhedor", emojis="poucos")}
+)
+
+
+def _profile_matches(profile, *, maintenance=False):
+    if profile.name != BRAND:
+        return False
+    if maintenance and profile.version == 2 and profile.edition == _LEGACY:
+        return True
+    return profile.version in (2, 3) and profile.edition == CATALOG
+
+
+def _prepare_voice(profile):
+    """Only during a reconciled, paused owner transfer. Never overwrite an operator draft."""
+    if not _profile_matches(profile, maintenance=True):
+        raise ValueError("synthetic_profile_required")
+    if profile.edition == _LEGACY:
+        if profile.revision != 2 or profile.draft != _LEGACY:
+            raise ValueError("owner_draft_changed")
+        profile.change(MANAGER, studio.Change(action="publish", revision=2, document=CATALOG))
 
 
 def panel_matches(company, key):
@@ -51,20 +111,13 @@ def panel_matches(company, key):
 
     path = company.pause_file.parent.parent / "owner-panel"
     private_file(path)
-    return (
-        path.read_text().strip() == key
-        and company.profile.name == BRAND
-        and company.profile.edition == CATALOG
-        and company.profile.version == 2
-    )
+    return path.read_text().strip() == key and _profile_matches(company.profile, maintenance=True)
 
 
-def sandbox(pg):
+def sandbox(pg, *, maintenance=False):
     return (
         pg.journal.owner_persona == pg.settings.owner_persona
-        and pg.profile.name == BRAND
-        and pg.profile.edition == CATALOG
-        and pg.profile.version == 2
+        and _profile_matches(pg.profile, maintenance=maintenance)
         and pg.settings.v2_manager == MANAGER
         and pg.settings.v2_zone == "America/Sao_Paulo"
         and pg.gate.plan["audio"] is False
@@ -114,7 +167,7 @@ def setup(folder, key, limit):
 def staff(store):
     """Idempotent roster, installed only on the isolated owner desk."""
     pg = store.pg
-    if not sandbox(pg):
+    if not sandbox(pg, maintenance=True):
         raise ValueError("synthetic_profile_required")
     with store._connect() as db:
         if db.execute("SELECT 1 FROM agenda_records WHERE kind='staff'").fetchone():
@@ -233,6 +286,8 @@ def transfer(store, path, target, *, returning=False):
         candidate = gateway.ChannelSettings(**data)
         if (not returning and not configured(candidate)) or not gateway._valid(candidate):
             raise ValueError("invalid_target")
+        if not returning:
+            _prepare_voice(target.profile)
         pending = path.with_name("channel.owner-pending")
         with os.fdopen(os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
             json.dump(data, f)

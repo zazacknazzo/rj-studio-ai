@@ -102,10 +102,16 @@ a ficha já resolve a identificação. Não peça o nome de novo sem conflito re
 Após a consulta, result.needs_name considera também a identificação desta mensagem.
 Numa autorização atual inequívoca, use a operação correspondente. Repetir uma oferta
 ou registrar uma escolha no CRM não executa a operação. O servidor usa a identidade
-vinculada ou a declaração da titular indicada em introduction.
+vinculada ou o campo introduction da leitura. Ao reservar, se a titular já deu
+o nome completo e ele ainda falta na ficha, preencha esse campo no mesmo turno.
 offers reúne as opções entregues e ainda válidas da mesma consulta, mesmo que a
 última fala tenha retomado só parte delas. last_shown indica esse último subconjunto.
+prior_display indica o último conjunto não vazio exibido antes de uma fala sem
+opções. É contexto de apresentação, nunca seleção, prioridade nem consentimento.
 O histórico resolve a referência. A simples retomada não renova autorização.
+Em agenda.unanswered estão as mensagens desta sequência que chegaram antes de
+customer e ficaram sem resposta por interrupção. Interprete o conjunto uma vez,
+incluindo ressalvas e correções, sem presumir que a cliente quer reservar.
 pending_name identifica a opção já autorizada que aguarda só a identificação.
 A confirmação atual desse nome pela própria titular pode completar a mesma reserva,
 sem mudar o que foi autorizado. Uma escolha de preferência
@@ -258,6 +264,43 @@ def _spread(results):
 class _Calendar(CaptureTurn):
     """Reuse ownership, delivery, receipt and agenda transactions. Never call consult()."""
 
+    def context(self):
+        """Recheck the actual delivery before an uninterrupted chain of supersessions."""
+        self.unanswered = []
+        state, expires = super().context()
+        if state or not getattr(self.store, "channel", None):
+            return state, expires
+        anchor = self.inbound
+        stamps = []
+        # Each link was recorded under a still-owned lease, before any tool effect.
+        # A missing link, handback, expired offer or independent turn ends the chain.
+        for _ in range(8):
+            link = self.db.execute(
+                """SELECT d.inbound,m.created_at::timestamptz
+                FROM messages n JOIN messages m ON m.conversation_id=n.conversation_id
+                JOIN agenda_dialog d ON d.inbound=m.id
+                JOIN message_processing p ON p.inbound_message_id=m.id
+                JOIN message_processing q ON q.inbound_message_id=n.id
+                WHERE n.id=? AND m.id<n.id AND n.provider='ycloud'
+                AND d.control=? AND d.published=? AND d.expires>clock_timestamp()
+                AND d.state->>'interrupted_by'=n.id::text AND d.state->>'subject_id'=?
+                AND p.state='suppressed' AND p.automation_revision=q.automation_revision
+                AND NOT EXISTS (SELECT 1 FROM messages o WHERE o.in_reply_to_message_id=m.id)
+                ORDER BY m.id DESC LIMIT 1""",
+                (anchor, self.store.revision, self.store.profile.version, self.person),
+            ).fetchone()
+            if not link:
+                break
+            anchor, stamp = link
+            stamps.append(stamp)
+            state, expires = self._previous_delivery(anchor)
+            if state:
+                if not state.get("options52") or state.get("receipt"):
+                    break
+                self.unanswered = list(reversed(stamps))
+                return state, expires
+        return {}, None
+
     def retry(self, action, alternatives):
         # An unverified alternative is not an offer. A subsequent slots call binds a new one.
         return dict(kind="conflict", alternatives=[])
@@ -389,6 +432,11 @@ class _Calendar(CaptureTurn):
             receipt_reported=row[2] and row[3] == "true",
         )
 
+    def prior_display(self, offered):
+        # Never turn the remainder of a partially withdrawn set into a singleton.
+        prior = self.previous.get("shown") or self.previous.get("prior_display") or []
+        return prior if all(key in offered for key in prior) else []
+
     def public(self):
         from . import crm52
 
@@ -411,6 +459,7 @@ class _Calendar(CaptureTurn):
             team=self.team(),
             visits=self.visits(),
             offers=[entry["public"] for entry in offered.values()],
+            prior_display=([] if self.previous.get("shown") else self.prior_display(offered)),
             last_shown=[key for key in self.previous.get("shown", []) if key in offered],
             pending_name=next((key for key, e in offered.items() if e.get("pending_name")), None),
             retained=bool(self.previous.get("retained")),
@@ -425,6 +474,9 @@ class _Calendar(CaptureTurn):
             shown=shown or [],
             retained=retained or [],
             offer_order=list(entries) if retained else [],
+            prior_display=(
+                self.prior_display(entries) if retained and not shown and not renew else []
+            ),
             versions=self.versions([entry["command"] for entry in entries.values()]),
         )
 
@@ -638,7 +690,6 @@ class _Calendar(CaptureTurn):
 
     def commit(self, request, body):
         from . import crm52
-        from .crm_values import _plain
 
         entry = self.delivered().get(request.offer)
         if not entry:
@@ -696,7 +747,7 @@ class _Calendar(CaptureTurn):
                     )
                 )
                 or name
-                and _plain(name) != _plain(value)
+                and crm52.name_key(name) != crm52.name_key(value)
             ):
                 return dict(kind="identity_review")
             name = value
@@ -747,7 +798,11 @@ def context(store, claim):
         return dict(kind="external")
     try:
         with store.journal.lock, store._connect() as db:
-            return _Calendar(store, db, claim.inbound_message_id).public()
+            cal = _Calendar(store, db, claim.inbound_message_id)
+            facts = cal.public()
+            if cal.unanswered:
+                facts["_unanswered"] = cal.unanswered
+            return facts
     except (HTTPException, ValueError):
         return dict(kind="unavailable")
 
@@ -755,6 +810,54 @@ def context(store, claim):
 def _state(db, inbound):
     saved = db.execute("SELECT state FROM agenda_dialog WHERE inbound=?", (inbound,)).fetchone()
     return saved[0] if saved else None
+
+
+def interrupted(store, db, inbound):
+    """Link only the very next signed message. Never copy a plan, name or authorization."""
+    from .desk import occurrence
+
+    prior = _state(db, inbound)
+    if prior is not None and (
+        "receipt" in prior
+        or not any(e.get("pending_name") for e in prior.get("options52", {}).values())
+    ):
+        return  # A completed action has its own recovery path. Never replay it.
+    successor = db.execute(
+        """SELECT n.id FROM messages m JOIN messages n ON m.conversation_id=n.conversation_id
+        WHERE m.id=? AND n.direction='inbound' AND n.id>coalesce(
+            (SELECT max(member_id) FROM waha_message_batches WHERE leader_id=m.id),m.id)
+        ORDER BY n.id LIMIT 1""",
+        (inbound,),
+    ).fetchone()
+    if not successor or not occurrence(db, successor[0]):
+        return
+    members = db.execute(
+        "SELECT member_id FROM waha_message_batches WHERE leader_id=?", (inbound,)
+    ).fetchall()
+    if not all(occurrence(db, key) for (key,) in (members or [(inbound,)])):
+        return
+    if not db.execute(
+        """SELECT 1 FROM crm_turns a JOIN crm_turns b ON a.customer=b.customer
+        AND a.conversation=b.conversation AND a.fingerprint=b.fingerprint
+        WHERE a.inbound=? AND b.inbound=? AND a.result IS NULL AND b.result IS NULL
+        AND a.publication=b.publication AND a.publication=?""",
+        (inbound, successor[0], store.profile.version),
+    ).fetchone():
+        return
+    cal = _Calendar(store, db, inbound)
+    if not cal.expires or not cal.delivered():
+        return
+    marker = dict(subject_id=cal.person, interrupted_by=successor[0])
+    if prior is None:
+        cal.remember(None, continue_offer=True, **marker)
+    else:
+        # A request for a name interrupted before delivery proves no choice.
+        # Replace only that unsent state. The earlier delivery must pass again.
+        db.execute(
+            """UPDATE agenda_dialog SET state=?::jsonb WHERE inbound=? AND control=?
+            AND published=? AND state=?::jsonb AND state->'receipt' IS NULL""",
+            (json.dumps(marker), inbound, store.revision, store.profile.version, json.dumps(prior)),
+        )
 
 
 def execute(store, claim, message, current, request, *, approved=False, token=None):

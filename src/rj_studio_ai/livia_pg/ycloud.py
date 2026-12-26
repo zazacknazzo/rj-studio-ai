@@ -256,7 +256,9 @@ class SealedChannel:
 _correction = ContextVar("pending_correction", default=None)
 
 
-def current_turn(store, claim, message, version, *, reserved=False, allow_initial=False):
+def current_turn(
+    store, claim, message, version, *, reserved=False, allow_initial=False, interrupted=False
+):
     from .recovery import installation_matches
 
     journal = store.journal
@@ -293,9 +295,9 @@ def current_turn(store, claim, message, version, *, reserved=False, allow_initia
                         "AND p.state='processing' AND p.owner_token=? AND p.lease_expires_at>? "
                         "AND coalesce(h.active,0)=0 AND coalesce(a.paused,0)=0 "
                         "AND p.automation_revision=coalesce(a.revision,0) "
-                        "AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.conversation_id=c.id "
+                        "AND (EXISTS (SELECT 1 FROM messages n WHERE n.conversation_id=c.id "
                         "AND n.direction='inbound' AND n.id>coalesce((SELECT max(member_id) "
-                        "FROM waha_message_batches WHERE leader_id=m.id),m.id))",
+                        "FROM waha_message_batches WHERE leader_id=m.id),m.id))) = (?=1)",
                         (
                             claim.inbound_message_id,
                             message.provider_message_id,
@@ -303,6 +305,7 @@ def current_turn(store, claim, message, version, *, reserved=False, allow_initia
                             message.customer_address,
                             claim.owner_token,
                             datetime.now(UTC).isoformat(),
+                            int(interrupted),
                         ),
                     ).fetchone()
                 )
@@ -515,10 +518,30 @@ class ChannelResponder(MessageResponder):
                 store, claim, message, snapshot["id"], reserved=reserved, allow_initial=True
             )
 
-        if claim.attempt_count != 1 or not claim.owner_token or not eligible(False):
-            return self._hold(claim)
-        reason = required(message.body)
         desk = getattr(store.pg, "desk", None)
+
+        def link_interruption(token=None):
+            if (
+                desk
+                and desk.own_agenda
+                and interpret.mode() == "contextual"
+                and current_turn(
+                    store, claim, message, snapshot["id"], interrupted=True, allow_initial=True
+                )
+            ):
+                from . import agenda52, memory
+
+                with store._connect() as db:
+                    if memory.unchanged(db, token):
+                        agenda52.interrupted(desk, db, claim.inbound_message_id)
+
+        if claim.attempt_count != 1 or not claim.owner_token:
+            return self._hold(claim)
+        if not eligible(False):
+            with store.journal.lock, store.pg.fence():
+                link_interruption()
+                return self._hold(claim)
+        reason = required(message.body)
         if desk and desk.own_agenda and reason == HandoffReason.APPOINTMENT_CHANGE:
             from rj_studio_ai.livia_persona import LiviaPersona
 
@@ -565,6 +588,7 @@ class ChannelResponder(MessageResponder):
         self._record_metric(claim, metric, deadline)
         with store.journal.lock, store.pg.fence():
             if not eligible(False):
+                link_interruption(result.get("care_snapshot"))
                 return self._hold(claim)
             if deadline.work_budget() <= 0:
                 result.update(status="timeout", final=None)
