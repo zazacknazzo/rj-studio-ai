@@ -48,6 +48,7 @@ def build(
     profile.apply(
         dict(
             active=5,
+            draft=doc.model_dump(),
             revision=8,
             versions=[dict(version=5, at="2026-12-01", document=doc.model_dump())],
         )

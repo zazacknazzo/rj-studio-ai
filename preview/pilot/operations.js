@@ -26,7 +26,8 @@ export function operate() {
   let warning = "";
   const drafts = { customer: "", manual: "" };
 
-  const pages = {
+  let agenda;
+  const standardPages = {
     inicio: "Início",
     conversas: "Conversas",
     pendencias: "Pendências",
@@ -36,6 +37,7 @@ export function operate() {
     conexoes: "Conexões",
     mais: "Mais",
   };
+  let pages = standardPages;
   const secondary = ["servicos", "conhecimento", "personalidade", "conexoes"];
   let chats = [];
   let mode = "loading";
@@ -441,7 +443,12 @@ export function operate() {
     const focus = document.activeElement;
     const editing = focus instanceof HTMLTextAreaElement;
     const [path, id] = location.hash.slice(1).split("/");
-    const key = Object.hasOwn(pages, path) ? path : "inicio";
+    const key = snapshot?.restricted
+      ? "agenda"
+      : Object.hasOwn(pages, path)
+        ? path
+        : "inicio";
+    if (key !== "agenda") agenda?.leave();
     if (integrated() && ["conversas", "pendencias"].includes(key)) {
       location.replace(destination(key));
       return;
@@ -473,6 +480,22 @@ export function operate() {
       `<b>${safe(snapshot.company)}</b>${icon("usuarios")}`;
     document.title =
       (current?.name || pages[key]) + " · Lívia · " + snapshot.company;
+    if (key === "agenda") {
+      if (!agenda) {
+        main.innerHTML = '<p role="status">Abrindo agenda…</p>';
+        import("./agenda.js")
+          .then((module) => {
+            agenda ??= module.calendar(() => chats);
+            if (route() === "agenda" || snapshot.restricted) agenda.open();
+          })
+          .catch(
+            () =>
+              (main.innerHTML =
+                '<p role="alert">Agenda indisponível. <a href="/">Recarregar</a></p>'),
+          );
+      } else agenda.open();
+      return;
+    }
     if (route() === "conta") {
       history.replaceState(null, "", "/#inicio");
       document.querySelector(".demo").click();
@@ -873,6 +896,14 @@ export function operate() {
 
   function adopt({ observedAt, ...data }) {
     updated = observedAt;
+    if (data.agenda) {
+      pages = data.restricted
+        ? { agenda: "Agenda" }
+        : { inicio: "Início", agenda: "Agenda", ...standardPages };
+      document.body.classList.add("agenda-enabled");
+      if (!location.hash || data.restricted)
+        history.replaceState(null, "", "/#agenda");
+    }
     snapshot = data;
     chats = data.chats;
   }

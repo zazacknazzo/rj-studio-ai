@@ -15,6 +15,10 @@ class Simulator(MeteredModel):
         if wire.get("text", {}).get("format", {}).get("name") == "factual_audit":
             sample = json.loads(wire["input"][0]["content"])
             evidence = sample["evidence"]
+            if getattr(self.store, "agenda_demo", False) and "agenda_proof" in evidence["sources"]:
+                from .agenda_chat_double import audit
+
+                return self.response(json.dumps(audit(sample)))
             # Script the second turn's first audit as a rejection. No semantic check.
             reject = len(sample["history"]) == 2 and self.first_proposal
             claims = []
@@ -39,6 +43,12 @@ class Simulator(MeteredModel):
                 )
             )
         if "service_tier" in wire and wire["instructions"].startswith("Você é Lívia. Escreva só"):
+            if getattr(self.store, "agenda_demo", False) and "text" not in wire:
+                from .agenda_chat_double import answer
+
+                data = wire["instructions"].split("\nBase para consulta privada\n", 1)[1]
+                facts = json.loads(data.split("\n", 1)[0])["sources"]
+                return self.response(answer(facts["agenda_proof"]))
 
             def reply(text):
                 return self.response(json.dumps(dict(message=text, pedido=None)))

@@ -223,6 +223,10 @@ class StudioResponder(MessageResponder):
             return self._generator.infer(wire, deadline.work_budget())
 
         reason = required(message.body)
+        scheduled = getattr(store, "agenda_demo", False) and not draft
+        if scheduled and reason == HandoffReason.APPOINTMENT_CHANGE:
+            # Keep stop, risk and intervention policies ahead of any scheduling tool.
+            reason = LiviaPersona().required_handoff_reason(message.body)
         source = "real" if store.interactive else "simulation"
         row = dict(
             source=source,
@@ -251,13 +255,21 @@ class StudioResponder(MessageResponder):
                 else:
                     context = self._build_context(claim, message, deadline)
                 if context.knowledge_version == version:
-                    row = run_turn(
-                        **inputs(snapshot, context, message, store.channel),
-                        source=source,
-                        intake=True,
-                        call=call,
-                        current=current,
-                    )
+                    kwargs = inputs(snapshot, context, message, store.channel)
+                    if scheduled:
+                        from .agenda_chat import prepare
+
+                        proof = prepare(store, claim, message, current)
+                        if proof:
+                            kwargs["facts"]["agenda_proof"] = proof
+                    if not scheduled or proof:
+                        row = run_turn(
+                            **kwargs,
+                            source=source,
+                            intake=not scheduled,
+                            call=call,
+                            current=current,
+                        )
             except ConversationContextTooLarge:
                 row["status"] = "context"
         with store.journal.lock, store._connect() as db:
