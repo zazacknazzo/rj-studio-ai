@@ -127,3 +127,31 @@ em pausa e por homologação sem dados reais no destino autorizado.
     git rev-parse HEAD '@{u}' origin/main
     gh pr checks 55
     npm test --prefix infra/waha-authority
+
+## CP8 · inteligência e sessão privada
+
+A pedido do proprietário, suspender a produção e preservar a interface.
+O Salon Soft continua oficial. A partir de 79acc44, trabalhar apenas na
+inteligência e nas provas, em branch separada. O CP7 fica congelado.
+
+Na sessão privada com a revisão anterior houve uma entrega comprovada
+ao único destino autorizado e duas entradas suprimidas. Quatro chamadas,
+um envio, nenhum destino externo à lista. Pausa local e remota conferida,
+sem acertos de consumo pendentes. Retirada a autorização local daquela
+janela. Não repetir as entradas nem retomar automaticamente.
+
+A inspeção reproduziu em cópia uma causa possível de pausa entre turnos.
+O diário reconstrói primeiro um estado pausado. Uma leitura concorrente
+podia invalidar definitivamente a janela. Agora a leitura aguarda a revisão
+completa. A ordem de aquisição é canal e depois empresa. Liberar ambos
+antes da chamada pessoal. Na base, duas falhas unitárias e perda da
+janela no teste integrado. Após a correção, cinco provas passaram com
+PostgreSQL descartável e Worker assinado local, inclusive segundo turno,
+vencimento, intervenção, revogação e retirada do comprovante. Isso não
+atribui causalidade à pausa real. A mudança não está instalada.
+
+Próximo passo em homologação, com banco e Worker exclusivamente locais.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_PG_PORT=<porta_descartável> PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_owner_replay54.py tests/test_luna_replay54.py tests/test_luna_owner54.py

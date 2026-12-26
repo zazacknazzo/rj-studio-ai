@@ -115,14 +115,17 @@ def _active(store, window):
 def current(store):
     if not personal(store.settings):
         return True
-    try:
-        if _active(store, getattr(store, "owner_window", None)):
-            return True
-    except (ValueError, OSError):
-        pass
-    # Losing the approval, time or binding is terminal even if it later reappears.
-    store.owner_window = None
-    return False
+    # Replay restores the base pause before applying YCloud entries. Reading
+    # that intermediate state would destroy a valid one-shot approval forever.
+    with store.journal.lock:
+        try:
+            if _active(store, getattr(store, "owner_window", None)):
+                return True
+        except (ValueError, OSError):
+            pass
+        # Losing the approval, time or binding is terminal even if it later reappears.
+        store.owner_window = None
+        return False
 
 
 def admit(store, sent, customer):
