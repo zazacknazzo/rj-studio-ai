@@ -210,3 +210,13 @@ def test_previous_panel_upgrades_on_paused_transfer_before_first_message(
     assert data(calls[0])["voice"]["strategy"] == owner_workspace.CATALOG.personality.strategy
     assert data(calls[0])["voice"]["examples"]
     assert "voice" not in data(calls[1])
+
+
+def test_cp12_personality_can_only_be_upgraded_intact(publish):
+    profile = publish(owner_workspace._CP12)
+    before = profile.snapshot()
+    assert not owner_workspace.sandbox(_panel(profile))
+    owner_workspace._prepare_voice(profile)
+    assert profile.version == 3 and owner_workspace.sandbox(_panel(profile))
+    assert before["catalog"] == profile.snapshot()["catalog"]
+    assert before["dialogues"] != profile.snapshot()["dialogues"]

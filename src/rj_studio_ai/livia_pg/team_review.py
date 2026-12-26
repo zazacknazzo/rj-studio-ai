@@ -8,7 +8,10 @@ from .agenda_rules import require
 
 GUIDE = """
 Em um serviço sob avaliação, para uma decisão pontual da equipe autorizada pela titular,
-use o evento consultation
+use o evento consultation. Uma dúvida sobre a existência da avaliação ou
+sobre o serviço não pede que a equipe seja acionada. Se está oferecendo
+consultar alguém ou pedindo autorização, aguarde a escolha sem abrir tarefa.
+Quando ela pedir a consulta, registre o evento
 com service e em value a pergunta completa, com as restrições que a equipe
 precisa considerar na decisão, sem dados privados.
 O destino é a fila interna da gerência. O registro não comprova recebimento pela

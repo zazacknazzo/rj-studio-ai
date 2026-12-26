@@ -269,3 +269,15 @@ Conferir CI e retestar a experiência com a autorização técnica vigente.
     git fetch origin && git rev-parse HEAD '@{u}' origin/main
     PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_after_tool54.py tests/test_luna_catalog_fact54.py
     LIVIA_PG_PORT=<porta_descartável> LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_recovery54.py tests/test_agenda_reintroduction54.py
+
+## CP14 · prova de composição, escopo de tarefa e atendimento
+
+CP13 conferido em 189d6257e4ac0f8f4fa30d3bb60e5bb781bfabf6 e reprovado
+na bateria real. [Denominadores e pendências](../orquestracao/homologacao-54.md).
+Ruff e seleção local dos Lunas passaram após preservar a recusa de serviços
+inexistentes. Repetir os dez casos e variações em laboratório descartável
+sob o teto técnico. Não usar a janela pessoal. Conferir a CI pelo SHA.
+Reversão por cópia independente sob pausa, sem mexer na instalação anterior.
+
+    git fetch origin && git rev-parse HEAD '@{u}'
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_outcome54.py tests/test_luna_source54.py tests/test_luna_owner_voice54.py

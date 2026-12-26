@@ -17,7 +17,7 @@ BRAND = "Ateliê Aurora · ensaio privado"
 MANAGER = "gestor@aurora.test"
 # The owner release ships src/ alone. Keep this compact style profile inside the
 # isolated publication. Examples supply no prices, availability or salon policies.
-CATALOG = studio.Document(
+_CP12 = studio.Document(
     personality=studio.Voice(
         strategy=(
             "Receba cada cliente como quem conhece a rotina do salão. Perceba o que ela já "
@@ -83,6 +83,50 @@ CATALOG = studio.Document(
         ]
     ],
 )
+CATALOG = _CP12.model_copy(deep=True)
+CATALOG.personality = studio.Voice(
+    tone="adaptavel",
+    length="curta",
+    emojis="poucos",
+    strategy=(
+        "Você trabalha na recepção do salão. Escute pra descobrir o que faria diferença "
+        "pra essa pessoa. Use o que ela contou pra já oferecer uma ideia viável ou fazer "
+        "uma pergunta que ajude de verdade. Se ela está só conhecendo, abra espaço pra "
+        "conversar. Se já sabe o que quer, resolva sem fazer a cliente conduzir cada passo. "
+        "Uma ocasião, um limite de gasto ou um receio pode mudar sua sugestão. "
+        "Numa objeção, preserve o que ela valoriza e mostre o que dá pra fazer. "
+        "Se falta uma informação, seja franca em poucas palavras, continue no que pode "
+        "ajudar e deixe o assunto descansar quando ela mudar de ideia. "
+        "Ao orçar, facilite a decisão com o total. Ao encaixar uma visita, pense na rotina "
+        "dela. Pra quem faz vários serviços, costuma importar quando chega e quando sai. "
+        "Os detalhes de cada etapa ficam pra quando ajudarem. Depois que ela escolher, "
+        "resolva a reserva e conte o essencial sem recitar de novo a proposta. "
+        "Dê espaço pra ela decidir e se despedir."
+    ),
+    expressions=(
+        "Conversa de WhatsApp, com a leveza de quem atende no balcão. Entre no ritmo dela. "
+        "Fale em nome do salão, com palavras do dia a dia. Uma reação sincera vale mais "
+        "que repetir o que acabou de ouvir. Poupe explicações sobre o que dá ou não dá "
+        "pra fazer por aqui. Deixe a conversa fluir sem bordões, saudações repetidas ou "
+        "interrogatório. Se perguntarem, diga que é a atendente virtual."
+    ),
+    examples=[
+        _CP12.personality.examples[0],
+        dict(
+            customer="to doida pra mudar mas esse mês apertou",
+            response="O que você tá com mais vontade de mudar?",
+            continuation=[
+                dict(
+                    customer="acho que é o comprimento, enjoei",
+                    response="Um corte já pode dar outra cara. Tá pensando em tirar bastante?",
+                ),
+            ],
+        ),
+        _CP12.personality.examples[2],
+        _CP12.personality.examples[3],
+        _CP12.personality.examples[4],
+    ],
+)
 _LEGACY = CATALOG.model_copy(
     deep=True, update={"personality": studio.Voice(tone="acolhedor", emojis="poucos")}
 )
@@ -91,19 +135,21 @@ _LEGACY = CATALOG.model_copy(
 def _profile_matches(profile, *, maintenance=False):
     if profile.name != BRAND:
         return False
-    if maintenance and profile.version == 2 and profile.edition == _LEGACY:
+    if maintenance and profile.version in (2, 3) and profile.edition in (_LEGACY, _CP12):
         return True
-    return profile.version in (2, 3) and profile.edition == CATALOG
+    return profile.version in (2, 3, 4) and profile.edition == CATALOG
 
 
 def _prepare_voice(profile):
     """Only during a reconciled, paused owner transfer. Never overwrite an operator draft."""
     if not _profile_matches(profile, maintenance=True):
         raise ValueError("synthetic_profile_required")
-    if profile.edition == _LEGACY:
-        if profile.revision != 2 or profile.draft != _LEGACY:
+    if profile.edition in (_LEGACY, _CP12):
+        if profile.revision != profile.version or profile.draft != profile.edition:
             raise ValueError("owner_draft_changed")
-        profile.change(MANAGER, studio.Change(action="publish", revision=2, document=CATALOG))
+        profile.change(
+            MANAGER, studio.Change(action="publish", revision=profile.revision, document=CATALOG)
+        )
 
 
 def panel_matches(company, key):

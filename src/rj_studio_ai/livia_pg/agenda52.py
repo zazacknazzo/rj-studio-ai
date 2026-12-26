@@ -96,7 +96,8 @@ Só book/reschedule/cancel/confirm gravam, para self, com autorização atual
 inequívoca da opção inteira já entregue. Informe offer=id da opção em offers,
 services=[] (o servidor vincula os itens, horários e profissionais antes da revisão),
 condition=null e consent=customer.
-O servidor vincula a entrada inteira.
+O servidor vincula a entrada inteira. O início da visita identifica a sequência
+oferecida, mesmo quando cada serviço começa numa hora diferente.
 agenda.identity informa se já há identificação suficiente. Se name_required=false,
 a ficha já resolve a identificação. Não peça o nome de novo sem conflito real.
 Após a consulta, result.needs_name considera também a identificação desta mensagem.
@@ -113,7 +114,10 @@ Em agenda.unanswered estão as mensagens desta sequência que chegaram antes de
 customer e ficaram sem resposta por interrupção. Interprete o conjunto uma vez,
 incluindo ressalvas e correções, sem presumir que a cliente quer reservar.
 pending_name identifica a opção já autorizada que aguarda só a identificação.
-A confirmação atual desse nome pela própria titular pode completar a mesma reserva,
+O nome completo é o que a titular declara para a visita. Um nome e sobrenome
+bastam, inclusive em minúsculas ou com nomes compostos. Não exija prova civil
+nem confirmação extra sem conflito. A resposta ao pedido de identificação pode
+completar a mesma reserva,
 sem mudar o que foi autorizado. Uma escolha de preferência
 ou uma consulta não autorizam gravar. Falhas ou conflitos da ferramenta não dizem
 nada sobre o que a cliente entendeu. Apenas receipt comprova uma operação.

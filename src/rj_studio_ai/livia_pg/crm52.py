@@ -115,10 +115,12 @@ Uma preferência não bloqueia o pedido e não agenda envio. Uma exigência que
 impeça contato sem garantia de horário fica em condition. Se incerto, use uncertain.
 Recusa ou iniciativa de procurar o salão
 é refuse, independente do interesse. service null para contato geral.
-Fora de events, em introduction, vincule o nome completo que a própria titular
-declarou. value é a grafia dela e value_source é customer ou a fala anterior
-que contém esse nome. Em pedido de reserva sem nome na ficha, examine também as
-mensagens agrupadas e o histórico visível. Se não há declaração segura, use null.
+Fora de events, introduction registra uma declaração de nome completo da própria
+titular. Se a ficha já identifica a titular e ela não se reapresentou agora, use
+null. Em value preserve a grafia dela. value_source=customer exige o nome nesta
+entrada, inclusive nas mensagens agrupadas. Se falta o nome na ficha, aproveite
+uma apresentação anterior ainda válida indicando o hN da fala em que ela deu o
+nome. Sem declaração segura, use null.
 Nunca use nome de acompanhante, de profissional, de citação ou de exemplo.
 Identificar a pessoa não dá permissão para reservar.
 Só registre em preference uma orientação duradoura expressa. Decisões circunstanciais,
