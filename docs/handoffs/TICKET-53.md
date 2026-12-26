@@ -518,3 +518,43 @@ homologação local da agenda com aceite humano ou implantação comercial.
     LIVIA_BROWSER53=1 .venv/bin/python -m pytest -ra checks/livia/browser53*.py
     .venv/bin/ruff check .
     .venv/bin/ruff format --check .
+
+## CP19 · uma única prova para a autorização da pergunta
+
+Partida f4757b913cf94720e5b2fbb6368d2697981f0c74, checkout e origin
+conferidos em 0/0. Main 3b8b4d3. A [CI do CP18](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51970754358)
+segue no PR. Localmente 276 testes integrados em 725,55 s e 12 no navegador
+em 205,40 s. O Mac abriu nos quatro perfis com oito visitas de ensaio e
+nenhuma mensagem ou consumo pessoal. As amostras reais [T](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8097115062)
+e [S](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8097115711)
+foram congeladas com o CP18. S teve 2/2 na candidata e 1/2 no controle,
+sem repetição. Nenhum dos dois Lunas reais foi chamado no CP19.
+
+A contraprova independente [reproduziu três perdas de tarefa em três
+tentativas](../evidence/53/revisao-final.md#pergunta-recuperada-após-veto).
+Corrigido o consumidor da prova de operação. Mantidas as vedações de
+contato, autorização e escopo e a retenção da fala. Nenhum ajuste aos
+modelos, voz ou ferramentas disponíveis. Em árvore destacada, 21 provas
+de contexto em PostgreSQL em 110,98 s e seleção rápida com 398 aprovações
+e 89 exclusões de ambiente. Conferir no PR a suíte integrada no commit.
+Comparação offline de P, S e T com as funções desta revisão. Nenhuma
+diferença no resgate em 26 turnos ou na seleção e reavaliação da pergunta
+em 43 votos. Nenhum resgate real nessa amostra. Não extrapolar para
+conversas inéditas.
+
+Ensaios pagos encerrados, 101 sessões e 1.015 chamadas conciliadas.
+R$ 106,014720 reservados e R$ 5,961192 estimados pelos tokens. Depois
+de I, 234 chamadas e R$ 24,440832 de reserva. A capacidade remanescente
+da extensão não cobre um par. Nenhuma autorização para nova rodada.
+Preservar as amostras, a verba pessoal e os votos. A prova inédita na
+ponta final e o aceite das duas pessoas estão pendentes. Atualizar o
+PR com os pareceres e CI. O Salon Soft permanece oficial.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    git rev-list --left-right --count 'HEAD...@{u}'
+    export LIVIA_PG_TEST=1 LIVIA_PG_PORT=56653 PYTHONPATH=src:tests:checks/livia
+    .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna*53.py tests/test_eval53.py
+    LIVIA_BROWSER53=1 .venv/bin/python -m pytest -ra checks/livia/browser53*.py
+    .venv/bin/ruff check .
+    .venv/bin/ruff format --check .

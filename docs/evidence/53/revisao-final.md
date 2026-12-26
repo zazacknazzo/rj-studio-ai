@@ -54,3 +54,44 @@ Seguir a [montagem isolada](acesso.md). Não usar credenciais do provedor.
 A [comparação privada](AVALIACAO.md) preserva o controle 038656e.
 O [PR](https://github.com/zazacknazzo/rj-studio-ai/pull/50) registra os
 SHAs verificados, testes completos, retidos e custos conciliados.
+
+## Pergunta recuperada após veto
+
+No [CP18](https://github.com/zazacknazzo/rj-studio-ai/commit/f4757b913cf94720e5b2fbb6368d2697981f0c74)
+a revisão independente encontrou uma diferença entre a conferência da
+fala e a recuperação da pergunta quando o campo era recusado. Ambos os
+votos tinham autorização da consulta, da ação e do contato. A pergunta
+aparecia nas referências gerais ou dentro da afirmação sobre a operação.
+A fala alegava indevidamente uma resposta profissional e recebeu veto.
+O último consumidor da decisão conferia somente as referências gerais.
+
+Três falhas em três execuções em PostgreSQL com votos programados antes
+da correção. Mudar apenas o lugar da citação no primeiro voto, no último
+ou nos dois fazia desaparecer a tarefa. O campo incerto e a fala vetada
+ficavam corretamente retidos. A [prova integrada](../../../tests/test_agenda_context53.py)
+exige uma única tarefa técnica ligada ao CRM e à pergunta autorizada,
+nenhuma captura, visita, cotação ou anotação de peso. Ela também remove
+a prova específica, altera a categoria ou retira a autorização. Nessas
+variações, a fila de decisão permanece vazia. As [provas dos votos](../../../tests/test_luna_context53.py)
+variam a citação e retiram cada permissão separadamente.
+
+A autorização específica agora tem a mesma representação ao isolar a
+pergunta, conferir a decisão reduzida e recuperar a tarefa no CRM.
+Nenhuma mudança de texto, modelo, parâmetros ou ferramentas ofertadas.
+A correção não permite que um plano negado seja gravado sem revisão.
+
+### Limite da evidência real
+
+[Regressão T](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8097115062)
+e [comparação S](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8097115711)
+foram executadas no CP18. Na primeira, o autor propôs confirmar a alteração
+recusada. A resposta recebida pediu a unidade e a ficha conservou 80 g.
+Na segunda, a candidata resolveu dois objetivos e o controle resolveu um.
+Dois pares, sem repetição. A prova não demonstra superioridade.
+
+A revisão independente verificou os registros das candidatas em P, S e T.
+Dos 26 turnos com 43 votos, nenhum dependia de recuperar uma pergunta
+depois do veto da fala. Os casos reais não testaram essa nova possibilidade.
+Não atribuir os resultados ao CP19. A qualidade conversacional continua
+pendente de amostra inédita repetida com os dois modelos nessa revisão
+e de avaliação separada do proprietário e da recepção.

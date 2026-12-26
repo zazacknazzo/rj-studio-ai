@@ -358,3 +358,46 @@ def test_continuation_gets_the_current_status_of_a_staff_reply():
         assert info["human_decision"]["status"] == "answered" and "pending_consultation" not in info
         assert info["human_decision"]["answer"] == approved["answer"]
     assert row["quote"][0]["total"] == 31850
+
+
+@pytest.mark.parametrize(
+    "citation",
+    [
+        "general",
+        "operation",
+        "none",
+        "price",
+        "no_effect",
+        "privacy",
+        "fact",
+        "continuity",
+        "customer_amount",
+    ],
+)
+def test_internal_question_needs_specific_independent_proof_in_both_votes(citation):
+    from rj_studio_ai.livia_pg import crm52, team_review
+
+    question = crm52.Event(
+        kind="consultation",
+        subject="self",
+        service="iris",
+        quote="Pode perguntar?",
+        value="Há teste?",
+        when=None,
+        condition=None,
+        field=None,
+    )
+    proof = vote("consultation", consultation_authorized=True, suspend=False)
+    refs = ["customer", "field_unverified"]
+    if citation == "general":
+        refs.append("consultation")
+    claims = [] if citation in {"general", "none"} else [(citation, "consultation")]
+    check = vote(*refs, claims=claims, consultation_authorized=True, suspend=False)
+    expected = citation in {"general", "operation"}
+    for stage in ("audit", "reaudit"):
+        row = dict(audit=proof, reaudit=proof)
+        row[stage] = check
+        assert team_review.independent([question], row) is expected
+        for flag in ("contact", "authorized", "consultation_authorized", "suspend"):
+            row[stage] = check | {flag: not check[flag]}
+            assert not team_review.independent([question], row)

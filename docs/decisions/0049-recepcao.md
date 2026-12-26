@@ -332,3 +332,20 @@ suspender respostas automáticas, conciliar gravações e envios, manter
 recibos e consumos e operar a agenda manual após validar permissões.
 O CP17 reproduziu uma confirmação falsa e não deve ser reativado para
 atendimento automático. [Evidências](../evidence/53/revisao-final.md).
+
+### CP19 · a fonte de uma pergunta autorizada
+
+O voto pode citar a pergunta nas referências gerais ou na afirmação sobre
+a operação. A seleção da pergunta, a reavaliação e o CRM usam a mesma prova.
+Exigir a fonte duas vezes descartava uma decisão válida. Aceitar qualquer
+referência confundiria a prova de um preço ou de ausência de efeito com
+a autorização da pergunta. Cada avaliação continua exigindo autorização
+específica. Recuperar a pergunta após veto da resposta exige ainda que
+ambas autorizem a operação e o contato e nenhuma indique suspensão.
+A fala continua retida. O destino é a fila interna, sem promessa de envio.
+
+Não há inferência, persistência, prazo ou custo adicional para conferir
+essas referências. Para recuar, suspender o automático, conferir perguntas
+e tarefas da equipe e preservar o diário. O CP18 pode perder uma pergunta
+nesse caminho. Não tentar recriá-la por reenvio da mensagem.
+[Contraprovas](../evidence/53/revisao-final.md#pergunta-recuperada-após-veto).

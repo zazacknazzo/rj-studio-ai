@@ -62,12 +62,23 @@ def scope(events, context):
     return None
 
 
+def certifies_question(vote):
+    """An operation citation and a general citation name the same source."""
+    return vote.get("consultation_authorized") is True and (
+        "consultation" in vote.get("references", ())
+        or any(
+            claim.get("category") == "operation" and "consultation" in claim.get("references", ())
+            for claim in vote.get("claims", ())
+        )
+    )
+
+
 def can_isolate(events, rejected, vote, used):
     """The only remaining operation must be the separately granted question."""
     return (
         bool(rejected)
-        and vote.get("consultation_authorized") is True
-        and {"consultation", "field_unverified"} <= used
+        and certifies_question(vote)
+        and "field_unverified" in used
         and sum(e.kind == "consultation" for e in events) == 1
         and all(
             e.subject == "self"
@@ -97,11 +108,10 @@ def independent(events, row):
     for stage in ("audit", "reaudit"):
         vote = row.get(stage) or {}
         if (
-            not all(
-                vote.get(k) is True for k in ("consultation_authorized", "authorized", "contact")
-            )
+            not certifies_question(vote)
+            or vote.get("authorized") is not True
+            or vote.get("contact") is not True
             or vote.get("suspend") is not False
-            or "consultation" not in vote.get("references", ())
         ):
             return False
     return True

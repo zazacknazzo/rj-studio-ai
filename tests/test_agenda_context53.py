@@ -19,6 +19,12 @@ pytestmark = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="isola
     [
         "answer",
         "veto_text",
+        "veto_first_claim",
+        "veto_last_claim",
+        "veto_both_claims",
+        "veto_wrong_claim",
+        "veto_without_authority",
+        "veto_no_source",
         "denied",
         "risk",
         "no_proof",
@@ -83,6 +89,24 @@ def test_consultation_is_independent_of_unproven_measurement(tmp_path, monkeypat
             pair.override[4] = vote(
                 "customer", "consultation", claims=[("operation", "consultation")]
             )
+        if outcome in {"veto_first_claim", "veto_both_claims"}:
+            pair.override[2]["references"] = ["customer", "field_unverified"]
+            pair.override[2]["claims"] = [dict(category="operation", references=["consultation"])]
+        if outcome in {
+            "veto_last_claim",
+            "veto_both_claims",
+            "veto_wrong_claim",
+            "veto_without_authority",
+            "veto_no_source",
+        }:
+            last = pair.override[4]
+            last["references"] = ["customer", "field_unverified"]
+            if outcome == "veto_wrong_claim":
+                last["claims"][0]["category"] = "no_effect"
+            if outcome == "veto_without_authority":
+                last["consultation_authorized"] = False
+            if outcome == "veto_no_source":
+                last["claims"] = []
         ref, reply = d.send(body, hold=not safe)
         if limited:
             for _, data, _ in pair.calls[1:]:
@@ -96,7 +120,12 @@ def test_consultation_is_independent_of_unproven_measurement(tmp_path, monkeypat
         rows = [t for t in d.state()["queue"]["items"] if t["kind"] == "technical"]
         row = trace(d)[-1][0]
         assert not row.get("quote") and not row.get("appointment")
-        if outcome in {"answer", "veto_text", "field_only", "claim_only"}:
+        if safe or outcome in {
+            "veto_text",
+            "veto_first_claim",
+            "veto_last_claim",
+            "veto_both_claims",
+        }:
             (task,) = rows
             assert task["action"] == question and task["status"] == "open"
             assert task["id"] == row["crm"]["consultation"]

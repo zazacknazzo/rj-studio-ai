@@ -1566,9 +1566,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                     break
                 issue = issue or "A identificação anterior não foi comprovada."
             blocked_question = data.get("consultation") and vote["consultation_authorized"] is False
-            if row.get("consultation_only") and (
-                vote["consultation_authorized"] is not True or "consultation" not in used
-            ):
+            if row.get("consultation_only") and not team_review.certifies_question(vote):
                 blocked_question = True
             if blocked_question and stage == "reaudit":
                 row.update(status="review", validation="consultation_denied", effects_denied=True)
