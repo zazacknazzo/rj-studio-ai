@@ -1,4 +1,4 @@
-# Da V2 em homologação à operação do RJ Studio
+# Próximos passos · [D37 e teste do CP10](revisao-cp10.md) · produção suspensa
 
 [Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D34](decisoes.md) · [Riscos e controles](operacao.md)
 

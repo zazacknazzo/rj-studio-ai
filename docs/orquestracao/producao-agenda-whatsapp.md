@@ -1,5 +1,7 @@
 # Lívia V2 · Agenda da equipe em produção e teste privado pelo WhatsApp
 
+> **[D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57) · 26/12.** A implantação e o trabalho em paralelo estão suspensos. Preservar a interface, o Salon Soft e a pausa do WhatsApp. Seguir a [avaliação da inteligência](revisao-cp10.md).
+
 [Missão #54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [D34](decisoes.md) · [CP19](https://github.com/zazacknazzo/rj-studio-ai/commit/aa1eea88c310f29729e4650577b78293840e14d9) · [Handoff #53](https://github.com/zazacknazzo/rj-studio-ai/blob/aa1eea88c310f29729e4650577b78293840e14d9/docs/handoffs/TICKET-53.md) · [Roteiro da recepção](agenda-equipe.md)
 
 **26/12/2026.** O proprietário quer usar o próprio WhatsApp para testar a Lívia enquanto o executor coloca a Agenda em produção para os funcionários do RJ Studio. Esta é a especificação da execução. A publicação da missão não comprova ativação, contratação, gasto ou corte.

@@ -1,5 +1,7 @@
 # Estado da Lívia em 26/12/2026
 
+> **Atualização posterior ao plano da #54 · [D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Só inteligência e testes. A implantação da Agenda está suspensa. A sessão no CP7 terminou e o CP10 continua em homologação. [Reprodução independente e próximo teste](revisao-cp10.md).
+
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)
 
 **Prioridade atual · [#54](https://github.com/zazacknazzo/rj-studio-ai/issues/54).** [Agenda em produção para os funcionários e teste pessoal pelo WhatsApp](producao-agenda-whatsapp.md). A missão foi publicada para o executor. O pedido do proprietário é que a Agenda avance enquanto ele avalia os dois Lunas pelo próprio telefone. Manter CRM e agenda de teste separados dos compromissos do RJ. Conferir a [D34](decisoes.md) e o [escopo operacional](operacao.md#missão-54).

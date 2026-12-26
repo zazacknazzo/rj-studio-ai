@@ -1,5 +1,7 @@
 # Orquestração da Lívia
 
+> **#54 · 26/12/2026 · [D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Produção suspensa. Preservar a interface e o Salon Soft. O WhatsApp pessoal está pausado. Retomar pela [revisão do CP10](revisao-cp10.md).
+
 **Comece pelo [estado atual](estado.md) e pelos [próximos passos](proximos-passos.md).** Confira as pontas remotas antes de dar um parecer. Se estiver numa branch antiga, leia a [versão desta pasta em main](https://github.com/zazacknazzo/rj-studio-ai/tree/main/docs/orquestracao).
 
 A Lívia é a recepcionista de IA da empresa. Conversa pelo WhatsApp, conduz o atendimento até onde tem autorização, organiza o relacionamento e chama a equipe quando precisa de uma decisão. O RJ Studio é a primeira operação a validar. O resultado importa mais que a quantidade de telas ou de testes.
@@ -10,7 +12,7 @@ Investigar o problema, discutir alternativas com o responsável pelo produto, re
 
 | Se você precisa… | Leia |
 | --- | --- |
-| Colocar a Agenda em produção interna e testar pessoalmente pelo WhatsApp | [Missão #54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [Especificação e aceite](producao-agenda-whatsapp.md) |
+| Consultar o escopo original da #54, sujeito à D37 | [Missão #54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [Especificação e aceite](producao-agenda-whatsapp.md) |
 | Executar a [#53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) e validar as duas entregas | [Especificação da recepção e da agenda](missao-recepcao-agenda.md) |
 | Retomar sem o chat anterior, identificar a branch e conferir a prova | [Estado, dependências e evidências](estado.md) |
 | Entender o que foi escolhido, por quê e o que perdeu validade | [Registro de decisões](decisoes.md) |

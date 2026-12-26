@@ -1,5 +1,7 @@
 # Registro de decisões
 
+> **#54 · 26/12.** Consultar as [D35 a D37 do executor](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57) e a [revisão do orquestrador](revisao-cp10.md). A D37 suspende a implantação da D34 e as contratações da D36. A janela de teste pessoal terminou.
+
 [Início](README.md) · [Situação comprovada](estado.md) · [Pendências de decisão](proximos-passos.md) · [Modelo para registrar mudanças](protocolo.md)
 
 Atualizado em 26/12/2026. O responsável pelo produto define a direção. As escolhas técnicas atribuídas a ADRs descrevem o alcance desses registros. Os identificadores abaixo dão uma referência estável a cada decisão. A ordem segue a evolução do produto. Uma escolha vigente pode ainda estar em homologação.

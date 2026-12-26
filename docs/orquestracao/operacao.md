@@ -1,5 +1,7 @@
 # Canal, operação e riscos
 
+> **[D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Na #54, o plano original não autoriza execução. Produção suspensa, sessão pessoal encerrada e sem autorização para reutilizar saldos. [Parecer do orquestrador](revisao-cp10.md).
+
 [Início](README.md) · [Estado](estado.md) · [Procedimento do canal](../operations/corte-34.md) · [Recepção integrada](../handoffs/TICKET-42.md)
 
 **Prazo para conferir.** O [registro da #34](../handoffs/TICKET-34.md) pede revisão do perfil de preços antes de **01/01/2027 às 21h de Brasília** (02/01/2027 às 00h UTC). Há uma revisão opcional documentada. Conferir qual versão está efetivamente em uso, a validade, os saldos e o responsável pela renovação. Não presumir que a revisão foi aplicada, nem renovar ou gastar por força desta nota.
