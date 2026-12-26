@@ -1,12 +1,12 @@
 # Da V2 em homologação à operação do RJ Studio
 
-[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D34](decisoes.md) · [Riscos e controles](operacao.md)
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D35](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Prioridade · [#54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [Especificação de execução](producao-agenda-whatsapp.md).** Partir do CP19 com uma cópia própria. Verificar infraestrutura e canal antes de modificar recursos existentes.
+**Prioridade · [#54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [Especificação de execução](producao-agenda-whatsapp.md).** Retomar no [CP7](estado.md#revisão-de-79acc44). A solicitação de confirmação reúne duas autorizações independentes e a cobertura de operação. Não presumir aprovação.
 
-1. **Em paralelo.** Preparar a rota YCloud restrita ao proprietário e a instalação remota da Agenda manual. Antecipar o acesso do titular ao teste, com confirmação de ativação e encerramento. Aguardar a mensagem dele sem parar a execução da Agenda.
-2. **Acesso e recuperação.** Verificar contas, restrições por função, caixa individual, celular físico fora da rede local, restauração e funcionamento com o Mac desligado. Preservar o teste pessoal durante a implantação.
-3. **Virada e validação.** Reconciliar compromissos futuros e mudanças recentes com a equipe, aprovar a janela e efetivar a troca com retorno verificável. A migração ampla da #27 e a liberação da IA ao público têm decisões próprias.
+1. **Teste pessoal.** Com o titular disponível e o escopo aprovado, seguir a [manutenção em pausa](https://github.com/zazacknazzo/rj-studio-ai/blob/79acc44ab2cb21b56592061e74f4951eb4f69f51/docs/operations/canal54.md). Conferir instalação, tarifa e saldo. Restringir ao único titular, comprovar exclusão dos demais, abrir a janela e avisar em privado. Confrontar a fala aprovada com o recibo, o telefone e a reserva fictícia. Fechar e conciliar.
+2. **Equipe em paralelo.** Com o destino e o custo confirmados, verificar o [artefato](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51982981226) e instalar a Agenda privada em ensaio. Validar o [acesso](https://github.com/zazacknazzo/rj-studio-ai/blob/79acc44ab2cb21b56592061e74f4951eb4f69f51/docs/operations/acesso54.md) em celular físico e computador sem o Mac, e-mail, perfis, concorrência, alarme e restauração fora do servidor. Confirmar equipe e catálogo em ambiente privado.
+3. **Virada.** Confirmar formato vazio de exportação ou lançamento assistido, responsáveis e limites de interrupção. Aplicar o [roteiro de conferência e retorno](https://github.com/zazacknazzo/rj-studio-ai/blob/79acc44ab2cb21b56592061e74f4951eb4f69f51/docs/evidence/54/turno.md#procedimento-de-corte-e-retorno-da-agenda-oficial) quando houver autorização. Exigir janela aprovada e uma única agenda gravável.
 
 ### Referência de homologação
 
