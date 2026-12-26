@@ -1,0 +1,32 @@
+name: Agenda Linux
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Build only the tracked release
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends restic
+          bash infra/agenda/release HEAD "$RUNNER_TEMP/release"
+          tar czf "$RUNNER_TEMP/agenda.tgz" -C "$RUNNER_TEMP/release" .
+          sha256sum "$RUNNER_TEMP/agenda.tgz"
+      - name: Restore, restart and exercise HTTPS in a second isolated project
+        run: |
+          cd "$RUNNER_TEMP/release"
+          sudo env GITHUB_ACTIONS=true bash "$GITHUB_WORKSPACE/checks/livia/release54.sh" "$GITHUB_WORKSPACE/checks/livia/seed54.py"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: agenda-linux-amd64
+          path: ${{ runner.temp }}/agenda.tgz
+          retention-days: 14
+          compression-level: 0

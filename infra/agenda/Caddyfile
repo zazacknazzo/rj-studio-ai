@@ -1,0 +1,29 @@
+{
+    admin off
+    servers {
+        timeouts {
+            read_header 8s
+            read_body 15s
+            idle 60s
+        }
+    }
+}
+{$DOMAIN} {
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        -Server
+    }
+    request_body {
+        max_size 512000
+    }
+    reverse_proxy agenda:4186 {
+        header_up -Forwarded
+        header_up X-Forwarded-Proto https
+        transport http {
+            dial_timeout 3s
+            response_header_timeout 25s
+        }
+    }
+}

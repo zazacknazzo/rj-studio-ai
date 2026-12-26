@@ -46,3 +46,15 @@ Linux e restauração, uso em aparelho físico e aceites de transição.
 As alterações do canal na aplicação continuam fora deste CP.
 
     LIVIA_PG_TEST=1 LIVIA_PG_PORT=<porta_descartável> .venv/bin/python -m pytest -ra tests/test_agenda_online54.py tests/test_turno54*.py
+
+## CP3 · promoção e restauração · 26/12/2026
+
+CP2 8fe2aa1 conferido no remoto. Compose isolado e artefato por SHA.
+Restauração destrutiva no destino existente não permitida. A primeira
+execução Linux deve construir e restaurar em projeto distinto, com
+material fictício e repositório cifrado local. Validação de sintaxe
+e Compose no Mac, sem iniciar seu Docker. Acompanhar o resultado real
+do job antes de promover. Destino externo, DNS e cobrança em aberto.
+
+    gh pr checks 55
+    bash infra/agenda/release HEAD /tmp/pacote-limpo

@@ -1,0 +1,11 @@
+[Unit]
+Description=Livia monitor
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/livia/monitor.env
+ExecStart=/opt/livia/current/manage monitor
+TimeoutStartSec=240
+UMask=0077
+PrivateTmp=yes

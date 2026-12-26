@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Build once from a committed tree, package the exact image and the operations files.
+set -euo pipefail
+rev=$(git rev-parse --verify "${1:?git revision}^{commit}")
+out=${2:?absolute destination}
+[[ $out == /* ]]
+mkdir -m 700 "$out"
+git archive "$rev" infra/agenda | tar -x -C "$out" --strip-components=2
+git archive "$rev" src preview/pilot preview/livia/style.css requirements knowledge infra/agenda |
+  docker build --pull -f infra/agenda/Dockerfile --build-arg REVISION="$rev" -t "livia-agenda:$rev" -
+docker save "livia-agenda:$rev" | gzip -1 >"$out/agenda.tar.gz"
+printf '%s\n' "$rev" >"$out/REVISION"
+(cd "$out"; sha256sum REVISION agenda.tar.gz compose.yaml Caddyfile manage *.service *.timer >SHA256SUMS)

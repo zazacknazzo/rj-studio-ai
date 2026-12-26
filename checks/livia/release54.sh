@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Exercise two clean Compose projects on a disposable Linux runner only.
+set -euo pipefail
+umask 077
+[[ $EUID == 0 && ${GITHUB_ACTIONS:-} == true ]]
+root=$(mktemp -d)
+export DOMAIN=agenda.example.test SITE=initial STATE="$root/initial" DRILL=1
+export RESTIC_REPOSITORY="$root/vault" RESTIC_PASSWORD_FILE="$root/key"
+export REVISION
+REVISION=$(cat REVISION)
+openssl rand -hex 32 >"$RESTIC_PASSWORD_FILE"
+restic init
+python3 - <<'PY' >"$root/config"
+import json,secrets
+print(json.dumps(dict(origin="https://agenda.example.test",admin="admin@agenda.test",
+    company="Figueira",smtp_from="mail@agenda.test",smtp_host="smtp.example.test",smtp_port=587,
+    smtp_user="test",smtp_password=secrets.token_hex(),mfa_key=secrets.token_hex())))
+PY
+dc() { docker compose -p "$SITE" -f compose.yaml "$@"; }
+trap 'dc logs --tail=50 agenda postgres edge || true' ERR
+./manage init "$root/config"
+dc stop agenda
+dc run --rm --no-deps -T --entrypoint python agenda - <"$1"
+dc up -d --wait agenda
+digest() {
+  local db
+  db=$(head -1 "$STATE/online/db-$(basename "$STATE"/online/witness-* | cut -d- -f2)")
+  dc exec -T -u postgres postgres psql -XAt -v ON_ERROR_STOP=1 -d "$db" -c \
+    "SELECT row_to_json(r) FROM agenda_records r ORDER BY seq;
+     SELECT row_to_json(r) FROM agenda_receipts r ORDER BY actor,operation" | sha256sum
+  [[ $(dc exec -T -u postgres postgres psql -XAt -d "$db" -c \
+    "SELECT count(*) FROM agenda_records WHERE kind='visits'") == 1 ]]
+}
+digest >"$root/before"
+./manage backup
+snapshot=$(restic snapshots --json | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')
+restic check --read-data
+dc run --rm --no-deps -T --entrypoint caddy edge validate --config /etc/caddy/Caddyfile
+dc down
+export SITE=recovered STATE="$root/recovered"
+started=$SECONDS
+./manage restore "$snapshot"
+echo "Restore through application health: $((SECONDS-started))s"
+test -f "$STATE/online/FREEZE"
+digest >"$root/after"
+cmp "$root/before" "$root/after"
+dc kill agenda
+dc up -d --wait agenda
+digest >"$root/restart"
+cmp "$root/before" "$root/restart"
+if ./manage restore "$snapshot"; then exit 1; fi
+# Loopback only. Exercise the same proxy directives with a local CA.
+sed -i '/^{\$DOMAIN} {/a\    tls internal' Caddyfile
+sed -i 's/"80:80","443:443"/"127.0.0.1:80:80","127.0.0.1:443:443"/' compose.yaml
+dc up -d edge
+for wait in {1..25}; do test -f "$STATE/tls/caddy/pki/authorities/local/root.crt" && break; sleep 1; done
+probe() {
+  curl -sS --noproxy '*' --resolve "$DOMAIN:443:127.0.0.1" --max-time 10 \
+    --cacert "$STATE/tls/caddy/pki/authorities/local/root.crt" "https://$DOMAIN/$1" "${@:2}"
+}
+probe health -f
+probe s1/style.css -fo /dev/null
+probe api/context -f | python3 -c 'import json,sys; a=json.load(sys.stdin); assert a["online"] and a["team"] and not a["capture"]'
+test "$(probe api/agenda -o /dev/null -w '%{http_code}')" = 401
+test "$(probe laboratorio.html -o /dev/null -w '%{http_code}')" = 404
+dc down
+echo 'TLS, access, restart, receipts and encrypted local restore OK'
