@@ -2,6 +2,8 @@
 
 > **[D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Na #54, o plano original não autoriza execução. Produção suspensa. As autorizações pessoais posteriores foram específicas para os ensaios do CP10 e do CP11, sem renovação implícita. Conferir o estado em privado. [Incidente de identificação e reserva](reserva-cp11.md). A correção no [CP12](reserva-cp11.md#candidata-cp12) foi preparada sem gasto de IA nem envio externo. Não refazer a gravação histórica, restaurar aprovações ou alterar o canal para validá-la.
 
+> **[D38](https://github.com/zazacknazzo/rj-studio-ai/blob/309e3e3b84b3e5d8aa9b042b9415bac815389269/docs/orquestracao/homologacao-54.md) · laboratório.** No CP20, uma reserva e um cancelamento tiveram efeito sem confirmação à cliente simulada. A recuperação automática não está comprovada. Conferir o recibo antes de qualquer nova tentativa e preservar a pendência da recepção se a entrega for incerta. [Riscos, verba e testes no CP22](revisao-cp22.md). A proposta de mais 400 chamadas de desenvolvimento continua sem autorização.
+
 [Início](README.md) · [Estado](estado.md) · [Procedimento do canal](../operations/corte-34.md) · [Recepção integrada](../handoffs/TICKET-42.md)
 
 **Prazo para conferir.** O [registro da #34](../handoffs/TICKET-34.md) pede revisão do perfil de preços antes de **01/01/2027 às 21h de Brasília** (02/01/2027 às 00h UTC). Há uma revisão opcional documentada. Conferir qual versão está efetivamente em uso, a validade, os saldos e o responsável pela renovação. Não presumir que a revisão foi aplicada, nem renovar ou gastar por força desta nota.

@@ -1,6 +1,6 @@
-# Próximos passos · [CP12](reserva-cp11.md#candidata-cp12) · produção suspensa pela D37
+# Próximos passos · [CP22](revisao-cp22.md) · produção suspensa pela D37
 
-**Ordem atual da #54.** Partir do [PR #58](https://github.com/zazacknazzo/rj-studio-ai/pull/58) em [42aa13b](https://github.com/zazacknazzo/rj-studio-ai/commit/42aa13bc4d0601a2a2968e25433ccf6c1b4bc411). A correção passou na integração com modelos simulados. Falta homologar as decisões e a naturalidade com os dois Lunas reais. Preservar o CP11 e os recibos. Antes de pedir novo teste ao proprietário, demonstrar em ambiente isolado a conversa inédita até o painel, com a mesma publicação e modelos da candidata, sob autorização específica para os custos. Conferir a voz, uma única ficha, uma única visita, todos os serviços e a recuperação sem repetir a ordem. Só depois considerar uma nova janela pessoal.
+**Ordem atual da #54.** Partir do [PR #58](https://github.com/zazacknazzo/rj-studio-ai/pull/58) em [309e3e3](https://github.com/zazacknazzo/rj-studio-ai/commit/309e3e3b84b3e5d8aa9b042b9415bac815389269). Ver [resultados, diagnóstico e sequência proposta](revisao-cp22.md). Primeiro comprovar a recuperação antes e depois de gravar e conferir o contexto da cliente. A extensão de desenvolvimento está pendente. Manter as 237 chamadas de avaliação separadas. Usar a amostra B somente após congelar uma candidata que passou nas contraprovas. Não abrir o teste pessoal sem cumprir a [D38](https://github.com/zazacknazzo/rj-studio-ai/blob/309e3e3b84b3e5d8aa9b042b9415bac815389269/docs/orquestracao/homologacao-54.md).
 
 [Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D34](decisoes.md) · [Riscos e controles](operacao.md)
 

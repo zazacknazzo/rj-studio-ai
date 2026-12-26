@@ -1,6 +1,6 @@
 # Estado da Lívia em 26/12/2026
 
-> **Atualização posterior ao plano da #54 · [D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Só inteligência e testes. A implantação da Agenda está suspensa. [CP12](reserva-cp11.md#candidata-cp12) · [PR #58](https://github.com/zazacknazzo/rj-studio-ai/pull/58) · [42aa13b](https://github.com/zazacknazzo/rj-studio-ai/commit/42aa13bc4d0601a2a2968e25433ccf6c1b4bc411). A correção passou na integração com modelos simulados. Falta homologar as decisões e a naturalidade com os dois Lunas reais. O CP12 não foi instalado no canal pessoal. Ver [avaliação da voz](atendimento.md#avaliação-privada-de-2612). Salon Soft oficial.
+> **Atualização posterior ao plano da #54 · [D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Só inteligência e testes. A implantação da Agenda está suspensa. [Revisão do CP22](revisao-cp22.md) · [PR #58](https://github.com/zazacknazzo/rj-studio-ai/pull/58) · [309e3e3](https://github.com/zazacknazzo/rj-studio-ai/commit/309e3e3b84b3e5d8aa9b042b9415bac815389269). A amostra com os dois Lunas reais aprovou 2 de 12 jornadas no CP20. A integração do CP22 passou, mas a nova avaliação real está pendente. A extensão do laboratório depende de autorização. Preservar a amostra B, as 237 chamadas finais e o saldo pessoal. Salon Soft oficial.
 
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)
 
