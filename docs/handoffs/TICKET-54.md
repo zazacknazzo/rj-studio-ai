@@ -190,3 +190,31 @@ mudança na interface ou na instalação. Respeitar D33 e D37.
     git rev-parse HEAD '@{u}' origin/main
     gh pr checks 57
     LIVIA_PG_TEST=1 LIVIA_PG_PORT=<porta_descartável> PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q -o addopts='' tests/test_agenda_history53.py tests/test_agenda_retire53.py tests/test_luna_provenance54.py
+
+## CP11 · continuidade na reserva após identificação
+
+Base 1be5735 conferida com a branch remota do CP10. Revisão local exclusiva
+para o ensaio pessoal. Sem promoção para produção ou mudança no painel.
+
+No incidente, a oferta ainda era válida e a identificação estava registrada.
+O turno final foi entregue com prova de conversa e sem operação na agenda.
+O CRM omitiu a gravação de memória e reteve os escopos. O caminho de veto
+reproduz esses sinais. O parecer histórico não foi armazenado. Dois ensaios
+com decisão real no CP10 conseguiram gravar, portanto a causa semântica
+histórica continua em aberto.
+
+Quando a mensagem anterior não lista opções, prior_display preserva o último
+conjunto exibido se continuar integralmente válido. Nunca escolhe por ninguém,
+não estende o prazo e não concede permissão. A auditoria recebe a distinção entre
+identificação existente, apresentação anterior, plano e autorização atual.
+O ensaio pessoal cifra as decisões dos dois pareceres, o tipo de operação e
+o resultado no campo privado limitado aos 50 últimos registros. Sem nova rota
+ou dados de conversa no registro público.
+
+Reprodução com PostgreSQL descartável e Worker de teste local, sem provedor pago
+
+    PYTHONPATH=src:tests:checks/livia LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_COMPOSE=0 LIVIA_PG_PORT=<porta> .venv/bin/python -m pytest -q -o addopts='' tests/test_agenda52.py tests/test_luna_receipts54.py tests/test_luna_replay54.py
+
+Teste de aceitação pendente no aparelho. Para investigar uma ocorrência,
+comparar as etapas em livia_channel_traces com private_turns e agenda_receipts
+na mesma persona privada. Não reproduzir uma entrada nem repetir uma operação.

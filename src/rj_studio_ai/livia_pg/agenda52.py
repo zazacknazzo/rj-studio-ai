@@ -105,6 +105,8 @@ ou registrar uma escolha no CRM não executa a operação. O servidor usa a iden
 vinculada ou a declaração da titular indicada em introduction.
 offers reúne as opções entregues e ainda válidas da mesma consulta, mesmo que a
 última fala tenha retomado só parte delas. last_shown indica esse último subconjunto.
+prior_display indica o último conjunto não vazio exibido antes de uma fala sem
+opções. É contexto de apresentação, nunca seleção, prioridade nem consentimento.
 O histórico resolve a referência. A simples retomada não renova autorização.
 pending_name identifica a opção já autorizada que aguarda só a identificação.
 A confirmação atual desse nome pela própria titular pode completar a mesma reserva,
@@ -389,6 +391,11 @@ class _Calendar(CaptureTurn):
             receipt_reported=row[2] and row[3] == "true",
         )
 
+    def prior_display(self, offered):
+        # Never turn the remainder of a partially withdrawn set into a singleton.
+        prior = self.previous.get("shown") or self.previous.get("prior_display") or []
+        return prior if all(key in offered for key in prior) else []
+
     def public(self):
         from . import crm52
 
@@ -411,6 +418,7 @@ class _Calendar(CaptureTurn):
             team=self.team(),
             visits=self.visits(),
             offers=[entry["public"] for entry in offered.values()],
+            prior_display=([] if self.previous.get("shown") else self.prior_display(offered)),
             last_shown=[key for key in self.previous.get("shown", []) if key in offered],
             pending_name=next((key for key, e in offered.items() if e.get("pending_name")), None),
             retained=bool(self.previous.get("retained")),
@@ -425,6 +433,9 @@ class _Calendar(CaptureTurn):
             shown=shown or [],
             retained=retained or [],
             offer_order=list(entries) if retained else [],
+            prior_display=(
+                self.prior_display(entries) if retained and not shown and not renew else []
+            ),
             versions=self.versions([entry["command"] for entry in entries.values()]),
         )
 

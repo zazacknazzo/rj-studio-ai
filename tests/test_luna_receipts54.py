@@ -84,3 +84,32 @@ def test_one_book_action_and_a_disagreeing_reply(claim):
     assert bool(row.get("receipt_reported")) is (claim == "book")
     assert "booking_claim" in calls["reaudit"]["text"]["format"]["schema"]["required"]
     assert "booking_claim" not in calls["audit"]["text"]["format"]["schema"]["properties"]
+
+
+def test_private_owner_keeps_both_decisions_without_plaintext(monkeypatch):
+    import json
+    from base64 import b64decode
+    from types import SimpleNamespace
+
+    from rj_studio_ai.livia_pg import live_diagnosis, owner_session
+
+    monkeypatch.setattr(owner_session, "configured", lambda s: True)
+    store = SimpleNamespace(
+        settings=SimpleNamespace(installation_id="private", waha_journal_key="synthetic")
+    )
+    issue = "A pessoa mudou de ideia."
+    result = dict(
+        reading=dict(agenda=dict(op="book", consent="private message")),
+        audit=vote("customer", issue=issue, authorized=False),
+        reaudit=vote("customer"),
+        effects_denied=True,
+        evidence=dict(agenda_proof=dict(kind="conversation")),
+    )
+    sealed = live_diagnosis.protect(store, 9, result)
+    raw = live_diagnosis.box(store, 9).decrypt(b64decode(sealed))
+    assert b"private message" not in raw
+    decision = json.loads(raw)
+    assert decision["op"] == "book" and decision["effects_denied"]
+    assert decision["audit"]["issue"] == issue
+    assert not decision["audit"]["authorized"] and decision["reaudit"]["approved"]
+    assert decision["proof"] == "conversation" and decision["completed"] is None

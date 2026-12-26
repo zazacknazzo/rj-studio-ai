@@ -359,6 +359,20 @@ Isto não requer encaminhamento nem impede responder a uma pergunta independente
     schema = model.model_json_schema()
     payload["text"] = dict(format=dict(type="json_schema", name=name, strict=True, schema=schema))
     if name == "audit52":
+        if (
+            data.get("phase") == "plan"
+            and (data.get("reading", {}).get("agenda") or {}).get("op") in agenda52.WRITES
+        ):
+            payload["instructions"] += """
+Confira a operação proposta em reading.agenda com a conversa e agenda.offers.
+Cada opção em offers foi entregue e continua válida. last_shown descreve só a fala
+anterior. prior_display é um conjunto exibido antes dela, sem força de autorização.
+Confira a pessoa, serviços, dia e horário da opção vinculada. A equipe e os horários
+das etapas podem vir da própria opção. identity em agenda informa a identificação
+já disponível. name nulo no plano não apaga essa informação.
+Julgue a autorização pela mensagem atual no contexto do diálogo, incluindo
+ressalvas e mudanças. Nem a oferta, nem a identificação, nem o plano são consentimento.
+book cria uma visita. confirm registra presença numa visita existente."""
         schema["properties"]["suspend"].pop("default", None)
         if data.get("field_unverified") and data.get("phase") == "reply":
             schema["properties"]["refusals_respected"] = {"type": "boolean"}

@@ -30,6 +30,25 @@ def box(store, inbound):
 
 
 def protect(store, inbound, result):
+    from . import owner_session
+
+    if owner_session.configured(store.settings):
+        # Private test only. Keep the decision, never the raw proposal or conversation.
+        plan = (result.get("reading") or {}).get("agenda") or {}
+        proof = (result.get("evidence") or {}).get("agenda_proof") or {}
+        detail = {
+            "op": plan.get("op"),
+            "effects_denied": bool(result.get("effects_denied")),
+            "proof": proof.get("kind"),
+            "completed": proof.get("completed"),
+        }
+        for stage in ("audit", "reaudit"):
+            vote = result.get(stage) or {}
+            detail[stage] = {
+                key: vote.get(key)
+                for key in ("approved", "authorized", "coherent", "contact", "issue")
+            }
+        return b64encode(box(store, inbound).encrypt(json.dumps(detail).encode())).decode()
     if not enabled(store):
         return None
     # The public delivery proof stays separate. No history, evidence dump or raw requests.

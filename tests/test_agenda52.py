@@ -875,3 +875,48 @@ def test_identification_continues_one_choice_without_reassigning_it(tmp_path, ex
         )
         assert review.proof["kind"] == "identity_review"
         assert d.agenda()["visits"] == [visit] and d.agenda()["customers"][0]["name"] == name
+
+
+def test_prior_display_is_context_only_after_identification(tmp_path, exchange):
+    root = tmp_path / "display"
+    with client(root) as c:
+        d = setup(c, root)
+        first = exchange(
+            d,
+            "Quais as opções de amanhã?",
+            job=request("slots", day=tomorrow(d), earliest="09:00", latest="17:00"),
+            reply="Posso oferecer três horários.",
+            present=3,
+        )
+        ids = first.state["shown"]
+        assert len(ids) == 3
+        exchange(
+            d, "Gostei do do meio.", first.ref, reply="O segundo? Qual seu nome?", shown=ids[1:2]
+        )
+        name = "Lia Monteiro"
+        exchange(
+            d,
+            name,
+            first.ref,
+            reply="Posso agendar?",
+            events=[event("introduction", name, value=name)],
+        )
+        wait = exchange(d, "Vou decidir mais tarde.", first.ref, reply="Tudo bem.")
+        assert wait.context["last_shown"] == []
+        assert wait.context["prior_display"] == ids[1:2]
+        assert wait.expires == first.expires
+        assert not d.agenda()["visits"]
+        consent = "Mudei de ideia, reserve o primeiro para mim."
+        saved = exchange(
+            d,
+            consent,
+            first.ref,
+            job=request("book", consent=consent, offer=ids[0], services=[]),
+            reply="Reservado.",
+        )
+        assert saved.context["prior_display"] == ids[1:2]
+        assert saved.proof["completed"] == "book"
+        assert len(d.agenda()["visits"]) == 1
+        assert d.agenda()["visits"][0]["start"] == 540
+        after = exchange(d, "Obrigada", first.ref, reply="Até lá!")
+        assert not after.context["prior_display"]
