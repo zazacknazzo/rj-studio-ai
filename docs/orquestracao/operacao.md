@@ -41,6 +41,12 @@ Na Arquitetura C, 1.000 reservas comportariam no máximo 500 turnos simples de d
 
 Registrar por empresa e finalidade modelo, chamadas, tokens, custo estimado e conciliado, falhas, latência, cobertura da auditoria e envio. Separar orçamento experimental do operacional. Uso incerto mantém a reserva até conciliação. Nunca reiniciar saldos ou recriar a autoridade para contornar um limite.
 
+### Ensaios da #53
+
+**26/12 · [D32](decisoes.md).** O proprietário comunicou uma extensão única concedida ao executor após a [amostra I](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085031283). Até 240 chamadas adicionais dos dois GPT-6 Luna e R$ 25,07 de reserva adicional para correções e novos diálogos sintéticos. Tetos acumulados da missão de 1.040 chamadas e R$ 108,63 de reserva. Manter o limite mais restritivo, a conta de ensaio e o saldo pessoal separados. O registro resume a autorização comunicada e não substitui a conferência no ambiente do executor.
+
+A avaliação até I registrou 781 chamadas, R$ 81,573888 reservados e R$ 4,555452 estimados por tokens. Esses dados são um retrato do fechamento de I. Conferir o consumo posterior e a validade antes de qualquer chamada. Interromper ao atingir o teto, perder a contabilização, expirar a autorização ou identificar risco de efeito indevido. Sem renovação automática ou alteração da autorização pessoal.
+
 ## Riscos que atravessam versões
 
 | Risco | Decisão e próxima prova |

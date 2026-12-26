@@ -1,8 +1,18 @@
 # Da V2 em homologação à operação do RJ Studio
 
-[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D31](decisoes.md) · [Riscos e controles](operacao.md)
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D32](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Prioridade · [missão #53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** Ler a [especificação](missao-recepcao-agenda.md), conferir o [CP13](estado.md#revisão-de-038656e) e os avanços remotos e locais antes de escrever. A [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) continua como referência para as provas pendentes. Preservar as [decisões D28–D31](decisoes.md).
+**Prioridade · [missão #53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** Ler a [especificação](missao-recepcao-agenda.md), conferir o [CP14 da #53](estado.md#revisão-de-7b7777c) e os avanços remotos e locais antes de escrever. A [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) continua como referência para as provas pendentes. Preservar as [decisões D28–D32](decisoes.md).
+
+### Depois da amostra I
+
+**Parecer de orquestração em 26/12.** A [amostra I](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085031283) virou regressão. Antes de medir outra candidata, testar as duas causas separadamente e manter os controles contra ações indevidas.
+
+- **Limite da cliente.** A [verificação monetária](https://github.com/zazacknazzo/rj-studio-ai/blob/7b7777c56869f544e46856f292e79dafbde850a7/src/rj_studio_ai/livia_pg/dialogue.py#L783-L804) exige algarismos na mensagem referenciada pelo voto. Uma confirmação válida em outra mensagem não foi aproveitada. Provar que uma referência anterior, uma retificação atual e valores de outra pessoa ou serviço permanecem distinguíveis. A dúvida autorizada precisa chegar uma vez à equipe sem transformar o teto de gasto em preço do salão. Se a quantia continuar incerta, esclarecer apenas o necessário.
+- **Aceite de uma oferta.** O [contrato](https://github.com/zazacknazzo/rj-studio-ai/blob/7b7777c56869f544e46856f292e79dafbde850a7/src/rj_studio_ai/livia_pg/agenda52.py#L93-L106) permite referenciar a oferta entregue e a [gravação](https://github.com/zazacknazzo/rj-studio-ai/blob/7b7777c56869f544e46856f292e79dafbde850a7/src/rj_studio_ai/livia_pg/agenda52.py#L559-L583) recupera data e hora. O verificador exigiu repetição. Demonstrar que uma opção vigente e inequívoca pode ser aceita uma vez. Testar também duas escolhas plausíveis, oferta expirada, data divergente e vaga ocupada. Nenhuma gravação sem autorização válida.
+- Na próxima revisão congelada, repetir ambas as jornadas e comparar com objetivos inéditos. Conferir fila, ficha, visita e entrega em cada turno. Acompanhar quantas vezes a cliente repetiu um dado ou consentimento para conseguir concluir. Manter o teste pessoal às cegas separado.
+
+### Critérios gerais da missão
 
 1. Demonstrar a agenda persistente com contas da equipe e canal desligado. Exercitar permissões, concorrência, recuperação e transição com dados fictícios.
 2. Localizar a primeira divergência entre conversa e efeito, corrigir a [contraprova numérica](desenho-atendimento.md#contraprova-independente-no-cp13) e simplificar a reutilização da escolha entre preço, ficha e agenda. Demonstrar mensagens em sequência, intervenção e recuperação da confirmação.
