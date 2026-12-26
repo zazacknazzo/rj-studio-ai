@@ -253,6 +253,33 @@ def _superseded_variants(current, grouped):
     return superseded
 
 
+def _commercial_events(db, batch, row, events):
+    """A search to move one existing visit is not new demand for its services."""
+    job = (row.get("reading") or {}).get("agenda") or {}
+    if job.get("op") != "slots" or not job.get("visit") or job.get("subject") != "self":
+        return events
+    from .agenda52 import _ref
+
+    # Resolve the visit even when the caller omitted the composition or the
+    # search found no alternatives. A different service can still open a lead.
+    for (visit,) in db.execute(
+        """SELECT body FROM agenda_records WHERE kind='visits' AND body->>'customer'=?
+        AND coalesce(body->>'sender',body->>'customer')=body->>'customer'
+        AND body->>'status' IN ('booked','pending','confirmed')""",
+        (batch.customer,),
+    ):
+        if _ref(visit) != job["visit"]:
+            continue
+        linked = {item["service"] for item in visit["items"]}
+        linked.update(key.partition(":")[0] for key in tuple(linked))
+        return [
+            e
+            for e in events
+            if e.kind not in {"query", "interest", "choose", "replace"} or e.service not in linked
+        ]
+    return events
+
+
 def _commercial(db, batch, services, events, *, approved, contact, booked):
     from . import crm_leads
 
@@ -529,7 +556,7 @@ def _fact(db, batch, event, definitions, services, *, sourced=False):
         )
 
 
-def _revocations(db, batch, events, row, vote):
+def _revocations(db, batch, events, row, vote, services):
     """Bind the vote to exactly the fields and personal topics visible on this turn."""
     requested = [e for e in events if e.kind == "revoke"]
     projected = {k for k, v in (row.get("field_updates") or {}).items() if v is None}
@@ -537,6 +564,15 @@ def _revocations(db, batch, events, row, vote):
         return set()
     if vote.get("contact") is not True or vote.get("suspend"):
         return None
+    withdrawn = {
+        e.service
+        for e in events
+        if e.kind == "withdraw"
+        and e.subject == "self"
+        and e.condition is None
+        and e.quote == batch.body
+        and e.service in services
+    }
     context = _context(db, batch)
     fields = {f["id"] for f in context.get("fields", []) if f["fill"]}
     topics = {
@@ -554,8 +590,13 @@ def _revocations(db, batch, events, row, vote):
             or e.condition is not None
             or e.value is not None
             or e.quote != batch.body
-            or e.field not in projected | topics
         ):
+            return None
+        # The withdrawal owns this commercial effect. A duplicate service-only
+        # event cannot grant access to memory, even if a topic has the same name.
+        if e.field is None and e.service in withdrawn:
+            continue
+        if e.field not in projected | topics:
             return None
         keys.add(e.field)
     return keys if projected <= keys else None
@@ -837,7 +878,7 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         if event not in events:
             events.append(event)
     if approved:
-        revocations = _revocations(db, batch, events, row, vote)
+        revocations = _revocations(db, batch, events, row, vote, services)
         if revocations is None or (revocations and not complete):
             row.update(
                 status="review", final=None, effects_denied=True, validation="removal_unverified"
@@ -885,6 +926,12 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         if decision.get("cents"):
             # This proof binds the customer-specific amount, never the private text.
             row["individual_price"] = {decision["service"]: decision["cents"]}
+    if approved and row.get("withdraw_consultation"):
+        from . import team_review
+
+        if not team_review.withdraw(db, batch, inbound, row, events):
+            row.update(status="superseded", final=None)
+            return
     if approved and not _name(db, batch, events):
         crm_turn.finish(db, inbound, dict(identity_review=True, pending=True))
         row.update(status="review", final=None)
@@ -901,8 +948,9 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
                 (proof["saved"]["id"], batch.customer),
             )
         }
+    commercial = _commercial_events(db, batch, row, events)
     outcome = _commercial(
-        db, batch, services, events, approved=approved, contact=contact, booked=booked
+        db, batch, services, commercial, approved=approved, contact=contact, booked=booked
     )
     if approved:
         if row.get("consultation"):
@@ -913,7 +961,7 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
             )
         subjects = {
             e.service
-            for e in events
+            for e in commercial
             if e.kind
             in {
                 "interest",
@@ -1196,10 +1244,12 @@ def enrich(store, inbound, args):
             args["pending_request"] = None
         prior = [item["content"] for item in args["history"] if item["role"] == "user"]
         query = "\n".join([args["message"], *reversed(prior[-4:])])[:600]
-        from .team_review import available
+        from .team_review import available, pending
 
         if not boundary and (decision := available(db, batch, inbound, store.profile.version)):
             args["facts"]["human_decision"] = decision
+        if not boundary and (question := pending(db, batch, inbound, store.profile.version)):
+            args["facts"]["pending_consultation"] = question
         context = _context(db, batch)
         episodes = db.execute(
             """SELECT 1 FROM care_memory WHERE customer=? AND allowed AND kind='episode'

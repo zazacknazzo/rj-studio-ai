@@ -119,3 +119,24 @@ o conjunto autorizado, os tópicos visíveis e os efeitos na transação.
 Ver [decisão](../../decisions/0049-recepcao.md). G passa a regressão.
 Os relatórios de avaliação posteriores ficam no PR. Eles discriminam
 qualidade observada com os modelos e comportamento controlado do servidor.
+
+## Quarta comparação e regressões
+
+H exerceu [6712624](https://github.com/zazacknazzo/rj-studio-ai/commit/6712624f9fe58a57cb54cc3a8fa0ba451b1975ca)
+em seis pares e 48 entradas. A candidata resolveu 3/5 tarefas elegíveis
+sem destravamento e o controle 1/5. Mesmo com preservação dos horários,
+as duas perguntas sobre possível remarcação criaram oportunidades
+indevidas no CRM. A retirada de consulta manteve uma indicação obsoleta
+para responder à pergunta, mas a tentativa foi barrada com 409.
+Um valor escrito por extenso não virou um número gravado. A falta de
+retorno útil até o esclarecimento da cliente reprovou a experiência.
+
+Os [testes de revogação e remarcação](../../../tests/test_agenda_revocation53.py)
+reproduziram a duplicação comercial e a confusão entre revogar um dado
+e abandonar um serviço. A [prova integral de retirada](../../../tests/test_agenda_individual53.py)
+falhou antes do vínculo e verificou depois a mesma tarefa cancelada,
+o contador de versão, a resposta entregue, nenhuma visita e a recusa
+da decisão obsoleta. A [prova de esclarecimento](../../../tests/test_luna_evidence53.py)
+injeta um valor sem representação verificável, um veto e uma nova proposta
+segura. Ela só demonstra a informação disponível para o reparo. A liberdade
+dos modelos de aproveitar essa informação exige ensaio próprio.

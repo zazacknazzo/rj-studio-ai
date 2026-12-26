@@ -10,7 +10,10 @@ GUIDE = """
 Em um serviço sob avaliação, para uma decisão pontual da equipe autorizada pela titular,
 use o evento consultation
 com service e em value a pergunta técnica objetiva, sem dados privados.
-O mesmo evento atualiza a pergunta se a cliente alterar o pedido. Sem pergunta
+O destino é a fila interna da gerência. O registro não comprova recebimento pela
+profissional. pending_consultation identifica a pergunta aberta. Desistência do
+serviço (withdraw) retira a pergunta correspondente. Não é cancelamento de visita.
+O mesmo evento consultation atualiza a pergunta se a cliente alterar o pedido. Sem pergunta
 pendente não abra tarefa. Não há envio automático. Só human_decision contém uma
 resposta liberada para esta pessoa e este pedido. Confira a pergunta e as mudanças
 antes de usá-la. Se ainda aplicável, selecione essa decisão com use_decision e o mesmo
@@ -97,18 +100,61 @@ def ask(db, batch, inbound, question, version):
     return row["id"]
 
 
-def answer(db, row, form, now, actor):
-    from . import crm
-    from .crm_values import _plain
-    from .memory_extract import SENSITIVE
+def pending(db, batch, inbound, version):
+    """Minimal reference for withdrawing an open question, no private task text."""
+    found = db.execute(
+        """SELECT t.body->>'service', (t.body->>'version')::int
+           FROM care_tasks t JOIN crm_turns r ON t.body->>'inbound'=r.inbound::text
+           WHERE t.source=? AND t.body->>'status'='open' AND t.body->>'kind'='technical'
+             AND r.customer=? AND r.conversation=? AND r.inbound<? AND r.publication=?""",
+        (f"technical:{batch.customer}", batch.customer, batch.opaque, inbound, version),
+    ).fetchone()
+    if found:
+        return dict(service=found[0], version=found[1])
 
-    require(
-        row["kind"] == "technical" and form.answer and form.answer.strip(),
-        "Responda à pergunta técnica.",
-    )
-    if row["owner"] != actor:
-        raise HTTPException(403, "A decisão cabe à pessoa responsável.")
-    require(not SENSITIVE.search(_plain(form.answer)), "Use somente informações para a cliente.")
+
+def withdrawal(events, reference):
+    if not reference:
+        return None
+    same = [e for e in events if e.service == reference["service"]]
+    if (
+        any(e.kind == "withdraw" and e.subject == "self" and e.condition is None for e in same)
+        and all(
+            e.subject == "self"
+            and e.kind in {"withdraw", "refuse", "revoke"}
+            and e.condition is None
+            for e in same
+        )
+        and not any(
+            e.kind in {"consultation", "use_decision", "handoff", "uncertain"} for e in events
+        )
+    ):
+        return reference
+
+
+def withdraw(db, batch, inbound, row, events):
+    """Cancel one version in the same transaction as the verified withdrawal."""
+    from . import tasks
+
+    result = db.execute(
+        "SELECT body FROM care_tasks WHERE source=? FOR UPDATE", (f"technical:{batch.customer}",)
+    ).fetchone()
+    expected = row["withdraw_consultation"]
+    if (
+        not result
+        or not expected
+        or withdrawal(events, pending(db, batch, inbound, row["version"])) != expected
+    ):
+        return False
+    item = result[0]
+    item.update(status="cancelled")
+    tasks._save(db, item, "Solicitação retirada pela cliente", batch.now)
+    return True
+
+
+def current(db, row):
+    from . import crm
+
     lookup = db.execute(
         """SELECT conversation, publication, customer FROM crm_turns
         WHERE inbound=?
@@ -123,12 +169,26 @@ def answer(db, row, form, now, actor):
                WHERE b.leader_id=crm_turns.inbound AND b.member_id=n.inbound))""",
         (row["inbound"],),
     ).fetchone()
-    if (
-        not lookup
-        or lookup[2] != row["customer"]
-        or lookup[1] != row["publication"]
-        or crm.person(db, lookup[0]) != row["customer"]
-    ):
+    return bool(
+        lookup
+        and lookup[2] == row["customer"]
+        and lookup[1] == row["publication"]
+        and crm.person(db, lookup[0]) == row["customer"]
+    )
+
+
+def answer(db, row, form, now, actor):
+    from .crm_values import _plain
+    from .memory_extract import SENSITIVE
+
+    require(
+        row["kind"] == "technical" and form.answer and form.answer.strip(),
+        "Responda à pergunta técnica.",
+    )
+    if row["owner"] != actor:
+        raise HTTPException(403, "A decisão cabe à pessoa responsável.")
+    require(not SENSITIVE.search(_plain(form.answer)), "Use somente informações para a cliente.")
+    if not current(db, row):
         raise HTTPException(409, "A conversa mudou. Confira o pedido atual.")
     row.update(
         status="done",

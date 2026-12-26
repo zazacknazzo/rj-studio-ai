@@ -238,3 +238,37 @@ Sem uso da amostra D, contato ou liberação comercial.
     git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py
     LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py
+
+## CP12 · ciclo da avaliação técnica e finalidade da consulta
+
+Ponta anterior 6712624f9fe58a57cb54cc3a8fa0ba451b1975ca, 0/0.
+[CI anterior](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51897788655).
+[H](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8084807189)
+exerceu essa revisão em 12 sessões. 3/5 autônomas frente a 1/5, reprovada.
+11 provas de navegador passaram em 163,66 s. A instalação reabriu nos
+quatro modos depois do reinício. Nenhuma chamada pessoal. E até H somam
+677 chamadas, R$ 70,711296 de reserva e R$ 3,917880 estimados.
+
+Ajustes após H descritos no [ADR](../decisions/0049-recepcao.md).
+Reprodução PG da oportunidade comercial duplicada e da desistência
+indevidamente tratada como remoção de memória. Seis provas do conjunto
+de revogação em lotes. A retirada da consulta via recepção falhou em
+9,52 s antes do vínculo e passou em 7,80 s depois. 299 testes na seleção
+rápida e 82 ignorados por dependências de PG, workerd ou ambos.
+O teste rápido não substitui a CI sem exclusões na suíte de integração.
+
+A próxima prova tem duas partes distintas. J usa só a candidata como
+regressão, limite de 40 chamadas, SHA-256 do manifesto
+59abbc080c5846ba6291ce6e1ce0f7e5fe1e4a52339b0f87e49184766e8c881e.
+I permanece inédita para comparar a candidata congelada com 038656e,
+até 80 chamadas, SHA-256 do manifesto
+e479f7750168269beeac193b7db64998bda8a33ec0598c606abad23f7103d38c.
+Não misturar as duas notas, nem extrapolar o teto global de 800.
+Conferir a revisão instalada e anexar ao PR os resultados de cada prova,
+contas, CI e os três pareceres. Verde técnico não libera a operação.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py
+    LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py

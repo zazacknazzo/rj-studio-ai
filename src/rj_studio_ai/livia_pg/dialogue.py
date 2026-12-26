@@ -255,7 +255,14 @@ def option_ids(data):
 
 def project_delivery(data):
     """What must hold before a reply can leave. Never mutate the author input."""
-    names = ("field_updates", "field_removals", "consultation", "callback", "intake")
+    names = (
+        "field_updates",
+        "field_removals",
+        "consultation",
+        "withdraw_consultation",
+        "callback",
+        "intake",
+    )
     effects = [key for key in names if data.get(key)]
     if not effects or data.get("effects_denied"):
         return data
@@ -286,6 +293,12 @@ Confira autorização e correspondência de cada efeito com o pedido. Cada chave
 é a prova da respectiva gravação para a fala, sem recibo anterior. field_removals
 desativa o dado na ficha, preservando o histórico. Falha na gravação impede a saída.
 Esse compromisso do servidor não vale para reservas, envios nem decisões da equipe."""
+    if data.get("field_unverified"):
+        guide += """
+field_unverified identifica os campos cujo valor o servidor não conseguiu comprovar
+na origem. Não há atualização desses campos. O formato aceito está em required.
+Se a cliente quiser registrar o valor, é possível pedir o dado nesse formato.
+Isto não requer encaminhamento nem impede responder a uma pergunta independente."""
     # All untrusted text, including CRM notes, remains outside privileged instructions.
     guide += "\nResponda em uma única mensagem final estruturada, sem mensagens intermediárias."
     payload = request(guide, [dict(role="user", content=encode(data)), *turns])
@@ -430,6 +443,7 @@ def operational_error(vote, data):
         if kind == "no_effect" and (
             data.get("intake")
             or data.get("consultation")
+            or data.get("withdraw_consultation")
             or data.get("callback")
             or data.get("field_updates")
             or data.get("field_removals")
@@ -438,6 +452,7 @@ def operational_error(vote, data):
             return "Uma operação ocorreu neste turno. Confira o comprovante."
         if kind == "operation" and not (
             ("consultation" in refs and data.get("consultation"))
+            or ("withdraw_consultation" in refs and data.get("withdraw_consultation"))
             or (
                 "agenda" in refs
                 and (data.get("agenda") or {}).get("last_operation")
@@ -925,6 +940,26 @@ def field_changes(events, refs, context):
     return updates, sourced
 
 
+def unverified_fields(events, context, verified):
+    """Return the input contract instead of asking the model to infer a tool failure."""
+    attempted = {
+        e.field
+        for e in events
+        if e.kind == "field" and e.value and e.subject == "self" and e.condition is None
+    }
+    return [
+        dict(
+            field=f["id"],
+            required=dict(
+                format="digits" if f["type"] == "number" else f["type"],
+                unit=f.get("unit"),
+            ),
+        )
+        for f in context.get("care_context", {}).get("fields", [])
+        if f.get("fill") and f["id"] in attempted and f["id"] not in verified
+    ]
+
+
 def converse(
     *,
     company,
@@ -1014,7 +1049,10 @@ O que você propuser registrar precisa coincidir com os eventos e a titular."""
         audit_guide += (
             crm_guide
             + """
-consultation é a pergunta a registrar com a resposta. Verifique se há autorização.
+consultation atribui uma pergunta à fila interna da gerência. Não comprova que
+alguém já a leu. pending_consultation indica a pergunta aberta e sua versão.
+withdraw_consultation encerra essa pergunta interna. Nenhuma dessas ações
+exige visita nem comprovante de agenda. Verifique a autorização da titular.
 human_decision é específica da pessoa e da situação descrita. Não a use se houve
 mudança de premissa. Em human_decision, cents comprova o orçamento individual
 liberado pela profissional. answer contém as condições de execução. A avaliação
@@ -1216,8 +1254,19 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 atomic_with_reply=True,
                 booking=False,
             )
+        withdrawal = team_review.withdrawal(plan.events, context.get("pending_consultation"))
+        if withdrawal:
+            data["withdraw_consultation"] = withdrawal
         if question:
-            data["consultation"] = question
+            data["consultation"] = dict(
+                question,
+                destination="manager_queue",
+                status_at_delivery="open",
+                receipt_by_staff=False,
+            )
+        unavailable = unverified_fields(plan.events, context, fields)
+        if unavailable:
+            data["field_unverified"] = unavailable
         if callback_plan:
             data["callback"] = callback_plan
         if fields:
@@ -1298,6 +1347,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 data.pop("callback", None)
                 data.pop("intake_change", None)
                 data.pop("consultation", None)
+                data.pop("withdraw_consultation", None)
                 if data.pop("human_decision", None):
                     for key in list(data):
                         if key.startswith("service:") and data[key].get("personal"):
@@ -1349,6 +1399,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                             row["callback_plan"] = callback_plan
                         if question:
                             row["consultation"] = question
+                        if withdrawal:
+                            row["withdraw_consultation"] = withdrawal
                         if fields or removals:
                             row["field_updates"] = fields | dict.fromkeys(removals)
                     roles = (vote.get("budget") or {}).get("roles")

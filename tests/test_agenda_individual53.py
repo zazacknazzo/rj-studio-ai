@@ -171,3 +171,62 @@ def test_quote_ownership_is_not_guessed_and_current_authorization_is_bound(tmp_p
         d.send(msg, ref)
         assert pair.calls[1][1]["reading"]["agenda"]["consent"] == msg
         assert len(d.agenda()["visits"]) == 1
+
+
+def test_withdraw_technical_question_stops_decision_without_appointment_or_field_change(
+    tmp_path, monkeypatch
+):
+    from test_agenda52 import setup
+
+    root = tmp_path / "withdraw"
+    pair = Pair(monkeypatch)
+    with client(root) as c:
+        d = setup(c, root)
+        msg = "Pode ver se a profissional atende com alongamento?"
+        pair.plan = reading(
+            agenda=None, events=[event("consultation", msg, "f-23", "É possível com alongamento?")]
+        )
+        pair.reply = "Deixei a pergunta com a equipe."
+        pair.override[4] = vote("customer", "consultation", claims=[("operation", "consultation")])
+        ref, reply = d.send(msg)
+        assert reply == pair.reply
+
+        def task():
+            return next(t for t in d.state()["queue"]["items"] if t["kind"] == "technical")
+
+        original = task()
+        assert original["canAnswer"]
+        pair.calls.clear()
+        pair.override.clear()
+        msg = "Desisti da pedicure. Não preciso mais daquela avaliação."
+        pair.plan = reading(
+            "Retirei o pedido de avaliação.",
+            agenda=None,
+            events=[event(k, msg, "f-23") for k in ("withdraw", "revoke")],
+        )
+        pair.override[2] = vote(
+            "customer", "pending_consultation", claims=[("operation", "withdraw_consultation")]
+        )
+        ref, reply = d.send(msg, ref)
+        assert reply == pair.plan["message"]
+        projection = pair.calls[1][1]
+        assert (
+            projection["withdraw_consultation"]
+            == projection["pending_consultation"]
+            == {"service": "f-23", "version": original["version"]}
+        )
+        assert projection["before_send"]["effects"] == ["withdraw_consultation"]
+        assert "field_removals" not in projection
+        current = task()
+        assert current["id"] == original["id"] and current["status"] == "cancelled"
+        assert not current["canAnswer"] and current["version"] == original["version"] + 1
+        stale = dict(
+            op="answer",
+            key=uuid4().hex,
+            id=original["id"],
+            version=original["version"],
+            answer="Tudo bem.",
+        )
+        assert c.post("/api/tasks", json=stale).status_code == 409
+        assert not d.agenda()["visits"]
+        assert not d.post("inspection", conversation=ref)["tasks"]

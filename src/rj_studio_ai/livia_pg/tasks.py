@@ -577,10 +577,12 @@ def snapshot(store, member, chats, form=None):
             _change(db, form, rows, people, now, actor, owners, manager, grants)
         for task in rows.values():
             if task["kind"] == "technical":
+                from . import team_review
+
                 opened = task["status"] == "open"
                 task.update(
                     canManage=opened and actor in (manager, task["owner"]),
-                    canAnswer=opened and actor == task["owner"],
+                    canAnswer=opened and actor == task["owner"] and team_review.current(db, task),
                 )
         result = sorted(
             rows.values(),

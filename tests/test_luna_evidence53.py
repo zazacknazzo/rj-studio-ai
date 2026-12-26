@@ -331,3 +331,39 @@ def test_projected_removal_and_price_do_not_erase_authorization_evidence(monkeyp
     assert audit["before_send"]["effects"] == ["field_removals"]
     assert "before_send" not in dialogue.evidence_keys(audit)
     assert facts["care_context"]["fields"][0]["value"] == "146"
+
+
+def test_measurement_without_numeric_proof_can_be_clarified(monkeypatch):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    proposed = reading("Já salvei.", intake=None, events=[measurement("74,5")])
+    clarification = "Me manda a quantidade em algarismos com a unidade para eu registrar?"
+    result, wires = run(
+        proposed,
+        vote("customer", "field_unverified", issue="A gravação não está comprovada."),
+        message="Anote setenta e quatro gramas e meia.",
+        facts=dict(FACTS, care_context=dict(fields=[dict(WEIGHT, unit="g")])),
+        intake=True,
+        repair=dict(message=clarification, shown=[]),
+        again=vote("customer", "field_unverified"),
+    )
+    assert result["final"] == clarification and not result.get("field_updates")
+    for stage in ("audit", "correction", "reaudit"):
+        assert data(wires[stage])["field_unverified"] == [
+            dict(field="f1", required=dict(format="digits", unit="g"))
+        ]
+        assert "field_updates" not in data(wires[stage])
+
+
+def test_consultation_version_is_not_authority_for_another_person_or_service():
+    from rj_studio_ai.livia_pg import team_review
+
+    ref = dict(service="iris", version=4)
+    take = crm52.Event.model_validate(
+        measurement(None, field=None, service="iris", kind="withdraw", quote="Desisti.")
+    )
+    assert team_review.withdrawal([take], ref) == ref
+    for invalid in [dict(subject="other"), dict(condition="só se possível"), dict(service="verb")]:
+        assert team_review.withdrawal([take.model_copy(update=invalid)], ref) is None
+    assert (
+        team_review.withdrawal([take, take.model_copy(update=dict(kind="interest"))], ref) is None
+    )

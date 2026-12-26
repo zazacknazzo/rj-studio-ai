@@ -166,3 +166,28 @@ A consulta de inspeção não ativa o modelo e separa a fala humana da entrega
 automática. A releitura tem o custo de consultar o histórico daquela conversa.
 O botão de atualização e a volta do foco permitem conferir edições sem
 enviar mensagens. Conta vencida mantém o acesso à rotina manual.
+
+## Escopo da desistência e da remarcação
+
+Em H a primeira intervenção da equipe destravou uma pergunta que o verificador
+tinha interpretado como promessa de contato. O contrato de consulta agora
+expõe o destino interno e a ausência de recibo da profissional. Uma pergunta
+só é registrada junto de uma fala aprovada. Se a fala for vetada, a mesa
+precisa revisar a entrada. Não há uma segunda via de escrita em caso de veto.
+
+A projeção privada de uma decisão aberta contém serviço e versão.
+Uma desistência aprovada, inequívoca, da própria titular e no mesmo serviço
+encerra a pergunta mediante releitura e bloqueio da linha. A desistência
+comercial não obtém autoridade para excluir memória. A operação de baixa
+de dado continua exigindo o identificador visível e a confirmação independente.
+O botão de resposta reusa a verificação de atualidade do servidor. Há uma
+leitura adicional por pergunta aberta da pessoa responsável ao carregar a fila.
+
+Uma consulta de remarcação vincula os itens ao identificador e versão da
+visita vigente. O CRM não cria um segundo interesse para os mesmos itens.
+Uma nova consulta sem esse vínculo ou sobre outro serviço continua válida.
+Uma grandeza sem representação verificável não é convertida por inferência.
+O servidor informa a recusa e o formato que pode comprovar. Os Lunas podem
+pedir o complemento sem transferir para a equipe ou dizer que gravaram.
+Não há conversor linguístico próprio nem alteração de esquema. Para recuar,
+preservar a fila com as versões e suspender o adaptador de captura.
