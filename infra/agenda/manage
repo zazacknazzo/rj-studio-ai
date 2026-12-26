@@ -26,6 +26,7 @@ mounted() {
 current() {
   mounted
   cmp -s REVISION "$STATE/REVISION"
+  [[ $(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$(dc ps -aq agenda)") == "$REVISION" ]]
   [[ $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "livia-agenda:$REVISION") == "$REVISION" ]]
 }
 recent() {
@@ -163,6 +164,7 @@ case "${1:-}" in
     ;;
   update)
     mounted
+    [[ -f "$STATE/online/FREEZE" ]]
     load_image
     dc stop edge agenda
     backup
@@ -205,11 +207,16 @@ case "${1:-}" in
     [[ -n $id && $(docker inspect -f '{{.State.Health.Status}}' "$id") == healthy ]]
     [[ $(df -P "$STATE" | awk 'END {gsub(/%/,"",$5); print $5}') -lt 80 ]]
     recent
-    curl -fsS --max-time 8 "https://$DOMAIN/health" -o /dev/null
+    # No URLs, names, data or credential values are copied into the heartbeat.
+    alerts=$(docker logs --since 5m "$id" 2>&1 | awk '
+      /agenda_(write_failed|read_failed|mail_failed|mail_quota)|ERROR:/ { n++ }
+      END {print n+0}')
+    [[ $alerts == 0 ]]
+    [[ $(curl -fsS --max-time 8 "https://$DOMAIN/health" -o /dev/null -w '%{http_code}') == 200 ]]
     timeout 10 openssl s_client -connect "$DOMAIN:443" -servername "$DOMAIN" </dev/null 2>/dev/null |
       openssl x509 -checkend 1209600 -noout
-    [[ ${PING:?} == https://hc-ping.com/* ]]
-    curl -fsS --max-time 8 "$PING" -o /dev/null
+    [[ ${PING:?} =~ ^https://hc-ping.com/[A-Za-z0-9_-]+$ ]]
+    printf 'url = "%s"\n' "$PING" | curl -fsS --max-time 8 -K - -o /dev/null
     rm -f "$STATE/restarted"
     ;;
   *) echo 'init CONFIG | backup | restore ID | update | freeze | unfreeze SHA DOMAIN | recover-factor | publish | monitor' >&2; exit 2;;

@@ -753,6 +753,7 @@ def create_ycloud_app(
         waba_id=s.ycloud_waba_id,
         participants=s.ycloud_participants,
         customer_allowed=lambda customer: store.allows_customer(customer),
+        direct_only=owner_session.personal(s),
         audio_enabled=lambda: (
             bool(journal.audio_authorization)
             and (store.pg is None or store.pg.permitted(audio=True))

@@ -5,7 +5,12 @@ umask 077
 [[ $EUID == 0 && ${GITHUB_ACTIONS:-} == true ]]
 root=$(mktemp -d /tmp/drill54-XXXXXXXX)
 export DOMAIN=agenda.example.test SITE=initial STATE="$root/initial" DRILL=1
-export RESTIC_REPOSITORY="$root/vault" RESTIC_PASSWORD_FILE="$root/key"
+export RESTIC_PASSWORD_FILE="$root/key"
+export RESTIC_REPOSITORY=s3:https://127.0.0.1:19054/agenda-test
+export SSL_CERT_FILE="${DRILL_CA:?}" AWS_DEFAULT_REGION=us-east-1
+AWS_ACCESS_KEY_ID=$(openssl rand -hex 10)
+AWS_SECRET_ACCESS_KEY=$(openssl rand -hex 24)
+export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 export REVISION
 REVISION=$(cat REVISION)
 openssl rand -hex 32 >"$RESTIC_PASSWORD_FILE"
@@ -66,4 +71,4 @@ probe api/context -f | python3 -c 'import json,sys; a=json.load(sys.stdin); asse
 test "$(probe api/agenda -o /dev/null -w '%{http_code}')" = 401
 test "$(probe laboratorio.html -o /dev/null -w '%{http_code}')" = 404
 dc down
-echo 'TLS, access, restart, receipts and encrypted local restore OK'
+echo 'TLS, access, restart, receipts and encrypted S3 loopback restore OK'

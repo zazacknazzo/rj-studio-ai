@@ -257,6 +257,7 @@ def salon(tmp_path, monkeypatch, request):
                 assert lab.ops.post("/ops/activate").status_code == 200
             else:
                 lab.stack = stack
+                lab.rebind = lambda value: exchange(dict(testOwnerBinding=value))
             lab.close = stack.close
             lab.events = {}
             yield lab

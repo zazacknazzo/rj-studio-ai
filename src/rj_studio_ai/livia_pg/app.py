@@ -1,6 +1,7 @@
 """Local composition for the pilot. The browser cannot select any database or gateway."""
 
 import fcntl
+import logging
 import sqlite3
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import UTC, datetime
@@ -437,6 +438,10 @@ def create_app(
             response = await call_next(request)
         except FAILURES:
             response = Response(status_code=503)
+        if online is not None and response.status_code >= 500:
+            logging.getLogger("uvicorn.error").error(
+                "agenda_write_failed" if request.method == "POST" else "agenda_read_failed"
+            )
         response.headers.update(
             {
                 "Cache-Control": "no-store",

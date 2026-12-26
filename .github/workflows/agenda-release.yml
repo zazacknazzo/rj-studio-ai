@@ -23,7 +23,7 @@ jobs:
       - name: Restore, restart and exercise HTTPS in a second isolated project
         run: |
           cd "$RUNNER_TEMP/release"
-          sudo env GITHUB_ACTIONS=true bash "$GITHUB_WORKSPACE/checks/livia/release54.sh" "$GITHUB_WORKSPACE/checks/livia/seed54.py"
+          bash "$GITHUB_WORKSPACE/checks/livia/s3-drill54.sh"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: agenda-linux-amd64

@@ -29,6 +29,12 @@ A grade visível pede atualização a cada 3,5 segundos. Antes da mudança, falt
 
 Chrome e WebKit com toque emulado em 390 × 844 receberam a grade, mantiveram a visita durante uma revalidação e a removeram quando a recepção perdeu a coluna. O [ensaio de navegador](../../../checks/livia/browser54_poll.py) passou em 38,96 s. No servidor HTTP local, o Chrome registrou 200 → 200 → 304 → 200 e o WebKit registrou 200 → 304 → 200. A primeira tentativa por interceptação falhou porque o adaptador de teste do WebKit recusou simular 304. Repeti com Uvicorn e socket de loopback e conferi o status no servidor, pois o observador do WebKit indicava 200 na revalidação. Sem celular físico ou serviço externo.
 
+## Reserva simultânea pela rota privada e pela recepção
+
+Na [prova conjunta](../../../tests/test_turno54_paralelo.py) sobre o [CP6](https://github.com/zazacknazzo/rj-studio-ai/commit/4312ae3), usei o webhook YCloud assinado da persona em PostgreSQL temporário, o Worker local e respostas programadas para os dois papéis dos Lunas. A primeira mensagem consultou um corte, a segunda aceitou a oferta. Repeti cada evento antes e depois do processamento. O Worker contou oito autorizações de modelo e duas de submissão. Os dois textos capturados corresponderam às falas aprovadas, para o único destinatário fictício permitido. Dois eventos de entrega simulados atualizaram os dois recibos. Houve uma única reserva vinculada à ficha da persona.
+
+O aceite e a gravação em uma segunda instalação manual começaram juntos. A recepção conseguiu reservar o mesmo dia e horário. As visitas e fichas tinham identificadores distintos. A ficha privada não apareceu no CRM da equipe e a fila permaneceu igual. A recepção registrou outra visita com o canal pausado. O teste passou em 19,47 s. Nenhum pedido chegou à OpenAI ou à YCloud. Permanecem pendentes o teste pessoal espontâneo, a entrega no aparelho e a conferência dos dois destinos em serviço.
+
 ## Autorização de saída sob revogação
 
 No [teste do último controle de saída](../../../tests/test_turno54_canal.py), o Worker em execução local autorizou uma única submissão depois dos dois modelos simulados. Antes de consumir a permissão, a aplicação recusou tanto a troca do destinatário por terceiro fictício quanto a alteração do texto aprovado. Durante o retorno do Worker, removi o arquivo de confirmação da sessão. A verificação final bloqueou a saída. Após o ciclo de supervisão, aplicativo e Worker estavam em pausa. Repeti o mesmo evento assinado e processei novamente a fila. Os totais permaneceram em duas chamadas simuladas, uma permissão consumida e zero solicitações de envio. O caso passou em 15,23 s. Uma permissão consumida não comprova envio, aceite ou entrega. Os transportes externos foram substituídos por simulações e o processo de teste aceitou somente conexões locais.
@@ -46,7 +52,7 @@ export LIVIA_COMPOSE=0 LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia
 # Com Chrome, Playwright e WebKit instalados
 LIVIA_BROWSER54=1 .venv/bin/python -m pytest -s checks/livia/browser54_poll.py
 # Com as dependências fixadas de infra/waha-authority instaladas
-LIVIA_WORKER_TEST=1 .venv/bin/python -m pytest -ra tests/test_turno54_canal.py
+LIVIA_WORKER_TEST=1 .venv/bin/python -m pytest -ra tests/test_turno54_canal.py tests/test_turno54_paralelo.py
 ```
 
 ## Ensaio da transferência e volta

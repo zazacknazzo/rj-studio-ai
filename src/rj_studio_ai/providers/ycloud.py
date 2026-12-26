@@ -61,9 +61,11 @@ class YCloudAdapter(InboundWebhookAdapter):
         clock=time,
         customer_allowed=None,
         audio_enabled=None,
+        direct_only=False,
     ):
         self._secret, self.sender, self.waba_id, self.clock = secret, phone(sender), waba_id, clock
         self.participants = frozenset(phone(p) for p in participants)
+        self.direct_only = direct_only
         self.customer_allowed = customer_allowed or (lambda customer: customer in self.participants)
         self.audio_enabled = audio_enabled or (lambda: False)
         if not secret or not waba_id or not self.participants or sender in self.participants:
@@ -116,6 +118,12 @@ class YCloudAdapter(InboundWebhookAdapter):
             inbound = kind == "whatsapp.inbound_message.received"
             item = raw["whatsappInboundMessage" if inbound else "whatsappMessage"]
             if item["wabaId"] != self.waba_id:
+                return empty
+            if self.direct_only and any(
+                key in scope
+                for scope in (raw, item)
+                for key in ("group", "groupId", "group_id", "groupJid", "participant")
+            ):
                 return empty
             source, destination = phone(item["from"]), phone(item["to"])
             customer, channel = (source, destination) if inbound else (destination, source)

@@ -350,6 +350,7 @@ def create_gateway(root: Path, stores: dict, *, maintenance=False):
                     participants=settings.ycloud_participants,
                     customer_allowed=lambda customer, s=settings: pilot.includes(s, customer),
                     audio_enabled=lambda: False,
+                    direct_only=owner_session.personal(settings),
                 )
                 migrate = migrate_channel
                 if settings.v2_manager:

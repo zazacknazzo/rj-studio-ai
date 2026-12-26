@@ -48,3 +48,4 @@ Add an ADR only for a hard-to-reverse choice that would be surprising without it
 - [0034 · Recuperação e consumo S3](0034-livia-local-recovery.md)
 - [0043 · Agenda própria no piloto da Lívia](0043-agenda.md)
 - [0044 · Memória no atendimento da Lívia](0044-memoria.md)
+- [0050 · Agenda autônoma e sessão pessoal](0050-agenda-e-sessao.md)

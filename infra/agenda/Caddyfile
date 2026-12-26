@@ -15,6 +15,7 @@
         Referrer-Policy no-referrer
         -Server
     }
+    encode zstd gzip
     request_body {
         max_size 512000
     }

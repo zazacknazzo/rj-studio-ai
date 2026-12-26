@@ -101,3 +101,29 @@ Conferir o job Linux no SHA antes de liberar o artefato.
 
     gh pr checks 55
     LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 PYTHONPATH=src:tests:checks/livia LIVIA_PG_PORT=<porta_descartável> .venv/bin/python -m pytest -ra checks/livia/browser54*.py
+
+## CP7 · continuidade, prova conjunta e operação
+
+CP6 4312ae3f965f7d3a37055fcbd6c5f860ff5247b9 conferido. Ensaio Linux
+aprovado no CP6 com snapshot exato e TLS local. A nova execução exercita
+o protocolo S3 em loopback. Ampliado o tempo do job de integração por
+conta das novas jornadas, sem remover testes. [Evidências e limites](../evidence/54/README.md).
+[ADR 0050](../decisions/0050-agenda-e-sessao.md), [procedimento do canal](../operations/canal54.md),
+[instalação e retorno da Agenda](../operations/agenda54.md) e
+[guia da equipe](../operations/acesso54.md). Nova manutenção sem banco
+para desligar a retomada automática sob pausa. A instalação anterior
+permanece intacta. 63 casos de canal em PostgreSQL com pgvector e
+8 casos sem a extensão, inclusive memória textual e manutenção.
+Contraprova combinada em 19,47 s. Sem aprovação do teste ou gasto,
+sem autorização de configuração de recursos reais ou de transição.
+
+Antes de promover, conferir o SHA e o resultado de cada job. Se a
+execução falhar, corrigir em cópia separada. Enquanto houver pendência,
+preservar o Salon Soft e o WhatsApp humano. Começar pela conciliação
+em pausa e por homologação sem dados reais no destino autorizado.
+
+    git fetch origin
+    git rev-list --left-right --count 'HEAD...@{u}'
+    git rev-parse HEAD '@{u}' origin/main
+    gh pr checks 55
+    npm test --prefix infra/waha-authority
