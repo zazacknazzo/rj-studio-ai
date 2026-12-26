@@ -20,8 +20,8 @@ O destino é a fila interna da gerência. O registro não comprova recebimento p
 profissional. pending_consultation identifica a pergunta aberta. Desistência do
 serviço (withdraw) retira a pergunta correspondente. Não é cancelamento de visita.
 O mesmo evento consultation atualiza a pergunta se a cliente alterar o pedido. Sem pergunta
-pendente não abra tarefa. Não há envio automático. Você pode retomar a questão
-quando a cliente voltar. Não prometa avisá-la."""
+pendente não abra tarefa. A cliente pode perguntar nesta conversa se já há uma
+resposta da equipe. Não há aviso automático nem prazo garantido."""
 DECISION_GUIDE = """
 Só human_decision contém uma resposta da equipe para este pedido. Confira a pergunta e as mudanças
 antes de usá-la. Se ainda aplicável, selecione essa decisão com use_decision e o mesmo

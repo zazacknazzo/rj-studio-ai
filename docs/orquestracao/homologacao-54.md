@@ -99,3 +99,13 @@ Quatro das sete passaram na avaliação comercial independente. Uma consulta à 
 ## CP18 · contrato de comunicação
 
 A origem do alerta continua sendo o recibo da operação. O autor e o auditor recebem orientação específica se a execução ainda não foi comunicada. A descrição de um estado não equivale à comprovação da operação. Uma proposta aprovada que só precise vincular opções pode manter a fala após nova revisão. A consulta técnica distingue restrições do serviço da autorização de encaminhar a pergunta. Pedido condicionado isolado não abre tarefa nem silencia automaticamente o atendimento. Provas reais e CI ainda necessárias. A amostra inédita não foi aberta para preparar essas correções.
+
+## CP18 · recortes dirigidos em a6848ab
+
+Três recortes, sete turnos previstos e executados, oito entradas e duas reentregas. Sete respostas e uma tentativa substituída. Uma reserva comunicada após interrupção, sem alerta indevido. A cliente recebeu resposta curta à despedida. Uma dúvida técnica gerou uma única tarefa autorizada e nenhuma visita. O terceiro recorte tratou apenas de serviço desconhecido, sem nova prova do fechamento posterior. A avaliação cega aprovou dois recortes. A explicação de encaminhamento ainda repetiu incertezas administrativas e não facilitou o acompanhamento da dúvida. Contada como reprovação comercial.
+
+Oito leituras, quatro continuações e onze auditorias. 93.242 tokens de entrada e 5.435 de saída. Mediana de 8,9 s e P95 de 12,5 s. Reserva de R$ 2,402304 e estimativa de R$ 0,141612. Até aqui 67 jornadas e recortes, 233 turnos processados de 267 previstos, 794 chamadas, R$ 82,931712 reservados e estimativa de R$ 5,332800 nas 791 com métrica.
+
+## CP19 · acompanhamento da dúvida
+
+Os dois papéis distinguem a possibilidade de a cliente perguntar novamente sobre a decisão de uma promessa de aviso. A voz orienta a explicar o próximo passo sem recitar ressalvas de funcionamento. A ação permanece restrita a pergunta técnica autorizada na fila já existente. Sem novo mecanismo de envio. Resultados desta revisão no [PR 58](https://github.com/zazacknazzo/rj-studio-ai/pull/58) para preservar o SHA avaliado.

@@ -341,3 +341,15 @@ Não usar saldo de teste pessoal nem renovar autorizações.
 
     git fetch origin && git rev-parse HEAD '@{u}' origin/main
     PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_reporting54.py tests/test_luna_sequence54.py tests/test_luna_outcome54.py
+
+## CP19 · orientação após consulta à equipe
+
+CP18 conferido em a6848ab5399a03047ab8067b4cdbbfa22615941b. Comunicação
+recuperada, um recorte reprovado comercialmente. A nova contraprova de
+capacidades falhou nos dois modos antes da mudança. [Detalhes e pendências](../orquestracao/homologacao-54.md).
+Conferir CI e reteste em cópia limpa. Resultados finais vinculados ao SHA
+no PR sem alterar a revisão congelada. Não ativar instalação ou janela
+pessoal. Recuo por cópia separada da revisão anterior em pausa.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_reporting54.py tests/test_luna_owner_voice54.py

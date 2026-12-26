@@ -437,7 +437,9 @@ nem haverá envio. Esclareça a condição pendente antes de solicitar à equipe
         guide += """
 consultation registra a pergunta interna na fila de gerência, que pode atribuí-la
 à profissional. receipt_by_staff informa se existe prova de recebimento por alguém.
-O registro sozinho não comprova entrega a uma profissional, execução nem retorno."""
+O registro sozinho não comprova entrega a uma profissional, execução nem retorno.
+Conte o que fez pela cliente e, se útil, como ela pode acompanhar pelo chat.
+Uma limitação interna é um limite do que afirmar, não um aviso a recitar."""
     if name == "answer52" and (data.get("human_decision") or {}).get("status") == "answered":
         guide += """
 human_decision é a resposta da equipe para este pedido.
@@ -1676,6 +1678,7 @@ def converse(
             can_confirm=bool(tools),
             can_reschedule=bool(tools),
             can_request_technical_review=bool(tools or intake),
+            can_check_technical_review_on_new_message=bool(tools or intake),
             can_record_external_request=bool(intake and not tools),
             can_record_callback_request=bool(tools or intake),
             callback_precision="day_with_optional_time_preference" if tools or intake else None,

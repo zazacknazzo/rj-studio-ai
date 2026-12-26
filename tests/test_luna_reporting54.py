@@ -74,3 +74,14 @@ def test_conditional_team_request_can_be_clarified_without_creating_a_task():
     for stage in ["audit", "correction", "reaudit"]:
         payload = data(calls[stage])
         assert payload["consultation_deferred"] and not payload.get("consultation")
+
+
+@pytest.mark.parametrize("connected", [True, False])
+def test_follow_up_requires_reception_and_a_new_customer_turn(connected):
+    plan = reading("Posso ajudar.", **({"intake": None} if connected else {}))
+    row, calls = run(plan, vote("customer"), intake=connected)
+    for stage in ["generation", "audit"]:
+        capabilities = data(calls[stage])["capabilities"]
+        assert capabilities["can_check_technical_review_on_new_message"] == connected
+        assert not capabilities["can_notify_customer"]
+    assert row["final"] and not row.get("consultation")
