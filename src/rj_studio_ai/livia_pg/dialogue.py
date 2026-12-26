@@ -1828,6 +1828,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
     focus = set(context.pop("focus", []))
     baskets = context.pop("basket_sources", [])
     receipts = context.pop("past_estimates", [])
+    # Server-verified quote sources are not author-selected active_refs.
+    # Protect their exchanges without changing the author's focus.
+    keep = focus.union(stamp for stamp, _ in baskets)
 
     def ask(stage, name, model, prompt, data, turns=()):
         payload = wire(name, model, prompt, data, turns)
@@ -1890,9 +1893,16 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             # A trailing block of unanswered inputs is not an exchange. Its
             # acceptance can point to the preceding delivered question and offer.
             # Keep both together for the author and the independent auditor.
-            candidates = groups[:-2] if unanswered else groups[:-1]
+            # The last answer can itself be a follow-up to an earlier request
+            # (e.g. a delivered estimate and the customer's original budget).
+            # Keep the two latest exchanges when they fit, even above the
+            # soft target. Only the hard limit may separate them.
+            protected = 1 + bool(unanswered)
+            if size + 1024 <= 32768:
+                protected += 1
+            candidates = groups[:-protected]
             removable = next(
-                ((a, b) for a, b in candidates if not focus.intersection(stamps[a:b])), None
+                ((a, b) for a, b in candidates if not keep.intersection(stamps[a:b])), None
             )
             # The history target leaves headroom for tools. Do not erase a
             # still-open exchange just to meet it. Each request is bounded

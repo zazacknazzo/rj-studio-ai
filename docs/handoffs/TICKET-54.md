@@ -379,3 +379,16 @@ Retomar em cópia limpa separada, mantendo pausadas as versões anteriores.
     git fetch origin && git rev-parse HEAD '@{u}' origin/main
     PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_offer_context54.py tests/test_luna_comparison54.py tests/test_luna_decisions54.py
     LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_decisions54.py tests/test_agenda_status54.py
+
+## CP22 · histórico recente e fontes dos orçamentos
+
+CP21 em 38fe8eb57349ca2d4e0f5decbf1b56d465d42869. Reproduzida em
+PostgreSQL a perda do limite da cliente e da origem de uma comparação.
+[Diagnóstico e pontuação](../orquestracao/homologacao-54.md). Conferir a
+CI do SHA publicado. CP22 sem homologação real. Manter a pausa, a amostra
+reservada e a instalação anterior. Retomar em cópia limpa por SHA após
+autorização de desenvolvimento. Sem transferência de orçamento entre lotes.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_offer_context54.py
+    LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_history53.py tests/test_agenda_retire53.py
