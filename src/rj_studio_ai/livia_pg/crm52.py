@@ -462,8 +462,6 @@ def _fact(db, batch, event, definitions, services, *, sourced=False):
     value = event.value
     if event.subject != "self" or event.condition is not None:
         return
-    if event.kind == "revoke":
-        return (key, None) if key else None
     if not value or not value.strip() or len(value) > 240 or SENSITIVE.search(_plain(value)):
         return
     if event.kind == "field":
@@ -531,7 +529,39 @@ def _fact(db, batch, event, definitions, services, *, sourced=False):
         )
 
 
-def _memory(db, inbound, batch, events, *, sourced=()):
+def _revocations(db, batch, events, row, vote):
+    """Bind the vote to exactly the fields and personal topics visible on this turn."""
+    requested = [e for e in events if e.kind == "revoke"]
+    projected = {k for k, v in (row.get("field_updates") or {}).items() if v is None}
+    if not requested and not projected:
+        return set()
+    if vote.get("contact") is not True or vote.get("suspend"):
+        return None
+    context = _context(db, batch)
+    fields = {f["id"] for f in context.get("fields", []) if f["fill"]}
+    topics = {
+        fact["field"]
+        for fact in context.get("facts", [])
+        if fact["kind"] in ("preference", "temporary")
+        and fact["field"].startswith(fact["kind"] + ":")
+    }
+    if projected and (vote.get("removals_confirmed") is not True or not projected <= fields):
+        return None
+    keys = set()
+    for e in requested:
+        if (
+            e.subject != "self"
+            or e.condition is not None
+            or e.value is not None
+            or e.quote != batch.body
+            or e.field not in projected | topics
+        ):
+            return None
+        keys.add(e.field)
+    return keys if projected <= keys else None
+
+
+def _memory(db, inbound, batch, events, *, sourced=(), revocations=()):
     """Keep consent, tombstones, timing and manual overrides authoritative."""
     from . import crm, memory
 
@@ -552,8 +582,11 @@ def _memory(db, inbound, batch, events, *, sourced=()):
     services = crm.active_services(db, customer)
     overrides = crm.overrides(db, customer)
     changes = defaultdict(list)
+    for key in revocations:
+        if key not in overrides:
+            changes[key].append(None)
     for e in events:
-        if e.kind not in {"preference", "temporary", "field", "episode", "revoke"}:
+        if e.kind not in {"preference", "temporary", "field", "episode"}:
             continue
         if candidate := _fact(db, batch, e, definitions, services, sourced=e in sourced):
             key, fact = candidate
@@ -803,6 +836,13 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
             event = event.model_copy(update={"kind": "revoke"})
         if event not in events:
             events.append(event)
+    if approved:
+        revocations = _revocations(db, batch, events, row, vote)
+        if revocations is None or (revocations and not complete):
+            row.update(
+                status="review", final=None, effects_denied=True, validation="removal_unverified"
+            )
+            approved = False
     if approved and complete and row.get("quoted_for") == "self" and row.get("quote"):
         # The author scopes the comparison once. Do not require another list of
         # the same items in CRM events. Only actually communicated groups count.
@@ -922,7 +962,9 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
                 tasks._save(db, pending, "Anotação pendente de conferência", batch.now)
                 outcome.update(memory_changes=0, preference_pending=True)
         else:
-            outcome["memory_changes"] = _memory(db, inbound, batch, events, sourced=sourced)
+            outcome["memory_changes"] = _memory(
+                db, inbound, batch, events, sourced=sourced, revocations=revocations
+            )
         if row.get("field_updates"):
             row["field_customer"] = batch.customer
         memory._metric(db, "extract", start, failed=bool(outcome.get("preference_pending")))

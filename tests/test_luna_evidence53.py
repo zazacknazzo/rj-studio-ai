@@ -259,3 +259,75 @@ def test_current_visit_is_evidence_of_its_status_only():
     assert not dialogue.operational_error(status, p)
     p["result"]["visits"] = []
     assert dialogue.operational_error(status, p)
+
+
+@pytest.mark.parametrize("groups", [[], [["iris"]]])
+@pytest.mark.parametrize(
+    "spoken,selected,ok",
+    [("R$ 52,25", True, True), ("R$ 52,35", True, False), ("R$ 63", False, False)],
+)
+def test_direct_staff_source_requires_bound_decision(monkeypatch, groups, spoken, selected, ok):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    decision = dict(service="iris", question="Com avaliação?", answer="Sim.", cents=5225)
+    use = measurement(None, field=None, kind="use_decision", service="iris")
+    plan = reading(
+        f"A proposta é {spoken} mediante avaliação.",
+        intake=None,
+        groups=groups,
+        events=[use] if selected else [],
+    )
+    ballot = vote("human_decision", claims=[("price", "human_decision")])
+    row, _ = run(
+        plan,
+        ballot,
+        repair=dict(message=plan["message"], shown=[]),
+        again=ballot,
+        facts=dict(FACTS, human_decision=decision),
+        intake=True,
+    )
+    assert bool(row["final"]) == ok
+    assert bool(row.get("quote")) == ok
+    if ok:
+        assert row["quote"][0]["total"] == 5225
+
+
+@pytest.mark.parametrize("exact", [False, True, None])
+def test_report_search_with_a_verified_slot(exact):
+    evidence = dict(
+        agenda={"offers": []},
+        result=dict(kind="options", exact=exact, options=[dict(id="first")]),
+        proposal=dict(shown=["first"]),
+    )
+    yes = vote("result", claims=[("search_result", "result"), ("availability", "result")])
+    assert not dialogue.operational_error(yes, evidence)
+    evidence["proposal"]["shown"] = ["other"]
+    assert dialogue.operational_error(yes, evidence)
+    evidence["proposal"]["shown"] = []
+    assert dialogue.operational_error(yes, evidence)
+
+
+def test_projected_removal_and_price_do_not_erase_authorization_evidence(monkeypatch):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    facts = dict(FACTS, care_context={"fields": [dict(WEIGHT, value="146")]})
+    plan = reading(
+        "Retirei o dado. O design custa R$ 63.",
+        intake=None,
+        groups=[["iris"]],
+        events=[measurement(None, kind="revoke")],
+    )
+    ballot = vote(
+        "customer",
+        "prices",
+        removals_confirmed=True,
+        claims=[("price", "prices"), ("operation", "field_removals")],
+    )
+    row, calls = run(
+        plan, ballot, message="Tire o peso. Qual o valor do design?", facts=facts, intake=True
+    )
+    assert row["final"] == plan["message"] and row["field_updates"] == {"f1": None}
+    assert data(calls["generation"])["care_context"]["fields"][0]["value"] == "146"
+    audit = data(calls["audit"])
+    assert "value" not in audit["care_context"]["fields"][0]
+    assert audit["before_send"]["effects"] == ["field_removals"]
+    assert "before_send" not in dialogue.evidence_keys(audit)
+    assert facts["care_context"]["fields"][0]["value"] == "146"

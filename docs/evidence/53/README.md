@@ -92,3 +92,30 @@ LIVIA_BROWSER53=1 LIVIA_EVIDENCE53=work/ux .venv/bin/python -m pytest -ra checks
 A [especificação](../../specs/V2.md) e a [decisão](../../decisions/0049-recepcao.md)
 distinguem o aceite de equipe, a qualidade da conversa e a entrada comercial.
 Nem a simulação nem a amostra pequena asseguram comportamento futuro.
+
+## Terceira comparação e contraprovas
+
+O [ensaio F](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8084502462)
+antecedeu G. Em G a candidata [e0b2aba](https://github.com/zazacknazzo/rj-studio-ai/commit/e0b2aba04fa0a58344ec3a41c690006aeadd5cb5)
+resolveu 3 de 5 tentativas elegíveis sozinha. Duas outras resoluções
+exigiram a mesa. O controle não completou um objetivo. As duas repetições
+de consulta após alteração humana localizaram a nova hora. A pendência
+anterior de comunicação permaneceu visível. Uma decisão liberada com
+condições foi citada pelo auditor em vez da chave do cálculo. O servidor
+reteve indevidamente a proposta apesar dos dois votos favoráveis.
+
+Reproduzimos os dois bloqueios de uma decisão com e sem cálculo explícito,
+mais dois de busca por horário e uma divergência na ficha projetada.
+As [provas do contrato](../../../tests/test_luna_evidence53.py) também
+recusam autorização ausente, centavos incorretos e oferta divergente.
+O [ensaio transacional](../../../tests/test_agenda_individual53.py)
+exercita as duas fontes de uma decisão, conferindo o valor no CRM.
+
+Uma [contraprova independente](../../../tests/test_agenda_revocation53.py)
+encontrou ainda um campo omitido pelo limite de contexto que o CRM aceitava
+inativar por identificador sem a confirmação separada. A reprodução mudou
+o registro de ativo para inativo. A revalidação do escopo passa a confrontar
+o conjunto autorizado, os tópicos visíveis e os efeitos na transação.
+Ver [decisão](../../decisions/0049-recepcao.md). G passa a regressão.
+Os relatórios de avaliação posteriores ficam no PR. Eles discriminam
+qualidade observada com os modelos e comportamento controlado do servidor.

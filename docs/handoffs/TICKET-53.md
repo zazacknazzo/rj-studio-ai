@@ -181,3 +181,36 @@ sobre a Agenda. Operação comercial bloqueada.
     git rev-parse HEAD '@{u}'
     git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py
+
+## CP10 · instante da saída e autoridade da ficha
+
+Ponta anterior e0b2aba04fa0a58344ec3a41c690006aeadd5cb5 conferida, 0/0.
+[CI anterior](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51896332012).
+Em CP8 foram 645 casos PG sem exclusões em 1.025,81 s, mais preparação.
+Ampliado apenas o prazo máximo desse job para 30 minutos pela ampliação das
+provas transacionais. As verificações e o bloqueio por exclusão permanecem.
+Antes da nova edição, 99/99 no Mac em 419,43 s, 10/10 de interface em
+169,41 s e reabertura de quatro janelas em verificação isolada. Nenhuma
+chamada pessoal. A galeria de G, conferida em 390 e 1.440 px, tem seis pares.
+
+G consumiu 148 chamadas e reservou R$ 15,458304, uso estimado R$ 0,872748.
+No total, 525/800 e R$ 54,835200 de reserva, estimados R$ 3,089484. Reprovada
+a conversa em e0b2aba apesar de 3/5 autônomas. A [matriz](../evidence/53/README.md)
+distingue os resultados das contraprovas posteriores. [Relatório de G](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8084604350).
+Amostra H reservada antes de abrir G, SHA-256
+c34d408b7039046e8f720807cf6720746f08044bfc2a95ad8ed17a8442a036e3.
+Até 192 chamadas e R$ 20,054016 na reserva global já autorizada.
+
+Após as correções, 135/135 na seleção de escopo, decisão, busca e preço em
+95,46 s. Sete casos distintos da contraprova de revogação em PG, incluídos
+controles já exercitados no primeiro conjunto. 297 na seleção rápida com
+82 dependentes de PostgreSQL ou workerd excluídos, a verificar na CI completa.
+Ruff passou. Publicar, conferir a ponta, repetir a prova da revisão instalada e
+exercitar H contra 038656e. Registrar no PR os SHAs, a CI, as exclusões, o uso
+final, os pareceres e as pendências. Sem revisão comercial ou aceite humano.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}'
+    git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py
+    LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py

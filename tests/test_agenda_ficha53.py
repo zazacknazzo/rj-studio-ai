@@ -61,6 +61,8 @@ def test_field_origin_and_postcondition(box):
     step("Minha irmã usa 120 g.", "120", "80,5", subject="other")
     step("Aquela primeira quantidade.", "80", "80,5", historical="Tenho 180 gramas.")
     step("Aquela primeira quantidade.", "180", "180", historical="Tenho 180 gramas.")
-    box.turn("Esquece o peso.", change("revoke", field=key))
+    row = box.receive("Esquece o peso.", change("revoke", field=key), removals_confirmed=True)
+    row["field_updates"] = {key: None}
+    assert box.apply()["status"] == "approved"
     with box.store._connect() as db:
         assert memory.values(db, box.person) == {}

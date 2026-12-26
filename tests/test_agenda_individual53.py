@@ -17,7 +17,8 @@ from test_luna_review52 import reading, vote
 pytestmark = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="isolated PG")
 
 
-def test_individual_answer_reaches_customer_and_follows_correction(tmp_path, monkeypatch):
+@pytest.mark.parametrize("source", ["prices", "human_decision"])
+def test_individual_answer_reaches_customer_and_follows_correction(tmp_path, monkeypatch, source):
     monkeypatch.syspath_prepend(str(Path("checks/livia").resolve()))
     from catalog52 import configure
 
@@ -76,9 +77,7 @@ def test_individual_answer_reaches_customer_and_follows_correction(tmp_path, mon
             groups=[["luzes"]],
             events=[event("use_decision", msg, "luzes")],
         )
-        pair.override[2] = vote(
-            "customer", "prices", "human_decision", quoted=[0], claims=[("price", "prices")]
-        )
+        pair.override[2] = vote("customer", source, claims=[("price", source)])
         ref, reply = d.send(msg, ref)
         assert pair.calls[0][1]["human_decision"]["question"] == "Qual o valor apenas nas pontas?"
         assert reply == pair.plan["message"] and len(accepted(d)) == 3

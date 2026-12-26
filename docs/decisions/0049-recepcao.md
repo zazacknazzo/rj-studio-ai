@@ -127,3 +127,31 @@ A reserva acumulada de E e F é R$ 39,376896 para 377 chamadas em duas
 amostras reprovadas. O uso por tokens soma R$ 2,216736. A nova prova
 inédita só vale no SHA registrado no PR. Não misturar a comparação
 pareada com o contador do laboratório pessoal.
+
+## O instante em que a resposta sai
+
+Em G, a ficha apresentada ao verificador ainda continha uma medida
+que só sairia depois do voto. Isso fez a IA exigir uma baixa antes de
+permitir a transação que a faria. Antecipar a alteração perderia o vínculo
+com o voto e permitiria uma escrita após uma interrupção. Repetir a
+conciliação depois do voto consumiria o mesmo lote duas vezes.
+
+A leitura inicial continua com a ficha atual. Para a redação posterior
+e a avaliação da fala, o servidor identifica os efeitos atômicos exigidos
+antes da saída e projeta o estado da ficha naquele instante. A projeção
+não serve como fonte de autorização, recibo ou evidência citável. A fila
+só libera a fala após o efeito exigido. A agenda própria conserva o fluxo
+separado com autorização antes da operação e recibo durável depois dela.
+Recalcular a visibilidade na transação custa uma leitura adicional nas
+revogações. O campo 11 de um contexto limitado a dez não pode ser retirado
+mesmo se o modelo se lembrar do identificador.
+
+A mesma prova de preço pode ser referida pelo cálculo ou diretamente
+pela decisão técnica selecionada. O servidor resolve a segunda referência
+para o item individual autorizado. Confere pessoa, versão e centavos.
+Coincidência de preço não seleciona o item. Uma consulta por intervalo
+pode relatar o resultado junto com uma oferta verificada, mesmo sem
+hora exata pedida. Venda, reserva e consulta continuam separadas.
+Não há nova chamada, autorização de contato ou mudança de esquema.
+Para recuar, desconectar a captura e manter o balcão no banco atual.
+Preservar saldos, tarefas e recibos antes de qualquer troca de versão.

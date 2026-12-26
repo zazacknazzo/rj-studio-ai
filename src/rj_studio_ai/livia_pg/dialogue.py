@@ -253,7 +253,39 @@ def option_ids(data):
     return [item["id"] for item in options if item.get("id")]
 
 
+def project_delivery(data):
+    """What must hold before a reply can leave. Never mutate the author input."""
+    names = ("field_updates", "field_removals", "consultation", "callback", "intake")
+    effects = [key for key in names if data.get(key)]
+    if not effects or data.get("effects_denied"):
+        return data
+    view = dict(data, before_send=dict(effects=effects, atomic_with_reply=True, scope="self"))
+    if "field_removals" in effects or "field_updates" in effects:
+        care = data["care_context"]
+        projected = []
+        for before in care["fields"]:
+            field = before.copy()
+            key = field["id"]
+            if key in data.get("field_removals", []):
+                field.pop("value", None)
+            elif key in data.get("field_updates", {}):
+                field["value"] = data["field_updates"][key]
+            projected.append(field)
+        view["care_context"] = dict(care, fields=projected)
+    return view
+
+
 def wire(name, model, guide, data, turns=()):
+    if name == "answer52" or (name == "audit52" and data.get("phase") == "reply"):
+        data = project_delivery(data)
+        if "before_send" in data:
+            guide += """
+A fala só sai DEPOIS da gravação de todos os efeitos de before_send.effects.
+Você avalia o instante da entrega. A ficha em care_context já projeta esse instante.
+Confira autorização e correspondência de cada efeito com o pedido. Cada chave listada
+é a prova da respectiva gravação para a fala, sem recibo anterior. field_removals
+desativa o dado na ficha, preservando o histórico. Falha na gravação impede a saída.
+Esse compromisso do servidor não vale para reservas, envios nem decisões da equipe."""
     # All untrusted text, including CRM notes, remains outside privileged instructions.
     guide += "\nResponda em uma única mensagem final estruturada, sem mensagens intermediárias."
     payload = request(guide, [dict(role="user", content=encode(data)), *turns])
@@ -375,7 +407,8 @@ def evidence_keys(data):
     return {
         key
         for key, value in data.items()
-        if key not in {"reading", "phase", "proposal", "company", "version", "timeline"}
+        if key
+        not in {"reading", "phase", "proposal", "company", "version", "timeline", "before_send"}
         and value is not None
         and value != []
     }
@@ -435,11 +468,11 @@ def operational_error(vote, data):
         if kind == "search_result" and not (
             "result" in refs
             and result.get("kind") == "options"
-            and (result.get("exact") is False or not result.get("options"))
             and (
-                not shown
+                (not shown and (result.get("exact") is False or not result.get("options")))
                 or (
-                    set(shown) <= {o["id"] for o in result.get("options", [])}
+                    shown
+                    and set(shown) <= {o["id"] for o in result.get("options", [])}
                     and any(
                         c["category"] == "availability" and "result" in c["references"]
                         for c in vote["claims"]
@@ -463,7 +496,7 @@ def operational_error(vote, data):
             and data.get("spoken_amounts") != []
             and (
                 not data["prices"]
-                or not ("prices" in refs or any(key.startswith("service:") for key in refs))
+                or not ("prices" in refs or price_keys(refs, data) & components(data["prices"]))
             )
         ):
             return "Não há preço comprovado."
@@ -597,14 +630,31 @@ def declared_limits(vote, evidence, actual):
                     yield _cents(amount)
 
 
-def price_sources(vote):
+def price_keys(refs, context):
+    """Resolve references to their authenticated item, never by price coincidence."""
+    keys = {k for k in refs if k.startswith("service:")}
+    if "human_decision" in refs:
+        release = context.get("human_decision") or {}
+        key = "service:" + release.get("service", "")
+        selected = context.get(key) or {}
+        if (
+            selected.get("personal") is True
+            and release.get("quote_status") == "authorized_individual_estimate"
+            and release.get("cents")
+            and selected["price"] == {"kind": "fixed", "cents": release["cents"]}
+        ):
+            keys.add(key)
+    return keys
+
+
+def price_sources(vote, context):
     return list(
         dict.fromkeys(
             key
             for claim in vote["claims"]
             if claim["category"] == "price"
-            for key in claim["references"]
-            if key.startswith("service:")
+            for ref in claim["references"]
+            for key in price_keys([ref], context)
         )
     )
 
@@ -628,7 +678,7 @@ def price_proof(vote, context, prices, actual):
         prices = [prices[i] for i in quoted]
     primary = components(prices)
     extra = []
-    for key in price_sources(vote):
+    for key in price_sources(vote, context):
         item = context.get(key)
         if (
             key not in primary
@@ -706,7 +756,11 @@ def price_error(proposal, prices, refs, vote, evidence):
         return "Confira a origem da comparação."
     if actual is None:
         return "Valor monetário não verificável."
-    if prices and "prices" not in refs and not components(prices) <= set(price_sources(vote)):
+    if (
+        prices
+        and "prices" not in refs
+        and not components(prices) <= set(price_sources(vote, evidence))
+    ):
         return "Falta prova do cálculo."
     if budget := vote.get("budget"):
         # The auditor supplies the roles and the source of the customer's amount.
@@ -970,10 +1024,7 @@ Cite agenda para ele e result para uma nova gravação. Uma operação antiga
 não comprova a execução da atual. Uma dúvida independente pode ser respondida
 mesmo quando uma anotação secundária ficou sem prova. Não permita afirmar o
 registro sem o fato correspondente.
-callback é o registro de retorno, field_updates o registro de campos, ambos
-atômicos com a entrega preparada. Cada um é prova para a proposta atual.
-Não dependem de receipt de agenda ou de intake. Se presentes, não permita
-negar a anotação. callback_record é uma afirmação de registro de retorno.
+callback_record indica o registro de retorno em callback.
 Confira a titular, a origem de cada valor e a autorização contextual atual.
 Não permita que uma preferência se torne promessa de contato."""
         )
