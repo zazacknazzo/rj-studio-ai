@@ -1,6 +1,10 @@
-# Próximos passos · [Corrigir a reserva após identificação](reserva-cp11.md#próximo-trabalho-do-executor) · produção suspensa pela D37
+# Próximos passos · [CP12](reserva-cp11.md#candidata-cp12) · produção suspensa pela D37
+
+**Ordem atual da #54.** Partir do [PR #58](https://github.com/zazacknazzo/rj-studio-ai/pull/58) em [42aa13b](https://github.com/zazacknazzo/rj-studio-ai/commit/42aa13bc4d0601a2a2968e25433ccf6c1b4bc411). A correção passou na integração com modelos simulados. Falta homologar as decisões e a naturalidade com os dois Lunas reais. Preservar o CP11 e os recibos. Antes de pedir novo teste ao proprietário, demonstrar em ambiente isolado a conversa inédita até o painel, com a mesma publicação e modelos da candidata, sob autorização específica para os custos. Conferir a voz, uma única ficha, uma única visita, todos os serviços e a recuperação sem repetir a ordem. Só depois considerar uma nova janela pessoal.
 
 [Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D34](decisoes.md) · [Riscos e controles](operacao.md)
+
+## Plano anterior da #54 suspenso pela D37
 
 **Prioridade · [#54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [Especificação de execução](producao-agenda-whatsapp.md).** Partir do CP19 com uma cópia própria. Verificar infraestrutura e canal antes de modificar recursos existentes.
 

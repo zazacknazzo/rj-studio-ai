@@ -1,6 +1,6 @@
 # Canal, operação e riscos
 
-> **[D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Na #54, o plano original não autoriza execução. Produção suspensa. As autorizações pessoais posteriores foram específicas para os ensaios do CP10 e do CP11, sem renovação implícita. Conferir o estado em privado. [Incidente de identificação e reserva](reserva-cp11.md).
+> **[D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Na #54, o plano original não autoriza execução. Produção suspensa. As autorizações pessoais posteriores foram específicas para os ensaios do CP10 e do CP11, sem renovação implícita. Conferir o estado em privado. [Incidente de identificação e reserva](reserva-cp11.md). A correção no [CP12](reserva-cp11.md#candidata-cp12) foi preparada sem gasto de IA nem envio externo. Não refazer a gravação histórica, restaurar aprovações ou alterar o canal para validá-la.
 
 [Início](README.md) · [Estado](estado.md) · [Procedimento do canal](../operations/corte-34.md) · [Recepção integrada](../handoffs/TICKET-42.md)
 
