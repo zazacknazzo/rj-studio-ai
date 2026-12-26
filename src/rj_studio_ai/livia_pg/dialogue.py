@@ -390,8 +390,10 @@ das etapas podem vir da própria opção. identity em agenda informa a identific
 já disponível. Confira a titularidade de um nome novo na fonte da apresentação.
 name nulo no plano não apaga a ficha. Se a única pendência for identificação,
 a ferramenta pode preservar a escolha pedindo o nome, sem gravar a visita.
-Julgue a autorização pela mensagem atual no contexto do diálogo, incluindo
-ressalvas e mudanças. Nem a oferta, nem a identificação, nem o plano são consentimento.
+Julgue a autorização pelo turno atual. Quando agenda.unanswered existir, leia e
+cite cada uma dessas entradas junto com customer. São partes do mesmo pedido
+ainda sem resposta. Considere ressalvas e mudanças até o fim. Uma oferta, um
+nome ou o plano, por si sós, não autorizam a operação.
 book cria uma visita. confirm registra presença numa visita existente."""
         schema["properties"]["suspend"].pop("default", None)
         if data.get("field_unverified") and data.get("phase") == "reply":
@@ -1476,8 +1478,13 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         return invoke(stage, payload)
 
     try:
+        unanswered = []
         if tools:
             context["agenda"] = tools.run(agenda52.context)
+            unanswered = [
+                t.astimezone(ZoneInfo(zone)).strftime(crm52._STAMP)
+                for t in context["agenda"].pop("_unanswered", [])
+            ]
             row["identity_on_file"] = (context["agenda"].get("identity") or {}).get(
                 "full_name_on_file"
             )
@@ -1485,6 +1492,14 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             turns = [*history, dict(role="user", content=message)]
             refs = {f"h{i}": item for i, item in enumerate(history)}
             context["timeline"] = {key: t for key, t in zip(refs, stamps, strict=False)}
+            if unanswered:
+                # Never silently lose a correction to history trimming or a privacy boundary.
+                keys = list(refs)[-len(unanswered) :]
+                if [context["timeline"].get(k) for k in keys] != unanswered or any(
+                    refs[k]["role"] != "user" for k in keys
+                ):
+                    raise ValueError("interrupted_history")
+                context["agenda"]["unanswered"] = keys
             context["active_refs"] = [
                 k for k, stamp in context["timeline"].items() if stamp and stamp in focus
             ]
@@ -1755,8 +1770,17 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             if blocked_question and stage == "reaudit":
                 row.update(status="review", validation="consultation_denied", effects_denied=True)
                 break
+            incomplete = bool(
+                planning
+                and write
+                and unanswered
+                and not {"customer", *context["agenda"]["unanswered"]} <= used
+            )
+            if incomplete:
+                issue = "A autorização precisa considerar toda a sequência sem resposta."
             denied = (
-                blocked_name
+                incomplete
+                or blocked_name
                 or blocked_question
                 or not vote["authorized"]
                 or (planning and not vote["approved"])
@@ -1950,7 +1974,12 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             row["status"] = error.error_code
     except ValueError as error:
         row["failure"] = str(error) if type(error) is ValueError else "schema"
-        if row["failure"] in {"scope_conflict", "name_origin", "identity_conflict"}:
+        if row["failure"] in {
+            "scope_conflict",
+            "name_origin",
+            "identity_conflict",
+            "interrupted_history",
+        }:
             row["status"] = "review"
     row["latency_ms"] = elapsed(start)
     return row

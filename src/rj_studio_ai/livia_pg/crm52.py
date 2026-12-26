@@ -498,8 +498,6 @@ def named(event, reference=None):
 
 def _name(db, batch, events, reference=None):
     """A signed primary contact can be labelled, never re-linked by utterance."""
-    from . import crm
-
     names = set()
     for e in events:
         if e.kind != "introduction" or e.subject != "self" or e.condition is not None:
@@ -520,6 +518,8 @@ def _name(db, batch, events, reference=None):
     if current is None:
         return False
     if len(names) > 1 or (current[0] and name_key(current[0]) != name_key(next(iter(names)))):
+        from . import crm
+
         profile = crm._profile(db, batch.customer)
         profile.update(identityReview=True, version=profile.get("version", 0) + 1)
         crm._put_profile(db, batch.customer, profile)

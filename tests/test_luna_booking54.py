@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("psycopg")
 from inbox_lab import login
 from test_agenda52 import request
-from test_luna_owner54 import setup
+from test_luna_owner54 import setup, window
 from test_luna_review52 import reading, vote
 from test_pg_pilot import A, drain, post
 from test_pg_pilot import salon as disposable
@@ -30,9 +30,13 @@ pytestmark = [
 ]
 
 
-@pytest.mark.parametrize("interrupted", [False, True])
+@pytest.mark.parametrize("interrupted", [0, -1, 1, 2, 3, 4])
 def test_signed_choice_then_lowercase_name(salon, tmp_path, monkeypatch, interrupted):
     lab = setup(salon, tmp_path, monkeypatch)
+    if interrupted >= 2:
+        assert lab.ops.post("/ops/pause").status_code == 200
+        window(lab, max_calls=16, max_microbrl=1671168)
+        assert lab.ops.post("/ops/resume").status_code == 200
     login(lab.operator, *(tmp_path / "owner/owner.txt").read_text().splitlines())
 
     def api(path):
@@ -60,14 +64,15 @@ def test_signed_choice_then_lowercase_name(salon, tmp_path, monkeypatch, interru
         stages.append(stage)
         data = json.loads(wire["input"][0]["content"])
         assert wire["store"] is False
+        if interrupted > 0 and len(stages) == 4 + interrupted:
+            started.set()
+            assert resume.wait(10)
         if stage == "reading52":
             if not offer:
                 job = request("slots", services=services, day=day, start="10:00")
                 result = reading(agenda=job, introduction=None)
-            elif interrupted and len(stages) == 5:
+            elif interrupted > 0 and len(stages) == 5:
                 assert wire["input"][-1]["content"] == choice
-                started.set()
-                assert resume.wait(10)
                 job = request("book", services=[], offer=offer["id"], consent="customer")
                 result = reading(agenda=job, introduction=None)
             else:
@@ -86,6 +91,13 @@ def test_signed_choice_then_lowercase_name(salon, tmp_path, monkeypatch, interru
                     introduction=dict(value="Inês da Luz", value_source="customer"),
                 )
             del job["name"]
+        elif interrupted and 5 < len(stages) <= 4 + interrupted:
+            if stage == "answer52":
+                assert data["result"]["kind"] == "need_name"
+                result = dict(message="Qual seu nome completo?", shown=[])
+            else:
+                assert stage == "audit52" and data["customer"] == choice
+                result = vote("customer", "agenda")
         elif stage == "audit52":
             if data["phase"] == "plan":
                 if offer:
@@ -127,6 +139,19 @@ def test_signed_choice_then_lowercase_name(salon, tmp_path, monkeypatch, interru
 
     # The name and the authorization travel as separate signed messages.
     expected = ["reading52", "audit52", "answer52", "audit52"]
+    if interrupted == -1:
+        from rj_studio_ai.livia_pg.ycloud import ChannelResponder
+
+        build = ChannelResponder._build_context
+
+        def preparing(self, claim, message, deadline):
+            context = build(self, claim, message, deadline)
+            if message.body == choice:
+                started.set()
+                assert resume.wait(10)
+            return context
+
+        monkeypatch.setattr(ChannelResponder, "_build_context", preparing)
     if interrupted:
         assert post(lab, A, "choice", choice) == 204
         with ThreadPoolExecutor(2) as pool:
@@ -142,7 +167,7 @@ def test_signed_choice_then_lowercase_name(salon, tmp_path, monkeypatch, interru
         assert post(lab, A, "choice", choice) == 204
         assert post(lab, A, "name", name) == 204
         drain(lab, 1)
-        assert stages == expected + (["reading52"] if interrupted else []) + expected
+        assert stages == expected + expected[: max(0, interrupted)] + expected
         assert [(m["to"], m["text"]["body"]) for m in lab.sent] == [(A, offered), (A, confirmed)]
         view = api("agenda")
         (visit,) = view["visits"]

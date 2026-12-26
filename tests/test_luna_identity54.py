@@ -150,3 +150,73 @@ def test_malformed_full_introduction_cannot_silently_succeed_at_commit():
         field=None,
     )
     assert not crm52._name(None, SimpleNamespace(), [event])
+
+
+@pytest.mark.parametrize("case", ["allowed", "withdrawn", "unchecked", "truncated"])
+def test_interrupted_selection_must_be_read_and_audited_as_one_turn(case):
+    stamp = datetime.now(UTC) - timedelta(seconds=10)
+
+    class Interrupted(Capture):
+        def run(self, method, *args):
+            facts = super().run(method, *args)
+            if method == dialogue.agenda52.context:
+                facts["_unanswered"] = [stamp]
+            return facts
+
+    board = Interrupted()
+    selected = "Fica com o primeiro, pode marcar."
+    last = "Sou Lara Lima."
+    if case == "withdrawn":
+        last += " Espera, vou conferir antes."
+    check = vote("customer", "agenda", "h0")
+    if case == "unchecked":
+        check = vote("customer", "agenda")
+    if case == "withdrawn":
+        check = vote("customer", "h0", issue="Ela pediu para esperar.", authorized=False)
+    row, calls = run(
+        reading(
+            agenda=action(),
+            refs=["h0", "customer"],
+            introduction=dict(value="Lara Lima", value_source="customer"),
+        ),
+        check,
+        message=last,
+        tools=board,
+        zone="UTC",
+        history=[dict(role="user", content=selected)] if case != "truncated" else [],
+        timestamps=[stamp.strftime(crm52._STAMP)] if case != "truncated" else [],
+        repair=answer("Tudo bem."),
+        again=vote("customer"),
+    )
+    if case == "truncated":
+        assert not calls and not board.calls
+        assert row["status"] == "review" and row["failure"] == "interrupted_history"
+        return
+    for stage in ("generation", "audit"):
+        assert data(calls[stage])["agenda"]["unanswered"] == ["h0"]
+    assert data(calls["audit"])["h0"]["content"] == selected
+    if case == "allowed":
+        assert board.calls == [("book", True)]
+        assert row["evidence"]["agenda_proof"]["kind"] == "receipt"
+    else:
+        assert row["effects_denied"] and not board.calls
+
+
+def test_disappeared_contact_cannot_be_reported_as_saved():
+    class Missing:
+        def execute(self, query, args):
+            return SimpleNamespace(fetchone=lambda: None if "UPDATE" in query else ("",))
+
+    event = crm52.Event(
+        kind="introduction",
+        subject="self",
+        value="Lara Lima",
+        quote="sou lara lima",
+        value_source="customer",
+        condition=None,
+        service=None,
+        when=None,
+        field=None,
+    )
+    batch = SimpleNamespace(customer="test", opaque="chat", now=datetime.now(UTC))
+    assert not crm52._name(Missing(), batch, [event])

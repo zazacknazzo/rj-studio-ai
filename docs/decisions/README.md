@@ -50,3 +50,4 @@ Add an ADR only for a hard-to-reverse choice that would be surprising without it
 - [0044 · Memória no atendimento da Lívia](0044-memoria.md)
 - [0050 · Agenda autônoma e sessão pessoal](0050-agenda-e-sessao.md)
 - [0051 · Prova de compromissos na conversa](0051-auditoria-de-compromissos.md)
+- [0052 · Uma identificação por leitura e uma visita por autorização](0052-reserva-e-identificacao.md)

@@ -218,3 +218,38 @@ Reprodução com PostgreSQL descartável e Worker de teste local, sem provedor p
 Teste de aceitação pendente no aparelho. Para investigar uma ocorrência,
 comparar as etapas em livia_channel_traces com private_turns e agenda_receipts
 na mesma persona privada. Não reproduzir uma entrada nem repetir uma operação.
+
+## CP12 · identificação, voz e reserva no canal interrompido
+
+[PR 58](https://github.com/zazacknazzo/rj-studio-ai/pull/58), branch
+`codex/livia-54-reserva-integrada-f7e9731` sobre o CP10 do PR 57.
+O commit 0412fdf reproduz os arquivos do CP11 local f7e9731. As duas
+revisões têm hashes distintos. Ver [ADR 0052](../decisions/0052-reserva-e-identificacao.md).
+
+- O esquema do autor exige uma decisão única sobre o nome da titular. Os
+  testes cobrem a origem atual, histórico, conflito, terceiros, ausência de
+  autorização e a persistência na mesma ficha. O diagnóstico pessoal protegido
+  distingue origem, vínculo e reconciliação sem copiar o campo do nome.
+- A publicação do perfil fictício inclui voz e exemplos comerciais nos dois
+  momentos de redação. Um perfil anterior intacto pode ser atualizado durante
+  uma transferência pausada e conciliada. Preservar rascunhos do operador.
+- A contraprova do canal confronta entradas assinadas, consulta, escolha,
+  identificação, reentregas, painel autenticado e recibo. Inclui interrupções
+  durante a preparação e durante cada uma das quatro chamadas. HTTP dos modelos
+  e transporte de saída simulados. Usar PostgreSQL descartável e Worker local.
+- Na revisão e9a46b7 o teste sem rede revelou uma importação antecipada
+  de psycopg. A importação foi isolada no ramo de conflito. As 50 provas de
+  identidade e recibos passaram localmente com o módulo indisponível.
+
+Conferir os trabalhos do SHA atual antes de qualquer indicação de prontidão.
+O incidente pessoal não tem o valor estruturado de origem preservado.
+O ensaio técnico não comprova naturalidade nem a decisão dos Lunas reais.
+Sem instalação, envio, compra, reativação, mudança de interface ou migração.
+O Salon Soft permanece oficial. Não reutilizar uma autorização anterior.
+Para recuar, conservar a instalação anterior e os seus dados. Não restaurar
+um diário ou reapresentar mensagens para reconstruir uma visita.
+
+    git fetch origin
+    gh pr checks 58
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q -o addopts='' tests/test_luna_identity54.py tests/test_luna_receipts54.py tests/test_luna_owner_voice54.py
+    LIVIA_PG_PORT=<porta_descartável> PYTHONPATH=src:tests:checks/livia bash scripts/ci_agenda.sh .venv/bin/python
