@@ -1,0 +1,33 @@
+# #54 · Agenda online e WhatsApp pessoal
+
+[Ordem](https://github.com/zazacknazzo/rj-studio-ai/issues/54) ·
+[Especificação e D34 na main conferida](https://github.com/zazacknazzo/rj-studio-ai/blob/04cdfcd97a6558a2f660b5f506251438dee3879d/docs/orquestracao/producao-agenda-whatsapp.md).
+Origem https://github.com/zazacknazzo/rj-studio-ai.git. Branch dedicada
+`codex/livia-agenda-producao-whatsapp-privado`, criada em cópia nova sobre
+`codex/livia-v2-integracao-operacional` em aa1eea88c310f29729e4650577b78293840e14d9.
+O executor da #54 integra e publica. Combinar exclusividade ao trocar de conta.
+PRs #46 d7e12e3 → #48 55ded52 → #50 aa1eea8 abertos e encadeados por
+ancestralidade. Sem merge. Diferenças da main desde o ancestral, apenas documentação.
+
+## CP1 · autoridade privada · 26/12/2026
+
+Conferidos o CP19, o roteiro de operação e a D33. Repetidos 130 testes
+de contexto e evidência localmente. A leitura assinada da autoridade do
+canal mostrou pausa e finalidade v1. A revisão de público encontrada
+permite entrada geral. Sonda sem serviço. Não religar assim. Nenhuma
+ativação, chamada de IA, mudança ou tentativa de envio por esta missão.
+
+Worker com vínculo opcional por instalação ao hash do titular. Em modo
+restrito requer lista unitária, consentimento temporário por revisão,
+contadores brutos independentes e as autorizações do caminho contextual.
+Teste local em Miniflare, 37 aprovados. Pendente integração com a
+aplicação, ensaio isolado, autorização, conciliação e prova no aparelho.
+Não promover este CP sozinho. Não criar outra autoridade. D32 encerrada,
+AUD-01 aberto e AR-02 restrito. Sem contratação, migração ou troca da
+agenda oficial. Demais frentes em implementação fora deste checkpoint.
+
+    git fetch origin
+    git rev-parse HEAD origin/codex/livia-agenda-producao-whatsapp-privado origin/main
+    npm ci --prefix infra/waha-authority
+    npm test --prefix infra/waha-authority
+    .venv/bin/python -m pytest -q tests/test_luna_context53.py tests/test_luna_evidence53.py

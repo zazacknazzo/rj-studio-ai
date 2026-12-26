@@ -117,6 +117,15 @@ export class YCloudGate {
       let pilotGrant;
       const stopping=c.operator && ['pause','emergency'].includes(c.action);
       const previous=state.audience_revision;
+      // Binding installed only on the existing, paused authority. Its absence
+      // after first use must never make legacy activation possible again.
+      const owner=this.env.OWNER_PARTICIPANT;
+      const privateRoute=isolated && typeof owner==='string' && /^[a-f0-9]{64}$/.test(owner)
+        && luna && pinnedOwner(state,owner);
+      if (state.owner_session && now>=state.owner_session.until_ms && state.active) {
+        state.active=false;
+        state.revision++;
+      }
       const pinned=state.policy && state.policy.scope===this.env.INSTALLATION_SCOPE &&
         state.limit_microbrl===ceiling && ceiling>0 && ceiling<=30000000;
       if (c.action==='migrate_luna') {
@@ -157,6 +166,13 @@ export class YCloudGate {
             (next.mode==='inbound' && next.roster.length!==1) ||
             !next.roster.every((v,i)=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v) &&
               (!i || v>next.roster[i-1]))) return new Response('',{status:409});
+        if (owner!==undefined && (!privateRoute || (previous?.mode==='inbound' && previous.roster[0]!==owner) || next.mode!=='list' ||
+            next.roster.length!==1 || next.roster[0]!==owner)) return new Response('',{status:409});
+        if (owner===undefined && state.owner_session) {
+          delete state.owner_session;
+          delete state.owner_usage;
+          delete state.owner_participant;
+        }
         state.audience_revision=next;
         state.pilot_roster=next.roster;
         state.revision++;
@@ -210,6 +226,30 @@ export class YCloudGate {
         if (['activate','model','consume','manual'].includes(c.action) && (!state.service ||
             budget.submissions+(state.service.period===month ? state.service.used : 0)>=1000))
           return new Response('',{status:409});
+      }
+      const session=state.owner_session;
+      const restricted=owner!==undefined || session!==undefined;
+      const usage=state.owner_usage;
+      if ((c.owner_session!==undefined && (c.action!=='activate' || !privateRoute)) ||
+          (c.session_id!==undefined && !session)) return new Response('',{status:409});
+      if (restricted && ['activate','model','consume','manual'].includes(c.action)) {
+        if (!privateRoute || !pinned || revision?.mode!=='list' || revision.roster.length!==1 ||
+            revision.roster[0]!==owner || !pilotGrant && c.action!=='activate' ||
+            c.action==='manual' || state.audio_authorization || state.audience_authorization)
+          return new Response('',{status:409});
+        if (c.action!=='activate') {
+          if (!session || !usage || !state.active || c.session_id!==session.id ||
+              now>=session.until_ms || c.participant!==owner ||
+              usage.submissions>=session.max_submissions ||
+              (c.action==='model' && (stageMissing(c) || usage.calls>=session.max_calls ||
+                usage.microbrl+c.amount_microbrl>session.max_microbrl)))
+            return new Response('',{status:409});
+          if (c.action==='consume') {
+            const original=await tx.get('model:'+c.identity);
+            if (original?.purpose!=='generation' || original.revision!==state.revision ||
+                original.owner_session_id!==session.id) return new Response('',{status:409});
+          }
+        }
       }
       let usageSettlement;
       const correction=c.attempt===2;
@@ -283,6 +323,17 @@ export class YCloudGate {
             budget.reserved_microbrl>=ceiling || budget.models>=1000 || budget.submissions>=1000
           : now >= Number(this.env.DEADLINE_MS) || state.models >= 20))
           return new Response('', {status:409});
+        if (restricted) {
+          const spec=c.owner_session;
+          if (state.active || c.expected_revision!==state.revision ||
+              !validOwnerSession(spec,now,state.price_review?.valid_until ??
+                state.policy.monthly_budget.valid_until) || await tx.get('owner:'+spec.id))
+            return new Response('',{status:409});
+          await tx.put('owner:'+spec.id,{opened:now,revision:state.revision+1});
+          state.owner_session=spec;
+          state.owner_participant=owner;
+          state.owner_usage={calls:0,submissions:0,microbrl:0};
+        }
         state.active=true; state.revision++;
       } else if (c.action==='settle_model') {
         // Financial settlement is allowed while paused/revoked/expired. It never
@@ -385,7 +436,14 @@ export class YCloudGate {
           }
           budget[counter]++;
         } else if (c.action==='transcribe') return new Response('',{status:409});
+        if (session) {
+          if (c.action==='model') {
+            usage.calls++;
+            usage.microbrl+=c.amount_microbrl;
+          } else usage.submissions++;
+        }
         await tx.put(key, {digest:c.digest, consumedAt:now,...(pilotGrant||{}),
+          ...(session ? {owner_session_id:session.id} : {}),
           ...(revision ? {audience_scope:revision.digest} : {}),
           ...(stage>=0 ? {purpose:c.purpose} : {}),
           ...(state.policy && c.action==='model' ? {policy_id:c.policy_id,period:month,
@@ -396,6 +454,7 @@ export class YCloudGate {
       if (state.policy) await tx.put('month:'+month,budget);
       await tx.put('state', state);
       return Response.json({...state,
+        ...(privateRoute ? {owner_version:1} : {}),
         ...(isolated ? {manual_version:1} : {}),
         ...(isolated && luna ? {purpose_version:1} : {}),
         ...(pilotGrant ? {pilot_grant:pilotGrant} : {}),
@@ -405,7 +464,7 @@ export class YCloudGate {
         ...(correction && c.action==='model' ?
             {correction_grant:{identity:c.identity,digest:c.digest,attempt:2}} : {}),
         ...(usageSettlement ? {usage_settlement:usageSettlement} : {}),
-        active:state.active && !state.revoked && (state.policy
+        active:state.active && !state.revoked && (!restricted || (privateRoute && !!state.owner_session)) && (state.policy
           ? now<(state.price_review?.valid_until ?? state.policy.monthly_budget.valid_until) : now<Number(this.env.DEADLINE_MS)),
         deadline:state.policy ? null : Number(this.env.DEADLINE_MS),
         monthly_ai_budget:state.policy ? {...budget,
@@ -474,4 +533,23 @@ function validAudio(a,p,audience,now) {
     audience_authorization_id:audience.id,approved_at:a.approved_at,approval_sha256:a.approval_sha256,
     model:'gpt-transcribe',maximum_seconds:180,maximum_bytes:16777216,
     reservation_microusd:13500,reservation_microbrl:162000,valid_until:p.monthly_budget.valid_until});
+}
+
+function pinnedOwner(state,owner) {
+  return !state.owner_session || state.owner_participant===owner;
+}
+
+function stageMissing(command) {
+  return !purposes.includes(command.purpose) || command.attempt!==undefined;
+}
+
+function validOwnerSession(spec,now,end) {
+  return !!spec && Object.keys(spec).sort().join(',')===
+      'id,max_calls,max_microbrl,max_submissions,until_ms' &&
+    typeof spec.id==='string' && /^[a-f0-9]{32}$/.test(spec.id) &&
+    [spec.until_ms,spec.max_calls,spec.max_submissions,spec.max_microbrl]
+      .every(n=>Number.isSafeInteger(n) && n>0) &&
+    spec.until_ms>now && spec.until_ms<=Math.min(end,now+7200000) &&
+    budgetPeriod(spec.until_ms-1)===budgetPeriod(now) &&
+    spec.max_calls<=100 && spec.max_submissions<=50 && spec.max_microbrl<=10444800;
 }

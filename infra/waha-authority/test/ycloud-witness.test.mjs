@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHmac, randomUUID} from 'node:crypto';
+import {createHash, createHmac, randomUUID} from 'node:crypto';
 import {Miniflare, convertV4MiniflareOptions} from 'miniflare';
 import {YCloudGate,budgetPeriod} from '../src/ycloud-witness.mjs';
 
@@ -613,5 +613,81 @@ test('Luna C binds four grants to one turn, one participant and one submission',
     assert.equal(final.models,5);
     assert.equal(final.submissions,1);
     assert.equal(final.monthly_ai_budget.reserved_microbrl,120);
+  } finally {await mf.dispose();}
+});
+
+test('private authority requires the bound owner, both Luna receipts and fresh operator consent',async()=>{
+  const owner=identity(77), p=policy();
+  p.monthly_budget.profile='openai-luna-20261221-brl50-v1';
+  const mf=fixture(Date.now()+60000,{INGRESS_MODE:'authority',INSTALLATION_ID:'1'.repeat(32),
+    INSTALLATION_SCOPE:p.scope,COMPANY_BRL:'30',OWNER_PARTICIPANT:owner});
+  const send=(action,extra={},role='runtime')=>
+    mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
+  const op=(action,fields)=>send(action,fields,'operator');
+  const read=async()=> (await send('status')).json();
+  const refuses=async response=>assert.equal((await response).status,409);
+  try {
+    const configured=await (await op('configure',{policy:p,expected_revision:0,
+      carry:{models:0,submissions:0,microbrl:0},retired:[]})).json();
+    const bind={policy_id:p.id,expected_revision:1,period:configured.monthly_ai_budget.period,used:9};
+    assert.equal((await op('bind_service_allowance',bind)).status,200);
+    const session={id:'c'.repeat(32),until_ms:Date.now()+60000,max_calls:2,
+      max_submissions:1,max_microbrl:840};
+    const transition=async(mode,roster)=>{
+      const channel=identity(50);
+      const digest=createHash('sha256').update(['audience-v1',p.scope,channel,1,mode,...roster].join(':')).digest('hex');
+      return op('transition',{policy_id:p.id,expected_revision:2,previous:p.scope,
+        next_audience:{digest,channel,epoch:1,mode,roster}});
+    };
+    await refuses(op('activate',{...bind,expected_revision:2,owner_session:session}));
+    await refuses(transition('inbound',[owner]));
+    await refuses(transition('list',[identity(78)]));
+    await refuses(transition('list',[owner,identity(78)]));
+    const state=await (await transition('list',[owner])).json();
+    const grant={policy_id:p.id,expected_revision:state.revision,audience_scope:state.audience_revision.digest};
+    await refuses(op('activate',grant));
+    for (const override of [{max_calls:101},{max_microbrl:10444801},{max_submissions:51},
+      {until_ms:Date.now()-1},{until_ms:Date.now()+8000000},{id:null},{max_calls:0}])
+      await refuses(op('activate',{...grant,owner_session:{...session,...override}}));
+    const activation={...grant,owner_session:session};
+    await refuses(op('activate',{...activation,expected_revision:2}));
+    assert.equal((await op('activate',activation)).status,200);
+    const base={...reserve(1,100,20),scope:p.scope,participant:owner,amount_microbrl:420,
+      session_id:session.id,audience_scope:grant.audience_scope};
+    const model=(fields={})=>send('model',{...base,purpose:'generation',...fields});
+    await refuses(model({participant:identity(78)}));
+    await refuses(model({session_id:undefined}));
+    await refuses(model({purpose:undefined}));
+    await refuses(model({input_tokens:300,amount_microbrl:1020}));
+    await refuses(op('manual',base));
+    assert.equal((await read()).models,0);
+    const proof={profile:'openai-luna-20261221-confirmed-v1',usage:{
+      input_tokens:10,output_tokens:2,total_tokens:12,cached_input_tokens:0,
+      cache_write_tokens:0,reasoning_tokens:0}};
+    for(const purpose of ['generation','audit']){
+      assert.equal((await model({purpose})).status,200);
+      await refuses(send('consume',base));
+      assert.equal((await send('settle_model',{...base,purpose,...proof})).status,200);
+    }
+    await refuses(model({identity:identity(4)}));
+    await refuses(send('consume',{...base,session_id:undefined}));
+    await refuses(send('consume',{...base,participant:identity(78)}));
+    assert.equal((await send('consume',base)).status,200);
+    await refuses(send('consume',base));
+    const final=await read();
+    assert.equal(final.owner_version,1);
+    assert.deepEqual(final.owner_usage,{calls:2,submissions:1,microbrl:840});
+    assert.equal(final.monthly_ai_budget.reserved_microbrl,48);
+    assert.equal((await op('pause')).status,200);
+    const next={...activation,expected_revision:(await read()).revision};
+    await refuses(op('activate',next));
+    await refuses(op('activate',{...next,owner_session:undefined}));
+    const brief={...session,id:'a'.repeat(32),until_ms:Date.now()+400};
+    assert.equal((await op('activate',{...next,owner_session:brief})).status,200);
+    await refuses(model({identity:identity(4)}));
+    await new Promise(resolve=>setTimeout(resolve,500));
+    assert.equal((await read()).active,false);
+    await refuses(model({identity:identity(4),session_id:brief.id}));
+    assert.equal((await read()).submissions,1);
   } finally {await mf.dispose();}
 });
