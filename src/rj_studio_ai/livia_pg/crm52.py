@@ -37,6 +37,8 @@ class Event(BaseModel):
         "uncertain",
         "check_request",
         "handoff",
+        "consultation",
+        "use_decision",
     ]
     service: str | None
     subject: Literal["self", "other", "unknown"]
@@ -782,10 +784,25 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         db, batch, services, events, approved=approved, contact=contact, booked=booked
     )
     if approved:
+        if row.get("consultation"):
+            from .team_review import ask
+
+            outcome["consultation"] = ask(
+                db, batch, inbound, row["consultation"], store.profile.version
+            )
         subjects = {
             e.service
             for e in events
-            if e.kind in {"interest", "query", "choose", "replace", "objection", "check_request"}
+            if e.kind
+            in {
+                "interest",
+                "query",
+                "choose",
+                "replace",
+                "objection",
+                "check_request",
+                "use_decision",
+            }
             and e.subject == "self"
             and e.service in services
             and e.condition is None
@@ -922,6 +939,41 @@ def pointers(values):
     return result
 
 
+def _baskets(db, store, batch, inbound, args):
+    """Only calculations actually quoted in the visible conversation can be reused."""
+    zone = ZoneInfo(args.get("zone", "America/Sao_Paulo"))
+    visible = set(args["timestamps"])
+    if not visible:
+        return
+    rows = db.execute(
+        """
+        SELECT t.details::jsonb->'quote',m.created_at::timestamptz,o.created_at::timestamptz
+        FROM private_turns t JOIN messages m ON m.id=t.inbound
+        JOIN crm_turns c ON c.inbound=m.id
+        JOIN conversation_operation_ids i ON i.conversation_id=m.conversation_id
+        JOIN messages o ON o.in_reply_to_message_id=m.id AND o.conversation_id=m.conversation_id
+        JOIN outbound_deliveries d ON d.outbound_message_id=o.id
+        WHERE m.id<? AND m.direction='inbound' AND o.direction='outbound'
+        AND i.opaque_id=? AND c.conversation=i.opaque_id AND c.customer=?
+        AND t.version=? AND t.control=? AND t.details::jsonb->>'status'='approved'
+        AND t.details::jsonb->'quote' IS NOT NULL AND d.status_conflict=0
+        AND d.accepted_at IS NOT NULL AND d.state IN ('accepted','sent','delivered','read')
+        ORDER BY m.id DESC LIMIT 4""",
+        (inbound, batch.opaque, batch.customer, store.profile.version, store.revision),
+    )
+    choices = []
+    for quotes, received, delivered in rows:
+        stamp = received.astimezone(zone).strftime(_STAMP)
+        if stamp not in visible or delivered.astimezone(zone).strftime(_STAMP) not in visible:
+            continue
+        for group in quotes or []:
+            items = [x["service"] for x in group["items"] for _ in range(x["qty"])]
+            if items and len(items) <= 12 and (stamp, items) not in choices:
+                choices.append((stamp, items))
+    if choices:
+        args["facts"]["basket_sources"] = choices[:6]
+
+
 def _focus(db, store, batch, inbound, args):
     """An accepted reading can only point into the already-authorized window."""
     times = args["timestamps"]
@@ -986,6 +1038,7 @@ def enrich(store, inbound, args):
         ).fetchone()[0]
         memory._safe_history(db, customer, batch.opaque, args, boundary=boundary)
         _focus(db, store, batch, inbound, args)
+        _baskets(db, store, batch, inbound, args)
         if (
             boundary
             and (request := args.get("pending_request"))
@@ -997,6 +1050,10 @@ def enrich(store, inbound, args):
             args["pending_request"] = None
         prior = [item["content"] for item in args["history"] if item["role"] == "user"]
         query = "\n".join([args["message"], *reversed(prior[-4:])])[:600]
+        from .team_review import available
+
+        if not boundary and (decision := available(db, batch, inbound, store.profile.version)):
+            args["facts"]["human_decision"] = decision
         context = _context(db, batch)
         episodes = db.execute(
             """SELECT 1 FROM care_memory WHERE customer=? AND allowed AND kind='episode'

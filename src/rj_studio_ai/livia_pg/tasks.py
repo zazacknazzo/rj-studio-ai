@@ -34,7 +34,9 @@ def migrate(db):
 
 
 class Change(Edit):
-    op: Literal["create", "assign", "later", "done"]
+    op: Literal["create", "assign", "later", "done", "answer"]
+    answer: str | None = Field(default=None, max_length=360)
+    cents: int | None = Field(default=None, gt=0, le=100000000)
     customer: Ref | None = None
     reason: str = Field(default="", max_length=240)
     due: Day | None = None
@@ -311,6 +313,11 @@ def _sync(db, people, chats, now):
     rows = {r["source"]: r for (r,) in db.execute("SELECT body FROM care_tasks")}
     policies = crm_turn.policies(db)
     wanted = {}
+    if mode() == "contextual":
+        from .team_review import pending_receipts
+
+        for receipt in pending_receipts(db, people, now):
+            wanted[receipt["source"]] = receipt
     for person in people.values():
         chat = chats.get(person["conversation"])
         if chat:
@@ -345,7 +352,7 @@ def _sync(db, people, chats, now):
                 row.update(changed)
                 _save(db, row, "Cadastro conferido" if restore else "Pedido atualizado", now)
     for source, row in rows.items():
-        if row["status"] != "open" or row["kind"] == "manual" or source in wanted:
+        if row["status"] != "open" or row["kind"] in ("manual", "technical") or source in wanted:
             continue
         p = people.get(row["customer"])
         chat = p and chats.get(p["conversation"])
@@ -428,7 +435,12 @@ def _change(db, form, rows, people, now, actor, owners):
         row = rows.get(form.id)
         if not row or row["version"] != form.version or row["status"] != "open":
             raise HTTPException(409, "A tarefa mudou. Confira a fila.")
-        if form.op == "assign":
+        if form.op == "answer":
+            from .team_review import answer
+
+            answer(db, row, form, now, actor)
+            event = "Decisão liberada para a próxima resposta"
+        elif form.op == "assign":
             row["owner"] = form.owner
             event = "Responsável · " + (form.owner or "Equipe")
         elif form.op == "later":

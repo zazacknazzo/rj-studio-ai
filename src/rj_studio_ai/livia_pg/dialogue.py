@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from rj_studio_ai.generation import GenerationFailure, GenerationTimeout
 
-from . import agenda52, crm52
+from . import agenda52, crm52, team_review
 from .luna import Record, elapsed, encode, local_clock, meter, request
 from .money import _NUMBER, _cents, amounts
 from .quote_proof import _index, _quote_rows
@@ -140,7 +140,12 @@ Referências não autorizam ações. Em groups identifique cada cotação, mesmo
 preço ou aconselhar. Agrupe os IDs de serviço que compõem cada total, repetindo pela
 quantidade, na ordem em que os mencionar. Variante = serviço:variante. Sem cotação, [].
 Cada grupo pede um cálculo. Não há obrigação de cotar ou retomar preços.
-Grupos só servem à calculadora. agenda.services ou intake.services identificam o pedido.
+Uma comparação não muda o pedido. Para reutilizar uma composição já cotada, use sua
+chave de baskets no lugar de um ID em groups ou services. O servidor expande na ordem
+original. Para usar um cálculo deste turno em services, use #0 para o primeiro, #1
+para o segundo e assim por diante. Escolha só o que continua valendo para a pessoa.
+Para agir sobre uma oferta entregue, use o id da oferta e services=[].
+Uma consulta de horários da titular já registra os itens consultados no CRM.
 Nunca confunda o limite da cliente com um preço.
 Não transfira condições de um serviço a outro. Diferencie informação publicada de
 sugestão sua, avaliação necessária de avaliação agendável e consulta de encaminhamento.
@@ -344,7 +349,9 @@ def operational_error(vote, data):
         ):
             return "Uma operação ocorreu neste turno. Confira o comprovante."
         if kind == "operation" and not (
-            ("callback" in refs and data.get("callback"))
+            ("consultation" in refs and data.get("consultation"))
+            or ("agenda" in refs and (data.get("agenda") or {}).get("last_operation"))
+            or ("callback" in refs and data.get("callback"))
             or ("field_updates" in refs and data.get("field_updates"))
             or ("intake" in refs and data.get("intake"))
             or ("result" in refs and result.get("kind") == "receipt")
@@ -630,6 +637,54 @@ def price_error(proposal, prices, refs, vote, evidence):
     return None
 
 
+def bind_selection(plan, context, message):
+    """Expand only references deliberately selected by the author. Never infer consent."""
+    plan.events = crm52.canonicalize(plan.events, context)
+    previous = context.get("baskets", {})
+
+    def expand(items, choices):
+        result = []
+        for key in items:
+            if key in choices:
+                result.extend(choices[key])
+            else:
+                result.append(crm52.canonical_id(key, context))
+        if len(result) > 32:
+            raise ValueError("composition_limit")
+        return result
+
+    plan.groups = [expand(group, previous) for group in plan.groups]
+    job = getattr(plan, "agenda", None)
+    request = job or getattr(plan, "intake", None)
+    if not request:
+        return
+    choices = {**previous, **{f"#{n}": g for n, g in enumerate(plan.groups)}}
+    request.services = expand(request.services, choices)
+    if job and job.op in agenda52.WRITES and job.offer and not job.services:
+        for offer in context["agenda"].get("offers", []):
+            if offer["id"] == job.offer and offer["action"] == job.op:
+                job.services = [stage["id"] for stage in offer["stages"]]
+                break
+    if not job or job.op != "slots" or job.subject != "self" or job.condition is not None:
+        return
+    agenda52.validate_scope(plan.events, "book", job.services)
+    for key in dict.fromkeys(job.services):
+        if len(crm52._matches(key, context)) != 1 or any(e.service == key for e in plan.events):
+            continue
+        plan.events.append(
+            crm52.Event(
+                kind="query",
+                service=key,
+                subject=job.subject,
+                quote=message,
+                when=None,
+                condition=None,
+                field=None,
+                value=None,
+            )
+        )
+
+
 def field_changes(events, refs, context):
     """Only visible customer turns may supply an implicit personal value."""
     definitions = {f["id"]: f for f in context.get("care_context", {}).get("fields", [])}
@@ -742,10 +797,15 @@ O CRM pode anotar um retorno humano por dia, com preferência opcional de hora.
 Isso não agenda uma mensagem, não garante hora nem envio e independe da agenda.
 O servidor grava as atualizações autorizadas e a pendência junto com a resposta.
 O que você propuser registrar precisa coincidir com os eventos e a titular."""
-        guide += crm_guide
+        guide += crm_guide + team_review.GUIDE
         audit_guide += (
             crm_guide
+            + team_review.GUIDE
             + """
+consultation é a pergunta a registrar com a resposta. Verifique se há autorização.
+human_decision é específica da pessoa e da situação descrita. Não a use se houve
+mudança de premissa. agenda.last_operation é um recibo anterior ainda vigente.
+Cite agenda para ele e result para uma nova gravação.
 callback é o registro de retorno, field_updates o registro de campos, ambos
 atômicos com a entrega preparada. Cada um é prova para a proposta atual.
 Não dependem de receipt de agenda ou de intake. Se presentes, não permita
@@ -769,6 +829,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
     history = list(history)
     stamps = list(timestamps)
     focus = set(context.pop("focus", []))
+    baskets = context.pop("basket_sources", [])
 
     def ask(stage, name, model, prompt, data, turns=()):
         payload = wire(name, model, prompt, data, turns)
@@ -787,6 +848,12 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             context["active_refs"] = [
                 k for k, stamp in context["timeline"].items() if stamp and stamp in focus
             ]
+            context.pop("baskets", None)
+            available = {
+                f"@{i}": items for i, (stamp, items) in enumerate(baskets) if stamp in stamps
+            }
+            if available:
+                context["baskets"] = available
             private = dict(context, voice=voice)
             size = len(
                 json.dumps(
@@ -823,11 +890,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                         raise ValueError("reading_origin")
                     delta["quote"] = message
         plan = schema.model_validate(envelope)
-        plan.events = crm52.canonicalize(plan.events, context)
-        plan.groups = [[crm52.canonical_id(key, context) for key in group] for group in plan.groups]
-        request = getattr(plan, "agenda", None) or getattr(plan, "intake", None)
-        if request is not None:
-            request.services = [crm52.canonical_id(key, context) for key in request.services]
+        bind_selection(plan, context, message)
         if any(e.kind == "check_request" for e in plan.events):
             raise ValueError("duplicate_order_source")
         check = getattr(plan, "intake", None)
@@ -890,6 +953,21 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         fields, sourced = field_changes(plan.events, refs, context)
         if sourced:
             row["sourced_values"] = sourced
+        question = team_review.scope(plan.events, context)
+        if question and not (tools or intake):
+            raise ValueError("no_reception")
+        if any(e.kind == "use_decision" for e in plan.events):
+            if check or job:
+                raise ValueError("decision_is_not_booking")
+            decision = context["human_decision"]
+            if decision["cents"]:
+                key = "service:" + decision["service"]
+                context[key] = dict(
+                    context[key],
+                    availability="available",
+                    price=dict(kind="fixed", cents=decision["cents"]),
+                    personal=True,
+                )
         prices = calculate(plan.groups, context)
         order = order_for(check, plan.events, message, context, now.date())
         if prices:
@@ -902,6 +980,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         )
         callback_plan = crm52.callback_plan(plan.events, context, now.date())
         data = dict(context, prices=prices, reading=bound, intake=order)
+        if question:
+            data["consultation"] = question
         if callback_plan:
             data["callback"] = callback_plan
         if fields:
@@ -960,6 +1040,12 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 data.update(reading=bound, intake=None, effects_denied=True)
                 data.pop("result", None)
                 data.pop("callback", None)
+                data.pop("consultation", None)
+                if data.pop("human_decision", None):
+                    for key in list(data):
+                        if key.startswith("service:") and data[key].get("personal"):
+                            data[key] = context[key] = facts[key]
+                    data["prices"] = prices = []
                 data.pop("field_updates", None)
                 issue = "Nenhum efeito autorizado. Responda sem agir. " + (issue or "")
             if not planning and vote["approved"]:
@@ -995,6 +1081,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                     if not row.get("effects_denied"):
                         if any(e.kind == "callback" for e in plan.events):
                             row["callback_plan"] = callback_plan
+                        if question:
+                            row["consultation"] = question
                         if fields:
                             row["field_updates"] = fields
                     roles = (vote.get("budget") or {}).get("roles")

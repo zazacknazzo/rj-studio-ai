@@ -22,3 +22,34 @@ O custo do vínculo é local, linear no trecho. Campos antigos continuam legíve
 A troca de definição invalida valores em vez de reinterpretá-los silenciosamente.
 Para recuar, pausar, preservar a cópia integral e operar a instalação anterior
 somente com seu próprio banco. Nunca reaplicar consentimento, recibos ou saldo.
+
+## Composição, operação e entrega
+
+Uma cotação entregue produz uma referência curta à lista de itens, sem preço
+congelado nem autorização. Ela só existe na janela do mesmo atendimento e da
+mesma publicação, com entrega confirmada. Luna 1 pode selecioná-la ou usar
+uma das cestas deste turno. O servidor expande a composição uma vez, recalcula
+e vincula uma consulta própria inequívoca aos itens consultados na ficha.
+Escolher uma oferta entregue permite omitir os itens. A autoridade vem da
+oferta vinculada, de autorização atual e do voto antes da transação.
+Uma lista contraditória continua sujeita à conferência. A gravação resulta
+num recibo atômico. O painel reconstrói da própria agenda uma pendência de
+comunicação mesmo se o processo morrer antes de redigir. Entrega incerta
+exige conciliação. O recibo anterior de versão ainda válida pode fundamentar
+a leitura seguinte, sem conferir poder de escrita.
+
+Uma consulta à equipe gera pergunta, titular, serviço, responsável e origem
+em Pendências. A decisão liberada pela equipe vale na primeira nova entrada,
+em até 24 horas com versão e vínculo preservados. Permite preço individual
+em centavos. A resposta é reavaliada pelo autor e pelo auditor. Não publica
+preço geral, não inicia envio, não confere poder de agendar. O responsável
+pode assumir a conversa. Uma correção durante a espera invalida a decisão.
+Uma decisão profissional pode precisar ser repetida após interrupção ou
+troca de controle. A retomada espontânea continua fora do ensaio.
+
+Repetir os itens em cada operação exige concordância de várias cópias.
+Armazenar um resumo gerado em separado facilitaria reintroduzir conteúdo
+revogado. Referências expiráveis aproveitam o diário existente, ao custo de
+uma consulta de histórico e de espaço no contexto. Não há novo modelo,
+chamada escondida nem aumento do limite de quatro. O erro comum dos modelos
+em titularidade ou sentido de uma pergunta permanece um risco material.

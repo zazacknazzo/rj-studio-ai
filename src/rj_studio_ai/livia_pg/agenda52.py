@@ -75,7 +75,7 @@ próprias. visit é o id de visita existente para slots de remarcação, check_c
 ou check_confirm. Estes apenas consultam. A ação é da visita inteira.
 Só book/reschedule/cancel/confirm gravam, para self, com autorização atual
 inequívoca da opção inteira já entregue. Informe offer=id da opção em offers,
-a composição completa, condition=null e consent=mensagem atual inteira literal.
+services=[] (o servidor recupera os itens), condition=null e consent=entrada atual literal.
 agenda.identity informa se já há identificação suficiente. Se name_required=false,
 a ficha já resolve a identificação. Não peça o nome de novo sem conflito real.
 Após a consulta, result.needs_name considera também a identificação desta mensagem.
@@ -269,7 +269,14 @@ class _Calendar(CaptureTurn):
 
         offered = self.available(self.delivered())
         name = self.declared()
+        receipt = self.previous.get("receipt")
+        proof = self.proof(receipt) if receipt else {}
+        recovery = {}
+        if proof.get("kind") == "receipt":
+            recovery["last_operation"] = {k: proof[k] for k in ("completed", "visit", "cancelled")}
+            recovery["last_operation"]["delivery_confirmed"] = bool(self.previous.get("delivered"))
         return dict(
+            **recovery,
             today=self.today,
             weekday=date.fromisoformat(self.today).isoweekday(),
             now=_clock(self.view["now"]),

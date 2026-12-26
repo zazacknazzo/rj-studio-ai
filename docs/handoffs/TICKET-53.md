@@ -58,3 +58,21 @@ restauração](../evidence/53/acesso.md). Próxima prova de integração inclui
 a decisão técnica, a interface e interrupções. Sem exposição pública.
 
     LIVIA_PG_TEST=1 .venv/bin/python -m pytest -ra tests/test_agenda_team53.py
+
+## CP4 · composição e decisão técnica
+
+Remoto accdb18a087d4feef3e09880617e0e2286627e7d conferido sem divergência.
+Em base PostgreSQL descartável a escolha da segunda cotação foi usada na
+consulta e na reserva de um só item. Outro teste recusou uma decisão antiga,
+reutilizou a mesma tarefa, aceitou uma resposta única da responsável e
+limitou-a à primeira nova entrada. 77 aprovações e duas exclusões locais
+de workerd na seleção de agenda, revisão e foco. [Decisão](../decisions/0049-recepcao.md).
+[Virada simulada](../evidence/53/virada.md) aprovada em 6,30 s.
+[Protocolo de comparação](../evidence/53/AVALIACAO.md) preparado. A segunda
+amostra independente de contingência tem manifesto SHA-256
+a15734c9e53d28667ddf78f6d032f0c7d6f0809d73a00091451b5a120ad7760d.
+Autorização específica para até 800 chamadas sintéticas em dois ensaios.
+Saldo do teste livre separado, com confirmação no início. Sem inferência
+real neste checkpoint. Pendem a revisão de interrupções, o Mac e os ensaios.
+
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda_choice53.py tests/test_agenda_transition53.py tests/test_eval53.py
