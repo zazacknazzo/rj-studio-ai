@@ -15,7 +15,10 @@ class Simulator(MeteredModel):
         if wire.get("text", {}).get("format", {}).get("name") == "factual_audit":
             sample = json.loads(wire["input"][0]["content"])
             evidence = sample["evidence"]
-            if getattr(self.store, "agenda_demo", False) and "agenda_proof" in evidence["sources"]:
+            if (
+                getattr(self.store, "local_capture", False)
+                and "agenda_proof" in evidence["sources"]
+            ):
                 from .agenda_chat_double import audit
 
                 return self.response(json.dumps(audit(sample)))
@@ -44,7 +47,7 @@ class Simulator(MeteredModel):
             )
         if "service_tier" in wire and "\nBase para consulta privada\n" in wire["instructions"]:
             schema = wire.get("text", {}).get("format", {})
-            if getattr(self.store, "agenda_demo", False) and (
+            if getattr(self.store, "local_capture", False) and (
                 not schema or schema.get("name") == "conversation"
             ):
                 from .agenda_chat_double import answer

@@ -92,7 +92,7 @@ def install(app, access):
         with access(request, True) as (store, member):
             if (
                 mode() != "contextual"
-                or not store.agenda_demo
+                or not store.local_capture
                 or member.get("reception")
                 or member["role"] != "operator"
                 or agenda.restricted(store, member)

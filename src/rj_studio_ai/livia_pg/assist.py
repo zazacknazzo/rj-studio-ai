@@ -27,7 +27,7 @@ from .turn import inputs, required
 
 def seed(store, text, *, since=0, reason="human_review_required", history=(), attempt=1):
     """Synthetic history, alternating client/team; the last inbound is held for reception."""
-    if not store.agenda_demo or store.interactive or getattr(store, "external_channel", None):
+    if not store.local_capture or store.interactive or getattr(store, "external_channel", None):
         raise ValueError("isolated_capture_only")
     with store.journal.lock, store._connect() as db:
         customer = store.customer(None)
@@ -190,7 +190,7 @@ def decorate(store, member, chats, *, refresh=False):
         return
     with store.journal.lock, store._connect() as db:
         agenda.allowed(
-            store.agenda_demo
+            store.local_capture
             and not agenda.restricted(store, member)
             and store.channel == "simulation-" + member["company"]
         )
@@ -336,7 +336,7 @@ def execute(store, member, command, now):
     with store.journal.lock, store._connect() as db:
         actor = member["email"]
         agenda.allowed(
-            store.agenda_demo
+            store.local_capture
             and not agenda.restricted(store, member)
             and store.channel == "simulation-" + member["company"]
         )
@@ -396,7 +396,7 @@ class Transfer(BaseModel, extra="forbid"):
 def transfer(store, member, form, owners):
     """An assignment is never a transfer. Keep the automation paused throughout."""
     agenda.allowed(form.owner in owners and form.owner != member["email"])
-    agenda.allowed(store.agenda_demo and not getattr(store, "external_channel", None))
+    agenda.allowed(store.local_capture and not getattr(store, "external_channel", None))
     with store.journal.lock, store._connect() as db:
         agenda.allowed(form.conversation not in private_chats(db))
         chat = store.reviewed_chat(form.conversation)

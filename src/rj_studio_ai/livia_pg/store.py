@@ -118,14 +118,14 @@ class PgStore(CompanyStore):
 
     def _get_or_create_inbound(self, connection, message, timestamp):
         inbound = super()._get_or_create_inbound(connection, message, timestamp)
-        if getattr(self, "agenda_demo", False):
+        if getattr(self, "local_capture", False):
             from . import crm
 
             crm.observe(self, connection, inbound)
         return inbound
 
     def finalize_delivery(self, **kwargs):
-        if not getattr(self, "agenda_demo", False):
+        if not getattr(self, "local_capture", False):
             return super().finalize_delivery(**kwargs)
         from . import crm_leads
         from .agenda_catalog import offers
@@ -219,7 +219,7 @@ class PgStore(CompanyStore):
                             self.revision,
                         )
                     )
-                    if row and getattr(self, "agenda_demo", False):
+                    if row and getattr(self, "local_capture", False):
                         from .agenda_chat import current_delivery
 
                         stale = (

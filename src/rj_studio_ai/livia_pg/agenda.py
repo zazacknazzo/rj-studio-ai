@@ -132,7 +132,9 @@ class Book:
         for group, key, body in db.execute("SELECT kind,id,body FROM agenda_records ORDER BY seq"):
             self.state[group][key] = body
         self.ai = member is None
-        if member is not None:
+        if self.ai:
+            allowed(not getattr(store, "manual_only", False))
+        else:
             allowed(bound(store, member))
         self.actor = "Lívia" if self.ai else member["email"]
         self.writable = self.ai or member["role"] == "operator"

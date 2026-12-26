@@ -251,7 +251,7 @@ class StudioResponder(MessageResponder):
             return self._generator.infer(wire, deadline.work_budget())
 
         reason = required(message.body)
-        scheduled = getattr(store, "agenda_demo", False) and not draft
+        scheduled = getattr(store, "local_capture", False) and not draft
         if scheduled and reason == HandoffReason.APPOINTMENT_CHANGE:
             # Keep stop, risk and intervention policies ahead of any scheduling tool.
             reason = LiviaPersona().required_handoff_reason(message.body)

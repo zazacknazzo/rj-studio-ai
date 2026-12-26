@@ -47,3 +47,14 @@ separamos a leitura da API da transação. [Decisão](../decisions/0049-recepcao
 Sem chamadas a modelos. Próximo passo, composição, pendências e concorrência.
 
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_luna_evidence53.py tests/test_agenda_ficha53.py
+
+## CP3 · equipe sem canal
+
+Remoto CP2 dbf071ed0abea6dec31db5675d32ff693dbf1a6b conferido, 0/0.
+108 aprovações na seleção de ficha, revisão e CRM e uma jornada separada
+na ficha com conferência de values. A equipe executou mais 3 testes de
+instalação e 13 anteriores no Mac, sem exclusões. [Acesso, corrida e
+restauração](../evidence/53/acesso.md). Próxima prova de integração inclui
+a decisão técnica, a interface e interrupções. Sem exposição pública.
+
+    LIVIA_PG_TEST=1 .venv/bin/python -m pytest -ra tests/test_agenda_team53.py

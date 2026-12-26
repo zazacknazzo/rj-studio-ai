@@ -1,1 +1,2 @@
 psycopg[binary]==3.3.2
+aiosmtpd==1.4.6

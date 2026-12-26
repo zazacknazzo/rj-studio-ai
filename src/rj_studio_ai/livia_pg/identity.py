@@ -3,13 +3,16 @@
 import os
 import re
 import secrets
+import smtplib
 import tempfile
 import time
 from collections import deque
+from email.message import EmailMessage
 from hashlib import sha256
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import psycopg
@@ -44,6 +47,10 @@ class Mail(Form):
         # This conservative subset is also used as the local mailbox filename.
         if not re.fullmatch(r"[a-z0-9][a-z0-9._+-]*@[a-z0-9][a-z0-9.-]*\.[a-z]{2,}", self.email):
             raise ValueError("E-mail inválido.")
+
+
+class Manager(Mail):
+    company: Key
 
 
 class Login(Mail):
@@ -126,6 +133,32 @@ def _private(path, body):
     os.replace(stream.name, path)
 
 
+def validate_origin(origin):
+    """One canonical, direct TLS listener or an explicit loopback port. No proxy headers."""
+    url = urlsplit(origin)
+    if not (
+        re.fullmatch(
+            r"(?:https://[a-z0-9][a-z0-9.-]*(?::[1-9][0-9]{0,4})?"
+            r"|http://127[.]0[.]0[.]1:[1-9][0-9]{0,4})",
+            origin,
+        )
+        and (url.port or 443) <= 65535
+    ):
+        raise ValueError("Origem inválida para o painel.")
+    return origin
+
+
+def _deliver(port, email, code):
+    """Private rehearsal only. The address cannot select an SMTP host or a relay."""
+    message = EmailMessage()
+    message["From"] = "acesso@livia.test"
+    message["To"] = email
+    message["Subject"] = "Agenda da Lívia · recuperação de acesso"
+    message.set_content(f"{code}\n\nCódigo de uso único por 15 minutos. Não compartilhe.")
+    with smtplib.SMTP("127.0.0.1", port, timeout=3, local_hostname="localhost") as box:
+        box.send_message(message)
+
+
 def _token(request):
     headers = request.headers.getlist("authorization")
     if len(headers) != 1 or not re.fullmatch(r"Bearer [A-Za-z0-9_-]{43}", headers[0]):
@@ -152,7 +185,11 @@ def _company_revision(company, usage):
 
 
 class Identity:
-    def __init__(self, dsn: str, folder: Path, provision, usage):
+    def __init__(self, dsn: str, folder: Path, provision, usage, *, manager=None, smtp_port=None):
+        if smtp_port is not None and (type(smtp_port) is not int or not 1024 <= smtp_port <= 65535):
+            raise ValueError("Use uma porta de teste local.")
+        self.manager = manager
+        self.smtp_port = smtp_port
         self.dsn, self.folder = dsn, folder
         self.provision, self.usage = provision, usage
         self.boot = uuid4().hex
@@ -185,7 +222,7 @@ class Identity:
             )
 
     def bootstrap(self):
-        for path in (self.folder, self.folder / "mail"):
+        for path in [self.folder] if self.manager else [self.folder, self.folder / "mail"]:
             path.mkdir(mode=0o700, parents=True, exist_ok=True)
             if (
                 path.is_symlink()
@@ -254,14 +291,28 @@ class Identity:
 
     def forgot(self, form: Mail):
         self._throttle(form.email, "forgot", 3)
+        if self.manager and not self.smtp_port:
+            raise HTTPException(503, "Recuperação indisponível.")
         code = secrets.token_urlsafe(24)
         with self._connect() as db:
-            if db.execute(
+            found = db.execute(
                 "UPDATE accounts SET reset_hash=%s,reset_expires=now() + interval '15 minutes' "
                 "WHERE email=%s AND active",
                 (_digest(code), form.email),
-            ).rowcount:
+            ).rowcount
+            if found and not self.smtp_port:
                 _private(self.folder / "mail" / f"{form.email}.txt", code + "\n")
+        if found and self.smtp_port:
+            try:
+                _deliver(self.smtp_port, form.email, code)
+            except OSError:
+                # Invalidate only this attempt. Do not expose membership or fall back to disk.
+                with self._connect() as db:
+                    db.execute(
+                        "UPDATE accounts SET reset_hash=NULL, reset_expires=NULL "
+                        "WHERE email=%s AND reset_hash=%s",
+                        (form.email, _digest(code)),
+                    )
         return OK
 
     def reset(self, form: Reset):
@@ -275,7 +326,8 @@ class Identity:
             if not updated.rowcount:
                 raise HTTPException(400, "Código inválido ou expirado.")
             db.execute("DELETE FROM sessions WHERE email=%s", (form.email,))
-            (self.folder / "mail" / f"{form.email}.txt").unlink(missing_ok=True)
+            if not self.manager:
+                (self.folder / "mail" / f"{form.email}.txt").unlink(missing_ok=True)
             if form.email == ADMIN:
                 (self.folder / "admin.txt").unlink(missing_ok=True)
         return OK
@@ -326,6 +378,8 @@ class Identity:
                 'SELECT key,name,quota AS "limit",summary,revision FROM companies ORDER BY name'
             ).fetchall()
             for company in companies:
+                if self.manager:
+                    company["manager"] = self.manager(company["key"])
                 usage = self.usage(company["key"])
                 if not usage:
                     company.update(used=None, paused=True, revision=None)
