@@ -39,6 +39,8 @@ A [avaliação](https://github.com/zazacknazzo/rj-studio-ai/blob/55ded52fa4aa092
 
 ## Agendar sem conflito
 
+**Prova de uso da equipe · [#53](https://github.com/zazacknazzo/rj-studio-ai/issues/53).** A recepção precisa conseguir abrir e operar a agenda persistente sem canal conectado nem IA. Ao ligar o canal de teste, equipe e Lívia devem encontrar as mesmas visitas, alterações e restrições. Ver [matriz de aceite](missao-recepcao-agenda.md#5-matriz-de-aceite-em-homologação).
+
 **Agenda oficial do RJ · [D30](decisoes.md).** O Salon Soft é provisório. A Agenda da Lívia vai substituí-lo quando estiver em produção e os funcionários puderem trabalhar nela com os acessos de cada função. Validar um dia de atendimento com a equipe, conferir os compromissos futuros e manter uma única agenda aberta para gravação na [virada](implantacao.md#4-transferência-supervisionada-e-volta). A liberação da IA para operar pelo WhatsApp tem avaliação própria.
 
 Gerência cadastra serviços reutilizáveis, profissionais, habilitações, variantes, duração, expediente, pausas, férias, bloqueios e combinações simultâneas. Pode criar o serviço ao cadastrar o profissional e vinculá-lo a outros. Profissional cadastrado e usuário com login são entidades distintas. Permissões no servidor também valem nos atalhos da ficha e da conversa.

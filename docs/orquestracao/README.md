@@ -10,6 +10,7 @@ Investigar o problema, discutir alternativas com o responsável pelo produto, re
 
 | Se você precisa… | Leia |
 | --- | --- |
+| Executar a [#53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) e validar as duas entregas | [Especificação da recepção e da agenda](missao-recepcao-agenda.md) |
 | Retomar sem o chat anterior, identificar a branch e conferir a prova | [Estado, dependências e evidências](estado.md) |
 | Entender o que foi escolhido, por quê e o que perdeu validade | [Registro de decisões](decisoes.md) |
 | Julgar se a conversa está boa ou se uma resposta pode sair | [Personalidade, Arquitetura C e avaliação](atendimento.md) |

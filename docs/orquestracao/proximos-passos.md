@@ -1,15 +1,13 @@
 # Da V2 em homologação à operação do RJ Studio
 
-[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D30](decisoes.md) · [Riscos e controles](operacao.md)
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D31](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Prioridade · [missão #52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** Começar pelo [CP13](estado.md#revisão-de-038656e), conferir a ponta remota e preservar os critérios da [D28 e da D29](decisoes.md). A revisão anterior passou em dois roteiros conhecidos e falhou na avaliação inédita. Conferir o que mudou desde então.
+**Prioridade · [missão #53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** Ler a [especificação](missao-recepcao-agenda.md), conferir o [CP13](estado.md#revisão-de-038656e) e os avanços remotos e locais antes de escrever. A [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) continua como referência para as provas pendentes. Preservar as [decisões D28–D31](decisoes.md).
 
-**Proposta do orquestrador em 25/12.** Antes de decidir por uma reescrita, [isolar a primeira divergência entre o pedido e o desfecho](desenho-atendimento.md#experimento-que-decide-o-próximo-investimento). Comparar a ponta com uma variação que reaproveite a mesma escolha na cotação, na ficha e na agenda. Verificar a [contraprova numérica](desenho-atendimento.md#contraprova-independente-no-cp13). Medir a continuidade inclusive depois que uma pessoa da equipe precisar conferir a agenda oficial. Reavaliar com evidências da revisão final. Esta proposta não substitui a missão em curso.
-
-1. Reproduzir a divergência e rastrear todas as decisões sobre o significado da mensagem. Remover a dependência de regras linguísticas no caminho ativo, inclusive para CRM, memória e pendências.
-2. Demonstrar consulta, confirmação e efeito único no banco, além do fluxo temporário com conferência humana no Salon Soft. Conferir recusas, mudanças, interrupções e ambiguidade real por turno.
-3. Congelar a candidata. Um revisor independente testa casos inéditos e diálogos adaptativos. Conferir a mesma revisão na CI, na avaliação com os dois Lunas e no atalho privado do Mac. Separar provas programadas de ensaios reais e aceite humano. Autorizações de teste pessoal não se transferem para o executor.
-4. Publicar a revisão e a reversão no handoff e no PR. O orquestrador verifica a evidência e o proprietário avalia a conversa livremente. As etapas de site, acesso online e produção permanecem separadas.
+1. Demonstrar a agenda persistente com contas da equipe e canal desligado. Exercitar permissões, concorrência, recuperação e transição com dados fictícios.
+2. Localizar a primeira divergência entre conversa e efeito, corrigir a [contraprova numérica](desenho-atendimento.md#contraprova-independente-no-cp13) e simplificar a reutilização da escolha entre preço, ficha e agenda. Demonstrar mensagens em sequência, intervenção e recuperação da confirmação.
+3. Provar que a equipe e a IA trabalham na mesma agenda, inclusive depois de reinício. Comparar a candidata com revisão congelada e casos inéditos. Registrar separadamente simulação, inferência real e julgamento humano.
+4. Publicar evidências, handoff e CI no PR. Deixar no Mac as duas experiências reabríveis pelo proprietário. A contratação de infraestrutura, a virada da agenda e a ativação comercial seguem separadas.
 
 ## Reteste da candidata 50
 
@@ -39,7 +37,7 @@ Em 23/12, o proprietário reafirmou a prioridade da [D11 e da D12](decisoes.md).
 
 ### Frente técnica independente
 
-**Missão sugerida para um segundo executor.** Entregar uma instalação privada reproduzível com dados fictícios em Linux, acessível por HTTPS no ambiente de teste. Preparar em cópia isolada, com branch exclusiva a partir da revisão conferida da #50 e PR separado. Manter intacto o trabalho de conversação. Coordenar arquivos compartilhados e testar novamente a integração quando a ponta da #50 mudar. Esta proposta não inicia outro executor.
+**Coordenação em 26/12.** A [#53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) incorpora os testes de acesso, recuperação e persistência abaixo à homologação sob um único responsável pelo PR #50. A sugestão anterior de execução concorrente para essas mudanças fica superada. O ensaio em host remoto continua separado.
 
 | Verificação de código na #50 | Entrega demonstrável sem contratar serviços |
 | --- | --- |
@@ -47,7 +45,7 @@ Em 23/12, o proprietário reafirmou a prioridade da [D11 e da D12](decisoes.md).
 | [Recuperação de senha](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/src/rj_studio_ai/livia_pg/identity.py#L255-L278) deixa o código em arquivo local. | Concluir a recuperação por caixa de e-mail de teste, sem depender de um operador no Mac. Verificar uso único, expiração e revogação da sessão antiga. Nenhum e-mail externo. |
 | [Compose](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/compose.continuous.yaml) e [restauração](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/infra/livia/rehearse.sh#L8) usam PostgreSQL padrão. A [CI](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/.github/workflows/telnyx-offline.yml#L129-L140) usa pgvector e testa memória semântica. | Instalar do zero, criar uma preferência fictícia, restaurar em ambiente limpo e recuperar o episódio correto com busca semântica ativa. Verificar fila, permissões e recibos após reinício. Medir tempo de recuperação e explicar como reverter. |
 
-Entregar revisão, testes, pendências, roteiro curto para repetir e demonstração em homologação. Manter canal, e-mail e IA externos desligados. Separar o que foi simulado do que foi observado. Um teste local não comprova acesso remoto com o Mac desligado. Essa prova entra no [ensaio privado posterior](implantacao.md#2-ensaio-privado-em-linux-com-tempo-limitado).
+Entregar revisão, testes, pendências, roteiro curto para repetir e demonstração em homologação. No ensaio independente da agenda, manter canal, e-mail e IA externos desligados. Separar o que foi simulado do que foi observado. Um teste local não comprova acesso remoto com o Mac desligado. Essa prova entra no [ensaio privado posterior](implantacao.md#2-ensaio-privado-em-linux-com-tempo-limitado).
 
 ### Frente da recepção
 

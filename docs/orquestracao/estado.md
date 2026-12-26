@@ -1,8 +1,10 @@
-# Estado da Lívia em 25/12/2026
+# Estado da Lívia em 26/12/2026
 
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)
 
-**Prioridade atual · [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** A candidata tem implementação e CI aprovada. Falta comprovar a qualidade na revisão entregue. A Agenda da Lívia está em homologação e substituirá o Salon Soft assim que estiver em produção e acessível aos funcionários do RJ. Até a virada, o Salon Soft é a única agenda oficial. Ver [decisões D28 a D30](decisoes.md), [diagnóstico de produto](desenho-atendimento.md) e [próxima ação](proximos-passos.md).
+**Prioridade atual · [#53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** [Especificação e matriz de aceite](missao-recepcao-agenda.md). Preparar a Agenda da Lívia para os funcionários com o WhatsApp e a IA desligados. Simplificar o atendimento com os dois Lunas, preservando o que falta demonstrar da [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52). A Agenda substituirá o Salon Soft quando estiver em produção e disponível para a equipe. Até a virada, o Salon Soft é a agenda oficial. Ver [D28 a D31](decisoes.md).
+
+**Conferência de 26/12.** A ponta remota e a cópia da #52 coincidiam em 038656e. O orquestrador repetiu a contraprova numérica e dois testes locais com respostas programadas. Os dois testes passaram e a contraprova continua mostrando aceitação indevida de 80 como parte de 180. A revisão identificou [dependência da configuração de canal](missao-recepcao-agenda.md#2-ponto-de-partida-e-ordem-de-execução) para a agenda fora da demonstração. A #53 está preparada para o executor. A entrega e a aprovação das duas capacidades permanecem pendentes.
 
 ## Revisão de 038656e
 
