@@ -6,6 +6,8 @@
 
 A direção do proprietário é planejar o acesso online agora. A [#27](https://github.com/zazacknazzo/rj-studio-ai/issues/27) vinculou a contratação à primeira venda externa. Antecipar o gasto para o RJ ainda depende de decisão explícita. Esta análise não escolhe contrato, não aprova migração e não altera o canal. A [#49](https://github.com/zazacknazzo/rj-studio-ai/issues/49) termina na candidata para homologação. A base analisada é o [PR #50 em bcac182](https://github.com/zazacknazzo/rj-studio-ai/commit/bcac182646cc3ba49e4867f46143509ab4eaf5d7), com #48 e #46. Revalidar a revisão de entrega.
 
+**Atualização de 26/12 · [#54](https://github.com/zazacknazzo/rj-studio-ai/issues/54).** Priorizar a Agenda manual online do RJ e testar a inteligência em paralelo pelo WhatsApp restrito. Avaliar a infraestrutura mínima para a Agenda sem migrar o canal inteiro. [Escopo e critérios de entrada](producao-agenda-whatsapp.md). Confirmar destino e eventual gasto antecipado da #27 antes de contratar.
+
 ## Arquitetura proposta
 
 ```mermaid

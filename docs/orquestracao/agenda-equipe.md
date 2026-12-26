@@ -4,6 +4,8 @@
 
 **Proposta do orquestrador em 26/12/2026.** Preparar o uso da agenda manual em paralelo à avaliação da conversa. Não há autorização de compra, instalação pública, convite ou migração neste roteiro. O Salon Soft segue como única agenda oficial. A ativação da IA e do WhatsApp terá decisão própria.
 
+**Atualização de escopo.** A [#54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) leva esse roteiro à execução para a equipe. A [especificação](producao-agenda-whatsapp.md) distingue preparação, serviço remoto em teste e virada autorizada. O uso pessoal do WhatsApp tem sua própria agenda fictícia.
+
 ## 1. O que podemos preparar agora
 
 | Quem | Trabalho | Resultado esperado |

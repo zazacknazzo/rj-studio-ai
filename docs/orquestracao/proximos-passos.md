@@ -1,8 +1,16 @@
 # Da V2 em homologação à operação do RJ Studio
 
-[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D33](decisoes.md) · [Riscos e controles](operacao.md)
+[Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D34](decisoes.md) · [Riscos e controles](operacao.md)
 
-**Prioridade · [#53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) entregue em homologação no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** Partir do [CP19](estado.md#revisão-de-aa1eea8), conferir os avanços posteriores e preservar as [decisões D28–D33](decisoes.md). A [especificação](missao-recepcao-agenda.md) continua como referência de aceite.
+**Prioridade · [#54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [Especificação de execução](producao-agenda-whatsapp.md).** Partir do CP19 com uma cópia própria. Verificar infraestrutura e canal antes de modificar recursos existentes.
+
+1. **Em paralelo.** Preparar a rota YCloud restrita ao proprietário e a instalação remota da Agenda manual. Antecipar o acesso do titular ao teste, com confirmação de ativação e encerramento. Aguardar a mensagem dele sem parar a execução da Agenda.
+2. **Acesso e recuperação.** Verificar contas, restrições por função, caixa individual, celular físico fora da rede local, restauração e funcionamento com o Mac desligado. Preservar o teste pessoal durante a implantação.
+3. **Virada e validação.** Reconciliar compromissos futuros e mudanças recentes com a equipe, aprovar a janela e efetivar a troca com retorno verificável. A migração ampla da #27 e a liberação da IA ao público têm decisões próprias.
+
+### Referência de homologação
+
+**[#53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) entregue em homologação no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** Partir do [CP19](estado.md#revisão-de-aa1eea8), conferir os avanços posteriores e preservar as [decisões D28–D33](decisoes.md). A [especificação](missao-recepcao-agenda.md) continua como referência de aceite.
 
 1. **Agenda.** Experimentar a rotina da recepção e a visão restrita de uma profissional com dados fictícios. Na próxima etapa técnica, preparar a [validação privada fora do Mac](agenda-equipe.md#2-pendências-técnicas-do-modo-manual). Incluir recuperação por e-mail individual, reinício, acesso de celular físico por rede móvel e restauração externa isolada. A #27 continua vigente. Sem compra ou mudança da agenda oficial.
 2. **Conversa.** Preservar a comparação cega de proprietário e recepção antes da revelação. Testar livremente a revisão instalada, no escopo pessoal autorizado, e avaliar se ela preserva contexto sem repetir perguntas nem prometer o que não fez. Uma preferência pela galeria anterior não valida o CP19.

@@ -11,6 +11,14 @@
 - **Tráfego.** Autenticar a entrada e vinculá-la à empresa, canal, remetente e conversa. Persistir e deduplicar, reunir o turno, consultar as fontes aprovadas, gerar e auditar. Revalidar antes da saída. Correlacionar aceitação e callbacks. Gravar o texto, submeter, obter aceite, entregar e receber leitura são eventos distintos.
 - **Homologação.** Os PRs #46 e #48 usam cópias separadas, dados fictícios e captura. Modelos simulados e Worker local não demonstram serviço em produção. A [prova de sugestões](https://github.com/zazacknazzo/rj-studio-ai/issues/34#issuecomment-7899267602) anterior, com o titular e sem submissão, e a [entrega real restrita](https://github.com/zazacknazzo/rj-studio-ai/issues/34#issuecomment-7898820344) valem para aquelas sessões.
 
+## Missão 54
+
+[Ordem do proprietário](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [Especificação de execução](producao-agenda-whatsapp.md) · [D34](decisoes.md). Objetivo de produção para a Agenda manual e teste real apenas para o proprietário em paralelo. O canal de avaliação não pode ler ou modificar os dados operacionais da equipe. Preservar a separação entre origem dos dados, autorização de gasto, sessão do titular e autorização de envio.
+
+- **WhatsApp.** Iniciar em pausa. Provar exclusividade do destinatário e público geral desligado nos dois sentidos. Usar um único emissor por número e a autoridade válida. Se não houver isolamento, manter o atendimento humano do salão e o teste desativado até resolver. Informar como abrir, pausar e confirmar recebimento. [Procedimento anterior](https://github.com/zazacknazzo/rj-studio-ai/blob/aa1eea88c310f29729e4650577b78293840e14d9/docs/operations/corte-34.md) e [critérios da #54](producao-agenda-whatsapp.md#a2-provar-o-alcance-antes-da-primeira-resposta).
+- **Gasto do teste.** O saldo pessoal do laboratório e o orçamento de envio do canal têm escopos próprios. A D32 foi encerrada. Não copiar nem somar tetos, reiniciar contadores, usar chaves do laboratório no canal ou cadastrar outra autoridade para contornar restrições. Conferir a autorização vigente para IA e canal, saldo efetivo, validade, condições de interrupção e confirmação de início. Se faltar cobertura, apresentar uma única proposta para a sessão pessoal com teto conjunto explícito em reais, chamadas, envios, período, estimativa e reserva preventiva, sem gasto antes da autorização correspondente.
+- **Produção da Agenda.** Conferir recursos e autorizações do destino. Não usar números ou saldos de teste para a instalação. Sem contratar automaticamente ou expor a demonstração. Nenhuma transferência real antes de confirmar acesso, recuperação, responsáveis, dados, conferência e plano de retorno. O encerramento do teste não pode paralisar a equipe.
+
 ## Antes de dar um parecer de operação
 
 | Verificação | Evidência a exigir no escopo autorizado |

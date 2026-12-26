@@ -2,7 +2,9 @@
 
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)
 
-**Prioridade atual · [#53](https://github.com/zazacknazzo/rj-studio-ai/issues/53) no [PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50).** [Especificação e matriz de aceite](missao-recepcao-agenda.md). Preparar a Agenda da Lívia para os funcionários com o WhatsApp e a IA desligados. Simplificar o atendimento com os dois Lunas, preservando o que falta demonstrar da [#52](https://github.com/zazacknazzo/rj-studio-ai/issues/52). A Agenda substituirá o Salon Soft quando estiver em produção e disponível para a equipe. Até a virada, o Salon Soft é a agenda oficial. Ver [D28 a D33](decisoes.md).
+**Prioridade atual · [#54](https://github.com/zazacknazzo/rj-studio-ai/issues/54).** [Agenda em produção para os funcionários e teste pessoal pelo WhatsApp](producao-agenda-whatsapp.md). A missão foi publicada para o executor. O pedido do proprietário é que a Agenda avance enquanto ele avalia os dois Lunas pelo próprio telefone. Manter CRM e agenda de teste separados dos compromissos do RJ. Conferir a [D34](decisoes.md) e o [escopo operacional](operacao.md#missão-54).
+
+**Base verificada em 26/12.** [CP19 da #53](#revisão-de-aa1eea8) no PR #50. A #54 começa com o teste privado e a preparação do serviço remoto em paralelo. A publicação no GitHub não ativou nenhum canal, servidor, convite ou transferência. Até a virada supervisionada, o Salon Soft é a única agenda oficial. Sem atendimento automático às clientes por esta missão.
 
 ## Revisão de aa1eea8
 
