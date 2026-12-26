@@ -24,11 +24,15 @@ def control(state, action):
     j, store = state.journal, state.store
     if action == "pause" or (action == "resume" and not getattr(j, "manual_only", False)):
         return state.local_control(action)
-    if not store.settings.installation_id or (
-        pilot.supervised(store.settings)
-        and (
-            not action.startswith("suggestions-")
-            or (action == "suggestions-on" and "catalog" not in store.pg.get())
+    if (
+        getattr(store.settings, "owner_persona", None)
+        or not store.settings.installation_id
+        or (
+            pilot.supervised(store.settings)
+            and (
+                not action.startswith("suggestions-")
+                or (action == "suggestions-on" and "catalog" not in store.pg.get())
+            )
         )
     ):
         raise HTTPException(409)

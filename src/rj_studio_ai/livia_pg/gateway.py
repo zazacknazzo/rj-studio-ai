@@ -28,7 +28,7 @@ from rj_studio_ai.providers.waha import _unique_object, is_waha_opt_out
 from rj_studio_ai.providers.ycloud import YCloudAdapter
 from rj_studio_ai.ycloud_live import YCloudSettings, create_ycloud_app
 
-from . import pilot
+from . import owner_session, pilot
 from .cluster import provision_db
 from .store import PgStore
 from .studio import Published, budget, integrations
@@ -40,6 +40,7 @@ class MigrationRequired(ValueError):
 
 
 class ChannelSettings(YCloudSettings):
+    owner_persona: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     v2_manager: str | None = Field(default=None, pattern=r"^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$")
     v2_zone: str = "America/Sao_Paulo"
     v2_schedule: Literal["external", "internal"] = "external"
@@ -68,7 +69,8 @@ class ChannelSettings(YCloudSettings):
 class CompanyGate:
     """A pause or plan change invalidates the entire private authorization window."""
 
-    def __init__(self, store, key, *, private_test=False, restricted=False):
+    def __init__(self, store, key, *, private_test=False, restricted=False, maintenance=False):
+        self.maintenance = maintenance
         self.private_test = private_test
         self.restricted = restricted
         self.stopped = False
@@ -93,7 +95,7 @@ class CompanyGate:
         with self.lock:
             return bool(
                 not self.stopped
-                and self.store.running
+                and (self.store.running or self.maintenance)
                 and self.store.profile is self.profile
                 and not self.store.paused
                 and not self.store.pause_file.exists()
@@ -105,7 +107,7 @@ class CompanyGate:
                 and integrations(self.store) == self.plan
             )
 
-    def guard_model(self, generator, journal, settings):
+    def guard_model(self, generator, journal, settings, *, channel=None):
         # Hold only the company lock at the final model I/O boundary. Budget and
         # witness calls keep their own order and never run inside this lock.
         class Guarded:
@@ -116,10 +118,13 @@ class CompanyGate:
                 with self.lock:
                     if not self.permitted() or self.private_test:
                         raise GenerationFailure("channel_disabled")
-                    if pilot.draft_authority.get() is None:
+                    if owner_session.personal(settings):
+                        if channel is None or not owner_session.current(channel):
+                            raise GenerationFailure("channel_disabled")
+                    elif pilot.draft_authority.get() is None:
                         return generator.infer(wire, remaining_budget)
-                # A granted draft has no submission authority. Keep the check at dispatch,
-                # release only for provider I/O and revalidate before using the result.
+                # In a personal window a new text or PARE must reach Postgres while
+                # the provider is answering. Recheck the turn after model I/O.
                 return generator.infer(wire, remaining_budget)
 
             def generate(inner, *args, **kwargs):
@@ -184,6 +189,8 @@ def _settings(folder):
 
 
 def _valid(s):
+    if owner_session.personal(s) and not owner_session.configured(s):
+        return False
     if getattr(s, "v2_manager", None) and (
         not s.installation_id or s.ycloud_operation_mode != "continuous"
     ):
@@ -227,6 +234,8 @@ def admitted(state, sent, customer=None):
         return s.ycloud_authorized_at <= sent <= now < s.ycloud_authorized_until
     with state.journal.lock:
         state.journal.refresh()
+        if owner_session.personal(s):
+            return owner_session.admit(state.store, sent, customer)
         cutoff = state.journal.admission_after
         if (
             not cutoff
@@ -258,7 +267,7 @@ def admitted(state, sent, customer=None):
         )
 
 
-def create_gateway(root: Path, stores: dict):
+def create_gateway(root: Path, stores: dict, *, maintenance=False):
     """Build after the local stores start. Only provision explicitly configured channels."""
     if root.is_symlink() or root.stat().st_mode & 0o077 or root.stat().st_uid != os.getuid():
         raise PermissionError("private_gateway_directory_required")
@@ -321,8 +330,14 @@ def create_gateway(root: Path, stores: dict):
                     store,
                     key,
                     restricted=True,
+                    maintenance=maintenance,
                     private_test=settings.ycloud_operation_mode == "private",
                 )
+                if settings.owner_persona:
+                    from .owner_workspace import panel_matches
+
+                    if not panel_matches(store, key):
+                        raise ValueError("owner_panel_required")
                 if not gate.private_test:
                     configured = budget(store)["brl"]
                     if configured is None or configured > settings.monthly_brl:
@@ -343,7 +358,11 @@ def create_gateway(root: Path, stores: dict):
                     migrate = provision
                 child = create_ycloud_app(
                     settings,
-                    pg_dsn=provision_db(root / key, "channel", migrate),
+                    pg_dsn=provision_db(
+                        root / key,
+                        "owner-" + settings.owner_persona if settings.owner_persona else "channel",
+                        migrate,
+                    ),
                     profile=store.profile,
                     gate=gate,
                 )
@@ -359,6 +378,8 @@ def create_gateway(root: Path, stores: dict):
 
     @asynccontextmanager
     async def lifespan(app):
+        if maintenance:
+            raise RuntimeError("offline_only")
         with resources:
             async with AsyncExitStack() as stack:
                 for channel in channels.values():
@@ -412,6 +433,13 @@ def create_gateway(root: Path, stores: dict):
                     accepted = await anyio.to_thread.run_sync(
                         admitted, state, sent, event.customer_address
                     )
+                    if not accepted and owner_session.personal(s):
+                        if is_waha_opt_out(event.body):
+                            # A signed opt-out can stop a paused owner too.
+                            matches.append(key)
+                        else:
+                            ignored = True
+                        continue
                     if not accepted and pilot.supervised(s):
                         # Never silently acknowledge a concurrent transient reservation.
                         def unavailable(journal=state.journal, inbound=event, stamp=sent):

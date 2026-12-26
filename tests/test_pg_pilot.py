@@ -29,7 +29,8 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture
 def salon(tmp_path, monkeypatch, request):
-    single = getattr(request, "param", None) == "single"
+    owner = getattr(request, "param", None) == "owner"
+    single = owner or getattr(request, "param", None) == "single"
     import socket
     from contextlib import ExitStack
 
@@ -200,7 +201,7 @@ def salon(tmp_path, monkeypatch, request):
                 runtime, "httpx", SimpleNamespace(Client=Isolated, HTTPError=httpx.HTTPError)
             )
 
-            def boot():
+            def boot(company=company):
                 front = gateway.create_gateway(folder, {key: company})
                 assert front.state.channel_status[key] == "ready"
                 child = lab.child = company.external_channel = front.state.channels[key]
@@ -219,6 +220,7 @@ def salon(tmp_path, monkeypatch, request):
                     INSTALLATION_ID=s.installation_id,
                     INSTALLATION_SCOPE=j.scope,
                     COMPANY_BRL="30",
+                    **({"OWNER_PARTICIPANT": pilot.participant(j.scope, A)} if owner else {}),
                     **({} if single else {"PILOT_ROSTER": json.dumps(pilot.roster(s, j.scope))}),
                     RUNTIME_KEY=s.ycloud_witness_runtime_key,
                     OPERATOR_KEY=s.ycloud_witness_operator_key,
@@ -251,13 +253,16 @@ def salon(tmp_path, monkeypatch, request):
             proof = lab.proof = approval / j.scope
             proof.write_text(f"{witness.policy_id}:30000000")
             proof.chmod(0o600)
-            assert lab.ops.post("/ops/activate").status_code == 200
+            if not owner:
+                assert lab.ops.post("/ops/activate").status_code == 200
+            else:
+                lab.stack = stack
             lab.close = stack.close
             lab.events = {}
             yield lab
     finally:
         with cluster.owner() as db:
-            for base in [root, *folder.iterdir()]:
+            for base in [root, tmp_path / "owner", *folder.iterdir()]:
                 for entry in base.glob("db-*"):
                     name, _ = cluster.credentials(base, entry.name[3:])
                     ident = psycopg.sql.Identifier(name)

@@ -69,3 +69,18 @@ Instalação e recuperação iniciam congeladas. Cópia anterior à liberação
 obrigatória. Verificar nova execução. Sintaxe Bash e Compose conferidos.
 
     gh pr checks 55
+
+## CP5 · sessão pessoal e contraprovas
+
+CP4 8c61915 confirmado. Integração em PostgreSQL e Worker assinado local.
+Quatro casos da sessão, regressão focada e contraprova independente de
+revogação após consumo. Duas inferências programadas e nenhum envio ao
+retirar confirmação durante a permissão. A troca de persona conserva o
+diário. [Turno e separação](../evidence/54/turno.md). Não implantar sem
+confirmação, quitação de pendências e plano de retorno. A revisão da
+instalação do canal é anterior ao CP19. A autoridade consultada ainda
+não contém a trava de sessão. Nenhum efeito na operação real.
+A primeira restauração Linux do CP4 chegou ao serviço saudável em 15 s,
+mas falhou na verificação posterior. Não aprovada. Ver próximo checkpoint.
+
+    LIVIA_WORKER_TEST=1 LIVIA_PG_TEST=1 LIVIA_PG_PORT=<porta_descartável> .venv/bin/python -m pytest -ra tests/test_luna_owner54.py tests/test_turno54_canal.py

@@ -207,7 +207,8 @@ def send(company, member, form, expired):
     j = store.journal
     s = store.settings
     if (
-        not store.pg
+        getattr(s, "owner_persona", None)
+        or not store.pg
         or not store.pg.gate.restricted
         or store.pg.gate.store is not company
         or store.pg.gate.profile is not company.profile

@@ -26,7 +26,7 @@ from rj_studio_ai.providers.base import OutboundOutcomeUnknown
 from rj_studio_ai.waha_safety import WahaSafetyError
 from rj_studio_ai.ycloud_policy import call_key, logical_identity
 
-from . import interpret, pilot
+from . import interpret, owner_session, pilot
 from .driver import Transaction, migrate, open_store_session
 from .live_diagnosis import protect
 from .luna import run_turn
@@ -161,6 +161,10 @@ class SealedChannel:
     def initialize(self):
         with self.journal.lock:
             self.journal.refresh()
+            if getattr(self.settings, "owner_persona", None) != self.journal.owner_persona or (
+                self.journal.owner_binding and self.journal.owner_binding != self.binding
+            ):
+                raise WahaSafetyError("owner_workspace_mismatch")
             self._query = seal_query(self.db)
             with self.connect(boot=True) as db:
                 now = datetime.now(UTC).isoformat()
@@ -274,30 +278,34 @@ def current_turn(store, claim, message, version, *, reserved=False, allow_initia
         ):
             return False
         with store._connect() as db:
-            return not pilot.blocked(db, journal) and bool(
-                db.execute(
-                    "SELECT 1 FROM messages m JOIN conversations c ON c.id=m.conversation_id "
-                    "JOIN message_processing p ON p.inbound_message_id=m.id "
-                    "LEFT JOIN conversation_automation_controls a ON a.conversation_id=c.id "
-                    "LEFT JOIN conversation_handoffs h ON h.conversation_id=c.id "
-                    "WHERE m.id=? AND m.provider='ycloud' AND m.direction='inbound' "
-                    "AND m.provider_message_id=? AND m.recipient_address=? "
-                    "AND c.customer_address=? "
-                    "AND p.state='processing' AND p.owner_token=? AND p.lease_expires_at>? "
-                    "AND coalesce(h.active,0)=0 AND coalesce(a.paused,0)=0 "
-                    "AND p.automation_revision=coalesce(a.revision,0) "
-                    "AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.conversation_id=c.id "
-                    "AND n.direction='inbound' AND n.id>coalesce((SELECT max(member_id) "
-                    "FROM waha_message_batches WHERE leader_id=m.id),m.id))",
-                    (
-                        claim.inbound_message_id,
-                        message.provider_message_id,
-                        store.settings.ycloud_phone,
-                        message.customer_address,
-                        claim.owner_token,
-                        datetime.now(UTC).isoformat(),
-                    ),
-                ).fetchone()
+            return (
+                owner_session.in_window(store, db, message.provider_message_id)
+                and not pilot.blocked(db, journal)
+                and bool(
+                    db.execute(
+                        "SELECT 1 FROM messages m JOIN conversations c ON c.id=m.conversation_id "
+                        "JOIN message_processing p ON p.inbound_message_id=m.id "
+                        "LEFT JOIN conversation_automation_controls a ON a.conversation_id=c.id "
+                        "LEFT JOIN conversation_handoffs h ON h.conversation_id=c.id "
+                        "WHERE m.id=? AND m.provider='ycloud' AND m.direction='inbound' "
+                        "AND m.provider_message_id=? AND m.recipient_address=? "
+                        "AND c.customer_address=? "
+                        "AND p.state='processing' AND p.owner_token=? AND p.lease_expires_at>? "
+                        "AND coalesce(h.active,0)=0 AND coalesce(a.paused,0)=0 "
+                        "AND p.automation_revision=coalesce(a.revision,0) "
+                        "AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.conversation_id=c.id "
+                        "AND n.direction='inbound' AND n.id>coalesce((SELECT max(member_id) "
+                        "FROM waha_message_batches WHERE leader_id=m.id),m.id))",
+                        (
+                            claim.inbound_message_id,
+                            message.provider_message_id,
+                            store.settings.ycloud_phone,
+                            message.customer_address,
+                            claim.owner_token,
+                            datetime.now(UTC).isoformat(),
+                        ),
+                    ).fetchone()
+                )
             )
 
 
@@ -309,7 +317,15 @@ def supports_audit(store, remote=None):
         except OutboundOutcomeUnknown:
             return False
     return (
-        remote.get("purpose_version") == 1
+        (
+            not owner_session.personal(store.settings)
+            or (
+                owner_session.current(store)
+                and store.owner_window.matches(remote)
+                and pilot.matches(store.settings, store.journal.scope, remote)
+            )
+        )
+        and remote.get("purpose_version") == 1
         and remote.get("active") is True
         and remote.get("revoked") is False
         and (remote.get("policy") or {}).get("id") == store.witness.policy_id
@@ -424,6 +440,8 @@ def channel_turn(
 def audited_submission(store, db, provider_id, body):
     """Fence publication and new inbound messages again after the one-shot witness I/O."""
     journal = store.journal
+    if not owner_session.in_window(store, db, provider_id):
+        return False
     identity = logical_identity(provider_id)
     initial = journal.model_reservations.get(identity, {})
     if initial.get("purpose") != "generation":

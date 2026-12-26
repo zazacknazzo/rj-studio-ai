@@ -1,0 +1,269 @@
+"""Paused custody transfer. The Worker, journal, provider lease and number never change."""
+
+import json
+import os
+import secrets
+from contextlib import closing
+from uuid import uuid4
+
+from rj_studio_ai.livia_local.company_store import Settings
+
+from . import agenda, cluster, desk, gateway, identity, pilot, recovery, studio, ycloud
+from .owner_session import configured, personal, submissions
+from .store import PgStore
+from .turn import migrate_private
+
+BRAND = "Ateliê Aurora · ensaio privado"
+MANAGER = "gestor@aurora.test"
+CATALOG = studio.Document(
+    personality={"tone": "acolhedor", "emojis": "poucos"},
+    items=[
+        dict(
+            category="hours",
+            topic="Expediente",
+            statement="Terça a sábado, das 9h às 19h. Intervalo das 13h às 14h.",
+        )
+    ],
+    services=[
+        dict(
+            id=key,
+            name=name,
+            minutes=minutes,
+            duration="fixed",
+            status="active",
+            availability="available",
+            price=dict(kind="fixed", cents=cents),
+        )
+        for key, name, minutes, cents in [
+            ("s81", "Manicure", 30, 4000),
+            ("s25", "Pedicure", 45, 5000),
+            ("corte", "Corte feminino", 60, 9500),
+            ("escova", "Escova", 45, 7000),
+            ("hidrata", "Hidratação", 60, 8500),
+            ("luzes", "Luzes", 210, 38000),
+        ]
+    ],
+)
+
+
+def panel_matches(company, key):
+    from rj_studio_ai.livia_local.companies import private_file
+
+    path = company.pause_file.parent.parent / "owner-panel"
+    private_file(path)
+    return (
+        path.read_text().strip() == key
+        and company.profile.name == BRAND
+        and company.profile.edition == CATALOG
+        and company.profile.version == 2
+    )
+
+
+def sandbox(pg):
+    return (
+        pg.journal.owner_persona == pg.settings.owner_persona
+        and pg.profile.name == BRAND
+        and pg.profile.edition == CATALOG
+        and pg.profile.version == 2
+        and pg.settings.v2_manager == MANAGER
+        and pg.settings.v2_zone == "America/Sao_Paulo"
+        and pg.gate.plan["audio"] is False
+    )
+
+
+def setup(folder, key, limit):
+    """Fresh panel and synthetic publication. No copied app users or transport settings."""
+    folder.mkdir(mode=0o700)
+    accounts = identity.Identity(
+        cluster.provision_db(folder, "control", identity.migrate), folder, None, None
+    )
+    accounts.bootstrap()
+    password = secrets.token_urlsafe(24)
+    with accounts._connect() as db:
+        db.execute(
+            "INSERT INTO companies(key,name,quota,summary,paused,revision) "
+            "VALUES (%s,%s,10,false,false,%s)",
+            (key, BRAND, uuid4().hex),
+        )
+        db.execute(
+            "INSERT INTO accounts(email,password_hash,role,company,active,revision) "
+            "VALUES (%s,%s,'operator',%s,true,%s)",
+            (MANAGER, accounts._hash(password), key, uuid4().hex),
+        )
+    identity._private(folder / "owner.txt", f"{MANAGER}\n{password}\n")
+    dsn = cluster.provision_db(folder, key, migrate_private)
+    with closing(
+        PgStore(
+            dsn,
+            folder / key,
+            key,
+            "simulation-" + key,
+            Settings(tone="adaptavel", closing=18, limit=10),
+        )
+    ) as store:
+        profile = studio.Published(store, BRAND, True)
+        profile.change(MANAGER, studio.Change(action="publish", revision=1, document=CATALOG))
+        studio.budget(store, studio.Budget(revision=1, brl=limit))
+        studio.integrations(
+            store, studio.IntegrationSettings(revision=1, model=True, whatsapp=True, audio=False)
+        )
+
+    identity._private(folder / "owner-panel", key)
+
+
+def staff(store):
+    """Idempotent roster, installed only on the isolated owner desk."""
+    pg = store.pg
+    if not sandbox(pg):
+        raise ValueError("synthetic_profile_required")
+    with store._connect() as db:
+        if db.execute("SELECT 1 FROM agenda_records WHERE kind='staff'").fetchone():
+            return
+        actor = dict(company=pg.desk.company_key, email=MANAGER, role="operator")
+        for name, services in [("Dara", CATALOG.services[:2]), ("Eva", CATALOG.services[2:])]:
+            agenda.execute(
+                pg.desk,
+                actor,
+                dict(
+                    op="staff",
+                    key="owner-roster-" + name,
+                    name=name,
+                    start=540,
+                    end=1140,
+                    days=[2, 3, 4, 5, 6],
+                    breaks=[dict(start=780, end=840)],
+                    skills=[dict(service=s.id, minutes=s.minutes) for s in services],
+                ),
+            )
+
+
+def _destination(folder, target, journal, candidate, key, *, returning):
+    gate = gateway.CompanyGate(target, key, restricted=True, maintenance=True)
+    if returning:
+        # No migrations of the historical schema and no reading conversation text.
+        dsn = cluster.dsn_for(folder, "channel")
+        with closing(ycloud.SealedChannel(dsn, journal, candidate, target.profile, gate)) as pg:
+            digest = ycloud.seal(pg.db, ycloud.seal_query(pg.db))[0]
+            binding = pg.db.execute("SELECT binding FROM livia_channel").fetchone()[0]
+            if (
+                digest != journal.owner_archive.get("source", {}).get("digest")
+                or binding != pg.binding
+            ):
+                raise ValueError("source_changed")
+            return digest, binding
+    dsn = cluster.provision_db(folder, "owner-" + candidate.owner_persona, desk.provision)
+    with (
+        closing(ycloud.SealedChannel(dsn, journal, candidate, target.profile, gate)) as pg,
+        pg.db.transaction(),
+    ):
+        query = ycloud.seal_query(pg.db)
+        _, counts = ycloud.seal(pg.db, query)
+        if any(n for name, n in counts.items() if name != "livia_schema"):
+            raise ValueError("fresh_owner_database_required")
+        pg.db.execute("INSERT INTO livia_channel VALUES (1,%s)", (pg.binding,))
+        return ycloud.seal(pg.db, query)[0], pg.binding
+
+
+def transfer(store, path, target, *, returning=False):
+    """An authenticated checkpoint switches the only writer to an already sealed DB."""
+    j, s = store.journal, store.settings
+    with j.lock:
+        j.refresh()
+        key = store.pg.gate.binding[0]
+        remote = store.witness.command("status")
+        if (
+            not j.paused
+            or j.manual_only
+            or j.suggestions_enabled
+            or j.continuity_enabled
+            or not s.audience_epoch
+            or not s.supervised_pilot
+            or s.general_inbound
+            or tuple(s.ycloud_participants) != (s.ledger_owner,)
+            or path.parent.name != key
+            or remote.get("purpose_version") != 1
+            or remote.get("owner_version") != 1
+            or not recovery.reconciled(store, remote, activating=True)
+            or (returning and not personal(s))
+            or (not returning and not panel_matches(target, key))
+            or (not personal(s) and target._db.info.dbname == store.pg.gate.store._db.info.dbname)
+        ):
+            raise ValueError("exclusive_owner_and_reconciliation_required")
+        with store._connect() as db:
+            if (
+                pilot.blocked(db, j)
+                or db.execute(
+                    "SELECT 1 FROM message_processing WHERE state IN ('processing','retryable') "
+                    "UNION SELECT 1 FROM outbound_deliveries WHERE state IN ('accepted','sent') "
+                    "LIMIT 1"
+                ).fetchone()
+            ):
+                raise ValueError("unresolved_work")
+            attempts = submissions(db)
+            # Only tombstones for the verified owner. The source retains all receipts.
+            seen = [
+                row[0]
+                for row in db.execute(
+                    "SELECT DISTINCT encode(sha256(convert_to('ycloud:' || provider_message_id,"
+                    "'UTF8')),'hex') FROM inbound_event_receipts WHERE provider='ycloud' "
+                    "AND customer_address=? AND channel_id=? ORDER BY 1",
+                    (s.ledger_owner, s.ycloud_phone),
+                )
+            ]
+        content = path.read_bytes()
+        current = gateway._settings(path.parent)
+        current.waha_monthly_budget_required = True
+        if current != s or path.read_bytes() != content:
+            raise ValueError("configuration_changed")
+        data = json.loads(content)
+        previous = j.owner_persona or "source"
+        source_settings = j.owner_archive.get("source", {}).get("settings") or {
+            k: data.get(k, gateway.ChannelSettings.model_fields[k].default)
+            for k in ("v2_schedule", "v2_manager", "v2_zone")
+        }
+        if returning:
+            data.update(source_settings, owner_persona=None)
+        else:
+            data.update(
+                owner_persona=uuid4().hex,
+                v2_manager=MANAGER,
+                v2_schedule="internal",
+                v2_zone="America/Sao_Paulo",
+            )
+        candidate = gateway.ChannelSettings(**data)
+        if (not returning and not configured(candidate)) or not gateway._valid(candidate):
+            raise ValueError("invalid_target")
+        pending = path.with_name("channel.owner-pending")
+        with os.fdopen(os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
+            json.dump(data, f)
+            f.flush()
+            os.fsync(f.fileno())
+        digest, binding = _destination(path.parent, target, j, candidate, key, returning=returning)
+        # A lost response never requires replaying the operation. Previous digest remains
+        # in the sealed archive. A crash before replacing the file blocks the old boot.
+        archive = dict(digest=j.db_digest, attempts=attempts)
+        if previous == "source":
+            archive["settings"] = source_settings
+        if path.read_bytes() != content:
+            raise ValueError("configuration_changed")
+        j.append(
+            dict(
+                kind="checkpoint",
+                digest=digest,
+                owner_transfer=dict(
+                    previous=previous,
+                    archive=archive,
+                    destination=candidate.owner_persona,
+                    binding=binding,
+                    seen=seen,
+                ),
+            )
+        )
+        j.refresh()
+        pending.replace(path)
+        directory = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+        return candidate.owner_persona

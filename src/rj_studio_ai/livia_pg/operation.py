@@ -73,7 +73,8 @@ def overview(channel, *, include_messages=True):
             getattr(state.store.settings, "installation_id", None)
             and not pilot.supervised(state.store.settings)
         ),
-        suggestions_supported=bool(
+        suggestions_supported=not getattr(state.store.settings, "owner_persona", None)
+        and bool(
             getattr(state.store.settings, "installation_id", None)
             and (not pilot.supervised(state.store.settings) or "catalog" in profile)
         ),

@@ -100,7 +100,19 @@ def upgrade(store):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["inspect", "transition", "renew", "prepare-v2"])
+    parser.add_argument(
+        "action",
+        choices=[
+            "inspect",
+            "transition",
+            "renew",
+            "prepare-v2",
+            "owner-prepare",
+            "owner-enter",
+            "owner-reset",
+            "owner-return",
+        ],
+    )
     parser.add_argument("--service-total", type=int)
     parser.add_argument("--review", type=Path)
     args = parser.parse_args()
@@ -108,15 +120,37 @@ def main():
     root = cluster.ROOT / "channels"
     (path,) = root.glob("*/channel.json")
     key = path.parent.name
-    panel = app.create_app(cluster.ROOT / "pilot", channels=root)
-    front = gateway.create_gateway(root, {key: panel.state.pumps[key].store})
+    from . import owner_workspace
+
+    s = gateway._settings(path.parent)
+    if args.action == "owner-prepare":
+        owner_workspace.setup(cluster.ROOT / "owner", key, s.monthly_brl)
+        print("Synthetic panel created offline. No authority granted.")
+        return
+    panel_root = "owner" if s.owner_persona else "pilot"
+    panel = app.create_app(cluster.ROOT / panel_root, channels=root)
+    front = gateway.create_gateway(root, {key: panel.state.pumps[key].store}, maintenance=True)
     state = front.state.channels[key].state
     store = state.store
     try:
         remote = store.witness.command("status")
         if not state.journal.paused or remote["active"] or remote["revoked"]:
             raise ValueError("pause_first")
-        if args.action == "prepare-v2":
+        if args.action.startswith("owner-"):
+            if bool(s.owner_persona) == (args.action == "owner-enter"):
+                raise ValueError("wrong_workspace")
+            returning = args.action == "owner-return"
+            if args.action == "owner-reset":
+                target = panel
+            else:
+                target = app.create_app(
+                    cluster.ROOT / ("pilot" if returning else "owner"), channels=root
+                )
+            owner_workspace.transfer(
+                store, path, target.state.pumps[key].store, returning=returning
+            )
+            print("Workspace changed. Both sides remain paused.")
+        elif args.action == "prepare-v2":
             upgrade(store)
             print("Schema verified. Channel remains paused.")
         elif args.action == "renew":

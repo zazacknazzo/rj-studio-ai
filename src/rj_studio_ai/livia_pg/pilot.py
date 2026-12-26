@@ -44,6 +44,10 @@ def matches(settings, scope, remote):
 
 
 def valid(settings):
+    from . import owner_session
+
+    if owner_session.personal(settings) and not owner_session.configured(settings):
+        return False
     people = settings.ycloud_participants
     owner = getattr(settings, "ledger_owner", None)
     epoch = getattr(settings, "audience_epoch", 0)
@@ -119,14 +123,33 @@ def grant(witness, action, customer, **fields):
     """Reject a legacy witness or a grant made for a different participant or payload."""
     from rj_studio_ai.providers.base import OutboundOutcomeUnknown
 
+    from . import owner_session
+
     settings, scope = witness.pilot_binding
+    window = None
+    if owner_session.personal(settings):
+        store = witness.pilot_store
+        with store.journal.lock:
+            store.journal.refresh()
+            if action not in ("consume", "model") or not owner_session.current(store):
+                raise OutboundOutcomeUnknown("owner_session_closed")
+            window = store.owner_window
+            fields["session_id"] = window.limits.id
     if not includes(settings, customer):
         raise OutboundOutcomeUnknown("pilot_recipient_denied")
     proof = dict(scope=scope, participant=participant(scope, customer))
     result = witness.command(action, **proof, **binding(settings, scope), **fields)
     expected = dict(**proof, identity=fields["identity"], digest=fields["digest"], action=action)
     if (
-        not matches(settings, scope, result)
+        (
+            window is not None
+            and (
+                not window.matches(result)
+                or not owner_session.current(store)
+                or store.owner_window is not window
+            )
+        )
+        or not matches(settings, scope, result)
         or result.get("pilot_grant") != expected
         or result.get("active") is not True
         or result.get("revoked") is not False
