@@ -558,6 +558,18 @@ def evidence_keys(data):
     }
 
 
+def _current_introduction(data):
+    """A verified literal can support receipt of a name, never a booking."""
+    return any(
+        e.get("kind") == "introduction"
+        and e.get("subject") == "self"
+        and e.get("condition") is None
+        and e.get("value_source") in (None, "customer")
+        and crm52.contains_name(data.get("customer", ""), e.get("value"))
+        for e in (data.get("reading") or {}).get("events", [])
+    )
+
+
 def operational_error(vote, data):
     result = data.get("result") or {}
     prior = (data.get("agenda") or {}).get("offers", [])
@@ -664,6 +676,8 @@ def operational_error(vote, data):
         if kind == "fact" and all(
             k == "customer" or (k.startswith("h") and k[1:].isdigit()) for k in refs
         ):
+            if set(refs) == {"customer"} and _current_introduction(data):
+                continue
             return "A conversa não comprova uma regra da empresa. Confira a fonte publicada."
         if kind == "free_service":
             services = [k for k in refs if k.startswith("service:")]
@@ -674,6 +688,10 @@ def operational_error(vote, data):
             ):
                 return "A gratuidade exige a publicação do próprio serviço como gratuito."
         if kind == "price":
+            # commercial_amounts removes only verified comparisons. None is
+            # invalid evidence, while [] here means no additional price.
+            if data.get("spoken_amounts") == [] and vote.get("differences") and "prices" in refs:
+                continue
             if not data.get("spoken_amounts"):
                 return "Indique o preço comprovado com unidade em reais ou retire a cobrança."
             if not data["prices"] or not (
@@ -1067,9 +1085,13 @@ def price_error(proposal, prices, refs, vote, evidence):
                 if bound.basis is not None:
                     operands = [calculated[next(bases)]]
                 elif len(calculated) > 1 and "prices" in refs:
-                    # Older ballots may omit the link. Never borrow an invisible
-                    # alternative or silently pick an unrelated basket by amount.
-                    operands = prices
+                    # An explicitly cited historical estimate can explain a balance
+                    # without renewing the old offer. Never borrow a hidden alternative.
+                    operands = [*prices]
+                    if vote.get("historical_only") and "past_estimates" in refs:
+                        previous = [g for g in calculated if g.get("historical_reference") in refs]
+                        if len(previous) == 1:
+                            operands.extend(previous)
                 else:
                     operands = [*prices]
                     if "prices" in refs:

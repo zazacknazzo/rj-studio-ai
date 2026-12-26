@@ -175,3 +175,18 @@ mudanças visuais suspensas. Sem gasto adicional em modelos.
     git rev-parse HEAD '@{u}' origin/main
     gh pr checks
     PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q -o addopts='' tests/test_luna_*54.py tests/test_owner_replay54.py tests/test_agenda_coordinates54.py
+
+## CP10 · regressões de histórico, comparação e desistência
+
+CP9 868a11d0ab2fc94472b028b06c32165201065841 conferido. A integração
+reprovou quatro casos. Reprodução local em histórico e desistência,
+quatro falhas em dez antes da correção, dez aprovados depois, sem
+editar os testes afetados. [Evidências e riscos](../evidence/54/inteligencia.md).
+Treze casos adicionais. Ruff aprovado. Repetir a integração inteira no
+SHA novo. Verificar resultados no PR 57 sem promover a revisão. Nenhuma
+mudança na interface ou na instalação. Respeitar D33 e D37.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    gh pr checks 57
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=<porta_descartável> PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q -o addopts='' tests/test_agenda_history53.py tests/test_agenda_retire53.py tests/test_luna_provenance54.py

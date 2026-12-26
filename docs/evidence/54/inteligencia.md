@@ -52,3 +52,38 @@ omitida no parecer pode escapar. O verificador monetário não é um conversor
 universal. O ensaio não reconstitui cotações antigas, não avalia o telefone
 do titular e não instala as mudanças na revisão em uso. A próxima prova
 real exige autorização própria. A troca da agenda oficial permanece suspensa.
+
+## Regressões identificadas na integração do CP9
+
+O [primeiro job Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51988023751/job/160739519355)
+reprovou 4 de 1.080 casos. A cópia local reproduziu exatamente as quatro
+falhas em dez testes. O recorte de 254 casos que havia passado não
+incluía as jornadas de histórico de estimativa e retirada de proposta.
+Preservamos os testes originais.
+
+- A diferença entre R$ 120 e R$ 75 era comprovada e removida da lista
+  comercial. A auditoria seguinte confundia a lista vazia com uma cobrança
+  sem unidade. Aceitar a comparação verificada, sem criar nova cotação.
+- Um orçamento individual entregue de R$ 369,50 permite calcular sobra
+  de R$ 30,50 sobre R$ 400 e cotar outro serviço avulso. Uma referência
+  histórica única, identificada e de uso apenas histórico, pode servir
+  de base para a diferença. O preço antigo não volta a valer como oferta.
+  A indicação explícita de cálculo pelo auditor continua prevalecendo.
+- Em duas jornadas, a pessoa informou o nome após desistir de uma opção.
+  A barreira contra alegações sobre políticas da empresa tinha impedido
+  o reconhecimento do nome informado. A própria entrada pode comprovar
+  a apresentação atual da titular se o nome selecionado constar nela.
+  A escolha anterior continua vencida e não há visita gravada.
+
+As 13 provas complementares de `test_luna_provenance54.py` separam os
+casos legítimos de erros de um real, fonte divergente, terceira pessoa,
+troca de cálculo e reuso sem autoridade. O teste de diferença não aceita
+uma aprovação sem o cálculo exato. A atribuição semântica das declarações
+continua a depender dos Lunas.
+
+Na cópia corrigida, 724 testes locais sem serviços passaram, com 103
+condicionais fora dessa execução. Repetidos os 25.156 controles numéricos
+e de horário e as respostas capturadas nos oito diálogos sintéticos e nos
+12 pareceres cegos. [Método e resultados atualizados no PR 57](https://github.com/zazacknazzo/rj-studio-ai/pull/57).
+A avaliação não contém mensagens do WhatsApp pessoal. A inspeção de
+fechamento do CP7 confirmou conciliação com o túnel e o painel parados.
