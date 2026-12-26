@@ -66,3 +66,25 @@ def test_field_origin_and_postcondition(box):
     assert box.apply()["status"] == "approved"
     with box.store._connect() as db:
         assert memory.values(db, box.person) == {}
+
+
+def test_empty_field_evidence_does_not_infer_from_missing_values(box):
+    key = field(box.desk, "Quantidade", "number", unit="g")
+    scoped = field(box.desk, "Detalhe da franja", "text", services=["hair"])
+
+    def facts():
+        return {f["id"]: f for f in box.args["facts"]["care_context"]["fields"]}
+
+    box.receive("Guarde os 124,25 g.", change("field", field=key, value="124,25"))
+    assert facts()[key]["current_status"] == "no_active_value"
+    assert "current_status" not in facts()[scoped]
+    box.apply()
+    row = box.receive("Remova a quantidade.", change("revoke", field=key), removals_confirmed=True)
+    assert facts()[key]["value"] == "124,25" and "current_status" not in facts()[key]
+    row["field_updates"] = {key: None}
+    assert box.apply()["status"] == "approved"
+    box.receive("Tem alguma quantidade salva?", history=["Guarde os 124,25 g."])
+    assert "value" not in facts()[key]
+    assert facts()[key]["current_status"] == "no_active_value"
+    assert "124,25" not in str(box.args["facts"])
+    box.apply()

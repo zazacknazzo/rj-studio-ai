@@ -272,3 +272,37 @@ contas, CI e os três pareceres. Verde técnico não libera a operação.
     git rev-list --left-right --count 'HEAD...@{u}'
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py
     LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py
+
+## CP13 · contrato da medida decimal e ficha atual
+
+Remoto anterior 5a6107a3997510c417f8abb5408e0aa994f4b50f conferido, 0/0.
+[CI anterior](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51898536493).
+[J](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8084871932)
+consumiu 26 chamadas. Desistência encerrada e resposta superada recusada.
+Duas falhas no esclarecimento de medidas por extenso. A revisão já havia
+passado em 11 provas do navegador em 182,43 s e na remarcação hipotética
+controlada. Esses resultados não aprovam a orientação sobre decimais.
+CP11 teve 115/115 no recorte da missão em 493,71 s. A seleção PG da
+integração posterior de consulta e CRM passou em 30/30 em 266,76 s.
+
+A declaração de limites foi vinculada ao validador. Provas adicionais
+da ficha e da ausência de valor. 132/132 em 21,88 s, formatação e Ruff
+conferidos. Há sobreposição entre recortes. No checkout de trabalho o
+recorte PG integral estava em andamento durante a troca de fontes.
+Repetir no SHA publicado, usando a CI do PR como prova em cópia limpa.
+
+E, F, G, H e J somam 703 chamadas, reserva de R$ 73,426944 e estimativa
+por tokens de R$ 4,068888. K reservada para repetir os esclarecimentos
+da candidata em até 16 chamadas, SHA-256 do manifesto
+99dddc383b9d23e67f836b1dd1a2a06b8cd5505ea4aa77918bf98c3c9b27c3e1.
+I continua reservada separadamente para a comparação final em até 80
+chamadas. Manter D intacta e o teto pessoal separado. Registrar no PR
+o SHA exercitado, resultados das duas provas, as exclusões e pendências,
+CI, pareceres, reabertura local e contador pessoal. Qualquer mudança
+posterior de produto requer nova avaliação inédita.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py
+    LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py

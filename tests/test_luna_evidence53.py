@@ -348,9 +348,12 @@ def test_measurement_without_numeric_proof_can_be_clarified(monkeypatch):
     )
     assert result["final"] == clarification and not result.get("field_updates")
     for stage in ("audit", "correction", "reaudit"):
-        assert data(wires[stage])["field_unverified"] == [
-            dict(field="f1", required=dict(format="digits", unit="g"))
-        ]
+        (rejected,) = data(wires[stage])["field_unverified"]
+        assert rejected["field"] == "f1"
+        required = rejected["required"]
+        assert required["unit"] == "g" and required["format"] == "decimal"
+        assert required["decimal_separators"] == [",", "."]
+        assert required["rounding"] is False
         assert "field_updates" not in data(wires[stage])
 
 
@@ -367,3 +370,25 @@ def test_consultation_version_is_not_authority_for_another_person_or_service():
     assert (
         team_review.withdrawal([take, take.model_copy(update=dict(kind="interest"))], ref) is None
     )
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+def test_numeric_input_contract_matches_verified_boundaries(explicit):
+    from fastapi import HTTPException
+
+    from rj_studio_ai.livia_pg import crm_values
+
+    field = dict(WEIGHT, unit="g" if explicit else None)
+    spec = crm_values.input_format(field)
+    assert spec["unit"] == "g"
+    for mark in spec["decimal_separators"]:
+        value = "8" * spec["max_integer_digits"] + mark + "7" * spec["max_decimal_places"]
+        original = value + " g"
+        assert crm_values.scalar(field, original) == crm_values.checked(field, value) == value
+        assert crm_values.supports(field, value, original)
+        assert not crm_values.supports(field, value[1:], original)
+        assert not crm_values.supports(field, value[:-1], original)
+        with pytest.raises(HTTPException):
+            crm_values.checked(field, value + "1")
+        with pytest.raises(HTTPException):
+            crm_values.checked(field, "1" + value)

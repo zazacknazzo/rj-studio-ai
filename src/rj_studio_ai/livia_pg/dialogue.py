@@ -275,7 +275,9 @@ def project_delivery(data):
             key = field["id"]
             if key in data.get("field_removals", []):
                 field.pop("value", None)
+                field["current_status"] = "no_active_value"
             elif key in data.get("field_updates", {}):
+                field.pop("current_status", None)
                 field["value"] = data["field_updates"][key]
             projected.append(field)
         view["care_context"] = dict(care, fields=projected)
@@ -942,19 +944,15 @@ def field_changes(events, refs, context):
 
 def unverified_fields(events, context, verified):
     """Return the input contract instead of asking the model to infer a tool failure."""
+    from .crm_values import input_format
+
     attempted = {
         e.field
         for e in events
         if e.kind == "field" and e.value and e.subject == "self" and e.condition is None
     }
     return [
-        dict(
-            field=f["id"],
-            required=dict(
-                format="digits" if f["type"] == "number" else f["type"],
-                unit=f.get("unit"),
-            ),
-        )
+        dict(field=f["id"], required=input_format(f))
         for f in context.get("care_context", {}).get("fields", [])
         if f.get("fill") and f["id"] in attempted and f["id"] not in verified
     ]
@@ -1041,6 +1039,8 @@ def converse(
     if tools or intake:
         crm_guide = """
 A ficha é atualizável nesta conversa nos campos de care_context com fill=true.
+current_status=no_active_value comprova que o campo está vazio na ficha atual,
+mesmo com histórico parcial. Não prova exclusão do histórico ou de outros dados.
 O CRM pode anotar um retorno humano por dia, com preferência opcional de hora.
 Isso não agenda uma mensagem, não garante hora nem envio e independe da agenda.
 O servidor grava as atualizações autorizadas e a pendência junto com a resposta.

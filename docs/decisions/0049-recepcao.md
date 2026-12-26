@@ -191,3 +191,23 @@ O servidor informa a recusa e o formato que pode comprovar. Os Lunas podem
 pedir o complemento sem transferir para a equipe ou dizer que gravaram.
 Não há conversor linguístico próprio nem alteração de esquema. Para recuar,
 preservar a fila com as versões e suspender o adaptador de captura.
+
+## Formato numérico e ausência comprovada
+
+A [regressão J](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8084871932)
+reprovou a declaração abreviada do formato numérico. Ela induziu a remover
+a vírgula em vez de preservar uma fração. A validação do campo, a leitura
+do escalar com unidade e o contrato apresentado aos modelos compartilham
+agora os limites de casas inteiras e decimais. Uma quantidade sem fonte
+numérica não vira um dado automático. O servidor informa o tipo decimal,
+os separadores, a unidade e a exigência de precisão. Não há conversão
+linguística nem arredondamento.
+
+A privacidade do histórico reduz o contexto após uma retirada. Isso não
+torna incerto um campo comprovadamente vazio na ficha de atendimento atual.
+Uma consulta adicional verifica a ausência de valor ativo para campos
+visíveis e liberados. Campo fora de escopo, oculto ou alterado pela equipe
+não recebe a certificação só porque o valor foi omitido. Os dois modelos
+podem usar essa distinção sem receber o dado revogado. A resposta continua
+condicionada ao estado da mesma ficha. Recuar desligando a captura,
+preservando a empresa, a versão dos registros e o contador de uso.

@@ -1075,6 +1075,20 @@ def _context(db, batch):
     configured = []
     fields = {f["name"]: f for f in crm.context(db, customer)["fields"]}
     manual = crm.overrides(db, customer)
+    # A missing value can also mean withheld, hidden by scope, or edited by staff.
+    # Only certify a negative for a visible, readable field with no live entry.
+    present = (
+        {
+            topic
+            for (topic,) in db.execute(
+                """SELECT DISTINCT topic FROM care_memory WHERE customer=? AND kind='field'
+            AND state IN ('active','corrected') AND expires_at>clock_timestamp()""",
+                (customer,),
+            )
+        }
+        if fields
+        else set()
+    )
     for f in crm.fields(db):
         if f["visibility"] != "care" or SENSITIVE.search(_plain(f["name"] + " " + f["purpose"])):
             continue
@@ -1084,6 +1098,8 @@ def _context(db, batch):
         item = dict(id=f["id"], name=f["name"], type=f["type"], fill=f["fill"], ask=False)
         if existing:
             item.update(existing)
+            if f["use"] and "value" not in existing and f["id"] not in present | manual:
+                item["current_status"] = "no_active_value"
         if f["id"] in manual:
             item["fill"] = False
         if f.get("unit"):

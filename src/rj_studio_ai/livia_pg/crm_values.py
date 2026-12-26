@@ -25,6 +25,25 @@ def _plain(text):
     )
 
 
+_INTEGER_PLACES = 12
+_FRACTION_PLACES = 6
+_DECIMAL = rf"-?\d{{1,{_INTEGER_PLACES}}}(?:[,.]\d{{1,{_FRACTION_PLACES}}})?"
+
+
+def input_format(field):
+    if field["type"] != "number":
+        return dict(format=field["type"])
+    return dict(
+        format="decimal",
+        source="numeric_literal",
+        decimal_separators=[",", "."],
+        max_integer_digits=_INTEGER_PLACES,
+        max_decimal_places=_FRACTION_PLACES,
+        unit=measurement_unit(field),
+        rounding=False,
+    )
+
+
 def checked(field, value):
     """A year is optional. Day/month stays day/month; never infer a birth year."""
     if not value:
@@ -32,7 +51,7 @@ def checked(field, value):
     if field["type"] == "choice":
         require(value in field["options"], "Confira a opção escolhida.")
     elif field["type"] == "number":
-        require(re.fullmatch(r"-?\d{1,12}(?:[,.]\d{1,6})?", value), "Informe um número.")
+        require(re.fullmatch(_DECIMAL, value), "Informe um número.")
     elif field["type"] == "birthday":
         try:
             match = re.fullmatch(r"(\d{1,2})/(\d{1,2})(?:/(\d{4}))?", value)
@@ -77,7 +96,7 @@ def scalar(field, value):
     unit = measurement_unit(field)
     if field.get("type") == "number" and value and unit in _UNITS:
         match = re.fullmatch(
-            rf"(-?[0-9]{{1,12}}(?:[.,][0-9]{{1,6}})?)\s*(?:{unit}|{_UNITS[unit]}s?)",
+            rf"({_DECIMAL})\s*(?:{unit}|{_UNITS[unit]}s?)",
             value.strip(),
             re.I,
         )
