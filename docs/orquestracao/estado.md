@@ -6,6 +6,8 @@
 
 **Base verificada em 26/12.** [CP19 da #53](#revisão-de-aa1eea8) no PR #50. A #54 começa com o teste privado e a preparação do serviço remoto em paralelo. A publicação no GitHub não ativou nenhum canal, servidor, convite ou transferência. Até a virada supervisionada, o Salon Soft é a única agenda oficial. Sem atendimento automático às clientes por esta missão.
 
+**Exportação do Salon Soft · 26/12.** O proprietário confirmou que a exportação está disponível. Falta [conferir em privado](agenda-equipe.md) o formato e a cobertura das visitas futuras e dos bloqueios por profissional. A confirmação não autoriza a migração.
+
 ## Revisão de aa1eea8
 
 **Entrega de 26/12 · [CP19](https://github.com/zazacknazzo/rj-studio-ai/commit/aa1eea88c310f29729e4650577b78293840e14d9).** [Parecer do executor na #53](https://github.com/zazacknazzo/rj-studio-ai/issues/53#issuecomment-8097808073) · [passagem](https://github.com/zazacknazzo/rj-studio-ai/blob/aa1eea88c310f29729e4650577b78293840e14d9/docs/handoffs/TICKET-53.md) · [CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51972366228) · [D33 em cinco contextos](https://github.com/zazacknazzo/rj-studio-ai/blob/aa1eea88c310f29729e4650577b78293840e14d9/docs/evidence/53/contexto.md) · [revisão final](https://github.com/zazacknazzo/rj-studio-ai/blob/aa1eea88c310f29729e4650577b78293840e14d9/docs/evidence/53/revisao-final.md). O PR #50 continua aberto, sobre `codex/livia-v2-crm-memoria`. A candidata está disponível para homologação privada. Sem aceite comercial, migração ou implantação.

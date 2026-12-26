@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | Gerência | Definir quem administra, quem faz as reservas e quem só consulta. Conferir e-mail individual e aparelho usado por cada pessoa. | Uma matriz de acesso privada e um responsável pela recuperação de acesso. |
 | Recepção | Revisar os serviços mais frequentes com os profissionais, incluindo duração real, variações, pausas, intervalos, combinações e bloqueios. | Catálogo testável. Uma visita com duas etapas precisa reservar o tempo certo de cada pessoa. |
-| Recepção e gerência | Verificar no Salon Soft se há exportação dos compromissos futuros e dos bloqueios por profissional. Pedir só instruções e modelo vazio ao suporte. | Identificar formato, alcance e lacunas. Se for necessário copiar manualmente, cronometrar um dia fictício e dimensionar a conferência. |
+| Recepção e gerência | O proprietário confirmou em 26/12 que consegue exportar do Salon Soft. Conferir em privado se o arquivo inclui todas as visitas futuras e os bloqueios por profissional. | Identificar formato, campos e lacunas. Ensaiar com dados fictícios na mesma estrutura. Se for necessário copiar manualmente, cronometrar um dia fictício e dimensionar a conferência. |
 | Orquestração e executor | Revisar o pacote de execução, o acesso e a restauração fora do laboratório. | Demonstração reproduzível com equipe fictícia, sem provedor de IA, sem adaptador de captura e sem WhatsApp. |
 
 ### Ficha de configuração para copiar em ambiente privado
@@ -37,7 +37,7 @@ Copiar uma linha por conta e por serviço. Deixar em branco o que precisa ser co
 | --- | --- | ---: | --- | --- | --- | --- |
 | | | | | | | |
 
-**Pergunta pronta para o suporte do Salon Soft**
+**Pergunta para o suporte do Salon Soft se houver dúvidas sobre a cobertura**
 
 > Conseguimos exportar todas as visitas futuras por data e profissional, incluindo início, fim, etapas de serviço, situação, bloqueios e identificadores dos registros? Existe um relatório separado para sinais e créditos? Como conferimos o que mudou depois da primeira exportação? Por enquanto, precisamos só do caminho no sistema e, se disponível, do modelo de colunas sem dados de clientes.
 
