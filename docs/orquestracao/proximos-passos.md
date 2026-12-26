@@ -4,7 +4,7 @@
 
 **Prioridade · [D37](decisoes.md) · [#54](producao-agenda-whatsapp.md).** Trabalhar somente em inteligência e testes. Preservar a interface e a instalação. [Estado](estado.md#inteligência-e-testes).
 
-1. Conferir SHA, jobs, falhas e [contraprovas](https://github.com/zazacknazzo/rj-studio-ai/blob/868a11d0ab2fc94472b028b06c32165201065841/docs/evidence/54/inteligencia.md) do [PR #57](https://github.com/zazacknazzo/rj-studio-ai/pull/57). Retestar em cópia descartável. Examinar o efeito final em ficha e visita além da resposta. Manter a liberdade do primeiro Luna e a verificação factual do segundo.
+1. Conferir SHA, jobs, falhas e [contraprovas](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/docs/evidence/54/inteligencia.md) do [PR #57](https://github.com/zazacknazzo/rj-studio-ai/pull/57). Retestar em cópia descartável. Examinar o efeito final em ficha e visita além da resposta. Manter a liberdade do primeiro Luna e a verificação factual do segundo.
 2. Manter pausado o WhatsApp. Não reaproveitar mensagens, janela, saldos ou autorização da sessão já encerrada. Um novo ensaio no telefone precisa de confirmação própria.
 3. Aguardar orientação sobre a interface e nova autorização de produção. Manter suspensos contratação, provisionamento, convites, migração e corte. O Salon Soft segue oficial.
 

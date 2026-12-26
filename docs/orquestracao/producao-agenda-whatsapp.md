@@ -6,7 +6,7 @@
 
 ### Aceite em homologação da inteligência
 
-Conferir em dados sintéticos a retificação de mensagens durante cada inferência, memória da cotação entregue, limites pessoais e objeções, variante publicada, ambiguidade de titular ou visita, alteração de data antes do consentimento e divergência entre fala e recibo. Exigir controles positivos e negativos. Uma correção textual não deve repetir uma escrita. Manter a D33. Registrar testes simulados, uso real e aceite humano separadamente. Ver [contraprovas](https://github.com/zazacknazzo/rj-studio-ai/blob/868a11d0ab2fc94472b028b06c32165201065841/docs/evidence/54/inteligencia.md).
+Conferir em dados sintéticos a retificação de mensagens durante cada inferência, memória da cotação entregue, limites pessoais e objeções, variante publicada, ambiguidade de titular ou visita, alteração de data antes do consentimento e divergência entre fala e recibo. Exigir controles positivos e negativos. Uma correção textual não deve repetir uma escrita. Manter a D33. Registrar testes simulados, uso real e aceite humano separadamente. Ver [contraprovas](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/docs/evidence/54/inteligencia.md).
 
 **Pedido original de 26/12/2026.** O proprietário quer usar o próprio WhatsApp para testar a Lívia enquanto o executor coloca a Agenda em produção para os funcionários do RJ Studio. Esta é a especificação da execução. A publicação da missão não comprova ativação, contratação, gasto ou corte.
 
