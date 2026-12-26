@@ -76,3 +76,15 @@ Saldo do teste livre separado, com confirmação no início. Sem inferência
 real neste checkpoint. Pendem a revisão de interrupções, o Mac e os ensaios.
 
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda_choice53.py tests/test_agenda_transition53.py tests/test_eval53.py
+
+## CP5 · interrupção e retomada
+
+Remoto 2640e2e717da8b8eacc54e8d587261dc82b7c111 conferido, 0/0. Essa é a
+primeira candidata do ensaio E, em comparação com 038656e, sob autorização
+específica. Não atribuir os resultados desse ensaio a versões posteriores.
+[Interrupções](../evidence/53/interrupcoes.md) com encerramento de processo,
+repetição e falhas SQL em base sintética. Seleção 17/17 e repetição final
+7/7. Próximo passo, integrar interface e rever perdas em E antes do novo
+congelamento. Caixa pessoal ainda sem consumo.
+
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda_interruption53.py

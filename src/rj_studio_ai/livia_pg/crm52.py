@@ -724,6 +724,22 @@ def reconcile(store, db, inbound, row):
         _reconcile(store, db, inbound, row)
 
 
+def _accessory_only(events, vote, proof, row):
+    kinds = {e.kind for e in events}
+    claims = vote.get("claims", [])
+    return (
+        "preference" in kinds
+        and kinds <= {"preference", "introduction", "query", "interest", "choose"}
+        and all(e.subject == "self" and e.condition is None for e in events)
+        and not row.get("field_updates")
+        and proof.get("kind") == "receipt"
+        and proof.get("saved")
+        and vote.get("contact") is True
+        and claims
+        and all(c["category"] == "operation" and c["references"] == ["result"] for c in claims)
+    )
+
+
 def _reconcile(store, db, inbound, row, *, require_callback=False):
     """Consume only the latest proposal with the matching independent verdict."""
     from . import crm_leads, crm_turn, memory
@@ -818,10 +834,33 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
             and row["events"][idx] == e.model_dump()
             and e.kind in ("field", "preference", "temporary")
         ]
-        outcome["memory_changes"] = _memory(db, inbound, batch, events, sourced=sourced)
+        # Only a nonessential preference may fail separately from a verified
+        # visit. Never discount a revocation, a field receipt, a contact
+        # decision, a privacy concern or a fact cited in the proposed reply.
+        if contact and _accessory_only(events, vote, proof, row):
+            import psycopg
+
+            try:
+                with db._db.transaction():
+                    outcome["memory_changes"] = _memory(db, inbound, batch, events, sourced=sourced)
+            except (psycopg.DataError, psycopg.IntegrityError):
+                from . import tasks
+
+                pending = tasks._new(
+                    f"preference:{inbound}",
+                    batch.customer,
+                    "Preferência não gravada",
+                    "Confira a ficha e a conversa. Esta tarefa não autoriza contato.",
+                    batch.now.date().isoformat(),
+                    owner="Recepção",
+                )
+                tasks._save(db, pending, "Anotação pendente de conferência", batch.now)
+                outcome.update(memory_changes=0, preference_pending=True)
+        else:
+            outcome["memory_changes"] = _memory(db, inbound, batch, events, sourced=sourced)
         if row.get("field_updates"):
             row["field_customer"] = batch.customer
-        memory._metric(db, "extract", start)
+        memory._metric(db, "extract", start, failed=bool(outcome.get("preference_pending")))
     crm_turn.finish(db, inbound, outcome)
     if require_callback:
         if not contact:

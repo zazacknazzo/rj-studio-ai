@@ -264,17 +264,44 @@ class _Calendar(CaptureTurn):
             for s in self.view["staff"]
         ]
 
+    def last_operation(self):
+        """A finished effect survives a handback. Never restore the offer or its consent."""
+        if not self.customer or self.person != self.customer["id"]:
+            return None
+        row = self.db.execute(
+            """
+            SELECT d.state->'receipt', d.state->'owner',
+            EXISTS (SELECT 1 FROM messages o JOIN outbound_deliveries a
+                ON a.outbound_message_id=o.id
+                WHERE o.in_reply_to_message_id=d.inbound AND a.status_conflict=0
+                AND a.state IN ('accepted','sent','delivered','read'))
+            FROM crm_turns t JOIN agenda_dialog d ON d.inbound=t.inbound
+            WHERE t.conversation=? AND t.customer=? AND t.inbound<?
+            AND d.published=? AND d.state->'receipt' IS NOT NULL
+            AND t.received>clock_timestamp()-interval '24 hours'
+            ORDER BY t.inbound DESC LIMIT 1""",
+            (self.opaque, self.person, self.inbound, self.store.profile.version),
+        ).fetchone()
+        if not row or row[1] != self.owner():
+            return None
+        proof = self.proof(row[0])
+        if proof.get("kind") != "receipt":
+            return None
+        return dict(
+            completed=proof["completed"],
+            visit=proof["visit"],
+            cancelled=proof["cancelled"],
+            delivery_confirmed=row[2],
+        )
+
     def public(self):
         from . import crm52
 
         offered = self.available(self.delivered())
         name = self.declared()
-        receipt = self.previous.get("receipt")
-        proof = self.proof(receipt) if receipt else {}
         recovery = {}
-        if proof.get("kind") == "receipt":
-            recovery["last_operation"] = {k: proof[k] for k in ("completed", "visit", "cancelled")}
-            recovery["last_operation"]["delivery_confirmed"] = bool(self.previous.get("delivered"))
+        if receipt := self.last_operation():
+            recovery["last_operation"] = receipt
         return dict(
             **recovery,
             today=self.today,
@@ -690,6 +717,7 @@ def carry(store, claim, current, shown, cited=None):
                 cited["visits"] != cal.visits()
                 or cited["today"] != cal.today
                 or cited["team"] != cal.team()
+                or cited.get("last_operation") != cal.last_operation()
             ):
                 return False
             if state and not shown:
