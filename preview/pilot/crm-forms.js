@@ -226,6 +226,7 @@ export function editField(ctx, field) {
       ],
       draft.type,
     )}
+    ${select("unit", "Unidade para conferir o valor", [["", "Sem unidade"], ...["g", "kg", "mg", "cm", "mm", "ml", "m", "min"].map((u) => [u, u])], draft.unit || "")}
     ${input("days", "Validade em dias", draft.days, 'type="number" min="1" max="3650" placeholder="Opcional"')}
     ${note("options", "Opções, uma por linha", (draft.options || []).join("\n"), 6050)}
     ${input("purpose", "Para que serve", draft.purpose, 'required maxlength="320" placeholder="Ex. Orientar a manutenção"', true)}
@@ -264,6 +265,7 @@ export function editField(ctx, field) {
         version: field?.version,
         name: data.get("name"),
         type: data.get("type"),
+        unit: data.get("type") === "number" ? data.get("unit") || null : null,
         days: Number(data.get("days")) || null,
         options:
           data.get("type") === "choice"
@@ -285,6 +287,7 @@ export function editField(ctx, field) {
     fields.length ? () => editField(ctx) : null,
   );
   function update() {
+    form.elements.unit.closest("label").hidden = form.elements.type.value !== "number";
     const choices = form.elements.type.value === "choice";
     const list = form.elements.options;
     list.closest("label").hidden = !choices;

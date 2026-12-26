@@ -1,0 +1,66 @@
+"""F. Check the application's current field view and physical memory after every proposal."""
+
+import pytest
+
+pytest.importorskip("psycopg")
+from test_crm52 import box as inbox
+from test_crm52 import change
+from test_crm52 import crm_company as company
+from test_crm52 import pytestmark as pg_only
+from test_memory_pg import field
+
+from rj_studio_ai.livia_pg import crm52, dialogue, memory
+
+box, crm_company, pytestmark = inbox, company, pg_only
+
+
+def test_field_origin_and_postcondition(box):
+    key = field(box.desk, "Peso", "number", unit="g")
+
+    def step(text, proposed, expected, *, subject="self", historical=None, crop=None, claim=False):
+        event = change(
+            "field",
+            field=key,
+            value=proposed,
+            subject=subject,
+            value_source="h0" if historical else "customer",
+        )
+        row = box.receive(text, event, history=[historical] if historical else [])
+        if crop:
+            row["events"][0]["quote"] = crop
+        changes = [crm52.Event.model_validate(e) for e in row["events"]]
+        updates, sourced = dialogue.field_changes(
+            changes, dict(h0=dict(role="user", content=historical)), box.args["facts"]
+        )
+        row.update(
+            field_updates={key: proposed} if claim else updates,
+            sourced_values=sourced,
+            final="Anotado." if claim else "Certo.",
+        )
+        result = box.apply()
+        if claim and proposed != expected:
+            assert result["validation"] == "field_unverified" and not result["final"]
+        else:
+            assert result["status"] == "approved"
+        with box.store._connect() as db:
+            assert memory.values(db, box.person) == ({key: expected} if expected else {})
+            values = db.execute(
+                "SELECT value FROM care_memory WHERE customer=? AND topic=? "
+                "AND state IN ('active','corrected')",
+                (box.person, key),
+            ).fetchall()
+            assert values == ([(expected,)] if expected else [])
+        fields = box.desk.state()["queue"]["crm"]["customers"]
+        assert next(c for c in fields if c["id"] == box.person)["values"].get(key) == expected
+
+    step("Tenho 180 gramas.", "80", None, claim=True)
+    step("Tenho 180 gramas.", "80", None, crop="80 gramas", claim=True)
+    step("Tenho 80 g.", "80", "80", claim=True)
+    step("São 90 cm.", "90", "80")
+    step("Na verdade 80,5 g.", "80,5", "80,5", claim=True)
+    step("Minha irmã usa 120 g.", "120", "80,5", subject="other")
+    step("Aquela primeira quantidade.", "80", "80,5", historical="Tenho 180 gramas.")
+    step("Aquela primeira quantidade.", "180", "180", historical="Tenho 180 gramas.")
+    box.turn("Esquece o peso.", change("revoke", field=key))
+    with box.store._connect() as db:
+        assert memory.values(db, box.person) == {}

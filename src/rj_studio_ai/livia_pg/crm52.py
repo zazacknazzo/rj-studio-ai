@@ -441,11 +441,13 @@ def _name(db, batch, events):
 
 def _fact(db, batch, event, definitions, services, *, sourced=False):
     from . import crm_fields
-    from .crm_values import _plain
+    from .crm_values import _plain, supports
     from .memory_extract import SENSITIVE
 
     key = event.field
     value = event.value
+    if event.subject != "self" or event.condition is not None:
+        return
     if event.kind == "revoke":
         return (key, None) if key else None
     if not value or not value.strip() or len(value) > 240 or SENSITIVE.search(_plain(value)):
@@ -462,7 +464,9 @@ def _fact(db, batch, event, definitions, services, *, sourced=False):
             return
         # Enumerated choices must be configured options. All other personal
         # data comes directly from the authenticated statement.
-        if f["type"] != "choice" and value not in event.quote and not sourced:
+        if not sourced and (
+            event.value_source not in {None, "customer"} or not supports(f, value, event.quote)
+        ):
             return
         try:
             value = crm_fields.checked(f, value)
@@ -747,6 +751,8 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         if not event.quote.strip() or event.quote not in batch.body:
             complete = False
             continue
+        if event.kind == "field" and event.quote != batch.body:
+            event = event.model_copy(update={"quote": batch.body})
         if event not in events:
             events.append(event)
     contact = approved and complete and vote.get("contact") is True
@@ -869,6 +875,8 @@ def _context(db, batch):
             item.update(existing)
         if f["id"] in manual:
             item["fill"] = False
+        if f.get("unit"):
+            item["unit"] = f["unit"]
         if f["options"]:
             item["options"] = f["options"]
         if f["services"]:

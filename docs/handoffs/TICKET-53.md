@@ -34,3 +34,16 @@ em navegador, comparação real autorizada, avaliação humana e CI da candidata
     git rev-parse HEAD '@{u}'
     git rev-list --left-right --count 'HEAD...@{u}'
     PYTHONPATH=src:tests .venv/bin/python -m pytest tests/test_luna_review52.py -k 'repa or veto'
+
+## CP2 · origem do valor e unidade de medida
+
+Remoto CP1 conferido em 2ca7a6908b7d0f40b148101079944029f92d94e0, 0/0.
+Das 25 contraprovas programadas, 19 falharam antes da correção. Depois,
+25 passaram. Em PostgreSQL uma jornada de oito entradas e uma revogação
+conferiu a persistência, a origem anterior, decimais, outra pessoa e a recusa
+de confirmação sem prova. A primeira versão do teste tentou ler a tela
+em outra thread com o banco ainda bloqueado. Interrompemos essa execução e
+separamos a leitura da API da transação. [Decisão](../decisions/0049-recepcao.md).
+Sem chamadas a modelos. Próximo passo, composição, pendências e concorrência.
+
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests .venv/bin/python -m pytest -ra tests/test_luna_evidence53.py tests/test_agenda_ficha53.py

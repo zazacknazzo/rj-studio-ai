@@ -46,3 +46,44 @@ def checked(field, value):
         except ValueError:
             raise HTTPException(422, "Use dia/mês ou dia/mês/ano válidos.") from None
     return value
+
+
+# Unit symbols are part of the data type, independent of service and intent.
+# No implicit conversion or rounding, including the sign or decimal suffix.
+_UNITS = {
+    "g": "grama",
+    "kg": "quilograma",
+    "mg": "miligrama",
+    "cm": "centímetro",
+    "mm": "milímetro",
+    "ml": "mililitro",
+    "m": "metro",
+    "min": "minuto",
+}
+_QUANTITY = re.compile(r"(?<![\w+−-])(?<!\d[.,:/])(-?[0-9]+(?:[.,][0-9]+)?)(?![0-9]|[.,:/]\d)")
+
+
+def supports(field, value, body):
+    if field.get("type") == "choice":
+        return value in field.get("options", ())
+    if field.get("type") != "number":
+        return value in body
+    unit = field.get("unit")
+    if not unit:
+        # Existing installations identify some dimensions only in the field title.
+        title = field.get("name", "").casefold().split()
+        unit = next((k for k, v in _UNITS.items() if v in title or v + "s" in title), None)
+    for match in _QUANTITY.finditer(body):
+        if value != match[1] or body[: match.start()].rstrip().endswith(
+            ("$", "€", "£", "−", "-", "+")
+        ):
+            continue
+        suffix = body[match.end() :]
+        if unit:
+            if unit in _UNITS and re.match(
+                rf"\s*(?:{unit}|{_UNITS[unit]}s?)(?![\w/²³])", suffix, re.I
+            ):
+                return True
+        elif not re.match(r"\w|\s*[%/]", suffix):
+            return True
+    return False

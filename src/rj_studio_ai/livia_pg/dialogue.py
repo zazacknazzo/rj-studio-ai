@@ -633,6 +633,8 @@ def price_error(proposal, prices, refs, vote, evidence):
 def field_changes(events, refs, context):
     """Only visible customer turns may supply an implicit personal value."""
     definitions = {f["id"]: f for f in context.get("care_context", {}).get("fields", [])}
+    from .crm_values import supports
+
     updates, sourced = {}, []
     for idx, event in enumerate(events):
         if event.subject != "self" or event.condition is not None or not event.value:
@@ -640,14 +642,17 @@ def field_changes(events, refs, context):
         if event.kind not in {"field", "preference", "temporary"}:
             continue
         field = definitions.get(event.field, {}) if event.kind == "field" else {}
-        if event.value not in event.quote and field.get("type") != "choice":
-            source = refs.get(event.value_source)
-            if not source or source["role"] != "user" or event.value not in source["content"]:
-                continue
-            if field.get("type") == "number" and event.value not in [
-                literal[0] for literal in _NUMBER.finditer(source["content"])
-            ]:
-                continue
+        previous = event.value_source not in {None, "customer"}
+        source = (
+            refs.get(event.value_source) if previous else dict(role="user", content=event.quote)
+        )
+        if (
+            not source
+            or source["role"] != "user"
+            or not supports(field, event.value, source["content"])
+        ):
+            continue
+        if previous:
             sourced.append(idx)
         if field.get("fill"):
             updates[event.field] = event.value
@@ -814,7 +819,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         if isinstance(envelope, dict) and isinstance(envelope.get("events"), list):
             for delta in envelope["events"]:
                 if isinstance(delta, dict):
-                    delta.setdefault("quote", message)
+                    if "quote" in delta and delta["quote"] not in message:
+                        raise ValueError("reading_origin")
+                    delta["quote"] = message
         plan = schema.model_validate(envelope)
         plan.events = crm52.canonicalize(plan.events, context)
         plan.groups = [[crm52.canonical_id(key, context) for key in group] for group in plan.groups]
