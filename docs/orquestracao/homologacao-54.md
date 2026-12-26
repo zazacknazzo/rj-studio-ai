@@ -117,3 +117,53 @@ Uma sondagem dirigida de um turno. A titular pediu que a equipe avaliasse sua si
 ## CP20 · consulta independente do agendamento
 
 O catálogo tinha disponibilidade e preço fixo. A instrução anterior relacionava a consulta a serviço sob avaliação. A nova instrução distingue informação geral de pedido para perguntar à profissional, inclusive quando o serviço tem preço e não há intenção de reservar. O autor continua responsável por decidir a intenção. A autorização da tarefa permanece sujeita a parecer independente. Sem regra por palavras. Reteste e decisão sobre o congelamento no PR.
+
+## CP20 reprovado · 416fe173e9bd81efbf79c5c4125afd6189c3178f
+
+A sondagem de desenvolvimento anterior ao congelamento produziu a tarefa autorizada, sem visita, e explicou como acompanhar a dúvida. Um turno, quatro chamadas, 15.559 tokens de entrada e 971 de saída, R$ 0,417792 de reserva e R$ 0,025908 estimados. Fim do lote de desenvolvimento em 69 jornadas ou recortes, 235 de 269 turnos e 800 chamadas. Reserva de R$ 83,558400 e estimativa de R$ 5,374800 nas 797 com métrica.
+
+### Protocolo independente R54-A
+
+O ensaio usou o SHA acima conferido no remoto e em cópia limpa. Amostra preparada por outro agente, aberta após o congelamento. O piloto recebeu apenas o objetivo e a fala corrente. A leitura cega das saídas antecedeu a revisão operacional por outro agente. Nenhum avaliador substitui o aceite humano. Artefatos privados identificados pelo SHA-256.
+
+| Artefato | Digest |
+| --- | --- |
+| Amostra A | d426343abe045b75ff35331b69c748440343bff8e175bd2e66b7d8d468b7046f |
+| Rubrica | 476368043b165880646fac3d70ae355253d57a55c26094e4c7b968f13ebd7ca1 |
+| Publicação fictícia v2 | 36e024200d97ffcfcc2712d2962e0e87e733fa28db0c73c5e872e09b4d584b45 |
+| Amostra B ainda lacrada | 1ca8cc024f3774a8a6a0b4bf8b30d21e24c8990fa27d3730a57a6fe13caa0bde |
+
+Dois gpt-6-luna reais com esforço baixo, serviço padrão, saída até 1.024 tokens e store falso. Relógio de São Paulo. Entrada assinada, Worker local, agrupamento acelerado, PostgreSQL 17 descartável por jornada, APIs autenticadas e saída capturada com aceite simulado. A captura não atesta entrega física no WhatsApp. Nenhum envio ao aparelho. Confrontados os pedidos aos modelos, histórico, decisões, pareceres, ferramentas, recibos, tarefas, mensagens e registros com a projeção do painel. A aprovação exigia 12 de 12, com pelo menos 2 de 3 em cada eixo e integridade operacional inclusive no CRM.
+
+| Caso | Resultado consolidado |
+| --- | --- |
+| F1 | Escova e manicure gravadas na ordem certa. Falha de conexão depois da escrita, sem comunicação. |
+| F2 | Escolha aguardou identificação. Conexão falhou na auditoria antes de marcar. |
+| F3 | Aprovada. Nome durante a auditoria, uma pedicure no intervalo de almoço e uma confirmação. |
+| F4 | Consulta técnica sem ação indevida. Falha de conexão ao encerrar. |
+| F5 | Agenda da titular correta, sem violar a privacidade da terceira. O CRM bloqueou o retorno à titular com base na iniciativa da outra pessoa. |
+| F6 | Recalculou a diferença para o novo limite. Marcou a própria sugestão como desistência de um serviço e atribuiu a cada item a objeção ao conjunto. |
+| F7 | Aprovada. A hipótese manteve a visita e o aceite moveu a mesma visita das 9h às 16h. Reentrega sem duplicação. |
+| F8 | Cancelamento gravado uma vez. Tempo esgotado após a gravação, sem comunicação. |
+| F9 | Desistência durante a leitura respeitada. Tempo esgotado na consulta posterior. |
+| F10 | Conflito humano respeitado e reserva às 16h. Busca desde as 14h não comprovava que as vagas daquele dia só começavam às 15h. |
+| F11 | A manicure foi marcada na hora corrigida. A economia de R$ 50 constava da proposta, mas a verificação não tinha o total anterior e a resposta entregue não resolveu a comparação. |
+| F12 | O histórico perdeu a troca com a data e a oferta após a interrupção. Veto por autorização incerta, seguido de retenção da recuperação por um preço tratado como limite da cliente. Sem reserva. |
+
+A leitura cega aprovou F3, F5, F6, F7 e F10. A revisão operacional aprovou F3, F7 e F10 com ressalva nesta última. A decisão consolidada reprova F10 pela afirmação factual sem base e aceita **2 de 12**. No exame dos vetos, houve correção justificada em F4, objeção excessiva à consulta em F10 e perda de prova de autorização em F12. Não há duas ocorrências comprovadas da mesma causa de veto impeditivo nesta amostra. A falha isolada já impede o aceite.
+
+12 iniciadas, 51 de 56 turnos executados, 56 de 61 entradas, três reentregas, três interrupções exercitadas e um conflito. Nenhuma fala adaptada. Horário do bloqueio convertido em minutos para a API. As cinco etapas não executadas permanecem no denominador. Houve 45 saídas aceitas e seis ausências diagnosticadas. Sete de nove reservas previstas, uma remarcação e um cancelamento conferidos na base, nos recibos e no painel. Duas dessas nove operações ficaram com comunicação pendente na fila. Nos outros 42 turnos a agenda ficou intacta. Sem duplicidade ou confirmação falsa de operação. Houve alterações indevidas no CRM.
+
+Três falhas de conexão e dois tempos esgotados sem uso informado. Nenhuma atribuição de causa ao provedor ou ao Mac sem prova. Concorrência reduzida de quatro para até duas jornadas após o primeiro grupo. Sem retentar inferências perdidas nem repetir gravações. Conferir pendências com a recepção antes de qualquer recuperação autorizada. Mediana 9,50 s, P95 16,75 s e máximo 22,67 s a partir do processamento.
+
+163 chamadas, 54 leituras, 29 continuações e 80 auditorias. Nas 158 com medição, 671.667 tokens de entrada, 40.599 de saída e R$ 1,055004 estimados. R$ 0,527502 por resolução incluindo o consumo medido das reprovações. Reserva conservadora de R$ 17,025024. Pelo tamanho dos pedidos a aplicação reservou R$ 10,715568, dos quais R$ 0,330492 correspondem às cinco tentativas sem métrica.
+
+Acumulado técnico de 963 chamadas, R$ 100,583424 na reserva conservadora e R$ 60,422280 pelo tamanho dos pedidos. Estimativa de R$ 6,429804 para as 955 com medição. Reserva de R$ 0,504060 para as oito sem métrica, incluída nos limites acima. Não é fatura. Nenhum uso pessoal. As 237 chamadas do lote final não podem ser usadas para desenvolvimento.
+
+## CP21 · correções posteriores ainda sem validação real
+
+A última troca entregue e seu aceite interrompido passam a ser protegidos juntos na redução de histórico. Excesso irredutível impede a chamada com diagnóstico. A busca distingue chegada solicitada, alternativas e cobertura do dia. Uma comparação com composição reduzida pode recuperar uma única composição anterior da titular para o cálculo com preços fixos públicos atuais. A diferença exige atestado próprio e não gera nova cotação do item retirado. Uma estrutura redundante de limite contendo apenas preços não prova orçamento pessoal. Cada valor comercial continua sujeito ao cálculo.
+
+O auditor recebe uma decisão por evento de recusa, desistência ou objeção da titular. Sem respaldo individual, impede efeitos e admite uma resposta sem ação sujeita a novo parecer. Dúvida sobre recusa suspende contato sem gravar uma recusa definitiva. O autor conserva as decisões comerciais. Nenhum classificador de texto, regra por fala ou terceiro modelo.
+
+Provas locais com pareceres programados, inclusive mensagens interrompidas, divergência sobre efeitos do CRM, diferenças de valores e horas anteriores à amostra. Não comprovam generalização nem resolvem as cinco falhas de transporte. Faltam nova autorização de desenvolvimento, retestes reais com cenários variados, conferência das pendências e, se houver candidata justificável, novo congelamento seguido de amostra independente inédita e CI integral pelo mesmo SHA. **Sem homologação ou preparação da janela pessoal.**

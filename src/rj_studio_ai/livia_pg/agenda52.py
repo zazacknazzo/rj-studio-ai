@@ -734,7 +734,9 @@ class _Calendar(CaptureTurn):
             requested_day=request.day,
             exact=bool(exact) if start is not None else None,
             options=options,
-            partial=truncated,
+            requested_start=request.start,
+            exhaustive_day=False,
+            team_search_truncated=truncated,
             needs_name=not self.declared(),
         )
         limits = {

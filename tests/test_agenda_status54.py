@@ -136,3 +136,33 @@ def test_replaced_time_survives_replay_and_last_operation_but_not_new_version(fr
             agenda52.Request.model_validate(job),
             approved=True,
         ) == dict(kind="expired")
+
+
+@pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="disposable PG only")
+def test_later_alternatives_do_not_prove_the_first_available_time(fresh, exchange):
+    from test_agenda_pg import post
+
+    root = fresh("sample")
+    with panel(root, capture=True) as c:
+        desk = setup(c, root)
+        day = tomorrow(desk)
+        staff = next(s["id"] for s in desk.agenda()["staff"] if s["name"] == "Oriana Melo")
+        post(c, "block", day=day, staff=staff, start=840, end=900, reason="Reunião")
+        options = exchange(
+            desk,
+            "Pé e mão às duas?",
+            reply="Pode ser às três?",
+            job=request("slots", day=day, start="14:00"),
+        )
+        assert options.proof["requested_start"] == "14:00"
+        assert not options.proof["exact"] and not options.proof["exhaustive_day"]
+        assert options.proof["options"][0]["arrival"] == "15:00"
+        earlier = exchange(
+            desk,
+            "E às dez?",
+            options.ref,
+            reply="Às dez também dá.",
+            job=request("slots", day=day, start="10:00"),
+        )
+        assert earlier.proof["exact"] and not earlier.proof["exhaustive_day"]
+        assert not desk.agenda()["visits"]

@@ -109,14 +109,17 @@ query identifica uma consulta. Sobre item já reservado, não abre nova oportuni
 Use interest ou choose para nova demanda, inclusive do mesmo serviço. Na troca,
 withdraw encerra interesse no serviço que saiu, replace identifica o novo.
 Adiar a data ou desistir do horário não encerra por si o interesse no serviço
-nem solicita contato. objection só se ela objetou ao preço.
+nem solicita contato. Uma recomendação sua não é escolha nem desistência
+da cliente. Uma restrição de orçamento sobre o conjunto não é objection
+ao preço de cada serviço. Registre só o alcance manifestado por ela.
 callback só se pediu contato para si agora, com when no formato AAAA-MM-DD local
 para o dia entendido. Uma atualização autorizada de retorno inclui o dia e serviço
 vigentes. value é a preferência opcional de hora local HH:MM da cliente ou null.
 Uma preferência não bloqueia o pedido e não agenda envio. Uma exigência que
 impeça contato sem garantia de horário fica em condition. Se incerto, use uncertain.
-Recusa ou iniciativa de procurar o salão
-é refuse, independente do interesse. service null para contato geral.
+refuse bloqueia retorno à titular. Exige recusa dela ou decisão de ela mesma
+retomar o contato. A iniciativa de outra pessoa não altera essa permissão.
+service null em refuse bloqueia todos os assuntos da titular.
 Fora de events, introduction registra uma declaração de nome completo da própria
 titular. Se a ficha já identifica a titular e ela não se reapresentou agora, use
 null. Em value preserve a grafia dela. value_source=customer exige o nome nesta

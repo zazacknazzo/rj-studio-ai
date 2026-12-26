@@ -102,7 +102,16 @@ class PartOrder(Record):
     parts: list[int]
 
 
+def decision_keys(data):
+    return [
+        f"e{i}"
+        for i, e in enumerate((data.get("reading") or {}).get("events", []))
+        if e.get("subject") == "self" and e.get("kind") in {"withdraw", "refuse", "objection"}
+    ]
+
+
 class Verdict(Record):
+    decisions: dict[str, Literal["customer_decision", "unsupported", "unclear"]] | None = None
     sequence_review: dict[str, Literal["consistent", "conflict", "unclear"]] | None = None
     booking_claim: Literal["book", "cancel", "reschedule", "confirm"] | None = None
     part_order: list[PartOrder] | None = None
@@ -198,6 +207,8 @@ quantidade, na ordem em que os mencionar. Variante = serviço:variante. Sem cota
 quote_subject identifica de quem são as cotações em conjunto. Use self apenas para
 a titular. Se misturar pessoas, use mixed e identifique cada interesse em events.
 Cada grupo pede um cálculo. Não há obrigação de cotar ou retomar preços.
+Ao informar a economia por retirada de itens, inclua em groups a composição
+original e a reduzida, mesmo que só mencione a diferença e o novo total.
 Uma comparação não muda o pedido. Para reutilizar uma composição já cotada, use sua
 chave de baskets no lugar de um ID em groups ou services. O servidor expande na ordem
 original. Para usar um cálculo deste turno em services, use #0 para o primeiro, #1
@@ -403,6 +414,11 @@ check identifica a visita e a ação disponível, sem alterar nada. A própria
 recepção virtual pode concluir a ação após o aceite desta opção pela titular.
 Não há encaminhamento para a equipe. Identifique a visita e a ação na proposta.
 Inclua o ID da opção em shown na resposta que a oferece."""
+    if (data.get("result") or {}).get("exhaustive_day") is False:
+        guide += """
+A busca mostra uma amostra. exact informa se encontrou a chegada solicitada
+em requested_start. A primeira alternativa não comprova a primeira vaga
+do dia. Não conclua que não há horários anteriores ou posteriores à amostra."""
     if (data.get("result") or {}).get("search_limits"):
         guide += """
 search_limits restringe o resultado. Uma busca com earliest não verificou
@@ -616,7 +632,8 @@ descritos, nunca da coincidência de valores. Se não puder identificar, vete.""
                 "informe em budget a fala dela, o limite em centavos e um papel por valor, "
                 "na mesma ordem. price é preço comercial, limit é o limite declarado, "
                 "balance o que sobra e shortfall o que falta para o preço. "
-                "Sem quantia pessoal, budget=null."
+                "Se há apenas preços comerciais, use budget=null. "
+                "Preço de serviço não é limite da cliente."
             )
         else:
             schema["properties"].pop("budget")
@@ -637,7 +654,9 @@ entre serviço e preço. Sem mudança, use null."""
                 "\nSe a fala compara dois totais exatos de prices, indique em differences "
                 "a posição da diferença na lista de valores monetários (position) e os índices "
                 "dos dois totais (first, second), desde zero. Não inclua a diferença em quoted "
-                "nem em budget. Sem diferença entre cestas, differences=null."
+                "nem em budget. Ao retirar itens, a economia é a diferença entre os "
+                "dois totais. Só o preço comunicado entra em quoted. "
+                "Sem diferença entre cestas, differences=null."
             )
             schema["properties"]["quoted"] = dict(
                 type="array", items=dict(type="integer", enum=list(range(len(data["prices"]))))
@@ -664,6 +683,27 @@ entre serviço e preço. Sem mudança, use null."""
             schema["properties"]["order_matches"] = {"type": "boolean"}
         else:
             schema["properties"].pop("order_matches")
+        if keys := decision_keys(data):
+            schema["properties"]["decisions"] = {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    key: {"type": "string", "enum": ["customer_decision", "unsupported", "unclear"]}
+                    for key in keys
+                },
+                "required": keys,
+            }
+            payload["instructions"] += """
+Em decisions confira cada efeito de reading.events (e0 é o primeiro evento).
+Use customer_decision só se a titular manifestou isso agora nesse escopo.
+refuse bloqueia o retorno à própria titular (service null bloqueia tudo).
+Não atribua a ela iniciativas de terceiros. withdraw marca o serviço como
+recusado, não basta ficar fora de uma sugestão. objection registra que ela
+achou aquele item caro, não que o conjunto excede o orçamento. Se a decisão
+veio da assistente ou não corresponde ao pedido, use unsupported. Em dúvida
+use unclear. Vete efeitos sem respaldo, sem julgar a estratégia de venda."""
+        else:
+            schema["properties"].pop("decisions")
         sequence = (data.get("agenda") or {}).get("unanswered")
         if (
             sequence
@@ -1093,6 +1133,28 @@ def calculations(plan, context):
                 historical_reference=proof["source"],
             )
         )
+    if compare and not missing and len(prices) == 1 and amounts(plan.message):
+        # The author may quote only the remaining basket. Expose a unique
+        # delivered superset for arithmetic, never infer it from an amount.
+        selected = Counter(plan.groups[0])
+        originals = {
+            tuple(group)
+            for group in context.get("baskets", {}).values()
+            if selected < Counter(group)
+        }
+        if len(originals) == 1:
+            (original,) = originals
+            sources = [context.get("service:" + code, {}) for code in original]
+            if all(
+                item.get("id") == code
+                and item.get("availability") == "available"
+                and item.get("status", "active") == "active"
+                and (item.get("price") or {}).get("kind") == "fixed"
+                and not item.get("personal")
+                for code, item in zip(original, sources, strict=True)
+            ):
+                with suppress(ValueError):
+                    prices.extend(calculate([original], context))
     return prices, missing
 
 
@@ -1360,6 +1422,20 @@ def price_error(proposal, prices, refs, vote, evidence):
                 return "Confira a fala da cliente e a função de cada quantia pessoal."
             if claim["category"] == "price" and "price" not in bound.roles:
                 return "O limite e o saldo da cliente não comprovam um preço."
+        # A redundant envelope around independently attested commercial prices
+        # is not evidence of a customer's limit. Never use its amount or source.
+        if (
+            actual
+            and bound.roles == ["price"] * len(actual)
+            and bound.basis is None
+            and "prices" in refs
+            and any(
+                c["category"] == "price" and "prices" in c["references"] for c in vote["claims"]
+            )
+            and all(group in evidence.get("calculations", []) for group in prices)
+            and projects(actual, prices)
+        ):
+            return
         if len(actual) != len(bound.roles) or limit not in customer_amounts(
             evidence, bound.reference
         ):
@@ -1811,14 +1887,20 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 if history[i]["role"] == "user" and history[i - 1]["role"] != "user"
             ]
             groups = list(zip(starts, starts[1:] + [len(history)], strict=True))
+            # A trailing block of unanswered inputs is not an exchange. Its
+            # acceptance can point to the preceding delivered question and offer.
+            # Keep both together for the author and the independent auditor.
+            candidates = groups[:-2] if unanswered else groups[:-1]
             removable = next(
-                ((a, b) for a, b in groups[:-1] if not focus.intersection(stamps[a:b])), None
+                ((a, b) for a, b in candidates if not focus.intersection(stamps[a:b])), None
             )
             # The history target leaves headroom for tools. Do not erase a
             # still-open exchange just to meet it. Each request is bounded
             # independently and the pre-write check still reserves receipt space.
             if removable is None and size + 1024 <= 32768:
                 break
+            if unanswered and not candidates:
+                raise ValueError("interrupted_history")
             left, right = removable or groups[0]
             del history[left:right]
             del stamps[left:right]
@@ -2076,6 +2158,23 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             if not current():
                 row["status"] = "superseded"
                 break
+            keys = decision_keys(audit_data)
+            decisions = vote.get("decisions") or {}
+            disputed = {key for key in keys if decisions.get(key) != "customer_decision"}
+            if disputed:
+                # Do not turn uncertain ownership into a permanent refusal.
+                # Keep outreach on hold and preserve the original reading for review.
+                row["events"] = [
+                    dict(event, kind="uncertain")
+                    if f"e{i}" in disputed and event["kind"] == "refuse"
+                    else event
+                    for i, event in enumerate(row["events"])
+                ]
+                if stage == "reaudit":
+                    row.update(
+                        status="review", effects_denied=True, validation="decision_unverified"
+                    )
+                    break
             if vote["suspend"] or not vote["contact"]:
                 row["status"] = "review"
                 break
@@ -2110,6 +2209,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 issue = "A autorização precisa considerar toda a sequência sem resposta."
             denied = (
                 incomplete
+                or bool(disputed)
                 or blocked_name
                 or blocked_question
                 or not vote["authorized"]
@@ -2119,6 +2219,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 stage == "audit"
                 and denied
                 and question
+                and not disputed
                 and not (job or order or fields or removals or withdrawal or prices)
                 and team_review.can_isolate(plan.events, rejected, vote, used)
             ):
@@ -2165,7 +2266,11 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 data.pop("field_updates", None)
                 data.pop("field_removals", None)
                 issue = "Nenhum efeito autorizado. Responda sem agir. " + (issue or "")
-            if not planning and vote["approved"] and not (blocked_question or blocked_name):
+            if (
+                not planning
+                and vote["approved"]
+                and not (blocked_question or blocked_name or disputed)
+            ):
                 # A calculation is a tool result. Only a price actually communicated
                 # can become a quote. An unused calculation must not force repetition.
                 spoken = commercial_amounts(amounts(answer.message), vote, prices)

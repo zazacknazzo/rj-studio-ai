@@ -364,3 +364,18 @@ Resultados no PR, CI pelo SHA e recuo em cópia separada sob pausa.
 
     git fetch origin && git rev-parse HEAD '@{u}' origin/main
     PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_reporting54.py tests/test_luna_outcome54.py
+
+## CP21 · CP20 reprovado, teste pessoal bloqueado
+
+Revisão congelada 416fe173e9bd81efbf79c5c4125afd6189c3178f. Só 2 de
+12 aprovações integradas. [Protocolo, resultados, custos e limitações](../orquestracao/homologacao-54.md).
+Correções de histórico, cobertura da busca, comparação e autoria de
+decisões do CRM são posteriores. Conferir CI pelo SHA no PR 58.
+Desenvolvimento esgotado, avaliação remanescente de uso exclusivo.
+Sem inferência de desenvolvimento até nova autorização. Manter a segunda
+amostra lacrada até novo congelamento. Não implantar ou abrir janela.
+Retomar em cópia limpa separada, mantendo pausadas as versões anteriores.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_offer_context54.py tests/test_luna_comparison54.py tests/test_luna_decisions54.py
+    LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_decisions54.py tests/test_agenda_status54.py

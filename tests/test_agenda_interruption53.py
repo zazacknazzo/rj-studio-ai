@@ -65,7 +65,13 @@ class Pair:
                     raise RuntimeError("Test did not release programmed model")
             if count in self.before:
                 self.before[count]()
-            return provider.response(json.dumps(self.override.get(count, candidate)))
+            response = self.override.get(count, candidate)
+            decisions = w["text"]["format"]["schema"]["properties"].get("decisions")
+            if decisions and "decisions" not in response:
+                response = dict(
+                    response, decisions={k: "customer_decision" for k in decisions["required"]}
+                )
+            return provider.response(json.dumps(response))
 
         monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
         monkeypatch.setattr(Simulator, "exchange", exchange)
