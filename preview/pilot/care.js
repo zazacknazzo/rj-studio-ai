@@ -324,6 +324,15 @@ export function desk(refresh) {
       })
       .join("");
   }
+  function startConversation() {
+    if (data.team)
+      return data.manager && data.capture
+        ? link("/laboratorio.html", "Teste privado", "conversas", "care-primary")
+        : "";
+    return data.connectedCare
+      ? ""
+      : act("newChat", "Simular mensagem", "add", 'class="care-primary"');
+  }
   function home() {
     const today = taskRows("today"),
       recent = listItems("conversas", "all");
@@ -338,8 +347,17 @@ export function desk(refresh) {
          .map((x) => row(x, type))
          .join("") || blank("Tudo em dia")
      }</div></section>`;
-    return `<div class="care-heading"><h1>Início</h1>${data.connectedCare ? "" : act("newChat", "Simular mensagem", "add")}</div>
-    <div class="care-home"><p class="care-status">${i("time")} ${data.connectedCare ? (data.externalAgenda ? "WhatsApp · confirme horários na agenda oficial" : "WhatsApp · agenda integrada") : data.paused ? "Simulação pausada" : "Demonstração · mensagens fictícias, sem envio externo"} ${data.reception ? "" : link("#conexoes", "Ver conexão", "right")}</p>
+    const status = data.team
+      ? data.capture
+        ? "Agenda da equipe · conversas de teste, sem envio externo"
+        : "Agenda da equipe · WhatsApp e IA desligados"
+      : data.connectedCare
+        ? data.externalAgenda
+          ? "WhatsApp · confirme horários na agenda oficial"
+          : "WhatsApp · agenda integrada"
+        : data.paused ? "Simulação pausada" : "Demonstração · mensagens fictícias, sem envio externo";
+    return `<div class="care-heading"><h1>Início</h1>${startConversation()}</div>
+    <div class="care-home"><p class="care-status">${i("time")} ${status} ${data.team || data.reception ? "" : link("#conexoes", "Ver conexão", "right")}</p>
     <div>${panel("pendencias", "Atenção necessária hoje · " + q.count, today)}${panel("conversas", "Conversas recentes", recent)}</div></div>`;
   }
   function taskPill(t) {
@@ -347,7 +365,7 @@ export function desk(refresh) {
     ${i(t.kind === "photo" ? "photo" : "pendencias")}<span><b>${s(t.reason)}</b><small>${t.status === "open" ? s(t.action) : t.status === "done" ? "Resolvida" : "Encerrada"} · ${s(t.owner === q.me ? "Você" : t.owner || "Equipe")} · ${t.due === q.today ? "Hoje" : day(t.due)}</small></span>${i("mais")}</button>`;
   }
   function controls(chat) {
-    if (!chat.action) return "";
+    if (!chat.action || (data.team && !data.capture)) return "";
     if (chat.recover)
       return act("recover", "Recuperar conversa", "", 'class="care-outline"');
     if (chat.action === "take")
@@ -364,6 +382,8 @@ export function desk(refresh) {
     );
   }
   function composer(chat) {
+    if (data.team && !data.capture)
+      return '<div class="care-compose"><p>Histórico para consulta. O canal de atendimento está desligado.</p></div>';
     const d = draft(chat),
       blocked = modes[chat.reply_mode];
     if (blocked)
@@ -380,11 +400,11 @@ export function desk(refresh) {
     <div class="care-input"><textarea id="care-text" rows="1" maxlength="1000" aria-label="Mensagem para ${s(chat.name)}" placeholder="Escreva uma mensagem" ${busy || d.uncertain ? "readonly" : ""}>${s(content)}</textarea>
     ${act("send", "", "send", `class="care-send" aria-label="Enviar resposta" ${!chat.can_reply || busy || stale || d.uncertain || !content.trim() ? "disabled" : ""}`)}</div></div>
     <div class="care-hint"><span>${chat.reply_mode === "take" ? "Assuma a conversa para responder." : suggest ? "Digite para começar outra mensagem." : data.connectedCare ? "Resposta pelo WhatsApp" : "Somente nesta demonstração."}</span>
-    ${data.connectedCare ? "" : act("simulate", "Simular mensagem")}</div></div>`;
+    ${data.team || data.connectedCare ? "" : act("simulate", "Simular mensagem")}</div></div>`;
   }
   function thread(p, c, tasks) {
     const story = c?.messages || [];
-    const links = `${p?.id ? link(launch("clientes", p.id), "Ficha", "clientes") : ""}${link(p?.id && !p.provisional ? launch("agenda/marcar", p.id) : "#agenda", "Agenda", "agenda")}`;
+    const links = `${p?.id ? link(launch("clientes", p.id), "Ficha", "clientes") : ""}${link(p?.id && !p.provisional && data.canBook !== false && !data.externalAgenda ? launch("agenda/marcar", p.id) : "#agenda", "Agenda", "agenda")}`;
     const title = `<div class="care-id">${badge(p, "big")}<div><h2>${s(name(p))}</h2><small>${s(c ? (c.reply_mode === "other" ? "Com a equipe" : c.control === "human" ? "Lívia pausada" : c.pending ? "Aguardando atendimento" : byStatus[c.control]) : p.phone)}</small></div></div>`;
     return `<div class="care-person">${title}<div class="care-tools">${links}${c ? controls(c) : ""}</div></div>
     ${tasks.length ? `<div class="care-tasks">${tasks.map(taskPill).join("")}</div>` : ""}
@@ -507,7 +527,7 @@ export function desk(refresh) {
         act("newProfile", "Nova cliente", "add", 'class="care-primary"')
       : pending
         ? act("create", "Nova tarefa", "add", 'class="care-primary"')
-        : data.connectedCare ? "" : act("newChat", "Simular mensagem", "add", 'class="care-primary"');
+        : startConversation();
     const title = pending
       ? st.filter === "today"
         ? "Atenção necessária hoje"
@@ -529,7 +549,7 @@ export function desk(refresh) {
       </section>
       <section class="care-detail" aria-label="${p ? s(name(p)) : "Seleção"}">
         ${detail ? `<div class="care-mobile">${returnLink?.to === location.hash ? link(returnLink.href, returnLink.title, "back") : link("#" + page, titles[page], "back")}</div>` : ""}
-        ${detail && p ? (clients ? customerDetail({ p, badge, q, tab: profileTab, act, link, chat: c, tasks: ts, version, current: () => version === epoch && active }) : thread(p, c, ts)) : blank(selected ? "Este registro mudou" : "Selecione uma pessoa", selected ? "Volte à lista para conferir." : "O histórico aparecerá aqui.")}
+        ${detail && p ? (clients ? customerDetail({ p, badge, q, tab: profileTab, act, link, chat: c, tasks: ts, canBook: data.canBook !== false && !data.externalAgenda, version, current: () => version === epoch && active }) : thread(p, c, ts)) : blank(selected ? "Este registro mudou" : "Selecione uma pessoa", selected ? "Volte à lista para conferir." : "O histórico aparecerá aqui.")}
       </section>
     </div>`;
     document.body.classList.toggle("care-focused", detail && small.matches);
@@ -639,6 +659,8 @@ export function desk(refresh) {
          ? `<label>Cliente<select name="customer" required autofocus>${opt("", "Escolha uma cliente")}${peopleList.map((x) => opt(x.id, name(x) + " · " + x.phone, p?.id)).join("")}</select></label>
       <label>O que precisa ser feito?<textarea name="reason" required maxlength="240" rows="2"></textarea></label>`
          : `<p>${s(name(p))} · ${s(task.action)}</p>
+         ${canEdit && task.kind === "technical" ? '<label>Decisão para a cliente<textarea rows="3" name="answer" maxlength="360" placeholder="Somente orientações que a Lívia pode repassar"></textarea></label><label>Orçamento autorizado (R$)<input type="number" min="0.01" max="1000000" step="0.01" name="amount" placeholder="Opcional"></label><p>A orientação fica disponível apenas para a próxima mensagem da cliente. Esta ação não envia nada.</p><button value="answer" type="submit">Liberar decisão</button>' : ""}
+         ${task.decision ? `<p>Decisão liberada · ${s(task.decision.answer)}</p>` : ""}
          ${canEdit && task.kind === "photo" ? '<p>Foto simulada. Registre a avaliação nas anotações internas da ficha.</p><button type="button" data-evaluate>Registrar avaliação na ficha</button>' : ""}`
      }
      ${
@@ -684,6 +706,11 @@ export function desk(refresh) {
           };
       busy = true;
       try {
+        if (e.submitter?.value === "answer") {
+          args.op = "answer";
+          args.answer = values.answer;
+          args.cents = values.amount ? Math.round(Number(values.amount) * 100) : null;
+        }
         await request("tasks", args);
         dialog.close();
         announce(create ? "Tarefa criada." : "Tarefa atualizada.");

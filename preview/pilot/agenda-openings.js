@@ -68,7 +68,7 @@ export function openings(ctx, draft, choose, back, direct = false) {
       choose({ day, start, staff: person.id, service, fit: true });
     results.append(button);
   }
-  async function search(auto = false) {
+  async function search() {
     clear();
     if (f.day.value < data.today) {
       results.textContent =
@@ -127,7 +127,6 @@ export function openings(ctx, draft, choose, back, direct = false) {
         }
         return;
       }
-      if (auto) return choose(alternatives[0]);
       results.innerHTML = `<h3>${single ? "Primeira vaga por profissional" : "Próximas vagas"}</h3>`;
       for (const slot of alternatives) {
         const button = document.createElement("button");
@@ -165,5 +164,5 @@ export function openings(ctx, draft, choose, back, direct = false) {
     next.textContent = "Buscar no próximo dia";
     search();
   };
-  search(direct);
+  search();
 }

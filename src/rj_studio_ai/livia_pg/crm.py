@@ -366,9 +366,9 @@ command = TypeAdapter(
 
 
 def _cards(book):
-    data = {
-        r["id"]: dict(r, provisional=False, agendaVersion=r["version"]) for r in book.visible()[1]
-    }
+    visits, customers = book.visible()
+    visible = {(v["id"], v["customer"], i["service"]) for v in visits for i in v["items"]}
+    data = {r["id"]: dict(r, provisional=False, agendaVersion=r["version"]) for r in customers}
     for key, opaque, name, phone, version in book.db.execute(
         "SELECT id,conversation,name,phone,version FROM crm_contacts ORDER BY id"
     ):
@@ -417,6 +417,10 @@ def _cards(book):
     policies = crm_turn.policies(book.db)
     for key, item in book.db.execute("SELECT customer,body FROM crm_leads ORDER BY seq DESC"):
         if key in data and data[key]["kind"] == "customer":
+            # A shared appointment can include services outside the employee's
+            # columns. Project each lead only through its own visible item.
+            if item["visit"] and (item["visit"], key, item["service"]) not in visible:
+                continue
             lead = crm_leads.public(item, book.state["visits"])
             if lead["stage"] == "requested":
                 status = crm_turn.contact_status(

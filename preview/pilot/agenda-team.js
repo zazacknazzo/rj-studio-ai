@@ -359,6 +359,7 @@ function professional(ctx, person = {}) {
     person.id ? "Editar profissional" : "Nova profissional",
     `
     <label>Nome<input name="person" required maxlength="120" autocomplete="off" value="${safe(person.name)}"></label>
+    ${person.id ? "" : "<small>Este cadastro abre uma coluna na agenda. Para dar acesso à pessoa, use Acessos individuais.</small>"}
     <label>Especialidade<input name="specialty" maxlength="80" placeholder="Ex. Cabeleireira" value="${safe(person.title)}"></label>
     <div class="at-group">
       <h3>Expediente</h3>

@@ -441,7 +441,7 @@ export function operate() {
     if (key === "inicio")
       return `<div class="split">${status()}<div class="feed">${starter()}${section(true)}${section(false)}</div></div>`;
     if (key === "mais")
-      return `<div class="panel more">${secondary.map((k) => link(k, false)).join("")}</div>`;
+      return `<div class="panel more">${secondary.filter((k) => pages[k]).map((k) => link(k, false)).join("")}</div>`;
     if (key === "conexoes") return connections();
     const isQueue = key === "pendencias";
     return `<p class="intro">${
@@ -502,7 +502,15 @@ export function operate() {
       .setAttribute("aria-label", "Minha conta · " + snapshot.company);
     document.querySelector(".demo").dataset.company = snapshot.company;
     const account = document.querySelector(".demo");
-    account.dataset.access = snapshot.reception ? "Recepção" : "";
+    account.dataset.access = snapshot.team
+      ? snapshot.manager
+        ? "Gerência"
+        : snapshot.reception
+          ? "Recepção"
+          : snapshot.role === "reader"
+            ? "Somente leitura"
+            : "Profissional"
+      : snapshot.reception ? "Recepção" : "";
     account.innerHTML = `<b>${safe(account.dataset.access || snapshot.company)}</b>${icon("usuarios")}`;
     document.title =
       (current?.name || pages[key]) + " · Lívia · " + snapshot.company;
@@ -515,7 +523,7 @@ export function operate() {
         main.innerHTML = '<p role="status">Abrindo agenda…</p>';
         import("./agenda.js")
           .then((module) => {
-            agenda ??= module.calendar(() => chats);
+            agenda ??= module.calendar(() => chats, () => snapshot);
             if (route() === "agenda" || snapshot.restricted) agenda.open();
           })
           .catch(
@@ -936,6 +944,7 @@ export function operate() {
       if (snapshot?.queue && !data.queue) {
         // Drop open dialogs, drafts and cached CRM data when a grant is revoked.
         dialog.close();
+        agenda?.leave();
         main.replaceChildren();
         location.reload();
         return;
@@ -950,13 +959,18 @@ export function operate() {
             clientes: "Clientes",
             ...(data.reception ? {} : standardPages),
           };
+      if (data.team) {
+        delete pages.conexoes;
+        document.querySelector(".brand").href = "#agenda";
+        document.body.classList.toggle("ag-only", Boolean(data.restricted));
+      }
       document.body.classList.add("agenda-enabled");
       document.body.classList.toggle("care-enabled", Boolean(data.queue));
       if (!location.hash || data.restricted)
         history.replaceState(
           null,
           "",
-          data.queue ? "/#pendencias" : "/#agenda",
+          data.queue && !data.team ? "/#pendencias" : "/#agenda",
         );
     }
     snapshot = data;

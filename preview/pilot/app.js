@@ -48,7 +48,7 @@ document.addEventListener("click", (event) => {
 async function init() {
   if (!signedIn) {
     const context = await request("context").catch(() => null);
-    return login(context?.mode);
+    return login(context || {});
   }
   try {
     identity = await request("me");

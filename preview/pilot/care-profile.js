@@ -166,6 +166,7 @@ export function customerDetail({
   link,
   chat,
   tasks,
+  canBook,
   current,
 }) {
   const tabs = ["Resumo", "Visitas", "Oportunidades", "Memórias"];
@@ -173,7 +174,7 @@ export function customerDetail({
    <div class="care-id">${badge(p, "big")}<div><h2>${s(p.name || "Contato sem nome")}</h2><small>${s(p.phone)} · ${p.provisional ? "Cadastro incompleto" : kind[p.kind]}</small></div></div>
    <div class="care-tools">${act("profile", "Editar", "edit", 'class="care-outline"')}
    ${p.conversation ? link("#conversas/" + p.conversation, "Conversa", "conversas") : ""}
-   ${p.provisional ? act("link", "Vincular ficha", "conexoes") : p.kind === "customer" ? link("#agenda/marcar/" + p.id, "Agendar", "agenda", "care-primary") : ""}</div></div>
+   ${p.provisional ? act("link", "Vincular ficha", "conexoes") : canBook && p.kind === "customer" ? link("#agenda/marcar/" + p.id, "Agendar", "agenda", "care-primary") : ""}</div></div>
    <div class="care-tabs">${tabs.map((t) => act("tab", t, "", `data-key="${t}" aria-pressed="${tab === t}"`)).join("")}</div>`;
   const leads = p.leads
     .map(
@@ -232,7 +233,7 @@ export function customerDetail({
               ) => `<a class="care-record" href="#agenda/visita/${v.id}"><span><small>${day(v.day)} · ${time(v.start)} – ${time(v.end)} · ${status[v.status]}</small>
          <b>${v.items.map((x) => s(x.name)).join(" + ")}</b><small>${v.items.map((x) => s(data.staff.find((st) => st.id === x.staff)?.name)).join(" · ")}</small></span>${icon("right")}</a>`,
             )
-            .join("") || "<p>Nenhuma visita.</p>";
+            .join("") || "<p>Nenhuma visita nas agendas visíveis.</p>";
         target.innerHTML =
           tab === "Resumo"
             ? `<h3>Próxima visita</h3>${cards(visits.filter(upcoming).slice(0, 1))}`

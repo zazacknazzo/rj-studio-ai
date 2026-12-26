@@ -85,7 +85,7 @@ function reception(ctx) {
     `<label>Cliente<input autofocus id="ag-find" placeholder="Nome ou telefone" autocomplete="off"></label><div id="ag-results"></div>${writable().length ? '<button type="button" class="ag-link" id="ag-register">+ Cadastrar cliente</button>' : ""}`;
   function search() {
     show("Buscar cliente", finder());
-    lookup(profile, (s) => editCustomer({ name: s }), true);
+    lookup(profile, (s) => editCustomer(/\d/.test(s) ? { phone: s } : { name: s }), true);
   }
   function editCustomer(c) {
     show(
@@ -124,7 +124,7 @@ function reception(ctx) {
     }
     show(
       "Ficha da cliente",
-      `<div class="ag-flow"><div class="ag-summary"><strong>${safe(c.name)}</strong><p>${safe(c.phone)}</p>${conversation(c, from)}${ctx.data.manager || ctx.data.reception ? `<a class="ag-link" id="ag-crm" href="#clientes/${c.id}">${icon("clientes")} Ficha completa</a>` : ""}${(ctx.data.manager || ctx.data.reception) && !c.conversation ? `<button class="ag-link" id="ag-link-chat">${icon("conversas")} Vincular conversa</button>` : ""}</div><div><h3>Preferências</h3><p>${safe(c.preferences || "Nenhuma preferência informada.")}</p>${ctx.data.manager || ctx.data.reception ? '<button class="ag-link" id="ag-update">Editar ficha</button>' : ""}</div>${group("Próximos horários", visits.filter(future))}${group("Histórico", visits.filter((v) => !future(v)).reverse())}</div>`,
+      `<div class="ag-flow"><div class="ag-summary"><strong>${safe(c.name)}</strong><p>${safe(c.phone)}</p>${conversation(c, from)}${ctx.data.manager || ctx.data.reception ? `<a class="ag-link" id="ag-crm" href="#clientes/${c.id}">${icon("clientes")} Ficha completa</a>` : ""}${(ctx.data.manager || ctx.data.reception) && !ctx.manualOnly && !c.conversation ? `<button class="ag-link" id="ag-link-chat">${icon("conversas")} Vincular conversa</button>` : ""}</div><div><h3>Preferências</h3><p>${safe(c.preferences || "Nenhuma preferência informada.")}</p>${ctx.data.manager || ctx.data.reception ? '<button class="ag-link" id="ag-update">Editar ficha</button>' : ""}</div>${group("Próximos horários", visits.filter(future))}${group("Histórico", visits.filter((v) => !future(v)).reverse())}</div>`,
       `<button id="ag-back">Voltar</button>${writable().length ? '<button class="primary" id="ag-book">Agendar</button>' : ""}`,
     );
     on("#ag-update", () => editCustomer(c));
@@ -397,6 +397,12 @@ function reception(ctx) {
     }
     function update() {
       const items = compute();
+      if (form.elements.fit) {
+        const permitted = items.every((i) => person(i.staff)?.fit);
+        form.elements.fit.disabled = !permitted;
+        form.elements.fit.closest("label").hidden = !permitted;
+        if (!permitted) d.fit = form.elements.fit.checked = false;
+      }
       if ($("#ag-instead"))
         $("#ag-instead").hidden = !person(d.items[0].staff)?.block;
       root.querySelectorAll(".ag-meta span").forEach((el, j) => {
@@ -468,13 +474,23 @@ function reception(ctx) {
             })),
           },
           alternative,
+          (latest) => {
+            if (!latest) return editor(d, original);
+            const candidate = { ...d, version: latest.version };
+            if (candidate.note === original.note) candidate.note = latest.note;
+            if (candidate.status === original.status) candidate.status = latest.status;
+            if (candidate.day === original.day) candidate.day = latest.day;
+            if (JSON.stringify(candidate.items) === JSON.stringify(editable(original).items))
+              candidate.items = editable(latest).items;
+            editor(candidate, latest, true);
+          },
         );
       if (!original && !d.fit) return saveDraft();
       show(
         original ? "Confirmar alteração" : "Confirmar encaixe",
         `<div class="ag-flow">
- ${original ? `<section><h3>Antes</h3><p>${summary(original.day, original.start, original.end)}</p>${detailItems(original.items)}</section>` : ""}
- <section class="ag-summary"><h3>${safe(client(d.customer)?.name || d.customer.name)}</h3><p>${summary(d.day, Math.min(...items.map((i) => i.start)), Math.max(...items.map((i) => i.end)))}</p>${detailItems(items)}<b>${total(items)}</b></section>
+ ${original ? `<section><h3>Na agenda</h3><p>${summary(original.day, original.start, original.end)} · ${status[original.status]}</p>${detailItems(original.items)}${original.note ? `<small>${safe(original.note)}</small>` : ""}</section>` : ""}
+ <section class="ag-summary"><h3>${safe(client(d.customer)?.name || d.customer.name)}</h3><p>${summary(d.day, Math.min(...items.map((i) => i.start)), Math.max(...items.map((i) => i.end)))} · ${status[d.status]}</p>${detailItems(items)}<b>${total(items)}</b>${d.note ? `<small>${safe(d.note)}</small>` : ""}</section>
  ${d.fit ? "<p>O encaixe permite sobreposição e ficará registrado em seu nome.</p>" : ""}</div>`,
         `<button id="ag-back">Voltar</button><button class="primary">Confirmar</button>`,
       );

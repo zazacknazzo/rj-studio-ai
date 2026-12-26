@@ -62,9 +62,16 @@ function prepareForm(form) {
   );
 }
 
-export function login(context = "unknown") {
+export function login({mode: context, recovery, inbox}) {
+  const mailbox = recovery === "mail";
+  const team = context === "team";
   const access =
-    context === "demo"
+    team
+      ? [
+          "Agenda da Lívia",
+          "Cada pessoa usa sua própria conta. Para proteger as fichas das clientes, saia ao terminar o turno.",
+        ]
+      : context === "demo"
       ? [
           "Demonstração",
           "Use apenas dados fictícios. Nenhuma mensagem será enviada pelo WhatsApp.",
@@ -89,14 +96,19 @@ export function login(context = "unknown") {
     document.title = submit + " · Lívia";
     main.innerHTML = `<form class="stack" id="auth" method="post">
       <div>
-        <h1>${signIn ? "Acesse sua conta" : reset ? "Crie uma nova senha" : "Recupere seu acesso"}</h1>
+        <h1>${signIn ? team ? "Acesso da equipe" : "Acesse sua conta" : reset ? "Crie uma nova senha" : "Recupere seu acesso"}</h1>
         <p>${
           signIn
             ? "Entre com o e-mail cadastrado pela sua equipe."
-            : forgot
-              ? "Informe o e-mail da sua conta. Depois, peça o código a quem administra o acesso."
-              : "Use o código fornecido por quem administra o acesso. Ele vale por 15 minutos."
+            : mailbox
+              ? forgot
+                ? "Informe o e-mail da sua conta para receber um código de uso único."
+                : "Se o e-mail estiver cadastrado, confira sua caixa de entrada. O código vale por 15 minutos."
+              : forgot
+                ? "Informe o e-mail da sua conta. Depois, peça o código a quem administra o acesso."
+                : "Use o código fornecido por quem administra o acesso. Ele vale por 15 minutos."
         }</p>
+        ${reset && mailbox && inbox?.startsWith("https://") ? `<a class="back" href="${safe(inbox)}" target="_blank" rel="noopener noreferrer">Abrir caixa de teste em outra aba ${icon("right")}</a>` : ""}
       </div>
       ${message ? `<p class="hint" role="status">${safe(message)}</p>` : ""}
       <label>E-mail<input name="email" id="email" type="email" value="${safe(email)}" maxlength="200" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
@@ -106,7 +118,7 @@ export function login(context = "unknown") {
       <button type="submit" class="primary">${submit}</button>
       ${forgot ? '<button type="button" data-step="reset">Já tenho um código</button>' : ""}
       ${reset ? '<button type="button" data-step="forgot">Solicitar outro código</button>' : ""}
-      <button type="button" data-step="${signIn ? "forgot" : "login"}">${signIn ? "Esqueci minha senha" : "Voltar para entrar"}</button>
+      ${signIn && recovery === "disabled" ? '<small>Para recuperar o acesso, procure quem administra sua conta.</small>' : `<button type="button" data-step="${signIn ? "forgot" : "login"}">${signIn ? "Esqueci minha senha" : "Voltar para entrar"}</button>`}
     </form>
     <aside class="access-art status">
       <div class="voice">${Array.from(
@@ -211,6 +223,7 @@ export function admin() {
     const people = key === "usuarios";
     const rows = people ? data.users : data.companies;
     const names = new Map(data.companies.map((c) => [c.key, c.name]));
+    const managers = new Map(data.companies.map((c) => [c.key, c.manager]));
     document.title = tabs[key] + " · Administração · Lívia";
     nav.innerHTML = Object.entries(tabs)
       .map(
@@ -255,13 +268,14 @@ export function admin() {
               const detail = people
                 ? item.role === "admin"
                   ? "Administrador da plataforma"
-                  : `${item.role === "reader" ? "Somente leitura" : "Operação"} · ${safe(names.get(item.company))}`
+                  : `${managers.get(item.company) === item.email ? "Gerência da agenda" : item.role === "reader" ? "Somente leitura" : "Operação"} · ${safe(names.get(item.company))}`
                 : unavailable
                   ? "Atualize a lista para consultar o uso."
                   : `${item.used} de ${item.limit} ${item.limit === 1 ? "tentativa" : "tentativas"}${item.summary ? " · Com resumo" : ""}`;
               return `<div class="admin-row">
               <div><strong>${safe(label)}</strong>
               <p>${detail}</p>
+              ${people && item.role === "operator" && item.active && managers.get(item.company) === null ? `<button class="ag-link" data-manager="${i}">Definir como gerente da agenda</button>` : ""}
               ${!people && item.used != null ? `<progress max="${item.limit}" value="${item.used}" aria-label="Uso de ${safe(label)}"></progress>` : ""}</div>
               <span class="tag ${inactive || limited || unavailable ? "caution" : ""}">${badge}</span>
               ${!unavailable && item.role !== "admin" ? `<button data-edit="${i}" aria-label="Editar ${safe(label)}">Editar</button>` : ""}
@@ -274,6 +288,34 @@ export function admin() {
       </div><p role="alert" class="error"></p>`;
     main.querySelector('[data-action="refresh"]').onclick = () => refresh(true);
     main.querySelector('[data-action$="-new"]').onclick = () => edit(people);
+    main.querySelectorAll("[data-manager]").forEach((button) => {
+      button.onclick = () => {
+        const { email, company } = rows[button.dataset.manager];
+        modal(
+          "Definir gerência da agenda?",
+          `<p><strong>${safe(email)}</strong> terá acesso às fichas e agendas de ${safe(names.get(company))} e poderá conceder permissões à equipe.</p>
+          <p>Esta escolha inicial é feita uma única vez.</p>
+          <div class="decision"><button data-action="close" autofocus>Voltar</button>
+          <button class="primary" id="appoint-manager">Definir gerente</button></div>`,
+        );
+        const appoint = dialog.querySelector("#appoint-manager");
+        appoint.onclick = async () => {
+          if (busy) return;
+          busy = appoint.disabled = true;
+          try {
+            const result = await request("admin/manager", { company, email });
+            if (!result?.ok) throw new Error();
+            if (appoint.isConnected) dialog.close();
+            announce("Gerência da agenda definida.");
+            await refresh(true);
+          } catch (error) {
+            if (appoint.isConnected) feedback(explain(error), dialog);
+          } finally {
+            busy = appoint.disabled = false;
+          }
+        };
+      };
+    });
     main.querySelectorAll("[data-edit]").forEach((button) => {
       button.onclick = () => edit(people, rows[button.dataset.edit]);
     });

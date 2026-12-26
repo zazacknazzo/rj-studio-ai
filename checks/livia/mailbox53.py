@@ -103,7 +103,7 @@ def mailbox(passwords, *, smtp_port=4553, port=4583, certfile=None, keyfile=None
             body = _PAGE.replace("{message}", message).encode()
             self.send_response(status)
             self.send_header("Cache-Control", "no-store")
-            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Referrer-Policy", "same-origin")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header(
                 "Content-Security-Policy",

@@ -1220,3 +1220,196 @@
     min-width: 38px;
   }
 }
+
+/* Daily index. Keep the timeline visible and group related services by visit. */
+.ag-briefing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin: -6px 0 11px;
+}
+.ag-main .ag-briefing button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  min-height: 36px;
+  padding-inline: 10px;
+  border-radius: 9px;
+  white-space: nowrap;
+  color: var(--pine);
+}
+.ag-briefing button svg {
+  width: 16px;
+  height: 16px;
+}
+.ag-briefing #ag-daylist {
+  background: var(--mint);
+}
+.ag-briefing #ag-pending {
+  background: #ffefce;
+  color: #714415;
+}
+.ag-briefing #ag-coming {
+  margin-left: auto;
+  min-width: 0;
+}
+.ag-briefing #ag-coming span {
+  color: var(--muted);
+  font-weight: 500;
+}
+.ag-briefing #ag-coming b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ag-main .ag-briefing button:is(:hover, :focus-visible) {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.ag-index {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+.ag-dialog .ag-index .ag-row {
+  background: var(--fill);
+  color: var(--text);
+  padding: 14px;
+  border-left: 3px solid var(--bar);
+  border-radius: 10px;
+}
+.ag-dialog .ag-index .ag-row small {
+  color: inherit;
+}
+.ag-dialog .ag-index .ag-row:hover {
+  box-shadow: inset 0 0 0 1px var(--bar);
+}
+.ag-error > button {
+  display: block;
+  margin-top: 8px;
+}
+.ag-body label.ag-check[hidden] {
+  display: none;
+}
+.ag-dialog .ag-body[inert],
+.ag-dialog .ag-footer[inert] {
+  opacity: .65;
+}
+.ag-main .ag-people button:only-child {
+  display: flex;
+  justify-content: flex-start;
+  background: transparent;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  gap: 8px;
+  font-size: 14px;
+}
+.admin .admin-row [data-manager] {
+  color: var(--pine);
+  font-weight: 600;
+  text-align: left;
+  margin-top: 4px;
+  background: var(--mint);
+}
+@media (max-width: 759px) {
+  .ag-briefing {
+    margin: -3px 0 6px;
+  }
+  .ag-main .ag-briefing button {
+    font-size: 12px;
+    min-height: 38px;
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .ag-briefing #ag-coming span,
+  .ag-briefing #ag-daylist svg {
+    display: none;
+  }
+  .ag-main .ag-briefing #ag-coming b {
+    flex: 1;
+  }
+  .ag-only nav {
+    display: none;
+  }
+  .ag-only .ag-main {
+    height: calc(100dvh - 60px - var(--safe));
+    padding-bottom: 10px;
+  }
+  .ag-error button {
+    min-height: 44px;
+  }
+}
+
+.ag-stage {
+  display: flex;
+  gap: 18px;
+  min-height: 0;
+  flex: 1;
+}
+.ag-briefing #ag-coming b,
+.ag-index b {
+  font-weight: 600;
+}
+.ag-upcoming {
+  display: none;
+}
+@media (min-width: 1100px) {
+  .ag-upcoming {
+    display: block;
+    width: clamp(270px, 26%, 380px);
+    padding: 18px;
+    background: white;
+    border-radius: 16px;
+    border: 1px solid var(--rule);
+    overflow-y: auto;
+  }
+  .ag-upcoming h2 {
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .ag-main .ag-upcoming .ag-row {
+    display: flex;
+    min-width: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px;
+    min-height: 85px;
+  }
+  .ag-upcoming .ag-row small {
+    display: block;
+    color: inherit;
+    font-size: 13px;
+  }
+  .ag-upcoming .ag-row svg {
+    width: 16px;
+    flex: none;
+  }
+}
+@media (min-width: 760px) and (max-width: 960px) {
+  .ag-main .ag-top #ag-search {
+    min-width: 42px;
+    padding: 0;
+    justify-content: center;
+  }
+  .ag-top #ag-search span {
+    display: none;
+  }
+  .ag-main #ag-filter {
+    padding-inline: 8px;
+    font-size: 13px;
+    text-overflow: ellipsis;
+  }
+  .ag-tools #ag-date {
+    font-size: 14px;
+  }
+  .ag-tools button {
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 379px) {
+  .ag-main .ag-top h1 {
+    font-size: 26px;
+  }
+}

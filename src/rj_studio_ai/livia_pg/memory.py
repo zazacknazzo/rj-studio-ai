@@ -209,7 +209,21 @@ class Review(Form):
     value: str | None = Field(default=None, min_length=1, max_length=240)
 
 
-def _profile(db, customer, ids=None):
+def _visible_visits(store, db, member, customer, *, lock=False):
+    # An episode can describe several services in prose. It cannot be safely
+    # split like a grid item, so require access to the entire linked visit.
+    book = agenda.Book(store, db, member, lock=lock)
+    agenda.allowed(book.care)
+    return [
+        v["id"]
+        for v in book.state["visits"].values()
+        if v["customer"] == customer
+        and v["items"]
+        and all(book.can(i["staff"], "read") for i in v["items"])
+    ]
+
+
+def _profile(db, customer, visible_visits, ids=None):
     _purge(db, customer)
     rows = db.execute(
         """SELECT c.id,c.version,c.title,c.value,c.kind,c.state,c.recorded_at,c.expires_at,
@@ -221,8 +235,9 @@ def _profile(db, customer, ids=None):
         LEFT JOIN crm_fields f ON c.kind='field' AND f.id=c.topic
         WHERE c.customer=? AND c.state NOT IN ('deleted','expired')
         AND c.expires_at>clock_timestamp() AND (?=1 OR c.id=ANY(?::text[]))
+        AND (c.visit IS NULL OR c.visit=ANY(?::text[]))
         ORDER BY c.recorded_at DESC, c.id LIMIT 150""",
-        (customer, ids is None, ids or []),
+        (customer, ids is None, ids or [], visible_visits),
     )
     memories = []
     for (
@@ -268,16 +283,18 @@ def _profile(db, customer, ids=None):
     return dict(memories=memories, semantic=_vectors(db) and embeddings.available())
 
 
-def review(db, form, actor):
+def review(db, form, actor, *, visible_visits=None):
     row = db.execute(
-        """SELECT kind,topic,state,allowed,value,field_version FROM care_memory
+        """SELECT kind,topic,state,allowed,value,field_version,visit FROM care_memory
         WHERE customer=? AND id=? AND version=? AND state NOT IN ('deleted','expired')
         AND expires_at>clock_timestamp() FOR UPDATE""",
         (form.customer, form.id, form.version),
     ).fetchone()
     if not row or (row[2] == "inactive" and form.action != "delete"):
         raise HTTPException(409, "A memória mudou. Abra a ficha novamente.")
-    kind, topic, state, allowed, value, field_version = row
+    kind, topic, state, allowed, value, field_version, visit = row
+    if visible_visits is not None and visit:
+        agenda.allowed(visit in visible_visits)
     if form.action == "delete":
         # Keep the tombstone and source reference to prevent replay, never the text.
         db.execute(
@@ -354,9 +371,10 @@ def install(app, access):
             rebuild(store, customer=customer, limit=8)
             vector = embeddings.encode(form.query) if _vectors(db) else None
             result = dict(results=[], semantic=False, ambiguous=False)
-            rows = search(db, customer, form.query, vector, status=result)
+            scope = _visible_visits(store, db, member, customer)
+            rows = search(db, customer, form.query, vector, status=result, visible_visits=scope)
             visits = set()
-            matches = _profile(db, customer, [row[0] for row in rows])["memories"]
+            matches = _profile(db, customer, scope, [row[0] for row in rows])["memories"]
             current = {item["id"]: item for item in matches if item["allowed"]}
             for uid, _, _, kind, _, receipt, *_ in rows:
                 if uid not in current:
@@ -380,7 +398,7 @@ def install(app, access):
             agenda.allowed(not agenda.restricted(store, member))
             if not _exists(db, customer):
                 raise HTTPException(404, "Ficha indisponível.")
-            return _profile(db, customer)
+            return _profile(db, customer, _visible_visits(store, db, member, customer))
 
     @app.post("/api/memory")
     def update(request: Request, form: Review):
@@ -388,8 +406,9 @@ def install(app, access):
             agenda.allowed(not agenda.restricted(store, member))
             if not _exists(db, form.customer):
                 raise HTTPException(404, "Ficha indisponível.")
-            review(db, form, member["email"])
-            return _profile(db, form.customer)
+            scope = _visible_visits(store, db, member, form.customer, lock=True)
+            review(db, form, member["email"], visible_visits=scope)
+            return _profile(db, form.customer, scope)
 
 
 def _same_value(topic, old, new):
@@ -579,6 +598,7 @@ _SEARCH = """
         SELECT m.*,v.body AS receipt FROM care_memory m
 {verified}
         WHERE m.customer=? AND {allowed}
+          AND (?=1 OR m.visit IS NULL OR m.visit=ANY(?::text[]))
     ), lexical AS (
         SELECT id, row_number() OVER (
             ORDER BY ts_rank_cd(words,terms) DESC,recorded_at DESC,id
@@ -606,7 +626,7 @@ _VECTOR = """
 _NO_VECTOR = "SELECT NULL::text AS id, NULL::bigint AS ranking WHERE false"
 
 
-def search(db, customer, query, vector, *, status=None, expand=True):
+def search(db, customer, query, vector, *, status=None, expand=True, visible_visits=None):
     """Internal lookup only. No route accepts an arbitrary search scope or a vector."""
     # Portuguese stemming does not link derivatives such as seco/ressecado.
     # Expand only in the retrieval query. A related term never proves a visit.
@@ -622,7 +642,7 @@ def search(db, customer, query, vector, *, status=None, expand=True):
         ):
             if re.search(pattern, _plain(terms)):
                 terms += " " + expansion
-    args = (terms, customer)
+    args = (terms, customer, visible_visits is None, visible_visits or [])
     if vector and _vectors(db):
         try:
             with db._db.transaction():

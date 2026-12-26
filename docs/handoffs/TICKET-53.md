@@ -88,3 +88,14 @@ repetição e falhas SQL em base sintética. Seleção 17/17 e repetição final
 congelamento. Caixa pessoal ainda sem consumo.
 
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda_interruption53.py
+
+## CP6 · dia de salão
+
+Remoto cc45e7384178cc41501362ec503597a9810f8d98 conferido, 0/0.
+[Provas de navegador e de escopo](../evidence/53/ux.md) com 30 combinações
+em dois motores. Duas verificações adicionais de arraste, envio duplo e
+cancelamento passaram em 13,29 s. Corrigida a exposição de interesse e
+memória de visita compartilhada após redução do acesso a uma coluna.
+Próximo passo, corrigir as falhas materiais de E e validar a instalação.
+
+    LIVIA_BROWSER53=1 LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53.py checks/livia/browser53_drag.py
