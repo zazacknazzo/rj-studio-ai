@@ -421,7 +421,7 @@ def test_contextual_human_request_is_not_a_lexical_decision():
 
     assert required("Eu quero uma pessoa para cada etapa.") is None
     assert required("Não quero falar com uma atendente.") is None
-    assert required("PARE") and required("está ardendo")
+    assert required("PARE") and required("está ardendo") is None
     event = dict(
         kind="handoff",
         service=None,

@@ -146,11 +146,14 @@ def booking(result, context):
 
 
 def required(body):
+    """Channel opt-outs precede inference. Contextual risk uses handoff or suspend."""
     if any(is_waha_opt_out(line) for line in body.splitlines()):
         return HandoffReason.EXPLICIT_HUMAN_REQUEST
-    if interpret.mode() != "contextual" and appointment_change_requested(body):
+    if interpret.mode() == "contextual":
+        return None
+    if appointment_change_requested(body):
         return HandoffReason.APPOINTMENT_CHANGE
-    return LiviaPersona().required_handoff_reason(body, risks_only=interpret.mode() == "contextual")
+    return LiviaPersona().required_handoff_reason(body)
 
 
 def hold(db, claim, reason):
@@ -200,6 +203,13 @@ def owned(store, claim, version, control):
 
 
 class StudioResponder(MessageResponder):
+    def _complete_failure(self, claim, message, deadline, *, transient=False):
+        if interpret.mode() != "contextual":
+            return super()._complete_failure(claim, message, deadline, transient=transient)
+        # A lost attempt cannot authorize a V1 confirmation or retry an effect.
+        with self._store.journal.lock, self._store._connect() as db:
+            hold(db, claim, HandoffReason.GENERATION_UNAVAILABLE)
+
     def _generate_and_complete(self, message, claim, deadline, safe_permanent_failure=False):
         from . import memory
 
@@ -229,6 +239,9 @@ class StudioResponder(MessageResponder):
                 profile.document = profile.edition.compile(datetime.now(UTC).isoformat())
             snapshot = profile.snapshot()
             control = store.revision
+            if "catalog" not in snapshot and interpret.mode() == "contextual":
+                hold(db, claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
+                return None
         if "catalog" not in snapshot:
             return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
         version = snapshot["id"]

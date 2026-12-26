@@ -61,6 +61,33 @@ def scope(events, context):
     return None
 
 
+def independent(events, row):
+    """Both votes must independently certify the same internal-only question."""
+    if row.get("effects_denied") or row.get("handoff") or row.get("final"):
+        return False
+    if not events or sum(e.kind == "consultation" for e in events) != 1:
+        return False
+    if any(
+        e.subject != "self"
+        or e.condition is not None
+        or e.kind not in {"consultation", "query", "interest", "field"}
+        or (e.kind == "field" and not e.value)
+        for e in events
+    ):
+        return False
+    for stage in ("audit", "reaudit"):
+        vote = row.get(stage) or {}
+        if (
+            not all(
+                vote.get(k) is True for k in ("consultation_authorized", "authorized", "contact")
+            )
+            or vote.get("suspend") is not False
+            or "consultation" not in vote.get("references", ())
+        ):
+            return False
+    return True
+
+
 def ask(db, batch, inbound, question, version):
     from . import tasks
 

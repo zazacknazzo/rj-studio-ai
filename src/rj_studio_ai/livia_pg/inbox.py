@@ -12,7 +12,7 @@ from rj_studio_ai.automation_operations import automation_state
 from rj_studio_ai.domain import OutboundMessage
 from rj_studio_ai.livia_local.state import REASONS
 
-from . import pilot
+from . import interpret, pilot
 from .recovery import manual_blocked
 
 LABELS = {
@@ -539,7 +539,10 @@ def read(company, member, query, *, reviewer=None, live=False):
                         data.update(action="take", recover=True)
                 if (
                     getattr(journal, "suggestions_enabled", False)
-                    and (not supervised or "catalog" in snapshot)
+                    and (
+                        "catalog" in snapshot
+                        or (not supervised and interpret.mode() != "contextual")
+                    )
                     and windows.get(address)
                     and data["reply_mode"] in ("take", "ready")
                     and (assisted or data["chat"]["paused"] or data["chat"]["pending"])

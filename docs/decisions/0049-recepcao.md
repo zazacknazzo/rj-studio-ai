@@ -171,9 +171,9 @@ enviar mensagens. Conta vencida mantém o acesso à rotina manual.
 
 Em H a primeira intervenção da equipe destravou uma pergunta que o verificador
 tinha interpretado como promessa de contato. O contrato de consulta agora
-expõe o destino interno e a ausência de recibo da profissional. Uma pergunta
-só é registrada junto de uma fala aprovada. Se a fala for vetada, a mesa
-precisa revisar a entrada. Não há uma segunda via de escrita em caso de veto.
+expõe o destino interno e a ausência de recibo da profissional. Até o CP15,
+uma pergunta só era registrada junto de uma fala aprovada. A decisão
+abaixo revê essa dependência após a regressão N.
 
 A projeção privada de uma decisão aberta contém serviço e versão.
 Uma desistência aprovada, inequívoca, da própria titular e no mesmo serviço
@@ -235,3 +235,50 @@ não comprova sua conclusão. O acréscimo ao contexto inclui referências
 opacas de profissional quando disponíveis. Sem nova consulta ao modelo,
 tabela ou gravação paralela. Para recuar, suspender a captura e reabrir
 a equipe na revisão anterior mantendo diário, recibos e saldos.
+
+## D33 · autoridade sobre a conversa
+
+A [orientação](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085108131)
+atinge os adaptadores antes e depois dos modelos. Em modo contextual
+saíram do caminho ativo os gatilhos linguísticos de risco da V1, a
+contingência de autor único sem catálogo, a classificação de quantias
+por palavras próximas e a abertura ou baixa de retorno por texto da
+equipe. Os modos anteriores permanecem disponíveis para comparação.
+A recepção registra explicitamente na fila seus compromissos manuais.
+O serviço da Agenda recebe a identidade já vinculada ou informada no
+evento de apresentação. A mesma visita futura pode ser consultada
+sem produzir nova venda. Um novo interesse precisa de decisão do autor.
+
+O autor responde pela leitura e pode interromper o atendimento. O auditor
+examina risco, titular, consentimento, fatos inclusive implícitos e
+eventuais contradições. O servidor interrompe ao receber qualquer sinal
+de intervenção, conserva o descadastro de canal, as proteções de dados
+sensíveis, as restrições de acesso e os bloqueios da equipe. Quando faltar
+catálogo ou geração, encaminha para revisão sem improvisar resposta.
+A alternativa de aplicar o filtro anterior também ao contexto bloqueou
+uma citação alheia à situação real. A mudança mantém o risco de omissão
+conjunta dos dois modelos. Antes de liberar o uso, ampliar a prova de
+transferências obrigatórias com casos inéditos e revisão humana.
+
+A [regressão N](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085258249)
+demonstrou o custo de perder uma consulta porque a fala prometia demais.
+Para uma pergunta técnica, o voto factual separa autorização da pergunta
+e validade da fala. Uma pergunta sem comando de agenda, contato, mudança
+de identidade ou baixa pode continuar mesmo com uma fala vetada se
+ambos os votos confirmarem a mesma pergunta, sem bloqueio, e o lote
+ainda estiver vigente. A mesma transação verifica novamente o vínculo.
+A autorização específica negativa prevalece sobre um voto geral favorável.
+Não há uma gravação antecipada nem retentativa. Uma pergunta pendente
+não implica atendimento concluído.
+
+No orçamento pessoal o servidor mede unidades monetárias explícitas
+e confere a grandeza indicada pelo auditor na mensagem da titular.
+As alegações implícitas dependem da avaliação factual. Escalas mistas
+sem valor numérico demonstrável e datas parciais conflitantes não provam
+uma quantia ou um campo. A ficha exige o mesmo campo visível e gravável
+no instante da transação. A contrapartida é leitura adicional para os
+itens já reservados e a projeção dos campos. O protocolo continua com dois
+papéis, até quatro chamadas e sem nova tabela. Para recuar, suspender a
+automação, preservar fila, recibos e consumo e usar o modo manual após
+conferir os registros. Rebaixar o código não recompõe compromissos que
+só existam em texto. [Evidências e limites](../evidence/53/contexto.md).

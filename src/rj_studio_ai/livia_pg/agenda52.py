@@ -100,7 +100,7 @@ a ficha já resolve a identificação. Não peça o nome de novo sem conflito re
 Após a consulta, result.needs_name considera também a identificação desta mensagem.
 Numa autorização atual inequívoca, use a operação correspondente. Repetir uma oferta
 ou registrar uma escolha no CRM não executa a operação. O servidor usa a identidade
-vinculada. Deixe name=null salvo nome completo declarado agora em introduction.
+vinculada ou o nome completo declarado agora em introduction.
 offers reúne as opções entregues e ainda válidas da mesma consulta, mesmo que a
 última fala tenha retomado só parte delas. last_shown indica esse último subconjunto.
 O histórico resolve a referência. A simples retomada não renova autorização.

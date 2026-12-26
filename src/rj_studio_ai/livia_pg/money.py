@@ -126,7 +126,7 @@ def quantity(text, label):
     return None
 
 
-def money(text):
+def money(text, *, explicit=False):
     """Return positions in display order. A malformed explicit value invalidates all proof."""
     text = _plain(text)
     result = []
@@ -134,6 +134,15 @@ def money(text):
     for value in _VALUE.finditer(text):
         if value.start() < through:
             continue
+        # A mixed-scale number is outside the exact integer / BRL grammar.
+        # Never certify just its numeric prefix or just the cardinal suffix.
+        if (
+            explicit
+            and not value[1]
+            and _VALUES.get(value[0].split()[0], 0) >= 1000
+            and re.search(r"\d\s+$", text[: value.start()])
+        ):
+            return None
         prefix = re.search(
             r"(?:R\$|\bBRL\b)\s*$", text[max(0, value.start() - 12) : value.start()], re.I
         )
@@ -144,6 +153,8 @@ def money(text):
         if (prefix or unit) and re.search(r"\d[,.]$", before):
             return None
         if not (prefix or unit):
+            if explicit:
+                continue
             range_end = result and text[result[-1].end : start].strip() in {"a", "ate", "-"}
             if (
                 not (
@@ -159,7 +170,7 @@ def money(text):
             ):
                 continue
         try:
-            if unit and before.endswith("entre ") and " e " in value[0]:
+            if not explicit and unit and before.endswith("entre ") and " e " in value[0]:
                 # The conjunction in a range can also join the words of one number.
                 cuts = []
                 for delim in re.finditer(" e ", value[0]):
@@ -193,6 +204,8 @@ def money(text):
         through = end
     if any(not any(m.start == mark.start() for m in result) for mark in _BRL.finditer(text)):
         return None
+    if explicit:
+        return result
     for token in re.finditer(r"\b(?:gratis|gratuit[oa]s?|de graca|cortesia|sem custo)\b", text):
         result.append(Amount(*token.span(), 0))
     return sorted(result)
@@ -203,18 +216,32 @@ def amounts(text):
     return None if found is None else [m.cents for m in found]
 
 
+def currency_amounts(text):
+    """Only actual BRL units. Unmarked claims belong to the factual verifier."""
+    found = money(text, explicit=True)
+    return None if found is None else [value.cents for value in found]
+
+
 def source_amounts(text):
-    """Check a verifier-selected customer turn with the same BRL parser as a reply."""
+    """Numeric evidence at a source selected by the verifier, never a budget detector."""
     normalized = _plain(text)
-    found = money(normalized)
+    found = currency_amounts(normalized)
     if found is None:
         return set()
     if found:
-        return {value.cents for value in found}
-    # With no marked currency, keep support for a bare figure. Never use a
-    # measurement, calendar value or suffix of an invalid decimal as a limit.
-    return {
-        _cents(token)
-        for token in unassigned_numbers(normalized, [], ())
-        if token[1] and not re.search(r"(?:\d[.,]|[-−])$", normalized[: token.start()])
-    }
+        return set(found)
+    # No marked currency. Compare an exact number, excluding quantities,
+    # time, fractions and suffixes. The models decide whom it belongs to.
+    values = set()
+    for token in _NUMBER.finditer(normalized):
+        before, after = normalized[: token.start()].rstrip(), normalized[token.end() :].lstrip()
+        if (
+            re.search(r"(?:\d[.,]|[+−–/:€£$-])$", before)
+            or after.startswith(("%", "/", ":", "²", "³"))
+            or _UNIT.match(after)
+            or _RATE.match(after)
+            or _INSTALLMENTS.match(normalized, token.start())
+        ):
+            continue
+        values.add(_cents(token))
+    return values

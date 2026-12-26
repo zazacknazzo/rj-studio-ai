@@ -188,7 +188,7 @@ def observe(store, db, inbound):
         return
     opaque, phone, body, stamp, zone = row
     now = datetime.fromisoformat(stamp).astimezone(ZoneInfo(zone))
-    if is_waha_opt_out(body):
+    if any(is_waha_opt_out(line) for line in body.splitlines()):
         if customer := _linked(db, opaque):
             crm_turn.receive(store, db, opaque, customer, inbound, now)
         return

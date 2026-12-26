@@ -28,6 +28,23 @@ def _plain(text):
 _INTEGER_PLACES = 12
 _FRACTION_PLACES = 6
 _DECIMAL = rf"-?\d{{1,{_INTEGER_PLACES}}}(?:[,.]\d{{1,{_FRACTION_PLACES}}})?"
+_BIRTHDAY = r"(\d{1,2})/(\d{1,2})(?:/(\d{4}))?"
+_DATE_TOKEN = re.compile(rf"(?<![\w/+−-])(?<!\d[.,:]){_BIRTHDAY}(?!\w|\s*/|[.,:-]\d)")
+
+
+def _birthday(value):
+    """Canonicalize day/month without completing, discarding or changing a year."""
+    match = re.fullmatch(_BIRTHDAY, value)
+    if not match:
+        return None
+    day, month, year = match.groups()
+    try:
+        birth = date(int(year or 2000), int(month), int(day))
+    except ValueError:
+        return None
+    if year and (birth > date.today() or birth.year < 1900):
+        return None
+    return birth.strftime("%d/%m/%Y" if year else "%d/%m")
 
 
 def input_format(field):
@@ -53,17 +70,9 @@ def checked(field, value):
     elif field["type"] == "number":
         require(re.fullmatch(_DECIMAL, value), "Informe um número.")
     elif field["type"] == "birthday":
-        try:
-            match = re.fullmatch(r"(\d{1,2})/(\d{1,2})(?:/(\d{4}))?", value)
-            if not match:
-                raise ValueError()
-            day, month, year = match.groups()
-            birth = date(int(year or 2000), int(month), int(day))
-            if year and (birth > date.today() or birth.year < 1900):
-                raise ValueError()
-            value = birth.strftime("%d/%m/%Y" if year else "%d/%m")
-        except ValueError:
-            raise HTTPException(422, "Use dia/mês ou dia/mês/ano válidos.") from None
+        value = _birthday(value)
+        if value is None:
+            raise HTTPException(422, "Use dia/mês ou dia/mês/ano válidos.")
     return value
 
 
@@ -101,6 +110,9 @@ def rejection(field, source):
 
 def scalar(field, value, source=None):
     """Accept a typed scalar or the same quantity with an explicit matching dimension."""
+    if field.get("type") == "birthday" and value:
+        # Keep a rejected proposal distinct from a request to remove the field.
+        return _birthday(value) or value
     unit = measurement_unit(field)
     if field.get("type") == "number" and value and unit in _UNITS:
         selected = value.strip()
@@ -127,6 +139,11 @@ def scalar(field, value, source=None):
 
 
 def supports(field, value, body):
+    if field.get("type") == "birthday":
+        expected = _birthday(value)
+        return expected is not None and any(
+            _birthday(token[0]) == expected for token in _DATE_TOKEN.finditer(body)
+        )
     if field.get("type") == "choice":
         return value in field.get("options", ())
     if field.get("type") != "number":

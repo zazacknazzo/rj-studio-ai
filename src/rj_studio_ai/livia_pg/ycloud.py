@@ -26,7 +26,7 @@ from rj_studio_ai.providers.base import OutboundOutcomeUnknown
 from rj_studio_ai.waha_safety import WahaSafetyError
 from rj_studio_ai.ycloud_policy import call_key, logical_identity
 
-from . import pilot
+from . import interpret, pilot
 from .driver import Transaction, migrate, open_store_session
 from .live_diagnosis import protect
 from .luna import run_turn
@@ -319,7 +319,7 @@ def supports_audit(store, remote=None):
 def channel_turn(
     store, generator, snapshot, context, message, deadline, eligible, *, intake=False, claim=None
 ):
-    from . import interpret, memory
+    from . import memory
     from .agenda_chat import Candidate, prepare, resolve
     from .turn import inputs
 
@@ -474,7 +474,11 @@ class ChannelResponder(MessageResponder):
             hold(db, claim, reason)
 
     def _complete_failure(self, claim, message, deadline, *, transient=False):
-        if getattr(self._store.pg, "desk", None) or "catalog" in self._store.pg.get():
+        if (
+            interpret.mode() == "contextual"
+            or getattr(self._store.pg, "desk", None)
+            or "catalog" in self._store.pg.get()
+        ):
             return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
         return super()._complete_failure(claim, message, deadline, transient=transient)
 
@@ -482,7 +486,7 @@ class ChannelResponder(MessageResponder):
         store = self._store
         snapshot = store.pg.get()
         if "catalog" not in snapshot:
-            if getattr(store.pg, "desk", None):
+            if interpret.mode() == "contextual" or getattr(store.pg, "desk", None):
                 return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
             return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
 

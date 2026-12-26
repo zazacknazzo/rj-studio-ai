@@ -88,10 +88,15 @@ def await_contact(row):
 
 def _commitment(items, policy=None):
     """Fold the original event timeline. A social reply never closes an obligation."""
+    if mode() == "contextual":
+        # Only the audited decision owns a generic callback. Staff changes are
+        # explicit actions on the task. Chat prose is not a delivery receipt.
+        request = (policy or {}).get("generic")
+        return ("request", request) if request else None
     event = None
     for line in sorted(items, key=lambda m: m["at"]):
         inbound = line["author"] == "Cliente"
-        if inbound and (policy is not None or mode() == "contextual"):
+        if inbound and policy is not None:
             continue
         text = _plain(line["text"])
         if inbound and (
@@ -139,18 +144,20 @@ def _return_action(action, preference):
     return action
 
 
+def _channel_stop(chat):
+    """Use the same channel control for new and already materialized tasks."""
+    return any(
+        is_waha_opt_out(line)
+        for m in chat["messages"]
+        if m["author"] == "Cliente"
+        for line in m["text"].splitlines()
+    )
+
+
 def _signals(person, chat, now, policy=None):
     """Only explicit requests and observed states. A quote by itself is not a reminder."""
     cid = person["id"]
-    if chat and (
-        chat.get("draft_revision")
-        or any(
-            is_waha_opt_out(line)
-            for m in chat["messages"]
-            if m["author"] == "Cliente"
-            for line in m["text"].splitlines()
-        )
-    ):
+    if chat and (chat.get("draft_revision") or _channel_stop(chat)):
         return
     if person.get("identityReview"):
         yield _new(
@@ -223,7 +230,9 @@ def _signals(person, chat, now, policy=None):
         promise = kind == "promise"
         represented = any(lead.get("callbackAt") == origin["at"] for lead in person["leads"])
         base = datetime.fromtimestamp(origin["at"] / 1000, now.tzinfo).date()
-        scheduled = origin.get("due") or _day(_plain(origin["text"]), base)
+        scheduled = origin.get("due")
+        if not scheduled and mode() != "contextual":
+            scheduled = _day(_plain(origin["text"]), base)
         # A later human confirmation of the same named obligation is one
         # task. Different dates, subjects and unspecified promises stay distinct.
         if promise and scheduled:
@@ -409,12 +418,10 @@ def _sync(db, people, chats, now, *, capture=False):
             and not p.get("identityReview")
         ):
             policy = crm_turn.policy(policies, p)
-            if policy and policy.get("pending") and row["kind"] == "review":
+            opted_out = _channel_stop(chat)
+            if not opted_out and policy and policy.get("pending") and row["kind"] == "review":
                 continue
             event = _commitment(chat["messages"], policy)
-            opted_out = any(
-                is_waha_opt_out(m["text"]) for m in chat["messages"] if m["author"] == "Cliente"
-            )
             if not opted_out and event and event[0] in ("done", "cancel"):
                 row["status"] = "done" if event[0] == "done" else "cancelled"
                 _save(

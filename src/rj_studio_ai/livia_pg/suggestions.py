@@ -11,7 +11,7 @@ from rj_studio_ai.grounding import finalize_reply
 from rj_studio_ai.livia_persona import institution
 from rj_studio_ai.ycloud_policy import logical_identity
 
-from . import inbox, pilot, recovery
+from . import inbox, interpret, pilot, recovery
 
 
 class Request(BaseModel):
@@ -144,6 +144,9 @@ def _source(store, db, row, data, key):
 
 
 def draft(state, message, identity, *, expired, remote, snapshot, current, revision):
+    # Legacy single-model drafts have no contextual review or hold signal.
+    if "catalog" not in snapshot and interpret.mode() == "contextual":
+        return None
     store = state.store
     context = state.suggestion_context.build(
         inbound_message_id=identity, current_body=message.body, lock_timeout=3

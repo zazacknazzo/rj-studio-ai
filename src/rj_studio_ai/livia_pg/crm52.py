@@ -102,7 +102,8 @@ O registro de retorno autorizado cria uma pendência, sem garantia de envio.
 requires_staff indica uma oportunidade controlada pela equipe. A assistente
 não pode alterar o retorno dessa oportunidade nem afirmar que o registrou.
 condition guarda somente condição impeditiva pendente.
-query para cada serviço consultado, interest ou choose para os desejados. Na troca,
+query identifica uma consulta. Sobre item já reservado, não abre nova oportunidade.
+Use interest ou choose para nova demanda, inclusive do mesmo serviço. Na troca,
 withdraw só do que saiu, replace do novo. objection só se ela objetou ao preço.
 callback só se pediu contato para si agora, com when no formato AAAA-MM-DD local
 para o dia entendido. Uma atualização autorizada de retorno inclui o dia e serviço
@@ -254,30 +255,40 @@ def _superseded_variants(current, grouped):
 
 
 def _commercial_events(db, batch, row, events):
-    """A search to move one existing visit is not new demand for its services."""
+    """An inquiry does not reopen a booked item. New demand is an author's decision."""
     job = (row.get("reading") or {}).get("agenda") or {}
-    if job.get("op") != "slots" or not job.get("visit") or job.get("subject") != "self":
+    search = job.get("op") == "slots" and job.get("subject") == "self"
+    target = job.get("visit") if search else None
+    if not target and not any(e.kind == "query" and e.subject == "self" for e in events):
         return events
     from .agenda52 import _ref
 
-    # Resolve the visit even when the caller omitted the composition or the
-    # search found no alternatives. A different service can still open a lead.
+    # A new slot search is explicit demand for its composition. A move can only
+    # reference the exact visit. Never choose among multiple future visits.
+    fresh = set(job.get("services", [])) if search and not target else set()
+    reserved, moving = set(), set()
     for (visit,) in db.execute(
         """SELECT body FROM agenda_records WHERE kind='visits' AND body->>'customer'=?
         AND coalesce(body->>'sender',body->>'customer')=body->>'customer'
-        AND body->>'status' IN ('booked','pending','confirmed')""",
-        (batch.customer,),
+        AND body->>'status' IN ('booked','pending','confirmed')
+        AND (body->>'day',(body->>'start')::int) > (?,?)""",
+        (batch.customer, batch.now.date().isoformat(), batch.now.hour * 60 + batch.now.minute),
     ):
-        if _ref(visit) != job["visit"]:
-            continue
         linked = {item["service"] for item in visit["items"]}
         linked.update(key.partition(":")[0] for key in tuple(linked))
-        return [
-            e
-            for e in events
-            if e.kind not in {"query", "interest", "choose", "replace"} or e.service not in linked
-        ]
-    return events
+        reserved.update(linked)
+        if target and _ref(visit) == target:
+            moving.update(linked)
+    inquiries = reserved - fresh
+    return [
+        e
+        for e in events
+        if e.subject != "self"
+        or not (
+            (e.kind == "query" and e.service in inquiries)
+            or (e.kind in {"interest", "choose", "replace"} and e.service in moving)
+        )
+    ]
 
 
 def _commercial(db, batch, services, events, *, approved, contact, booked):
@@ -519,7 +530,7 @@ def _fact(db, batch, event, definitions, services, *, sourced=False):
             field_version=f["version"],
             allowed=f["use"],
         )
-    if value not in event.quote and not sourced:
+    if not sourced and (event.value_source not in {None, "customer"} or value not in event.quote):
         return
     if event.kind == "episode":
         matches = db.execute(
@@ -602,7 +613,7 @@ def _revocations(db, batch, events, row, vote, services):
     return keys if projected <= keys else None
 
 
-def _memory(db, inbound, batch, events, *, sourced=(), revocations=()):
+def _memory(db, inbound, batch, events, *, sourced=(), revocations=(), writable=()):
     """Keep consent, tombstones, timing and manual overrides authoritative."""
     from . import crm, memory
 
@@ -619,7 +630,7 @@ def _memory(db, inbound, batch, events, *, sourced=(), revocations=()):
     if not accepted or accepted[0] == "late":
         return 0
     memory._purge(db, customer)
-    definitions = {f["id"]: f for f in crm.fields(db)}
+    definitions = {f["id"]: f for f in crm.fields(db) if f["id"] in writable}
     services = crm.active_services(db, customer)
     overrides = crm.overrides(db, customer)
     changes = defaultdict(list)
@@ -884,6 +895,14 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
                 status="review", final=None, effects_denied=True, validation="removal_unverified"
             )
             approved = False
+    # A configured ID alone grants nothing. Bind positive writes to the same
+    # visible projection as removals, before commercial effects can change it.
+    writable = set()
+    updates = {k for k, v in (row.get("field_updates") or {}).items() if v is not None}
+    if approved and (updates or any(e.kind == "field" for e in events)):
+        writable = {f["id"] for f in _context(db, batch).get("fields", []) if f["fill"]}
+        if not updates <= writable:
+            raise _MissingField
     if approved and complete and row.get("quoted_for") == "self" and row.get("quote"):
         # The author scopes the comparison once. Do not require another list of
         # the same items in CRM events. Only actually communicated groups count.
@@ -952,6 +971,15 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
     outcome = _commercial(
         db, batch, services, commercial, approved=approved, contact=contact, booked=booked
     )
+    if complete and row["status"] == "review" and row.get("internal_question"):
+        from . import team_review
+
+        if team_review.independent(events, row):
+            question = team_review.scope(events, {"service:" + k: v for k, v in services.items()})
+            if question == row["internal_question"]:
+                outcome["consultation"] = team_review.ask(
+                    db, batch, inbound, question, store.profile.version
+                )
     if approved:
         if row.get("consultation"):
             from .team_review import ask
@@ -1011,7 +1039,13 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
                 outcome.update(memory_changes=0, preference_pending=True)
         else:
             outcome["memory_changes"] = _memory(
-                db, inbound, batch, events, sourced=sourced, revocations=revocations
+                db,
+                inbound,
+                batch,
+                events,
+                sourced=sourced,
+                revocations=revocations,
+                writable=writable,
             )
         if row.get("field_updates"):
             row["field_customer"] = batch.customer

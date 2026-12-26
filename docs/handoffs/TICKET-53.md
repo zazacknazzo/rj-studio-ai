@@ -376,3 +376,50 @@ Não confundir a repetição de um aceite com a repetição de uma jornada.
     PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_luna* tests/test_eval53.py
     LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py
     LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py
+
+## CP16 · D33, controle da pergunta e entrada da equipe
+
+Conferi origem e cópia no CP15 558bea76188b9822aa0b8cacaf4ad626f84423ee,
+0/0. [CI anterior](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51900435754).
+Mac no CP15 com quatro acessos testados, 8 visitas e zero mensagens e tokens
+pessoais. Naquela revisão, 167 testes na seleção PG em 622,39 s e 11 no
+navegador em 210,35 s. [L](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085257982)
+concluiu os dois casos com Lunas reais. Interrompi
+[N](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085258249)
+e [M](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085258509)
+ao receber a nova orientação. Os resultados parciais não aprovam a candidata.
+
+Reli a #53 e a [direção no PR](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085108131).
+Na main, D33 em 3736577 e roteiro da equipe em 3b8b4d3.
+[Decisões e reversão](../decisions/0049-recepcao.md) · [Prova contextual](../evidence/53/contexto.md)
+· [Entrada manual](../evidence/53/manual.md). A iniciativa de encerrar um
+retorno deixa de vir da prosa da equipe. Uma pergunta com autorização
+independente pode persistir com a fala retida. A correção do orçamento,
+a visita e um interesse comercial novo têm vínculos separados. A avaliação
+de risco pelo sentido da conversa ainda pode falhar nos dois modelos.
+
+No desenvolvimento, 45 casos de contexto em 120,24 s com PG. Depois, mais
+quatro contraprovas de escala mista reproduzidas e corrigidas. A seleção
+rápida passou em 366 casos, com 89 exclusões PG ou workerd. As 18 provas
+de data e as duas de entrada da equipe passaram separadamente. As provas
+dos revisores têm sobreposição. Ruff, formato e diff conferidos. Executar
+outra vez no SHA publicado antes do parecer.
+
+Uso reconciliado até a pausa, 821 chamadas, reserva de R$ 85,751808 e
+estimativa de R$ 4,791744. Com 40 chamadas já usadas da extensão de 240,
+restam no máximo 200 pela D32. Não renovar automaticamente. Antes de
+alterar, o revisor reservou dois novos manifestos privados
+
+- Q · regressões, 40 chamadas · f1f4e78c1ac488db72f52b8b6eaad64454c802680b65b720913507075e5251f7
+- P · inédita, sete pares com uma repetição, 160 chamadas · 7c8ae25ebcebe03d8c6e8cedd29ff8931313f2b0e68b226b4c1a971774b2b7c4
+
+Preservar D da #52 e toda a verba pessoal. Conferir contagem, controle
+038656e, revisão instalada e CI. Relatar no PR as repetições, efeitos por
+objetivo e os três pareceres, sem trocar a revisão por um fecho documental.
+Votação do proprietário e da recepção continua separada do parecer técnico.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna*53.py tests/test_eval53.py
+    LIVIA_PG_TEST=1 LIVIA_BROWSER53=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra checks/livia/browser53*.py

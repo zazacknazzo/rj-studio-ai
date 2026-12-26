@@ -6,6 +6,14 @@ ensaio, resultados de CI e pareceres posteriores ao congelamento ficam no
 PR para preservar a revisão avaliada. Use as galerias privadas antes de ler
 os diagnósticos. Não houve aceite humano de naturalidade.
 
+## Revisão D33
+
+[Prova de contexto e efeitos](contexto.md) · [Entrada e entrega](fronteiras.md)
+· [CRM e tarefas](consumidores.md) · [Inicialização manual](manual.md).
+Para o resultado com os modelos reais e a CI da revisão instalada, consultar
+o PR após os votos. A [extensão](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085258509)
+interrompida durante a revisão não conta como avaliação inédita concluída.
+
 ## Como distinguir as provas
 
 - As provas abaixo exercitam o produto em banco descartável. Nas provas
