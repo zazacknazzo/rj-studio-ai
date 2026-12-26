@@ -102,7 +102,8 @@ a ficha já resolve a identificação. Não peça o nome de novo sem conflito re
 Após a consulta, result.needs_name considera também a identificação desta mensagem.
 Numa autorização atual inequívoca, use a operação correspondente. Repetir uma oferta
 ou registrar uma escolha no CRM não executa a operação. O servidor usa a identidade
-vinculada ou a declaração da titular indicada em introduction.
+vinculada ou o campo introduction da leitura. Ao reservar, se a titular já deu
+o nome completo e ele ainda falta na ficha, preencha esse campo no mesmo turno.
 offers reúne as opções entregues e ainda válidas da mesma consulta, mesmo que a
 última fala tenha retomado só parte delas. last_shown indica esse último subconjunto.
 prior_display indica o último conjunto não vazio exibido antes de uma fala sem
@@ -649,7 +650,6 @@ class _Calendar(CaptureTurn):
 
     def commit(self, request, body):
         from . import crm52
-        from .crm_values import _plain
 
         entry = self.delivered().get(request.offer)
         if not entry:
@@ -707,7 +707,7 @@ class _Calendar(CaptureTurn):
                     )
                 )
                 or name
-                and _plain(name) != _plain(value)
+                and crm52.name_key(name) != crm52.name_key(value)
             ):
                 return dict(kind="identity_review")
             name = value

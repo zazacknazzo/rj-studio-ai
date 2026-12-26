@@ -41,6 +41,14 @@ def protect(store, inbound, result):
             "effects_denied": bool(result.get("effects_denied")),
             "proof": proof.get("kind"),
             "completed": proof.get("completed"),
+            "identity": {
+                "on_file": result.get("identity_on_file"),
+                "source": result.get("identity_source"),
+                "bound_to_action": bool(plan.get("name")),
+                "reconciled": result.get("identity_reconciled"),
+                "refused": result.get("failure") in {"name_origin", "identity_conflict"}
+                or result.get("validation") in {"identity_unverified", "identity_review"},
+            },
         }
         for stage in ("audit", "reaudit"):
             vote = result.get(stage) or {}
