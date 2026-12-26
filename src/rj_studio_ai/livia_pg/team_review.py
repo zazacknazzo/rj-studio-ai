@@ -9,7 +9,8 @@ from .agenda_rules import require
 GUIDE = """
 Em um serviço sob avaliação, para uma decisão pontual da equipe autorizada pela titular,
 use o evento consultation
-com service e em value a pergunta técnica objetiva, sem dados privados.
+com service e em value a pergunta completa, com as restrições que a equipe
+precisa considerar na decisão, sem dados privados.
 O destino é a fila interna da gerência. O registro não comprova recebimento pela
 profissional. pending_consultation identifica a pergunta aberta. Desistência do
 serviço (withdraw) retira a pergunta correspondente. Não é cancelamento de visita.

@@ -302,3 +302,33 @@ A perda de escopo, versão ou prova invalida o uso. Para recuar, suspender
 o automático, conciliar saídas e voltar ao manual com o mesmo diário.
 Preservar os recibos e consumos. A versão anterior ignora a impressão.
 [Provas e limites](../evidence/53/contexto.md).
+
+### CP18 · origem, tempo e resultado da ferramenta
+
+[R](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8096779388)
+e [P](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8096903647)
+mostraram que o contrato deixava estados anteriores disponíveis como
+se ainda fossem atuais. Escolhemos atualizar a visão das ferramentas.
+
+- A identidade pode referenciar uma apresentação na conversa autorizada.
+  A declaração conserva o instante da origem e a janela de 24 horas.
+  O servidor vincula o nome ao pedido em memória privada após o voto
+  factual. O aceite permanece ligado à entrada atual e à oferta entregue.
+- A ordem das parcelas na mensagem tem prova separada da composição.
+  Evitamos permutar valores automaticamente ou exigir repetir o preço
+  para calcular um saldo. Uma referência histórica não abre uma venda.
+- Uma recusa de gravação invalida a fala anterior ao resultado. A nova
+  resposta requer conferência específica. Alternativa rejeitada, procurar
+  verbos de confirmação ou de correção na mensagem. O custo é uma possível
+  continuação até o teto de quatro chamadas, sem outro modelo ou operação.
+  Uma disputa de vaga retira as ofertas anteriores da disponibilidade
+  apresentada. A decisão profissional selecionada informa o estado atual.
+- A janela de decisão apresenta o contexto já autorizado à responsável.
+  A equipe pode conferir uma restrição ausente do resumo sem duplicar
+  histórico, dados de contato ou orçamento em campos auxiliares.
+
+Nenhum esquema novo. O histórico conserva versões anteriores. Para recuar,
+suspender respostas automáticas, conciliar gravações e envios, manter
+recibos e consumos e operar a agenda manual após validar permissões.
+O CP17 reproduziu uma confirmação falsa e não deve ser reativado para
+atendimento automático. [Evidências](../evidence/53/revisao-final.md).

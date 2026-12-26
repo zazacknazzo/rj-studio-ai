@@ -229,3 +229,132 @@ def test_difference_is_also_bound_to_historical_scope():
     vote_data["historical_only"] = True
     assert not dialogue.price_error("R$ 9,20", [], {"prices"}, vote_data, evidence)
     assert dialogue.price_error("R$ 9,19", [], {"prices"}, vote_data, evidence)
+
+
+@pytest.mark.parametrize("clear", [True, False, None])
+def test_rejected_update_requires_an_answer_after_the_result_and_a_specific_vote(clear):
+    from test_luna_evidence53 import WEIGHT, measurement
+    from test_luna_review52 import FACTS, data
+
+    original = "Certo, o peso passou para 180 g."
+    text = "Corrige pra 180."
+    plan = reading(original, events=[measurement("180")], intake=None)
+    check = vote("customer", "field_unverified", claims=[("continuity", "customer")])
+    fresh = "Ainda está 80 g na ficha. Qual é a unidade dos 180?"
+    row, calls = run(
+        plan,
+        check,
+        message=text,
+        intake=True,
+        facts=dict(FACTS, care_context=dict(fields=[dict(WEIGHT, value="80", unit="g")])),
+        repair=answer(fresh if clear else original),
+        again=dict(check, refusals_respected=clear),
+    )
+    assert len(calls) == 4 and data(calls["audit"])["phase"] == "plan"
+    assert "refusals_respected" in calls["reaudit"]["text"]["format"]["schema"]["required"]
+    assert original not in str(data(calls["correction"]))
+    assert row["final"] == (fresh if clear else None)
+    assert not row.get("field_updates")
+
+
+@pytest.mark.parametrize(
+    "parts,ok",
+    [
+        ([1, 0], True),
+        ([0, 1], False),
+        ([0, 0], False),
+        ([1], False),
+        ([0, 2], False),
+        (None, False),
+    ],
+)
+def test_price_display_order_is_verified_without_moving_services(parts, ok):
+    from test_luna_review52 import FACTS, service
+
+    facts = FACTS | {"service:solo": service("solo", "Outro", 4200)}
+    phrase = (
+        "Com R$ 155, a coloração de R$ 137 e o design de R$ 63 juntos "
+        "saem por R$ 200. Outro custa R$ 42."
+    )
+    plan = reading(phrase, groups=[["iris", "verb"], ["solo"]])
+    ballot = vote(
+        "customer",
+        "prices",
+        claims=[("price", "prices")],
+        quoted=[0, 1],
+        budget=dict(
+            roles=["limit", "price", "price", "price", "price"],
+            reference="customer",
+            limit_cents=15500,
+        ),
+        part_order=[dict(group=0, parts=parts)] if parts is not None else None,
+    )
+    row, _ = run(
+        plan, ballot, repair=answer(phrase), again=ballot, facts=facts, message="Tenho 155 reais."
+    )
+    assert bool(row["final"]) is ok, row
+    if ok:
+        assert [p["unit"] for p in row["quote"][0]["items"]] == [6300, 13700]
+        assert [q["total"] for q in row["quote"]] == [20000, 4200]
+    else:
+        assert not row.get("quote")
+
+
+@pytest.mark.parametrize(
+    "hours,duplicate,allowed", [(2, False, True), (25, False, False), (1, True, False)]
+)
+def test_reference_cannot_renew_the_age_of_a_provisional_name(hours, duplicate, allowed):
+    from datetime import UTC, datetime, timedelta
+
+    from rj_studio_ai.livia_pg import crm52
+
+    display = "Júlia Morais"
+    stamp = (datetime.now(UTC) - timedelta(hours=hours)).strftime(crm52._STAMP)
+    timeline = {"h0": stamp, "h1": stamp if duplicate else None}
+    source = {"h0": dict(role="user", content=display)}
+    value = crm52.Event(
+        kind="introduction",
+        subject="self",
+        quote="Agende.",
+        value=display,
+        field=None,
+        condition=None,
+        when=None,
+        service=None,
+        value_source="h0",
+    )
+    if allowed:
+        proof = dialogue.identity_reference([value], source, timeline, "UTC")
+        assert crm52.named(value, proof)
+        assert datetime.fromisoformat(proof["declared_at"]).strftime(crm52._STAMP) == stamp
+    else:
+        with pytest.raises(ValueError, match="name_origin"):
+            dialogue.identity_reference([value], source, timeline, "UTC")
+
+
+def test_continuation_gets_the_current_status_of_a_staff_reply():
+    from test_luna_evidence53 import measurement
+    from test_luna_review52 import FACTS, data
+
+    reply = "A equipe estimou R$ 318,50, sujeito à avaliação presencial."
+    approved = dict(service="iris", question="É possível?", answer="Após avaliação.", cents=31850)
+    plan = reading(
+        "",
+        intake=None,
+        groups=[["iris"]],
+        events=[measurement(None, field=None, kind="use_decision", service="iris")],
+    )
+    row, wires = run(
+        plan,
+        vote("customer", "human_decision"),
+        facts=dict(FACTS, human_decision=approved),
+        intake=True,
+        repair=answer(reply),
+        again=vote("human_decision", "prices", claims=[("price", "prices")]),
+    )
+    assert row["final"] == reply
+    for stage in ("audit", "correction", "reaudit"):
+        info = data(wires[stage])
+        assert info["human_decision"]["status"] == "answered" and "pending_consultation" not in info
+        assert info["human_decision"]["answer"] == approved["answer"]
+    assert row["quote"][0]["total"] == 31850

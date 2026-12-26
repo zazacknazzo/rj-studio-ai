@@ -23,7 +23,7 @@ fresh = isolated
 pytestmark = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="disposable PG only")
 
 
-@pytest.mark.parametrize("compare", [False, True])
+@pytest.mark.parametrize("compare", [False, True, "balance"])
 def test_estimate_requires_delivery_and_the_original_authority(fresh, monkeypatch, compare):
     monkeypatch.syspath_prepend(str(Path("checks/livia").resolve()))
     from catalog52 import configure
@@ -99,6 +99,10 @@ def test_estimate_requires_delivery_and_the_original_authority(fresh, monkeypatc
                 quoted=[0, 1],
                 budget=dict(roles=["price", "balance", "price"], limit_cents=40000, reference="h0"),
             )
+            if compare == "balance":
+                pair.plan["message"] = "Sobrariam R$ 30,50. O corte avulso custa R$ 95."
+                pair.override[2]["quoted"] = [1]
+                pair.override[2]["budget"]["roles"] = ["balance", "price"]
         _, answer = d.send(follow, ref)
         assert answer == pair.plan["message"] and len(accepted(d)) == 3
         batch, inbound, args = capture[-1]

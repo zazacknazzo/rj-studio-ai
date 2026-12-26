@@ -650,6 +650,50 @@
 .care-lookup {
   margin-bottom: 12px;
 }
+#care-task-form {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.care-review-context {
+  position: relative;
+  min-width: 0;
+  overflow-y: auto;
+  max-height: clamp(150px, 32dvh, 270px);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  padding: 12px;
+  background: #f6f8f6;
+  font: 500 15px/1.45 var(--font);
+}
+.care-review-context:focus-visible {
+  outline: 2px solid var(--pine);
+  outline-offset: 2px;
+}
+.care-review-context h3 {
+  font-size: 14px;
+  margin: 0;
+}
+.care-review-message {
+  margin-top: 10px;
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--rule);
+}
+.care-review-message.from-client {
+  border-color: var(--pine);
+}
+.care-review-message b {
+  color: var(--pine);
+  font-size: 14px;
+}
+.care-review-message time {
+  font-size: 13px;
+  color: var(--muted);
+  margin-inline-start: 4px;
+}
+.care-review-message span {
+  display: block;
+  white-space: pre-wrap;
+}
 .care-timeline p {
   font-size: 14px;
   margin: 6px 0;

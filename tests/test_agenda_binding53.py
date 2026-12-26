@@ -211,3 +211,69 @@ def test_two_plausible_choices_no_selection_wrong_day_then_expired(tmp_path, exc
             assert not db.execute(
                 "SELECT 1 FROM agenda_receipts WHERE operation LIKE 'agenda:%'"
             ).fetchone()
+
+
+@pytest.mark.parametrize(
+    "outcome", ["approve", "denied", "uncertain", "partial", "assistant", "no_consent"]
+)
+def test_prior_self_identification_never_supplies_consent(tmp_path, monkeypatch, outcome):
+    from test_agenda52 import trace
+    from test_luna_review52 import reading, vote
+
+    root = tmp_path / "name"
+    with client(root) as c:
+        d = setup(c, root)
+        j = Journey(d, monkeypatch)
+        text = "Oi, aqui é Bela Freitas. Consegue pedicure amanhã antes das nove?"
+        first = j.send(
+            text,
+            "Bela Freitas, tenho às oito.",
+            job=request("slots", services=[FOOT], day=tomorrow(d), start="08:00"),
+            claims=[("availability", "result")],
+        )
+        (oid,) = first.row["shown"]
+        assert first.proof["needs_name"] and not d.agenda()["visits"]
+        pair = j.pair
+        pair.calls.clear()
+        pair.override.clear()
+        body = "Já pode agendar pra mim."
+        who = "Bela Freita" if outcome == "partial" else "Bela Freitas"
+        source = "h1" if outcome == "assistant" else "h0"
+        pair.plan = reading(
+            agenda=request(
+                "book",
+                services=[],
+                offer=oid,
+                consent=None if outcome == "no_consent" else "customer",
+            ),
+            refs=["customer", source],
+            events=[dict(event("introduction", body, value=who), value_source=source)],
+        )
+        pair.override[2] = vote(
+            "customer",
+            source,
+            "agenda",
+            identity_confirmed=outcome != "uncertain",
+            authorized=outcome != "denied",
+            issue="Não é a titular." if outcome == "denied" else None,
+        )
+        ok = outcome == "approve"
+        pair.reply = "Reservei para amanhã às oito." if ok else "Preciso conferir antes de agendar."
+        pair.override[4] = (
+            vote("customer", "result", claims=[("operation", "result")]) if ok else vote("customer")
+        )
+        _, reply = d.send(body, j.ref, hold=outcome in {"partial", "assistant"})
+        row = trace(d)[-1][0]
+        assert len(d.agenda()["visits"]) == int(ok), row
+        if outcome in {"assistant", "partial"}:
+            assert row["failure"] == "name_origin" and not reply
+        else:
+            assert pair.calls[1][1]["identity_reference"] == dict(source="h0", name="Bela Freitas")
+            assert reply == pair.reply
+        if ok:
+            visit = d.agenda()["visits"][0]
+            assert row["evidence"]["agenda_proof"]["saved"]["id"] == visit["id"]
+            (card,) = d.state()["queue"]["crm"]["customers"]
+            assert card["name"] == "Bela Freitas" and card["id"] == visit["customer"]
+        if outcome in {"uncertain", "denied"}:
+            assert row["effects_denied"] and "identity_reference" not in pair.calls[2][1]

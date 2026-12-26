@@ -809,7 +809,11 @@ def test_historical_field_evidence_must_belong_to_customer():
             history=[dict(role=role, content=value + " no primeiro")],
             facts=dict(FACTS, care_context={"fields": [dict(id="f1", type="number", fill=True)]}),
             message="Troque pelo primeiro valor.",
+            repair=answer("Pode confirmar o valor?"),
+            again=vote("field_unverified", refusals_respected=True),
         )
+        if not valid:
+            assert row["final"] == "Pode confirmar o valor?"
         assert bool(data(calls["audit"]).get("field_updates")) is valid
         assert bool(row.get("sourced_values")) is valid
         assert bool(row.get("field_updates")) is valid

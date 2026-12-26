@@ -5,7 +5,7 @@ No language inference in the store. Event and GUIDE also load without PostgreSQL
 
 from collections import defaultdict
 from contextlib import contextmanager
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
 from time import perf_counter
 from typing import Literal
@@ -113,7 +113,8 @@ Uma preferência não bloqueia o pedido e não agenda envio. Uma exigência que
 impeça contato sem garantia de horário fica em condition. Se incerto, use uncertain.
 Recusa ou iniciativa de procurar o salão
 é refuse, independente do interesse. service null para contato geral.
-introduction usa o nome completo declarado em value.
+introduction usa o nome completo declarado pela titular em value. Se a origem
+é anterior, value_source aponta a fala dela. A identificação não autoriza ações.
 Só registre em preference uma orientação duradoura expressa. Decisões circunstanciais,
 prioridades, hipóteses e orçamentos ficam no diálogo. Exceção em temporary, field para campo
 configurado. Use field = chave do assunto de care_context, nova chave breve ou ID do campo.
@@ -123,7 +124,7 @@ field e value=null. Isso desativa o uso na ficha, sem apagar a conversa original
 Em value copie o valor literal ou a opção configurada. value_source é a fala
 da própria cliente que contém o valor de ficha ou preferência (customer ou hN).
 Uma correção agora pode referir-se a um valor anterior. Não trate uma consulta
-à ficha como autorização de alteração. Para outros eventos use value_source null.
+à ficha como autorização de alteração. Para os demais eventos sem origem use value_source null.
 Para temporary, when limita a validade.
 revoke invalida o tópico, decline recusa coleta. episode exige serviço anterior realizado.
 Preserve a privacidade. Não memorize dados íntimos, sensíveis, hipóteses ou dados alheios.
@@ -456,20 +457,39 @@ def valid_name(value):
     )
 
 
-def _name(db, batch, events):
+def contains_name(text, value):
+    """Check a selected literal as a whole, without assigning it to a speaker."""
+    import re
+
+    return valid_name(value) and bool(re.search(r"(?<!\w)" + re.escape(value) + r"(?!\w)", text))
+
+
+def current_declaration(stamp):
+    """The CRM 24-hour window starts when the person actually spoke."""
+    now = datetime.now(UTC)
+    return stamp is not None and now - timedelta(hours=24) < stamp <= now
+
+
+def named(event, reference=None):
+    if event.kind != "introduction" or event.subject != "self" or event.condition is not None:
+        return False
+    if event.value_source in {None, "customer"}:
+        return contains_name(event.quote, event.value)
+    return bool(
+        reference
+        and valid_name(event.value)
+        and reference["source"] == event.value_source
+        and reference["name"] == event.value
+        and current_declaration(datetime.fromisoformat(reference["declared_at"]))
+    )
+
+
+def _name(db, batch, events, reference=None):
     """A signed primary contact can be labelled, never re-linked by utterance."""
     from . import crm
     from .crm_values import _plain
 
-    names = {
-        e.value.strip()
-        for e in events
-        if e.kind == "introduction"
-        and e.subject == "self"
-        and e.condition is None
-        and valid_name(e.value)
-        and e.value in e.quote
-    }
+    names = {e.value.strip() for e in events if named(e, reference)}
     if not names:
         return True
     current = db.execute(
@@ -488,7 +508,12 @@ def _name(db, batch, events):
         db.execute(
             """UPDATE crm_contacts SET name=?,declared_at=?,version=version+1
             WHERE id=? AND conversation=? AND name=''""",
-            (names.pop(), batch.now, batch.customer, batch.opaque),
+            (
+                names.pop(),
+                datetime.fromisoformat(reference["declared_at"]) if reference else batch.now,
+                batch.customer,
+                batch.opaque,
+            ),
         )
     return True
 
@@ -953,7 +978,7 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         if not team_review.withdraw(db, batch, inbound, row, events):
             row.update(status="superseded", final=None)
             return
-    if approved and not _name(db, batch, events):
+    if approved and not _name(db, batch, events, row.get("verified_introduction")):
         crm_turn.finish(db, inbound, dict(identity_review=True, pending=True))
         row.update(status="review", final=None)
         return

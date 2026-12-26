@@ -344,7 +344,7 @@ def test_measurement_without_numeric_proof_can_be_clarified(monkeypatch):
         facts=dict(FACTS, care_context=dict(fields=[dict(WEIGHT, unit="g")])),
         intake=True,
         repair=dict(message=clarification, shown=[]),
-        again=vote("customer", "field_unverified"),
+        again=vote("customer", "field_unverified", refusals_respected=True),
     )
     assert result["final"] == clarification and not result.get("field_updates")
     for stage in ("audit", "correction", "reaudit"):
@@ -416,7 +416,15 @@ def test_typed_measurement_inside_a_selected_description(monkeypatch, proposal, 
     unit = "cm" if proposal.startswith("42 ") else "g"
     facts = dict(FACTS, care_context=dict(fields=[dict(WEIGHT, unit=unit)]))
     plan = reading("Certo.", events=[measurement(proposal)], intake=None)
-    row, wires = run(plan, vote("customer"), facts=facts, message=source, intake=True)
+    row, wires = run(
+        plan,
+        vote("customer"),
+        facts=facts,
+        message=source,
+        intake=True,
+        repair=dict(message="Pode conferir a medida?", shown=[]),
+        again=vote("customer", "field_unverified", refusals_respected=True),
+    )
     assert bool(row.get("field_updates")) == accepted
     if accepted:
         assert row["field_updates"] == {"f1": proposal.split()[0]}

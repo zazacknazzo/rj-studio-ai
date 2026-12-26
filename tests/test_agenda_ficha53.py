@@ -111,6 +111,7 @@ def test_measurement_quote_keeps_only_the_scalar_after_clarification(tmp_path, m
         pair.plan = plan("48,5", "Guardei.")
         pair.override[2] = vote("customer", "field_unverified", issue="Sem comprovação.")
         pair.reply = "Você pode confirmar o peso em algarismos, com a unidade?"
+        pair.override[4] = vote("field_unverified", refusals_respected=True)
         ref, reply = d.send(msg)
         assert reply == pair.reply and not d.post("inspection", conversation=ref)["memory"]
         assert pair.calls[2][1]["field_unverified"][0]["writable"]
@@ -127,3 +128,71 @@ def test_measurement_quote_keeps_only_the_scalar_after_clarification(tmp_path, m
             assert db.execute(
                 "SELECT value FROM care_memory WHERE topic=? AND allowed", (key,)
             ).fetchall() == [("48,5",)]
+
+
+@pytest.mark.parametrize("assurance", [True, False, None])
+def test_false_correction_is_discarded_and_memory_keeps_the_complete_last_value(
+    tmp_path, monkeypatch, assurance
+):
+    from test_agenda52 import event, setup, trace
+    from test_agenda_interruption53 import Pair, accepted
+    from test_agenda_pg import client
+    from test_luna_review52 import reading, vote
+
+    root = tmp_path / "field_result"
+    pair = Pair(monkeypatch)
+    with client(root) as c:
+        d = setup(c, root)
+        key = field(d, "Peso", "number", unit="g")
+        first = "Eu uso 80 g e minha amiga usa 180 g. Anote só o meu."
+        pair.plan = reading(
+            "Registrei seus 80 g.",
+            agenda=None,
+            events=[dict(event("field", first, value="80"), field=key)],
+        )
+        pair.override[2] = vote(
+            "customer", "field_updates", claims=[("operation", "field_updates")]
+        )
+        ref, reply = d.send(first)
+        assert reply == pair.plan["message"]
+        pair.calls.clear()
+        message = "O meu também é 180, corrige?"
+        draft = "Corrigi para 180 g."
+        pair.plan = reading(
+            draft,
+            agenda=None,
+            events=[dict(event("field", message, value="180"), field=key, value_source="customer")],
+        )
+        permissive = vote("customer", "field_unverified", claims=[("continuity", "customer")])
+        pair.override[2] = permissive
+        pair.reply = "Você quis dizer 180 g?" if assurance else "Atualizei o cadastro para 180 g."
+        pair.override[4] = dict(permissive, refusals_respected=assurance)
+        _, delivered = d.send(message, ref, hold=not assurance)
+        assert delivered == (pair.reply if assurance else None)
+        assert len(pair.calls) == 4
+        assert all(draft not in str(payload) for _, payload, _ in pair.calls[1:])
+        assert pair.calls[3][1]["proposal"]["message"] == pair.reply
+        if not assurance:
+            assert (pair.reply,) not in accepted(d)
+        assert not trace(d)[-1][0].get("field_updates")
+        assert d.post("inspection", conversation=ref)["memory"] == {key: "80"}
+        assert not d.agenda()["visits"] and (draft,) not in accepted(d)
+        if not assurance:
+            return
+        pair.calls.clear()
+        pair.override.clear()
+        current = "Sim, pode trocar para 180 g."
+        pair.plan = reading(
+            "Agora estão registrados 180 g.",
+            agenda=None,
+            events=[dict(event("field", current, value="180"), field=key)],
+        )
+        pair.override[2] = vote(
+            "customer", "field_updates", claims=[("operation", "field_updates")]
+        )
+        assert d.send(current, ref)[1] == pair.plan["message"]
+        assert d.post("inspection", conversation=ref)["memory"] == {key: "180"}
+        with d.store._connect() as db:
+            assert db.execute(
+                "SELECT value FROM care_memory WHERE topic=? AND allowed", (key,)
+            ).fetchall() == [("180",)]

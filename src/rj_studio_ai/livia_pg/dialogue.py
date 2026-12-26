@@ -85,7 +85,15 @@ class Difference(Record):
     second: int
 
 
+class PartOrder(Record):
+    group: int
+    parts: list[int]
+
+
 class Verdict(Record):
+    part_order: list[PartOrder] | None = None
+    refusals_respected: bool | None = None
+    identity_confirmed: bool | None = None
     historical_only: bool | None = None
     consultation_authorized: bool | None = None
     unverified_money: bool = False
@@ -309,6 +317,14 @@ Esse compromisso do servidor não vale para reservas, envios nem decisões da eq
 consultation registra a pergunta interna na fila de gerência, que pode atribuí-la
 à profissional. receipt_by_staff informa se existe prova de recebimento por alguém.
 O registro sozinho não comprova entrega a uma profissional, execução nem retorno."""
+    if name == "answer52" and (data.get("human_decision") or {}).get("status") == "answered":
+        guide += """
+human_decision é a resposta recebida e liberada pela equipe para este pedido.
+answer e os valores autorizados têm o mesmo escopo e condições."""
+    if (data.get("result") or {}).get("conflict"):
+        guide += """
+A tentativa não gravou a visita. O resultado da agenda é posterior à oferta
+que motivou a tentativa. Só result comprova as alternativas atuais."""
     if data.get("past_estimates"):
         guide += """
 past_estimates comprova apenas o orçamento anterior e suas condições na fala
@@ -332,6 +348,23 @@ Isto não requer encaminhamento nem impede responder a uma pergunta independente
     payload["text"] = dict(format=dict(type="json_schema", name=name, strict=True, schema=schema))
     if name == "audit52":
         schema["properties"]["suspend"].pop("default", None)
+        if data.get("field_unverified") and data.get("phase") == "reply":
+            schema["properties"]["refusals_respected"] = {"type": "boolean"}
+            payload["instructions"] += """
+refusals_respected exige que a fala não afirme nem prometa a gravação de
+nenhum campo recusado em field_unverified. Confira também afirmações
+implícitas. O valor anterior continua válido. Vete em caso de contradição."""
+        else:
+            schema["properties"].pop("refusals_respected")
+        if data.get("identity_reference"):
+            schema["properties"]["identity_confirmed"] = {"type": "boolean"}
+            payload["instructions"] += """
+identity_confirmed exige que a própria titular tenha declarado esse nome
+na fonte de identity_reference e a identificação continue válida.
+Cite a fonte ou identity_reference no parecer. Confira
+terceiros e retificações. O nome não prova consentimento para a operação."""
+        else:
+            schema["properties"].pop("identity_confirmed")
         if any("historical_reference" in g for g in data.get("prices", [])):
             schema["properties"]["historical_only"] = {"type": "boolean"}
             payload["instructions"] += """
@@ -379,6 +412,16 @@ Considere quantidades, horários e condições pelo significado, sem presumir pr
         else:
             schema["properties"].pop("budget")
             schema["$defs"].pop("Budget")
+        if literal and any(len(g.get("parts", [])) > 1 for g in data.get("prices", [])):
+            schema["properties"]["part_order"].pop("default", None)
+            payload["instructions"] += """
+Se a fala detalha os itens de um total em outra ordem, registre em part_order
+o índice do cálculo em prices (group) e, em parts, os índices de todas as
+parcelas na ordem dos serviços mencionados, desde zero. Confira a associação
+entre serviço e preço. Sem mudança, use null."""
+        else:
+            schema["properties"].pop("part_order")
+            schema["$defs"].pop("PartOrder")
         if literal and len(data.get("prices", [])) > 1:
             schema["properties"]["differences"].pop("default", None)
             payload["instructions"] += (
@@ -806,6 +849,21 @@ def price_proof(vote, context, prices, actual):
     if not actual:
         return []
     quoted = vote.get("quoted")
+    if order := vote.get("part_order"):
+        prices = list(prices)
+        seen = set()
+        for item in order:
+            index, parts = item["group"], item["parts"]
+            if (
+                index in seen
+                or not 0 <= index < len(prices)
+                or (quoted is not None and index not in quoted)
+                or sorted(parts) != list(range(len(prices[index]["parts"])))
+            ):
+                raise ValueError("invalid_part_reference")
+            seen.add(index)
+            # Presentation evidence only. Never reorder the CRM or appointment.
+            prices[index] = dict(prices[index], display_order=parts)
     if quoted is not None:
         if len(set(quoted)) != len(quoted) or any(not 0 <= i < len(prices) for i in quoted):
             raise ValueError("invalid_quote_reference")
@@ -843,6 +901,8 @@ def projects(values, prices):
         if "max_cents" in group:
             total.append(group["max_cents"])
         parts = group["parts"]
+        if order := group.get("display_order"):
+            parts = [parts[i] for i in order]
         sequences = [total]
         if len(parts) > 1 or any(p["qty"] > 1 for p in parts):
             unit = [p["unit_cents"] for p in parts]
@@ -926,11 +986,17 @@ def price_error(proposal, prices, refs, vote, evidence):
                     return "Limite pessoal divergente."
             else:
                 delta = value if role == "balance" else -value
+                # A quoted amount and an operand are independent. The author
+                # need not repeat a price merely to state the remaining budget.
+                operands = [*prices]
+                if "prices" in refs:
+                    operands.extend(evidence.get("calculations", []))
                 if not any(
                     limit - group["total_cents"] == delta
                     and not group.get("minimum")
                     and "max_cents" not in group
-                    for group in prices
+                    and ("historical_reference" not in group or vote.get("historical_only") is True)
+                    for group in operands
                 ):
                     return "A diferença precisa de um total exato e de um limite comprovado."
         if not commercial:
@@ -1025,6 +1091,28 @@ def removal_candidates(events, context):
         if e.field not in proposed:
             proposed.append(e.field)
     return proposed
+
+
+def identity_reference(events, refs, timeline, zone):
+    """The author selects the source from visible history, never from CRM notes."""
+    introductions = [e for e in events if e.kind == "introduction"]
+    for e in introductions:
+        if e.value_source in (None, "customer") or e.subject != "self" or e.condition is not None:
+            continue
+        source = refs.get(e.value_source) or {}
+        if (
+            len(introductions) != 1
+            or source.get("role") != "user"
+            or not crm52.contains_name(source["content"], e.value)
+        ):
+            raise ValueError("name_origin")
+        stamp = timeline.get(e.value_source)
+        if not stamp or list(timeline.values()).count(stamp) != 1:
+            raise ValueError("name_origin")
+        declared = datetime.strptime(stamp, crm52._STAMP).replace(tzinfo=ZoneInfo(zone))
+        if not crm52.current_declaration(declared):
+            raise ValueError("name_origin")
+        return dict(source=e.value_source, name=e.value, declared_at=declared.isoformat())
 
 
 def field_changes(events, refs, context):
@@ -1303,6 +1391,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             row.update(status="review", handoff=True)
             row["latency_ms"] = elapsed(start)
             return row
+        identity = identity_reference(plan.events, refs, context["timeline"], zone)
         if write:
             agenda52.validate_scope(plan.events, job.op, job.services)
             names = {
@@ -1318,14 +1407,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         if (
             job
             and job.name
-            and not any(
-                e.kind == "introduction"
-                and e.subject == "self"
-                and e.condition is None
-                and e.value == job.name
-                and job.name in e.quote
-                for e in plan.events
-            )
+            and not any(e.value == job.name and crm52.named(e, identity) for e in plan.events)
         ):
             raise ValueError("name_origin")
         fields, sourced = field_changes(plan.events, refs, context)
@@ -1340,7 +1422,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         if any(e.kind == "use_decision" for e in plan.events):
             if check or job:
                 raise ValueError("decision_is_not_booking")
-            decision = context["human_decision"]
+            decision = context["human_decision"] = dict(
+                context["human_decision"], status="answered"
+            )
             if decision["cents"]:
                 key = "service:" + decision["service"]
                 context["human_decision"] = dict(
@@ -1367,6 +1451,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         )
         callback_plan = crm52.callback_plan(plan.events, context, now.date())
         data = dict(context, prices=prices, reading=bound, intake=order)
+        if identity:
+            data["identity_reference"] = dict(source=identity["source"], name=identity["name"])
         if missing:
             data["unpriced_groups"] = missing
         if order:
@@ -1394,6 +1480,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             # Keep the original reading in the journal. A tool refusal is not
             # a pending mutation. Remove it from the actionable plan.
             data["field_unverified"] = unavailable
+            bound.pop("message", None)
             bound["events"] = [
                 event
                 for event in bound["events"]
@@ -1409,7 +1496,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             proof = tools.execute(job, False)
             if not proof:
                 raise GenerationFailure("superseded")
-            agenda52.bind_identity(proof, plan.events)
+            agenda52.bind_identity(proof, plan.events, identity)
             row["evidence"]["agenda_proof"] = proof
             data["result"] = {k: v for k, v in proof.items() if k != "saved"}
             if (
@@ -1427,7 +1514,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 else:
                     data["prices"] = prices
                     row["evidence"]["prices"] = prices
-        continuation = bool(job or not plan.message.strip())
+        # A draft predating a refused update cannot describe the tool outcome.
+        continuation = bool(job or unavailable or not plan.message.strip())
         answer = Answer(message=plan.message, shown=plan.shown)
         for stage in ("audit", "reaudit"):
             planning = stage == "audit" and continuation
@@ -1466,6 +1554,17 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 row.update(status="review", validation="removal_unverified")
                 break
             issue = vote["issue"]
+            blocked_name = data.get("identity_reference") and (
+                vote["identity_confirmed"] is not True
+                or not {identity["source"], "identity_reference"} & used
+            )
+            if blocked_name:
+                if stage == "reaudit":
+                    row.update(
+                        status="review", validation="identity_unverified", effects_denied=True
+                    )
+                    break
+                issue = issue or "A identificação anterior não foi comprovada."
             blocked_question = data.get("consultation") and vote["consultation_authorized"] is False
             if row.get("consultation_only") and (
                 vote["consultation_authorized"] is not True or "consultation" not in used
@@ -1475,7 +1574,10 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 row.update(status="review", validation="consultation_denied", effects_denied=True)
                 break
             denied = (
-                blocked_question or not vote["authorized"] or (planning and not vote["approved"])
+                blocked_name
+                or blocked_question
+                or not vote["authorized"]
+                or (planning and not vote["approved"])
             )
             if (
                 stage == "audit"
@@ -1502,6 +1604,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 data.pop("result", None)
                 data.pop("callback", None)
                 data.pop("intake_change", None)
+                data.pop("identity_reference", None)
                 data.pop("consultation", None)
                 data.pop("withdraw_consultation", None)
                 if data.pop("human_decision", None):
@@ -1512,7 +1615,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 data.pop("field_updates", None)
                 data.pop("field_removals", None)
                 issue = "Nenhum efeito autorizado. Responda sem agir. " + (issue or "")
-            if not planning and vote["approved"] and not blocked_question:
+            if not planning and vote["approved"] and not (blocked_question or blocked_name):
                 # A calculation is a tool result. Only a price actually communicated
                 # can become a quote. An unused calculation must not force repetition.
                 spoken = commercial_amounts(amounts(answer.message), vote, prices)
@@ -1523,6 +1626,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 issue = operational_error(vote, checked) or price_error(
                     answer.message, proven, used, vote, checked
                 )
+                if unavailable and vote["refusals_respected"] is not True:
+                    issue = "A fala não comprovou que respeita a recusa da ferramenta de ficha."
                 if order and vote.get("order_matches") is not True:
                     row.update(status="review", validation="external_scope_unverified")
                     break
@@ -1551,6 +1656,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                             for c in vote["claims"]
                         )
                     if not row.get("effects_denied"):
+                        if identity:
+                            row["verified_introduction"] = identity
                         if any(e.kind == "callback" for e in plan.events):
                             row["callback_plan"] = callback_plan
                         if question:
@@ -1592,11 +1699,25 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 next_wire = wire("answer52", Answer, CONTINUE, dict(data, voice=voice), turns)
                 if len(json.dumps(next_wire, ensure_ascii=False).encode()) + 6000 > 32768:
                     raise GenerationFailure("context_limit")
+                if identity:
+                    job._identity = (
+                        identity["name"],
+                        job.offer,
+                        message,
+                        datetime.fromisoformat(identity["declared_at"]),
+                    )
                 proof = tools.execute(job, True)
                 if not proof:
                     raise GenerationFailure("superseded")
                 row["evidence"]["agenda_proof"] = proof
+                data.pop("identity_reference", None)
                 data["result"] = {k: v for k, v in proof.items() if k != "saved"}
+                if proof.get("conflict") or proof["kind"] in {"conflict", "expired"}:
+                    # The attempt supersedes the availability snapshot. Keep
+                    # its original scope in the journal, not as live evidence.
+                    data["agenda"] = dict(
+                        data["agenda"], offers=[], last_shown=[], pending_name=None, retained=False
+                    )
                 if proof["kind"] == "identity_review":
                     # A collision is a protected handoff, even if both models
                     # would approve a message with no operation claims.
@@ -1616,7 +1737,12 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 "answer52",
                 repair_type,
                 CONTINUE,
-                dict(data, feedback=issue, voice=voice, draft=plan.message if issue else None),
+                dict(
+                    data,
+                    feedback=issue,
+                    voice=voice,
+                    draft=plan.message if issue and not unavailable else None,
+                ),
                 turns,
             )
             if not option_ids(data):

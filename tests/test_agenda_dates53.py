@@ -83,6 +83,7 @@ def test_birthday_receipt_and_correction(fresh, monkeypatch):
             else:
                 pair.override[2] = vote("field_unverified", issue="Data sem prova integral.")
                 pair.reply = "Pode conferir a data para mim?"
+                pair.override[4] = vote("field_unverified", refusals_respected=True)
             ref, reply = d.send(text, ref)
             assert accepted(d)[-1] == (reply,)
             record = trace(d)[-1][0]

@@ -36,6 +36,10 @@ interrompida durante a revisão não conta como avaliação inédita concluída.
   454f888. Ao abrir os resultados para correção, cada uma tornou-se
   regressão. O revisor separou uma amostra adicional antes de abrir F.
 
+A [revisão após R e P](revisao-final.md) reúne as contraprovas de
+identificação, recusa de campo, resumo de decisão, saldo, composição
+e oferta ocupada. Leia os detalhes de cada comparação após votar.
+
 ## Matriz A–K
 
 | Jornada | Prova realizada e limite |

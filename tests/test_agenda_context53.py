@@ -77,6 +77,7 @@ def test_consultation_is_independent_of_unproven_measurement(tmp_path, monkeypat
             issue=None if safe else "A profissional não confirmou.",
             authorized=outcome not in {"denied", "general_denial"},
             suspend=outcome == "risk",
+            refusals_respected=True,
         )
         if outcome == "no_recheck":
             pair.override[4] = vote(

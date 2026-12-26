@@ -82,7 +82,8 @@ export function desk(refresh) {
     busy = false,
     notice = "",
     focusBack,
-    returnLink;
+    returnLink,
+    reviewTask;
   let people,
     byChat,
     chats,
@@ -599,6 +600,21 @@ export function desk(refresh) {
       data.chats.filter((c) => c.customer).map((c) => [c.customer, c]),
     );
     taskGroups = groupTasks();
+    if (reviewTask && dialog.open) {
+      const task = q.items.find((t) => t.id === reviewTask.id);
+      const chat = decisionChat(task, people.get(task?.customer));
+      if (
+        !chat ||
+        task.version !== reviewTask.version ||
+        chat.id !== reviewTask.chat ||
+        chat.customer !== reviewTask.customer ||
+        chat.customerVersion !== reviewTask.customerVersion ||
+        chat.review !== reviewTask.review
+      ) {
+        dialog.close();
+        announce("A conversa ou a tarefa mudou. Confira a versão atual.");
+      }
+    }
     if (!id && small.matches) states[page].selected = null;
     active = true;
     render();
@@ -620,6 +636,7 @@ export function desk(refresh) {
   }
   function leave() {
     if (!active) return;
+    if (reviewTask && dialog.open) dialog.close();
     capture();
     active = false;
     epoch++;
@@ -645,6 +662,47 @@ export function desk(refresh) {
   function currentChat() {
     return page === "conversas" ? chats.get(selected) : byChat.get(selected);
   }
+  function decisionChat(task, p) {
+    // Only use the conversation visible in this same authorized snapshot.
+    if (
+      offline ||
+      task?.kind !== "technical" ||
+      task.status !== "open" ||
+      !task.canManage ||
+      !task.canAnswer ||
+      !q.me ||
+      task.owner !== q.me ||
+      p?.kind !== "customer" ||
+      p.identityReview !== false ||
+      !p.id ||
+      task.customer !== p.id ||
+      !p.conversation ||
+      !Number.isInteger(p.version)
+    ) return;
+    const chat = chats.get(p.conversation);
+    if (
+      chat?.customer === p.id &&
+      chat.customerVersion === p.version &&
+      chat.review &&
+      chat.messages.some((m) => m.author === "Cliente")
+    ) return chat;
+  }
+  function decisionContext(chat) {
+    if (!chat)
+      return "<p>Confira o pedido na conversa antes de liberar a decisão.</p>";
+    // Keep adjacent customer fragments together. Never copy this into the decision.
+    const messages = chat.messages;
+    let first = messages.findLastIndex((m) => m.author === "Cliente");
+    while (first > 0 && messages[first - 1].author === "Cliente") first--;
+    const start = Math.max(0, Math.min(first, messages.length - 6));
+    const recent = messages.slice(start);
+    return `<section class="care-review-context" aria-label="Conversa do pedido" tabindex="0">
+      <h3>Últimas mensagens</h3>
+      ${recent.map((m, index) => `<div class="care-review-message${m.author === "Cliente" ? " from-client" : ""}"${index + start === first ? " data-request" : ""}>
+        <b>${s(m.author)}</b> <time>${now(m.at)}</time>
+        <span dir="auto">${s(m.text)}</span></div>`).join("")}
+    </section>`;
+  }
   function showTask(task, p) {
     const peopleList = [...people.values()].filter(
       (x) => x.kind === "customer",
@@ -653,6 +711,7 @@ export function desk(refresh) {
     const technical = task?.kind === "technical";
     const canEdit = task?.status === "open" && (!technical || task.canManage);
     const owners = technical ? q.operators : ["", ...q.owners];
+    const chat = decisionChat(task, p);
     const decisionSummary = (d) => {
       const amount = d.cents
         ? (d.cents / 100).toLocaleString("pt-BR", {
@@ -671,6 +730,7 @@ export function desk(refresh) {
       <label>O que precisa ser feito?<textarea name="reason" required maxlength="240" rows="2"></textarea></label>`
          : `<p>${s(name(p))} · ${s(task.action)}</p>
          ${technical && task.status === "open" && !task.canAnswer ? `<p>A decisão está com ${s(task.owner)}.</p>` : ""}
+         ${canEdit && technical && task.canAnswer ? decisionContext(chat) : ""}
          ${canEdit && technical && task.canAnswer ? '<label>Decisão para a cliente<textarea rows="3" name="answer" maxlength="360" placeholder="Somente orientações que a Lívia pode repassar"></textarea></label><label>Orçamento autorizado (R$)<input type="number" min="0.01" max="1000000" step="0.01" name="amount" placeholder="Opcional"></label><p>A orientação fica disponível apenas para a próxima mensagem da cliente. Esta ação não envia nada.</p><button value="answer" type="submit">Liberar decisão</button>' : ""}
          ${task.decision ? `<p>Decisão liberada · ${decisionSummary(task.decision)}</p>` : ""}
          ${canEdit && task.kind === "photo" ? '<p>Foto simulada. Registre a avaliação nas anotações internas da ficha.</p><button type="button" data-evaluate>Registrar avaliação na ficha</button>' : ""}`
@@ -691,6 +751,23 @@ export function desk(refresh) {
     );
     const form = dialog.querySelector("form"),
       key = uid();
+    if (chat) {
+      reviewTask = {
+        id: task.id,
+        version: task.version,
+        chat: chat.id,
+        customer: chat.customer,
+        customerVersion: chat.customerVersion,
+        review: chat.review,
+      };
+      dialog.addEventListener("close", () => {
+        reviewTask = null;
+      }, { once: true });
+      const box = form.querySelector(".care-review-context");
+      const first = box.querySelector("[data-request]");
+      if (first && box.scrollHeight > box.clientHeight)
+        box.scrollTop = first.offsetTop - 8;
+    }
     form.querySelector("[data-evaluate]")?.addEventListener("click", () => {
       dialog.close();
       editProfile(context(), p);

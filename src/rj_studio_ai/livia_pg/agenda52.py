@@ -1,14 +1,14 @@
 """Calendar tools for Architecture C. No utterance chooses a tool, slot or beneficiary here."""
 
 import json
-from datetime import date
+from datetime import date, datetime
 from hashlib import sha256
 from itertools import groupby, islice, product
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, PrivateAttr
 
 from .agenda_chat import CaptureTurn
 
@@ -51,6 +51,8 @@ def _continuable(entry, events):
 
 
 class Request(BaseModel):
+    # Only the reviewed server plan can carry this binding. Never part of the wire.
+    _identity: tuple[str, str | None, str, datetime] | None = PrivateAttr(default=None)
     model_config = ConfigDict(strict=True, extra="forbid")
 
     op: Literal[
@@ -100,7 +102,7 @@ a ficha já resolve a identificação. Não peça o nome de novo sem conflito re
 Após a consulta, result.needs_name considera também a identificação desta mensagem.
 Numa autorização atual inequívoca, use a operação correspondente. Repetir uma oferta
 ou registrar uma escolha no CRM não executa a operação. O servidor usa a identidade
-vinculada ou o nome completo declarado agora em introduction.
+vinculada ou a declaração da titular indicada em introduction.
 offers reúne as opções entregues e ainda válidas da mesma consulta, mesmo que a
 última fala tenha retomado só parte delas. last_shown indica esse último subconjunto.
 O histórico resolve a referência. A simples retomada não renova autorização.
@@ -113,22 +115,17 @@ Não exponha identificadores nem dados internos.
 """
 
 
-def bind_identity(proof, events):
+def bind_identity(proof, events, reference=None):
     """A valid self-introduction can accompany a search before CRM reconciliation."""
     from . import crm52
 
     if proof.get("kind") == "options" and proof.get("needs_name"):
-        names = {
-            e.value
-            for e in events
-            if e.kind == "introduction"
-            and e.subject == "self"
-            and e.condition is None
-            and crm52.valid_name(e.value)
-            and e.value in e.quote
-        }
+        names = {e.value for e in events if crm52.named(e, reference)}
         if len(names) == 1:
-            proof.update(needs_name=False, identity_source="current_introduction")
+            proof.update(
+                needs_name=False,
+                identity_source=reference["source"] if reference else "current_introduction",
+            )
     return proof
 
 
@@ -663,7 +660,16 @@ class _Calendar(CaptureTurn):
                 name = name or (existing[0] if existing else None)
             if (
                 not crm52.valid_name(value)
-                or value not in body
+                or (
+                    (not request._identity and not crm52.contains_name(body, value))
+                    or (
+                        request._identity
+                        and (
+                            request._identity[:3] != (value, request.offer, body)
+                            or not crm52.current_declaration(request._identity[3])
+                        )
+                    )
+                )
                 or name
                 and _plain(name) != _plain(value)
             ):

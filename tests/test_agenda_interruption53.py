@@ -258,6 +258,11 @@ def test_staff_blocks_during_audit(tmp_path, monkeypatch):
         wait_for(lambda: len(accepted(d)) == 2)
         assert not d.agenda()["visits"]
         proof = trace(d)[-1][0]["evidence"]["agenda_proof"]
+        assert pair.calls[1][1]["agenda"]["offers"]
+        for _, state, _ in pair.calls[2:]:
+            assert state["result"]["conflict"]
+            assert not state["agenda"]["offers"] and not state["agenda"]["last_shown"]
+            assert not state["agenda"]["pending_name"]
         assert proof["conflict"] and all(o["stages"][0]["at"] != "14:00" for o in proof["options"])
         assert not count(d, "SELECT 1 FROM agenda_receipts WHERE operation LIKE 'agenda:%'")
 

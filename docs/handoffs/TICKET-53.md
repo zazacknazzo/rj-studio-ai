@@ -470,3 +470,51 @@ republicar um SHA diferente apenas para documentar a prova.
     export LIVIA_PG_TEST=1 LIVIA_PG_PORT=56653 PYTHONPATH=src:tests:checks/livia
     .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna*53.py tests/test_eval53.py
     LIVIA_BROWSER53=1 .venv/bin/python -m pytest -ra checks/livia/browser53*.py
+
+## CP18 · resposta após a ferramenta e identificação histórica · 26/12
+
+Controle da missão 038656e. Base conferida no PR e no checkout de integração
+a50d8bfa5b781a8ca6df76522b3e9c06d48e0293, origin 0/0. Main 3b8b4d3.
+[R](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8096779388)
+e [P](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8096903647)
+reprovaram o CP17. O CP17 teve 253 aprovações locais com PostgreSQL e
+11 com navegador. Nenhuma delas detectou a confirmação falsa efetivamente
+entregue pelos modelos. A [revisão](../evidence/53/revisao-final.md)
+expõe a primeira divergência por caso, estados e limites das correções.
+
+Trabalho em árvore destacada da mesma revisão durante a prova do CP17.
+Antes das correções, falharam as duas provas de apresentação e saldo.
+Falharam depois cinco contraprovas sobre recusa da ficha, ordem das
+parcelas e substituição de oferta desatualizada. O verificador de campo
+precisa declarar se a nova proposta respeita as recusas. Ajustamos os
+simuladores ao protocolo mantendo a prova de origem da #52. Uma prova
+de confirmação falsa injetava a mesma frase na segunda geração e testava
+que ela nunca estivesse na entrada do último voto. Corrigimos a prova
+para distinguir os dois rascunhos e conferir também a ausência de ambos
+na entrega. A seleção rápida local da árvore teve 389 aprovações, com
+89 exclusões de ambiente. O teste da janela de decisão exercitou o
+Chrome com sessão local HTTPS, 1440 e 390 px. A revisão independente
+impediu renovar uma apresentação antiga além de 24 horas.
+
+Até P e R, 979 chamadas conciliadas, R$ 102,254592 de reserva e
+R$ 5,772288 estimados por tokens. Depois de I foram 198 chamadas. Restam
+no máximo 42. Último plano de prova, sem nova extensão ou verba pessoal
+
+- T · regressão da ficha, até oito chamadas. Manifesto e6c42030760eb472705263e99f2840824ace758e61e072f06e8f2b67acb733ad.
+- S · dois primeiros pares inéditos na ordem reservada, até 32 chamadas.
+  Manifesto b1c83819aee30c40e93eb43f799fca8f2d09be286065a352f842c1cf7187d946.
+  A parcela executável não inclui repetição. Não agregar resultados de P.
+
+Congelar a revisão publicada. Confirmar no PR o SHA das verificações,
+as falhas, a CI, a contabilidade final, a instalação e os três pareceres.
+Sem autorização para repetir chamadas a partir deste arquivo. Não confundir
+homologação local da agenda com aceite humano ou implantação comercial.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}' origin/main
+    git rev-list --left-right --count 'HEAD...@{u}'
+    export LIVIA_PG_TEST=1 LIVIA_PG_PORT=56653 PYTHONPATH=src:tests:checks/livia
+    .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna*53.py tests/test_eval53.py
+    LIVIA_BROWSER53=1 .venv/bin/python -m pytest -ra checks/livia/browser53*.py
+    .venv/bin/ruff check .
+    .venv/bin/ruff format --check .
