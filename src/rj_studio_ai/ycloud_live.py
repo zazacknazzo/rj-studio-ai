@@ -26,7 +26,7 @@ from rj_studio_ai.domain import DeliveryStatusReceived, HumanMessageObserved, In
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.inbound_events import validated_event_time
 from rj_studio_ai.knowledge_versions import KnowledgeVersions, LiveKnowledge
-from rj_studio_ai.livia_pg import pilot
+from rj_studio_ai.livia_pg import owner_session, pilot
 from rj_studio_ai.operational_intelligence import (
     MessageBatchingMixin,
     VersionedContext,
@@ -279,6 +279,8 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
         )
 
     def active(self, *, manual=False):
+        if owner_session.personal(self.settings) and (manual or not owner_session.current(self)):
+            return False
         if not manual and getattr(self.journal, "manual_only", False):
             return False
         if getattr(self.settings, "installation_id", None):
@@ -680,6 +682,24 @@ class WitnessedGenerator:
         return self.generator.generate(message, **kwargs)
 
 
+def channel_scope(s, company):
+    scope = {
+        "provider": "ycloud",
+        "sender": s.ycloud_phone,
+        "participants": sorted(s.ycloud_participants),
+        "authorized_at": s.ycloud_authorized_at.isoformat(),
+        "authorized_until": s.ycloud_authorized_until.isoformat(),
+    }
+    if getattr(s, "audience_epoch", 0):
+        scope["participants"] = [s.ledger_owner]
+    elif pilot.supervised(s):
+        scope.update(supervised="v1", waba=s.ycloud_waba_id)
+    installation = getattr(s, "installation_id", None)
+    if installation:
+        scope.update(installation=installation, company=company)
+    return scope
+
+
 def create_ycloud_app(
     settings=None,
     *,
@@ -733,28 +753,17 @@ def create_ycloud_app(
         waba_id=s.ycloud_waba_id,
         participants=s.ycloud_participants,
         customer_allowed=lambda customer: store.allows_customer(customer),
+        direct_only=owner_session.personal(s),
         audio_enabled=lambda: (
             bool(journal.audio_authorization)
             and (store.pg is None or store.pg.permitted(audio=True))
         ),
     )
-    scope = {
-        "provider": "ycloud",
-        "sender": s.ycloud_phone,
-        "participants": sorted(s.ycloud_participants),
-        "authorized_at": s.ycloud_authorized_at.isoformat(),
-        "authorized_until": s.ycloud_authorized_until.isoformat(),
-    }
-    if getattr(s, "audience_epoch", 0):
-        scope["participants"] = [s.ledger_owner]
-    elif pilot.supervised(s):
-        scope.update(supervised="v1", waba=s.ycloud_waba_id)
     installation = getattr(s, "installation_id", None)
-    if installation:
-        if not continuous or pg_dsn is None or not gate.restricted:
-            lease.close()
-            raise ValueError("isolated_gateway_required")
-        scope.update(installation=installation, company=gate.binding[0])
+    if installation and (not continuous or pg_dsn is None or not gate.restricted):
+        lease.close()
+        raise ValueError("isolated_gateway_required")
+    scope = channel_scope(s, gate.binding[0] if installation else None)
     journal = YCloudJournal(
         s.ycloud_state / "control",
         s.ycloud_state / "witness/head.json",
@@ -810,6 +819,10 @@ def create_ycloud_app(
 
             store.pg.desk = ChannelDesk(store)
             store.pg.desk.initialize()
+            if owner_session.personal(s):
+                from .livia_pg.owner_workspace import staff
+
+                staff(store)
         if continuous:
             store.recover_finished_unknown_model()
     except BaseException:
@@ -845,7 +858,7 @@ def create_ycloud_app(
     if generator is None:
         budgeted = BudgetedOpenAI(s, journal, reserve_external=accounting)
         if gate is not None:
-            budgeted.generator = gate.guard_model(budgeted.generator, journal, s)
+            budgeted.generator = gate.guard_model(budgeted.generator, journal, s, channel=store)
         generator = budgeted if continuous else WitnessedGenerator(budgeted, witness)
     generator = ObservedGenerator(generator)
     diagnostics = {"account": None, "checked_at": None, "error": None}
@@ -926,6 +939,8 @@ def create_ycloud_app(
         }
 
     def runtime_available():
+        if getattr(gate, "maintenance", False):
+            return False
         health = executor_health()
         return runtime["phase"] == "manual" or (
             runtime["phase"] == "running" and health["processing"] and health["outbound"]
@@ -1053,7 +1068,13 @@ def create_ycloud_app(
             "knowledge_version": versions.get()["id"],
             "scope": journal.scope,
             "operation_mode": s.ycloud_operation_mode,
-            "test_expires_at": None if continuous else s.ycloud_authorized_until.isoformat(),
+            "test_expires_at": (
+                datetime.fromtimestamp(store.owner_window.limits.until_ms / 1000, UTC).isoformat()
+                if owner_session.personal(s) and owner_session.current(store)
+                else None
+                if continuous
+                else s.ycloud_authorized_until.isoformat()
+            ),
             "audience": "customer_initiated" if journal.audience_authorization else "allowlist",
             "audience_authorization": journal.audience_authorization,
             "inbound_audio": {
@@ -1120,6 +1141,8 @@ def create_ycloud_app(
         return observed
 
     def resume_local_continuity():
+        if owner_session.personal(s):
+            raise ValueError("owner_requires_explicit_activation")
         if store.pg is not None:
             from rj_studio_ai.livia_pg.recovery import reconciled
 
@@ -1129,13 +1152,22 @@ def create_ycloud_app(
         journal.change("resume")
         processing.wake()
 
+    def maintain():
+        if owner_session.personal(s):
+            with journal.lock:
+                journal.refresh()
+                if not journal.paused and not owner_session.current(store):
+                    control("pause")
+        if accounting is not None:
+            accounting.reconcile(journal)
+
     continuity = YCloudContinuity(
         journal,
         observe=observe_continuity,
         probe_account=probe_account,
         resume_local=resume_local_continuity,
         terminate=lambda: os._exit(70),
-        maintenance=(lambda: accounting.reconcile(journal)) if accounting is not None else None,
+        maintenance=maintain,
     )
     app.state.continuity = continuity
 
@@ -1186,6 +1218,36 @@ def create_ycloud_app(
 
             def persist():
                 with journal.lock:
+                    if journal.owner_seen and any(
+                        isinstance(event, InboundMessageReceived)
+                        and logical_identity(event.provider_message_id) in journal.owner_seen
+                        and not is_waha_opt_out(event.body)
+                        for event in batch.events
+                    ):
+                        return
+                    if owner_session.personal(s):
+                        journal.refresh()
+                        for event in batch.events:
+                            if isinstance(event, InboundMessageReceived):
+                                if is_waha_opt_out(event.body):
+                                    journal.change("revoke", participant=event.customer_address)
+                                    control("pause")
+                                    return
+                                if not owner_session.admit(
+                                    store,
+                                    event.metadata.message_occurred_at,
+                                    event.customer_address,
+                                ):
+                                    return
+                            if isinstance(event, HumanMessageObserved):
+                                sent = event.metadata.message_occurred_at
+                                if (
+                                    not journal.admission_after
+                                    or sent <= journal.admission_after
+                                    or not owner_session.current(store)
+                                ):
+                                    return
+                                control("pause")
                     for event in batch.events:
                         if isinstance(event, InboundMessageReceived) and is_waha_opt_out(
                             event.body
@@ -1226,13 +1288,13 @@ def create_ycloud_app(
                                 provider_message_id=event.provider_message_id,
                             )
                             opaque = store.automation_identifier(lifecycle.inbound_message_id)
-                            control = store.get_automation_state(opaque)
-                            if not control["paused"]:
+                            automation = store.get_automation_state(opaque)
+                            if not automation["paused"]:
                                 store.change_automation(
                                     opaque,
                                     "pause",
                                     uuid4().hex,
-                                    control["revision"],
+                                    automation["revision"],
                                     "customer-opt-out",
                                 )
 
@@ -1500,12 +1562,15 @@ def create_ycloud_app(
 
                     if not reconciled(store, witness.command("status"), activating=True):
                         raise HTTPException(409, "installation_not_reconciled")
-                witness.command(
-                    "activate",
-                    operator=True,
-                    **pilot.binding(s, journal.scope),
-                    **({"policy_id": witness.policy_id} if continuous else {}),
-                )
+                if owner_session.personal(s):
+                    owner_session.activate(store, witness.command("status"))
+                else:
+                    witness.command(
+                        "activate",
+                        operator=True,
+                        **pilot.binding(s, journal.scope),
+                        **({"policy_id": witness.policy_id} if continuous else {}),
+                    )
                 journal.change("resume")
                 if journal.continuity_enabled or (
                     installation and getattr(s, "recover_authorized", False)

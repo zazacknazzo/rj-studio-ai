@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# Run on a dedicated Linux server. No inherited Compose configuration.
+set -euo pipefail
+umask 077
+trap 'echo "Failure at line $LINENO" >&2' ERR
+cd "$(dirname "$0")"
+[[ $EUID == 0 ]]
+: "${STATE:?absolute private directory}" "${DOMAIN:?canonical domain}"
+[[ $STATE =~ ^/[A-Za-z0-9_/-]+$ && $DOMAIN =~ ^[a-z0-9.-]+$ && ! -L $STATE ]]
+export STATE DOMAIN
+REVISION=$(cat REVISION)
+[[ $REVISION =~ ^[a-f0-9]{40}$ ]]
+export REVISION
+project=${SITE:-agenda}
+[[ $project =~ ^[a-z][a-z0-9_-]+$ ]]
+exec 8>"/run/lock/livia-$project.lock"
+flock -w 15 8
+dc() { docker compose --env-file /dev/null -p "$project" -f compose.yaml "$@"; }
+pg() { dc exec -T -u postgres postgres "$@"; }
+sql() { pg psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d "$1" -c "$2"; }
+mounted() {
+  local id
+  id=$(dc ps -q postgres)
+  [[ -n $id && $(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}{{end}}{{end}}' "$id") == "$STATE/db" ]]
+}
+current() {
+  mounted
+  cmp -s REVISION "$STATE/REVISION"
+  [[ $(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$(dc ps -aq agenda)") == "$REVISION" ]]
+  [[ $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "livia-agenda:$REVISION") == "$REVISION" ]]
+}
+recent() {
+  local age
+  age=$(($(date +%s)-$(cat "$STATE/last-copy")))
+  [[ $age -ge 0 && $age -lt 900 ]]
+}
+load_image() {
+  sha256sum -c SHA256SUMS
+  docker load <agenda.tar.gz
+  [[ $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "livia-agenda:$REVISION") == "$REVISION" ]]
+}
+layout() {
+  [[ ! -e $STATE && ! -L $STATE && -z $(dc ps -aq) ]]
+  mkdir -m 700 "$STATE"
+  mkdir -m 700 "$STATE"/{db,online,caddy,tls}
+  chown 10001:10001 "$STATE/online"
+}
+files() {
+  chown 10001:10001 "$STATE"/{pg-owner,agenda.json}
+  chmod 600 "$STATE"/{pg-owner,agenda.json}
+  install -o 999 -g 999 -m 600 "$STATE/pg-owner" "$STATE/pg-owner-db"
+}
+boot() {
+  dc up -d --wait --wait-timeout 100 postgres
+  mounted
+}
+start() {
+  dc up -d --wait --wait-timeout 120 agenda
+  dc exec -T agenda python - <<'PY'
+import json, os, urllib.request as u
+request=u.Request("http://127.0.0.1:4186/api/context",
+    headers={"Host":os.environ["AGENDA_DOMAIN"],"X-Forwarded-Proto":"https"})
+with u.urlopen(request,timeout=6) as r:
+    if json.load(r)!=dict(mode="team",online=True,team=True,inbox=None,capture=False,recovery="mail"):
+        raise SystemExit("unexpected runtime")
+PY
+}
+witness() {
+  local marker key nonce
+  marker=("$STATE"/online/witness-*)
+  [[ ${#marker[@]} == 1 && -f ${marker[0]} ]]
+  key=${marker[0]##*/witness-}
+  [[ $key =~ ^[a-f0-9]{32}$ ]]
+  company=$(head -1 "$STATE/online/db-$key")
+  control=$(head -1 "$STATE/online/db-control")
+  [[ $company =~ ^lv_[a-f0-9]{24}$ && $control =~ ^lv_[a-f0-9]{24}$ && $company != "$control" ]]
+  [[ $(sql "$control" 'SELECT key FROM companies') == "$key" ]]
+  nonce=$(sql "$company" 'SELECT nonce FROM local_company')
+  [[ -n $nonce && $nonce == "$(cat "${marker[0]}")" ]]
+  printf '%s' "$nonce" | sha256sum
+}
+external() {
+  [[ ${RESTIC_REPOSITORY:?} == s3:https://* || ( ${DRILL:-} == 1 && $DOMAIN == *.test && $RESTIC_REPOSITORY == /* ) ]]
+  [[ -s ${RESTIC_PASSWORD_FILE:?} ]]
+  export RESTIC_PASSWORD_FILE RESTIC_REPOSITORY
+}
+backup() {
+  mounted
+  external
+  stage=$(mktemp -d "$STATE/.copy.XXXXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  [[ $(cat "$STATE/REVISION") =~ ^[0-9a-f]{40}$ ]]
+  local app_id
+  app_id=$(dc ps -aq agenda)
+  [[ -n $app_id && $(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$app_id") == "$(cat "$STATE/REVISION")" ]]
+  local attempt
+  for attempt in 1 2 3; do
+    date +%s >"$stage/taken"
+    witness >"$stage/seal"
+    rm -rf -- "$stage/online"
+    cp -a "$STATE"/{online,pg-owner,agenda.json,REVISION} "$stage/"
+    pg pg_dumpall -U postgres --roles-only |
+      grep -E '^(CREATE|ALTER) ROLE lv_[0-9a-f]{24}[ ;]' >"$stage/roles.sql"
+    [[ $(grep -c '^CREATE ROLE ' "$stage/roles.sql") == 2 ]]
+    pg pg_dump -U postgres -Fc -C "$control" >"$stage/control.dump"
+    pg pg_dump -U postgres -Fc -C "$company" >"$stage/company.dump"
+    witness >"$stage/after"
+    if cmp -s "$stage/seal" "$stage/after"; then break; fi
+    [[ $attempt -lt 3 ]]
+    sleep 1
+  done
+  (cd "$stage"; restic backup --json --tag "$project" .) |
+    python3 -c 'import json,re,sys
+entry, = (x for x in map(json.loads,sys.stdin) if x.get("message_type")=="summary")
+key=entry["snapshot_id"]
+if not re.fullmatch("[a-f0-9]{8,64}",key): sys.exit(1)
+print(key)' >"$stage/result"
+  restic snapshots --json "$(cat "$stage/result")" |
+    python3 -c 'import json,re,sys
+entry,=json.load(sys.stdin)
+if not re.fullmatch("[a-f0-9]{64}",entry["id"]): sys.exit(1)
+print(entry["id"])' >"$STATE/snapshot.next"
+  mv "$STATE/snapshot.next" "$STATE/snapshot"
+  cp "$stage/taken" "$STATE/last-copy"
+}
+case "${1:-}" in
+  init)
+    [[ -s ${2:?private config} ]]
+    python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["origin"] != "https://"+sys.argv[2])' "$2" "$DOMAIN"
+    load_image
+    layout
+    openssl rand -hex 32 >"$STATE/pg-owner"
+    install -m 600 "$2" "$STATE/agenda.json"
+    files
+    boot
+    dc run --rm --no-deps provision
+    touch "$STATE/online/FREEZE"
+    start
+    cp REVISION "$STATE/REVISION"
+    ;;
+  backup) backup ;;
+  restore)
+    external
+    [[ ${2:?snapshot id} =~ ^[a-f0-9]{64}$ ]]
+    load_image
+    layout
+    stage=$(mktemp -d "$STATE/.restore.XXXXXXXX")
+    trap 'rm -rf -- "$stage"' EXIT
+    restic restore "$2" --verify --target "$stage"
+    cmp -s REVISION "$stage/REVISION"
+    python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["origin"] != "https://"+sys.argv[2])' "$stage/agenda.json" "$DOMAIN"
+    cp REVISION "$STATE/REVISION"
+    cp -a "$stage"/{online,pg-owner,agenda.json} "$STATE/"
+    touch "$STATE/online/FREEZE"
+    files
+    boot
+    pg psql -Xq -U postgres -d postgres -v ON_ERROR_STOP=1 <"$stage/roles.sql"
+    for part in control company; do
+      pg pg_restore --exit-on-error -C -U postgres -d postgres <"$stage/$part.dump"
+    done
+    witness >"$stage/restored"
+    cmp -s "$stage/seal" "$stage/restored"
+    start
+    ;;
+  update)
+    mounted
+    [[ -f "$STATE/online/FREEZE" ]]
+    load_image
+    dc stop edge agenda
+    backup
+    rm -f "$STATE/last-copy"
+    dc run --rm --no-deps provision
+    touch "$STATE/online/FREEZE"
+    start
+    cp REVISION "$STATE/REVISION"
+    ;;
+  freeze) mounted; touch "$STATE/online/FREEZE"; dc stop edge ;;
+  recover-factor)
+    current
+    dc stop edge agenda
+    dc run --rm --no-deps --entrypoint python agenda -m rj_studio_ai.livia_pg.online --recover-factor
+    start
+    ;;
+  unfreeze)
+    current
+    [[ ${2:-} == "$REVISION" && ${3:-} == "$DOMAIN" && -f "$STATE/online/FREEZE" ]]
+    recent
+    witness >/dev/null
+    rm "$STATE/online/FREEZE"
+    ;;
+  publish)
+    current
+    recent
+    start
+    dc up -d edge
+    ;;
+  monitor)
+    current
+    id=$(dc ps -q agenda)
+    if [[ -n $id && $(docker inspect -f '{{.State.Health.Status}}' "$id") == unhealthy ]]; then
+      # One recovery attempt per incident. Never force a restart through a quarantine.
+      [[ ! -f "$STATE/restarted" ]]
+      touch "$STATE/restarted"
+      dc restart agenda
+      exit 1
+    fi
+    [[ -n $id && $(docker inspect -f '{{.State.Health.Status}}' "$id") == healthy ]]
+    [[ $(df -P "$STATE" | awk 'END {gsub(/%/,"",$5); print $5}') -lt 80 ]]
+    recent
+    # No URLs, names, data or credential values are copied into the heartbeat.
+    alerts=$(docker logs --since 5m "$id" 2>&1 | awk '
+      /agenda_(write_failed|read_failed|mail_failed|mail_quota)|ERROR:/ { n++ }
+      END {print n+0}')
+    [[ $alerts == 0 ]]
+    [[ $(curl -fsS --max-time 8 "https://$DOMAIN/health" -o /dev/null -w '%{http_code}') == 200 ]]
+    timeout 10 openssl s_client -connect "$DOMAIN:443" -servername "$DOMAIN" </dev/null 2>/dev/null |
+      openssl x509 -checkend 1209600 -noout
+    [[ ${PING:?} =~ ^https://hc-ping.com/[A-Za-z0-9_-]+$ ]]
+    printf 'url = "%s"\n' "$PING" | curl -fsS --max-time 8 -K - -o /dev/null
+    rm -f "$STATE/restarted"
+    ;;
+  *) echo 'init CONFIG | backup | restore ID | update | freeze | unfreeze SHA DOMAIN | recover-factor | publish | monitor' >&2; exit 2;;
+esac

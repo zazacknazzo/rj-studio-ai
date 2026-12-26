@@ -51,6 +51,7 @@ class Mail(Form):
 
 class Manager(Mail):
     company: Key
+    previous: Email | None = None
 
 
 class Login(Mail):
@@ -240,14 +241,19 @@ class Identity:
             ).fetchone()["valid"]:
                 raise ValueError("Banco ou papel de acesso inválido")
             db.execute("DELETE FROM sessions WHERE boot <> %s", (self.boot,))
-            if not db.execute("SELECT 1 FROM accounts WHERE role='admin'").fetchone():
-                password = secrets.token_urlsafe(24)
-                db.execute(
-                    "INSERT INTO accounts(email,password_hash,role,active,revision) "
-                    "VALUES (%s,%s,'admin',true,%s)",
-                    (ADMIN, self._hash(password), uuid4().hex),
-                )
-                _private(self.folder / "admin.txt", f"{ADMIN}\n{password}\n")
+            self._bootstrap_admin(db)
+
+    def _bootstrap_admin(self, db):
+        if db.execute("SELECT to_regclass('public.online_team') AS site").fetchone()["site"]:
+            raise ValueError("Agenda online exige identidade própria.")
+        if not db.execute("SELECT 1 FROM accounts WHERE role='admin'").fetchone():
+            password = secrets.token_urlsafe(24)
+            db.execute(
+                "INSERT INTO accounts(email,password_hash,role,active,revision) "
+                "VALUES (%s,%s,'admin',true,%s)",
+                (ADMIN, self._hash(password), uuid4().hex),
+            )
+            _private(self.folder / "admin.txt", f"{ADMIN}\n{password}\n")
 
     def _throttle(self, email, operation, limit):
         # All requests are loopback. Cap per account, then globally, per process.
@@ -263,26 +269,32 @@ class Identity:
     def login(self, form: Login):
         self._throttle(form.email, "login", 10)
         with self._connect() as db:
-            account = db.execute(
-                "SELECT email,role,company,password_hash,active FROM accounts "
-                "WHERE email=%s FOR UPDATE",
-                (form.email,),
-            ).fetchone()
-            encoded = account.pop("password_hash") if account else self._dummy
-            with self._hash_slots:
-                try:
-                    argon2id.verify(encoded, form.password.encode())
-                except InvalidkeyError:
-                    raise HTTPException(401, "E-mail ou senha incorretos.") from None
-            if not account or not account.pop("active"):
-                raise HTTPException(401, "E-mail ou senha incorretos.")
-            token = secrets.token_urlsafe(32)
-            db.execute("DELETE FROM sessions WHERE expires <= now()")
-            db.execute(
-                "INSERT INTO sessions VALUES (%s,%s,%s,now() + interval '8 hours')",
-                (_digest(token), form.email, self.boot),
-            )
-            return dict(account, token=token)
+            return self._start_session(db, self._authenticate(db, form))
+
+    def _authenticate(self, db, form):
+        account = db.execute(
+            "SELECT email,role,company,password_hash,active FROM accounts "
+            "WHERE email=%s FOR UPDATE",
+            (form.email,),
+        ).fetchone()
+        encoded = account.pop("password_hash") if account else self._dummy
+        with self._hash_slots:
+            try:
+                argon2id.verify(encoded, form.password.encode())
+            except InvalidkeyError:
+                raise HTTPException(401, "E-mail ou senha incorretos.") from None
+        if not account or not account.pop("active"):
+            raise HTTPException(401, "E-mail ou senha incorretos.")
+        return account
+
+    def _start_session(self, db, account):
+        token = secrets.token_urlsafe(32)
+        db.execute("DELETE FROM sessions WHERE expires <= now()")
+        db.execute(
+            "INSERT INTO sessions VALUES (%s,%s,%s,now() + interval '8 hours')",
+            (_digest(token), account["email"], self.boot),
+        )
+        return dict(account, token=token)
 
     def logout(self, request: Request):
         with self._connect() as db:
@@ -326,11 +338,15 @@ class Identity:
             if not updated.rowcount:
                 raise HTTPException(400, "Código inválido ou expirado.")
             db.execute("DELETE FROM sessions WHERE email=%s", (form.email,))
+            self._reset_completed(db, form.email)
             if not self.manager:
                 (self.folder / "mail" / f"{form.email}.txt").unlink(missing_ok=True)
             if form.email == ADMIN:
                 (self.folder / "admin.txt").unlink(missing_ok=True)
         return OK
+
+    def _reset_completed(self, db, email):
+        """Online identity must also forget an unconfirmed authenticator."""
 
     def me(self, request: Request):
         with self._connect() as db:

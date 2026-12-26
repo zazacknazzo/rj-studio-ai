@@ -98,9 +98,80 @@ def upgrade(store):
         return True
 
 
+def disable_continuity(path):
+    """No application, boot event, provider egress or database. A stop cannot grant access."""
+    import fcntl
+    from contextlib import closing
+
+    from rj_studio_ai.livia_local.companies import private_file
+    from rj_studio_ai.ycloud_live import YCloudWitness, channel_scope
+    from rj_studio_ai.ycloud_policy import YCloudJournal
+
+    s = gateway._settings(path.parent)
+    if not gateway._valid(s) or not s.installation_id or not s.audience_epoch:
+        raise ValueError("existing_installation_required")
+    state = s.ycloud_state
+    lease = s.ycloud_provider_root / "provider-egress.lock"
+    head = state / "witness/head.json"
+    control = state / "control"
+    for file in (lease, head, control / "safety.jsonl", control / "process.lock"):
+        private_file(file)
+    with lease.open("r+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with closing(
+            YCloudJournal(
+                control,
+                head,
+                key=s.waha_journal_key,
+                scope=channel_scope(s, path.parent.name),
+                continuous_required=True,
+            )
+        ) as j:
+            j.refresh()
+            remote = YCloudWitness(s).command("status")
+            if (
+                not j.paused
+                or j.unresolved
+                or j.policy_revoked
+                or not j.persistent_policy
+                or remote.get("active") is not False
+                or remote.get("revoked") is not False
+                or not pilot.matches(s, j.scope, remote)
+                or remote.get("policy") != j.persistent_policy
+                or remote.get("price_review") != j.price_review
+                or remote.get("models") != j.calls
+                or remote.get("purpose_version") != 1
+                or j.manual_attempts.keys() != j.manual_accepted.keys()
+            ):
+                raise ValueError("paused_matching_authority_required")
+            before = (j.db_digest, j.calls, j.reserved_microusd, j.persistent_policy)
+            j.set_continuity(enabled=False, desired=False)
+            j.refresh()
+            if (
+                j.continuity_enabled
+                or j.continuity_desired
+                or not j.paused
+                or before != (j.db_digest, j.calls, j.reserved_microusd, j.persistent_policy)
+            ):
+                raise ValueError("verify_local_stop")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["inspect", "transition", "renew", "prepare-v2"])
+    parser.add_argument(
+        "action",
+        choices=[
+            "inspect",
+            "disable-continuity",
+            "transition",
+            "renew",
+            "prepare-v2",
+            "owner-prepare",
+            "owner-enter",
+            "owner-reset",
+            "owner-return",
+        ],
+    )
     parser.add_argument("--service-total", type=int)
     parser.add_argument("--review", type=Path)
     args = parser.parse_args()
@@ -108,15 +179,42 @@ def main():
     root = cluster.ROOT / "channels"
     (path,) = root.glob("*/channel.json")
     key = path.parent.name
-    panel = app.create_app(cluster.ROOT / "pilot", channels=root)
-    front = gateway.create_gateway(root, {key: panel.state.pumps[key].store})
+    if args.action == "disable-continuity":
+        disable_continuity(path)
+        print("Continuity disabled. Both sides remain paused.")
+        return
+
+    from . import owner_workspace
+
+    s = gateway._settings(path.parent)
+    if args.action == "owner-prepare":
+        owner_workspace.setup(cluster.ROOT / "owner", key, s.monthly_brl)
+        print("Synthetic panel created offline. No authority granted.")
+        return
+    panel_root = "owner" if s.owner_persona else "pilot"
+    panel = app.create_app(cluster.ROOT / panel_root, channels=root)
+    front = gateway.create_gateway(root, {key: panel.state.pumps[key].store}, maintenance=True)
     state = front.state.channels[key].state
     store = state.store
     try:
         remote = store.witness.command("status")
         if not state.journal.paused or remote["active"] or remote["revoked"]:
             raise ValueError("pause_first")
-        if args.action == "prepare-v2":
+        if args.action.startswith("owner-"):
+            if bool(s.owner_persona) == (args.action == "owner-enter"):
+                raise ValueError("wrong_workspace")
+            returning = args.action == "owner-return"
+            if args.action == "owner-reset":
+                target = panel
+            else:
+                target = app.create_app(
+                    cluster.ROOT / ("pilot" if returning else "owner"), channels=root
+                )
+            owner_workspace.transfer(
+                store, path, target.state.pumps[key].store, returning=returning
+            )
+            print("Workspace changed. Both sides remain paused.")
+        elif args.action == "prepare-v2":
             upgrade(store)
             print("Schema verified. Channel remains paused.")
         elif args.action == "renew":

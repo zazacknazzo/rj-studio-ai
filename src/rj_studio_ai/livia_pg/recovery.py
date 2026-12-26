@@ -61,6 +61,7 @@ def reconciled(store, remote, *, activating=False):
         ).fetchone()
     if getattr(store.settings, "installation_id", None):
         attempts += len(journal.manual_attempts)
+        attempts += sum(row["attempts"] for row in getattr(journal, "owner_archive", {}).values())
         if not store.settings.free_service_verified:
             return False
         service = remote.get("service") or {}

@@ -1,0 +1,129 @@
+# #54 · Agenda online e WhatsApp pessoal
+
+[Ordem](https://github.com/zazacknazzo/rj-studio-ai/issues/54) ·
+[Especificação e D34 na main conferida](https://github.com/zazacknazzo/rj-studio-ai/blob/04cdfcd97a6558a2f660b5f506251438dee3879d/docs/orquestracao/producao-agenda-whatsapp.md).
+Origem https://github.com/zazacknazzo/rj-studio-ai.git. Branch dedicada
+`codex/livia-agenda-producao-whatsapp-privado`, criada em cópia nova sobre
+`codex/livia-v2-integracao-operacional` em aa1eea88c310f29729e4650577b78293840e14d9.
+O executor da #54 integra e publica. Combinar exclusividade ao trocar de conta.
+PRs #46 d7e12e3 → #48 55ded52 → #50 aa1eea8 abertos e encadeados por
+ancestralidade. Sem merge. Diferenças da main desde o ancestral, apenas documentação.
+
+## CP1 · autoridade privada · 26/12/2026
+
+Conferidos o CP19, o roteiro de operação e a D33. Repetidos 130 testes
+de contexto e evidência localmente. A leitura assinada da autoridade do
+canal mostrou pausa e finalidade v1. A revisão de público encontrada
+permite entrada geral. Sonda sem serviço. Não religar assim. Nenhuma
+ativação, chamada de IA, mudança ou tentativa de envio por esta missão.
+
+Worker com vínculo opcional por instalação ao hash do titular. Em modo
+restrito requer lista unitária, consentimento temporário por revisão,
+contadores brutos independentes e as autorizações do caminho contextual.
+Teste local em Miniflare, 37 aprovados. Pendente integração com a
+aplicação, ensaio isolado, autorização, conciliação e prova no aparelho.
+Não promover este CP sozinho. Não criar outra autoridade. D32 encerrada,
+AUD-01 aberto e AR-02 restrito. Sem contratação, migração ou troca da
+agenda oficial. Demais frentes em implementação fora deste checkpoint.
+
+    git fetch origin
+    git rev-parse HEAD origin/codex/livia-agenda-producao-whatsapp-privado origin/main
+    npm ci --prefix infra/waha-authority
+    npm test --prefix infra/waha-authority
+    .venv/bin/python -m pytest -q tests/test_luna_context53.py tests/test_luna_evidence53.py
+
+## CP2 · acesso da equipe · 26/12/2026
+
+[PR #55](https://github.com/zazacknazzo/rj-studio-ai/pull/55), CP1 b215ba9
+publicado e conferido. Conta sem senha inicial utilizável, e-mail por
+SMTP/TLS, segundo fator TOTP, controle por pessoa, revogação e sinal
+de congelamento da equipe. O GET condicional da grade volta a verificar
+o acesso e o conteúdo. Ensaios dos especialistas no PostgreSQL descartável,
+quatro casos online e dois da entrada manual, três de turno, verificação
+condicional da grade e carga com três sessões. Sem contato externo.
+Pendente ensaio de navegador, entrega do e-mail em caixa externa, pacote
+Linux e restauração, uso em aparelho físico e aceites de transição.
+As alterações do canal na aplicação continuam fora deste CP.
+
+    LIVIA_PG_TEST=1 LIVIA_PG_PORT=<porta_descartável> .venv/bin/python -m pytest -ra tests/test_agenda_online54.py tests/test_turno54*.py
+
+## CP3 · promoção e restauração · 26/12/2026
+
+CP2 8fe2aa1 conferido no remoto. Compose isolado e artefato por SHA.
+Restauração destrutiva no destino existente não permitida. A primeira
+execução Linux deve construir e restaurar em projeto distinto, com
+material fictício e repositório cifrado local. Validação de sintaxe
+e Compose no Mac, sem iniciar seu Docker. Acompanhar o resultado real
+do job antes de promover. Destino externo, DNS e cobrança em aberto.
+
+    gh pr checks 55
+    bash infra/agenda/release HEAD /tmp/pacote-limpo
+
+## CP4 · correções de promoção
+
+CP3 af515f1 confirmado. A primeira construção Linux terminou, mas a
+raiz temporária do ensaio não atendia à restrição de caminho do instalador.
+Corrigido o caminho no ensaio. Versão da cópia passa a vir da instalação
+em execução, comparada ao rótulo da imagem, inclusive ao atualizar.
+Instalação e recuperação iniciam congeladas. Cópia anterior à liberação
+obrigatória. Verificar nova execução. Sintaxe Bash e Compose conferidos.
+
+    gh pr checks 55
+
+## CP5 · sessão pessoal e contraprovas
+
+CP4 8c61915 confirmado. Integração em PostgreSQL e Worker assinado local.
+Quatro casos da sessão, regressão focada e contraprova independente de
+revogação após consumo. Duas inferências programadas e nenhum envio ao
+retirar confirmação durante a permissão. A troca de persona conserva o
+diário. [Turno e separação](../evidence/54/turno.md). Não implantar sem
+confirmação, quitação de pendências e plano de retorno. A revisão da
+instalação do canal é anterior ao CP19. A autoridade consultada ainda
+não contém a trava de sessão. Nenhum efeito na operação real.
+A primeira restauração Linux do CP4 chegou ao serviço saudável em 15 s,
+mas falhou na verificação posterior. Não aprovada. Ver próximo checkpoint.
+
+    LIVIA_WORKER_TEST=1 LIVIA_PG_TEST=1 LIVIA_PG_PORT=<porta_descartável> .venv/bin/python -m pytest -ra tests/test_luna_owner54.py tests/test_turno54_canal.py
+
+## CP6 · revisão de recuperação
+
+CP5 1475d2b conferido. O ensaio anterior escolhia o primeiro elemento
+de snapshots agrupados por caminho. Podia assim restaurar o estado vazio.
+Agora usamos o ID produzido pelo próprio backup, exigimos uma referência
+única e comparamos registros e recibos. Impedimos ainda a abertura por
+um pacote divergente, idade negativa e cópia anterior à migração.
+Repetir até três vezes a captura se a testemunha avançar durante o dump.
+Sintaxe dos scripts, Ruff, formatação e JS conferidos. As provas locais
+de acesso incluem STARTTLS de loopback, espera pela habilitação de
+conta, recuperação, troca de gerência suspensa e cota de correio.
+[Operação e acesso](../operations/acesso54.md). Nenhum convite externo.
+Conferir o job Linux no SHA antes de liberar o artefato.
+
+    gh pr checks 55
+    LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 PYTHONPATH=src:tests:checks/livia LIVIA_PG_PORT=<porta_descartável> .venv/bin/python -m pytest -ra checks/livia/browser54*.py
+
+## CP7 · continuidade, prova conjunta e operação
+
+CP6 4312ae3f965f7d3a37055fcbd6c5f860ff5247b9 conferido. Ensaio Linux
+aprovado no CP6 com snapshot exato e TLS local. A nova execução exercita
+o protocolo S3 em loopback. Ampliado o tempo do job de integração por
+conta das novas jornadas, sem remover testes. [Evidências e limites](../evidence/54/README.md).
+[ADR 0050](../decisions/0050-agenda-e-sessao.md), [procedimento do canal](../operations/canal54.md),
+[instalação e retorno da Agenda](../operations/agenda54.md) e
+[guia da equipe](../operations/acesso54.md). Nova manutenção sem banco
+para desligar a retomada automática sob pausa. A instalação anterior
+permanece intacta. 63 casos de canal em PostgreSQL com pgvector e
+8 casos sem a extensão, inclusive memória textual e manutenção.
+Contraprova combinada em 19,47 s. Sem aprovação do teste ou gasto,
+sem autorização de configuração de recursos reais ou de transição.
+
+Antes de promover, conferir o SHA e o resultado de cada job. Se a
+execução falhar, corrigir em cópia separada. Enquanto houver pendência,
+preservar o Salon Soft e o WhatsApp humano. Começar pela conciliação
+em pausa e por homologação sem dados reais no destino autorizado.
+
+    git fetch origin
+    git rev-list --left-right --count 'HEAD...@{u}'
+    git rev-parse HEAD '@{u}' origin/main
+    gh pr checks 55
+    npm test --prefix infra/waha-authority

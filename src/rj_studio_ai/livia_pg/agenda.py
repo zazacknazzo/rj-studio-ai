@@ -6,6 +6,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 
 from rj_studio_ai.knowledge_versions import canonical
 
@@ -774,7 +775,20 @@ def install(app, access, accounts):
             if data["manager"]:
                 with accounts._connect() as db:
                     data["accounts"] = members(member, db)
-            return data
+            if not getattr(store, "manual_only", False):
+                return data
+            # Recompute the exact authorized representation before honoring a poll.
+            # No server-side cache. The digest includes the user and company so even
+            # identical schedules have separate validators across account boundaries.
+            response = JSONResponse(data)
+            scope = [member["company"], member["email"], member["role"]]
+            digest = sha256(canonical(scope).encode())
+            digest.update(response.body)
+            tag = f'W/"{digest.hexdigest()}"'
+            if request.headers.getlist("if-none-match") == [tag]:
+                return Response(status_code=304, headers={"ETag": tag})
+            response.headers["ETag"] = tag
+            return response
 
     @app.post("/api/agenda")
     def change_agenda(request: Request, payload: dict):

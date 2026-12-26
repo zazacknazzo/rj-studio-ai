@@ -22,6 +22,7 @@ function calendar(chats, scope = () => ({})) {
   document.body.append(root);
   let active = false,
     data,
+    tag,
     day,
     filter,
     week = false,
@@ -128,6 +129,7 @@ function calendar(chats, scope = () => ({})) {
     try {
       const update = await request("agenda", { ...payload, key: pending.key });
       if (!active) return true;
+      tag = null;
       data = update;
       online = true;
       const current = ["visit", "status"].includes(payload.op)
@@ -275,8 +277,12 @@ function calendar(chats, scope = () => ({})) {
     const seq = gen;
     loading = true;
     try {
-      const next = await request("agenda");
-      if (!active || seq !== gen || drag) return;
+      // Only a currently displayed, successful GET can validate a poll.
+      const poll = await request("agenda", undefined, {
+        tag: online && data && forced !== true ? tag : null,
+      });
+      if (!active || seq !== gen || drag || poll.unchanged) return;
+      const next = poll.data;
       if (
         data &&
         !next.manager &&
@@ -299,6 +305,7 @@ function calendar(chats, scope = () => ({})) {
       if (
         !online ||
         forced === true ||
+        (poll.tag && poll.tag !== tag) ||
         data?.revision !== next.revision ||
         data?.now !== next.now ||
         data?.publication !== next.publication ||
@@ -311,6 +318,7 @@ function calendar(chats, scope = () => ({})) {
           filter = next.home || (media.matches ? next.staff[0]?.id : "");
         }
         if (filter && !next.staff.some((p) => matches(p, filter))) filter = "";
+        tag = poll.tag;
         data = next;
         online = true;
         draw();

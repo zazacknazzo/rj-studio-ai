@@ -28,7 +28,7 @@ pytestmark = pytest.mark.skipif(
 IDS = ["s81", "s25"]
 
 
-def configure(lab):
+def configure(lab, *, publish=True):
     profile = lab.state.store.pg.profile
     services = [
         dict(
@@ -45,14 +45,15 @@ def configure(lab):
             ("s81", "Manicure", 30, 4000),
         ]
     ]
-    profile.change(
-        "synthetic",
-        Change(
-            action="publish",
-            revision=profile.revision,
-            document=Document(personality=VOICE, services=services),
-        ),
-    )
+    if publish:
+        profile.change(
+            "synthetic",
+            Change(
+                action="publish",
+                revision=profile.revision,
+                document=Document(personality=VOICE, services=services),
+            ),
+        )
     lab.calls = []
     lab.answers = []
 

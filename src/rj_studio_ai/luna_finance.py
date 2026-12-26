@@ -57,6 +57,11 @@ def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
             or (eligible and not eligible(False))
         ):
             raise GenerationFailure("generation_authorization_changed")
+        if getattr(settings, "owner_persona", None):
+            from .livia_pg.owner_session import permits_call
+
+            if not permits_call(accounting.witness.pilot_store, purpose, bounds):
+                raise GenerationFailure("owner_budget_or_session_closed")
         revision = journal.control_revision
         stage.reserve_local(journal, message, **bounds)
     try:
@@ -91,11 +96,16 @@ def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
 
         draft = draft_authority.get()
         with gate.lock:
-            if not gate.permitted():
+            from .livia_pg.owner_session import current, personal
+
+            if not gate.permitted() or (
+                personal(settings) and not current(accounting.witness.pilot_store)
+            ):
                 raise GenerationFailure("channel_disabled")
-            if draft is None:
+            interruptible = draft is not None or personal(settings)
+            if not interruptible:
                 output, metric = invoke()
-        if draft is not None:
+        if interruptible:
             # One durable model reservation is still outstanding. No second paid
             # call can enter, but the panel can take another conversation.
             output, metric = invoke()

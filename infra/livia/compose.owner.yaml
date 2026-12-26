@@ -1,0 +1,12 @@
+# Apply only as the last overlay on the existing stopped channel installation.
+# Reuse the existing Compose project, transport authorities and PostgreSQL volume.
+services:
+  panel:
+    command: ["python", "-m", "rj_studio_ai.livia_pg", "--owner"]
+    restart: "no"
+    environment:
+      LIVIA_INTERPRETATION: contextual
+      LIVIA_GATEWAY: restricted
+    volumes:
+      - ${LIVIA_OWNER_RELEASE:?}/src:/srv/src:ro
+      - ${LIVIA_OWNER_RELEASE:?}/preview:/srv/preview:ro

@@ -1,0 +1,11 @@
+[Unit]
+Description=Livia backup
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/livia/backup.env
+ExecStart=/opt/livia/current/manage backup
+TimeoutStartSec=240
+UMask=0077
+PrivateTmp=yes

@@ -1,6 +1,7 @@
 """Local composition for the pilot. The browser cannot select any database or gateway."""
 
 import fcntl
+import logging
 import sqlite3
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import UTC, datetime
@@ -23,7 +24,7 @@ from rj_studio_ai.persistence import PersistenceUnavailable
 
 from . import agenda, desk, identity, manual, readiness, suggestions
 from . import inbox as inbox_api
-from .cluster import credentials, provision_db
+from .cluster import credentials, dsn_for, provision_db
 from .interpret import mode as interpretation_mode
 from .operation import intervene, overview, reviewed_intervention, serve_gateway
 from .simulation import Simulator
@@ -54,6 +55,8 @@ def create_app(
     origin=None,
     smtp_port=None,
     inbox=None,
+    online=None,
+    initialize=False,
 ):
     """Team owns the internal book. Only the optional capture adapter can talk to it."""
     if team and (agenda_demo or channels is not None or rehearsal or (interactive and not capture)):
@@ -61,7 +64,19 @@ def create_app(
     if not team and (capture or smtp_port is not None or inbox is not None):
         raise ValueError("Opções exclusivas da instalação da equipe.")
     origin = identity.validate_origin(ORIGIN if origin is None else origin)
-    if team and origin.startswith("https:") and not smtp_port:
+    if online is not None:
+        if (
+            not team
+            or capture
+            or smtp_port is not None
+            or inbox is not None
+            or origin != online.origin
+            or not origin.startswith("https:")
+        ):
+            raise ValueError("A instalação online exige equipe sem captura e HTTPS exclusivo.")
+    elif initialize:
+        raise ValueError("Inicialização exclusiva da Agenda online.")
+    elif team and origin.startswith("https:") and not smtp_port:
         raise ValueError("Configure a caixa local de recuperação.")
     if inbox:
         identity.validate_origin(inbox)
@@ -77,6 +92,13 @@ def create_app(
             from . import agenda_chat, crm, memory, tasks
 
             agenda.migrate(db)
+            if online is not None:
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS manager_history(
+                        id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(),
+                        actor text NOT NULL, previous text, replacement text NOT NULL
+                    )
+                """)
             agenda_chat.migrate(db)
             crm.migrate(db)
             memory.migrate(db)
@@ -91,6 +113,29 @@ def create_app(
         raise PermissionError()
     lease = (root / "operator.lock").open("a")
     fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    online_file = root / "online-v1"
+    first = False
+    if (
+        online is not None
+        and initialize
+        and not any(p.name != "operator.lock" for p in root.iterdir())
+    ):
+        online_file.touch(mode=0o600, exist_ok=False)
+        first = True
+    if online_file.is_symlink() or (online is not None) != online_file.is_file():
+        lease.close()
+        raise ValueError("Use uma instalação separada para a Agenda online.")
+    if online is not None and not first:
+        if any((root / k).exists() for k in ("admin.txt", "mail")) or any(root.glob("pending-*")):
+            lease.close()
+            raise ValueError("Revise o diretório privado da Agenda.")
+        credentials(root, "control")
+
+    def database(key, migration):
+        if online is not None and not initialize:
+            return dsn_for(root, key)
+        return provision_db(root, key, migration)
+
     # A team root cannot be accidentally reopened through the old unscoped simulator.
     team_file = root / "team-v1"
     if team_file.is_symlink() or (team_file.exists() and not team):
@@ -126,7 +171,7 @@ def create_app(
                 credentials(root, key)
             else:
                 marker.touch(mode=0o600, exist_ok=False)
-            dsn = provision_db(root, key, migrate_company)
+            dsn = database(key, migrate_company)
             store = PgStore(dsn, root / key, key, "simulation-" + key, settings)
             try:
                 store.agenda_enabled = local_agenda
@@ -196,20 +241,45 @@ def create_app(
                 row = db.execute("SELECT manager FROM agenda_control").fetchone()
                 return row[0] if row else None
 
-    accounts = identity.Identity(
-        provision_db(root, "control", identity.migrate),
-        root,
-        provision,
-        usage,
-        manager=manager if team else None,
-        smtp_port=smtp_port,
-    )
+    if online is not None:
+        from .online_access import OnlineIdentity, migrate
+
+        accounts = OnlineIdentity(
+            database("control", migrate),
+            root,
+            provision,
+            usage,
+            manager=manager,
+            config=online,
+            first=first,
+        )
+    else:
+        accounts = identity.Identity(
+            database("control", identity.migrate),
+            root,
+            provision,
+            usage,
+            manager=manager if team else None,
+            smtp_port=smtp_port,
+        )
     accounts.bootstrap()
-    for company in accounts.companies():
+    companies = accounts.companies()
+    if first:
+        accounts.provision_site()
+    elif online is not None and (
+        len(companies) != 1
+        or companies[0]["name"] != online.company
+        or not companies[0]["paused"]
+        or companies[0]["summary"]
+    ):
+        raise ValueError("Confirme a empresa e a instalação da Agenda.")
+    for business in companies:
         try:
-            with provision(company, boot=True):
+            with provision(business, boot=True):
                 pass
         except (*FAILURES, ValueError, TypeError):
+            if online is not None:
+                raise
             continue
 
     @asynccontextmanager
@@ -233,6 +303,36 @@ def create_app(
     app = FastAPI(lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
     app.state.pumps = pumps
     app.include_router(accounts.router)
+    if online is not None:
+        app.state.accounts = accounts
+
+        @app.get("/health")
+        def health():
+            # Check both writable sessions, including the existing store witness.
+            # No saved change, user data, diagnostic fields or new writer.
+            (key,) = pumps
+            store = pumps[key].store
+            if (
+                not store.manual_only
+                or store.local_capture
+                or not online_file.is_file()
+                or any(root.glob("pending-*"))
+                or not store.is_writable()
+            ):
+                return Response(status_code=503)
+            with accounts._connect() as db:
+                db.execute("SET LOCAL statement_timeout='2s'")
+                valid = db.execute(
+                    "UPDATE online_team SET seal=seal WHERE singleton=1 "
+                    "AND EXISTS(SELECT 1 FROM companies WHERE key=%s AND paused)",
+                    (key,),
+                ).rowcount
+                db.rollback()
+            return Response(status_code=200 if valid else 503)
+
+    def frozen():
+        path = root / "FREEZE"
+        return online is not None and (path.exists() or path.is_symlink())
 
     if team:
 
@@ -240,6 +340,16 @@ def create_app(
         def appoint(request: Request, form: identity.Manager):
             with accounts._connect() as db:
                 accounts._admin(request, db)
+                if frozen():
+                    raise HTTPException(423, "Alterações em pausa.")
+                if (
+                    online is not None
+                    and not db.execute(
+                        "SELECT 1 FROM accounts WHERE email=%s AND last_step IS NOT NULL FOR SHARE",
+                        (form.email,),
+                    ).fetchone()
+                ):
+                    raise HTTPException(403, "Aguarde a pessoa concluir o primeiro acesso.")
                 if (
                     form.company not in pumps
                     or not db.execute(
@@ -250,10 +360,29 @@ def create_app(
                 ):
                     raise HTTPException(403, "Escolha uma conta ativa de operação desta empresa.")
                 store = pumps[form.company].store
-                with store.journal.lock:
-                    if manager(form.company):
-                        raise HTTPException(409, "A agenda já tem gerência.")
-                    agenda.manager(store, form.email)
+                with store.journal.lock, store._connect() as book:
+                    previous = manager(form.company)
+                    if previous != form.previous or (previous and online is None):
+                        raise HTTPException(409, "Confira a gerência atual antes de continuar.")
+                    if previous:
+                        if not db.execute(
+                            "SELECT 1 FROM accounts WHERE company=%s AND email=%s "
+                            "AND NOT active FOR SHARE",
+                            (form.company, previous),
+                        ).fetchone():
+                            raise HTTPException(409, "Suspenda a gerência anterior antes da troca.")
+                        book.execute(
+                            "UPDATE agenda_control SET manager=?,revision=revision+1 "
+                            "WHERE manager=?",
+                            (form.email, previous),
+                        )
+                    else:
+                        agenda.manager(store, form.email)
+                    if online is not None:
+                        book.execute(
+                            "INSERT INTO manager_history(actor,previous,replacement) VALUES(?,?,?)",
+                            (online.admin, previous, form.email),
+                        )
                 return identity.OK
 
     @app.exception_handler(RequestValidationError)
@@ -263,12 +392,26 @@ def create_app(
     @app.middleware("http")
     async def guard(request, call_next):
         h = request.headers
+        scheme = request.url.scheme
+        if online is not None:
+            # The sole ingress is the private TLS proxy. Never accept Forwarded
+            # host, alternate schemes or a chain supplied by an external client.
+            if h.getlist("x-forwarded-proto") != ["https"]:
+                return Response(status_code=403)
+            scheme = "https"
+            path = request.url.path
+            if (
+                "//" in path
+                or "/." in path
+                or path.startswith(("/laboratorio", "/inbox", "/api/real/", "/api/diagnosis"))
+            ):
+                return Response(status_code=404)
         if (
             any(
                 len(h.getlist(k)) > 1
                 for k in ("host", "authorization", "content-length", "content-type", "origin")
             )
-            or request.url.scheme + "://" + h.get("host", "") != origin
+            or scheme + "://" + h.get("host", "") != origin
             or request.url.query
             or request.method not in ("GET", "POST")
             or h.get("origin", origin) != origin
@@ -295,6 +438,10 @@ def create_app(
             response = await call_next(request)
         except FAILURES:
             response = Response(status_code=503)
+        if online is not None and response.status_code >= 500:
+            logging.getLogger("uvicorn.error").error(
+                "agenda_write_failed" if request.method == "POST" else "agenda_read_failed"
+            )
         response.headers.update(
             {
                 "Cache-Control": "no-store",
@@ -303,6 +450,10 @@ def create_app(
                 "Content-Security-Policy": "frame-ancestors 'none'",
             }
         )
+        if online is not None:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+            response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+            response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         return response
 
     @contextmanager
@@ -329,6 +480,9 @@ def create_app(
             pump.store.journal.lock,
             accounts._connect() as db,
         ):
+            read_only = frozen()
+            if read_only and request.method == "POST":
+                raise HTTPException(423, "Alterações em pausa. Procure a gerência.")
             marker = root / ("pending-" + key)
             if marker.exists() or marker.is_symlink():
                 raise HTTPException(503)
@@ -401,12 +555,17 @@ def create_app(
                             )
                         ]
                         member = dict(member, operators=operators, reception=reception)
-            yield (
-                pump.store,
-                dict(member, session=identity._token(request))
-                if pump.store.interactive
-                else member,
-            )
+            # GETs also reconcile queue assignments and purge expired memory.
+            # In a frozen book show that projection without committing these effects.
+            with pump.store._connect() if read_only else nullcontext() as view:
+                yield (
+                    pump.store,
+                    dict(member, session=identity._token(request))
+                    if pump.store.interactive
+                    else member,
+                )
+                if read_only:
+                    view.rollback()
 
     if local_agenda or channels is not None:
         from . import assist, crm, memory, tasks
@@ -456,7 +615,8 @@ def create_app(
                 team=True,
                 capture=capture,
                 inbox=inbox,
-                recovery="mail" if smtp_port else "disabled",
+                recovery="mail" if smtp_port or online is not None else "disabled",
+                **({"online": True} if online is not None else {}),
             )
         return {"mode": "live" if channels is not None else "demo"}
 
@@ -666,6 +826,8 @@ def create_app(
     @app.get("/api/state")
     def state(request: Request):
         with access(request) as (store, member):
+            if online is not None and not manager(member["company"]):
+                return {"pendingAccess": True}
             live = desk.workspace(store) if channels is not None else None
             if (local_agenda or live) and agenda.restricted(live or store, member):
                 return dict(

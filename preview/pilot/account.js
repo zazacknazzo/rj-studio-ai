@@ -62,7 +62,7 @@ function prepareForm(form) {
   );
 }
 
-export function login({mode: context, recovery, inbox}) {
+export function login({mode: context, recovery, inbox, online}) {
   const mailbox = recovery === "mail";
   const team = context === "team";
   const access =
@@ -84,6 +84,49 @@ export function login({mode: context, recovery, inbox}) {
         : ["Acesso da equipe", "Use sua própria conta e saia ao terminar."];
   let email = "";
   let busy = false;
+  function authenticate(form, credentials, challenge) {
+    const setup = challenge.challenge === "enroll";
+    document.title = "Verificação em duas etapas · Lívia";
+    form.innerHTML = `
+      <div>
+        <h1>${setup ? "Configure seu autenticador" : "Verifique seu acesso"}</h1>
+        <p>${setup
+          ? "No aplicativo autenticador, adicione a conta Lívia com uma chave de configuração baseada em tempo. Use a chave abaixo apenas no seu aparelho."
+          : "Abra o aplicativo autenticador e digite o código de seis números da Agenda da Lívia."}</p>
+      </div>
+      ${setup ? `<div class="factor-key"><small>Chave pessoal</small>
+        <code>${safe(challenge.secret)}</code>
+        <small>Não compartilhe esta chave. Ela não aparecerá depois da confirmação.</small></div>` : ""}
+      <label>Código do autenticador<input name="otp" type="text" inputmode="numeric"
+        pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+      <p role="alert" class="error"></p>
+      <button type="submit" class="primary">Confirmar e entrar</button>
+      <button type="button" data-back>Voltar para entrar</button>
+      <small>Se perdeu o aparelho, procure quem administra seu acesso.</small>`;
+    const input = form.elements.otp;
+    form.querySelector("[data-back]").onclick = () => show("login");
+    const title = form.querySelector("h1");
+    title.tabIndex = -1;
+    title.focus();
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (busy) return;
+      busy = form.inert = true;
+      try {
+        const result = await request("login", { ...credentials, otp: input.value });
+        if (!result?.token) throw new Error();
+        return startSession(result.token);
+      } catch (error) {
+        form.inert = false;
+        input.select();
+        feedback(error.message === "401"
+          ? "Aguarde um código novo e tente novamente. Confira a hora do aparelho."
+          : explain(error));
+      } finally {
+        busy = form.inert = false;
+      }
+    };
+  }
   function show(mode, message = "") {
     const reset = mode === "reset";
     const forgot = mode === "forgot";
@@ -99,7 +142,9 @@ export function login({mode: context, recovery, inbox}) {
         <h1>${signIn ? team ? "Acesso da equipe" : "Acesse sua conta" : reset ? "Crie uma nova senha" : "Recupere seu acesso"}</h1>
         <p>${
           signIn
-            ? "Entre com o e-mail cadastrado pela sua equipe."
+            ? online
+              ? "Use o e-mail do convite. No primeiro acesso, tenha um aplicativo autenticador à mão."
+              : "Entre com o e-mail cadastrado pela sua equipe."
             : mailbox
               ? forgot
                 ? "Informe o e-mail da sua conta para receber um código de uso único."
@@ -116,9 +161,9 @@ export function login({mode: context, recovery, inbox}) {
       ${forgot ? "" : passwordField(reset ? "Nova senha" : "Senha", reset)}
       <p role="alert" class="error"></p>
       <button type="submit" class="primary">${submit}</button>
-      ${forgot ? '<button type="button" data-step="reset">Já tenho um código</button>' : ""}
+      ${forgot || (online && signIn) ? '<button type="button" data-step="reset">Já tenho um código</button>' : ""}
       ${reset ? '<button type="button" data-step="forgot">Solicitar outro código</button>' : ""}
-      ${signIn && recovery === "disabled" ? '<small>Para recuperar o acesso, procure quem administra sua conta.</small>' : `<button type="button" data-step="${signIn ? "forgot" : "login"}">${signIn ? "Esqueci minha senha" : "Voltar para entrar"}</button>`}
+      ${signIn && recovery === "disabled" ? '<small>Para recuperar o acesso, procure quem administra sua conta.</small>' : `<button type="button" data-step="${signIn ? "forgot" : "login"}">${signIn ? online ? "Primeiro acesso ou esqueci minha senha" : "Esqueci minha senha" : "Voltar para entrar"}</button>`}
     </form>
     <aside class="access-art status">
       <div class="voice">${Array.from(
@@ -164,6 +209,8 @@ export function login({mode: context, recovery, inbox}) {
       try {
         const result = await request(mode, data);
         if (signIn) {
+          if (online && ["enroll", "otp"].includes(result?.challenge))
+            return authenticate(form, data, result);
           if (!result?.token) throw new Error();
           return startSession(result.token);
         }
@@ -219,11 +266,18 @@ export function admin() {
   let busy = false;
   let seq = 0;
   function render() {
-    const key = Object.hasOwn(tabs, route()) ? route() : "empresas";
+    if (data.online) {
+      delete tabs.empresas;
+      document.querySelector(".brand").href = "#usuarios";
+    }
+    const key = data.online ? "usuarios" : Object.hasOwn(tabs, route()) ? route() : "empresas";
     const people = key === "usuarios";
     const rows = people ? data.users : data.companies;
     const names = new Map(data.companies.map((c) => [c.key, c.name]));
     const managers = new Map(data.companies.map((c) => [c.key, c.manager]));
+    const suspended = (company) => data.online && data.users.some(
+      (user) => user.email === managers.get(company) && !user.active,
+    );
     document.title = tabs[key] + " · Administração · Lívia";
     nav.innerHTML = Object.entries(tabs)
       .map(
@@ -235,10 +289,12 @@ export function admin() {
       <div class="heading"><h1>${tabs[key]}</h1>
       <button class="primary" data-action="${people ? "user" : "company"}-new"
         ${people && !names.size ? "disabled" : ""}>
-        ${icon("add")}${people ? "Novo usuário" : "Nova empresa"}</button></div>
+        ${icon("add")}${data.online ? "Convidar pessoa" : people ? "Novo usuário" : "Nova empresa"}</button></div>
       <p class="intro">${
         people
-          ? names.size
+          ? data.online
+            ? "Convide pelo e-mail individual. Depois do primeiro acesso, defina a gerência. A gerência concede as permissões de cada agenda. Editar uma conta encerra suas sessões."
+            : names.size
             ? "Cada pessoa acessa uma empresa. Ao editar uma conta, você encerra as sessões dessa pessoa."
             : 'Antes de criar usuários, <a href="#empresas">cadastre uma empresa</a>.'
           : "A pausa e o limite desta tela valem apenas para as simulações. O atendimento pelo WhatsApp é gerenciado em Conexões."
@@ -259,7 +315,7 @@ export function admin() {
                 : people
                   ? inactive
                     ? "Revogado"
-                    : "Ativo"
+                    : data.online && !item.verified ? "Pendente" : "Ativo"
                   : inactive
                     ? "Pausada"
                     : limited
@@ -275,7 +331,7 @@ export function admin() {
               return `<div class="admin-row">
               <div><strong>${safe(label)}</strong>
               <p>${detail}</p>
-              ${people && item.role === "operator" && item.active && managers.get(item.company) === null ? `<button class="ag-link" data-manager="${i}">Definir como gerente da agenda</button>` : ""}
+              ${people && item.role === "operator" && item.active && (!data.online || item.verified) && (managers.get(item.company) === null || suspended(item.company)) ? `<button class="ag-link" data-manager="${i}">${suspended(item.company) ? "Substituir gerência suspensa" : "Definir como gerente da agenda"}</button>` : ""}
               ${!people && item.used != null ? `<progress max="${item.limit}" value="${item.used}" aria-label="Uso de ${safe(label)}"></progress>` : ""}</div>
               <span class="tag ${inactive || limited || unavailable ? "caution" : ""}">${badge}</span>
               ${!unavailable && item.role !== "admin" ? `<button data-edit="${i}" aria-label="Editar ${safe(label)}">Editar</button>` : ""}
@@ -291,10 +347,15 @@ export function admin() {
     main.querySelectorAll("[data-manager]").forEach((button) => {
       button.onclick = () => {
         const { email, company } = rows[button.dataset.manager];
+        const previous = managers.get(company) || undefined;
         modal(
           "Definir gerência da agenda?",
           `<p><strong>${safe(email)}</strong> terá acesso às fichas e agendas de ${safe(names.get(company))} e poderá conceder permissões à equipe.</p>
-          <p>Esta escolha inicial é feita uma única vez.</p>
+          <p>${previous
+            ? "Esta pessoa substituirá " + safe(previous) + ". A conta anterior continuará suspensa."
+            : data.online
+              ? "Uma troca posterior exige suspender a gerência anterior."
+              : "Esta escolha inicial é feita uma única vez."}</p>
           <div class="decision"><button data-action="close" autofocus>Voltar</button>
           <button class="primary" id="appoint-manager">Definir gerente</button></div>`,
         );
@@ -303,7 +364,7 @@ export function admin() {
           if (busy) return;
           busy = appoint.disabled = true;
           try {
-            const result = await request("admin/manager", { company, email });
+            const result = await request("admin/manager", { company, email, previous });
             if (!result?.ok) throw new Error();
             if (appoint.isConnected) dialog.close();
             announce("Gerência da agenda definida.");
@@ -327,7 +388,7 @@ export function admin() {
     const title = people
       ? item
         ? "Editar usuário"
-        : "Criar usuário"
+        : data.online ? "Enviar convite" : "Criar usuário"
       : item
         ? "Editar empresa"
         : "Criar empresa";
@@ -340,13 +401,17 @@ export function admin() {
         <label>E-mail<input type="email" name="email" value="${safe(item?.email)}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" required ${item ? "readonly" : ""}></label>
         <label>Empresa<select name="company" required>
             <option value="">Selecione a empresa</option>
-            ${data.companies.map((c) => `<option value="${safe(c.key)}" ${item?.company === c.key ? "selected" : ""}>${safe(c.name)}</option>`).join("")}
+            ${data.companies.map((c) => `<option value="${safe(c.key)}" ${data.online || item?.company === c.key ? "selected" : ""}>${safe(c.name)}</option>`).join("")}
         </select></label>
         <label>Permissão<select name="role" aria-describedby="role-help">
           <option value="reader">Somente leitura</option>
           <option value="operator" ${item?.role === "operator" ? "selected" : ""}>Operação</option>
-        </select><small id="role-help">Quem tem acesso de operação pode responder a clientes, editar e publicar conteúdo.</small></label>
-        ${passwordField(item ? "Nova senha (opcional)" : "Senha inicial", true, Boolean(item))}
+        </select><small id="role-help">${data.online
+          ? "A operação permite alterar horários nas colunas concedidas. O acesso às fichas exige permissão de recepção ou gerência."
+          : "Quem tem acesso de operação pode responder a clientes, editar e publicar conteúdo."}</small></label>
+        ${data.online
+          ? item ? "" : "<small>Vamos enviar um código de uso único por e-mail. Ele vale por 15 minutos. A pessoa cria a própria senha e configura seu autenticador.</small>"
+          : passwordField(item ? "Nova senha (opcional)" : "Senha inicial", true, Boolean(item))}
         <label class="check"><input type="checkbox" name="active" ${item?.active === false ? "" : "checked"}>Permitir acesso à conta</label>`
           : `
         <label>Nome da empresa<input name="name" value="${safe(item?.name)}" maxlength="80" required></label>
@@ -385,7 +450,9 @@ export function admin() {
           changes.push(
             body.role === "reader"
               ? "Acesso limitado à leitura."
-              : "Permissão para responder, editar e publicar.",
+              : data.online
+                ? "Operação nas colunas concedidas. Confira as permissões da agenda."
+                : "Permissão para responder, editar e publicar.",
           );
         if (body.password) changes.push("A senha atual será substituída.");
         if (item.active !== body.active)
@@ -466,8 +533,14 @@ export function admin() {
         const result = await request("admin/" + type, body);
         if (!result?.ok) throw new Error();
         if (form.isConnected) dialog.close();
-        announce(people ? "Acesso salvo." : "Empresa salva.");
         await refresh(true);
+        if (typeof result.invited === "boolean") {
+          modal(result.invited ? "Convite enviado" : "Convite não confirmado",
+            `<p>${result.invited
+              ? "Confira com a pessoa se o código chegou. Após o primeiro acesso, atualize a lista e revise as permissões."
+              : "A conta foi criada, mas o e-mail falhou. Confira o serviço de envio. Depois, peça à pessoa que solicite um código em Primeiro acesso."}</p>
+            <button class="primary" data-action="close" autofocus>Entendi</button>`);
+        } else announce(people ? "Acesso salvo." : "Empresa salva.");
       } catch (error) {
         if (!form.isConnected || !dialog.open) return;
         button.parentElement.inert = false;

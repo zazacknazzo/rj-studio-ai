@@ -452,6 +452,7 @@ def read(company, member, query, *, reviewer=None, live=False):
         profile = snapshot["id"]
         manual = bool(
             live
+            and not getattr(store.settings, "owner_persona", None)
             and (supervised or len(participants) == 1)
             and getattr(store.pg.gate, "restricted", False)
             and getattr(store.settings, "installation_id", None)

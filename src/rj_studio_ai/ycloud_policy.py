@@ -192,6 +192,8 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
         )
 
     def _state(self):
+        self.owner_archive, self.owner_seen = {}, set()
+        self.owner_persona = self.owner_binding = None
         self.manual_only = self.suggestions_enabled = False
         self.price_review = None
         self.manual_attempts = {}
@@ -208,7 +210,20 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
 
     def _after_entry(self, entry):
         kind = entry["kind"]
-        if kind == "ycloud_operator_settings":
+        if kind == "checkpoint" and "owner_transfer" in entry:
+            transfer = entry["owner_transfer"]
+            if (
+                not self.paused
+                or self.unresolved
+                or transfer["previous"] != (self.owner_persona or "source")
+            ):
+                raise WahaSafetyError("invalid_owner_transfer")
+            self.owner_archive[transfer["previous"]] = transfer["archive"]
+            self.owner_persona = transfer["destination"]
+            self.owner_binding = transfer["binding"]
+            self.owner_seen.update(transfer["seen"])
+            self.owner_archive.pop(self.owner_persona or "source", None)
+        elif kind == "ycloud_operator_settings":
             if (
                 self.persistent_policy is None
                 or self.policy_revoked
