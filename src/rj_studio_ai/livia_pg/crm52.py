@@ -510,9 +510,9 @@ def _name(db, batch, events, reference=None):
     if not names:
         return True
     current = db.execute(
-        """SELECT name FROM crm_contacts WHERE id=? AND conversation=?
-        UNION ALL SELECT body->>'name' FROM agenda_records WHERE kind='customers' AND id=?
-        AND body->>'conversation'=?""",
+        """SELECT name,declared_at,true FROM crm_contacts WHERE id=? AND conversation=?
+        UNION ALL SELECT body->>'name',NULL,false FROM agenda_records
+        WHERE kind='customers' AND id=? AND body->>'conversation'=?""",
         (batch.customer, batch.opaque, batch.customer, batch.opaque),
     ).fetchone()
     if current is None:
@@ -525,19 +525,21 @@ def _name(db, batch, events, reference=None):
         crm._put_profile(db, batch.customer, profile)
         db.execute("UPDATE agenda_control SET revision=revision+1")
         return False
-    if not current[0]:
-        saved = db.execute(
-            """UPDATE crm_contacts SET name=?,declared_at=?,version=version+1
-            WHERE id=? AND conversation=? AND name='' RETURNING id""",
-            (
-                names.pop(),
-                datetime.fromisoformat(reference["declared_at"]) if reference else batch.now,
-                batch.customer,
-                batch.opaque,
-            ),
-        ).fetchone()
-        return bool(saved and saved[0] == batch.customer)
-    return True
+    # A verified repeat can make an expired provisional identity usable again.
+    # Keep the spelling and the date of the newest actual utterance. Citing
+    # history never moves the clock to the time of the current request.
+    declared = datetime.fromisoformat(reference["declared_at"]) if reference else batch.now
+    if current[0]:
+        _, previous, provisional = current
+        if not provisional or (previous and previous >= declared):
+            return True
+    saved = db.execute(
+        """UPDATE crm_contacts SET name=?,declared_at=?,version=version+1
+        WHERE id=? AND conversation=? AND name=? AND (declared_at IS NULL OR declared_at<?)
+        RETURNING id""",
+        (current[0] or names.pop(), declared, batch.customer, batch.opaque, current[0], declared),
+    ).fetchone()
+    return bool(saved and saved[0] == batch.customer)
 
 
 def _fact(db, batch, event, definitions, services, *, sourced=False):

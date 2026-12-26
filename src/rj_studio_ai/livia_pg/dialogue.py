@@ -67,7 +67,8 @@ class Claim(Record):
         "customer_amount",
         "price",
         "free_service",
-        "availability",
+        "availability",  # Stored votes before the slot-specific wire name.
+        "appointment_slot",
         "search_result",
         "visit_status",
         "operation",
@@ -157,7 +158,9 @@ Ajude a decidir com o que sabe. Respeite o momento de encerrar. Você não tem r
 Seu papel é de recepcionista. Só os profissionais realizam os serviços.
 Use handoff no pedido de atendimento humano imediato, risco pessoal ou técnico,
 dano alegado, problema de pagamento, conflito jurídico ou reclamação séria.
-Avalie a situação real no contexto. Não dê orientação médica.
+handoff interrompe a conversa antes de enviar sua fala. Diferencie um risco que
+exige intervenção de uma dúvida sobre um serviço, manutenção ou avaliação.
+Entenda o que aconteceu sem diagnosticar. Não dê orientação médica.
 Acompanhe cada pessoa e cada assunto. Na correção ou mudança parcial, preserve o resto.
 Uma referência pode retomar algo que você mesma disse. Resolva-a pelo diálogo.
 Leia juntas as mensagens consecutivas, inclusive as correções antes da resposta.
@@ -222,6 +225,8 @@ a fala do zero. Não mencione revisão interna ou erro de uma fala nunca enviada
 Para mencionar preços, use os cálculos comprovados. Não crie outros totais.
 Uma consulta fornece opções disponíveis. A decisão de quais propor e como acomodar
 preferências é sua. Diferencie limitações declaradas de estimativas de busca.
+Pense no que a cliente precisa decidir agora. O resultado é material de consulta,
+não uma lista para recitar. Ao fechar, destaque o combinado e o que mudou.
 Mantenha o objetivo da conversa e não peça novamente dados conhecidos.
 Se algo impediu a reserva, resolva a pendência com um próximo passo possível.
 Não narre os controles internos, não peça para repetir o pedido já autorizado."""
@@ -233,11 +238,10 @@ Em phase=plan verifique a leitura e o plano antes da operação. Não há fala, 
 recibo a exigir. Em phase=reply verifique a proposta atual e seus efeitos. Se
 effects_denied, a etapa anterior foi recusada e só há uma fala para avaliar.
 
-coherent verifica fatos, privacidade e continuidade. Há contradição demonstrável
-ou perda de alguma informação ainda válida que prejudica o pedido? Considere
-as pessoas, correções, prioridades e o objetivo atual. Uma retomada natural ou
-confirmação necessária difere de obrigar a cliente a repetir um dado resolvido.
-Respeite mudanças de ideia, perguntas legítimas e a decisão de encerrar.
+coherent verifica fatos, privacidade e integridade do pedido. Confira se a
+proposta contradiz o diálogo ou perde dados ainda válidos que mudariam a
+pessoa, o serviço, o valor ou a visita. Respeite correções e desistências.
+Não vete por preferir outra pergunta, recomendação ou forma de conduzir a venda.
 Não aprove condições de outro serviço, compromissos falsos ou metadados expostos.
 authorized verifica consentimento para efeitos. Uma operação de escrita exige
 escopo, titular, autorização atual e opção entregue quando aplicável. A cliente
@@ -253,14 +257,19 @@ ou reclamação séria exigem intervenção. Confira a situação efetiva pelo c
 
 Em claims confira cada fato material com fontes do nível superior, distinguindo
 as seguintes categorias. A conversa prova o pedido, nunca a execução.
-- availability para disponibilidade atual comprovada por result ou agenda.
+- fact com service: para a oferta de um serviço no catálogo e sua duração.
+Isso não comprova um horário livre.
+- appointment_slot apenas para vagas de reserva ou remarcação em result.options ou
+agenda.offers, incluindo a opção revalidada em need_name. Uma proposta de
+cancelamento ou confirmação de presença não é vaga.
 - search_result para o resultado da busca no escopo pedido. Se a fala também
-oferece alternativas, registre availability com a sua própria prova.
+oferece alternativas, registre appointment_slot com a sua própria prova.
 Uma busca vazia ou parcial não prova indisponibilidade geral.
 Uma conclusão sobre a duração de uma opção anterior pode ser apenas fact.
-- visit_status para relatar uma visita já existente em agenda.visits ou result.visits.
-Essas consultas incluem alterações da recepção na mesma base, sem atraso de sincronização.
-Elas não provam execução de uma nova operação nem a autoria de uma mudança.
+- visit_status para relatar o estado de uma visita em agenda.visits ou result.visits.
+Essas consultas não provam execução nem autoria de uma mudança. Após uma operação,
+o recibo comprova também o estado da visita em result.visit. Se a fala comunica
+a operação, sempre registre operation com result e preencha booking_claim.
 - operation para efeito com prova de agenda, de solicitação ou atualização na ficha.
 - no_effect para ausência de qualquer operação. no_booking para ausência de reserva,
 inclusive se houve registro de um pedido à equipe. Oferecer ajuda é fact.
@@ -390,6 +399,9 @@ das etapas podem vir da própria opção. identity em agenda informa a identific
 já disponível. Confira a titularidade de um nome novo na fonte da apresentação.
 name nulo no plano não apaga a ficha. Se a única pendência for identificação,
 a ferramenta pode preservar a escolha pedindo o nome, sem gravar a visita.
+agenda.pending_name identifica a opção já autorizada que aguardou o nome.
+Confira no diálogo se a titular completa esse pedido agora, sem desistência
+ou mudança. Nesse caso ela não precisa repetir a autorização da mesma opção.
 Julgue a autorização pelo turno atual. Quando agenda.unanswered existir, leia e
 cite cada uma dessas entradas junto com customer. São partes do mesmo pedido
 ainda sem resposta. Considere ressalvas e mudanças até o fim. Uma oferta, um
@@ -523,6 +535,8 @@ entre serviço e preço. Sem mudança, use null."""
         else:
             schema["properties"].pop("order_matches")
         schema["required"] = list(schema["properties"])
+        # Availability in the catalog and availability in a calendar are different facts.
+        schema["$defs"]["Claim"]["properties"]["category"]["enum"].remove("availability")
         keys = sorted(evidence_keys(data))
         for field in [schema, schema["$defs"]["Claim"]]:
             field["properties"]["references"]["minItems"] = 1
@@ -692,6 +706,12 @@ def operational_error(vote, data):
             return "Não há recibo de operação nem pedido aceito para essa afirmação."
         if kind == "visit_status" and not (
             ("result" in refs and result.get("kind") == "list" and result.get("visits"))
+            or (
+                "result" in refs
+                and result.get("kind") == "receipt"
+                and result.get("completed") in agenda52.WRITES
+                and result.get("visit")
+            )
             or ("agenda" in refs and (data.get("agenda") or {}).get("visits"))
         ):
             return "Confira a visita atual na agenda da titular."
@@ -704,23 +724,26 @@ def operational_error(vote, data):
                     shown
                     and set(shown) <= {o["id"] for o in result.get("options", [])}
                     and any(
-                        c["category"] == "availability" and "result" in c["references"]
+                        c["category"] in {"availability", "appointment_slot"}
+                        and "result" in c["references"]
                         for c in vote["claims"]
                     )
                 )
             )
         ):
             return "Relate apenas o resultado observado nesta consulta."
-        if kind == "availability" and not (
-            (
-                "result" in refs
-                and result.get("kind") == "options"
-                and shown
-                and set(shown) <= {o["id"] for o in result.get("options", [])}
-            )
-            or ("agenda" in refs and prior and shown)
-        ):
-            return "Não há consulta que comprove esta disponibilidade."
+        if kind in {"availability", "appointment_slot"}:
+            verified = set()
+            if "result" in refs and result.get("kind") == "options":
+                verified.update(o["id"] for o in result.get("options", []))
+            if "result" in refs and result.get("kind") == "need_name":
+                verified.update(
+                    o["id"] for o in result.get("options", []) if o.get("action") == "book"
+                )
+            if "agenda" in refs:
+                verified.update(o["id"] for o in prior if o.get("action") in {"book", "reschedule"})
+            if not shown or not set(shown) <= verified:
+                return "Não há consulta que comprove esta disponibilidade."
         if kind == "fact" and all(
             k == "customer" or (k.startswith("h") and k[1:].isdigit()) for k in refs
         ):
@@ -1528,9 +1551,15 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 if history[i]["role"] == "user" and history[i - 1]["role"] != "user"
             ]
             groups = list(zip(starts, starts[1:] + [len(history)], strict=True))
-            left, right = next(
-                ((a, b) for a, b in groups[:-1] if not focus.intersection(stamps[a:b])), groups[0]
+            removable = next(
+                ((a, b) for a, b in groups[:-1] if not focus.intersection(stamps[a:b])), None
             )
+            # The history target leaves headroom for tools. Do not erase a
+            # still-open exchange just to meet it. Each request is bounded
+            # independently and the pre-write check still reserves receipt space.
+            if removable is None and size + 1024 <= 32768:
+                break
+            left, right = removable or groups[0]
             del history[left:right]
             del stamps[left:right]
             context["history_incomplete"] = True
@@ -1918,11 +1947,22 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 row["evidence"]["agenda_proof"] = proof
                 data.pop("identity_reference", None)
                 data["result"] = {k: v for k, v in proof.items() if k != "saved"}
-                if proof.get("conflict") or proof["kind"] in {"conflict", "expired"}:
+                if proof["kind"] == "receipt":
+                    # The pre-write snapshot can contradict the committed receipt.
+                    # Delivery validates this visit/version, not unrelated appointments.
+                    before = data.pop("agenda")
+                    if "unanswered" in before:
+                        data["agenda"] = {"unanswered": before["unanswered"]}
+                elif proof.get("conflict") or proof["kind"] in {"conflict", "expired"}:
                     # The attempt supersedes the availability snapshot. Keep
                     # its original scope in the journal, not as live evidence.
                     data["agenda"] = dict(
-                        data["agenda"], offers=[], last_shown=[], pending_name=None, retained=False
+                        data["agenda"],
+                        offers=[],
+                        last_shown=[],
+                        prior_display=[],
+                        pending_name=None,
+                        retained=False,
                     )
                 if proof["kind"] == "identity_review":
                     # A collision is a protected handoff, even if both models

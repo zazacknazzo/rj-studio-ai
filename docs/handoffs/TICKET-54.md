@@ -253,3 +253,19 @@ um diário ou reapresentar mensagens para reconstruir uma visita.
     gh pr checks 58
     PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q -o addopts='' tests/test_luna_identity54.py tests/test_luna_receipts54.py tests/test_luna_owner_voice54.py
     LIVIA_PG_PORT=<porta_descartável> PYTHONPATH=src:tests:checks/livia bash scripts/ci_agenda.sh .venv/bin/python
+
+## CP13 · continuidade e evidência de disponibilidade
+
+Retomada em clone novo. Exclusividade humana confirmada para a branch do PR 58,
+base remota 42aa13bc4d0601a2a2968e25433ccf6c1b4bc411 e divergência 0/0.
+O executor repetiu a seleção de identidade, recibos e voz com 54 aprovações e
+1 caso de integração fora da seleção sem serviços. [Decisão, reprovações e
+limites](../orquestracao/homologacao-54.md). Cinco novas reproduções do canal
+e duas da ficha falharam na base e passaram após a correção em PG descartável.
+Sem alteração de interface, ativação ou instalação. Para recuar, usar outra
+cópia da revisão anterior e preservar os recibos. Nunca repetir mensagens.
+Conferir CI e retestar a experiência com a autorização técnica vigente.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_after_tool54.py tests/test_luna_catalog_fact54.py
+    LIVIA_PG_PORT=<porta_descartável> LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_recovery54.py tests/test_agenda_reintroduction54.py

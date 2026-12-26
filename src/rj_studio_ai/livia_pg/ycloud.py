@@ -520,27 +520,41 @@ class ChannelResponder(MessageResponder):
 
         desk = getattr(store.pg, "desk", None)
 
-        def link_interruption(token=None):
-            if (
-                desk
-                and desk.own_agenda
-                and interpret.mode() == "contextual"
-                and current_turn(
-                    store, claim, message, snapshot["id"], interrupted=True, allow_initial=True
-                )
-            ):
-                from . import agenda52, memory
+        def supersede(result):
+            from . import agenda52, memory
+            from .turn import hold
 
-                with store._connect() as db:
-                    if memory.unchanged(db, token):
-                        agenda52.interrupted(desk, db, claim.inbound_message_id)
+            with store._connect() as db:
+                if (
+                    desk
+                    and desk.own_agenda
+                    and interpret.mode() == "contextual"
+                    and current_turn(
+                        store, claim, message, snapshot["id"], interrupted=True, allow_initial=True
+                    )
+                    and memory.unchanged(db, result.get("care_snapshot"))
+                ):
+                    agenda52.interrupted(desk, db, claim.inbound_message_id)
+                # Never authorize a reply or repeat the operation. Preserve the
+                # private trace even if a visit committed before the interruption.
+                if hold(db, claim, None) and owner_session.configured(store.settings):
+                    store.pg.trace(
+                        store.journal.scope,
+                        claim.inbound_message_id,
+                        dict(
+                            knowledge_version=snapshot["id"],
+                            status="superseded",
+                            digest=None,
+                            stages=result.get("stages", []),
+                            private_c=protect(store, claim.inbound_message_id, result),
+                        ),
+                    )
 
         if claim.attempt_count != 1 or not claim.owner_token:
             return self._hold(claim)
         if not eligible(False):
             with store.journal.lock, store.pg.fence():
-                link_interruption()
-                return self._hold(claim)
+                return supersede({})
         reason = required(message.body)
         if desk and desk.own_agenda and reason == HandoffReason.APPOINTMENT_CHANGE:
             from rj_studio_ai.livia_persona import LiviaPersona
@@ -588,8 +602,7 @@ class ChannelResponder(MessageResponder):
         self._record_metric(claim, metric, deadline)
         with store.journal.lock, store.pg.fence():
             if not eligible(False):
-                link_interruption(result.get("care_snapshot"))
-                return self._hold(claim)
+                return supersede(result)
             if deadline.work_budget() <= 0:
                 result.update(status="timeout", final=None)
             if desk and "events" in result:

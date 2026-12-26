@@ -819,9 +819,11 @@ def interrupted(store, db, inbound):
     prior = _state(db, inbound)
     if prior is not None and (
         "receipt" in prior
-        or not any(e.get("pending_name") for e in prior.get("options52", {}).values())
+        or not prior.get("retained")
+        or prior.get("shown")
+        or set(prior["retained"]) != set(prior.get("options52", {}))
     ):
-        return  # A completed action has its own recovery path. Never replay it.
+        return  # Never replay a receipt, new search or change of scope.
     successor = db.execute(
         """SELECT n.id FROM messages m JOIN messages n ON m.conversation_id=n.conversation_id
         WHERE m.id=? AND n.direction='inbound' AND n.id>coalesce(
@@ -851,8 +853,8 @@ def interrupted(store, db, inbound):
     if prior is None:
         cal.remember(None, continue_offer=True, **marker)
     else:
-        # A request for a name interrupted before delivery proves no choice.
-        # Replace only that unsent state. The earlier delivery must pass again.
+        # Only a list read or an unsent request for identification can have
+        # kept the earlier delivery intact. Neither proves a new choice.
         db.execute(
             """UPDATE agenda_dialog SET state=?::jsonb WHERE inbound=? AND control=?
             AND published=? AND state=?::jsonb AND state->'receipt' IS NULL""",
@@ -886,7 +888,9 @@ def execute(store, claim, message, current, request, *, approved=False, token=No
                 if hasattr(store, "can_schedule")
                 else store.settings.limit - store.used < 2
             ):
-                return None
+                from rj_studio_ai.generation import GenerationFailure
+
+                raise GenerationFailure("budget")
             if store.interactive and not store.interactive.can_generate(store, message):
                 return None
             batch = crm_turn.current_batch(store, db, cal.inbound)

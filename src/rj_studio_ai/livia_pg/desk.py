@@ -128,6 +128,8 @@ class ChannelDesk:
         return self.journal.paused or self.journal.manual_only
 
     def can_schedule(self):
+        from . import owner_session
+
         budget = self.journal.monthly_budget_status()
         return (
             self.own_agenda
@@ -136,6 +138,16 @@ class ChannelDesk:
             and budget
             and budget["available"]
             and budget["monthly_model_cap"] - budget["models_reserved"] >= 2
+            # A purchase is still authorized separately for each call. Never
+            # commit knowing the window cannot cover narration and its audit.
+            and owner_session.permits_call(
+                self.store,
+                "correction",
+                dict(
+                    input_tokens=self.store.settings.llm_input_token_budget,
+                    output_tokens=self.store.settings.openai_max_output_tokens,
+                ),
+            )
         )
 
     def _contact_number(self, address):
@@ -160,6 +172,8 @@ class ChannelDesk:
         )
         if result.get("status") == "approved":
             details.update(status="approved", focus=crm52.pointers(result.get("focus")))
+            if "receipt_reported" in result:
+                details["receipt_reported"] = result["receipt_reported"] is True
             # CRM rechecks delivery, identity and publication before restoring a basket.
             if result.get("quote"):
                 details["quote"] = result["quote"]
