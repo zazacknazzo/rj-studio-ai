@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 [[ $EUID == 0 && ${GITHUB_ACTIONS:-} == true ]]
-root=$(mktemp -d)
+root=$(mktemp -d /tmp/drill54-XXXXXXXX)
 export DOMAIN=agenda.example.test SITE=initial STATE="$root/initial" DRILL=1
 export RESTIC_REPOSITORY="$root/vault" RESTIC_PASSWORD_FILE="$root/key"
 export REVISION
@@ -19,6 +19,8 @@ PY
 dc() { docker compose -p "$SITE" -f compose.yaml "$@"; }
 trap 'dc logs --tail=50 agenda postgres edge || true' ERR
 ./manage init "$root/config"
+./manage backup
+./manage unfreeze "$REVISION" "$DOMAIN"
 dc stop agenda
 dc run --rm --no-deps -T --entrypoint python agenda - <"$1"
 dc up -d --wait agenda
@@ -33,7 +35,7 @@ digest() {
 }
 digest >"$root/before"
 ./manage backup
-snapshot=$(restic snapshots --json | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')
+snapshot=$(restic snapshots --latest 1 --json | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')
 restic check --read-data
 dc run --rm --no-deps -T --entrypoint caddy edge validate --config /etc/caddy/Caddyfile
 dc down

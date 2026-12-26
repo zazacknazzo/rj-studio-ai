@@ -2,6 +2,7 @@
 # Run on a dedicated Linux server. No inherited Compose configuration.
 set -euo pipefail
 umask 077
+trap 'echo "Failure at line $LINENO" >&2' ERR
 cd "$(dirname "$0")"
 [[ $EUID == 0 ]]
 : "${STATE:?absolute private directory}" "${DOMAIN:?canonical domain}"
@@ -77,9 +78,13 @@ backup() {
   external
   stage=$(mktemp -d "$STATE/.copy.XXXXXXXX")
   trap 'rm -rf -- "$stage"' EXIT
+  [[ $(cat "$STATE/REVISION") =~ ^[0-9a-f]{40}$ ]]
+  local app_id
+  app_id=$(dc ps -aq agenda)
+  [[ -n $app_id && $(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$app_id") == "$(cat "$STATE/REVISION")" ]]
   date +%s >"$stage/taken"
   witness >"$stage/seal"
-  cp -a "$STATE"/{online,pg-owner,agenda.json} REVISION "$stage/"
+  cp -a "$STATE"/{online,pg-owner,agenda.json,REVISION} "$stage/"
   pg pg_dumpall -U postgres --roles-only |
     grep -E '^(CREATE|ALTER) ROLE lv_[0-9a-f]{24}[ ;]' >"$stage/roles.sql"
   [[ $(grep -c '^CREATE ROLE ' "$stage/roles.sql") == 2 ]]
@@ -93,6 +98,7 @@ backup() {
 case "${1:-}" in
   init)
     [[ -s ${2:?private config} ]]
+    python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["origin"] != "https://"+sys.argv[2])' "$2" "$DOMAIN"
     load_image
     layout
     openssl rand -hex 32 >"$STATE/pg-owner"
@@ -100,7 +106,9 @@ case "${1:-}" in
     files
     boot
     dc run --rm --no-deps provision
+    touch "$STATE/online/FREEZE"
     start
+    cp REVISION "$STATE/REVISION"
     ;;
   backup) backup ;;
   restore)
@@ -112,6 +120,8 @@ case "${1:-}" in
     trap 'rm -rf -- "$stage"' EXIT
     restic restore "$2" --verify --target "$stage"
     cmp -s REVISION "$stage/REVISION"
+    python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["origin"] != "https://"+sys.argv[2])' "$stage/agenda.json" "$DOMAIN"
+    cp REVISION "$STATE/REVISION"
     cp -a "$stage"/{online,pg-owner,agenda.json} "$STATE/"
     touch "$STATE/online/FREEZE"
     files
@@ -130,9 +140,24 @@ case "${1:-}" in
     dc stop edge agenda
     backup
     dc run --rm --no-deps provision
+    touch "$STATE/online/FREEZE"
     start
+    cp REVISION "$STATE/REVISION"
     ;;
   freeze) mounted; touch "$STATE/online/FREEZE"; dc stop edge ;;
+  recover-factor)
+    mounted
+    dc stop edge agenda
+    dc run --rm --no-deps --entrypoint python agenda -m rj_studio_ai.livia_pg.online --recover-factor
+    start
+    ;;
+  unfreeze)
+    mounted
+    [[ ${2:-} == "$REVISION" && ${3:-} == "$DOMAIN" && -f "$STATE/online/FREEZE" ]]
+    [[ -s "$STATE/last-copy" && $(($(date +%s)-$(cat "$STATE/last-copy"))) -lt 900 ]]
+    witness >/dev/null
+    rm "$STATE/online/FREEZE"
+    ;;
   publish)
     mounted
     [[ -f "$STATE/last-copy" && $(($(date +%s)-$(cat "$STATE/last-copy"))) -lt 900 ]]
@@ -160,5 +185,5 @@ case "${1:-}" in
     curl -fsS --max-time 8 "$PING" -o /dev/null
     rm -f "$STATE/restarted"
     ;;
-  *) echo 'init CONFIG | backup | restore ID | update | freeze | publish | monitor' >&2; exit 2;;
+  *) echo 'init CONFIG | backup | restore ID | update | freeze | unfreeze SHA DOMAIN | recover-factor | publish | monitor' >&2; exit 2;;
 esac

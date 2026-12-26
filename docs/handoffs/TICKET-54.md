@@ -58,3 +58,14 @@ do job antes de promover. Destino externo, DNS e cobrança em aberto.
 
     gh pr checks 55
     bash infra/agenda/release HEAD /tmp/pacote-limpo
+
+## CP4 · correções de promoção
+
+CP3 af515f1 confirmado. A primeira construção Linux terminou, mas a
+raiz temporária do ensaio não atendia à restrição de caminho do instalador.
+Corrigido o caminho no ensaio. Versão da cópia passa a vir da instalação
+em execução, comparada ao rótulo da imagem, inclusive ao atualizar.
+Instalação e recuperação iniciam congeladas. Cópia anterior à liberação
+obrigatória. Verificar nova execução. Sintaxe Bash e Compose conferidos.
+
+    gh pr checks 55
