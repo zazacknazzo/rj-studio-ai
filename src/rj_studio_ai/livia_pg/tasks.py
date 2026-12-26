@@ -1,6 +1,7 @@
 """Reception's daily queue. Reconcile events by stable source, never by row position."""
 
 import re
+from contextlib import suppress
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 from typing import Literal
@@ -309,10 +310,50 @@ def _signals(person, chat, now, policy=None):
         )
 
 
-def _sync(db, people, chats, now):
+def _capture_intakes(db, people, now):
+    """Project the isolated external book. Live channels own their own inbox episodes."""
+    by_chat = {
+        p["conversation"]: p["id"]
+        for p in people.values()
+        if p["kind"] == "customer" and not p.get("identityReview") and p["conversation"]
+    }
+    for ref, episode, services, day, period, professional in db.execute(
+        """SELECT ids.opaque_id, i.episode_token, i.desired_service, i.preferred_day,
+                  i.preferred_time, i.professional_preference
+             FROM private_external e
+             JOIN appointment_intakes i ON i.conversation_id=e.conversation
+             JOIN conversation_operation_ids ids USING(conversation_id)
+            WHERE i.state='handoff' AND i.request_kind='interest'"""
+    ):
+        if ref not in by_chat:
+            continue
+        if day:
+            # Retain the original preference on older, free-form requests.
+            with suppress(ValueError):
+                day = date.fromisoformat(day).strftime("%d/%m/%Y")
+        details = [services, day, period, professional]
+        task = _new(
+            "intake:" + ref,
+            by_chat[ref],
+            "Pedido para a agenda externa",
+            "Conferir disponibilidade · " + " · ".join(v for v in details if v),
+            now.date().isoformat(),
+            urgent=True,
+            kind="intake",
+        )
+        # Bind the task version to the request, including an otherwise identical
+        # replacement. The private episode token never goes to the browser.
+        task["requestRevision"] = sha256(episode.encode()).hexdigest()
+        yield task
+
+
+def _sync(db, people, chats, now, *, capture=False):
     rows = {r["source"]: r for (r,) in db.execute("SELECT body FROM care_tasks")}
     policies = crm_turn.policies(db)
     wanted = {}
+    if capture:
+        for intake in _capture_intakes(db, people, now):
+            wanted[intake["source"]] = intake
     if mode() == "contextual":
         from .team_review import pending_receipts
 
@@ -341,6 +382,9 @@ def _sync(db, people, chats, now):
             restore = row["status"] == "cancelled" and row.pop("awaitingIdentity", False)
             if restore:
                 row["status"] = "open"
+            updated = task.get("requestRevision") != row.get("requestRevision")
+            if updated and row["status"] != "open":
+                row.update(status="open", due=task["due"], owner="")
             if row["status"] != "open":
                 continue
             changed = {
@@ -348,6 +392,8 @@ def _sync(db, people, chats, now):
                 for key in ("customer", "reason", "action", "urgent", "kind")
                 if row[key] != task[key]
             }
+            if updated:
+                changed["requestRevision"] = task["requestRevision"]
             if changed or restore:
                 row.update(changed)
                 _save(db, row, "Cadastro conferido" if restore else "Pedido atualizado", now)
@@ -504,7 +550,13 @@ def snapshot(store, member, chats, form=None):
                     "SELECT body FROM agenda_records WHERE kind='staff' ORDER BY seq"
                 )
             )
-        rows = _sync(db, people, {c["id"]: c for c in chats}, now)
+        rows = _sync(
+            db,
+            people,
+            {c["id"]: c for c in chats},
+            now,
+            capture=getattr(store, "local_capture", False) or getattr(store, "manual_only", False),
+        )
         for task in rows.values():
             if task["status"] != "open":
                 continue

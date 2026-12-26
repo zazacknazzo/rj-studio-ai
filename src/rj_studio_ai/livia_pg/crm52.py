@@ -115,7 +115,9 @@ introduction usa o nome completo declarado em value.
 Só registre em preference uma orientação duradoura expressa. Decisões circunstanciais,
 prioridades, hipóteses e orçamentos ficam no diálogo. Exceção em temporary, field para campo
 configurado. Use field = chave do assunto de care_context, nova chave breve ou ID do campo.
-Para field use o id configurado com fill=true, sem pedir o dado de novo.
+Para salvar, use field com id configurado e fill=true. Nunca grave um valor ausente.
+Para retirar um dado da ficha a pedido da titular, use revoke com o mesmo id em
+field e value=null. Isso desativa o uso na ficha, sem apagar a conversa original.
 Em value copie o valor literal ou a opção configurada. value_source é a fala
 da própria cliente que contém o valor de ficha ou preferência (customer ou hN).
 Uma correção agora pode referir-se a um valor anterior. Não trate uma consulta
@@ -337,7 +339,18 @@ def _commercial(db, batch, services, events, *, approved, contact, booked):
             family = grouped.get(key.partition(":")[0], ())
             changes = [*changes, *(e for e in family if e.kind in restrictions)]
         kinds = {e.kind for e in changes if e.condition is None}
-        positive = bool(kinds & {"interest", "query", "choose", "replace", "check_request"})
+        positive = bool(
+            kinds
+            & {
+                "interest",
+                "query",
+                "choose",
+                "replace",
+                "check_request",
+                "consultation",
+                "use_decision",
+            }
+        )
         if any(e.kind == "refuse" for e in changes):
             blocked.add(key)
         if "withdraw" in kinds and approved:
@@ -705,7 +718,16 @@ def reconcile(store, db, inbound, row):
                         ORDER BY recorded_at DESC,id DESC LIMIT 1""",
                         (proposal["field_customer"], key),
                     ).fetchone()
-                    if not result or result[0] != value:
+                    if value is None:
+                        from . import crm
+
+                        if (
+                            result
+                            or key in crm.overrides(db, proposal["field_customer"])
+                            or vote.get("removals_confirmed") is not True
+                        ):
+                            raise _MissingField
+                    elif not result or result[0] != value:
                         raise _MissingField
                 proposal.pop("field_customer")
         row.update(proposal)
@@ -770,8 +792,39 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
             continue
         if event.kind == "field" and event.quote != batch.body:
             event = event.model_copy(update={"quote": batch.body})
+        if (
+            event.kind == "field"
+            and event.value is None
+            and event.field
+            and event.field in (row.get("field_updates") or {})
+            and approved
+            and vote.get("removals_confirmed") is True
+        ):
+            event = event.model_copy(update={"kind": "revoke"})
         if event not in events:
             events.append(event)
+    if approved and complete and row.get("quoted_for") == "self" and row.get("quote"):
+        # The author scopes the comparison once. Do not require another list of
+        # the same items in CRM events. Only actually communicated groups count.
+        keys = dict.fromkeys(p["service"] for g in row["quote"] for p in g["items"])
+        if all(
+            e.subject == "self" and e.kind not in {"withdraw", "decline", "revoke", "uncertain"}
+            for e in events
+        ):
+            for key in keys:
+                if key in services and not any(e.service == key for e in events):
+                    events.append(
+                        Event(
+                            kind="query",
+                            service=key,
+                            subject="self",
+                            quote=batch.body,
+                            when=None,
+                            condition=None,
+                            field=None,
+                            value=None,
+                        )
+                    )
     contact = approved and complete and vote.get("contact") is True
     if (
         "callback_plan" in row
@@ -779,6 +832,19 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         and any(e.kind == "callback" for e in events)
     ):
         contact = False
+    if approved and any(e.kind == "use_decision" for e in events):
+        from . import team_review
+
+        decision = team_review.available(db, batch, inbound, store.profile.version)
+        if not decision or not any(
+            e.kind == "use_decision" and e.subject == "self" and e.service == decision["service"]
+            for e in events
+        ):
+            row.update(status="superseded", final=None)
+            return
+        if decision.get("cents"):
+            # This proof binds the customer-specific amount, never the private text.
+            row["individual_price"] = {decision["service"]: decision["cents"]}
     if approved and not _name(db, batch, events):
         crm_turn.finish(db, inbound, dict(identity_review=True, pending=True))
         row.update(status="review", final=None)

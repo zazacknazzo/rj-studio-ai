@@ -217,3 +217,45 @@ def test_released_individual_price_is_bound_to_this_turn(monkeypatch):
     assert FACTS["service:iris"]["price"]["cents"] == 6300
     failed, _ = run(plan, ballot, facts=FACTS, intake=True)
     assert not failed["final"] and not failed.get("quote")
+
+
+def test_separate_claims_for_unsuccessful_search_and_alternative():
+    evidence = dict(
+        agenda={"offers": []},
+        result=dict(kind="options", exact=False, options=[dict(id="x")]),
+        proposal=dict(shown=["x"]),
+    )
+    yes = vote("result", claims=[("search_result", "result"), ("availability", "result")])
+    assert not dialogue.operational_error(yes, evidence)
+    assert dialogue.operational_error(
+        vote("result", claims=[("search_result", "result")]), evidence
+    )
+    evidence["proposal"]["shown"] = ["y"]
+    assert dialogue.operational_error(yes, evidence)
+
+
+def test_pending_request_proves_continuity_but_never_a_new_action(monkeypatch):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    plan = reading("O pedido segue para conferência, sem horário garantido.", intake=None)
+    ballot = vote(
+        "customer",
+        "existing_request",
+        claims=[("operation", "existing_request"), ("no_booking", "human_reception")],
+    )
+    row, _ = run(plan, ballot, intake=True, pending_request={"desired_service": "Design"})
+    assert row["final"] == plan["message"] and not row.get("appointment")
+    data = dict(
+        existing_request={"desired_service": "Design"}, proposal={"shown": []}, effects_denied=True
+    )
+    assert dialogue.operational_error(ballot, data)
+    data.update(effects_denied=False, intake={"desired_service": "Coloração"})
+    assert dialogue.operational_error(ballot, data)
+
+
+def test_current_visit_is_evidence_of_its_status_only():
+    p = dict(proposal=dict(shown=[]), result=dict(kind="list", visits=[dict(day="2026-12-27")]))
+    status = vote("result", claims=[("visit_status", "result")])
+    assert dialogue.operational_error(vote("result", claims=[("operation", "result")]), p)
+    assert not dialogue.operational_error(status, p)
+    p["result"]["visits"] = []
+    assert dialogue.operational_error(status, p)

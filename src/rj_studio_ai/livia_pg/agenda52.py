@@ -15,25 +15,39 @@ from .agenda_chat import CaptureTurn
 WRITES = frozenset({"book", "reschedule", "cancel", "confirm"})
 
 
-def validate_scope(events, op, services):
+def _conflicts(events, op, services, *, previous=False):
     """Never put a withdrawn item back into the same person's order.
 
     Both request modes use published service IDs and service:variant IDs.
     A parent ID covers its variants. Distinct variants may replace each other.
     """
     if op not in {"book", "reschedule", "confirm", "check_request"}:
-        return
+        return False
     for event in events:
-        if event.kind != "withdraw" or event.subject != "self" or event.condition is not None:
+        if event.subject != "self" or event.condition is not None:
             continue
-        removed = event.service
-        if removed is None or any(
-            item == removed
-            or item.partition(":")[0] == removed
-            or removed.partition(":")[0] == item
+        key = event.service
+        overlaps = key is None or any(
+            item == key or item.partition(":")[0] == key or key.partition(":")[0] == item
             for item in services
-        ):
-            raise ValueError("scope_conflict")
+        )
+        if event.kind == "withdraw" and overlaps:
+            return True
+        if previous and event.kind == "replace" and not overlaps:
+            return True
+    return False
+
+
+def validate_scope(events, op, services):
+    if _conflicts(events, op, services):
+        raise ValueError("scope_conflict")
+
+
+def _continuable(entry, events):
+    option = entry["public"]
+    return option.get("subject") == "other" or not _conflicts(
+        events, option["action"], [stage["id"] for stage in option["stages"]], previous=True
+    )
 
 
 class Request(BaseModel):
@@ -60,7 +74,10 @@ class Request(BaseModel):
 
 
 GUIDE = """
-Agenda própria. Use slots para consultar a composição inteira (services em ordem,
+Agenda própria. A equipe e você consultam a mesma base, em tempo real.
+visits mostra como as visitas da titular constam agora, inclusive alterações
+do balcão. Isto comprova o estado atual sem provar quem fez a alteração.
+Use slots para consultar a composição inteira (services em ordem,
 ids publicados sem prefixo, variantes com :), inclusive ao mudar uma parte. day é a data
 local AAAA-MM-DD, weekday é o dia da semana se mencionado (segunda 1 a domingo 7).
 Horas HH:MM, start é a chegada exata, earliest/latest limitam a chegada e departure
@@ -75,7 +92,8 @@ próprias. visit é o id de visita existente para slots de remarcação, check_c
 ou check_confirm. Estes apenas consultam. A ação é da visita inteira.
 Só book/reschedule/cancel/confirm gravam, para self, com autorização atual
 inequívoca da opção inteira já entregue. Informe offer=id da opção em offers,
-services=[] (o servidor recupera os itens), condition=null e consent=entrada atual literal.
+services=[] (o servidor recupera os itens), condition=null e consent=customer.
+O servidor vincula a entrada inteira.
 agenda.identity informa se já há identificação suficiente. Se name_required=false,
 a ficha já resolve a identificação. Não peça o nome de novo sem conflito real.
 Após a consulta, result.needs_name considera também a identificação desta mensagem.
@@ -704,7 +722,7 @@ def execute(store, claim, message, current, request, *, approved=False, token=No
         return dict(kind="unavailable")
 
 
-def carry(store, claim, current, shown, cited=None):
+def carry(store, claim, current, shown, cited=None, events=()):
     """Seal the audited subset. The next inbound must still prove actual delivery."""
     if not getattr(store, "own_agenda", True) or len(set(shown)) != len(shown):
         return False
@@ -723,9 +741,23 @@ def carry(store, claim, current, shown, cited=None):
                 or cited.get("last_operation") != cal.last_operation()
             ):
                 return False
-            if state and not shown:
+            retained = (state or {}).get("retained", [])
+            if state and not shown and not retained:
                 return True
-            available = cal.available(cal.valid(state) if state else cal.delivered())
+            entries = cal.valid(state) if state else cal.delivered()
+            # A list read or a request for the name can carry prior choices.
+            # Retire the matching authority even when no option is repeated.
+            if not state or retained:
+                entries = {k: e for k, e in entries.items() if _continuable(e, events)}
+                if retained and not set(retained).issubset(entries):
+                    keep = [k for k in retained if k in entries]
+                    db.execute(
+                        "UPDATE agenda_dialog SET state=state || ?::jsonb WHERE inbound=?",
+                        (json.dumps(dict(retained=keep)), cal.inbound),
+                    )
+                if state and not shown:
+                    return True
+            available = cal.available(entries)
             if not set(shown).issubset(available):
                 return False
             if not state:

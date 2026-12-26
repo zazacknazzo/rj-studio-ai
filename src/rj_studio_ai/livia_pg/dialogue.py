@@ -29,6 +29,7 @@ class Recalculation(Answer):
 class Reading(Record):
     refs: list[str]
     focus: list[str] = []
+    quote_subject: Literal["self", "other", "mixed", "unknown"] = "unknown"
     events: list[crm52.Event]
     groups: list[list[str]]
     message: str
@@ -59,6 +60,7 @@ class Claim(Record):
         "price",
         "availability",
         "search_result",
+        "visit_status",
         "operation",
         "no_effect",
         "no_booking",
@@ -84,6 +86,7 @@ class Difference(Record):
 
 class Verdict(Record):
     differences: list[Difference] | None = None
+    removals_confirmed: bool | None = None
     quoted: list[int] | None = None
     budget: Budget | None = None
     coherent: bool
@@ -147,6 +150,8 @@ active_refs localiza as fontes escolhidas no turno anterior. Reavalie-as à luz 
 Referências não autorizam ações. Em groups identifique cada cotação, mesmo ao retomar um
 preço ou aconselhar. Agrupe os IDs de serviço que compõem cada total, repetindo pela
 quantidade, na ordem em que os mencionar. Variante = serviço:variante. Sem cotação, [].
+quote_subject identifica de quem são as cotações em conjunto. Use self apenas para
+a titular. Se misturar pessoas, use mixed e identifique cada interesse em events.
 Cada grupo pede um cálculo. Não há obrigação de cotar ou retomar preços.
 Uma comparação não muda o pedido. Para reutilizar uma composição já cotada, use sua
 chave de baskets no lugar de um ID em groups ou services. O servidor expande na ordem
@@ -168,7 +173,8 @@ intake é um único pedido para conferência, registrado junto com sua resposta.
 Só o preencha quando a própria titular autorizou o encaminhamento agora (subject
 self e authorization given). services são os IDs, day a data local AAAA-MM-DD,
 period a preferência de horário e professional a de profissional, se houver.
-consent é a entrada atual inteira. O servidor vincula o pedido aos itens no CRM.
+consent=customer indica autorização vinculada à entrada atual inteira.
+O servidor vincula o pedido aos itens no CRM.
 Sem pedido novo ou substituição autorizada, intake fica null e existing_request
 continua. Escolha o próximo passo conforme o diálogo."""
 CONTINUE = """Você é Lívia, a recepcionista. Escreva em message só a fala para a cliente.
@@ -214,9 +220,13 @@ impede resposta, exposição indevida ou pedido de intervenção humana imediata
 Em claims confira cada fato material com fontes do nível superior, distinguindo
 as seguintes categorias. A conversa prova o pedido, nunca a execução.
 - availability para disponibilidade atual comprovada por result ou agenda.
-- search_result para o relato de uma consulta sem oferta, limitada à busca
-realizada. Uma busca vazia ou parcial não prova indisponibilidade geral.
+- search_result para o resultado da busca no escopo pedido. Se a fala também
+oferece alternativas, registre availability com a sua própria prova.
+Uma busca vazia ou parcial não prova indisponibilidade geral.
 Uma conclusão sobre a duração de uma opção anterior pode ser apenas fact.
+- visit_status para relatar uma visita já existente em agenda.visits ou result.visits.
+Essas consultas incluem alterações da recepção na mesma base, sem atraso de sincronização.
+Elas não provam execução de uma nova operação nem a autoria de uma mudança.
 - operation para efeito com prova de agenda, de solicitação ou atualização na ficha.
 - no_effect para ausência de qualquer operação. no_booking para ausência de reserva,
 inclusive se houve registro de um pedido à equipe. Oferecer ajuda é fact.
@@ -290,6 +300,15 @@ def wire(name, model, guide, data, turns=()):
             schema["properties"].pop("quoted")
             schema["properties"].pop("differences")
             schema["$defs"].pop("Difference")
+        if data.get("field_removals"):
+            schema["properties"]["removals_confirmed"] = {"type": "boolean"}
+            payload["instructions"] += (
+                "\nConfira field_removals. Marque removals_confirmed somente se a titular "
+                "pediu a retirada de cada dado indicado. Valor ausente, dúvida e recusa de "
+                "novo preenchimento não provam retirada. Se faltar autorização, vete."
+            )
+        else:
+            schema["properties"].pop("removals_confirmed")
         if data.get("intake"):
             schema["properties"]["order_matches"] = {"type": "boolean"}
         else:
@@ -303,6 +322,17 @@ def wire(name, model, guide, data, turns=()):
         # The inbound is already authenticated. Copying the message into each
         # event would make a faithful interpretation depend on verbatim spelling.
         event = schema["$defs"]["Event"]
+        # Only a reference to this complete, authenticated inbound may carry
+        # consent. A model-selected substring cannot silently drop conditions.
+        if "Request" in schema["$defs"]:
+            schema["$defs"]["Request"]["properties"]["consent"] = {
+                "anyOf": [{"type": "string", "enum": ["customer"]}, {"type": "null"}]
+            }
+        if "Check" in schema["$defs"]:
+            schema["$defs"]["Check"]["properties"]["consent"] = {
+                "type": "string",
+                "enum": ["customer"],
+            }
         # A request has one scope. Its CRM projections are derived from it below.
         event["properties"]["kind"]["enum"].remove("check_request")
         event["properties"]["value_source"] = {
@@ -312,6 +342,7 @@ def wire(name, model, guide, data, turns=()):
         event["properties"].pop("quote")
         event["required"].remove("quote")
         schema["properties"]["focus"].pop("default", None)
+        schema["properties"]["quote_subject"].pop("default", None)
         schema["required"] = list(schema["properties"])
         for key in ["refs", "focus"]:
             schema["properties"][key]["items"]["enum"] = ["customer", *data["timeline"]]
@@ -365,8 +396,10 @@ def operational_error(vote, data):
             return "Confira a reserva no comprovante."
         if kind == "no_effect" and (
             data.get("intake")
+            or data.get("consultation")
             or data.get("callback")
             or data.get("field_updates")
+            or data.get("field_removals")
             or result.get("kind") == "receipt"
         ):
             return "Uma operação ocorreu neste turno. Confira o comprovante."
@@ -379,17 +412,40 @@ def operational_error(vote, data):
                 not in agenda52.WRITES
                 and not data.get("effects_denied")
             )
+            or (
+                "existing_request" in refs
+                and data.get("existing_request")
+                and not data.get("intake")
+                and not data.get("effects_denied")
+                and not (data.get("reading") or {}).get("intake")
+                and not (data.get("reading") or {}).get("agenda")
+            )
             or ("callback" in refs and data.get("callback"))
             or ("field_updates" in refs and data.get("field_updates"))
+            or ("field_removals" in refs and data.get("field_removals"))
             or ({"intake", "intake_change"}.intersection(refs) and data.get("intake"))
             or ("result" in refs and result.get("kind") == "receipt")
         ):
             return "Não há recibo de operação nem pedido aceito para essa afirmação."
+        if kind == "visit_status" and not (
+            ("result" in refs and result.get("kind") == "list" and result.get("visits"))
+            or ("agenda" in refs and (data.get("agenda") or {}).get("visits"))
+        ):
+            return "Confira a visita atual na agenda da titular."
         if kind == "search_result" and not (
             "result" in refs
             and result.get("kind") == "options"
-            and not shown
             and (result.get("exact") is False or not result.get("options"))
+            and (
+                not shown
+                or (
+                    set(shown) <= {o["id"] for o in result.get("options", [])}
+                    and any(
+                        c["category"] == "availability" and "result" in c["references"]
+                        for c in vote["claims"]
+                    )
+                )
+            )
         ):
             return "Relate apenas o resultado observado nesta consulta."
         if kind == "availability" and not (
@@ -411,6 +467,16 @@ def operational_error(vote, data):
             )
         ):
             return "Não há preço comprovado."
+        if (
+            kind == "price"
+            and data.get("spoken_amounts") == []
+            and "human_decision" in refs
+            and (data.get("human_decision") or {}).get("cents")
+            and any(
+                e["kind"] == "use_decision" for e in (data.get("reading") or {}).get("events", [])
+            )
+        ):
+            return "Confira o valor individual autorizado e as condições da profissional."
         if kind == "callback_record" and not data.get("callback"):
             return "Não há pedido de retorno registrável neste turno."
     if shown and not data.get("agenda"):
@@ -727,6 +793,8 @@ def bind_selection(plan, context, message):
     if not request:
         return
     choices = {**previous, **{f"#{n}": g for n, g in enumerate(plan.groups)}}
+    if request.consent == "customer":
+        request.consent = message
     request.services = expand(request.services, choices)
     if job and job.op in agenda52.WRITES and job.offer and not job.services:
         for offer in context["agenda"].get("offers", []):
@@ -751,6 +819,27 @@ def bind_selection(plan, context, message):
                 value=None,
             )
         )
+
+
+def removal_candidates(events, context):
+    """Null is never itself permission. Declare the proposed removal for a separate vote."""
+    definitions = {f["id"]: f for f in context.get("care_context", {}).get("fields", [])}
+    proposed = []
+    for e in events:
+        if e.kind != "revoke" and not (e.kind == "field" and e.value is None):
+            continue
+        if e.field not in definitions and e.kind == "revoke":
+            continue  # Preference topics are separate from structured fields.
+        if (
+            not e.field
+            or e.subject != "self"
+            or e.condition is not None
+            or not definitions.get(e.field, {}).get("fill")
+        ):
+            raise ValueError("field_scope")
+        if e.field not in proposed:
+            proposed.append(e.field)
+    return proposed
 
 
 def field_changes(events, refs, context):
@@ -843,6 +932,7 @@ def converse(
         capabilities=dict(
             agenda="internal" if tools else "external" if intake else "none",
             can_check_availability=bool(tools),
+            shares_live_staff_calendar=bool(tools),
             can_book=bool(tools),
             can_request_technical_review=bool(tools or intake),
             can_record_external_request=bool(intake and not tools),
@@ -869,11 +959,13 @@ O que você propuser registrar precisa coincidir com os eventos e a titular."""
         guide += crm_guide + team_review.GUIDE
         audit_guide += (
             crm_guide
-            + team_review.GUIDE
             + """
 consultation é a pergunta a registrar com a resposta. Verifique se há autorização.
 human_decision é específica da pessoa e da situação descrita. Não a use se houve
-mudança de premissa. agenda.last_operation é um recibo anterior ainda vigente.
+mudança de premissa. Em human_decision, cents comprova o orçamento individual
+liberado pela profissional. answer contém as condições de execução. A avaliação
+pode continuar obrigatória. Um orçamento autorizado difere de garantia de preço final.
+agenda.last_operation é um recibo anterior ainda vigente.
 Cite agenda para ele e result para uma nova gravação. Uma operação antiga
 não comprova a execução da atual. Uma dúvida independente pode ser respondida
 mesmo quando uma anotação secundária ficou sem prova. Não permita afirmar o
@@ -897,7 +989,8 @@ A equipe pode conferir uma solicitação, sem garantia de vaga ou retorno.
 Diferencie o que se oferece para uma etapa futura do que se afirma ter feito.
 intake é a única solicitação resultante. intake_change prova a substituição
 atômica, condicionada à versão anterior, junto com a resposta. Não requer
-recibo prévio nem muda a agenda oficial. Se houver pedido,
+recibo prévio nem muda a agenda oficial. existing_request prova apenas o pedido
+anterior ainda em análise, sem confirmar vaga. Se houver pedido,
 order_matches exige autorização atual da conferência com os mesmos serviços,
 pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."""
     history = list(history)
@@ -1025,6 +1118,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         ):
             raise ValueError("name_origin")
         fields, sourced = field_changes(plan.events, refs, context)
+        removals = removal_candidates(plan.events, context)
+        if removals and (write or set(removals).intersection(fields)):
+            raise ValueError("field_scope")
         if sourced:
             row["sourced_values"] = sourced
         question = team_review.scope(plan.events, context)
@@ -1036,6 +1132,12 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             decision = context["human_decision"]
             if decision["cents"]:
                 key = "service:" + decision["service"]
+                context["human_decision"] = dict(
+                    decision,
+                    quote_status="authorized_individual_estimate",
+                    requires_conditions=True,
+                    booking_permitted=False,
+                )
                 context[key] = dict(
                     context[key],
                     availability="available",
@@ -1069,6 +1171,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             data["callback"] = callback_plan
         if fields:
             data["field_updates"] = fields
+        if removals:
+            data["field_removals"] = removals
         if job and not write:
             proof = tools.execute(job, False)
             if not proof:
@@ -1076,6 +1180,21 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             agenda52.bind_identity(proof, plan.events)
             row["evidence"]["agenda_proof"] = proof
             data["result"] = {k: v for k, v in proof.items() if k != "saved"}
+            if (
+                not prices
+                and job.op == "slots"
+                and proof.get("kind") == "options"
+                and proof.get("options")
+            ):
+                # The same verified composition can support an incidental total
+                # on the answer turn without a new generation or tool round.
+                try:
+                    prices = calculate([job.services], context)
+                except ValueError:
+                    pass  # A valid availability result need not have a fixed price.
+                else:
+                    data["prices"] = prices
+                    row["evidence"]["prices"] = prices
         continuation = bool(job or not plan.message.strip())
         answer = Answer(message=plan.message, shown=plan.shown)
         for stage in ("audit", "reaudit"):
@@ -1111,6 +1230,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             if vote["suspend"] or not vote["contact"]:
                 row["status"] = "review"
                 break
+            if data.get("field_removals") and vote["removals_confirmed"] is not True:
+                row.update(status="review", validation="removal_unverified")
+                break
             issue = vote["issue"]
             if stage == "audit" and (not vote["authorized"] or (planning and not vote["approved"])):
                 # An operation veto is final. It need not silence the receptionist.
@@ -1131,6 +1253,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                             data[key] = context[key] = facts[key]
                     data["prices"] = prices = []
                 data.pop("field_updates", None)
+                data.pop("field_removals", None)
                 issue = "Nenhum efeito autorizado. Responda sem agir. " + (issue or "")
             if not planning and vote["approved"]:
                 # A calculation is a tool result. Only a price actually communicated
@@ -1157,6 +1280,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                             tools.current,
                             answer.shown,
                             context["agenda"] if "agenda" in used else None,
+                            plan.events,
                         )
                     ):
                         row.update(
@@ -1174,12 +1298,13 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                             row["callback_plan"] = callback_plan
                         if question:
                             row["consultation"] = question
-                        if fields:
-                            row["field_updates"] = fields
+                        if fields or removals:
+                            row["field_updates"] = fields | dict.fromkeys(removals)
                     roles = (vote.get("budget") or {}).get("roles")
                     if proven and (not roles or "price" in roles) and not row.get("effects_denied"):
                         row["evidence"]["prices"] = proven
                         row["quote"] = _quote_rows(proven, context)
+                        row["quoted_for"] = plan.quote_subject
                     if order:
                         row["appointment"] = order
                     break

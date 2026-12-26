@@ -153,3 +153,31 @@ Conferir sem enviar mensagens pessoais, inclusive depois de reiniciar.
     .venv/bin/ruff check .
     .venv/bin/ruff format --check .
     git diff --check
+
+## CP9 · correções materiais e nova prova reservada
+
+Ponta anterior 454f888f171a8de8a9667322503c53c548b8dfd3 conferida, 0/0.
+[CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/51895168959).
+O Mac reabriu os três perfis e o laboratório sem autorização de envio
+pessoal, após reinício do PostgreSQL. O inspetor mostrou 0 de 95 chamadas.
+10/10 provas de navegador em 160,63 s. F consumiu 221 chamadas em 20 sessões.
+2/9 autônomas contra 0/9, com promessa indevida de retirada de um dado.
+A revisão 454f888 foi reprovada. [Matriz de evidência](../evidence/53/README.md).
+
+A retirada passou a exigir confirmação explícita do auditor e releitura
+na transação. A oferta abandonada não pode ser reaproveitada por uma
+apresentação de nome. O laboratório exibe o pedido externo também na fila.
+7/7 na escolha, 4/4 nos retornos, 108 na seleção de direitos individuais,
+preço e reparos e 116 no último lote de provas do contrato e avaliação.
+Os conjuntos se sobrepõem. Os três testes do canal rodaram em cópia
+isolada de CP8 com a mudança da fila e workerd local. 3/3 em 27,03 s.
+
+Depois de publicar, conferir os dois SHAs, instalar e testar de novo e
+exercitar G contra 038656e. Até 224 chamadas em 12 sessões. Conferir o uso
+acumulado e descrever a qualidade por revisão no PR, separado da decisão
+sobre a Agenda. Operação comercial bloqueada.
+
+    git fetch origin
+    git rev-parse HEAD '@{u}'
+    git rev-list --left-right --count 'HEAD...@{u}'
+    LIVIA_PG_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -ra tests/test_agenda*53.py tests/test_luna_evidence53.py tests/test_eval53.py

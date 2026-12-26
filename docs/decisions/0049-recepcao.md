@@ -100,3 +100,30 @@ Manter a reserva por tentativa, inclusive falhas. O máximo autorizado de
 pesquisa é R$ 83,56 e 800 chamadas na missão. O teste individual é outro
 saldo de até R$ 10 e 95 chamadas, com confirmação explícita por sessão.
 Nenhuma das reservas autoriza contato com clientes.
+
+## Fechamento das lacunas observadas em F
+
+Uma referência ao turno atual substitui a cópia do consentimento pelo
+modelo. O servidor a resolve na entrada autenticada inteira, que o segundo
+Luna recebe antes da operação. Recortes, referências históricas e condições
+não dão autorização. O diálogo não retém ofertas retiradas nem uma
+autorização que aguardava nome depois de uma desistência reconhecida.
+Uma consulta de vaga fornece a composição para a prova do total, sem
+obrigar a cotar. A leitura da visita atual comprova seu estado, sem criar
+recibo ou afirmar quem a moveu.
+
+A retirada de um valor de campo não pode ser uma consequência implícita
+de um nulo vindo do autor. Ela é apresentada separadamente ao verificador.
+O servidor exige autorização e confirma a ausência do valor ativo na
+transação. Conflito com dado manual, proposta de novo valor incompatível
+ou falta de comprovação interrompe a fala. O histórico original permanece.
+O custo é uma releitura da ficha, sem chamada adicional. Uma atualização
+manual ou mudança da atribuição técnica durante o turno invalida o contexto
+protegido. O orçamento individual tem sua própria prova de preço, com
+versão, titular e aceite. Não habilita serviço novo na Agenda. O efeito
+de ignorar a distinção foi observado em F e reproduzido em PostgreSQL.
+
+A reserva acumulada de E e F é R$ 39,376896 para 377 chamadas em duas
+amostras reprovadas. O uso por tokens soma R$ 2,216736. A nova prova
+inédita só vale no SHA registrado no PR. Não misturar a comparação
+pareada com o contador do laboratório pessoal.

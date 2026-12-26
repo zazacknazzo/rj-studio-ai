@@ -197,6 +197,14 @@ def fingerprint(db, conversation):
         source += (
             crm_turn._version(db, person),
             [(f["id"], f["version"]) for f in crm.fields(db)],
+            db.execute(
+                """SELECT t.body->>'version', a.manager, g.body->>'version',
+                    (t.body->>'expires')::timestamptz > clock_timestamp()
+                FROM care_tasks t CROSS JOIN agenda_control a
+                LEFT JOIN agenda_records g ON g.kind='grants' AND g.id=t.body->>'owner'
+                WHERE t.source=? AND t.body->>'status'='done' AND t.body->'decision' IS NOT NULL""",
+                ("technical:" + person,),
+            ).fetchone(),
         )
     return sha256(json.dumps(source, sort_keys=True, default=str).encode()).hexdigest()
 

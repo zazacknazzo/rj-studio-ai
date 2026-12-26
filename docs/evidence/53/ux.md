@@ -77,6 +77,7 @@ e seu WebKit disponíveis no ambiente de teste, executar da raiz do checkout.
 export LIVIA_PG_TEST=1 LIVIA_PG_PORT=56653 PYTHONPATH=src:tests:checks/livia
 LIVIA_BROWSER53=1 LIVIA_EVIDENCE53=work/ux \
   .venv/bin/python -m pytest -ra checks/livia/browser53.py
+LIVIA_BROWSER53=1 .venv/bin/python -m pytest -ra checks/livia/browser53_drag.py
 .venv/bin/python -m pytest -ra tests/test_memory_pg.py tests/test_crm.py \
   tests/test_agenda_scope53.py tests/test_agenda_team53.py::test_team_tls_and_private_recovery
 ```
@@ -88,6 +89,12 @@ cobriu 30 combinações de motor, perfil e largura (1.440, 1.366, 820, 390
 e 320 px), com cinco profissionais, pausas, nomes longos, homônimas e
 serviços de 15 minutos. Foram conferidas sobreposições na coluna e largura
 da página, das barras e dos diálogos. As imagens são uma seleção.
+
+O [complemento de mouse e teclado](../../../checks/livia/browser53_drag.py)
+passou nos dois motores em 13,29 s. Um clique duplo gerou uma única
+requisição de criação. O arraste só moveu a visita após confirmação, com
+o mesmo identificador. Cancelar a busca de vaga manteve a visita intacta.
+A visão semanal retornou ao dia selecionado.
 
 As jornadas e a matriz usam o navegador real com transporte interceptado
 para o aplicativo ASGI e banco real. A perda da resposta é injetada depois

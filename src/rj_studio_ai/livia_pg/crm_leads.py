@@ -448,6 +448,7 @@ def bind_quote(db, inbound, result):
         customer=customer,
         leads=leads,
         groups=result["quote"],
+        individual=result.get("individual_price", {}),
         digest=sha256(result["final"].encode()).hexdigest(),
         attempt=2 if result.get("reaudit") else 1,
         publication=result["version"],
@@ -496,20 +497,28 @@ def accepted(db, delivery, services, publication):
     catalog = {s["id"]: s for s in services}
     for key, target in proof["leads"].items():
         item = current.get(key)
-        if not item or [item["id"], item["version"]] != target or key not in catalog:
+        if not item or [item["id"], item["version"]] != target:
             continue
         parts = [p for g in proof["groups"] for p in g["items"] if p["service"] == key]
         # A comparison is not a choice. Do not collapse incompatible prices into one.
         if not parts or any(p != parts[0] for p in parts):
             continue
         part = parts[0]
-        cents = catalog[key]["cents"]
-        if part["kind"] in {"fixed", "variant", "free"}:
-            if cents != part["unit"]:
+        individual = proof.get("individual", {}).get(key)
+        if individual is not None:
+            if part["kind"] != "fixed" or part["qty"] != 1 or part["unit"] != individual:
                 continue
-            cents *= part["qty"]
-        elif cents is not None:
-            continue
+            cents = individual
+        else:
+            if key not in catalog:
+                continue
+            cents = catalog[key]["cents"]
+            if part["kind"] in {"fixed", "variant", "free"}:
+                if cents != part["unit"]:
+                    continue
+                cents *= part["qty"]
+            elif cents is not None:
+                continue
         stage = "quoted" if item["stage"] == "interest" else item["stage"]
         put(
             db,
