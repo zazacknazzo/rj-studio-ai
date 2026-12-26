@@ -43,6 +43,8 @@ Em 23/12, o proprietário reafirmou a prioridade da [D11 e da D12](decisoes.md).
 
 ## Preparação do piloto no RJ
 
+**Agenda manual · proposta de 26/12.** [Roteiro e ficha de configuração da equipe](agenda-equipe.md). A revisão 558bea7 permite avançar com o desenho dos acessos, catálogo, conferência dos compromissos e ensaio de turno sem depender da avaliação conversacional. Preparar inicialização em modo de equipe e recuperação de acesso fora do laboratório. Reavaliar na revisão entregue com a prova de acesso remoto, restauração e transição. A contratação ainda segue a [#27](https://github.com/zazacknazzo/rj-studio-ai/issues/27). Nenhuma mudança de agenda ou liberação de gastos foi aprovada.
+
 **Proposta do orquestrador em 23/12/2026, enquanto a conversa da #50 evolui.** O primeiro resultado útil é a recepção conseguir trabalhar pelo celular e pelo computador, com login próprio, e acompanhar um atendimento do início à confirmação humana. O site institucional pode avançar à parte. A referência técnica deste plano é [355d8d7](https://github.com/zazacknazzo/rj-studio-ai/blob/355d8d7362548baca4255b5802998cc6ecd6e086/docs/evidence/operacao49/OPERACAO.md). Conferir novamente o PR antes de iniciar qualquer implementação.
 
 ### Frente técnica independente

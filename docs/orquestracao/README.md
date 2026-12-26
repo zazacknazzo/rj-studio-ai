@@ -17,6 +17,7 @@ Investigar o problema, discutir alternativas com o responsável pelo produto, re
 | Investigar onde o pedido se perde entre conversa, comprovação e entrega | [Parecer sobre a #52 e teste reproduzível](desenho-atendimento.md) |
 | Avaliar o trabalho da recepção, a Agenda, as sugestões ou o CRM | [Jornadas da V2](produto-v2.md) |
 | Entender canal, custos, controles, incidentes e limites de autorização | [Operação e riscos](operacao.md) |
+| Preparar o acesso dos funcionários e a troca do Salon Soft | [Roteiro de operação da Agenda](agenda-equipe.md) |
 | Preparar hospedagem, custos, carga e recuperação | [Infraestrutura](infraestrutura.md) · [Custos](custos-infra.md) · [Ensaio e migração](implantacao.md) |
 | Priorizar UI/UX, site, login, produção ou expansão | [Sequência e decisões em aberto](proximos-passos.md) |
 | Preparar uma missão, fazer auditoria ou passar para outra conta | [Protocolo e modelos](protocolo.md) |

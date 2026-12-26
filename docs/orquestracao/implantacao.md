@@ -4,6 +4,8 @@
 
 **Roteiro proposto em 23/12/2026.** Reúne critérios para uma futura missão. Nem a publicação do plano nem o aceite de uma etapa autoriza a seguinte. Guardar logs, dados de contas, números, credenciais e conversas em ambiente privado. No GitHub, registrar revisão, ambiente, teste, resultado agregado, lacuna e responsável.
 
+Para disponibilizar a Agenda aos funcionários antes do atendimento automático, usar o [roteiro do modo manual](agenda-equipe.md). A migração do canal e as provas dos Lunas têm escopo próprio.
+
 ## 1. Preparar o pacote sem contratar
 
 - [ ] Orquestrador confere a ponta de [#50](https://github.com/zazacknazzo/rj-studio-ai/pull/50), as dependências #46 e #48, a CI e a auditoria independente da #49. Marcar os casos reproduzidos e o que foi apenas relatado.
