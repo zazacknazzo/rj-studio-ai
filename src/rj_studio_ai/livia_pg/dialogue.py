@@ -730,6 +730,12 @@ Uma consulta de visitas existentes não comprova disponibilidade."""
             schema["properties"]["groups"]["items"]["items"]["enum"] = items
         # Do not ask the model to transcribe an authenticated message per event.
         event = schema["$defs"]["Event"]
+        if data.get("capabilities", {}).get("can_request_technical_review"):
+            schema["properties"]["events"]["description"] = (
+                "Mudanças e pedidos atuais. O pedido de consultar a equipe sobre um "
+                "serviço requer consultation, independente de interesse ou reserva. "
+                "Uma pergunta geral não é solicitação de encaminhamento."
+            )
         # Only a reference to this complete, authenticated inbound may carry
         # consent. A model-selected substring cannot silently drop conditions.
         if "Request" in schema["$defs"]:

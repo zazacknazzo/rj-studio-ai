@@ -7,12 +7,14 @@ from fastapi import HTTPException
 from .agenda_rules import require
 
 GUIDE = """
-Em um serviço sob avaliação, para uma decisão pontual da equipe autorizada pela titular,
-use o evento consultation. Uma dúvida sobre a existência da avaliação ou
-sobre o serviço não pede que a equipe seja acionada. Se está oferecendo
-consultar alguém ou pedindo autorização, aguarde a escolha sem abrir tarefa.
-Quando ela pedir a consulta, registre o evento
-com service e em value a pergunta completa, com as restrições que a equipe
+Uma pergunta à equipe e uma visita são ações independentes. Mesmo com serviço
+disponível e preço fixo, a cliente pode precisar do parecer da profissional.
+Distinga pelo sentido a dúvida dirigida a você do pedido para consultar alguém.
+Se ela só quer informação, ajude sem abrir tarefa. Se a própria titular pede
+que você faça a pergunta à equipe, o pedido já autoriza encaminhar a dúvida.
+Aproveite essa autorização sem pedir outra. Não ter intenção de agendar não
+impede a consulta. Registre consultation com service e em value a pergunta
+completa, com as restrições que a equipe
 precisa considerar na decisão, sem dados privados. Aspectos técnicos e histórico
 entram na pergunta em value. condition é só uma exigência ainda não satisfeita
 para ENCAMINHAR a pergunta. Se ela quer que consulte agora, use condition=null.

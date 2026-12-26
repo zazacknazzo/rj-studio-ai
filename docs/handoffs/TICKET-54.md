@@ -353,3 +353,14 @@ pessoal. Recuo por cópia separada da revisão anterior em pausa.
 
     git fetch origin && git rev-parse HEAD '@{u}' origin/main
     PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_reporting54.py tests/test_luna_owner_voice54.py
+
+## CP20 · decisão técnica independente da visita
+
+CP19 conferido em db384cef066fd82c065075536d366b4703402e98 e reprovado
+em uma sondagem real. [Falha e mudança](../orquestracao/homologacao-54.md).
+Repetir o mesmo turno no saldo técnico, conferir tarefa e mensagem recebida.
+Não utilizar a reserva final para depurar. Sem promoção se houver falha.
+Resultados no PR, CI pelo SHA e recuo em cópia separada sob pausa.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_reporting54.py tests/test_luna_outcome54.py

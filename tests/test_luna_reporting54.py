@@ -85,3 +85,11 @@ def test_follow_up_requires_reception_and_a_new_customer_turn(connected):
         assert capabilities["can_check_technical_review_on_new_message"] == connected
         assert not capabilities["can_notify_customer"]
     assert row["final"] and not row.get("consultation")
+
+
+@pytest.mark.parametrize("connected", [True, False])
+def test_question_scope_is_explicit_in_the_author_contract_only_with_a_team(connected):
+    plan = reading("Posso ajudar.", **({"intake": None} if connected else {}))
+    _, calls = run(plan, vote("customer"), intake=connected)
+    events = calls["generation"]["text"]["format"]["schema"]["properties"]["events"]
+    assert ("consultation" in events.get("description", "")) == connected

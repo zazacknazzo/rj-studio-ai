@@ -109,3 +109,11 @@ Oito leituras, quatro continuações e onze auditorias. 93.242 tokens de entrada
 ## CP19 · acompanhamento da dúvida
 
 Os dois papéis distinguem a possibilidade de a cliente perguntar novamente sobre a decisão de uma promessa de aviso. A voz orienta a explicar o próximo passo sem recitar ressalvas de funcionamento. A ação permanece restrita a pergunta técnica autorizada na fila já existente. Sem novo mecanismo de envio. Resultados desta revisão no [PR 58](https://github.com/zazacknazzo/rj-studio-ai/pull/58) para preservar o SHA avaliado.
+
+## CP19 reprovado · db384ce
+
+Uma sondagem dirigida de um turno. A titular pediu que a equipe avaliasse sua situação sem agendamento. A resposta solicitou de novo a autorização já concedida, a leitura registrou só interesse e o painel ficou sem tarefa. O voto cego também reprovou a condução. Uma leitura e uma auditoria em 10,4 s, 8.666 tokens de entrada e 988 de saída, R$ 0,208896 de reserva e R$ 0,016092 estimados.
+
+## CP20 · consulta independente do agendamento
+
+O catálogo tinha disponibilidade e preço fixo. A instrução anterior relacionava a consulta a serviço sob avaliação. A nova instrução distingue informação geral de pedido para perguntar à profissional, inclusive quando o serviço tem preço e não há intenção de reservar. O autor continua responsável por decidir a intenção. A autorização da tarefa permanece sujeita a parecer independente. Sem regra por palavras. Reteste e decisão sobre o congelamento no PR.
