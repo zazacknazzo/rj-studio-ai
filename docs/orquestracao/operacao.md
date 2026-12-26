@@ -43,6 +43,8 @@ Registrar por empresa e finalidade modelo, chamadas, tokens, custo estimado e co
 
 ### Ensaios da #53
 
+**[Encerramento no CP19](https://github.com/zazacknazzo/rj-studio-ai/issues/53#issuecomment-8097808073).** 1.015 chamadas em 101 sessões. Reserva preventiva de R$ 106,014720 e estimativa por tokens de R$ 5,961192, sujeita à fatura. A extensão usou 234 das 240 chamadas. Ensaios sintéticos encerrados. Nenhum saldo residual constitui autorização de nova rodada. O teste pessoal estava intacto no fechamento do executor e mantém sua própria confirmação e validade.
+
 **26/12 · [D32](decisoes.md).** O proprietário comunicou uma extensão única concedida ao executor após a [amostra I](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085031283). Até 240 chamadas adicionais dos dois GPT-6 Luna e R$ 25,07 de reserva adicional para correções e novos diálogos sintéticos. Tetos acumulados da missão de 1.040 chamadas e R$ 108,63 de reserva. Manter o limite mais restritivo, a conta de ensaio e o saldo pessoal separados. O registro resume a autorização comunicada e não substitui a conferência no ambiente do executor.
 
 A avaliação até I registrou 781 chamadas, R$ 81,573888 reservados e R$ 4,555452 estimados por tokens. Esses dados são um retrato do fechamento de I. Conferir o consumo posterior e a validade antes de qualquer chamada. Interromper ao atingir o teto, perder a contabilização, expirar a autorização ou identificar risco de efeito indevido. Sem renovação automática ou alteração da autorização pessoal.
@@ -51,7 +53,7 @@ A avaliação até I registrou 781 chamadas, R$ 81,573888 reservados e R$ 4,5554
 
 | Risco | Decisão e próxima prova |
 | --- | --- |
-| Ficha numérica em homologação | Em [038656e, teste isolado](desenho-atendimento.md#contraprova-independente-no-cp13), uma parte de um número da fala atual foi aceita como valor completo. Sem prova de gravação. Repetir com a mesma origem atual e histórica, incluindo PostgreSQL e a confirmação recebida. |
+| Ficha numérica em homologação | A [falha de valor parcial](desenho-atendimento.md#contraprova-independente-no-cp13) tem [contraprovas de origem e persistência](https://github.com/zazacknazzo/rj-studio-ai/blob/aa1eea88c310f29729e4650577b78293840e14d9/tests/test_agenda_ficha53.py#L17-L70). A [revisão final](https://github.com/zazacknazzo/rj-studio-ai/blob/aa1eea88c310f29729e4650577b78293840e14d9/docs/evidence/53/revisao-final.md) separa proteção do valor, confirmação falada e o que ainda precisa de ensaio real. Preservar as três verificações. |
 | **AUD-01 aberto** | Uma restauração conjunta da base e da autoridade pode apagar a evidência que impede nova submissão. O aceite de risco do RJ é restrito. Avaliar recuperação com prova independente de atualidade e tentativas posteriores ao backup antes de ampliar o alcance. |
 | **AR-02 restrito** | O [ADR 0026](../decisions/0026-ycloud-mandatory-submission-authority.md) trata o fechamento no transporte estrito YCloud. Preservar permissão vinculada à saída, uso único e bloqueio por divergência. Não estender o parecer a outros caminhos. |
 | Continuidade da equipe | Medir falhas de confirmação, transferência de atendimento se o operador se ausentar e detecção de indisponibilidade. O custo de interromper a recepção determina a prioridade. |
