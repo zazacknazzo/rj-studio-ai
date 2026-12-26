@@ -190,3 +190,205 @@ mudança na interface ou na instalação. Respeitar D33 e D37.
     git rev-parse HEAD '@{u}' origin/main
     gh pr checks 57
     LIVIA_PG_TEST=1 LIVIA_PG_PORT=<porta_descartável> PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q -o addopts='' tests/test_agenda_history53.py tests/test_agenda_retire53.py tests/test_luna_provenance54.py
+
+## CP11 · continuidade na reserva após identificação
+
+Base 1be5735 conferida com a branch remota do CP10. Revisão local exclusiva
+para o ensaio pessoal. Sem promoção para produção ou mudança no painel.
+
+No incidente, a oferta ainda era válida e a identificação estava registrada.
+O turno final foi entregue com prova de conversa e sem operação na agenda.
+O CRM omitiu a gravação de memória e reteve os escopos. O caminho de veto
+reproduz esses sinais. O parecer histórico não foi armazenado. Dois ensaios
+com decisão real no CP10 conseguiram gravar, portanto a causa semântica
+histórica continua em aberto.
+
+Quando a mensagem anterior não lista opções, prior_display preserva o último
+conjunto exibido se continuar integralmente válido. Nunca escolhe por ninguém,
+não estende o prazo e não concede permissão. A auditoria recebe a distinção entre
+identificação existente, apresentação anterior, plano e autorização atual.
+O ensaio pessoal cifra as decisões dos dois pareceres, o tipo de operação e
+o resultado no campo privado limitado aos 50 últimos registros. Sem nova rota
+ou dados de conversa no registro público.
+
+Reprodução com PostgreSQL descartável e Worker de teste local, sem provedor pago
+
+    PYTHONPATH=src:tests:checks/livia LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_COMPOSE=0 LIVIA_PG_PORT=<porta> .venv/bin/python -m pytest -q -o addopts='' tests/test_agenda52.py tests/test_luna_receipts54.py tests/test_luna_replay54.py
+
+Teste de aceitação pendente no aparelho. Para investigar uma ocorrência,
+comparar as etapas em livia_channel_traces com private_turns e agenda_receipts
+na mesma persona privada. Não reproduzir uma entrada nem repetir uma operação.
+
+## CP12 · identificação, voz e reserva no canal interrompido
+
+[PR 58](https://github.com/zazacknazzo/rj-studio-ai/pull/58), branch
+`codex/livia-54-reserva-integrada-f7e9731` sobre o CP10 do PR 57.
+O commit 0412fdf reproduz os arquivos do CP11 local f7e9731. As duas
+revisões têm hashes distintos. Ver [ADR 0052](../decisions/0052-reserva-e-identificacao.md).
+
+- O esquema do autor exige uma decisão única sobre o nome da titular. Os
+  testes cobrem a origem atual, histórico, conflito, terceiros, ausência de
+  autorização e a persistência na mesma ficha. O diagnóstico pessoal protegido
+  distingue origem, vínculo e reconciliação sem copiar o campo do nome.
+- A publicação do perfil fictício inclui voz e exemplos comerciais nos dois
+  momentos de redação. Um perfil anterior intacto pode ser atualizado durante
+  uma transferência pausada e conciliada. Preservar rascunhos do operador.
+- A contraprova do canal confronta entradas assinadas, consulta, escolha,
+  identificação, reentregas, painel autenticado e recibo. Inclui interrupções
+  durante a preparação e durante cada uma das quatro chamadas. HTTP dos modelos
+  e transporte de saída simulados. Usar PostgreSQL descartável e Worker local.
+- Na revisão e9a46b7 o teste sem rede revelou uma importação antecipada
+  de psycopg. A importação foi isolada no ramo de conflito. As 50 provas de
+  identidade e recibos passaram localmente com o módulo indisponível.
+
+Conferir os trabalhos do SHA atual antes de qualquer indicação de prontidão.
+O incidente pessoal não tem o valor estruturado de origem preservado.
+O ensaio técnico não comprova naturalidade nem a decisão dos Lunas reais.
+Sem instalação, envio, compra, reativação, mudança de interface ou migração.
+O Salon Soft permanece oficial. Não reutilizar uma autorização anterior.
+Para recuar, conservar a instalação anterior e os seus dados. Não restaurar
+um diário ou reapresentar mensagens para reconstruir uma visita.
+
+    git fetch origin
+    gh pr checks 58
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q -o addopts='' tests/test_luna_identity54.py tests/test_luna_receipts54.py tests/test_luna_owner_voice54.py
+    LIVIA_PG_PORT=<porta_descartável> PYTHONPATH=src:tests:checks/livia bash scripts/ci_agenda.sh .venv/bin/python
+
+## CP13 · continuidade e evidência de disponibilidade
+
+Retomada em clone novo. Exclusividade humana confirmada para a branch do PR 58,
+base remota 42aa13bc4d0601a2a2968e25433ccf6c1b4bc411 e divergência 0/0.
+O executor repetiu a seleção de identidade, recibos e voz com 54 aprovações e
+1 caso de integração fora da seleção sem serviços. [Decisão, reprovações e
+limites](../orquestracao/homologacao-54.md). Cinco novas reproduções do canal
+e duas da ficha falharam na base e passaram após a correção em PG descartável.
+Sem alteração de interface, ativação ou instalação. Para recuar, usar outra
+cópia da revisão anterior e preservar os recibos. Nunca repetir mensagens.
+Conferir CI e retestar a experiência com a autorização técnica vigente.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_after_tool54.py tests/test_luna_catalog_fact54.py
+    LIVIA_PG_PORT=<porta_descartável> LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_recovery54.py tests/test_agenda_reintroduction54.py
+
+## CP14 · prova de composição, escopo de tarefa e atendimento
+
+CP13 conferido em 189d6257e4ac0f8f4fa30d3bb60e5bb781bfabf6 e reprovado
+na bateria real. [Denominadores e pendências](../orquestracao/homologacao-54.md).
+Ruff e seleção local dos Lunas passaram após preservar a recusa de serviços
+inexistentes. Repetir os dez casos e variações em laboratório descartável
+sob o teto técnico. Não usar a janela pessoal. Conferir a CI pelo SHA.
+Reversão por cópia independente sob pausa, sem mexer na instalação anterior.
+
+    git fetch origin && git rev-parse HEAD '@{u}'
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_outcome54.py tests/test_luna_source54.py tests/test_luna_owner_voice54.py
+
+## CP15 · consulta, estado e transferência
+
+CP14 conferido em bd9e4a110e4fe57fc7d1380ebd90a6715f1bd504. Reprovado em
+15 jornadas. [Evidências e limites](../orquestracao/homologacao-54.md).
+A opção de presença ou cancelamento exige entrega e aceite. Busca mais ampla
+não permite qualquer alteração. O recibo distingue visita transferida e
+cancelamento. Seleção local de Luna com 647 aprovações e 114 condicionais
+fora da execução. Status e coordenadas com 22 aprovações incluindo PostgreSQL.
+Ruff passou. Retestar o mesmo conjunto no canal isolado e conferir o CRM
+inclusive sem reserva. Verificar CI e auditoria independente antes de congelar.
+Recuperação em cópia separada sem repetir eventos. Instalação anterior intacta.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    LIVIA_PG_PORT=<porta_descartável> LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_status54.py tests/test_luna_scope54.py tests/test_luna_recovery54.py
+
+## CP16 · relógio local, identidade atual e comunicação recuperada
+
+CP15 conferido em f8dfe2c139cd1f7b61b89c5fb7c7074a09527ef3. [Relato da
+reprovação e da recuperação](../orquestracao/homologacao-54.md).
+Na cópia de origem o cenário de comunicação do recibo no turno seguinte
+manteve alerta indevido. A correção fecha somente a comunicação comprovada
+e reabre em conflito de entrega. Prova dirigida de recuperação e contraprova
+em PostgreSQL e Worker local passaram. Seleção local com 648 aprovações e
+114 condicionais fora da execução. Ruff passou. Verificar a CI por revisão,
+repetir os casos de identificação, recuperação e mudança de dia, incluir
+variações e conferir a fila autenticada. Manter a autorização pessoal fechada.
+Reversão por outra cópia sob pausa, preservando histórico e comprovantes.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    LIVIA_PG_PORT=<porta_descartável> LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_interruption53.py tests/test_luna_recovery54.py tests/test_agenda_status54.py tests/test_luna_scope54.py tests/test_luna_owner_voice54.py
+
+## CP17 · cobertura das mensagens e comprovação do preço da visita
+
+CP16 conferido em 636fa47be196f09bd7be6a13dede79a427ca1a8e. [Falhas,
+custos e limites](../orquestracao/homologacao-54.md). A série anterior
+falhou em identificação, retomada, comunicação de transferência, limites
+de consulta e condução comercial. O reteste dirigido inclui nome separado,
+nome de ficha já vinculada, remarcação, aceite condicionado e consulta
+técnica. Seleção de 67 casos com PostgreSQL descartável aprovada. Repetir
+a avaliação independente e consultar a CI. Não usar a amostra reservada
+para depuração. A instalação não mudou. Para recuar, manter a pausa e
+separar nova cópia do SHA anterior sem restaurar autoridade de envio.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_sequence54.py tests/test_luna_scope54.py tests/test_luna_identity54.py
+    LIVIA_PG_PORT=<porta_descartável> LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_status54.py tests/test_agenda_coordinates54.py
+
+## CP18 · recuperação de comunicação, oferta e dúvida técnica
+
+CP17 conferido em d688a728459606f2cb2e9e0b08a4a9d83e3ba119 e reprovado.
+[Evidências e custos](../orquestracao/homologacao-54.md). Rodar a seleção
+de comunicação e consulta, repetir com canal descartável e conferir CI.
+Só abrir a amostra reservada após congelamento do SHA. Resultado real
+e eventual reprovação no PR sem editar a candidata congelada. Nenhum
+procedimento no Mac antes da homologação. Reversão por cópia em pausa.
+Não usar saldo de teste pessoal nem renovar autorizações.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_reporting54.py tests/test_luna_sequence54.py tests/test_luna_outcome54.py
+
+## CP19 · orientação após consulta à equipe
+
+CP18 conferido em a6848ab5399a03047ab8067b4cdbbfa22615941b. Comunicação
+recuperada, um recorte reprovado comercialmente. A nova contraprova de
+capacidades falhou nos dois modos antes da mudança. [Detalhes e pendências](../orquestracao/homologacao-54.md).
+Conferir CI e reteste em cópia limpa. Resultados finais vinculados ao SHA
+no PR sem alterar a revisão congelada. Não ativar instalação ou janela
+pessoal. Recuo por cópia separada da revisão anterior em pausa.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_reporting54.py tests/test_luna_owner_voice54.py
+
+## CP20 · decisão técnica independente da visita
+
+CP19 conferido em db384cef066fd82c065075536d366b4703402e98 e reprovado
+em uma sondagem real. [Falha e mudança](../orquestracao/homologacao-54.md).
+Repetir o mesmo turno no saldo técnico, conferir tarefa e mensagem recebida.
+Não utilizar a reserva final para depurar. Sem promoção se houver falha.
+Resultados no PR, CI pelo SHA e recuo em cópia separada sob pausa.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_reporting54.py tests/test_luna_outcome54.py
+
+## CP21 · CP20 reprovado, teste pessoal bloqueado
+
+Revisão congelada 416fe173e9bd81efbf79c5c4125afd6189c3178f. Só 2 de
+12 aprovações integradas. [Protocolo, resultados, custos e limitações](../orquestracao/homologacao-54.md).
+Correções de histórico, cobertura da busca, comparação e autoria de
+decisões do CRM são posteriores. Conferir CI pelo SHA no PR 58.
+Desenvolvimento esgotado, avaliação remanescente de uso exclusivo.
+Sem inferência de desenvolvimento até nova autorização. Manter a segunda
+amostra lacrada até novo congelamento. Não implantar ou abrir janela.
+Retomar em cópia limpa separada, mantendo pausadas as versões anteriores.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_offer_context54.py tests/test_luna_comparison54.py tests/test_luna_decisions54.py
+    LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_decisions54.py tests/test_agenda_status54.py
+
+## CP22 · histórico recente e fontes dos orçamentos
+
+CP21 em 38fe8eb57349ca2d4e0f5decbf1b56d465d42869. Reproduzida em
+PostgreSQL a perda do limite da cliente e da origem de uma comparação.
+[Diagnóstico e pontuação](../orquestracao/homologacao-54.md). Conferir a
+CI do SHA publicado. CP22 sem homologação real. Manter a pausa, a amostra
+reservada e a instalação anterior. Retomar em cópia limpa por SHA após
+autorização de desenvolvimento. Sem transferência de orçamento entre lotes.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_offer_context54.py
+    LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_history53.py tests/test_agenda_retire53.py

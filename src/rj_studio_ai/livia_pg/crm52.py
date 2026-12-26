@@ -3,6 +3,8 @@
 No language inference in the store. Event and GUIDE also load without PostgreSQL.
 """
 
+import re
+import unicodedata
 from collections import defaultdict
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, time, timedelta
@@ -92,7 +94,7 @@ def canonicalize(events, facts):
 
 
 GUIDE = """events registra só mudanças da ficha e do pedido. [] é normal. Use null onde
-não se aplica. Por assunto e beneficiário, service = id publicado (serviço:variante quando
+não se aplica. Por assunto e beneficiário, service = id do salão (serviço:variante quando
 definida), inclusive por referência implícita. Eventos só para o que a cliente manifesta
 agora. O servidor vincula cada evento à mensagem atual completa.
 Histórico identifica o assunto, nunca renova autorização.
@@ -105,16 +107,27 @@ não pode alterar o retorno dessa oportunidade nem afirmar que o registrou.
 condition guarda somente condição impeditiva pendente.
 query identifica uma consulta. Sobre item já reservado, não abre nova oportunidade.
 Use interest ou choose para nova demanda, inclusive do mesmo serviço. Na troca,
-withdraw só do que saiu, replace do novo. objection só se ela objetou ao preço.
+withdraw encerra interesse no serviço que saiu, replace identifica o novo.
+Adiar a data ou desistir do horário não encerra por si o interesse no serviço
+nem solicita contato. Uma recomendação sua não é escolha nem desistência
+da cliente. Uma restrição de orçamento sobre o conjunto não é objection
+ao preço de cada serviço. Registre só o alcance manifestado por ela.
 callback só se pediu contato para si agora, com when no formato AAAA-MM-DD local
 para o dia entendido. Uma atualização autorizada de retorno inclui o dia e serviço
 vigentes. value é a preferência opcional de hora local HH:MM da cliente ou null.
 Uma preferência não bloqueia o pedido e não agenda envio. Uma exigência que
 impeça contato sem garantia de horário fica em condition. Se incerto, use uncertain.
-Recusa ou iniciativa de procurar o salão
-é refuse, independente do interesse. service null para contato geral.
-introduction usa o nome completo declarado pela titular em value. Se a origem
-é anterior, value_source aponta a fala dela. A identificação não autoriza ações.
+refuse bloqueia retorno à titular. Exige recusa dela ou decisão de ela mesma
+retomar o contato. A iniciativa de outra pessoa não altera essa permissão.
+service null em refuse bloqueia todos os assuntos da titular.
+Fora de events, introduction registra uma declaração de nome completo da própria
+titular. Se a ficha já identifica a titular e ela não se reapresentou agora, use
+null. Em value preserve a grafia dela. value_source=customer exige o nome nesta
+entrada, inclusive nas mensagens agrupadas. Se falta o nome na ficha, aproveite
+uma apresentação anterior ainda válida indicando o hN da fala em que ela deu o
+nome. Sem declaração segura, use null.
+Nunca use nome de acompanhante, de profissional, de citação ou de exemplo.
+Identificar a pessoa não dá permissão para reservar.
 Só registre em preference uma orientação duradoura expressa. Decisões circunstanciais,
 prioridades, hipóteses e orçamentos ficam no diálogo. Exceção em temporary, field para campo
 configurado. Use field = chave do assunto de care_context, nova chave breve ou ID do campo.
@@ -457,11 +470,17 @@ def valid_name(value):
     )
 
 
-def contains_name(text, value):
-    """Check a selected literal as a whole, without assigning it to a speaker."""
-    import re
+def name_key(value):
+    """Ignore case and horizontal spacing, retaining accents and message boundaries."""
+    return re.sub(r"[ \t]+", " ", unicodedata.normalize("NFC", value).casefold()).strip()
 
-    return valid_name(value) and bool(re.search(r"(?<!\w)" + re.escape(value) + r"(?!\w)", text))
+
+def contains_name(text, value):
+    """Check only the name already selected by the author, never find a name."""
+    if not valid_name(value):
+        return False
+    token = re.escape(name_key(value))
+    return bool(re.search(r"(?<![\w'’‐‑-])" + token + r"(?![\w'’‐‑-])", name_key(text)))
 
 
 def current_declaration(stamp):
@@ -486,36 +505,48 @@ def named(event, reference=None):
 
 def _name(db, batch, events, reference=None):
     """A signed primary contact can be labelled, never re-linked by utterance."""
-    from . import crm
-    from .crm_values import _plain
-
-    names = {e.value.strip() for e in events if named(e, reference)}
+    names = set()
+    for e in events:
+        if e.kind != "introduction" or e.subject != "self" or e.condition is not None:
+            continue
+        if not valid_name(e.value):
+            continue  # Partial self-introductions cannot label a contact.
+        if not named(e, reference):
+            return False
+        names.add(e.value.strip())
     if not names:
         return True
     current = db.execute(
-        """SELECT name FROM crm_contacts WHERE id=? AND conversation=?
-        UNION ALL SELECT body->>'name' FROM agenda_records WHERE kind='customers' AND id=?
-        AND body->>'conversation'=?""",
+        """SELECT name,declared_at,true FROM crm_contacts WHERE id=? AND conversation=?
+        UNION ALL SELECT body->>'name',NULL,false FROM agenda_records
+        WHERE kind='customers' AND id=? AND body->>'conversation'=?""",
         (batch.customer, batch.opaque, batch.customer, batch.opaque),
     ).fetchone()
-    if len(names) > 1 or (current[0] and _plain(current[0]) != _plain(next(iter(names)))):
+    if current is None:
+        return False
+    if len(names) > 1 or (current[0] and name_key(current[0]) != name_key(next(iter(names)))):
+        from . import crm
+
         profile = crm._profile(db, batch.customer)
         profile.update(identityReview=True, version=profile.get("version", 0) + 1)
         crm._put_profile(db, batch.customer, profile)
         db.execute("UPDATE agenda_control SET revision=revision+1")
         return False
-    if not current[0]:
-        db.execute(
-            """UPDATE crm_contacts SET name=?,declared_at=?,version=version+1
-            WHERE id=? AND conversation=? AND name=''""",
-            (
-                names.pop(),
-                datetime.fromisoformat(reference["declared_at"]) if reference else batch.now,
-                batch.customer,
-                batch.opaque,
-            ),
-        )
-    return True
+    # A verified repeat can make an expired provisional identity usable again.
+    # Keep the spelling and the date of the newest actual utterance. Citing
+    # history never moves the clock to the time of the current request.
+    declared = datetime.fromisoformat(reference["declared_at"]) if reference else batch.now
+    if current[0]:
+        _, previous, provisional = current
+        if not provisional or (previous and previous >= declared):
+            return True
+    saved = db.execute(
+        """UPDATE crm_contacts SET name=?,declared_at=?,version=version+1
+        WHERE id=? AND conversation=? AND name=? AND (declared_at IS NULL OR declared_at<?)
+        RETURNING id""",
+        (current[0] or names.pop(), declared, batch.customer, batch.opaque, current[0], declared),
+    ).fetchone()
+    return bool(saved and saved[0] == batch.customer)
 
 
 def _fact(db, batch, event, definitions, services, *, sourced=False):
@@ -979,9 +1010,12 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
             row.update(status="superseded", final=None)
             return
     if approved and not _name(db, batch, events, row.get("verified_introduction")):
+        row["identity_reconciled"] = False
         crm_turn.finish(db, inbound, dict(identity_review=True, pending=True))
         row.update(status="review", final=None)
         return
+    if approved and any(named(e, row.get("verified_introduction")) for e in events):
+        row["identity_reconciled"] = True
     proof = (row.get("evidence") or {}).get("agenda_proof") or {}
     booked = set()
     if proof.get("completed") in ("book", "reschedule") and proof.get("saved"):

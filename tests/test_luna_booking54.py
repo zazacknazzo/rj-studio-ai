@@ -1,0 +1,191 @@
+"""Signed WhatsApp burst into the personal desk, with local Worker and mock HTTP."""
+
+import json
+import os
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
+from threading import Event
+
+import httpx
+import pytest
+
+pytest.importorskip("psycopg")
+from inbox_lab import login
+from test_agenda52 import request
+from test_luna_owner54 import setup, window
+from test_luna_review52 import reading, vote
+from test_pg_pilot import A, drain, post
+from test_pg_pilot import salon as disposable
+
+from rj_studio_ai.livia_pg.simulation import Simulator
+from rj_studio_ai.providers.openai import OpenAIReplyGenerator
+
+salon = disposable
+pytestmark = [
+    pytest.mark.skipif(
+        os.getenv("LIVIA_PG_TEST") != "1" or os.getenv("LIVIA_WORKER_TEST") != "1",
+        reason="disposable PG and local workerd only",
+    ),
+    pytest.mark.parametrize("salon", ["owner"], indirect=True),
+]
+
+
+@pytest.mark.parametrize("interrupted", [0, -1, 1, 2, 3, 4])
+def test_signed_choice_then_lowercase_name(salon, tmp_path, monkeypatch, interrupted):
+    lab = setup(salon, tmp_path, monkeypatch)
+    if interrupted >= 2:
+        assert lab.ops.post("/ops/pause").status_code == 200
+        window(lab, max_calls=16, max_microbrl=1671168)
+        assert lab.ops.post("/ops/resume").status_code == 200
+    login(lab.operator, *(tmp_path / "owner/owner.txt").read_text().splitlines())
+
+    def api(path):
+        response = lab.operator.get("/api/" + path)
+        assert response.status_code == 200
+        return response.json()
+
+    today = date.fromisoformat(api("agenda")["today"])
+    day = (today + timedelta(days=(1 - today.weekday()) % 7 or 7)).isoformat()
+    inquiry = "tem como fazer pé e mão na próxima terça às 10h?"
+    offered = "Tenho às 10h, termina às 11h15. Quer marcar?"
+    choice = "marca as duas às 10h então"
+    name = "meu nome é inês da luz"
+    burst = choice + "\n" + name
+    confirmed = "Inês, ficou marcado pra terça às 10h!"
+    services = ["s25", "s81"]
+    offer = None
+    stages = []
+    started, resume = Event(), Event()
+
+    def exchange(req):
+        nonlocal offer
+        wire = json.loads(req.content)
+        stage = wire["text"]["format"]["name"]
+        stages.append(stage)
+        data = json.loads(wire["input"][0]["content"])
+        assert wire["store"] is False
+        if interrupted > 0 and len(stages) == 4 + interrupted:
+            started.set()
+            assert resume.wait(10)
+        if stage == "reading52":
+            if not offer:
+                job = request("slots", services=services, day=day, start="10:00")
+                result = reading(agenda=job, introduction=None)
+            elif interrupted > 0 and len(stages) == 5:
+                assert wire["input"][-1]["content"] == choice
+                job = request("book", services=[], offer=offer["id"], consent="customer")
+                result = reading(agenda=job, introduction=None)
+            else:
+                assert data["agenda"]["offers"] == [offer]
+                if interrupted:
+                    assert data["agenda"]["unanswered"] == ["h2"]
+                    assert wire["input"][-2:] == [
+                        dict(role="user", content=t) for t in (choice, name)
+                    ]
+                else:
+                    assert wire["input"][-1] == dict(role="user", content=burst)
+                job = request("book", services=[], offer=offer["id"], consent="customer")
+                result = reading(
+                    agenda=job,
+                    refs=["h2", "customer"] if interrupted else ["customer"],
+                    introduction=dict(value="Inês da Luz", value_source="customer"),
+                )
+            del job["name"]
+        elif interrupted and 5 < len(stages) <= 4 + interrupted:
+            if stage == "answer52":
+                assert data["result"]["kind"] == "need_name"
+                result = dict(message="Qual seu nome completo?", shown=[])
+            else:
+                assert stage == "audit52" and data["customer"] == choice
+                result = vote("customer", "agenda")
+        elif stage == "audit52":
+            if data["phase"] == "plan":
+                if offer:
+                    if interrupted:
+                        assert data["h2"] == dict(role="user", content=choice)
+                        assert data["agenda"]["unanswered"] == ["h2"]
+                    assert data["customer"] == (name if interrupted else burst)
+                    assert data["reading"]["agenda"]["consent"] == data["customer"]
+                    assert data["reading"]["agenda"]["services"] == services
+                result = vote("customer", "agenda", *(["h2"] if interrupted and offer else []))
+            elif data["result"]["kind"] == "options":
+                result = vote("result", claims=[("availability", "result")])
+            else:
+                result = vote("result", claims=[("operation", "result")], booking_claim="book")
+        else:
+            assert stage == "answer52"
+            proof = data["result"]
+            if not offer:
+                assert proof["kind"] == "options" and proof["exact"]
+                (offer,) = proof["options"]
+                result = dict(message=offered, shown=[offer["id"]])
+            else:
+                assert proof["kind"] == "receipt" and proof["completed"] == "book"
+                result = dict(message=confirmed, shown=[])
+        response = Simulator.response(json.dumps(result)).json()
+        response["usage"].update(input_tokens=500, output_tokens=90, total_tokens=590)
+        return httpx.Response(200, json=response)
+
+    lab.model.infer = OpenAIReplyGenerator(
+        api_key="synthetic",
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(exchange)),
+    ).infer
+    assert post(lab, A, "inquiry", inquiry) == 204
+    drain(lab, 1)
+    assert [m["text"]["body"] for m in lab.sent] == [offered]
+    assert not api("agenda")["visits"]
+    (initial,) = api("state")["queue"]["crm"]["customers"]
+    assert initial["provisional"] and not initial["name"]
+
+    # The name and the authorization travel as separate signed messages.
+    expected = ["reading52", "audit52", "answer52", "audit52"]
+    if interrupted == -1:
+        from rj_studio_ai.livia_pg.ycloud import ChannelResponder
+
+        build = ChannelResponder._build_context
+
+        def preparing(self, claim, message, deadline):
+            context = build(self, claim, message, deadline)
+            if message.body == choice:
+                started.set()
+                assert resume.wait(10)
+            return context
+
+        monkeypatch.setattr(ChannelResponder, "_build_context", preparing)
+    if interrupted:
+        assert post(lab, A, "choice", choice) == 204
+        with ThreadPoolExecutor(2) as pool:
+            processing = pool.submit(drain, lab, 1)
+            try:
+                assert started.wait(10)
+                assert pool.submit(post, lab, A, "name", name).result(5) == 204
+            finally:
+                resume.set()
+            processing.result(15)
+        assert not api("agenda")["visits"] and len(lab.sent) == 1
+    for _ in range(2):
+        assert post(lab, A, "choice", choice) == 204
+        assert post(lab, A, "name", name) == 204
+        drain(lab, 1)
+        assert stages == expected + expected[: max(0, interrupted)] + expected
+        assert [(m["to"], m["text"]["body"]) for m in lab.sent] == [(A, offered), (A, confirmed)]
+        view = api("agenda")
+        (visit,) = view["visits"]
+        (customer,) = view["customers"]
+        (card,) = api("state")["queue"]["crm"]["customers"]
+        assert initial["id"] == card["id"] == visit["customer"] == customer["id"]
+        assert card["name"] == customer["name"] and card["name"].casefold() == "inês da luz"
+        assert not card["provisional"] and visit["day"] == day and visit["version"] == 1
+        assert [(i["service"], i["start"], i["end"]) for i in visit["items"]] == [
+            ("s25", 600, 645),
+            ("s81", 645, 675),
+        ]
+    with lab.state.store._connect() as db:
+        assert db.execute("SELECT count(*) FROM messages WHERE direction='inbound'").fetchone() == (
+            3,
+        )
+        assert db.execute(
+            "SELECT count(*) FROM agenda_receipts WHERE operation LIKE 'agenda:%:visit'"
+        ).fetchone() == (1,)
+    usage = lab.state.store.witness.command("status")["owner_usage"]
+    assert usage["calls"] == len(stages) and usage["submissions"] == 2

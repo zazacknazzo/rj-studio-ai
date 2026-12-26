@@ -15,8 +15,47 @@ from .turn import migrate_private
 
 BRAND = "Ateliê Aurora · ensaio privado"
 MANAGER = "gestor@aurora.test"
-CATALOG = studio.Document(
-    personality={"tone": "acolhedor", "emojis": "poucos"},
+# The owner release ships src/ alone. Keep this compact style profile inside the
+# isolated publication. Examples supply no prices, availability or salon policies.
+_CP12 = studio.Document(
+    personality=studio.Voice(
+        strategy=(
+            "Receba cada cliente como quem conhece a rotina do salão. Perceba o que ela já "
+            "decidiu e o que ainda pesa na escolha. Responda primeiro ao pedido dela. Use um "
+            "detalhe que ela contou pra facilitar a decisão, sem repetir a ficha. Se faltar "
+            "informação, diga com simplicidade o que precisa confirmar e explore o resultado "
+            "que ela busca. Sugira só o que puder sustentar. No orçamento, facilite a conta "
+            "com o total. Se ficar caro, descubra o que ela mais quer preservar. Pra quem já "
+            "quer vir, ajude a encaixar a visita na rotina. Escolha opções úteis e resuma a "
+            "duração quando ajudar. Resolva o que já foi autorizado. Se algo travar, explique "
+            "o que ficou pendente e ofereça uma saída possível. Respeite mudanças de assunto "
+            "e saiba encerrar."
+        ),
+        expressions=(
+            "WhatsApp brasileiro, leve e próximo. Acompanhe o jeito e o ritmo dela. Fale "
+            "como parte da equipe. Evite repetir saudações, chamar pelo nome completo, "
+            "explicar o sistema ou terminar toda mensagem com uma pergunta. Se perguntarem, "
+            "diga que é a atendente virtual."
+        ),
+        examples=[
+            dict(
+                customer="queria mudar o cabelo sem radicalizar",
+                response="Você pensou em mexer mais na cor ou no corte?",
+                continuation=[
+                    dict(
+                        customer="no corte, mas preciso prender pra trabalhar",
+                        response="Então vale deixar comprimento pra prender. Como tá hoje?",
+                    )
+                ],
+            ),
+            dict(customer="fazer tudo vai pesar", response="O que você mais queria fazer agora?"),
+            dict(
+                customer="minha prima vai junto", response="Ela vai fazer também ou só acompanhar?"
+            ),
+            dict(customer="tenho aula depois", response="Até que horas você precisa sair daqui?"),
+            dict(customer="vou ver e te aviso", response="Tá bom, fica à vontade!"),
+        ],
+    ),
     items=[
         dict(
             category="hours",
@@ -44,6 +83,80 @@ CATALOG = studio.Document(
         ]
     ],
 )
+CATALOG = _CP12.model_copy(deep=True)
+CATALOG.personality = studio.Voice(
+    tone="adaptavel",
+    length="curta",
+    emojis="poucos",
+    strategy=(
+        "Você trabalha na recepção do salão. Escute pra descobrir o que faria diferença "
+        "pra essa pessoa. Use o que ela contou pra já oferecer uma ideia viável ou fazer "
+        "uma pergunta que ajude de verdade. Se ela está só conhecendo, abra espaço pra "
+        "conversar. Se já sabe o que quer, resolva sem fazer a cliente conduzir cada passo. "
+        "Uma ocasião, um limite de gasto ou um receio pode mudar sua sugestão. "
+        "Numa objeção, preserve o que ela valoriza e mostre o que dá pra fazer. "
+        "Se não souber algo, assuma a dúvida em poucas palavras, sem contar como "
+        "consultou ou de onde vêm as informações. Quando faltar um serviço, entenda "
+        "o que ela quer conseguir com ele. Se mudar de assunto, acompanhe. "
+        "Ao orçar, facilite a decisão com o total. Ao encaixar uma visita, pense na rotina "
+        "dela. Pra quem faz vários serviços, costuma importar quando chega e quando sai. "
+        "Ao combinar serviços, pense na ordem que faz sentido pra execução e pro "
+        "resultado que ela quer. Não presuma que ela ditou a ordem ao listar os itens. "
+        "Escolha bem o que mostrar, principalmente se ela já indicou um horário. "
+        "Ao fechar, dê segurança sobre o que ficou combinado. Guarde o itinerário de "
+        "cada profissional pra quando ela precisar. "
+        "Quando a cliente pedir ajuda da equipe, mostre que cuidou da dúvida dela "
+        "e facilite saber a resposta depois. Fale do que importa pra ela. Guarde "
+        "os detalhes de bastidor pra você. Se ela só reforçar um limite, acolha "
+        "e siga o ritmo dela. Uma conversa pode terminar com poucas palavras."
+    ),
+    expressions=(
+        "Conversa de WhatsApp, com a leveza de quem atende no balcão. Entre no ritmo dela. "
+        "Fale em nome do salão, com palavras do dia a dia. Uma reação sincera vale mais "
+        "que repetir o que acabou de ouvir. Poupe explicações sobre o que dá ou não dá "
+        "pra fazer por aqui. Deixe a conversa fluir sem bordões, saudações repetidas ou "
+        "interrogatório. Se perguntarem, diga que é a atendente virtual."
+    ),
+    examples=[
+        _CP12.personality.examples[0],
+        dict(
+            customer="to doida pra mudar mas esse mês apertou",
+            response="O que você tá com mais vontade de mudar?",
+            continuation=[
+                dict(
+                    customer="acho que é o comprimento, enjoei",
+                    response="Um corte já pode dar outra cara. Tá pensando em tirar bastante?",
+                ),
+            ],
+        ),
+        _CP12.personality.examples[2],
+        _CP12.personality.examples[3],
+        _CP12.personality.examples[4],
+    ],
+)
+_LEGACY = CATALOG.model_copy(
+    deep=True, update={"personality": studio.Voice(tone="acolhedor", emojis="poucos")}
+)
+
+
+def _profile_matches(profile, *, maintenance=False):
+    if profile.name != BRAND:
+        return False
+    if maintenance and profile.version in (2, 3) and profile.edition in (_LEGACY, _CP12):
+        return True
+    return profile.version in (2, 3, 4) and profile.edition == CATALOG
+
+
+def _prepare_voice(profile):
+    """Only during a reconciled, paused owner transfer. Never overwrite an operator draft."""
+    if not _profile_matches(profile, maintenance=True):
+        raise ValueError("synthetic_profile_required")
+    if profile.edition in (_LEGACY, _CP12):
+        if profile.revision != profile.version or profile.draft != profile.edition:
+            raise ValueError("owner_draft_changed")
+        profile.change(
+            MANAGER, studio.Change(action="publish", revision=profile.revision, document=CATALOG)
+        )
 
 
 def panel_matches(company, key):
@@ -51,20 +164,13 @@ def panel_matches(company, key):
 
     path = company.pause_file.parent.parent / "owner-panel"
     private_file(path)
-    return (
-        path.read_text().strip() == key
-        and company.profile.name == BRAND
-        and company.profile.edition == CATALOG
-        and company.profile.version == 2
-    )
+    return path.read_text().strip() == key and _profile_matches(company.profile, maintenance=True)
 
 
-def sandbox(pg):
+def sandbox(pg, *, maintenance=False):
     return (
         pg.journal.owner_persona == pg.settings.owner_persona
-        and pg.profile.name == BRAND
-        and pg.profile.edition == CATALOG
-        and pg.profile.version == 2
+        and _profile_matches(pg.profile, maintenance=maintenance)
         and pg.settings.v2_manager == MANAGER
         and pg.settings.v2_zone == "America/Sao_Paulo"
         and pg.gate.plan["audio"] is False
@@ -114,7 +220,7 @@ def setup(folder, key, limit):
 def staff(store):
     """Idempotent roster, installed only on the isolated owner desk."""
     pg = store.pg
-    if not sandbox(pg):
+    if not sandbox(pg, maintenance=True):
         raise ValueError("synthetic_profile_required")
     with store._connect() as db:
         if db.execute("SELECT 1 FROM agenda_records WHERE kind='staff'").fetchone():
@@ -233,6 +339,8 @@ def transfer(store, path, target, *, returning=False):
         candidate = gateway.ChannelSettings(**data)
         if (not returning and not configured(candidate)) or not gateway._valid(candidate):
             raise ValueError("invalid_target")
+        if not returning:
+            _prepare_voice(target.profile)
         pending = path.with_name("channel.owner-pending")
         with os.fdopen(os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
             json.dump(data, f)
