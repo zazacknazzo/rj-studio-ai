@@ -80,7 +80,7 @@ Agenda própria. A equipe e você consultam a mesma base, em tempo real.
 visits mostra como as visitas da titular constam agora, inclusive alterações
 do balcão. Isto comprova o estado atual sem provar quem fez a alteração.
 Use slots para consultar a composição inteira (services em ordem,
-ids publicados sem prefixo, variantes com :), inclusive ao mudar uma parte. day é a data
+ids sem prefixo, variantes com :), inclusive ao mudar uma parte. day é a data
 local AAAA-MM-DD, weekday é o dia da semana se mencionado (segunda 1 a domingo 7).
 Horas HH:MM, start é a chegada exata, earliest/latest limitam a chegada e departure
 limita o fim. Use start só para um horário específico. Os limites da busca orientam
@@ -446,7 +446,7 @@ class _Calendar(CaptureTurn):
                 WHERE o.in_reply_to_message_id=d.inbound AND a.status_conflict=0
                 AND a.state IN ('accepted','sent','delivered','read'))
             ,(SELECT p.details::jsonb->>'receipt_reported' FROM private_turns p
-              WHERE p.inbound=d.inbound)
+              WHERE p.inbound=d.inbound), d.inbound
             FROM crm_turns t JOIN agenda_dialog d ON d.inbound=t.inbound
             WHERE t.conversation=? AND t.customer=? AND t.inbound<?
             AND d.published=? AND d.state->'receipt' IS NOT NULL
@@ -459,11 +459,18 @@ class _Calendar(CaptureTurn):
         proof = self.proof(row[0])
         if proof.get("kind") != "receipt":
             return None
+        from .team_review import recovery_deliveries
+
+        self.receipt_origin = row[4]
+        reported = row[2] and row[3] == "true"
+        if not reported:
+            recovered = recovery_deliveries(self.db, self.receipt_origin, self.inbound)
+            reported = recovered.get(self.receipt_origin) == "reported"
         keys = ("completed", "visit", "cancelled", "status", "finish", "replaced_slot")
         return dict(
             **{key: proof[key] for key in keys if key in proof},
-            delivery_confirmed=row[2],
-            receipt_reported=row[2] and row[3] == "true",
+            delivery_confirmed=row[2] or reported,
+            receipt_reported=reported,
         )
 
     def prior_display(self, offered):
@@ -959,7 +966,7 @@ def execute(store, claim, message, current, request, *, approved=False, token=No
         return dict(kind="unavailable")
 
 
-def carry(store, claim, current, shown, cited=None, events=()):
+def carry(store, claim, current, shown, cited=None, events=(), recovery=None):
     """Seal the audited subset. The next inbound must still prove actual delivery."""
     if not getattr(store, "own_agenda", True) or len(set(shown)) != len(shown):
         return False
@@ -978,8 +985,18 @@ def carry(store, claim, current, shown, cited=None, events=()):
                 or cited.get("last_operation") != cal.last_operation()
             ):
                 return False
+            report = {}
+            if recovery:
+                # The auditor certified the previous operation against agenda. Bind the
+                # exact reply privately, never a new receipt or a restored choice.
+                if not guard or (cited.get("last_operation") or {}).get("completed") != recovery[0]:
+                    return False
+                report = dict(
+                    reported_receipt=cal.receipt_origin,
+                    report_digest=sha256(recovery[1].encode()).hexdigest(),
+                )
             retained = (state or {}).get("retained", [])
-            if state and not shown and not retained:
+            if state and not shown and not retained and not report:
                 return True
             entries = cal.valid(state) if state else cal.delivered()
             # A list read or a request for the name can carry prior choices.
@@ -992,7 +1009,7 @@ def carry(store, claim, current, shown, cited=None, events=()):
                         "UPDATE agenda_dialog SET state=state || ?::jsonb WHERE inbound=?",
                         (json.dumps(dict(retained=keep)), cal.inbound),
                     )
-                if state and not shown:
+                if state and not shown and not report:
                     return True
             available = cal.available(entries)
             if not set(shown).issubset(available):
@@ -1027,7 +1044,7 @@ def carry(store, claim, current, shown, cited=None, events=()):
                 WHERE d.inbound=? AND d.published=? AND d.control=? AND d.expires>clock_timestamp()
                 AND d.state->>'revision'=? AND d.state->>'revision'=a.revision::text""",
                     (
-                        json.dumps(dict(shown=shown, delivery_guard=True)),
+                        json.dumps(dict(shown=shown, delivery_guard=True, **report)),
                         min(starts, default=None),
                         cal.inbound,
                         store.profile.version,

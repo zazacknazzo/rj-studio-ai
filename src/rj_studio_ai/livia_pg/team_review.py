@@ -18,8 +18,10 @@ O destino é a fila interna da gerência. O registro não comprova recebimento p
 profissional. pending_consultation identifica a pergunta aberta. Desistência do
 serviço (withdraw) retira a pergunta correspondente. Não é cancelamento de visita.
 O mesmo evento consultation atualiza a pergunta se a cliente alterar o pedido. Sem pergunta
-pendente não abra tarefa. Não há envio automático. Só human_decision contém uma
-resposta liberada para esta pessoa e este pedido. Confira a pergunta e as mudanças
+pendente não abra tarefa. Não há envio automático. Você pode retomar a questão
+quando a cliente voltar. Não prometa avisá-la."""
+DECISION_GUIDE = """
+Só human_decision contém uma resposta da equipe para este pedido. Confira a pergunta e as mudanças
 antes de usá-la. Se ainda aplicável, selecione essa decisão com use_decision e o mesmo
 service. Um preço individual em cents só vale para esse caso. Nova condição exige
 nova análise. Isto não substitui transferência solicitada, pausa nem revisão de risco."""
@@ -299,6 +301,32 @@ def available(db, batch, inbound, version):
     return match[0] if match else None
 
 
+def recovery_deliveries(db, inbound=None, before=None):
+    """A later reply can report the exact receipt. A generic status or thanks cannot."""
+    return dict(
+        db.execute(
+            """SELECT a.inbound, CASE
+                WHEN bool_or(d.status_conflict<>0 OR d.state IN ('unknown','sending'))
+                    THEN 'unknown'
+                WHEN bool_or(d.state IN ('accepted','sent','delivered','read')) THEN 'reported'
+                WHEN bool_or(d.state IN ('pending','retryable')) THEN 'pending'
+                END
+            FROM agenda_dialog a JOIN messages m ON m.id=a.inbound
+            JOIN agenda_dialog r ON r.state->>'reported_receipt'=a.inbound::text
+                AND r.published=a.published AND r.inbound>a.inbound
+                AND r.state->'owner'=a.state->'owner'
+            JOIN messages o ON o.in_reply_to_message_id=r.inbound
+                AND o.direction='outbound' AND o.conversation_id=m.conversation_id
+            JOIN outbound_deliveries d ON d.outbound_message_id=o.id
+            WHERE a.state->'receipt' IS NOT NULL AND r.state->'reported_receipt' IS NOT NULL
+                AND (?::bigint IS NULL OR a.inbound=?) AND (?::bigint IS NULL OR r.inbound<?)
+                AND r.state->>'report_digest'=encode(sha256(convert_to(o.body,'UTF8')),'hex')
+            GROUP BY a.inbound""",
+            (inbound, inbound, before, before),
+        )
+    )
+
+
 def pending_receipts(db, people, now):
     """Rebuild even if the process died between the visit commit and the next model call."""
     from . import tasks
@@ -323,15 +351,19 @@ def pending_receipts(db, people, now):
         "reschedule": "Remarcação",
         "confirm": "Confirmação",
     }
+    recovered = recovery_deliveries(db) if rows else {}
     for inbound, receipt, cid, visit, delivery, conflict, status, reported in rows:
         if cid not in people:
             continue
         title = kinds.get(receipt.get("completed"), "Alteração")
         uncertain = conflict or delivery in {"unknown", "sending"}
-        if uncertain:
+        recovery = recovered.get(inbound)
+        if uncertain or recovery == "unknown":
             action = "Envio incerto. Concilie a entrega antes de qualquer contato."
-        elif delivery in {"pending", "retryable"}:
+        elif delivery in {"pending", "retryable"} or recovery == "pending":
             action = "Saída na fila. Confira o envio antes de intervir."
+        elif recovery == "reported":
+            continue
         elif reported == "false" and delivery in {"accepted", "sent", "delivered", "read"}:
             action = "Resposta enviada sem menção comprovada da operação. Confira a conversa."
         elif not status:

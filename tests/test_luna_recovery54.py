@@ -106,6 +106,12 @@ def test_recover_booking_in_signed_channel(salon, tmp_path, monkeypatch, scenari
             result = vote("customer", "agenda", *data["agenda"].get("unanswered", []))
         elif current == inquiry:
             result = vote("result", claims=[("availability", "result")])
+        elif current == ask_again and scenario == "postcommit":
+            result = vote(
+                "agenda",
+                claims=[("operation", "agenda"), ("visit_status", "agenda")],
+                booking_claim="book",
+            )
         elif current == ask_again:
             result = vote("agenda", claims=[("visit_status", "agenda")])
         elif scenario == "unreported":
@@ -170,6 +176,8 @@ def test_recover_booking_in_signed_channel(salon, tmp_path, monkeypatch, scenari
     ]
     if scenario == "unreported":
         assert any("sem menção" in t["action"] for t in pending)
+    if scenario == "postcommit":
+        assert not pending
     if scenario == "reported":
         assert not pending
         assert post(lab, A, "again", ask_again) == 204

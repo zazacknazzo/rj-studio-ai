@@ -94,7 +94,7 @@ def canonicalize(events, facts):
 
 
 GUIDE = """events registra só mudanças da ficha e do pedido. [] é normal. Use null onde
-não se aplica. Por assunto e beneficiário, service = id publicado (serviço:variante quando
+não se aplica. Por assunto e beneficiário, service = id do salão (serviço:variante quando
 definida), inclusive por referência implícita. Eventos só para o que a cliente manifesta
 agora. O servidor vincula cada evento à mensagem atual completa.
 Histórico identifica o assunto, nunca renova autorização.

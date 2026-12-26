@@ -296,3 +296,19 @@ Recuperação em cópia separada sem repetir eventos. Instalação anterior inta
 
     git fetch origin && git rev-parse HEAD '@{u}' origin/main
     LIVIA_PG_PORT=<porta_descartável> LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_status54.py tests/test_luna_scope54.py tests/test_luna_recovery54.py
+
+## CP16 · relógio local, identidade atual e comunicação recuperada
+
+CP15 conferido em f8dfe2c139cd1f7b61b89c5fb7c7074a09527ef3. [Relato da
+reprovação e da recuperação](../orquestracao/homologacao-54.md).
+Na cópia de origem o cenário de comunicação do recibo no turno seguinte
+manteve alerta indevido. A correção fecha somente a comunicação comprovada
+e reabre em conflito de entrega. Prova dirigida de recuperação e contraprova
+em PostgreSQL e Worker local passaram. Seleção local com 648 aprovações e
+114 condicionais fora da execução. Ruff passou. Verificar a CI por revisão,
+repetir os casos de identificação, recuperação e mudança de dia, incluir
+variações e conferir a fila autenticada. Manter a autorização pessoal fechada.
+Reversão por outra cópia sob pausa, preservando histórico e comprovantes.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/main
+    LIVIA_PG_PORT=<porta_descartável> LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_agenda_interruption53.py tests/test_luna_recovery54.py tests/test_agenda_status54.py tests/test_luna_scope54.py tests/test_luna_owner_voice54.py

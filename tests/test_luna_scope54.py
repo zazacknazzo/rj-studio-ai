@@ -62,3 +62,35 @@ def test_status_change_requires_its_own_delivered_option(action):
 
 def test_empty_source_cannot_authorize_a_fact():
     assert dialogue.evidence_keys(dict(service_guidance={}, can_pay=False)) == {"can_pay"}
+
+
+def test_calendar_pairs_in_local_time_and_literal_source_for_auditor(monkeypatch):
+    from datetime import date, timedelta
+
+    from test_luna_identity54 import Capture, action
+    from test_luna_review52 import answer
+
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    board = Capture()
+    row, calls = run(
+        reading(agenda=action(), introduction=dict(value="sueli dias", value_source="customer")),
+        vote("customer", "agenda", issue="Autorização incerta", authorized=False),
+        message="sueli dias",
+        tools=board,
+        repair=answer("Quer reservar?"),
+        again=vote("customer"),
+    )
+    assert not board.calls and row["effects_denied"]
+    clock = data(calls["generation"])["clock"]
+    today = date.fromisoformat(clock["local"][:10])
+    mapping = clock["next_weekday"]
+    assert len(mapping) == 7
+    assert date.fromisoformat(mapping[clock["hoje"]]["day"]) == today + timedelta(days=7)
+    assert date.fromisoformat(mapping[clock["amanha"]]["day"]) == today + timedelta(days=1)
+    assert mapping["quinta-feira"]["weekday"] == 4
+    payload = data(calls["audit"])
+    assert payload["customer"] == "sueli dias"
+    assert dialogue._current_introduction(payload)
+    assert not dialogue._current_introduction(dict(payload, customer="outra pessoa"))
+    assert "presença literal" in calls["audit"]["instructions"]
+    assert "sueli dias" not in calls["audit"]["instructions"]

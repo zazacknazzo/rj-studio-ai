@@ -485,7 +485,10 @@ def test_takeover_before_write_prevents_booking(tmp_path, monkeypatch):
         assert len(pair.calls) == 2
 
 
-def test_correction_after_write_keeps_visit_without_stale_confirmation(tmp_path, monkeypatch):
+@pytest.mark.parametrize("reported", [False, True])
+def test_correction_after_write_keeps_visit_without_stale_confirmation(
+    tmp_path, monkeypatch, reported
+):
     pair = Pair(monkeypatch)
     root = tmp_path / "after"
     with client(root) as c:
@@ -496,11 +499,16 @@ def test_correction_after_write_keeps_visit_without_stale_confirmation(tmp_path,
             inject(d, YES, ref)
             assert pair.first.wait(20)
             saved = one(d)
+            (original,) = tasks(d)
             inject(d, "Se já foi, dá para trocar de dia?", ref)
             pair.plan = reading(
                 "Consta a reserva de amanhã. Qual outro dia te atenderia?", agenda=None
             )
-            pair.override[5] = vote("agenda", claims=[("operation", "agenda")])
+            pair.override[5] = vote(
+                "agenda",
+                claims=[("operation" if reported else "visit_status", "agenda")],
+                booking_claim="book" if reported else None,
+            )
         finally:
             pair.release.set()
         wait_for(lambda: len(accepted(d)) == 2)
@@ -508,6 +516,26 @@ def test_correction_after_write_keeps_visit_without_stale_confirmation(tmp_path,
         assert trace(d)[1][0]["status"] == "superseded"
         assert accepted(d)[-1] == (pair.plan["message"],)
         assert pair.calls[3][1]["agenda"]["last_operation"]["delivery_confirmed"] is False
+        assert bool(tasks(d)) is not reported
+        pair.calls.clear()
+        pair.plan = reading("Por nada!", agenda=None)
+        inject(d, "Agradeço!", ref)
+        wait_for(lambda: len(accepted(d)) == 3)
+        prior = pair.calls[0][1]["agenda"]["last_operation"]
+        assert prior["delivery_confirmed"] is reported and prior["receipt_reported"] is reported
+        assert not pair.calls[0][1]["agenda"]["offers"] and one(d) == saved
+        assert bool(tasks(d)) is not reported
+        if reported:
+            # A late transport conflict must reopen the very same alert.
+            with d.store._connect() as db:
+                db.execute(
+                    """UPDATE outbound_deliveries SET status_conflict=1
+                    WHERE outbound_message_id=(SELECT id FROM messages WHERE body=?)""",
+                    ("Consta a reserva de amanhã. Qual outro dia te atenderia?",),
+                )
+            (task,) = tasks(d)
+            assert task["id"] == original["id"] and task["visit"] == saved["id"]
+            assert "incerto" in task["action"]
 
 
 @pytest.mark.parametrize("blocked", ["revoke", "refuse", "withdraw", "decline", "uncertain"])

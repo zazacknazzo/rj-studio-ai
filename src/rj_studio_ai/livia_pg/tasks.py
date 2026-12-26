@@ -388,7 +388,9 @@ def _sync(db, people, chats, now, *, capture=False):
             # An identity review or accidental reclassification temporarily
             # hides a source. Restore it only if the very same signal still
             # exists, never if somebody has already resolved the task.
-            restore = row["status"] == "cancelled" and row.pop("awaitingIdentity", False)
+            restore = row["status"] == "cancelled" and (
+                row.pop("awaitingIdentity", False) or row["kind"] == "communication"
+            )
             if restore:
                 row["status"] = "open"
             updated = task.get("requestRevision") != row.get("requestRevision")
@@ -405,7 +407,10 @@ def _sync(db, people, chats, now, *, capture=False):
                 changed["requestRevision"] = task["requestRevision"]
             if changed or restore:
                 row.update(changed)
-                _save(db, row, "Cadastro conferido" if restore else "Pedido atualizado", now)
+                event = "Cadastro conferido" if restore else "Pedido atualizado"
+                if restore and row["kind"] == "communication":
+                    event = "Entrega em revisão"
+                _save(db, row, event, now)
     for source, row in rows.items():
         if row["status"] != "open" or row["kind"] in ("manual", "technical") or source in wanted:
             continue

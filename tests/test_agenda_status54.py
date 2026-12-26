@@ -38,6 +38,14 @@ def test_visit_reference_alone_can_only_produce_a_fresh_check(action):
     assert execute(condition="se for possível") == dict(kind="expired")
 
 
+@pytest.mark.parametrize("change", [dict(id="another"), dict(version=5), dict(start=780, end=855)])
+def test_no_transfer_claim_without_an_exact_predecessor_and_time_change(change):
+    calendar, _ = fixture()
+    current = dict(calendar.future[0], start=900, end=975, version=4)
+    receipt = calendar.make_receipt(current | change, "reschedule")
+    assert "replaced_slot" not in receipt
+
+
 @pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="disposable PG only")
 def test_replaced_time_survives_replay_and_last_operation_but_not_new_version(fresh, exchange):
     root = fresh("transfer")

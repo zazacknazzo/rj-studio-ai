@@ -59,3 +59,17 @@ Avaliação cega de agente sobre as conversas misturadas. Duas das 13 primeiras 
 Uma objeção à amplitude da consulta preserva somente a evidência de vagas públicas, se autorizada. Qualquer oferta ainda exige outra revisão e validação da agenda. Nenhuma escrita é recuperada do plano recusado. O contrato distingue as capacidades por beneficiário, a consulta prévia ao cancelamento, o estado da reserva e a transferência de horário. Adiar não implica recusa do serviço. Mantida a separação entre voz do autor e verificação do auditor. O diagnóstico individual cifrado inclui motivo da falha e tipo de operação alegada.
 
 Amostra independente preparada antes do congelamento, ainda fechada. SHA-256 do arquivo privado d426343abe045b75ff35331b69c748440343bff8e175bd2e66b7d8d468b7046f. Os ensaios até aqui são de desenvolvimento e não substituem a prova de generalização.
+
+## CP15 reprovado · f8dfe2c
+
+15 jornadas, 54 de 62 turnos, 62 mensagens e mais dez eventos reapresentados. Quatro das cinco interrupções atingiram a chamada pretendida. No outro caso o autor pediu o nome antes da quarta chamada, a mensagem entrou em seguida e uma falha do provedor ocorreu depois da gravação. A cliente não recebeu a confirmação e o próximo turno ficou sob revisão humana. Painel com alerta da visita e da dúvida em aberto. Outra falha de conexão interrompeu uma consulta. Não houve repetição automática desses pedidos.
+
+Oito visitas, nenhuma duplicada. 50 saídas e quatro turnos sem resposta. Houve um falso veto de identificação mesmo com o nome literal na entrada atual, uma consulta de dia divergente e uma oferta na segunda terça futura sem esclarecer a semana pretendida. A data posterior foi anunciada antes da gravação, mas não há evidência suficiente de que resolvesse a necessidade. A referência a terceiros foi respeitada e o adiamento preservou as oportunidades. A avaliação independente aprovou sete das 15 conversas visíveis. Linguagem interna e repetição ainda prejudicaram o atendimento.
+
+174 chamadas, 58 leituras, 31 continuações e 85 auditorias. Mediana de 11,1 s e P95 de 18,0 s. Reserva bruta de R$ 18,173952. Nas 172 com consumo conhecido, 700.505 tokens de entrada e 48.873 de saída, estimativa de R$ 1,164000. Duas sem métrica, mantidas integralmente na reserva. Acumulado técnico de 501 chamadas e R$ 52,328448 reservados. Nenhum envio externo.
+
+## CP16 · recuperação e referências
+
+No painel, a leitura da fila sincroniza tarefas sob demanda. A remarcação sem saída no CP14 gerou alerta, confirmado no próprio retorno autenticado. Outro alerta persistia mesmo quando o recibo de uma tentativa interrompida era comunicado no turno seguinte. Corrigida a baixa vinculando mensagem, recibo, visita vigente, titular, publicação, texto aprovado e entrega. A simples menção do estado da visita não fecha a tarefa. Conflito de entrega posterior volta a exigir revisão.
+
+O auditor distingue a ficha prévia da apresentação literal atual. Titularidade e consentimento continuam sob avaliação independente. Os modelos recebem o calendário local por dia da semana e há mais espaço para conversa com a retirada de títulos redundantes do esquema. Voz revista para atender em nome do salão e reduzir referências internas. Nenhuma mudança em instalações ou políticas. A revisão exige nova prova real.
