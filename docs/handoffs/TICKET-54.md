@@ -9,7 +9,9 @@ fictícios](../evals/V2/recepcao-d42.md) e uma estratégia mais curta.
 Só a transferência pausada admite migrar o perfil anterior intacto.
 Sem alterações de permissões, auditor, catálogo de serviços ou interface.
 
-Ruff passou. Seleção local Luna, Agenda e CRM com 932 aprovações e 331
+Ruff check passou. A CI de 6213aca apontou uma quebra de linha no terceiro
+exemplo. Corrigida com Ruff format, sem mudança de conteúdo. As duas
+verificações passaram localmente. Seleção local Luna, Agenda e CRM com 932 aprovações e 331
 exclusões de ambiente. A prova com histórico longo verifica a chegada
 dos exemplos ao autor, a exclusão do auditor e o limite de bytes.
 Sem evidência de ganho espontâneo até avaliação real. Conferir CI pelo SHA

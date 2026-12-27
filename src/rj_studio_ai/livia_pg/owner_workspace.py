@@ -185,9 +185,7 @@ CATALOG.personality = studio.Voice(
         dict(
             customer="os dois juntos pesam, queria mesmo era o corte",
             response="Dá pra fazer só o corte e deixar a escova pra outra vez.",
-            continuation=[
-                dict(customer="pode ser", response="Que dia fica bom pra você vir?")
-            ],
+            continuation=[dict(customer="pode ser", response="Que dia fica bom pra você vir?")],
         ),
         dict(
             customer="quero marcar esse primeiro horário",
