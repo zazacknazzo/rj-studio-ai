@@ -1,5 +1,15 @@
 # Próximos passos · PR #59 · produção suspensa pela D37
 
+## Revisão do turno da recepção após a D51
+
+[Auditoria no PR #64](confirmacao-54.md#encerramento-da-d51-e-auditoria-de-interface). A pedido do titular, avaliar simplicidade, clareza e utilidade. Recomendação para a próxima revisão, sem ordem de implementação.
+
+- [ ] Proteger os destinos em Clientes, Conversas e Pendências. Ao filtrar a pessoa para fora da lista, suspender as ações e preservar o rascunho por pessoa. Exibir a cliente na escolha da vaga.
+- [ ] Separar a manutenção do horário atual das alternativas. Impedir sucesso e nova revisão sem diferença. Mostrar apenas mudanças no resumo e oferecer a comparação completa.
+- [ ] Reaproveitar a escolha de deslocar toda a visita no editor. Conferir sobreposições antes da confirmação sem vetar serviços simultâneos válidos.
+- [ ] Editar a sugestão no ponto de toque e tornar explícita a ação de começar do zero. Manter pergunta pendente na devolução e rascunho ao voltar.
+- [ ] Revisar telefone compartilhado, serviço antes da profissional, prazo de tarefa para hoje, bloqueios, alterações não salvas, primeiro acesso, canal desligado e formatos de duração. Repetir o percurso no computador do balcão e em celular físico.
+
 ## Parecer após a D51 para o RJ Studio
 
 27/12/2026. Proposta do orquestrador, sem nova decisão operacional. D37 mantida. O titular aprovou a experiência pessoal. No [PR #64](https://github.com/zazacknazzo/rj-studio-ai/pull/64) em `d8ef666`, a [Agenda online da equipe](https://github.com/zazacknazzo/rj-studio-ai/blob/d8ef6668c37655b2bb0abb33c0ddbdd623cf46b0/src/rj_studio_ai/livia_pg/app.py#L61-L82) opera sem canal. A [prova de turno](https://github.com/zazacknazzo/rj-studio-ai/blob/d8ef6668c37655b2bb0abb33c0ddbdd623cf46b0/docs/evidence/54/turno.md) demonstrou uma única reserva na disputa entre duas pessoas da equipe e separação entre instalações. No ensaio privado a mesma vaga podia ser ocupada nas duas bases. Ampliar o público desse ensaio não conecta o salão.

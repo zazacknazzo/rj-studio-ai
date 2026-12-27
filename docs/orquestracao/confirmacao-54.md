@@ -1,5 +1,15 @@
 # Confirmação de uma escolha já entregue · #54
 
+## Encerramento da D51 e auditoria de interface
+
+27/12/2026. Prazo vencido. Conferidos autoridade inativa, pausa no painel, ausência de pendência de atendimento e de entrega incerta e recibos entregues no histórico. Sem destino fora da autorização. Túnel interrompido e comprovante pessoal recolhido. D37 e D38 mantidas. Sem nova ativação.
+
+A pedido do titular, um agente fotografou o frontend do [PR #64 em d8ef666](https://github.com/zazacknazzo/rj-studio-ai/pull/64) e outro simulou o turno completo. A orquestração verificou acesso, permissões, concorrência e recuperação. Chromium e WebKit em larguras de computador e celular. Agenda, Clientes, Pendências e acessos em banco descartável. WhatsApp, e-mail e cenários da galeria simulados, sem tráfego comercial. A jornada com nota e dois serviços exigiu 13 interações de negócio, a remarcação válida seis e o cancelamento três. São caminhos medidos, sem pretensão de mínimo ou de teste com funcionárias do salão.
+
+Duas falhas impedem recomendar a virada no estado atual. Ao filtrar outra cliente, a lista se atualiza e ações da pessoa anterior permanecem disponíveis no detalhe. O formulário de agendamento abriu para a ficha anterior. Comportamento também observado nas tarefas e conversas. Após conflito de remarcação, escolher a própria vaga original mostrou sucesso e gerou uma revisão sem mudança. Não houve acionamento de destinatário real.
+
+O relatório privado soma 21 propostas e 136 capturas fictícias. Prioridades adicionais são detectar sobreposição antes da revisão e preservar o texto ao digitar na sugestão. Retestar com a equipe e telefone físico. Esta análise não altera o produto, a prioridade decidida pelo titular ou a autorização de implantação.
+
 ## D51 · ensaio pessoal pelo painel
 
 27/12/2026. O titular autorizou atualizar a base fictícia, o painel e a autoridade privada e reabrir uma vez para seu próprio número. Exceção pessoal à D38 antes de terminar a homologação. Mesmos limites de até 30 minutos, 40 chamadas incluindo sugestões, R$ 4,18 de reserva máxima de IA e 20 envios compartilhados com o operador, sem custo adicional de WhatsApp. Sem renovação implícita. D37 mantida, sem produção, merge, laboratório ou abertura de B.
