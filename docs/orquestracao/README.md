@@ -1,5 +1,7 @@
 # Orquestração da Lívia
 
+> **27/12/2026 · [D40 e revisão independente](confirmacao-54.md#d40-e-revisão-independente).** O titular autorizou uma única sessão pessoal de desenvolvimento em [02d9314](https://github.com/zazacknazzo/rj-studio-ai/commit/02d9314782bcce92c1b999921b8624ff317f0f0e), antes da homologação. A abertura foi verificada em ambiente fictício. Conferir o resultado e o encerramento em privado. Não reabrir por este registro. D38 preservada para as próximas janelas. R01–R04 encerradas, B lacrada, produção suspensa e Salon Soft oficial.
+
 > **#54 · 26/12/2026 · [D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Produção suspensa. Preservar a interface e o Salon Soft. Retomar pelo [PR #59](https://github.com/zazacknazzo/rj-studio-ai/pull/59), pela [execução #60](https://github.com/zazacknazzo/rj-studio-ai/issues/60) e pela [D38](https://github.com/zazacknazzo/rj-studio-ai/blob/309e3e3b84b3e5d8aa9b042b9415bac815389269/docs/orquestracao/homologacao-54.md). O CP20 foi reprovado na avaliação real. O [CP22](revisao-cp22.md) é a base. A [nova candidata](confirmacao-54.md) aguarda prova com os dois Lunas. O teste pessoal continua fechado.
 
 **Comece pelo [estado atual](estado.md) e pelos [próximos passos](proximos-passos.md).** Confira as pontas remotas antes de dar um parecer. Se estiver numa branch antiga, leia a [versão desta pasta em main](https://github.com/zazacknazzo/rj-studio-ai/tree/main/docs/orquestracao).

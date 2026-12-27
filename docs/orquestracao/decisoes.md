@@ -1,5 +1,7 @@
 # Registro de decisões
 
+> **[D40 · 27/12/2026](confirmacao-54.md#d40-e-revisão-independente) · exceção à D38 limitada a uma sessão.** O titular autorizou um teste pessoal em 02d9314 para observar o vínculo da confirmação com a Agenda fictícia. Abertura verificada. Não autoriza outra janela, consumo de laboratório, ampliação de público ou produção. D38 continua vigente fora dessa sessão.
+
 > **#54 · 26/12.** Consultar as [D35 a D37 do executor](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57) e a [revisão do orquestrador](revisao-cp10.md). A D37 suspende a implantação da D34 e as contratações da D36. A janela de teste pessoal anterior terminou.
 
 > **[D38](https://github.com/zazacknazzo/rj-studio-ai/blob/309e3e3b84b3e5d8aa9b042b9415bac815389269/docs/orquestracao/homologacao-54.md) · 26/12 · validação antes do WhatsApp pessoal.** O proprietário condicionou a nova janela à demonstração de jornadas reais com avaliação independente de conversa e operações, seguida de CI no mesmo código. O início exige confirmação própria. A [revisão do orquestrador](revisao-cp22.md) separa resultados, recomendações e verba pendente.
