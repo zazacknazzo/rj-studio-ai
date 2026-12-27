@@ -28,7 +28,7 @@ Usar o diretório do #59 com dependências de teste instaladas e CP22 apontando 
 ```sh
 for root in "${CP22:?Indique o diretório do CP22}/src" src; do
 echo "$root"
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root:tests:checks/livia" LIVIA_INTERPRETATION=contextual python - <<'ENDAB'
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${root}:tests:checks/livia" LIVIA_INTERPRETATION=contextual python - <<'ENDAB'
 import json
 from test_luna_conditional54 import Desk, PROOF, action, reading, vote, answer
 from test_luna_review52 import HISTORY, FACTS
