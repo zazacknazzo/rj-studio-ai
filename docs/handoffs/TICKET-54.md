@@ -1,5 +1,23 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D47 · continuidade e decisão comercial
+
+Sobre f98a12a, o titular aprovou os sete pontos. Instruções técnicas conforme
+o contexto, leitura da própria fala anterior e voz de recepcionista experiente.
+Orçar quando o preço ajudar, conduzir a decisão sem pressão, respeitar a pausa.
+Dois diálogos mais longos em vez de quatro aberturas. O primeiro Luna organiza
+as operações antes do texto na mesma leitura. Sem outro modelo, filtro de
+estilo, veto editorial, mudança em recibos ou relaxamento da auditoria.
+Na montagem local de um turno simples com histórico, as instruções do autor
+caíram de 11.343 para 5.752 caracteres. Não mede qualidade ou custo total.
+
+Ruff e 25 testes de publicação passaram, incluindo migração com PostgreSQL
+descartável e Worker assinado. Executar a única R05 autorizada da #60 sobre
+este SHA com jornadas inéditas no canal simulado, inspecionar falas e efeitos
+e registrar o resultado em docs/orquestracao. Verificar separadamente a sessão
+pessoal autorizada em exceção à D38. Persistem riscos de interrupção, bloqueio
+indevido e divergência entre hora anunciada e vaga. Sem B, produção ou merge.
+
 ## D46 · Horários de início, término somente a pedido
 
 Base 518e69695efe8c1dbc4e7ecbbfe530e0360d97f7. A D45 mostrou que o autor

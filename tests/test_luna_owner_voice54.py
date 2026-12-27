@@ -122,10 +122,11 @@ def test_private_publication_reaches_both_author_passes_under_history_pressure(
         assert "Só diga a hora de saída se ela perguntar" in voice["strategy"]
         assert "destaque chegada e saída" not in voice["strategy"]
         assert "Só informe a hora de saída se a cliente perguntar" in wire["instructions"]
+        assert dialogue.CONTINUITY in wire["instructions"]
         assert wire["instructions"].endswith(dialogue.RECEPTION)
         assert voice["examples"] == profile.snapshot()["dialogues"]
-        assert len(voice["examples"]) == 4
-        assert all(example.get("continuation") for example in voice["examples"])
+        assert len(voice["examples"]) == 2
+        assert all(len(e["continuation"]) >= 3 for e in voice["examples"])
         assert voice["examples"][0]["customer"] not in wire["instructions"]
         assert "RJ Studio" not in json.dumps(voice)
         assert len([key for key in payload if key.startswith("service:")]) == 6
@@ -137,12 +138,45 @@ def test_private_publication_reaches_both_author_passes_under_history_pressure(
     assert data(calls["reaudit"])["result"]["options"] == options
     for stage in ("audit", "reaudit"):
         assert "voice" not in data(calls[stage])
+        assert dialogue.CONTINUITY not in calls[stage]["instructions"]
         assert dialogue.RECEPTION not in calls[stage]["instructions"]
         assert voice["examples"][0]["customer"] not in json.dumps(calls[stage], ensure_ascii=False)
     assert len(json.dumps(calls["generation"], ensure_ascii=False).encode()) <= 26800
     assert all(
         len(json.dumps(w, ensure_ascii=False).encode()) + 1024 <= 32768 for w in calls.values()
     )
+
+
+def test_first_contact_plans_before_wording_without_irrelevant_context(publish, monkeypatch):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    args = turn.inputs(
+        publish(owner_workspace.CATALOG).snapshot(),
+        SimpleNamespace(history=[], history_may_be_incomplete=False, appointment_intake=None),
+        SimpleNamespace(body="Quero mudar o cabelo."),
+        "lab",
+    )
+    board = Availability()
+    board.offered = []
+    _, calls = run(
+        reading("Pensou em cor ou corte?", agenda=None),
+        vote("customer"),
+        tools=board,
+        **args,
+    )
+    assert list(calls) == ["generation", "audit"]
+    first = calls["generation"]
+    schema = first["text"]["format"]["schema"]
+    fields = list(schema["properties"])
+    assert schema["required"] == fields
+    assert fields[-1] == "message" and "agenda" in fields and "groups" in fields
+    for guide in (
+        dialogue.CONTINUITY,
+        agenda52.OFFER_GUIDE,
+        agenda52.VISIT_GUIDE,
+        dialogue.SLOT_STYLE,
+    ):
+        assert guide not in first["instructions"]
+    assert dialogue.RECEPTION in first["instructions"]
 
 
 def _panel(profile):
@@ -175,7 +209,8 @@ def test_previous_panel_can_be_maintained_but_needs_its_new_voice_before_activat
 
 
 @pytest.mark.parametrize(
-    "previous", [owner_workspace._LEGACY, owner_workspace._D39, owner_workspace._D42]
+    "previous",
+    [owner_workspace._LEGACY, owner_workspace._D39, owner_workspace._D42, owner_workspace._D46],
 )
 def test_private_publication_never_replaces_a_draft(publish, previous):
     profile = publish(previous)
@@ -239,7 +274,8 @@ def test_cp12_personality_can_only_be_upgraded_intact(publish):
 @pytest.mark.parametrize(
     "previous,version",
     [(owner_workspace._D39, n) for n in (2, 3, 4)]
-    + [(owner_workspace._D42, n) for n in (2, 3, 4, 5)],
+    + [(owner_workspace._D42, n) for n in (2, 3, 4, 5)]
+    + [(owner_workspace._D46, n) for n in (2, 3, 4, 5, 6)],
 )
 def test_voice_upgrade_keeps_catalog_and_is_idempotent(publish, previous, version):
     profile = publish(previous)
@@ -261,7 +297,9 @@ def test_voice_upgrade_keeps_catalog_and_is_idempotent(publish, previous, versio
     assert current.version == version + 1
 
 
-@pytest.mark.parametrize("prior", [owner_workspace._D39, owner_workspace._D42])
+@pytest.mark.parametrize(
+    "prior", [owner_workspace._D39, owner_workspace._D42, owner_workspace._D46]
+)
 def test_modified_prior_voice_is_never_migrated(publish, prior):
     edited = prior.model_copy(deep=True)
     edited.personality.examples[0].response = "Edição local."
