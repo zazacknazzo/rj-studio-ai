@@ -1,5 +1,13 @@
 # Confirmação de uma escolha já entregue · #54
 
+## R05 de desenvolvimento
+
+27/12/2026 · [Produto](https://github.com/zazacknazzo/rj-studio-ai/commit/7f13184f062dc52d44295c572bdda599c4936c91) · [Laboratório](https://github.com/zazacknazzo/rj-studio-ai/commit/b1d97cd3ba44131e6cc676e11f1818143fd7a904) · #60. Ambiente nativo PG17, 135 testes locais, 14 contraprovas assinadas e ensaio sem rede externa de mensagens. Em seguida dois Lunas reais no canal simulado, dez casos inéditos. A R05 terminou com 80 chamadas medidas, 30 leituras, 11 continuações, 39 auditorias, R$ 8,355840 reservados e estimativa de R$ 0,509004. Acumulado de 328 chamadas, reserva de R$ 34,258944 e estimativa de R$ 2,216976. Sem perda de medição ou falha de transporte. Não repetir.
+
+Dos 29 turnos previstos, 28 executados e 26 respondidos. Mediana de 6,75 s e p95 de 13,74 s nos turnos respondidos, incluindo processamento local. T02, T03, T04, T06 e T07 reservaram, T07 cancelou. T08 interrompeu sem reserva, T09 respeitou pausa e T10 ofereceu alternativa após conflito. Conferidos registros, serviços, titular, Agenda, CRM, recibos, falas e vagas. Nenhuma visita indevida ou divergência de horário observada. A instrução de continuidade chegou às 26 chamadas de autoria com fala prévia, fora das auditorias.
+
+T01, dupla confirmação em processamento. O autor atribuiu nome já cadastrado a uma entrada que não continha o nome, sem citar a origem válida entre as referências. Bloqueio name_origin, sem resposta nem reserva. T05, objeção de preço. Uma boa alternativa não chegou. Primeiro o auditor marcou preço simples ao citar limite da cliente. Depois informou índice de saldo sem saldo expresso. Reprodução local isolada com o papel correto ou sem o índice indevido comprovou os totais, recusando quantias alteradas. O terceiro turno não foi executado. Outra simulação isolada mostrou que um preço fixo só com prova de catálogo pode falhar sob envelope redundante de limite. Investigar contratos de origem e comparação sem afrouxar prova, identidade ou consentimento. Sem nova rodada autorizada.
+
 ## D47 · ordens distintas
 
 R05 de desenvolvimento autorizada uma vez no canal simulado, teto de 120 chamadas e R$ 12,54 de reserva sob o mesmo livro cumulativo da #60. Sem envio. Não reutilizar o nome da branch de outra tentativa. A versão pessoal pode ser aberta uma única vez pelo operador após a avaliação com nova cliente sintética, titular exclusivo, saldos e isolamento verificados conforme o procedimento. O titular aceitou CI e homologação pendentes e riscos de bloqueio e divergência de horário. Não estender a exceção.

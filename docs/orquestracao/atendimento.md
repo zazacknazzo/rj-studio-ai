@@ -1,5 +1,11 @@
 # Como avaliar a Lívia em uma conversa
 
+## Parecer da R05
+
+Revisão editorial do orquestrador, dez jornadas novas, sem comparação controlada. Na fala entregue, nenhuma nova saudação dentro da conversa, dois emojis em diálogos diferentes, nenhum término espontâneo. Quando perguntado, informou corretamente o fim. A cliente que mencionou dois serviços recebeu uma pergunta sobre o dia, sem preço automático. A oferta agrupou os três inícios corretos, ainda com expressão burocrática. Houve seis convites idênticos para reservar em diálogos distintos, nome completo numa confirmação e um encerramento redundante. Não impor contagem, sinônimos artificiais ou respostas prontas.
+
+Na venda, aproveitou o dia já informado e o teto de gastos, respeitou a pausa e a retirada de autorização durante o processamento. Recuperou um conflito de agenda com três vagas válidas, embora pudesse explicar melhor que a disponibilidade mudou. A cotação simples ficou passiva e a proposta adaptada a uma objeção nem chegou à cliente. Avaliação editorial subjetiva de 0 a 10, considerando somente o que chegou à cliente e os silêncios. Naturalidade 7 (45%), iniciativa 6 (40%), continuidade 7 (15%). Resultado 6,6. A leitura dos registros operacionais é separada. Ainda não há base para liberação geral.
+
 ## Voz e decisão comercial
 
 D47. Mediação do orquestrador em 27/12 no PR #62. Menos instruções técnicas, ativadas segundo o contexto. O autor revê a própria fala onde há histórico, mantém a voz de uma recepcionista experiente e conduz a escolha sem orçamento automático ou pressão. Dois diálogos mais longos ilustram ritmo e continuidade. Na leitura, a decisão estruturada vem antes do texto, sem nova chamada ou veto linguístico. A saída só entra quando pedida. Mesma auditoria factual e de autorização. Redução de 49% nos caracteres de instrução de uma leitura simples, sem inferir redução equivalente de custo.

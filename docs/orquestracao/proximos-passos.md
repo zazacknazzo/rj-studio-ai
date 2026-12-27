@@ -1,5 +1,7 @@
 # Próximos passos · PR #59 · produção suspensa pela D37
 
+> **[R05 encerrada · 27/12](confirmacao-54.md#r05-de-desenvolvimento).** D47 em [7f13184](https://github.com/zazacknazzo/rj-studio-ai/commit/7f13184f062dc52d44295c572bdda599c4936c91). Oito de dez jornadas completas, 26 respostas em 28 turnos executados, cinco reservas e um cancelamento. Dois bloqueios indevidos em identidade e orçamento. [Parecer](atendimento.md#parecer-da-r05). 328 de 400 chamadas de desenvolvimento usadas. As 72 restantes não são ordem de execução. Não repetir a rodada. B e avaliação independente intactas. Janela pessoal autorizada em separado, sem homologação nem produção.
+
 > **[D47 · continuidade e decisão comercial](atendimento.md#voz-e-decisão-comercial).** 27/12. O titular aprovou os sete pontos no [PR #62](https://github.com/zazacknazzo/rj-studio-ai/commit/7f13184f062dc52d44295c572bdda599c4936c91), uma R05 inédita da #60 com até 120 das 152 chamadas de desenvolvimento e uma janela pessoal isolada da nova versão, em exceção à D38, após a avaliação. Ordens independentes, sem renovação. B lacrada, 237 reservadas, sem merge, homologação ou produção.
 
 > **[27/12 · diagnóstico editorial após D46](atendimento.md#continuidade-após-a-d46).** O titular pediu avaliar mudanças estruturais para preservar a liberdade do primeiro Luna e reduzir repetição, excesso de emojis e outras falhas de naturalidade. A sessão mostrou repetição de saudação e emoji em respostas adjacentes. Proposta em discussão, sem aprovação de implementação ou nova execução.
