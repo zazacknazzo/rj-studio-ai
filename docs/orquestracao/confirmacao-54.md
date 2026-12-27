@@ -1,6 +1,14 @@
 # Confirmação de uma escolha já entregue · #54
 
-## Fechamento da integração após a R04 · 27/12
+## D39 e ofertas de horário
+
+[02d9314](https://github.com/zazacknazzo/rj-studio-ai/commit/02d9314782bcce92c1b999921b8624ff317f0f0e) aplica a [D39](atendimento.md#da-cotação-ao-agendamento) ao primeiro Luna antes e depois da consulta. O convite depende da abertura da cliente. A orientação preserva a liberdade de falar e o papel factual do segundo Luna. [CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52126491096) com 3.865 aprovações sem rede, 95 exclusões de ambiente e integração com PostgreSQL em execução na conferência de 27/12 às 12h21 de Brasília. A verificação local dirigida teve 32 aprovações e uma exclusão que exige PostgreSQL e canal simulado. Os testes usam respostas programadas. A R04 não avaliou esta revisão.
+
+**Limite da auditoria em simulação.** No cenário de cotação com vaga de [test_luna_scope54.py](https://github.com/zazacknazzo/rj-studio-ai/blob/02d9314782bcce92c1b999921b8624ff317f0f0e/tests/test_luna_scope54.py), usei a categoria atual `appointment_slot`. Omitir o identificador da vaga ou simular o veto do auditor reteve a resposta. Com o identificador correto e um parecer favorável forçado, a camada de diálogo aceitou anunciar 16h para a opção das 9h. Também aceitou anunciar dois serviços com uma vaga que cobria apenas um. A consulta e os dois Lunas eram simulados. Nenhum envio ou reserva. Não observei esses erros na R04 e não explicam o silêncio da T03.
+
+Em experimento separado, comparar o horário e os serviços que o auditor atribui à oferta com a opção da Agenda detectou as duas divergências quando os dados simulados reproduziam a fala. Ao atribuir 9h à frase que dizia 16h, o erro passou novamente. Uma comparação entre a cotação inteira e a vaga também descartaria ofertas legítimas de apenas parte do orçamento. Experimento fora do produto, sem alteração de contrato ou de permissões.
+
+## Integração até 694ac44 após a R04 · 27/12
 
 | Revisão do #59 | Integração Agenda e PostgreSQL | Sem rede | Evidência com Lunas reais |
 | --- | ---: | ---: | --- |
@@ -8,7 +16,7 @@
 | [ef0d59e](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52120200262) | 1.355 | 3.861 | Só testes programados na correção do orçamento |
 | [694ac44](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52120579838) | 1.357 | 3.863 | Só testes programados no escopo da consulta técnica |
 
-As três integrações passaram sem exclusões no PostgreSQL. Cada trabalho sem rede teve 95 exclusões de ambiente. Os testes do canal e da recuperação também passaram. Não somar as baterias. A [revisão atual](https://github.com/zazacknazzo/rj-studio-ai/commit/694ac44ae300e0a7e4e51e1c9f7b8146b25629e1) ainda não comprova a experiência conversacional real. A [#60](https://github.com/zazacknazzo/rj-studio-ai/issues/60) não solicita nova execução. As 248 chamadas já registradas permaneceram inalteradas.
+As três integrações passaram sem exclusões no PostgreSQL. Cada trabalho sem rede teve 95 exclusões de ambiente. Os testes do canal e da recuperação também passaram. Não somar as baterias. A [revisão 694ac44](https://github.com/zazacknazzo/rj-studio-ai/commit/694ac44ae300e0a7e4e51e1c9f7b8146b25629e1) ainda não comprova a experiência conversacional real. A [#60](https://github.com/zazacknazzo/rj-studio-ai/issues/60) não solicita nova execução. As 248 chamadas já registradas permaneceram inalteradas.
 
 ## R04 · 27/12 · parecer do orquestrador
 
