@@ -1,5 +1,13 @@
 # Confirmação de uma escolha já entregue · #54
 
+## Devolução das provas no Mac · 26/12/2026
+
+O titular pediu que o orquestrador implemente, diagnostique e avalie diretamente. O Codex do Mac só opera o laboratório. Usar a [execução #60](https://github.com/zazacknazzo/rj-studio-ai/issues/60) e o [protocolo imutável](https://github.com/zazacknazzo/rj-studio-ai/blob/9a80ede560069108fc1723459a33b13371a24118/docs/handoffs/LAB-59.md). A árvore do laboratório [9a80ede](https://github.com/zazacknazzo/rj-studio-ai/commit/9a80ede560069108fc1723459a33b13371a24118) contém a [candidata a0a31de](https://github.com/zazacknazzo/rj-studio-ai/commit/a0a31de886d0bbb93186e574043d94c7da81c9cc) com três arquivos adicionais de teste e documentação. Nenhuma alteração na instalação.
+
+A [autorização de 26/12](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8109658175) cobre a extensão de desenvolvimento uma única vez. Até 400 chamadas no total, 120 por rodada, teto total de reserva de R$ 41,7792 até 31/12/2026 em São Paulo. A única rodada preparada é R01, limitada a R$ 12,53376 de reserva. O livro local deve acompanhar todas as rodadas. Não gastar em paralelo com o #58, usar a avaliação final ou completar chamadas sem medição. Sem compra, recarga, WhatsApp, produção ou migração.
+
+O orquestrador executou 80 testes offline, 26 deles do laboratório. A leitura das 12 jornadas antigas detectou os seis silêncios conhecidos. As dez conversas da R01 são de desenvolvimento, independentes dos exemplos da avaliação. Conferir as falas privadas, a ficha, os itens da visita, a entrega e os recibos no Mac. Publicar na #60 apenas as contagens e categorias sanitizadas. Nenhuma conversa da R01 executada até este registro. Avaliação cega final e aceite pessoal continuam pendentes.
+
 ## Correções executadas pelo orquestrador em [a0a31de](https://github.com/zazacknazzo/rj-studio-ai/commit/a0a31de886d0bbb93186e574043d94c7da81c9cc)
 
 26/12/2026 · [PR #59](https://github.com/zazacknazzo/rj-studio-ai/pull/59) · [testes do contrato](https://github.com/zazacknazzo/rj-studio-ai/blob/a0a31de886d0bbb93186e574043d94c7da81c9cc/tests/test_luna_integrated54.py) · [transporte](https://github.com/zazacknazzo/rj-studio-ai/blob/a0a31de886d0bbb93186e574043d94c7da81c9cc/tests/test_luna_transport54.py) · [prova de CRM](https://github.com/zazacknazzo/rj-studio-ai/blob/a0a31de886d0bbb93186e574043d94c7da81c9cc/tests/test_crm52.py)
@@ -117,4 +125,4 @@ As duas chamadas valem para a conclusão de uma escolha quando o autor já redig
 
 A próxima prova com os dois Lunas, se autorizada, deve medir a frequência do caminho direto entre **todas** as escolhas elegíveis, inclusive as que o modelo deixar sem fala. Registrar resultados por revisão, perdas de contexto, desistências, divergências no CRM, confirmações falsas, interrupções, mensagens adicionais exigidas da cliente e avaliação cega da conversa. Rejeitar regressões de integridade. O resultado de 2/12 é do CP20. O CP22 e o experimento não receberam essa nota.
 
-Manter os limites da [revisão anterior](revisao-cp22.md). A extensão de desenvolvimento permanece pendente. Amostra B e 237 chamadas finais preservadas. Sem ativação pessoal ou produção, sem mudança de interface. Salon Soft oficial. Para descartar a proposta basta manter o #58. Não há migração nem mudança na instalação.
+Manter os limites da [revisão anterior](revisao-cp22.md). A extensão ficou pendente nesta etapa e foi autorizada depois, conforme o registro acima. Amostra B e 237 chamadas finais preservadas. Sem ativação pessoal ou produção, sem mudança de interface. Salon Soft oficial. Para descartar a proposta basta manter o #58. Não há migração nem mudança na instalação.
