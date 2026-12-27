@@ -1,5 +1,17 @@
 # Confirmação de uma escolha já entregue · #54
 
+## R02 encerrada por integridade · R03 de desenvolvimento · 27/12/2026
+
+A [R02](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8110567307) parou na primeira de dez jornadas. Duas respostas, uma visita, três serviços, um recibo e dois vínculos na ficha. O terceiro serviço estava condicionado a um horário de saída. O CRM preservou a condição na consulta. Ao gravar a reserva, só ligava à visita as oportunidades já abertas. A evidência privada da R02 inclui o resultado da reconciliação e a ficha retornada pela API. O laboratório ainda não lia diretamente a tabela de oportunidades.
+
+[Correção no produto](https://github.com/zazacknazzo/rj-studio-ai/commit/c134ab255c260459840d2ddde2bf517897726382). Uma nova visita da própria cliente pelo canal agora completa os vínculos na transação da Agenda. Preserva a cotação preexistente e não inventa preço informado, consentimento de retorno ou interesse de terceiros. A contraprova de vínculo falhou antes e passou depois. Seleção local com 942 aprovações e 359 exclusões de ambiente. Corrigida a [seleção de testes](https://github.com/zazacknazzo/rj-studio-ai/commit/c264d73650ede73f1c5f42f512d8c94afbbe2df7) após a falha de importação do driver no trabalho offline. As três contraprovas passaram para o trabalho obrigatório com PostgreSQL.
+
+O [laboratório R03](https://github.com/zazacknazzo/rj-studio-ai/blob/2557cb4f3b167659090214972396594f52679557/docs/handoffs/LAB-59.md) congela o produto [c264d73](https://github.com/zazacknazzo/rj-studio-ai/commit/c264d73650ede73f1c5f42f512d8c94afbbe2df7). Inclui a correção de desistência da T06, verifica a tabela de oportunidades contra a visita e verifica a ficha separadamente. Rodaram 125 testes locais sem rede. [CI da base congelada](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52049814670). Exigir os dois Lunas reais antes de considerar os efeitos comprovados em conversas.
+
+A [CI de 63ab4ec](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52046728802) reportou uma falha em 1.332 testes de integração. A prova de disputa calculava o dia seguinte duas vezes e a bateria atravessou a meia-noite local. É uma hipótese, sem prova do horário de cada leitura. [dcae61d](https://github.com/zazacknazzo/rj-studio-ai/commit/dcae61db4d33c7fd37a629d1f6f049caeb6151db) só reforça o teste e registra o motivo. Exige conferir o bloqueio da profissional no dia apresentado antes de soltar o auditor. [CI da contraprova](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52050219227).
+
+R01 e R02 encerradas. Foram 84 chamadas com medição, R$ 8,773632 reservados e R$ 0,597456 estimados. Restam 316 chamadas antes da R03. Conferir a [#60](https://github.com/zazacknazzo/rj-studio-ai/issues/60) antes de retomar. Nenhuma homologação, instalação, abertura da amostra final, ativação pessoal ou comercial.
+
 ## Complemento posterior ao congelamento da R02 · [36ddde2](https://github.com/zazacknazzo/rj-studio-ai/commit/36ddde27fff9b96ae534888c779a4250487d7c27)
 
 A revisão dos registros da T06 encontrou uma perda prematura de interesse no CRM. Uma composição menor para consulta foi tratada como desistência de um dos serviços. Os dois Lunas aceitaram a alteração. As verificações agregadas da R01 não distinguiam esse momento da escolha final.
