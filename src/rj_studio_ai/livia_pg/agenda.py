@@ -650,6 +650,17 @@ class Book:
             history=old["history"] if old else [],
             origin=old["origin"] if old else origin,
         )
+        # A repeated manual review is not a new event. Keep the receipt for
+        # retries, but do not change the record, its history or the polling tag.
+        if (
+            old
+            and not self.ai
+            and all(
+                old.get(k) == visit[k]
+                for k in ("day", "customer", "sender", "items", "status", "fit", "note")
+            )
+        ):
+            return dict(id=old["id"], unchanged=True)
         labels = " + ".join(
             f"{i['name']} com {self.state['staff'][i['staff']]['name']}" for i in items
         )
@@ -728,9 +739,10 @@ class Book:
             "INSERT INTO agenda_receipts VALUES(?,?,?,?::jsonb)",
             (self.actor, f.key, digest, canonical(result)),
         )
-        self.revision = self.db.execute(
-            "UPDATE agenda_control SET revision=revision+1 RETURNING revision"
-        ).fetchone()[0]
+        if f.op != "visit" or not result.get("unchanged"):
+            self.revision = self.db.execute(
+                "UPDATE agenda_control SET revision=revision+1 RETURNING revision"
+            ).fetchone()[0]
         return result
 
 

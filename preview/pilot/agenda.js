@@ -1,4 +1,4 @@
-import { main, icon, safe, request, announce, explain } from "./ui.js";
+import { main, icon, safe, request, announce, explain, skeleton } from "./ui.js";
 import {
   grid,
   avatar,
@@ -12,9 +12,10 @@ import { matches, filters, display, preferences } from "./agenda-display.js";
 import { openings } from "./agenda-openings.js";
 import { team } from "./agenda-team.js";
 import { reception } from "./agenda-visit.js";
-import { dayIndex, navigateGrid } from "./agenda-day.js";
+import { dayIndex, navigateGrid, nextBlock } from "./agenda-day.js";
 function calendar(chats, scope = () => ({})) {
   let view = preferences();
+  const memory = "livia.agenda.d52";
   const media = matchMedia("(max-width:759px)");
   const root = document.createElement("dialog");
   root.className = "ag-dialog";
@@ -126,6 +127,7 @@ function calendar(chats, scope = () => ({})) {
     busy = true;
     gen++;
     root.inert = true;
+    root.setAttribute("aria-busy", "true");
     try {
       const update = await request("agenda", { ...payload, key: pending.key });
       if (!active) return true;
@@ -161,7 +163,9 @@ function calendar(chats, scope = () => ({})) {
       }
       announce(
         {
-          visit: payload.id ? "Visita atualizada." : "Agendamento salvo.",
+          visit: current
+            ? `${update.result.unchanged ? "Visita mantida" : payload.id ? "Visita atualizada" : "Agendamento salvo"} · ${data.customers.find((c) => c.id === current.customer)?.name || "Cliente"} · ${format(current.day)} às ${time(current.start)}`
+            : "Confira a visita na agenda.",
           status: payload.status === "cancelled" ? "Visita cancelada. Histórico mantido." : "Situação atualizada.",
           block: "Horário bloqueado.",
           unblock: "Horário liberado.",
@@ -178,11 +182,11 @@ function calendar(chats, scope = () => ({})) {
         await refresh(true);
         if (!active || !root.open) return false;
       }
-      notice(
-        e.conflict?.message || e.detail || explain(e),
-        e.conflict?.alternatives,
-        choose,
-      );
+      const previous = payload.op === "visit" && payload.id && online &&
+        data.visits.find((v) => v.id === payload.id && v.version === payload.version);
+      const choices = e.conflict?.alternatives || [];
+      const fresh = choices.filter((a) => a.day !== previous?.day || a.start !== previous?.start);
+      notice(e.conflict?.message || e.detail || explain(e), fresh, choose);
       const box = root.querySelector(".ag-error");
       const offer = (label, fn) => {
         const button = document.createElement("button");
@@ -190,7 +194,25 @@ function calendar(chats, scope = () => ({})) {
         button.onclick = fn;
         box.append(button);
       };
-      if (e.message === "409" && online && !e.conflict?.alternatives?.length) {
+      if (previous && choices.length)
+        offer(`Manter horário atual · ${format(previous.day)} às ${time(previous.start)}`, () => {
+          desk.details(previous.id);
+          announce("Visita mantida. Nenhuma alteração foi salva.");
+        });
+      if (e.message === "409" && online && payload.op === "block") {
+        const slot = nextBlock(data, payload);
+        const form = root.querySelector("#at-edit");
+        if (slot && form) {
+          form.addEventListener("input", () => box.replaceChildren(), { once: true });
+          offer(`Usar intervalo livre · ${slot.start} às ${slot.end}`, () => {
+            form.elements.start.value = slot.start;
+            form.elements.end.value = slot.end;
+            form.elements.start.dispatchEvent(new Event("input", { bubbles: true }));
+            form.elements.start.focus();
+          });
+        }
+      }
+      if (e.message === "409" && online && !choices.length) {
         const current = data.visits.find((v) => v.id === payload.id);
         if (current && current.version !== payload.version) {
           if (revise && !current.partial &&
@@ -216,16 +238,24 @@ function calendar(chats, scope = () => ({})) {
       queueMicrotask(() => box.focus());
       return false;
     } finally {
+      root.removeAttribute("aria-busy");
       root.inert = false;
       busy = false;
     }
   }
-  function capture() {
+  let scrollTimer;
+  function rememberGrid() {
+    clearTimeout(scrollTimer);
     const el = $(".ag-scroll");
-    if (el) {
-      top = el.scrollTop;
-      left = el.scrollLeft;
-    }
+    if (!active || !el?.isConnected) return;
+    top = el.scrollTop;
+    left = el.scrollLeft;
+    try {
+      sessionStorage.setItem(memory, JSON.stringify({ day, filter, week, top, left }));
+    } catch { /* Storage can be disabled. In-memory navigation still works. */ }
+  }
+  function capture() {
+    rememberGrid();
     if (main.contains(document.activeElement))
       focusKey = document.activeElement.dataset.focus;
   }
@@ -265,7 +295,7 @@ function calendar(chats, scope = () => ({})) {
     left = 0;
     root.close();
     draw(false);
-    if (retainWeek && !top) showCurrentTime();
+    if (!week) showCurrentTime();
   }
   function reveal(id) {
     const el = $(`[data-visit="${CSS.escape(id)}"]`);
@@ -313,16 +343,30 @@ function calendar(chats, scope = () => ({})) {
         JSON.stringify(data?.accounts) !== JSON.stringify(next.accounts)
       ) {
         const initial = !day;
+        let resumed = false;
         if (initial) {
           day = next.today;
           filter = next.home || (media.matches ? next.staff[0]?.id : "");
+          try {
+            const saved = JSON.parse(sessionStorage.getItem(memory));
+            if (typeof saved?.filter === "string" && /^\d{4}-\d\d-\d\d$/.test(saved.day) &&
+                saved.day >= "1900-01-01" && saved.day <= "9998-12-31" &&
+                offset(saved.day, 0) === saved.day && next.staff.some((p) => matches(p, saved.filter))) {
+              day = saved.day;
+              filter = saved.filter;
+              week = saved.week === true;
+              top = Number.isFinite(saved.top) ? saved.top : 0;
+              left = Number.isFinite(saved.left) ? saved.left : 0;
+              resumed = true;
+            }
+          } catch { /* Ignore expired or invalid preferences. */ }
         }
         if (filter && !next.staff.some((p) => matches(p, filter))) filter = "";
         tag = poll.tag;
         data = next;
         online = true;
         draw();
-        if (initial) showCurrentTime();
+        if (initial && !resumed) showCurrentTime();
         const [, target, ref] = location.hash.split("/");
         if (ref && ["visita", "marcar"].includes(target))
           history.replaceState(null, "", "#agenda");
@@ -366,6 +410,10 @@ function calendar(chats, scope = () => ({})) {
     }
   }
   function showCurrentTime() {
+    positionDay();
+    rememberGrid();
+  }
+  function positionDay() {
     const col = $(".ag-col");
     if (!col) return;
     if (view.start !== null) {
@@ -374,7 +422,19 @@ function calendar(chats, scope = () => ({})) {
         Number(col.dataset.unit);
       return;
     }
-    if (day !== data.today) return;
+    if (day !== data.today) {
+      const staff = new Set(Array.from(main.querySelectorAll(".ag-col"), (c) => c.dataset.staff));
+      let first = Infinity;
+      for (const visit of data.visits) {
+        if (visit.day !== day || visit.status === "cancelled") continue;
+        for (const item of visit.items)
+          if (staff.has(item.staff)) first = Math.min(first, item.start);
+      }
+      $(".ag-scroll").scrollTop = Number.isFinite(first)
+        ? Math.max(0, first - Number(col.dataset.first) - 15) * Number(col.dataset.unit)
+        : 0;
+      return;
+    }
     const halfHour = Math.floor(data.now / 30) * 30;
     let anchor = halfHour - 30;
     if (media.matches) {
@@ -432,7 +492,12 @@ function calendar(chats, scope = () => ({})) {
     if (members.length)
       grid(sc, data, day, members, week, mobile, list, view.columns);
     else
-      sc.innerHTML = `<p class="ag-loading">${data.manager ? "Cadastre profissionais em Equipe para começar." : "Nenhuma agenda atribuída. Fale com a gerência."}</p>`;
+      sc.innerHTML = data.manager
+        ? `<section class="ag-loading ag-first"><h2>Vamos abrir a agenda?</h2>
+          <p>Cadastre profissionais com seus serviços e horários de trabalho. O convite de acesso ao painel é separado.</p>
+          <button type="button" class="primary" id="ag-first">Cadastrar primeira profissional</button>
+          <button type="button" class="ag-link" data-start-guide>Ver guia de configuração</button></section>`
+        : '<p class="ag-loading">Nenhuma agenda atribuída. Fale com a gerência.</p>';
     if (!online)
       $(".ag-note").textContent = "Sem conexão · tentando reconectar…";
     sc.scrollTop = top;
@@ -442,18 +507,13 @@ function calendar(chats, scope = () => ({})) {
       if (b) b.onclick = f;
     };
     const move = (d) => {
-      const pastClose = day === data.today && members.every((p) => data.now >= p.end);
       day = d;
       draw();
-      if (view.start !== null) showCurrentTime();
-      else if (pastClose && day > data.today) $(".ag-scroll").scrollTop = 0;
+      if (!week) showCurrentTime();
     };
     press("#ag-prev", () => move(offset(day, week ? -7 : -1)));
     press("#ag-next", () => move(offset(day, week ? 7 : 1)));
-    press("#ag-today", () => {
-      move(data.today);
-      showCurrentTime();
-    });
+    press("#ag-today", () => move(data.today));
     press("#ag-date", () => {
       show(
         "Escolher data",
@@ -465,9 +525,6 @@ function calendar(chats, scope = () => ({})) {
         if (el.reportValidity()) {
           root.close();
           move(el.value);
-          if (view.start === null && day !== data.today)
-            $(".ag-scroll").scrollTop = 0;
-          else showCurrentTime();
         }
       };
       el.showPicker?.();
@@ -489,9 +546,6 @@ function calendar(chats, scope = () => ({})) {
       display(ctx, view, filter, (prefs, scope, saved) => {
         view = prefs;
         go(day, scope, true);
-        if (view.start === null && day !== data.today)
-          $(".ag-scroll").scrollTop = 0;
-        else showCurrentTime();
         if (!saved)
           announce(
             "Ajustes aplicados apenas nesta sessão. O navegador bloqueou o armazenamento local.",
@@ -508,6 +562,7 @@ function calendar(chats, scope = () => ({})) {
     }
     press("#ag-search", () => desk.search());
     press("#ag-team", () => team(ctx));
+    press("#ag-first", () => team(ctx, "new"));
     press("#ag-block", () =>
       team(ctx, "block", {
         staff: blocking.id,
@@ -614,17 +669,27 @@ function calendar(chats, scope = () => ({})) {
         (el) => el.classList.add("chosen"),
       );
     restoreFocus();
+    // Some mobile browsers can suspend a page without delivering pagehide.
+    // Save the selection immediately and coalesce subsequent manual scrolling.
+    rememberGrid();
+    sc.onscroll = () => {
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(rememberGrid, 90);
+    };
   }
   media.onchange = () => draw();
   setInterval(refresh, 3500);
   document.addEventListener("visibilitychange", refresh);
+  document.addEventListener("livia:retry", refresh);
+  window.addEventListener("pagehide", () => {
+    if (active && main.isConnected) capture();
+  }, { capture: true });
   return {
     open() {
       if (active) return;
       active = true;
       main.classList.add("ag-main");
-      main.innerHTML =
-        '<p class="ag-loading" role="status">Carregando horários…</p>';
+      main.innerHTML = skeleton("Abrindo a agenda…");
       online = false;
       refresh();
     },

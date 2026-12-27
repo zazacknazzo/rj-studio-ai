@@ -3,7 +3,8 @@ import { team } from "./agenda-team.js";
 import { openings } from "./agenda-openings.js";
 import { label, linkConversation } from "./agenda-link.js";
 import { time, minutes, format, status, offset } from "./agenda-grid.js";
-import { duration, phone, visitTime, visitStatus } from "./visit-summary.js";
+import { changes, collision, contactPhone, phoneCheck } from "./agenda-review.js";
+import { duration, visitTime, visitStatus } from "./visit-summary.js";
 const amount = (n) =>
   (n / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const total = (items) =>
@@ -30,6 +31,7 @@ const editable = (v) => ({
   sender: v.sender,
   status: v.status,
   note: v.note,
+  fit: !!v.fit,
   items: v.items.map(({ staff, service, start }) => ({
     staff,
     service,
@@ -52,26 +54,41 @@ function reception(ctx) {
     v.status !== "cancelled" &&
     v.items.every((i) => person(i.staff)?.write);
   function contact(c = {}) {
-    return `<label>Nome completo<input name="name" required maxlength="120" autocomplete="off" value="${safe(c.name)}"></label><label>Telefone com DDD<input name="phone" type="tel" required minlength="8" maxlength="32" value="${safe(c.phone)}"></label><label>Preferências informadas<input name="preferences" maxlength="1000" value="${safe(c.preferences)}"></label>`;
+    return `<label>Nome completo<input name="name" required maxlength="120" autocomplete="off" value="${safe(c.name)}"></label><label>Telefone com DDD<input name="phone" type="tel" required minlength="8" maxlength="32" value="${safe(contactPhone(c.phone))}"></label><label>Preferências informadas<input name="preferences" maxlength="1000" value="${safe(c.preferences)}"></label>`;
   }
   function lookup(choose, create, full = false) {
     const el = $("#ag-find");
     const results = $("#ag-results");
-    const render = () => {
+    function render() {
       const q = clean(el.value);
       results.replaceChildren();
       if (!q && !full) return;
       const matches = ctx.data.customers.filter(
         (c) => clean(c.name).includes(q) || clean(c.phone).includes(q),
       );
-      results.innerHTML =
-        matches
-          .map((c) => row(c.name, label(ctx.data, c), `data-client="${c.id}"`))
-          .join("") || "<p>Nenhuma cliente encontrada.</p>";
-      results
-        .querySelectorAll("button")
-        .forEach((b) => (b.onclick = () => choose(b.dataset.client)));
-    };
+      if (!matches.length) {
+        results.innerHTML = q
+          ? "<p>Nenhuma cliente encontrada. Confira o nome ou o telefone.</p>"
+          : "<p>Nenhuma cliente cadastrada.</p>";
+        return;
+      }
+      let index = 0;
+      function more() {
+        const first = index;
+        results.querySelector("[data-more]")?.remove();
+        for (const c of matches.slice(index, index + 30)) {
+          results.insertAdjacentHTML("beforeend", row(c.name, label(ctx.data, c), `data-client="${safe(c.id)}"`));
+          results.lastElementChild.onclick = () => choose(c.id);
+          index++;
+        }
+        if (index < matches.length) {
+          results.insertAdjacentHTML("beforeend", '<button class="ag-link" type="button" data-more>Mostrar mais clientes</button>');
+          results.lastElementChild.onclick = more;
+        }
+        if (first) results.children[first].focus();
+      }
+      more();
+    }
     el.oninput = render;
     el.onkeydown = (e) => {
       if (["Enter", "ArrowDown"].includes(e.key)) {
@@ -95,13 +112,18 @@ function reception(ctx) {
       `<button id="ag-back">Voltar</button><button class="primary" form="ag-contact">Salvar ficha</button>`,
     );
     on("#ag-back", () => (c.id ? profile(c.id) : search()));
+    const verify = phoneCheck($("#ag-contact"), ctx.data.customers, c.id ? c : null,
+      c.id ? null : (id) => profile(id));
     $("#ag-contact").onsubmit = (e) => {
       e.preventDefault();
+      if (!verify()) return;
+      const values = Object.fromEntries(new FormData(e.target));
+      if (c.phone && values.phone === contactPhone(c.phone)) values.phone = c.phone;
       save({
         op: "customer",
         id: c.id,
         version: c.version,
-        ...Object.fromEntries(new FormData(e.target)),
+        ...values,
       });
     };
   }
@@ -125,7 +147,7 @@ function reception(ctx) {
     }
     show(
       "Ficha da cliente",
-      `<div class="ag-flow"><div class="ag-summary"><strong>${safe(c.name)}</strong><p>${safe(c.phone)}</p>${conversation(c, from)}${ctx.data.manager || ctx.data.reception ? `<a class="ag-link" id="ag-crm" href="#clientes/${c.id}">${icon("clientes")} Ficha completa</a>` : ""}${(ctx.data.manager || ctx.data.reception) && !ctx.manualOnly && !c.conversation ? `<button class="ag-link" id="ag-link-chat">${icon("conversas")} Vincular conversa</button>` : ""}</div><div><h3>Preferências</h3><p>${safe(c.preferences || "Nenhuma preferência informada.")}</p>${ctx.data.manager || ctx.data.reception ? '<button class="ag-link" id="ag-update">Editar ficha</button>' : ""}</div>${group("Próximos horários", visits.filter(future))}${group("Histórico", visits.filter((v) => !future(v)).reverse())}</div>`,
+      `<div class="ag-flow"><div class="ag-summary"><strong>${safe(c.name)}</strong><p>${safe(contactPhone(c.phone))}</p>${conversation(c, from)}${ctx.data.manager || ctx.data.reception ? `<a class="ag-link" id="ag-crm" href="#clientes/${c.id}">${icon("clientes")} Ficha completa</a>` : ""}${(ctx.data.manager || ctx.data.reception) && !ctx.manualOnly && !c.conversation ? `<button class="ag-link" id="ag-link-chat">${icon("conversas")} Vincular conversa</button>` : ""}</div><div><h3>Preferências</h3><p>${safe(c.preferences || "Nenhuma preferência informada.")}</p>${ctx.data.manager || ctx.data.reception ? '<button class="ag-link" id="ag-update">Editar ficha</button>' : ""}</div>${group("Próximos horários", visits.filter(future))}${group("Histórico", visits.filter((v) => !future(v)).reverse())}</div>`,
       `<button id="ag-back">Voltar</button>${writable().length ? '<button class="primary" id="ag-book">Agendar</button>' : ""}`,
     );
     on("#ag-update", () => editCustomer(c));
@@ -144,7 +166,7 @@ function reception(ctx) {
     return items
       .map(
         (i) =>
-          `<div class="ag-detail"><div><b>${safe(i.name)}</b><span>${safe(i.price)}</span></div><small>${safe(person(i.staff)?.name)} · ${time(i.start)} às ${time(i.end)} · ${i.end - i.start} min</small>${i.waitEnd ? `<small>Tempo de ação liberado de ${time(i.start + i.waitStart)} a ${time(i.start + i.waitEnd)}</small>` : ""}</div>`,
+          `<div class="ag-detail"><div><b>${safe(i.name)}</b><span>${safe(i.price)}</span></div><small>${safe(person(i.staff)?.name)} · ${time(i.start)} às ${time(i.end)} · ${duration(i.end - i.start)}</small>${i.waitEnd ? `<small>Tempo de ação liberado de ${time(i.start + i.waitStart)} a ${time(i.start + i.waitEnd)}</small>` : ""}</div>`,
       )
       .join("");
   }
@@ -183,7 +205,7 @@ function reception(ctx) {
       "Agendamento",
       `<div class="ag-flow ag-visit">
  <div class="ag-when">${visitTime(v)}<div>${visitStatus(v)}<small>${safe(v.origin)}${v.fit ? " · Encaixe" : ""}</small></div></div>
- <div class="ag-who">${row(c.name, phone(label(ctx.data, c)), 'id="ag-profile"')}${conversation(sender || c, id)}
+ <div class="ag-who">${row(c.name, label(ctx.data, c), 'id="ag-profile"')}${conversation(sender || c, id)}
  ${sender ? `<small>Agendado por ${safe(sender.name)}</small>` : ""}</div>
  ${itinerary(v)}
  ${v.note ? `<div class="ag-private"><h3>Observação interna</h3><p>${safe(v.note)}</p></div>` : ""}
@@ -290,7 +312,7 @@ function reception(ctx) {
     on("#ag-part", () => applyMove(false));
     on("#ag-all", () => applyMove(true));
   }
-  function editor(d, original, review = false) {
+  function editor(d, original, review = false, linked = true) {
     const publication = ctx.data.publication;
     const versions = new Map(ctx.data.staff.map((p) => [p.id, p.version]));
     const newClient = !!d.customer && typeof d.customer === "object";
@@ -305,6 +327,7 @@ function reception(ctx) {
       `<form id="ag-editor" class="ag-flow">
  <div class="ag-pair"><label>Data<input type="date" name="day" min="${ctx.data.today}" value="${d.day}" required></label><label>Situação<select name="status">${statusOptions}</select></label></div>
  <section id="ag-customer">${c ? row(c.name, label(ctx.data, c), 'id="ag-other" aria-label="Trocar cliente"') : newClient ? `${contact(d.customer)}<button id="ag-other" type="button" class="ag-link">Buscar existente</button>` : finder()}</section>
+ <label class="ag-check" id="ag-linked" hidden><input type="checkbox" ${linked ? "checked" : ""}> Mover todos os serviços com o primeiro horário</label>
  <div id="ag-items"></div>
  <div class="ag-adjustments">
  <button class="ag-link" id="ag-add" type="button">${icon("add")} Adicionar serviço</button>
@@ -312,13 +335,20 @@ function reception(ctx) {
 
  <label>Observação interna<textarea name="note" rows="2" maxlength="1000" placeholder="Só a equipe vê esta nota">${safe(d.note)}</textarea></label>
  <details ${d.sender || d.fit ? "open" : ""}><summary>Outras opções</summary>
- <label>Quem pediu o horário<select name="sender"><option value="">A própria cliente</option>${ctx.data.customers.map((x) => option(x.id, x.name + " · " + x.phone, d.sender)).join("")}</select></label>
+ <label>Quem pediu o horário<select name="sender"><option value="">A própria cliente</option>${ctx.data.customers.map((x) => option(x.id, x.name + " · " + contactPhone(x.phone), d.sender)).join("")}</select></label>
  ${writable().some((p) => p.fit) ? `<label class="ag-check"><input type="checkbox" name="fit" ${d.fit ? "checked" : ""}> Autorizar encaixe excepcional com meu nome</label>` : ""}
  ${!original && writable().some((p) => p.block) ? '<button class="ag-link" type="button" id="ag-instead">Bloquear este horário</button>' : ""}</details></form>`,
-      `<div class="ag-cost" id="ag-total"></div><button id="ag-back">${original ? "Voltar" : "Fechar"}</button><button class="primary" form="ag-editor">${original ? "Revisar" : "Salvar agendamento"}</button>`,
+      `<div role="status" class="ag-mismatch" id="ag-conflict" hidden></div><div class="ag-cost" id="ag-total"></div><button id="ag-back">${original ? "Voltar" : "Fechar"}</button><button class="primary" form="ag-editor">${original ? "Revisar" : "Salvar agendamento"}</button>`,
     );
     const form = $("#ag-editor");
-    form.oninput = () => $(".ag-error").replaceChildren();
+    $("#ag-linked input").onchange = (e) => { linked = e.target.checked; };
+    const verifyPhone = newClient
+      ? phoneCheck(form, ctx.data.customers, null, (id) => pick(id))
+      : () => true;
+    if (d.note || newClient || (original && review)) {
+      if (!original || review || d.note !== original.note) form.dataset.agDirty = "true";
+    }
+    form.addEventListener("input", () => $(".ag-error").replaceChildren(), true);
     function sync() {
       const values = Object.fromEntries(new FormData(form));
       Object.assign(d, {
@@ -338,7 +368,8 @@ function reception(ctx) {
     function pick(value) {
       sync();
       d.customer = value;
-      editor(d, original);
+      editor(d, original, false, linked);
+      $("#ag-editor").dataset.agDirty = "true";
     }
     if (!c && !newClient)
       lookup(pick, (s) =>
@@ -371,39 +402,53 @@ function reception(ctx) {
     function renderItems() {
       $("#ag-items").innerHTML = d.items
         .map((item, j) => {
-          const p = person(item.staff);
-          const offers = ctx.data.services.filter((s) =>
-            p?.skills.some((k) => k.service === s.id),
-          );
-          return `<section class="ag-item"><div class="ag-pair"><label>Profissional<select name="pro${j}" required>${writable()
-            .map((x) => option(x.id, x.name, item.staff))
-            .join("")}</select></label>
- <label>Início<input type="time" required value="${time(item.start)}" name="start${j}"></label></div>
+          const offers = ctx.data.services.filter((s) => writable().some((p) =>
+            p.skills.some((k) => k.service === s.id),
+          ));
+          const available = writable().filter((p) => !item.service ||
+            p.skills.some((k) => k.service === item.service));
+          return `<section class="ag-item">
  <label>Serviço<select required name="service${j}"><option value="">${offers.length ? "Escolha um serviço" : "Sem serviços habilitados"}</option>${offers.map((x) => option(x.id, x.name, item.service)).join("")}</select></label>
+ <div class="ag-pair"><label>Profissional<select name="pro${j}" required>
+ ${available.some((x) => x.id === item.staff) ? "" : '<option value="">Escolha quem atende</option>'}
+ ${available.map((x) => option(x.id, x.name, item.staff)).join("")}</select></label>
+ <label>Início<input type="time" required value="${time(item.start)}" name="start${j}"></label></div>
  <div class="ag-meta"><span></span>${d.items.length > 1 ? '<button type="button">Remover</button>' : ""}</div></section>`;
         })
         .join("");
       root.querySelectorAll(".ag-item").forEach((el, j) => {
         const item = d.items[j];
-        const [pro, svc] = el.querySelectorAll("select");
+        const [svc, pro] = el.querySelectorAll("select");
         pro.onchange = () => {
           item.staff = pro.value;
-          if (
-            !person(item.staff).skills.some((s) => s.service === item.service)
-          )
-            item.service = "";
-          renderItems();
-          form.elements["pro" + j].focus();
+          update();
         };
         svc.onchange = () => {
           item.service = svc.value;
-          update();
+          const candidates = writable().filter((p) => p.skills.some((s) => s.service === item.service));
+          if (item.service && !candidates.some((p) => p.id === item.staff))
+            item.staff = candidates.length === 1 ? candidates[0].id : "";
+          renderItems();
+          form.elements[(item.staff ? "service" : "pro") + j].focus({preventScroll:true});
         };
         el.querySelector("input").oninput = (e) => {
-          if (e.target.value) {
-            item.start = minutes(e.target.value);
-            update();
+          if (!e.target.value) return;
+          const start = minutes(e.target.value);
+          const delta = start - item.start;
+          if (j === 0 && $("#ag-linked input").checked && d.items.length > 1) {
+            const others = d.items.slice(1);
+            if (others.some((i) => i.start + delta < 0 || i.start + delta >= 1440)) {
+              e.target.value = time(item.start);
+              $(".ag-error").textContent = "A visita precisa terminar no mesmo dia. Escolha outro horário.";
+              return;
+            }
+            others.forEach((i, index) => {
+              i.start += delta;
+              form.elements["start" + (index + 1)].value = time(i.start);
+            });
           }
+          item.start = start;
+          update();
         };
         const remove = el.querySelector("button");
         if (remove)
@@ -427,31 +472,72 @@ function reception(ctx) {
       root.querySelectorAll(".ag-meta span").forEach((el, j) => {
         const i = items[j];
         el.textContent = i.minutes
-          ? `${i.minutes} min · até ${time(i.end)} · ${i.price}`
+          ? `${duration(i.minutes)} · até ${time(i.end)} · ${i.price}`
           : "";
       });
       const complete = items.every((i) => i.minutes);
       const start = Math.min(...items.map((i) => i.start)),
         end = Math.max(...items.map((i) => i.end));
-      $("#ag-total").hidden = !complete;
+      $("#ag-linked").hidden = items.length < 2;
+      const overlap = collision(items, ctx.data.pairs || []);
+      items.forEach((item, i) => {
+        const input = form.elements["start" + i];
+        const invalid = i === overlap || item.end > 1440;
+        input.setAttribute("aria-invalid", String(invalid));
+        if (invalid) input.setAttribute("aria-describedby", "ag-conflict");
+        else input.removeAttribute("aria-describedby");
+      });
+      const warning = $(".ag-mismatch");
+      warning.hidden = true;
+      warning.replaceChildren();
+      if (overlap >= 0 || end > 1440) {
+        warning.hidden = false;
+        warning.textContent = end > 1440 ? "A visita precisa terminar no mesmo dia."
+          : `Conflito de horário em ${items[overlap].name}. Ajuste o início.`;
+        const focus = form.querySelector(":focus");
+        if (focus) requestAnimationFrame(() => {
+          if (focus.isConnected && focus === document.activeElement)
+            focus.scrollIntoView({ block: "nearest" });
+        });
+        if (complete && overlap >= 0 && items.reduce((n, i) => n + (i.minutes || 0), items[0].start) <= 1440) {
+          const fix = document.createElement("button");
+          fix.type = "button";
+          fix.className = "ag-link";
+          fix.textContent = "Colocar em sequência";
+          fix.onclick = () => {
+            let next = d.items[0].start;
+            d.items.forEach((item, j) => {
+              item.start = next;
+              next += items[j].minutes || 0;
+            });
+            renderItems();
+            form.elements["start" + overlap].focus();
+          };
+          warning.append(fix);
+        }
+      }
+      $("#ag-total").hidden = !complete || !warning.hidden;
       $("#ag-total").innerHTML =
-        `<b>${time(start)} – ${time(end)} · ${end - start} min</b><b>${total(items)}</b>`;
+        `<b>${time(start)} – ${time(end)} · ${duration(end - start)}</b><b>${total(items)}</b>`;
       $("#ag-add").disabled =
-        !complete || items.length >= 20 || items.at(-1).end >= 1440;
-      $("#ag-open").disabled = (!!original || items.length > 1) && !complete;
+        !warning.hidden || !complete || items.length >= 20 || items.at(-1).end >= 1440;
+      $("#ag-open").disabled = !warning.hidden || ((!!original || items.length > 1) && !complete);
+      root.querySelector('[form="ag-editor"]').disabled = !warning.hidden || !complete;
     }
     renderItems();
     on("#ag-add", () => {
       const last = compute().at(-1);
       d.items.push({ staff: last.staff, start: last.end, service: "" });
       renderItems();
-      form.elements["pro" + (d.items.length - 1)].focus();
+      form.elements["service" + (d.items.length - 1)].focus();
     });
     on("#ag-open", () => {
       sync();
       const query = $("#ag-find")?.value;
-      function resume() {
-        editor(d, original);
+      const modified = root.hasAttribute("data-unsaved");
+      function resume(selected = false) {
+        editor(d, original, false, linked);
+        if (modified || selected === true) $("#ag-editor").dataset.agDirty = "true";
         if (query && $("#ag-find")) {
           $("#ag-find").value = query;
           $("#ag-find").oninput();
@@ -467,20 +553,31 @@ function reception(ctx) {
           d.items = [
             { staff: slot.staff, start: slot.start, service: slot.service },
           ];
-          resume();
+          resume(true);
         },
         resume,
       );
+      // While searching from a draft, Esc and the close button must also
+      // protect that draft. Voltar returns to the editor without discarding it.
+      if (modified) $("#ag-openings").classList.add("ag-review");
     });
     function alternative(a) {
       const delta = a.start - Math.min(...d.items.map((i) => i.start));
       d.day = a.day;
       d.fit = false;
       d.items.forEach((i) => (i.start += delta));
-      editor(d, original);
+      editor(d, original, false, linked);
+      $("#ag-editor").dataset.agDirty = "true";
     }
     function submit() {
+      if (!verifyPhone() || !$(".ag-mismatch").hidden) return;
       const items = compute();
+      const changeset = original && changes(original, d, items, person, client);
+      if (original && !changeset) {
+        details(original.id);
+        $(".ag-error").textContent = "Nenhuma alteração. A visita foi mantida.";
+        return;
+      }
       const saveDraft = () =>
         save(
           {
@@ -494,26 +591,35 @@ function reception(ctx) {
           },
           alternative,
           (latest) => {
-            if (!latest) return editor(d, original);
+            if (!latest) return editor(d, original, false, linked);
             const candidate = { ...d, version: latest.version };
             if (candidate.note === original.note) candidate.note = latest.note;
             if (candidate.status === original.status) candidate.status = latest.status;
             if (candidate.day === original.day) candidate.day = latest.day;
             if (JSON.stringify(candidate.items) === JSON.stringify(editable(original).items))
               candidate.items = editable(latest).items;
-            editor(candidate, latest, true);
+            editor(candidate, latest, true, linked);
           },
         );
       if (!original && !d.fit) return saveDraft();
       show(
         original ? "Confirmar alteração" : "Confirmar encaixe",
-        `<div class="ag-flow">
- ${original ? `<section><h3>Na agenda</h3><p>${summary(original.day, original.start, original.end)} · ${status[original.status]}</p>${detailItems(original.items)}${original.note ? `<small>${safe(original.note)}</small>` : ""}</section>` : ""}
- <section class="ag-summary"><h3>${safe(client(d.customer)?.name || d.customer.name)}</h3><p>${summary(d.day, Math.min(...items.map((i) => i.start)), Math.max(...items.map((i) => i.end)))} · ${status[d.status]}</p>${detailItems(items)}<b>${total(items)}</b>${d.note ? `<small>${safe(d.note)}</small>` : ""}</section>
+        `<div class="ag-flow ag-review">
+ <section class="ag-summary"><h3>${safe(client(d.customer)?.name || d.customer.name)}</h3>
+ <p>${summary(d.day, Math.min(...items.map((i) => i.start)), Math.max(...items.map((i) => i.end)))} · ${status[d.status]}</p>
+ ${changeset || detailItems(items)}
+ <b class="ag-cost">Total · ${total(items)}</b>
+ ${!original && d.note ? `<small>${safe(d.note)}</small>` : ""}</section>
+ ${original ? `<details><summary>Conferir a visita completa</summary>
+ <h3>Na agenda</h3><p>${summary(original.day, original.start, original.end)} · ${status[original.status]}</p>${detailItems(original.items)}
+ <h3>Após salvar</h3>${detailItems(items)}</details>` : ""}
  ${d.fit ? "<p>O encaixe permite sobreposição e ficará registrado em seu nome.</p>" : ""}</div>`,
-        `<button id="ag-back">Voltar</button><button class="primary">Confirmar</button>`,
+        `<button id="ag-back">Voltar</button><button class="primary">${original && (original.day !== d.day || original.start !== Math.min(...items.map((i) => i.start))) ? "Confirmar remarcação" : "Confirmar"}</button>`,
       );
-      on("#ag-back", () => editor(d, original));
+      on("#ag-back", () => {
+        editor(d, original, false, linked);
+        $("#ag-editor").dataset.agDirty = "true";
+      });
       on(".primary", saveDraft);
     }
     form.onsubmit = (e) => {

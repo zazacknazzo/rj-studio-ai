@@ -1,4 +1,5 @@
 import { safe } from "./ui.js";
+import { contactPhone } from "./agenda-review.js";
 import { format, time } from "./agenda-grid.js";
 
 export function recent(data, c) {
@@ -23,14 +24,14 @@ export function label(data, c) {
       other.id !== c.id &&
       other.name.trim().toLowerCase() === c.name.trim().toLowerCase(),
   );
-  return duplicate ? `${c.phone} · ${recent(data, c)}` : c.phone;
+  return duplicate ? `${contactPhone(c.phone)} · ${recent(data, c)}` : contactPhone(c.phone);
 }
 
 export function linkConversation(ctx, c, back) {
   const { data, root, show, save } = ctx;
   if (!(data.manager || data.reception) || c.conversation) return;
   const contact = `<section class="ag-summary"><strong>${safe(c.name)}</strong>
-    <p>${safe(c.phone)}</p><small>${safe(recent(data, c))}</small></section>`;
+    <p>${safe(contactPhone(c.phone))}</p><small>${safe(recent(data, c))}</small></section>`;
   const linked = new Set(data.customers.map((x) => x.conversation));
   const chats = ctx
     .chats()
