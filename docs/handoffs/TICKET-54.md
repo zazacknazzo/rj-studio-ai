@@ -1,5 +1,30 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D48 · Agendamento, Conversas e ficha
+
+Em 27/12, o titular pediu rever as três telas do painel e devolver uma conversa
+à Lívia. Branch codex/livia-54-interface-d48 exclusiva a partir do PR #62 em
+7f13184. Esta autorização de interface substitui a preservação visual anterior
+apenas nessas superfícies. Sem alteração de voz, agenda oficial ou produção.
+
+O painel pessoal bloqueia mensagens manuais. A leitura da autoria da pausa
+dependia dessa permissão, impedindo a devolução. Agora confere o operador no
+recibo da pausa mesmo em ensaio pessoal. A devolução usa a operação existente
+com revisão e confirmação explícitas, sem reenviar o passado, reabrir o canal,
+comprar inferência ou liberar envio manual. Se houver revisão humana, é preciso
+assumir e resolver antes de devolver. Manter a proteção de entrega e orçamento.
+
+O resumo da ficha prioriza a próxima visita e preserva o histórico de oportunidades
+na aba dedicada. A grade e as regras de acesso permanecem. Testes com dados
+fictícios em Chromium e WebKit, incluindo celular e tela estreita. No Mac, 6 casos
+de navegador e controle com PostgreSQL e Worker, mais 17 casos de Agenda,
+painel e canal pessoal passaram. Suíte local sem banco com 953 aprovados e
+335 ignorados pelos requisitos de integração. Ruff, sintaxe JS e diff conferidos.
+Revisar a CI e obter avaliação visual do titular. Não há autorização para
+nova ativação ou merge. Repetir em ambiente isolado já preparado com
+
+    LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_BROWSER53=1 python -m pytest -o addopts='' -q tests/test_connected_browser49.py tests/test_luna_owner54.py tests/test_pg_inbox_controls.py tests/test_luna_desk49.py 'checks/livia/browser53.py::test_front_desk_day[chromium]' 'checks/livia/browser53.py::test_breakpoints[chromium]'
+
 ## D47 · continuidade e decisão comercial
 
 Sobre f98a12a, o titular aprovou os sete pontos. Instruções técnicas conforme

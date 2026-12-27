@@ -90,3 +90,73 @@ body:has(dialog[open]) {
     scroll-behavior: auto !important;
   }
 }
+
+/* Shared date and state for a visit in the schedule and customer profile. */
+.visit-time,
+.visit-state {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--pine);
+  gap: 12px;
+}
+.visit-time > div {
+  display: grid;
+  gap: 2px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.visit-time > div span::first-letter {
+  text-transform: uppercase;
+}
+.visit-time strong {
+  font-size: 18px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.4px;
+}
+.visit-date {
+  display: grid;
+  text-align: center;
+  width: 53px;
+  color: var(--pine);
+  flex: none;
+  background: white;
+  border: 1px solid #d5e5db;
+  border-radius: 11px;
+  overflow: hidden;
+  padding-bottom: 5px;
+  font: 600 22px/1.1 var(--font);
+}
+.visit-date span {
+  font: 600 11px/1.7 var(--font);
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  background: var(--pine);
+  color: white;
+  margin-bottom: 5px;
+}
+.visit-state {
+  border-radius: 24px;
+  background: #d5ecdf;
+  padding: 5px 10px;
+  font: 600 12px/1.35 var(--font);
+  gap: 5px;
+}
+.visit-state.pending {
+  background: var(--sand);
+  color: var(--wait);
+}
+.visit-state:is(.cancelled, .missed) {
+  color: var(--danger);
+  background: #fce6e1;
+}
+.visit-state:is(.booked, .done) {
+  color: #3f5469;
+  background: #e1eaf1;
+}
+.visit-state svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}

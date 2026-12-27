@@ -12,7 +12,7 @@ from rj_studio_ai.automation_operations import automation_state
 from rj_studio_ai.domain import OutboundMessage
 from rj_studio_ai.livia_local.state import REASONS
 
-from . import interpret, pilot
+from . import interpret, owner_session, pilot
 from .recovery import manual_blocked
 
 LABELS = {
@@ -350,13 +350,18 @@ class Intervention(BaseModel):
     confirmed: bool
 
 
-def live_review(db, data, ref, member, manual, uncertain, window, supervised=False):
+def live_review(
+    db, data, ref, member, manual, uncertain, window, supervised=False, *, personal_active=None
+):
     # Resolve an episode only after taking the chat.
     state = automation_state(db, ref)
     blocked = state["unresolved_delivery"] or state["in_flight_possible"]
     blocked = blocked or uncertain
     owner = None
-    if manual and state["paused"]:
+    # A personal operator can pause and return automation without obtaining
+    # permission to send, transfer or request a suggestion.
+    personal = personal_active is not None
+    if (manual or personal) and state["paused"]:
         owner = db.execute(
             "SELECT r.operator_id FROM automation_operation_receipts r "
             "JOIN conversation_operation_ids i USING(conversation_id) "
@@ -374,10 +379,17 @@ def live_review(db, data, ref, member, manual, uncertain, window, supervised=Fal
             data["appointment_only"] = True
     elif not blocked and (not supervised or mine):
         action = "resolve" if state["handoff_active"] else "return"
-    data.update(
-        live_control=True,
-        can_reply=bool(manual and mine and window and not blocked),
-        reply_mode=(
+    mode = None
+    if personal:
+        if blocked or (state["paused"] and not mine):
+            mode = "blocked"
+        elif not personal_active:
+            mode = "offline"
+            action = None
+        else:
+            mode = "personal"
+    elif manual:
+        mode = (
             "blocked"
             if blocked
             else "take"
@@ -388,8 +400,10 @@ def live_review(db, data, ref, member, manual, uncertain, window, supervised=Fal
             if window
             else "window"
         )
-        if manual
-        else None,
+    data.update(
+        live_control=True,
+        can_reply=bool(manual and mine and window and not blocked),
+        reply_mode=mode,
         control=dict(last=data["latest"], revision=state["revision"]),
         action=action,
         blocked=blocked,
@@ -450,9 +464,19 @@ def read(company, member, query, *, reviewer=None, live=False):
         ]
         snapshot = store.pg.get()
         profile = snapshot["id"]
+        personal = owner_session.personal(store.settings)
+        if live and personal and active:
+            active = owner_session.permits_call(
+                store,
+                "generation",
+                dict(
+                    input_tokens=store.settings.llm_input_token_budget,
+                    output_tokens=store.settings.openai_max_output_tokens,
+                ),
+            )
         manual = bool(
             live
-            and not getattr(store.settings, "owner_persona", None)
+            and not personal
             and (supervised or len(participants) == 1)
             and getattr(store.pg.gate, "restricted", False)
             and getattr(store.settings, "installation_id", None)
@@ -532,6 +556,7 @@ def read(company, member, query, *, reviewer=None, live=False):
                     uncertain or address in revoked,
                     windows.get(address, False),
                     supervised,
+                    personal_active=active if personal else None,
                 )
                 if getattr(store.pg, "desk", None) and data["reply_mode"] == "other":
                     from .agenda import manager_access

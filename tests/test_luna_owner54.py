@@ -506,3 +506,101 @@ def test_accepted_quote_followup(salon, tmp_path, monkeypatch):
     assert lab.ops.post("/ops/activate").status_code == 200
     after = ask(lab, "Voltei!", "Oi!")
     assert "baskets" not in json.loads(after[0]["input"][0]["content"])
+
+
+def test_personal_chat_returns_only_for_new_messages(salon, tmp_path, monkeypatch):
+    from inbox_lab import login
+    from test_crm52 import change
+
+    lab = setup(salon, tmp_path, monkeypatch)
+    login(lab.operator, *(tmp_path / "owner/owner.txt").read_text().splitlines())
+    ask(lab, "Olá", "Como posso ajudar?")
+
+    def chat():
+        response = lab.operator.get("/api/state")
+        assert response.status_code == 200
+        (row,) = response.json()["chats"]
+        assert not row["can_reply"] and not row["transferable"] and not row["suggestion"]
+        return row
+
+    def action(row, verb, confirmed=True, status=200):
+        result = lab.operator.post(
+            "/api/real/inbox/action",
+            json=dict(
+                conversation=row["id"],
+                cursor=row["review"],
+                operation=uuid4().hex,
+                confirmed=confirmed,
+                action=verb,
+            ),
+        )
+        assert result.status_code == status
+
+    first = chat()
+    assert first["reply_mode"] == "personal" and first["action"] == "take"
+    action(first, "take")
+    held = chat()
+    assert held["manual"] and held["action"] == "release"
+    assert held["reply_mode"] == "personal"
+    wire = dict(
+        conversation=held["id"],
+        cursor=held["review"],
+        operation=uuid4().hex,
+        confirmed=True,
+        text="Resposta manual",
+    )
+    assert lab.operator.post("/api/real/inbox/reply", json=wire).status_code == 409
+    action(held, "return", confirmed=False, status=409)
+    with monkeypatch.context() as incident:
+        incident.setattr(pilot, "blocked", lambda db, journal: True)
+        blocked = chat()
+        assert blocked["reply_mode"] == "blocked" and not blocked["action"]
+        action(held, "return", status=409)
+    with monkeypatch.context() as exhausted:
+        exhausted.setattr(owner_session, "permits_call", lambda *args: False)
+        offline = chat()
+        assert offline["reply_mode"] == "offline" and not offline["action"]
+        action(held, "return", status=409)
+    assert post(lab, A, "paused", "Estou decidindo") == 204
+    action(held, "return", status=409)
+    current = chat()
+    assert current["action"] == "release"
+    action(current, "return")
+    action(current, "return", status=409)
+    assert post(lab, A, "paused", "Estou decidindo") == 204
+    drain(lab, 1)
+    assert len(lab.calls) == 2 and len(lab.sent) == 1
+    back = chat()
+    assert not back["manual"] and back["action"] == "take"
+    assert [m["text"] for m in back["messages"]] == ["Olá", "Como posso ajudar?", "Estou decidindo"]
+    ask(lab, "Voltei", "Quer ver algum horário?")
+    assert len(lab.calls) == 4 and len(lab.sent) == 2
+    transfer = "Quero falar com a equipe"
+    lab.answers = [
+        (
+            "reading52",
+            dict(
+                refs=["customer"],
+                events=[change("handoff", quote=transfer)],
+                message="",
+                shown=[],
+                groups=[],
+                agenda=None,
+            ),
+        )
+    ]
+    assert post(lab, A, "handoff", transfer) == 204
+    drain(lab, 1)
+    assert chat()["pending"] and len(lab.calls) == 5
+    action(chat(), "take")
+    review = chat()
+    assert review["action"] == "resolve"
+    action(review, "return", status=409)
+    action(review, "resolve")
+    prior = chat()
+    assert prior["manual"] and prior["action"] == "release"
+    assert len(lab.calls) == 5 and len(lab.sent) == 2
+    assert lab.ops.post("/ops/pause").status_code == 200
+    assert chat()["reply_mode"] == "offline" and not chat()["action"]
+    action(prior, "return", status=409)
+    assert not lab.state.store.active() and chat()["manual"]

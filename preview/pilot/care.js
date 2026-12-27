@@ -11,6 +11,7 @@ import {
 } from "./ui.js";
 import { editProfile, editField, editLead, linkProfile } from "./crm-forms.js";
 import { customerDetail, memoryAction } from "./care-profile.js";
+import { phone } from "./visit-summary.js";
 
 const small = matchMedia("(max-width:759px)");
 const uid = () => crypto.randomUUID().replaceAll("-", "");
@@ -40,13 +41,14 @@ const modes = {
   other: "Outra pessoa assumiu a conversa.",
   optout: "A cliente pediu para não receber mensagens.",
   window: "Prazo para resposta encerrado.",
-  blocked: "Resposta indisponível. Confira a conversa antes de prosseguir.",
+  blocked: "Resposta bloqueada. Confira o atendimento e as entregas antes de continuar.",
+  offline: "A Lívia só pode responder durante um teste ativo.",
 };
 const blank = (title, note = "") =>
   `<div class="care-blank">${i("check")}<h2>${s(title)}</h2><p>${s(note)}</p></div>`;
 const badge = (p, big = "") => {
-  const pieces = name(p).split(/\s+/);
-  const initials = p.name
+  const pieces = name(p).trim().split(/\s+/);
+  const initials = pieces[0]
     ? (pieces[0][0] + (pieces.length > 1 ? pieces.at(-1)[0] : "")).toUpperCase()
     : "?";
   return `<span aria-hidden="true" class="care-face ${big} hue${name(p).charCodeAt(0) % 5}">${s(initials)}</span>`;
@@ -111,6 +113,20 @@ export function desk(refresh) {
     return (
       people.get(chat.customer) || { name: chat.name, conversation: chat.id }
     );
+  }
+  function ownership(chat) {
+    if (chat.reply_mode === "offline") return ["idle", "Teste inativo"];
+    if (chat.reply_mode === "other") return ["human", "Com a equipe"];
+    if (chat.reply_mode === "blocked") return ["waiting", "Em revisão"];
+    if (chat.control === "human")
+      return ["human", chat.action ? "Com você" : "Com a equipe"];
+    if (chat.pending) return ["waiting", "Precisa de atenção"];
+    if (data.real?.assisted) return ["human", "Com a equipe"];
+    return [chat.control, byStatus[chat.control]];
+  }
+  function ownerLabel(chat) {
+    const [mode, label] = ownership(chat);
+    return `<span class="care-owner ${s(mode)}">${s(label)}</span>`;
   }
   function draft(chat) {
     const old = drafts.get(chat.id);
@@ -179,7 +195,9 @@ export function desk(refresh) {
         .filter(
           (c) =>
             filter === "all" ||
-            (filter === "waiting" ? c.pending : c.control === filter),
+            (filter === "waiting" ? c.pending
+              : filter === "blocked" ? c.control === "blocked" || c.reply_mode === "blocked"
+              : ownership(c)[0] === filter),
         )
         .sort((a, b) => b.messages.at(-1)?.at - a.messages.at(-1)?.at)
         .map((chat) => ({ id: chat.id, p: person(chat), chat }));
@@ -242,15 +260,13 @@ export function desk(refresh) {
         ? now(last.at)
         : "";
     const since = t && !closed && t.due === q.today && c?.issue?.since;
-    const reason = t ? t.reason : chat ? last?.text : p.phone || "Sem telefone";
+    const reason = t ? t.reason : chat ? last?.text : phone(p.phone) || "Sem telefone";
     const next = t
       ? closed
         ? "Ver histórico"
         : t.action
       : chat
-        ? chat.pending
-          ? "Precisa de atenção"
-          : byStatus[chat.control]
+        ? ownership(chat)[1]
         : p.kind !== "customer"
           ? labels[p.kind]
           : p.provisional
@@ -264,7 +280,7 @@ export function desk(refresh) {
     ${badge(p)}<span class="care-copy">
     <span class="care-line"><strong>${s(name(p))}</strong>${date ? `<time ${since ? `data-wait="${Number(since)}"` : ""} class="${late && !closed ? "late" : ""}">${s(date)}</time>` : ""}</span>
     <span class="care-brief">${t?.urgent && !closed ? '<span class="care-dot" aria-label="Urgente"></span>' : ""}${s(reason)}${tasks?.length > 1 ? ` · +${tasks.length - 1}` : ""}</span>
-    ${next ? `<span class="care-next">${s(next)}${t && !closed ? `<span>${s(t.owner === q.me ? "Você" : t.owner || "Equipe")}</span>` : ""}</span>` : ""}</span></a>`;
+    ${chat && !t ? ownerLabel(chat) : next ? `<span class="care-next">${s(next)}${t && !closed ? `<span>${s(t.owner === q.me ? "Você" : t.owner || "Equipe")}</span>` : ""}</span>` : ""}</span></a>`;
   }
   function filters(type, st) {
     const choices =
@@ -370,7 +386,7 @@ export function desk(refresh) {
     if (chat.recover)
       return act("recover", "Recuperar conversa", "", 'class="care-outline"');
     if (chat.action === "take")
-      return act("take", "Assumir", "", 'class="care-primary"');
+      return act("take", "Assumir", "hand", 'class="care-outline"');
     const transfer =
       chat.transferable && q.operators?.some((o) => o !== q.me)
         ? act("transfer", "Transferir", "", 'class="care-outline"')
@@ -379,14 +395,35 @@ export function desk(refresh) {
       transfer +
       (chat.action === "resolve"
         ? act("resolve", "Resolver", "check", 'class="care-outline"')
-        : act("release", "Devolver à Lívia", "", 'class="care-outline"'))
+        : chat.action === "release"
+          ? act("release", "Devolver à Lívia", "conversas", 'class="care-primary"')
+          : "")
     );
+  }
+  function personalControls(chat) {
+    const auto = chat.control === "auto" && !chat.pending;
+    const copy = auto
+      ? ["Lívia ativa", "Ela responde às próximas mensagens."]
+      : chat.action === "resolve"
+        ? ["Lívia pausada", "Resolva a pendência antes de devolver a conversa."]
+        : chat.action === "release"
+          ? ["Lívia pausada", "Você assumiu esta conversa."]
+          : ["Aguardando atendimento", "Assuma a conversa para revisar a pendência."];
+    return `<div class="care-compose care-pilot">
+      <div class="care-pilot-copy" role="status">${auto ? '<img src="livia.svg" alt="" width="36" height="36">' : i("hand")}
+       <div><strong>${copy[0]}</strong><small>${copy[1]}</small></div>
+      </div>${controls(chat)}</div>`;
   }
   function composer(chat) {
     if (data.team && !data.capture)
       return '<div class="care-compose"><p>Histórico para consulta. O canal de atendimento está desligado.</p></div>';
+    if (chat.reply_mode === "personal") return personalControls(chat);
     const d = draft(chat),
       blocked = modes[chat.reply_mode];
+    if (chat.reply_mode === "offline")
+      return `<div class="care-compose care-pilot">
+        <div class="care-pilot-copy">${i("time")}<div><strong>Teste inativo</strong><small>${s(blocked)}</small></div></div>
+        <button class="care-outline" type="button" disabled>${i("conversas")}${chat.manual ? "Devolver à Lívia" : "Ativar Lívia"}</button></div>`;
     if (blocked)
       return `<div class="care-compose"><p class="care-warning">${s(blocked)}</p>${d.text ? `<label>Seu rascunho<textarea readonly>${s(d.text)}</textarea></label>` : ""}</div>`;
     const stale = !d.uncertain && d.own && d.text && d.base !== chat.review;
@@ -406,8 +443,8 @@ export function desk(refresh) {
   function thread(p, c, tasks) {
     const story = c?.messages || [];
     const links = `${p?.id ? link(launch("clientes", p.id), "Ficha", "clientes") : ""}${link(p?.id && !p.provisional && data.canBook !== false && !data.externalAgenda ? launch("agenda/marcar", p.id) : "#agenda", "Agenda", "agenda")}`;
-    const title = `<div class="care-id">${badge(p, "big")}<div><h2>${s(name(p))}</h2><small>${s(c ? (c.reply_mode === "other" ? "Com a equipe" : c.control === "human" ? "Lívia pausada" : c.pending ? "Aguardando atendimento" : byStatus[c.control]) : p.phone)}</small></div></div>`;
-    return `<div class="care-person">${title}<div class="care-tools">${links}${c ? controls(c) : ""}</div></div>
+    const title = `<div class="care-id">${badge(p, "big")}<div><h2>${s(name(p))}</h2><small>${c ? ownerLabel(c) : s(phone(p.phone))}</small></div></div>`;
+    return `<div class="care-person care-chat">${title}<div class="care-tools">${links}${c && c.reply_mode !== "personal" ? controls(c) : ""}</div></div>
     ${tasks.length ? `<div class="care-tasks">${tasks.map(taskPill).join("")}</div>` : ""}
     ${
       !c
@@ -427,7 +464,7 @@ export function desk(refresh) {
               timeZone: q.zone,
             });
         return `${diff ? `<div class="care-day">${date === q.today.split("-").reverse().join("/") ? "Hoje" : date}</div>` : ""}
-       <div class="care-msg ${mine ? "mine" : ""}">${mine ? `<b>${s(m.author)}</b>` : ""}<span>${s(m.text)}</span><time>${now(m.at)}</time>
+       <div class="care-msg ${mine ? "mine" : ""} ${m.author === "Lívia" ? "care-livia" : ""}">${mine ? `<b>${s(m.author)}</b>` : ""}<span>${s(m.text)}</span><time>${now(m.at)}</time>
        ${m.diagnosis ? act("diagnosis", "Ver análise", "", `data-key="${idx}"`) : ""}</div>`;
       })
       .join("")}
@@ -543,14 +580,14 @@ export function desk(refresh) {
     main.innerHTML =
       alert +
       `<div class="care-heading"><h1>${titles[page]}</h1>${action}</div>
-    <div class="care-stage ${detail ? "opened" : ""}">
+    <div class="care-stage ${detail ? "opened" : ""} ${page === "conversas" ? "care-inbox" : clients ? "care-clients" : ""}">
       <section class="care-list" aria-label="${titles[page]}">
         <div class="care-filters"><div class="care-line"><h2>${title}</h2><span class="care-total">${rows.length}</span></div>${filters(page, st)}</div>
         <div class="care-items" data-scroll="${page}-${st.filter}">${grouped(rows, st)}</div>
       </section>
       <section class="care-detail" aria-label="${p ? s(name(p)) : "Seleção"}">
         ${detail ? `<div class="care-mobile">${returnLink?.to === location.hash ? link(returnLink.href, returnLink.title, "back") : link("#" + page, titles[page], "back")}</div>` : ""}
-        ${detail && p ? (clients ? customerDetail({ p, badge, q, tab: profileTab, act, link, chat: c, tasks: ts, canBook: data.canBook !== false && !data.externalAgenda, version, current: () => version === epoch && active }) : thread(p, c, ts)) : blank(selected ? "Este registro mudou" : "Selecione uma pessoa", selected ? "Volte à lista para conferir." : "O histórico aparecerá aqui.")}
+        ${detail && p ? (clients ? customerDetail({ p, badge, q, tab: profileTab, act, link, chat: c, owner: c && ownerLabel(c), tasks: ts, canBook: data.canBook !== false && !data.externalAgenda, version, current: () => version === epoch && active }) : thread(p, c, ts)) : blank(selected ? "Este registro mudou" : "Selecione uma pessoa", selected ? "Volte à lista para conferir." : "O histórico aparecerá aqui.")}
       </section>
     </div>`;
     document.body.classList.toggle("care-focused", detail && small.matches);
@@ -876,7 +913,8 @@ export function desk(refresh) {
         const fresh = result.chats.find((x) => x.id === result.opened);
         if (fresh) location.hash = launch("conversas", fresh.id);
       }
-      announce(
+      // The personal control reports its own state inline, including on small screens.
+      if (chat?.reply_mode !== "personal") announce(
         {
           take: "Conversa assumida.",
           resolve: "Resolvida. A Lívia segue pausada.",
@@ -955,7 +993,7 @@ export function desk(refresh) {
   function release(chat) {
     modal(
       "Devolver à Lívia?",
-      `<p>Ela responderá apenas às novas mensagens de ${s(chat.name)}. O histórico não será reenviado.</p>
+      `<p>A Lívia vai responder a partir da próxima mensagem de ${s(name(person(chat)))}. Nada será enviado agora.</p>
     <div class="decision"><button data-action="close" autofocus>Manter pausada</button><button class="primary" id="care-release">Confirmar devolução</button></div>`,
     );
     dialog.querySelector("#care-release").onclick = () => {
