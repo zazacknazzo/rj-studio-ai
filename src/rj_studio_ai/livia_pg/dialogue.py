@@ -191,6 +191,9 @@ do dia ou ofereça horários verificados para o pedido. Uma sugestão concreta
 pode resolver uma dúvida. Às vezes basta responder ou se despedir. Respeite
 uma pausa ou recusa sem tentar contorná-la."""
 
+SLOT_STYLE = """Ao oferecer horários, priorize o período pedido. Entre opções parecidas,
+destaque a mais útil. Mostre outras se ela pedir ou se a diferença importar."""
+
 AUTHOR = """Você é Lívia, recepcionista virtual do salão.
 Leia a conversa como uma só, inclusive mensagens seguidas. Entenda o que a pessoa
 quer resolver agora e conduza a venda com liberdade.
@@ -423,7 +426,14 @@ chegadas anteriores. Só há evidência para o intervalo pesquisado."""
     if name == "answer52" and (data.get("result") or {}).get("kind") == "options":
         guide += """
 arrival é o horário proposto. finish é a previsão de término e stages traz os
-detalhes. São dados de consulta. O que vale destacar depende da pergunta."""
+detalhes. São dados de consulta, sem reserva. Fale da hora de vir e, se ajudar
+a planejar a visita, da saída prevista para essa mesma opção. Guarde etapas e
+preços para quando forem relevantes ou pedidos.
+
+Responda em poucas palavras sobre o dia e o período que ela quer. Se não
+encontrou um encaixe, diga isso sem declarar o período lotado nem narrar a
+busca. Se houver margem, sugira um horário verificado e pergunte se funciona.
+Se ela só puder naquele período, veja com ela outro dia sem prometer vaga."""
     if name == "answer52" and (data.get("result") or {}).get("kind") == "receipt":
         guide += """
 A ação em result.completed já ocorreu. Conte o que ficou resolvido de forma
@@ -854,10 +864,13 @@ a ficha. O servidor confere os novos valores antes de qualquer entrega."""
         # Select only from capabilities the server can actually supply.
         # No external schedule, calculation or receipt can mint a slot.
         choices = option_ids(data)
+        result = data.get("result")
+        if (result and result.get("kind") == "options") or (result is None and choices):
+            payload["instructions"] += "\n" + SLOT_STYLE
         if choices:
             payload["instructions"] += (
-                "\nNo campo separado shown, liste os IDs de ofertas identificáveis "
-                "na resposta, inclusive ao retomar uma oferta. "
+                "\nEm shown, inclua todos e somente os IDs das opções que você "
+                "menciona na resposta, inclusive ao retomar uma oferta. "
                 "Na conclusão da operação ou sem oferta use []. "
                 "Nunca exponha o campo ou os identificadores na mensagem."
             )

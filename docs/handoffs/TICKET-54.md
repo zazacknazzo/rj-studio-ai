@@ -1,5 +1,27 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D44 · Como oferecer horários no WhatsApp
+
+Base 417f0be31f47bd638601d521d3e8ed301662febe do PR #62. O titular pediu
+respostas mais naturais às consultas de horário. A orientação do autor
+prioriza o período solicitado e escolhas que façam diferença. Se o período
+for indispensável, explorar outro dia. Manter os horários conferidos à
+disposição do autor. A amostra não comprova lotação. Só vincular as opções
+mencionadas. Sem alteração de auditoria, consulta, agenda ou permissões.
+
+A primeira redação longa ocupou espaço de histórico em três testes de
+interrupção com contexto extenso. Orientação curta ao retomar ofertas e
+detalhes após a consulta resolveram os três casos sem mexer nos limites
+ou nos testes existentes. Ruff check e format passaram. Seleção local de
+Luna, Agenda e CRM com 935 aprovações e 331 exclusões por ambiente.
+Os testes simulam uma alternativa e várias a pedido. Não medem a escolha
+espontânea do modelo. Conferir CI pelo SHA. Não implantado na janela D43.
+A perda do vínculo durante uma interrupção real segue em investigação
+separada. Sem nova autorização de execução, reabertura ou merge.
+
+    git fetch origin && git rev-parse HEAD '@{u}'
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest tests/test_luna_reception60.py tests/test_luna_scope54.py tests/test_luna_offer_context54.py tests/test_luna_owner_voice54.py
+
 ## D42 · Voz e iniciativa do primeiro Luna
 
 Base do PR #59 em 02d9314782bcce92c1b999921b8624ff317f0f0e.
