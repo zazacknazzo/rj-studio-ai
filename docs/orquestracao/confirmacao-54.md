@@ -1,5 +1,9 @@
 # Confirmação de uma escolha já entregue · #54
 
+## Instalação pessoal da D48
+
+27/12. A D47 expirou com cinco entregas conferidas, uma visita confirmada com dois serviços e os dois vínculos no CRM, nenhuma pendência ou destino fora da lista. Após a pausa, o operador encerrou a permissão e parou o túnel e o painel para trocar o pacote local. Conferiu conciliação antes e depois, manteve a mesma persona e comparou as mensagens, entregas, visitas, recibos, contatos e interesses antes e depois da troca. Sem divergência. Grade local aberta, oito arquivos visuais verificados no servidor, conversa em consulta e túnel parado. Prévia interativa separada com dados sintéticos e sem transporte. [CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52146975727) em andamento na instalação local. Sem comunicação por WhatsApp na D48.
+
 ## D48 · retorno ao atendimento automático
 
 A restrição pessoal de envio manual também impedia a leitura do operador que assumiu a conversa. A D48 separa a leitura do recibo da pausa do direito de envio. A operação existente continua condicionada à sessão, saldo, revisão, autoria e entrega. [Mudanças e testes](https://github.com/zazacknazzo/rj-studio-ai/pull/63). O estado de inatividade fica explícito. A devolução não responde retroativamente.

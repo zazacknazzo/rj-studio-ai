@@ -1,5 +1,7 @@
 # Canal, operação e riscos
 
+> **[D48 instalada em consulta](confirmacao-54.md#instalação-pessoal-da-d48).** Sessão da D47 expirada, canal e túnel desligados. Mesma conversa, cadastro e visita preservados. Avaliar a interface do PR #63. As ordens usadas não permitem outra sessão. Acompanhar CI sem promover a produção.
+
 > **[D48 · interface e devolução da conversa](confirmacao-54.md#d48--retorno-ao-atendimento-automático).** 27/12. Após aprovar a evolução da voz, o titular solicitou revisar Agendamento, Conversas e ficha, incluindo o retorno à Lívia. Essa é a exceção ao congelamento visual nessas três telas. [PR #63](https://github.com/zazacknazzo/rj-studio-ai/pull/63) sobre #62 em [00d00ef](https://github.com/zazacknazzo/rj-studio-ai/commit/00d00efe89eaa97ca1ce701d72dbdce073bf2681). Sem nova ordem de gasto, reabertura, merge ou produção. D37 vigente.
 
 > **[D47 · abertura pessoal verificada](confirmacao-54.md#d47--abertura-pessoal-verificada).** 27/12. Versão avaliada na R05, publicação v6, sessão exclusiva em ambiente fictício. Conferir estado atual e encerramento em privado. Exceção usada, sem reabertura automática ou ampliação de público. D37 mantida.
