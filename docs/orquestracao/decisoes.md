@@ -1,5 +1,7 @@
 # Registro de decisões
 
+> **D43 · 27/12/2026 · implementação aprovada e exceção pessoal.** O titular aprovou as cinco propostas da [D42](atendimento.md#naturalidade-e-iniciativa-comercial) e uma única janela antecipada para testar a nova voz com outra persona fictícia. Valem as condições privadas de escopo, custo e prazo. Ver [D43 · nova voz](confirmacao-54.md#d43--nova-voz). Preservar D33, D37 e D39. D38 continua vigente fora dessa exceção. Sem ordem de nova rodada, merge, ampliação de público ou produção.
+
 > **D42 · 27/12/2026 · prioridade editorial definida pelo titular.** Concentrar a próxima proposta em [naturalidade e inteligência comercial](atendimento.md#naturalidade-e-iniciativa-comercial), preservando a liberdade do Luna 1. A confiabilidade tem prioridade menor nesta investigação. Permanecem os controles vigentes. O titular quer avaliar as ideias antes de autorizar a implementação. Complementa D41 e mantém D33, D37, D38 e D39.
 
 > **D41 · 27/12/2026 · avaliação do titular.** O titular reconheceu na [jornada pessoal da D40](confirmacao-54.md#d40-e-revisão-independente) o fluxo que quer preservar para o MVP. Considerou a conversa razoavelmente boa e priorizou refinar a forma de atender. É uma preferência de produto sobre a experiência testada. Permanecem os critérios de segurança, homologação e liberação de D33 e D37–D40. Nenhuma autorização adicional de operação ou lançamento.

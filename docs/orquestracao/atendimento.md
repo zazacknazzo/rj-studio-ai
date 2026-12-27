@@ -8,11 +8,13 @@
 
 ### Naturalidade e iniciativa comercial
 
-**D42 · direção do titular em 27/12/2026.** A prioridade é a qualidade da conversa e da condução comercial. A hipótese de mudar o prompt está em discussão. O titular reservou para si a aprovação da implementação.
+**D42 · direção do titular em 27/12/2026.** A prioridade é a qualidade da conversa e da condução comercial. O titular aprovou a implementação em D43.
 
 **Diagnóstico editorial do orquestrador.** Na [revisão da sessão](https://github.com/zazacknazzo/rj-studio-ai/blob/02d9314782bcce92c1b999921b8624ff317f0f0e/src/rj_studio_ai/livia_pg/owner_workspace.py#L86-L141), os cinco exemplos do perfil de ensaio cobrem descoberta, objeção, acompanhante, prazo e pausa. Nenhum acompanha uma decisão até a confirmação. A [orientação de recepção](https://github.com/zazacknazzo/rj-studio-ai/blob/02d9314782bcce92c1b999921b8624ff317f0f0e/src/rj_studio_ai/livia_pg/dialogue.py#L181-L189) já pede iniciativa e continuidade. Na jornada observada, a cotação reuniu horários muito próximos, detalhes da execução e pedido de identificação. A identificação voltou a ser solicitada na resposta seguinte. A remarcação confirmou o efeito, mas repetiu o itinerário.
 
-**Proposta pendente.** Experimentar uma orientação mais curta e exemplos de vários turnos em que a mesma informação leve a escolhas diferentes segundo o contexto. Observar se o autor distingue quem quer escolher, quem precisa de uma recomendação e quem quer espaço. Dar preferência à informação que muda a decisão. Comparar com a voz atual em diálogos inéditos sem transformar preferência editorial em regra de programa ou voto do auditor. Nenhuma alteração autorizada por esta nota.
+**D43 · [PR #62](https://github.com/zazacknazzo/rj-studio-ai/pull/62).** O primeiro Luna ganha liberdade para adaptar o tom e perceber quando descobrir, sugerir, facilitar a escolha ou encerrar. Usar o que mudou na conversa para decidir o que dizer. Acolher um receio, considerar o prazo ou salvar uma visita por troca de dia quando fizer sentido. Dar espaço à indecisão e ao cancelamento. Consultar horários dispensa identificação. Para reservar continua valendo a regra do nome completo.
+
+A [oficina com 16 conversas fictícias](https://github.com/zazacknazzo/rj-studio-ai/blob/417f0be31f47bd638601d521d3e8ed301662febe/docs/evals/V2/recepcao-d42.md) inclui a mesma resposta curta com intenções diferentes. Quatro diálogos de dois turnos ficam no [perfil do ensaio](https://github.com/zazacknazzo/rj-studio-ai/blob/417f0be31f47bd638601d521d3e8ed301662febe/src/rj_studio_ai/livia_pg/owner_workspace.py). O primeiro Luna os recebe na leitura e na continuação. Os exemplos são inspiração e não autorizam nada. Sem busca por frase, inferência adicional ou nota do auditor. Proposta de avaliação cega com naturalidade 45%, iniciativa comercial 40% e continuidade 15%. Conferir fatos e efeitos separadamente. Ainda sem evidência de melhora espontânea.
 
 ### Referência do titular após a reserva e a remarcação
 

@@ -1,5 +1,13 @@
 # Confirmação de uma escolha já entregue · #54
 
+## D43 · nova voz
+
+**27/12/2026.** [PR #62](https://github.com/zazacknazzo/rj-studio-ai/pull/62) em [417f0be](https://github.com/zazacknazzo/rj-studio-ai/blob/417f0be31f47bd638601d521d3e8ed301662febe/docs/handoffs/TICKET-54.md), sobre o #59 inalterado. O titular autorizou a [revisão editorial](atendimento.md#naturalidade-e-iniciativa-comercial) e antecipou uma sessão pessoal de desenvolvimento antes da homologação, limitada a nova persona fictícia do mesmo titular e aos tetos aprovados em privado. Exige saldo e isolamento conferidos. Não autoriza repetição. A avaliação da #60 continua separada.
+
+**Encerramento anterior.** Painel e autoridade em pausa, oito entregas conciliadas na segunda persona da D40, nenhum destino alheio ou envio incerto. Uma visita com dois serviços após a troca. A troca de persona deve preservar o histórico isolado e os controles. A versão nova só atualiza a publicação anterior intacta, em transferência pausada. Não aplicar a edição de ensaio ao RJ Studio.
+
+**Provas locais.** 932 testes da seleção offline passaram, 331 ficaram de fora por ambiente. A CI inicial apontou formatação no terceiro exemplo. Corrigida e conferida em 417f0be. No SHA final, 20 testes do canal pessoal passaram com PostgreSQL descartável e Worker local. As provas programadas não medem a qualidade da conversa. Persistem riscos de falso bloqueio e divergência de horário. B lacrada, Salon Soft oficial, produção suspensa.
+
 ## D40 e revisão independente
 
 **Remarcação verificada · 27/12/2026 · [D41](decisoes.md).** Na sequência da segunda persona, os recibos de criação e remarcação apontaram para a mesma visita, nas versões 1 e 2. Uma visita confirmada, dois serviços preservados e ambos vinculados à mesma ficha. O horário comunicado correspondeu ao da visita atual. Até esse ponto, oito saídas aprovadas com destinatário conferido e entrega registrada. O titular reconheceu o fluxo desejado e priorizou o polimento da conversa. A retenção da primeira persona permanece pendente. Esta evidência é de um atendimento individual em ambiente fictício.
