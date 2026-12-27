@@ -1,5 +1,7 @@
 # Próximos passos · PR #59 · produção suspensa pela D37
 
+> **[Encerramento da D49 e revisão da D50](confirmacao-54.md#encerramento-da-d49-e-revisão-da-d50).** Canal em pausa. Mantida a conversa assumida. PR #64 em `d8ef666`, sem instalação no canal. Conferir CI e autorização para manutenção e janela exclusiva.
+
 > **[D50 · resposta na devolução](confirmacao-54.md#d50--resposta-na-devolução).** No [PR #64](https://github.com/zazacknazzo/rj-studio-ai/pull/64), sugestão auditada, envio pelo painel e atendimento da última mensagem elegível na devolução. A D49 não se estende a esta versão. Conferir CI e autorização antes da manutenção e do teste pessoal. Produção suspensa pela D37.
 
 > **[D49 · ensaio de devolução](confirmacao-54.md#d49--ensaio-pessoal-de-devolução).** O titular autorizou janela exclusiva para testar o retorno à Lívia no PR #63 antes da homologação. Abertura conferida, com a mesma conversa e visita fictícias. Verificar a situação atual em privado. Sem nova ativação, ampliação, merge ou produção.

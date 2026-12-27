@@ -1,5 +1,11 @@
 # Confirmação de uma escolha já entregue · #54
 
+## Encerramento da D49 e revisão da D50
+
+27/12/2026. A autoridade expirou no prazo e o painel formalizou a pausa no ciclo seguinte. Permissão da D49 retirada e túnel parado. O operador manteve a conversa assumida. Sem chamadas ou submissões nesta janela. Conferidos o histórico, os recibos, a ficha e a visita preservados. O painel continua em consulta na revisão anterior. Não devolver a conversa em nome do titular.
+
+[PR #64 em d8ef666](https://github.com/zazacknazzo/rj-studio-ai/pull/64). A última mudança acrescenta prova da escolha recebida durante a pausa. A oferta anterior não autoriza marcar depois de assumir. A Lívia pode responder e reconferir a Agenda. Passaram os cinco testes de escolha, incluindo essa retomada. Também passaram 37 testes da autoridade, uma seleção de 40 no ensaio isolado e 8 casos focados com sobreposição. [CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52151191304) ainda em andamento, com Agenda Linux e Worker já aprovados. Sem manutenção ou ativação da D50. Aguardar autorização para o alvo e para os custos. A próxima sessão com envio manual precisa de entrada nova do titular e preserva a pausa da conversa.
+
 ## D50 · resposta na devolução
 
 27/12/2026. Após o ensaio da D49, o titular pediu para voltar a ter sugestão no campo, enviar pelo painel e fazer a Lívia responder à última pergunta da cliente quando ainda pendente. [PR #64](https://github.com/zazacknazzo/rj-studio-ai/pull/64) sobre o #63. O painel pessoal e a autoridade externa antes recusavam o envio manual. A autorização passa a ser específica da sessão, com teto de envios compartilhado, titular único e nova entrada necessária. A D49 permanece exclusiva da revisão anterior. Esta decisão de produto não autoriza gasto, publicação, ativação ou produção.
