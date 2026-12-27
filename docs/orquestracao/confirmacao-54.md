@@ -1,5 +1,11 @@
 # Confirmação de uma escolha já entregue · #54
 
+## D45 · teste pessoal de horários
+
+**27/12/2026.** O titular pediu aplicar a [D44](atendimento.md#oferta-de-horários) e autorizou antecipar um único teste pessoal do [PR #62 em 518e696](https://github.com/zazacknazzo/rj-studio-ai/commit/518e69695efe8c1dbc4e7ecbbfe530e0360d97f7) antes de concluir a homologação e a CI. A última persona da D43 foi encerrada com três entregas, nenhuma visita e nenhuma pendência de envio. Autoridade e painel pausados e conciliados na troca. Apenas o arquivo do diálogo mudou no pacote do canal. Perfil fictício v4 preservado. A instrução para apresentar vários horários em uma frase foi conferida dentro do painel instalado.
+
+A nova persona começou sem histórico, ficha ou visita. Lista de um participante, conta em coexistência, franquia e limites conferidos. Em pausa, 14 requisições sintéticas sem mudar os contadores. Acesso externo ao painel e requisição sem assinatura recusados. Abertura confirmada no painel e na autoridade. Conferir recibos, experiência e encerramento em privado. [CI do canal](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52139303345) e [Agenda](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52139303325) em andamento na preparação. A alteração é editorial. Permanecem riscos de perda de vínculo em confirmações seguidas e de divergência entre fala e vaga. D38 preservada fora desta exceção. B continua lacrada e Salon Soft oficial.
+
 ## D43 · nova voz
 
 **27/12/2026.** [PR #62](https://github.com/zazacknazzo/rj-studio-ai/pull/62) em [417f0be](https://github.com/zazacknazzo/rj-studio-ai/blob/417f0be31f47bd638601d521d3e8ed301662febe/docs/handoffs/TICKET-54.md), sobre o #59 inalterado. O titular autorizou a [revisão editorial](atendimento.md#naturalidade-e-iniciativa-comercial) e antecipou uma sessão pessoal de desenvolvimento antes da homologação, limitada a nova persona fictícia do mesmo titular e aos tetos aprovados em privado. Exige saldo e isolamento conferidos. Não autoriza repetição. A avaliação da #60 continua separada.

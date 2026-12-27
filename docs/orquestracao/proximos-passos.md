@@ -1,5 +1,7 @@
 # Próximos passos · PR #59 · produção suspensa pela D37
 
+> **[D45 · teste pessoal de horários](confirmacao-54.md#d45--teste-pessoal-de-horários).** O titular autorizou uma única janela pessoal antecipada em 518e696, com limites e expiração próprios. Abertura verificada em ambiente fictício. A exceção à D38 admite CI em andamento. Conferir estado e encerramento em privado. Sem nova ativação, ampliação de público, rodada da #60, merge ou produção.
+
 > **[D43 · interrupção no fechamento](confirmacao-54.md#interrupção-no-fechamento).** O titular autorizou trocar a persona uma vez, somente dentro do prazo e saldo remanescentes. Reabertura individual conferida, sem replay ou alteração do código. Conferir encerramento em privado. Nenhuma nova autorização.
 
 > **[D43 · nova voz](confirmacao-54.md#d43--nova-voz).** Implementação em [PR #62](https://github.com/zazacknazzo/rj-studio-ai/pull/62) sobre #59. Verificar o estado da sessão exclusiva em privado. Comparar a experiência do titular com D41. Acompanhar a CI da revisão exata. Preservar os riscos de retenção de preço e divergência de horário para avaliação independente. Não reativar nem consumir saldos por este registro.

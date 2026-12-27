@@ -1,5 +1,7 @@
 # Registro de decisões
 
+> **[D45 · teste pessoal de horários](confirmacao-54.md#d45--teste-pessoal-de-horários).** O titular autorizou uma única janela pessoal antecipada em 518e696, com limites e expiração próprios. Abertura verificada em ambiente fictício. A exceção à D38 admite CI em andamento. Conferir estado e encerramento em privado. Sem nova ativação, ampliação de público, rodada da #60, merge ou produção.
+
 > **[D44 · oferta de horários](atendimento.md#oferta-de-horários).** O titular pediu naturalidade ao apresentar os horários, inclusive quando há várias opções próximas. [PR #62](https://github.com/zazacknazzo/rj-studio-ai/pull/62) em [518e696](https://github.com/zazacknazzo/rj-studio-ai/commit/518e69695efe8c1dbc4e7ecbbfe530e0360d97f7). Mudança no prompt do autor, sem determinar a quantidade de opções. A sessão pessoal D43 segue vinculada a 417f0be. Nenhuma nova autorização operacional.
 
 > **[D43 · interrupção no fechamento](confirmacao-54.md#interrupção-no-fechamento).** O titular autorizou trocar a persona uma vez, somente dentro do prazo e saldo remanescentes. Reabertura individual conferida, sem replay ou alteração do código. Conferir encerramento em privado. Nenhuma nova autorização.
