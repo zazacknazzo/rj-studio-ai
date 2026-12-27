@@ -244,6 +244,17 @@ def _spread(results):
     return selected
 
 
+def unavailable_offers(delivered, offered):
+    """Show a change in availability without giving the author a stale command or ID."""
+    return [
+        dict(day=slot["day"], arrival=slot["arrival"], services=[s["id"] for s in slot["stages"]])
+        for key, entry in delivered.items()
+        if key not in offered
+        and (slot := entry["public"]).get("subject") == "self"
+        and slot.get("action") in {"book", "reschedule"}
+    ]
+
+
 class _Calendar(CaptureTurn):
     """Reuse ownership, delivery, receipt and agenda transactions. Never call consult()."""
 
@@ -466,9 +477,13 @@ class _Calendar(CaptureTurn):
     def public(self):
         from . import crm52
 
-        offered = self.available(self.delivered())
+        delivered = self.delivered()
+        offered = self.available(delivered)
         name = self.declared()
         recovery = {}
+        if changed := unavailable_offers(delivered, offered):
+            recovery["unavailable_offers"] = changed
+        shown = self.previous.get("shown") or []
         if receipt := self.last_operation():
             recovery["last_operation"] = receipt
         return dict(
@@ -486,7 +501,7 @@ class _Calendar(CaptureTurn):
             visits=self.visits(),
             offers=[entry["public"] for entry in offered.values()],
             prior_display=([] if self.previous.get("shown") else self.prior_display(offered)),
-            last_shown=[key for key in self.previous.get("shown", []) if key in offered],
+            last_shown=shown if all(key in offered for key in shown) else [],
             pending_name=next((key for key, e in offered.items() if e.get("pending_name")), None),
             retained=bool(self.previous.get("retained")),
         )

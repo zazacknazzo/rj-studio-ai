@@ -1,5 +1,30 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## #60 · R03 analisada e melhoria de continuidade após a prova
+
+Base dcae61db4d33c7fd37a629d1f6f049caeb6151db no #59. Trabalho exclusivo
+do orquestrador. A [R03](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8121728279)
+avaliou o produto c264d73. Foram 29 respostas em 29 turnos e seis reservas
+conferidas com uma cancelada depois. Conferência separada das operações e
+da experiência de leitura. A repetição de detalhes e uma sugestão comercial
+adiada limitaram o resultado. Na disputa por um horário, uma mudança foi
+tratada como erro na oferta anterior.
+
+O autor recebe a mesma orientação de voz ao interpretar e ao responder
+após consulta. Usar o que a cliente já sabe, propor a alternativa quando
+viável e comunicar o necessário. Sem filtro de linguagem ou textos fixos.
+Uma opção própria apresentada e agora indisponível deixa apenas dia, hora e
+serviços como contexto. Sem ID de execução, motivo, comando ou dados de
+terceiros. Não comprimir a ordem de um conjunto parcialmente indisponível.
+O auditor continua factual e a transação continua responsável pela gravação.
+
+Na seleção local passaram 946 testes, com 359 exclusões de ambiente.
+Conferir tests/test_luna_reception60.py e a prova de disponibilidade em
+tests/test_agenda52.py na CI. A R03 não avaliou estas novas alterações.
+Usar a #60 para localizar a próxima prova, respeitar 167 chamadas já
+contabilizadas. B e 237 chamadas finais permanecem separadas. D33, D37 e
+D38 mantidas.
+
 ## Prova de disputa durante a auditoria
 
 O teste de disputa de 63ab4ec falhou na bateria que atravessou a meia-noite
