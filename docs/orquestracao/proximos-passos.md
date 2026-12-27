@@ -1,5 +1,7 @@
 # Próximos passos · PR #59 · produção suspensa pela D37
 
+> **[D40 · reserva no teste pessoal](confirmacao-54.md#d40-e-revisão-independente).** Na segunda persona, uma visita confirmada, dois serviços vinculados à ficha e confirmação entregue. A retenção da primeira persona segue aberta. Conferir o encerramento em privado. Sem reativação implícita ou liberação de produção.
+
 > **[D40 · mudança de persona a pedido do titular](confirmacao-54.md#d40-e-revisão-independente).** Reabertura individual verificada com outra cliente fictícia, somente no saldo e prazo restantes. Sem nova permissão de retomada, correção de produto ou homologação.
 
 > **Sessão pessoal D40 · resultado parcial.** Primeira entrega verificada. A validação de limite pessoal reteve a resposta posterior em uma conversa sem valor informado pela cliente. Revisão humana aberta antes de qualquer reserva. Ver [diagnóstico e contraprova](confirmacao-54.md#d40-e-revisão-independente). Não repetir mensagens nem ampliar a janela.
