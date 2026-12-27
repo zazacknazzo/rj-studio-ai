@@ -1,5 +1,19 @@
 # Confirmação de uma escolha já entregue · #54
 
+## D52 · Interface da recepção
+
+27/12/2026. O titular pediu aplicar a auditoria do turno e avaliar estados, memória, acabamento, responsividade, velocidade e primeiro acesso. [PR #65](https://github.com/zazacknazzo/rj-studio-ai/pull/65) em rascunho sobre o #64 em `d8ef666`. Revisão `770dab1`. [Matriz dos 21 achados e reprodução](https://github.com/zazacknazzo/rj-studio-ai/blob/770dab1ed0a8635655ff0b4c09c26fa109e7232e/docs/evidence/54/recepcao-d52.md).
+
+Ações da pessoa anterior desaparecem ao filtrar. Sugestão editável e rascunho de resposta na sessão da aba por conversa, cliente e revisão. Revisar mudanças antes do envio. A perda de acesso limpa o contexto. Uma interrupção de rede suspende a confirmação de devolução. Formulários avisam antes de descartar. Mensagens e gravações não são repetidas automaticamente.
+
+Edição conjunta da visita, comparação do que muda, conflito antecipado e proteção de revisão manual idêntica inclusive no servidor. Escolha explícita em telefone compartilhado. Urgências futuras visíveis, retorno para hoje e confirmação de resolução. Convite separado da recuperação. Guia opcional por perfil em Minha conta, exemplo fictício sem criar registros. Catálogo esclarece o efeito da publicação.
+
+Listas em lotes, filtros locais, pré-carregamento do código da Agenda e reaproveitamento por revisão. Adiar virtualização até evidência de lentidão. Feedback imediato para seleções e preferências. Só declarar sucesso após a confirmação de operações com efeito externo ou persistente.
+
+Passaram 17 casos de navegador em Chrome e WebKit, 16 de painel e canal com provedores simulados e 64 de domínio e persistência. O caso de restauração exigiu incluir os binários locais do PostgreSQL no caminho e passou na repetição. Incluídos novos ensaios de revogação durante edição, rascunho ao voltar da Agenda, sugestão, filtros, prazo e visita com dois serviços. Em simulação isolada também passaram desconexão com devolução aberta e teclado emulado. Ruff, empacotamento e Agenda Linux passaram.
+
+Revisar o #65, conferir o estado das demais verificações do GitHub e testar teclado e áreas seguras em aparelhos reais e zoom nativo. A demonstração local usa dados fictícios e respostas programadas. Sem mudança na instalação pessoal, produção, WhatsApp, modelos ou saldos. D51 encerrada. D33, D37, D38 e D39 preservadas.
+
 ## Encerramento da D51 e auditoria de interface
 
 27/12/2026. Prazo vencido. Conferidos autoridade inativa, pausa no painel, ausência de pendência de atendimento e de entrega incerta e recibos entregues no histórico. Sem destino fora da autorização. Túnel interrompido e comprovante pessoal recolhido. D37 e D38 mantidas. Sem nova ativação.

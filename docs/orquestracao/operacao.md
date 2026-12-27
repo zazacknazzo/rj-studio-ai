@@ -1,5 +1,7 @@
 # Canal, operação e riscos
 
+> **[D52 · Interface da recepção](confirmacao-54.md#d52--interface-da-recep%C3%A7%C3%A3o).** [PR #65](https://github.com/zazacknazzo/rj-studio-ai/pull/65) em rascunho sobre o #64. A busca protege a seleção da cliente. A sessão preserva rascunhos de resposta. A agenda confere diferenças e protege o histórico. Sem implantação ou reabertura do canal.
+
 > **[D51 encerrada e auditoria de interface](confirmacao-54.md#encerramento-da-d51-e-auditoria-de-interface).** Canal pessoal em pausa, túnel interrompido, sem renovação. A revisão em ambiente fictício identificou ações disponíveis para a pessoa anterior após a busca e remarcação sem mudança apresentada como sucesso. [Recomendações de interface](proximos-passos.md#revisão-do-turno-da-recepção-após-a-d51) para análise. Sem alteração do produto ou produção.
 
 > **[D51 · ensaio pelo painel](confirmacao-54.md#d51--ensaio-pessoal-pelo-painel).** O titular autorizou a manutenção privada e uma janela única. Instalado o [PR #64](https://github.com/zazacknazzo/rj-studio-ai/pull/64) em `d8ef666`. Abertura verificada com a conversa assumida e resposta pessoal habilitada. O titular aprovou a experiência. Uma retomada respondeu à entrada pendente sem nova mensagem e teve entrega confirmada. Conferir o encerramento após o prazo. Sem renovação ou produção.
