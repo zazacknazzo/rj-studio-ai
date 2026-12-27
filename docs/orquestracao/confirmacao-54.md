@@ -1,5 +1,11 @@
 # Confirmação de uma escolha já entregue · #54
 
+## D49 · ensaio pessoal de devolução
+
+27/12/2026. O titular pediu o ensaio do botão e autorizou uma única janela exclusiva antes da homologação, com limites de tempo, chamadas, respostas e reserva confirmados em privado. Exceção à D38 restrita ao [PR #63](https://github.com/zazacknazzo/rj-studio-ai/pull/63) na revisão `00d00ef`. A D37 permanece em vigor.
+
+Conferidos titular único, franquia, saldo, coexistência, isolamento e integridade da conversa, ficha e visita fictícias. A pausa preservou contadores em 14 eventos sintéticos. Painel inacessível pelo túnel e webhook recusou o teste sem assinatura. Ao abrir, canal e painel ativos, modo pessoal automático e ação de assumir disponível, sem pendências. O ensaio de assumir e devolver no aparelho cabe ao titular. A devolução só habilita respostas às novas mensagens. Verificar em privado a situação corrente. Sem autorização para reabrir, ampliar, publicar ou ativar produção.
+
 ## Instalação pessoal da D48
 
 27/12. A D47 expirou com cinco entregas conferidas, uma visita confirmada com dois serviços e os dois vínculos no CRM, nenhuma pendência ou destino fora da lista. Após a pausa, o operador encerrou a permissão e parou o túnel e o painel para trocar o pacote local. Conferiu conciliação antes e depois, manteve a mesma persona e comparou as mensagens, entregas, visitas, recibos, contatos e interesses antes e depois da troca. Sem divergência. Grade local aberta, oito arquivos visuais verificados no servidor, conversa em consulta e túnel parado. Prévia interativa separada com dados sintéticos e sem transporte. [CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52146975727) em andamento na instalação local. Sem comunicação por WhatsApp na D48.
