@@ -1,5 +1,9 @@
 # Confirmação de uma escolha já entregue · #54
 
+## D47 · abertura pessoal verificada
+
+27/12/2026. D46 encerrada e conciliada com duas entregas, sem visita ou envio pendente. Após a R05, transferência em pausa para nova persona fictícia. Publicação v6 comparada à edição de 7f13184, perfil íntegro. Conferidos isolamento, franquia, orçamento, conexão, lista exclusiva e conciliação. Quatorze entradas sintéticas em pausa sem movimentar contadores. Painel externo e webhook sem assinatura recusados. Grade local aberta. Autoridade e painel ativos na abertura, sem histórico, ficha, visita ou pendência. [Agenda Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52142111249), suíte offline e fixtures aprovadas, [PostgreSQL ainda em curso](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52142111203). Exceção consumida. Conferir encerramento e experiência em privado, sem nova autorização implícita.
+
 ## R05 de desenvolvimento
 
 27/12/2026 · [Produto](https://github.com/zazacknazzo/rj-studio-ai/commit/7f13184f062dc52d44295c572bdda599c4936c91) · [Laboratório](https://github.com/zazacknazzo/rj-studio-ai/commit/b1d97cd3ba44131e6cc676e11f1818143fd7a904) · #60. Ambiente nativo PG17, 135 testes locais, 14 contraprovas assinadas e ensaio sem rede externa de mensagens. Em seguida dois Lunas reais no canal simulado, dez casos inéditos. A R05 terminou com 80 chamadas medidas, 30 leituras, 11 continuações, 39 auditorias, R$ 8,355840 reservados e estimativa de R$ 0,509004. Acumulado de 328 chamadas, reserva de R$ 34,258944 e estimativa de R$ 2,216976. Sem perda de medição ou falha de transporte. Não repetir.

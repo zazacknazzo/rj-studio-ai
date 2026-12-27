@@ -1,5 +1,7 @@
 # Estado da Lívia em 27/12/2026
 
+> **[D47 · abertura pessoal verificada](confirmacao-54.md#d47--abertura-pessoal-verificada).** 27/12. Versão avaliada na R05, publicação v6, sessão exclusiva em ambiente fictício. Conferir estado atual e encerramento em privado. Exceção usada, sem reabertura automática ou ampliação de público. D37 mantida.
+
 > **[R05 encerrada · 27/12](confirmacao-54.md#r05-de-desenvolvimento).** D47 em [7f13184](https://github.com/zazacknazzo/rj-studio-ai/commit/7f13184f062dc52d44295c572bdda599c4936c91). Oito de dez jornadas completas, 26 respostas em 28 turnos executados, cinco reservas e um cancelamento. Dois bloqueios indevidos em identidade e orçamento. [Parecer](atendimento.md#parecer-da-r05). 328 de 400 chamadas de desenvolvimento usadas. As 72 restantes não são ordem de execução. Não repetir a rodada. B e avaliação independente intactas. Janela pessoal autorizada em separado, sem homologação nem produção.
 
 > **[D47 · continuidade e decisão comercial](atendimento.md#voz-e-decisão-comercial).** 27/12. O titular aprovou os sete pontos no [PR #62](https://github.com/zazacknazzo/rj-studio-ai/commit/7f13184f062dc52d44295c572bdda599c4936c91), uma R05 inédita da #60 com até 120 das 152 chamadas de desenvolvimento e uma janela pessoal isolada da nova versão, em exceção à D38, após a avaliação. Ordens independentes, sem renovação. B lacrada, 237 reservadas, sem merge, homologação ou produção.
