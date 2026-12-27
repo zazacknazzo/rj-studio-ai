@@ -131,7 +131,10 @@ def grant(witness, action, customer, **fields):
         store = witness.pilot_store
         with store.journal.lock:
             store.journal.refresh()
-            if action not in ("consume", "model") or not owner_session.current(store):
+            if not owner_session.current(store) or (
+                action not in ("consume", "model")
+                and not (action == "manual" and store.owner_window.limits.operator_replies)
+            ):
                 raise OutboundOutcomeUnknown("owner_session_closed")
             window = store.owner_window
             fields["session_id"] = window.limits.id
@@ -231,8 +234,10 @@ def current_generation(store, message):
         with store._connect() as db:
             draft = draft_authority.get()
             if draft is not None:
+                from .suggestions import enabled
+
                 return (
-                    journal.suggestions_enabled
+                    enabled(store)
                     and draft[:3] == (store, message, journal.control_revision)
                     and draft[3](db)
                     and not blocked(db, journal)

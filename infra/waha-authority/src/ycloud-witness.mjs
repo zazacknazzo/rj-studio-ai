@@ -235,7 +235,8 @@ export class YCloudGate {
       if (restricted && ['activate','model','consume','manual'].includes(c.action)) {
         if (!privateRoute || !pinned || revision?.mode!=='list' || revision.roster.length!==1 ||
             revision.roster[0]!==owner || !pilotGrant && c.action!=='activate' ||
-            c.action==='manual' || state.audio_authorization || state.audience_authorization)
+            (c.action==='manual' && session?.operator_replies!==true) ||
+            state.audio_authorization || state.audience_authorization)
           return new Response('',{status:409});
         if (c.action!=='activate') {
           if (!session || !usage || !state.active || c.session_id!==session.id ||
@@ -373,7 +374,9 @@ export class YCloudGate {
             now>=(state.price_review?.valid_until ?? state.policy.monthly_budget.valid_until) || budget.reserved_microbrl>=ceiling ||
             ![c.identity,c.digest,c.actor].every(v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)) ||
             await tx.get('manual:'+c.identity)) return new Response('',{status:409});
-        await tx.put('manual:'+c.identity,{digest:c.digest,actor:c.actor,consumedAt:now,...(pilotGrant||{})});
+        await tx.put('manual:'+c.identity,{digest:c.digest,actor:c.actor,consumedAt:now,
+          ...(pilotGrant||{}),...(session ? {owner_session_id:session.id} : {})});
+        if (session) usage.submissions++;
         state.submissions++;
         budget.submissions++;
       } else if (['model','consume','transcribe'].includes(c.action)) {
@@ -454,7 +457,7 @@ export class YCloudGate {
       if (state.policy) await tx.put('month:'+month,budget);
       await tx.put('state', state);
       return Response.json({...state,
-        ...(privateRoute ? {owner_version:1} : {}),
+        ...(privateRoute ? {owner_version:1,owner_replies_version:1} : {}),
         ...(isolated ? {manual_version:1} : {}),
         ...(isolated && luna ? {purpose_version:1} : {}),
         ...(pilotGrant ? {pilot_grant:pilotGrant} : {}),
@@ -545,7 +548,9 @@ function stageMissing(command) {
 
 function validOwnerSession(spec,now,end) {
   return !!spec && Object.keys(spec).sort().join(',')===
-      'id,max_calls,max_microbrl,max_submissions,until_ms' &&
+      (spec.operator_replies===true
+        ? 'id,max_calls,max_microbrl,max_submissions,operator_replies,until_ms'
+        : 'id,max_calls,max_microbrl,max_submissions,until_ms') &&
     typeof spec.id==='string' && /^[a-f0-9]{32}$/.test(spec.id) &&
     [spec.until_ms,spec.max_calls,spec.max_submissions,spec.max_microbrl]
       .every(n=>Number.isSafeInteger(n) && n>0) &&

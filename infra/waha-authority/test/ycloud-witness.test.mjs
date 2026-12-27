@@ -647,7 +647,8 @@ test('private authority requires the bound owner, both Luna receipts and fresh o
     const grant={policy_id:p.id,expected_revision:state.revision,audience_scope:state.audience_revision.digest};
     await refuses(op('activate',grant));
     for (const override of [{max_calls:101},{max_microbrl:10444801},{max_submissions:51},
-      {until_ms:Date.now()-1},{until_ms:Date.now()+8000000},{id:null},{max_calls:0}])
+      {until_ms:Date.now()-1},{until_ms:Date.now()+8000000},{id:null},{max_calls:0},
+      {operator_replies:1},{operator_replies:"true"},{operator_replies:true,extra:1}])
       await refuses(op('activate',{...grant,owner_session:{...session,...override}}));
     const activation={...grant,owner_session:session};
     await refuses(op('activate',{...activation,expected_revision:2}));
@@ -659,7 +660,9 @@ test('private authority requires the bound owner, both Luna receipts and fresh o
     await refuses(model({session_id:undefined}));
     await refuses(model({purpose:undefined}));
     await refuses(model({input_tokens:300,amount_microbrl:1020}));
-    await refuses(op('manual',base));
+    const manual={...base,actor:identity(90),expected_revision:grant.expected_revision+1,
+      expected_submissions:0};
+    await refuses(op('manual',manual));
     assert.equal((await read()).models,0);
     const proof={profile:'openai-luna-20261221-confirmed-v1',usage:{
       input_tokens:10,output_tokens:2,total_tokens:12,cached_input_tokens:0,
@@ -689,5 +692,35 @@ test('private authority requires the bound owner, both Luna receipts and fresh o
     assert.equal((await read()).active,false);
     await refuses(model({identity:identity(4),session_id:brief.id}));
     assert.equal((await read()).submissions,1);
+    // The operator must opt into a new one-shot session. A manual reply shares
+    // both the free allowance and the window ceiling with audited replies.
+    const assisted={...session,id:'b'.repeat(32),operator_replies:true,max_submissions:2};
+    const paused=await read();
+    assert.equal(paused.owner_replies_version,1);
+    const result=await (await op('activate',{...grant,owner_session:assisted,
+      expected_revision:paused.revision})).json();
+    assert.deepEqual(result.owner_session,assisted);
+    const reply={...manual,session_id:assisted.id,expected_revision:result.revision,
+      expected_submissions:1,identity:identity(3)};
+    assert.equal((await send('manual',reply)).status,403);
+    for(const fields of [{participant:identity(78)},{session_id:brief.id},{session_id:undefined},
+      {expected_submissions:0},{expected_revision:paused.revision},{actor:''}])
+      await refuses(op('manual',{...reply,...fields}));
+    const accepted=await (await op('manual',reply)).json();
+    assert.deepEqual(accepted.owner_usage,{calls:0,submissions:1,microbrl:0});
+    assert.equal(accepted.monthly_ai_budget.submissions,2);
+    await refuses(op('manual',{...reply,expected_submissions:2}));
+    const auto={...base,identity:identity(4),session_id:assisted.id};
+    for(const purpose of ['generation','audit']){
+      assert.equal((await model({...auto,purpose})).status,200);
+      assert.equal((await send('settle_model',{...auto,purpose,...proof})).status,200);
+    }
+    assert.equal((await send('consume',auto)).status,200);
+    await refuses(op('manual',{...reply,identity:identity(5),expected_submissions:3}));
+    const closed=await read();
+    assert.deepEqual(closed.owner_usage,{calls:2,submissions:2,microbrl:840});
+    assert.equal(closed.monthly_ai_budget.submissions,3);
+    assert.equal((await op('pause')).status,200);
+    await refuses(op('manual',{...reply,identity:identity(6),expected_submissions:3}));
   } finally {await mf.dispose();}
 });

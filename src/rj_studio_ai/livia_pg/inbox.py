@@ -348,6 +348,7 @@ class Intervention(BaseModel):
     operation: str = Field(pattern="^[a-f0-9]{32}$")
     action: Literal["take", "resolve", "return"]
     confirmed: bool
+    resume_pending: bool = False
 
 
 def live_review(
@@ -358,8 +359,7 @@ def live_review(
     blocked = state["unresolved_delivery"] or state["in_flight_possible"]
     blocked = blocked or uncertain
     owner = None
-    # A personal operator can pause and return automation without obtaining
-    # permission to send, transfer or request a suggestion.
+    # Taking a chat and permission to send have distinct receipts.
     personal = personal_active is not None
     if (manual or personal) and state["paused"]:
         owner = db.execute(
@@ -381,13 +381,19 @@ def live_review(
         action = "resolve" if state["handoff_active"] else "return"
     mode = None
     if personal:
-        if blocked or (state["paused"] and not mine):
+        if blocked or (state["paused"] and not mine and action != "take"):
             mode = "blocked"
+        elif manual and window and action == "take" and not personal_active:
+            mode = "take"
+        elif manual and mine and window:
+            mode = "ready"
+            if not personal_active and action == "return":
+                action = None
         elif not personal_active:
             mode = "offline"
             action = None
         else:
-            mode = "personal"
+            mode = "personal_waiting" if manual and mine else "personal"
     elif manual:
         mode = (
             "blocked"
@@ -465,8 +471,26 @@ def read(company, member, query, *, reviewer=None, live=False):
         snapshot = store.pg.get()
         profile = snapshot["id"]
         personal = owner_session.personal(store.settings)
-        if live and personal and active:
-            active = owner_session.permits_call(
+        personal_replies = live and personal and owner_session.operator_replies(store)
+        # A paid draft temporarily occupies the one model slot. The operator
+        # can still type or queue the reviewed return. No second model or
+        # manual submission can start while this reservation is outstanding.
+        preparing = False
+        if personal_replies and journal.unresolved:
+            from .recovery import installation_matches
+
+            item = journal.model_reservations.get(journal._last_model_identity, {})
+            preparing = (
+                getattr(store, "drafting", {}).get(item.get("identity"))
+                == store.settings.ledger_owner
+                and installation_matches(store)
+                and journal.policy_current()
+                and store.runtime_available()
+            )
+        if live and personal and (active or preparing):
+            active = (
+                not personal_replies or owner_session.time_to_send(store)
+            ) and owner_session.permits_call(
                 store,
                 "generation",
                 dict(
@@ -476,16 +500,27 @@ def read(company, member, query, *, reviewer=None, live=False):
             )
         manual = bool(
             live
-            and not personal
+            and (not personal or personal_replies)
             and (supervised or len(participants) == 1)
             and getattr(store.pg.gate, "restricted", False)
             and getattr(store.settings, "installation_id", None)
             and store.settings.free_service_verified
         )
+        send_active = (
+            bool(monthly and monthly.get("available"))
+            and owner_session.can_submit(store)
+            and store.active(manual=True)
+            if personal_replies
+            else active
+        )
         accepted = list(getattr(journal, "manual_accepted", {}).values())
         windows = {
             p: bool(
-                manual and active and store.eligible(OutboundMessage(sender, p, ""), manual=True)
+                manual
+                and (
+                    (preparing and active)
+                    or (send_active and store.eligible(OutboundMessage(sender, p, ""), manual=True))
+                )
             )
             for p in participants
             if manual
@@ -503,7 +538,9 @@ def read(company, member, query, *, reviewer=None, live=False):
                 windows,
                 revoked,
                 journal.control_revision,
-                getattr(store, "suggestion_version", 0),
+                # Completing a draft does not change the reviewed conversation.
+                # A suggestion sent verbatim has its own required text/revision check.
+                0 if personal_replies else getattr(store, "suggestion_version", 0),
                 profile,
                 active,
                 participants,
@@ -512,7 +549,12 @@ def read(company, member, query, *, reviewer=None, live=False):
             cursor = digest(revision, member, info, query.conversation, query.search, query.view)
             if query.after and cursor != query.cursor:
                 raise HTTPException(409)
-            if not query.after and cursor == query.cursor and not reviewer:
+            if (
+                not query.after
+                and cursor == query.cursor
+                and not reviewer
+                and not (personal_replies and query.conversation)
+            ):
                 return dict(unchanged=True, cursor=cursor)
             params = (
                 revoked,
@@ -558,13 +600,21 @@ def read(company, member, query, *, reviewer=None, live=False):
                     supervised,
                     personal_active=active if personal else None,
                 )
+                if active and data["action"] == "return" and data["can_reply"]:
+                    from .resumption import candidate
+
+                    data["resume_pending"] = candidate(store, db, data) is not None
+                if preparing:
+                    data.update(preparing_suggestion=True, can_reply=False)
                 if getattr(store.pg, "desk", None) and data["reply_mode"] == "other":
                     from .agenda import manager_access
 
                     if manager_access(store.pg.desk, member):
                         data.update(action="take", recover=True)
+                from . import suggestions
+
                 if (
-                    getattr(journal, "suggestions_enabled", False)
+                    suggestions.enabled(store)
                     and (
                         "catalog" in snapshot
                         or (not supervised and interpret.mode() != "contextual")
@@ -574,9 +624,7 @@ def read(company, member, query, *, reviewer=None, live=False):
                     and (assisted or data["chat"]["paused"] or data["chat"]["pending"])
                     and data["latest"].startswith("m")
                 ):
-                    from .suggestions import offer
-
-                    offer(store, db, data, profile)
+                    suggestions.offer(store, db, data, profile)
             return dict(
                 info,
                 **data,

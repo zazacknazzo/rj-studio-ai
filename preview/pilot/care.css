@@ -1254,6 +1254,18 @@ body:has(main.care) #notice:not(:empty) {
   opacity: 1;
   cursor: not-allowed;
 }
+.care-unanswered {
+  max-height: min(24dvh, 10rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 14px 0;
+  padding: 12px 15px;
+  border-left: 3px solid var(--pine);
+  border-radius: 0 10px 10px 0;
+  background: #f2f7f4;
+  font-size: 15px;
+}
 .care-profile .care-between {
   margin-bottom: 6px;
 }

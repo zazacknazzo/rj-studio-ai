@@ -44,6 +44,8 @@ const modes = {
   blocked: "Resposta bloqueada. Confira o atendimento e as entregas antes de continuar.",
   offline: "A Lívia só pode responder durante um teste ativo.",
 };
+const personal = (chat) =>
+  chat?.reply_mode === "personal" || chat?.reply_mode === "personal_waiting";
 const blank = (title, note = "") =>
   `<div class="care-blank">${i("check")}<h2>${s(title)}</h2><p>${s(note)}</p></div>`;
 const badge = (p, big = "") => {
@@ -119,7 +121,7 @@ export function desk(refresh) {
     if (chat.reply_mode === "other") return ["human", "Com a equipe"];
     if (chat.reply_mode === "blocked") return ["waiting", "Em revisão"];
     if (chat.control === "human")
-      return ["human", chat.action ? "Com você" : "Com a equipe"];
+      return ["human", chat.action || chat.reply_mode === "ready" ? "Com você" : "Com a equipe"];
     if (chat.pending) return ["waiting", "Precisa de atenção"];
     if (data.real?.assisted) return ["human", "Com a equipe"];
     return [chat.control, byStatus[chat.control]];
@@ -135,7 +137,7 @@ export function desk(refresh) {
       !old.text &&
       !old.uncertain &&
       old.base !== chat.review &&
-      old.dismiss !== chat.suggestion?.revision
+      (!old.dismiss || old.dismiss !== chat.suggestion?.revision)
     )
       drafts.delete(chat.id);
     if (!drafts.has(chat.id))
@@ -402,49 +404,67 @@ export function desk(refresh) {
   }
   function personalControls(chat) {
     const auto = chat.control === "auto" && !chat.pending;
-    const copy = auto
-      ? ["Lívia ativa", "Ela responde às próximas mensagens."]
-      : chat.action === "resolve"
-        ? ["Lívia pausada", "Resolva a pendência antes de devolver a conversa."]
-        : chat.action === "release"
-          ? ["Lívia pausada", "Você assumiu esta conversa."]
-          : ["Aguardando atendimento", "Assuma a conversa para revisar a pendência."];
+    const copy = chat.reply_mode === "personal_waiting"
+      ? ["Lívia pausada", "O campo de resposta aparece quando a cliente escrever neste teste."]
+      : auto
+        ? ["Lívia ativa", "Atendimento automático pelo WhatsApp."]
+        : chat.action === "resolve"
+          ? ["Lívia pausada", "Resolva a pendência antes de devolver a conversa."]
+          : chat.action === "release"
+            ? ["Lívia pausada", "Você assumiu esta conversa."]
+            : ["Aguardando atendimento", "Assuma a conversa para revisar a pendência."];
     return `<div class="care-compose care-pilot">
       <div class="care-pilot-copy" role="status">${auto ? '<img src="livia.svg" alt="" width="36" height="36">' : i("hand")}
        <div><strong>${copy[0]}</strong><small>${copy[1]}</small></div>
       </div>${controls(chat)}</div>`;
   }
+  function replyHint(chat, suggestion = false) {
+    if (chat.reply_mode === "take") return "Assuma a conversa para responder.";
+    if (chat.preparing_suggestion && !chat.can_reply)
+      return "Pode escrever agora. Aguarde a Lívia concluir para enviar.";
+    if (data.connectedCare && chat.reply_mode === "ready" && !chat.action && chat.can_reply)
+      return "Limite da Lívia atingido. Você ainda pode responder.";
+    if (suggestion) return "Digite para começar outra mensagem.";
+    return data.connectedCare ? "Resposta pelo WhatsApp" : "Somente nesta demonstração.";
+  }
   function composer(chat) {
     if (data.team && !data.capture)
       return '<div class="care-compose"><p>Histórico para consulta. O canal de atendimento está desligado.</p></div>';
-    if (chat.reply_mode === "personal") return personalControls(chat);
+    if (personal(chat)) return personalControls(chat);
     const d = draft(chat),
       blocked = modes[chat.reply_mode];
+    const check = d.uncertain
+      ? `<p class="care-warning" role="alert">Envio sem confirmação. Confira o histórico. ${act("check", "Conferir envio")}</p>`
+      : "";
     if (chat.reply_mode === "offline")
       return `<div class="care-compose care-pilot">
         <div class="care-pilot-copy">${i("time")}<div><strong>Teste inativo</strong><small>${s(blocked)}</small></div></div>
         <button class="care-outline" type="button" disabled>${i("conversas")}${chat.manual ? "Devolver à Lívia" : "Ativar Lívia"}</button></div>`;
     if (blocked)
-      return `<div class="care-compose"><p class="care-warning">${s(blocked)}</p>${d.text ? `<label>Seu rascunho<textarea readonly>${s(d.text)}</textarea></label>` : ""}</div>`;
+      return `<div class="care-compose">${check || `<p class="care-warning">${s(blocked)}</p>`}${d.text ? `<label>Seu rascunho<textarea readonly>${s(d.text)}</textarea></label>` : ""}</div>`;
     const stale = !d.uncertain && d.own && d.text && d.base !== chat.review;
+    const task = preparingDrafts.get(chat.id);
+    const preparing = !d.own && !chat.suggestion &&
+      (chat.preparing_suggestion || (task && task.source === chat.messages.at(-1)?.id));
     const suggest =
       !d.own && chat.suggestion && d.dismiss !== chat.suggestion.revision;
     const content = suggest ? chat.suggestion.text : d.text;
     return `<div class="care-compose">
     ${stale ? `<div class="care-warning" role="alert">A conversa mudou. Seu rascunho foi mantido. ${act("review", "Revisei a conversa")}</div>` : ""}
-    ${d.uncertain ? `<p class="care-warning" role="alert">Envio sem confirmação. Confira o histórico. ${act("check", "Conferir envio")}</p>` : ""}
+    ${check}
     <div class="care-editor ${suggest ? "suggested" : ""}">
-    ${suggest ? `<div class="care-caption"><b>${i("edit")}Sugestão da Lívia</b>${act("edit", "Editar")}${act("dismiss", "", "close", 'aria-label="Dispensar sugestão"')}</div>` : ""}
+    ${preparing ? `<div class="care-caption" role="status"><b>${i("time")}Lívia está preparando uma sugestão…</b></div>` : ""}
+    ${suggest ? `<div class="care-caption"><b role="status">${i("edit")}Sugestão da Lívia</b>${act("edit", "Editar")}${act("dismiss", "", "close", 'aria-label="Dispensar sugestão"')}</div>` : ""}
     <div class="care-input"><textarea id="care-text" rows="1" maxlength="1000" aria-label="Mensagem para ${s(chat.name)}" placeholder="Escreva uma mensagem" ${busy || d.uncertain ? "readonly" : ""}>${s(content)}</textarea>
     ${act("send", "", "send", `class="care-send" aria-label="Enviar resposta" ${!chat.can_reply || busy || stale || d.uncertain || !content.trim() ? "disabled" : ""}`)}</div></div>
-    <div class="care-hint"><span>${chat.reply_mode === "take" ? "Assuma a conversa para responder." : suggest ? "Digite para começar outra mensagem." : data.connectedCare ? "Resposta pelo WhatsApp" : "Somente nesta demonstração."}</span>
+    <div class="care-hint"><span>${replyHint(chat, suggest)}</span>
     ${data.team || data.connectedCare ? "" : act("simulate", "Simular mensagem")}</div></div>`;
   }
   function thread(p, c, tasks) {
     const story = c?.messages || [];
     const links = `${p?.id ? link(launch("clientes", p.id), "Ficha", "clientes") : ""}${link(p?.id && !p.provisional && data.canBook !== false && !data.externalAgenda ? launch("agenda/marcar", p.id) : "#agenda", "Agenda", "agenda")}`;
     const title = `<div class="care-id">${badge(p, "big")}<div><h2>${s(name(p))}</h2><small>${c ? ownerLabel(c) : s(phone(p.phone))}</small></div></div>`;
-    return `<div class="care-person care-chat">${title}<div class="care-tools">${links}${c && c.reply_mode !== "personal" ? controls(c) : ""}</div></div>
+    return `<div class="care-person care-chat">${title}<div class="care-tools">${links}${c && !personal(c) ? controls(c) : ""}</div></div>
     ${tasks.length ? `<div class="care-tasks">${tasks.map(taskPill).join("")}</div>` : ""}
     ${
       !c
@@ -508,22 +528,37 @@ export function desk(refresh) {
     el.style.height = "1px";
     el.style.height = Math.min(136, el.scrollHeight + 2) + "px";
   }
-  const requested = new Set();
-  function suggest(chat) {
-    if (!data.connectedCare || !chat?.suggestible || offline || busy ||
-        requested.has(chat.suggestible) || draft(chat).own) return;
+  const requested = new Map(), preparingDrafts = new Map();
+  async function suggest(chat) {
+    if (!data.connectedCare || !chat?.suggestible || chat.preparing_suggestion || offline || busy ||
+        draft(chat).own) return;
     const key = chat.suggestible;
-    requested.add(key);
+    // A stale, rejected request may be retried only with a new server cursor.
+    if (requested.get(key) === true || requested.get(key) === chat.review) return;
+    requested.set(key, true);
+    preparingDrafts.set(chat.id, { key, source: chat.messages.at(-1)?.id });
     // Only refresh server state. A late result must never fill the DOM of another chat.
-    request("real/inbox/suggest", { conversation: chat.id, cursor: chat.review })
-      .then(() => refresh())
-      .catch((error) => {
-        if (error.message === "409") requested.delete(key);
-        if (active && currentChat()?.id === chat.id && error.message !== "409") {
-          notice = "Sugestão indisponível. Você pode responder manualmente.";
-          render();
-        }
-      });
+    let unavailable = false;
+    try {
+      const result = await request("real/inbox/suggest", { conversation: chat.id, cursor: chat.review });
+      unavailable = !result?.ready;
+    } catch (error) {
+      unavailable = error.message !== "409";
+      if (!unavailable) requested.set(key, chat.review);
+    } finally {
+      if (preparingDrafts.get(chat.id)?.key === key) {
+        preparingDrafts.delete(chat.id);
+        if (unavailable && active && currentChat()?.id === chat.id &&
+            currentChat().review === chat.review && !drafts.get(chat.id)?.own)
+          announce("Sugestão indisponível. Você pode escrever a resposta.");
+      }
+      try {
+        await refresh();
+      } catch {
+        offline = true;
+        render();
+      }
+    }
   }
   function render() {
     if (!active) return;
@@ -693,6 +728,7 @@ export function desk(refresh) {
     el.value = d.text;
     $(".care-caption")?.remove();
     $(".care-editor")?.classList.remove("suggested");
+    $(".care-hint span").textContent = replyHint(chat);
     $(".care-send").disabled = !chat.can_reply || !d.text;
     autosize();
   }
@@ -899,11 +935,17 @@ export function desk(refresh) {
         if (action === "manual") {
           wire.text = op.text;
           if (!d.own && chat.suggestion) wire.suggestion_revision = chat.suggestion.revision;
-          await request("real/inbox/reply", wire);
         } else {
           wire.action = action === "release" ? "return" : action;
-          await request("real/inbox/action", wire);
+          if (action === "release" && chat.resume_pending) wire.resume_pending = true;
         }
+        const path = action === "manual" ? "real/inbox/reply" : "real/inbox/action";
+        const receipt = await request(path, wire);
+        if (
+          (action === "manual" || wire.resume_pending) &&
+          (!receipt?.applied || receipt.operation !== wire.operation)
+        )
+          throw new Error("unknown");
       } else result = await request("action", op);
       success = true;
       if (action === "manual") drafts.delete(chat.id);
@@ -914,18 +956,26 @@ export function desk(refresh) {
         if (fresh) location.hash = launch("conversas", fresh.id);
       }
       // The personal control reports its own state inline, including on small screens.
-      if (chat?.reply_mode !== "personal") announce(
+      if (!personal(chat) || chat.resume_pending) announce(
         {
           take: "Conversa assumida.",
           resolve: "Resolvida. A Lívia segue pausada.",
-          release: "A Lívia responderá só às próximas mensagens.",
+          release: chat?.resume_pending
+            ? "Conversa devolvida. A Lívia vai preparar uma resposta."
+            : "A Lívia responderá só às próximas mensagens.",
           manual: data.connectedCare ? "Resposta aceita pelo canal." : "Resposta capturada na demonstração.",
           customer: "Mensagem simulada.",
         }[action],
       );
     } catch (error) {
-      if (error.message === "409")
-        notice = "A conversa mudou. Confira o histórico antes de continuar.";
+      if (error.detail === "authority_unavailable")
+        notice = "Envio indisponível. Confira a conexão e os limites do canal.";
+      else if (action === "manual" && ["413", "422"].includes(error.message))
+        notice = "Revise o tamanho e o conteúdo da mensagem antes de enviar.";
+      else if (error.message === "409")
+        notice = action === "manual"
+          ? "Mensagem não enviada. Confira a conversa e revise sua resposta."
+          : "A conversa mudou. Confira o histórico antes de continuar.";
       else if (action === "manual") {
         d.uncertain = op;
         d.own = true;
@@ -991,13 +1041,29 @@ export function desk(refresh) {
     };
   }
   function release(chat) {
+    const d = draft(chat);
+    if (d.uncertain) {
+      announce("Confira o envio antes de devolver a conversa.");
+      return;
+    }
+    const pending = data.connectedCare && chat.resume_pending;
+    const last = chat.messages.at(-1);
+    const customer = s(name(person(chat)));
     modal(
       "Devolver à Lívia?",
-      `<p>A Lívia vai responder a partir da próxima mensagem de ${s(name(person(chat)))}. Nada será enviado agora.</p>
+      `${pending
+        ? `<p>A Lívia vai preparar agora uma resposta para a última mensagem de ${customer}.</p>
+           ${last?.author === "Cliente" ? `<blockquote class="care-unanswered" tabindex="0" dir="auto">${s(last.text)}</blockquote>` : ""}`
+        : `<p>A Lívia vai responder a partir da próxima mensagem de ${customer}. Nada será enviado agora.</p>`}
+    ${d.text.trim() ? "<p>Seu rascunho fica nesta aba e não será enviado.</p>" : ""}
     <div class="decision"><button data-action="close" autofocus>Manter pausada</button><button class="primary" id="care-release">Confirmar devolução</button></div>`,
     );
     dialog.querySelector("#care-release").onclick = () => {
       dialog.close();
+      const current = currentChat();
+      if (current?.id !== chat.id || current.review !== chat.review ||
+          current.action !== "release" || current.resume_pending !== chat.resume_pending)
+        return announce("A conversa mudou. Confira o histórico antes de devolver.");
       sendAction("release", chat, { confirmed: true });
     };
   }
@@ -1049,6 +1115,7 @@ export function desk(refresh) {
       if (!d.text) d.base = c.review;
       d.text = e.target.value;
       d.own = true;
+      $(".care-caption")?.remove();
       autosize();
       $(".care-send").disabled =
         !c.can_reply ||

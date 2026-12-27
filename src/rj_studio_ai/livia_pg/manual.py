@@ -16,7 +16,7 @@ from rj_studio_ai.domain import OutboundMessage
 from rj_studio_ai.providers.base import OutboundOutcomeUnknown, OutboundPermanentError
 from rj_studio_ai.providers.ycloud import encode_message
 
-from . import inbox, pilot, recovery
+from . import inbox, owner_session, pilot, recovery
 
 
 class Reply(BaseModel):
@@ -56,7 +56,13 @@ def review(permit):
         not data.get("live_control")
         or not data.get("can_reply")
         or data["cursor"] != form.cursor
-        or not data["active"]
+        or (
+            not data["active"]
+            and not (
+                data.get("reply_mode") == "ready"
+                and owner_session.operator_replies(permit.company.external_channel.state.store)
+            )
+        )
         or (
             form.suggestion_revision is not None
             and (
@@ -85,9 +91,16 @@ def authorize_wire(store, permit, message, wire):
     ):
         raise HTTPException(409, "review_required")
     remote = store.witness.command("status")
-    if remote.get("manual_version") != 1 or not recovery.reconciled(store, remote):
+    if (
+        remote.get("manual_version") != 1
+        or not recovery.reconciled(store, remote)
+        or not owner_session.can_submit(store, remote=remote)
+    ):
         raise HTTPException(409, "authority_unavailable")
     review(permit)
+    window = store.owner_window if owner_session.personal(store.settings) else None
+    if window is not None and not owner_session.time_to_send(store):
+        raise HTTPException(409, "review_required")
     j.append(
         dict(
             kind="manual_start",
@@ -97,6 +110,7 @@ def authorize_wire(store, permit, message, wire):
             cursor=permit.form.cursor,
             conversation=permit.form.conversation,
             at=datetime.now(UTC).isoformat(),
+            **({"owner_session_id": window.limits.id} if window else {}),
         )
     )
     j.refresh()
@@ -121,10 +135,32 @@ def authorize_wire(store, permit, message, wire):
         or grant.get("policy") != j.persistent_policy
         or grant.get("revision") != remote["revision"]
         or grant.get("submissions") != remote["submissions"] + 1
+        or (
+            window is not None
+            and (grant.get("owner_usage") or {}).get("submissions")
+            != remote["owner_usage"]["submissions"] + 1
+        )
         or not store.eligible(message, manual=True)
         or permit.expired()
     ):
         raise OutboundOutcomeUnknown("manual_grant_unverified")
+
+
+def panel_echo(store, event):
+    """Only a matching accepted reply in this window is exempt from phone takeover."""
+    j = store.journal
+    receipt = sha256(event.provider_message_id.encode()).hexdigest()
+    key = next((k for k, v in j.manual_accepted.items() if v == receipt), None)
+    if not key or not event.body or not owner_session.operator_replies(store):
+        return False
+    prior = j.manual_attempts[key]
+    message = OutboundMessage(
+        event.channel_id, event.customer_address, event.body, submission_key=key
+    )
+    return (
+        prior.get("owner_session_id") == store.owner_window.limits.id
+        and prior["digest"] == sha256(encode_message(message)).hexdigest()
+    )
 
 
 def record(store, message, conversation, identity):
@@ -207,8 +243,7 @@ def send(company, member, form, expired):
     j = store.journal
     s = store.settings
     if (
-        getattr(s, "owner_persona", None)
-        or not store.pg
+        not store.pg
         or not store.pg.gate.restricted
         or store.pg.gate.store is not company
         or store.pg.gate.profile is not company.profile
@@ -254,6 +289,10 @@ def send(company, member, form, expired):
                 raise HTTPException(409, "review_required")
             with store._connect():
                 return result
+        if owner_session.personal(s) and (
+            not owner_session.operator_replies(store) or not owner_session.can_submit(store)
+        ):
+            raise HTTPException(409, "review_required")
         review(permit)
         store._manual_permits[key] = permit
         try:

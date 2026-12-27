@@ -203,3 +203,77 @@ def test_personal_return_from_conversation(salon, tmp_path, monkeypatch):
         assert not errors
         assert [body["action"] for _, body in sent] == ["take", "return"]
         assert len(lab.calls) == 2 and len(lab.sent) == 1
+
+
+@pytest.mark.parametrize("salon", ["owner"], indirect=True)
+def test_personal_assisted_return(salon, tmp_path, monkeypatch):
+    from test_luna_channel52 import ask
+    from test_luna_owner54 import setup
+    from test_owner_return50 import answer
+
+    lab = setup(salon, tmp_path, monkeypatch, operator_replies=True)
+    account, password = (tmp_path / "owner/owner.txt").read_text().splitlines()
+    ask(lab, "Olá", "Como posso ajudar?")
+    sent_by_operator = "Pode me contar um pouco mais?"
+    resumed = "Qual dia fica melhor para você?"
+
+    with panel_browser(lab.private, lab.operator.base_url, 390) as (page, origin, errors, sent):
+        page.goto(origin)
+        page.fill("#email", account)
+        page.fill("#password", password)
+        page.click("#auth .primary")
+        page.locator('nav a[href="#conversas"]').tap()
+        page.locator(".care-list .care-row").first.tap()
+        page.get_by_role("button", name="Assumir").tap()
+        field = page.locator("#care-text")
+        expect(field).to_be_editable()
+        expect(page.locator('[data-care="transfer"]')).to_have_count(0)
+
+        def incoming(key, message, draft):
+            answer(lab, draft, draft=True)
+            assert post(lab, A, key, message) == 204
+            drain(lab, 1)
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            expect(field).to_have_value(draft, timeout=20000)
+            expect(page.locator(".care-caption")).to_contain_text("Sugestão da Lívia")
+
+        incoming("paused", "Quero uma ajuda", "Claro! Pode me contar?")
+        assert len(lab.sent) == 1
+        page.locator('[data-care="edit"]').tap()
+        field.fill(sent_by_operator)
+        page.get_by_role("button", name="Enviar resposta").tap()
+        expect(page.locator(".care-msg.mine span").last).to_have_text(sent_by_operator)
+        expect(field).to_have_value("")
+        back = page.get_by_role("button", name="Devolver à Lívia")
+        back.tap()
+        expect(page.locator("dialog[open]")).to_contain_text("Nada será enviado agora")
+        page.get_by_role("button", name="Manter pausada").tap()
+
+        incoming("pending", "Queria combinar um dia", "Quando você prefere vir?")
+        assert len(lab.sent) == 2
+        back.tap()
+        expect(page.locator("dialog[open]")).to_contain_text("Queria combinar um dia")
+        assert len(sent) == 4
+        answer(lab, resumed)
+        page.locator("#care-release").tap()
+        expect(page.locator(".care-pilot")).to_contain_text("Lívia ativa")
+        assert not errors
+
+    # Run the captured model exchange outside Playwright's event loop.
+    drain(lab, 2)
+    assert [body.get("action", route) for route, body in sent] == [
+        "take",
+        "suggest",
+        "reply",
+        "suggest",
+        "return",
+    ]
+    assert "suggestion_revision" not in sent[2][1]
+    assert sent[-1][1]["confirmed"] and sent[-1][1]["resume_pending"]
+    assert not lab.answers and len(lab.calls) == 8
+    assert [row["text"]["body"] for row in lab.sent] == [
+        "Como posso ajudar?",
+        sent_by_operator,
+        resumed,
+    ]
+    assert all(row["to"] == A for row in lab.sent)

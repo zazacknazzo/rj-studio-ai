@@ -29,6 +29,9 @@ def provision(db):
 
 
 def migrate(db):
+    from . import resumption
+
+    resumption.migrate(db)
     # No publications, fake inbox or simulator settings on the channel.
     agenda.migrate(db)
     agenda_chat.migrate(db)
@@ -188,6 +191,8 @@ class ChannelDesk:
             )
 
     def transfer(self, member, form, owners):
+        if getattr(self.store.settings, "owner_persona", None):
+            raise HTTPException(403)
         agenda.allowed(form.owner in owners and form.owner != member["email"])
         member = {key: member[key] for key in ("email", "role", "company")}
         with self._connect() as db:
@@ -260,7 +265,10 @@ class ChannelDesk:
                             else data.get("action"),
                             can_reply=data.get("can_reply", False),
                             reply_mode=data.get("reply_mode") or "blocked",
-                            transferable=data.get("reply_mode") == "ready",
+                            transferable=data.get("reply_mode") == "ready"
+                            and not getattr(self.store.settings, "owner_persona", None),
+                            resume_pending=data.get("resume_pending", False),
+                            preparing_suggestion=data.get("preparing_suggestion", False),
                             recover=data.get("recover", False),
                             review=data["cursor"],
                             suggestion=data.get("suggestion"),

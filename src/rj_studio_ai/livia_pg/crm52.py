@@ -1397,7 +1397,7 @@ def _focus(db, store, batch, inbound, args):
         args["facts"]["focus"] = focus
 
 
-def enrich(store, inbound, args):
+def enrich(store, inbound, args, *, read_only=False):
     """Recent history and hybrid recall use only the verified customer's data."""
     from . import crm_turn, embeddings, memory
 
@@ -1416,7 +1416,10 @@ def enrich(store, inbound, args):
         if not batch:
             return unavailable()
         customer = batch.customer
-        memory._purge(db, customer)
+        # Panel drafts may use only existing, unexpired evidence. The ordinary
+        # turn still performs housekeeping and refreshes the search index.
+        if not read_only:
+            memory._purge(db, customer)
         saved = memory.fingerprint(db, batch.opaque)
         n = len(args["history"])
         # A relink or an identity dispute is a privacy boundary even when
@@ -1458,7 +1461,7 @@ def enrich(store, inbound, args):
         semantic = episodes and memory._vectors(db)
     if episodes:
         start = perf_counter()
-        if semantic:
+        if semantic and not read_only:
             memory.rebuild(store, customer=customer, limit=8)
         vector = embeddings.encode(query) if semantic else None
         with store._connect() as db:
@@ -1480,7 +1483,8 @@ def enrich(store, inbound, args):
                     )
             if hits:
                 context["visits"] = list(hits.values())
-            memory._metric(db, "search", start, not vector)
+            if not read_only:
+                memory._metric(db, "search", start, not vector)
     if context:
         args["facts"]["care_context"] = context
     return [batch.opaque, saved]

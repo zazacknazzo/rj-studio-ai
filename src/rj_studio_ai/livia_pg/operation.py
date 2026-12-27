@@ -8,7 +8,7 @@ from threading import Thread
 import uvicorn
 from fastapi import HTTPException
 
-from . import inbox, pilot
+from . import inbox, pilot, resumption
 from .gateway import create_gateway
 from .recovery import manual_blocked
 
@@ -130,6 +130,7 @@ def reviewed_intervention(company, member, form, expired):
             not fresh.get("live_control")
             or fresh["action"] != form.action
             or fresh["cursor"] != form.cursor
+            or fresh.get("resume_pending", False) != form.resume_pending
         ):
             raise HTTPException(409, "review_required")
         current = participant_control(store, form.conversation)
@@ -161,7 +162,7 @@ def reviewed_intervention(company, member, form, expired):
                 if changed != 1:
                     raise HTTPException(409, "review_required")
             return dict(operation=form.operation, applied=True)
-        # Existing provider controls own the receipt, episode and future-only cutoff.
+        # A reviewed exception binds one pending message to this same resume receipt.
         args = dict(
             conversation_id=form.conversation,
             revision=current["revision"],
@@ -170,7 +171,17 @@ def reviewed_intervention(company, member, form, expired):
             episode=current["handoff_episode"],
         )
         try:
-            intervene(store, form.action, args, sha256(member["email"].encode()).hexdigest())
+            actor = sha256(member["email"].encode()).hexdigest()
+            if form.resume_pending:
+                with store._connect() as db:
+                    inbound = resumption.candidate(store, db, fresh)
+                    if not inbound or form.action != "return" or expired():
+                        raise ValueError("review_required")
+                    result = intervene(store, form.action, args, actor)
+                    resumption.queue(db, form.operation, inbound, result["revision"])
+                channel.state.processing.wake()
+            else:
+                intervene(store, form.action, args, actor)
         except (LookupError, ValueError):
             raise HTTPException(409, "review_required") from None
         return dict(operation=form.operation, applied=True)
