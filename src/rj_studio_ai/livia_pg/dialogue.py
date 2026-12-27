@@ -84,11 +84,14 @@ class Claim(Record):
     references: list[str]
 
 
+PRICE_ROLES = frozenset({"price", "price_within", "price_over"})
+
+
 class Budget(Record):
     basis: list[int] | None = None
     reference: str
     limit_cents: int
-    roles: list[Literal["price", "limit", "balance", "shortfall"]]
+    roles: list[Literal["price", "price_within", "price_over", "limit", "balance", "shortfall"]]
 
 
 class Difference(Record):
@@ -175,15 +178,14 @@ class Calendar:
         )
 
 
-RECEPTION = """Agora escreva como quem já está nessa conversa de WhatsApp.
-Siga a voz da casa em voice e o jeito da pessoa. Leia sua última resposta
-antes de escrever a próxima. O que ela precisa saber de novo? Uma dúvida
-pontual pode merecer só a resposta. Ao fechar, deixe clara a ação e retome
-o suficiente pra ela reconhecer o combinado. O fim do atendimento é previsto.
-Escolha os detalhes que ajudam essa pessoa e traduza os dados pro jeito dela falar.
-Se ela está decidindo, use a prioridade que ela te contou pra já sugerir
-algo viável com os fatos que tem. Dê espaço pra pensar. Uma pergunta vale
-quando a resposta dela faz diferença. Você escolhe as palavras e o ritmo."""
+RECEPTION = """Escreva como se estivesse no balcão, respondendo pelo celular.
+O último balão que você mandou ainda está na tela da cliente. Continue dali.
+O que ela precisa saber de novo? Se já está claro do que estão falando,
+pode bastar uma frase sobre o que você fez. Retome detalhes quando ajudarem
+a distinguir opções, evitar um engano ou decidir. Se ela está em dúvida,
+aproveite o que contou pra sugerir algo viável já. Dê espaço pra pensar.
+Siga o tom da casa em voice e o jeito dela. Varie naturalmente, inclusive
+deixando de lado aberturas, nomes e emojis quando ficarem repetitivos."""
 
 AUTHOR = """Você é Lívia, recepcionista virtual do salão.
 Leia a conversa como uma só, inclusive mensagens seguidas. Entenda o que a pessoa
@@ -397,7 +399,7 @@ para ela. Não houve cancelamento separado. A visita permanece ativa."""
         guide += """
 check identifica a visita e a ação disponível, sem alterar nada. A própria
 recepção virtual pode concluir a ação após o aceite desta opção pela titular.
-Não há encaminhamento para a equipe. Identifique a visita e a ação na proposta.
+Não há encaminhamento para a equipe. Deixe clara a ação e qual é a visita no diálogo.
 Inclua o ID da opção em shown na resposta que a oferece."""
     if (data.get("result") or {}).get("exhaustive_day") is False:
         guide += """
@@ -605,6 +607,11 @@ ou da opção, ou se a fala não comunicar a operação. O estilo cabe à recepc
         if literal:
             schema["properties"]["budget"].pop("default", None)
             budget_schema = schema["$defs"]["Budget"]
+            # Roles index the amounts actually printed, excluding comparisons
+            # between baskets. The customer ceiling has its own source field.
+            budget_schema["properties"]["roles"]["maxItems"] = len(literal)
+            if len(data.get("prices", [])) <= 1:
+                budget_schema["properties"]["roles"]["minItems"] = len(literal)
             if len(data.get("prices", [])) > 1:
                 budget_schema["properties"]["basis"].pop("default", None)
                 budget_schema["required"].append("basis")
@@ -622,12 +629,13 @@ descritos, nunca da coincidência de valores. Se não puder identificar, vete.""
             payload["instructions"] += (
                 "\nA fala contém valores em centavos na ordem "
                 + encode(literal)
-                + ". Se algum representa o orçamento pessoal, saldo ou diferença da cliente, "
-                "informe em budget a fala dela, o limite em centavos e um papel por valor, "
-                "na mesma ordem. price é preço comercial, limit é o limite declarado, "
-                "balance o que sobra e shortfall o que falta para o preço. "
-                "Se há apenas preços comerciais, use budget=null. "
-                "Preço de serviço não é limite da cliente."
+                + ". Em budget use um único papel por valor escrito, na mesma ordem. "
+                "price é preço comercial, limit só se a resposta repete o teto em números, "
+                "balance é a sobra e shortfall a falta. Se a resposta compara um total "
+                "com o teto, use price_within se diz que cabe ou price_over se diz que "
+                "ultrapassa. É um só papel para esse total. Cite price com prices e "
+                "customer_amount com a origem do teto em reference e limit_cents, "
+                "mesmo quando o teto fica implícito. Sem orçamento pessoal, budget=null."
             )
         else:
             schema["properties"].pop("budget")
@@ -1368,7 +1376,7 @@ def price_proof(vote, context, prices, actual):
     roles = (vote.get("budget") or {}).get("roles")
     amounts_spoken = actual
     if roles and len(roles) == len(actual):
-        amounts_spoken = [v for v, role in zip(actual, roles, strict=True) if role == "price"]
+        amounts_spoken = [v for v, role in zip(actual, roles, strict=True) if role in PRICE_ROLES]
     # Each extra was selected by full publication key. A variant in an
     # unrelated service may have the same short identifier.
     combined = prices + [
@@ -1377,7 +1385,7 @@ def price_proof(vote, context, prices, actual):
     return combined if projects(amounts_spoken, combined) else prices
 
 
-def projects(values, prices):
+def projects(values, prices, *, compared_totals=frozenset()):
     """Match a quote to exact unit, subtotal and total evidence in order.
 
     Each basket is an independent proof. Its components may be itemized
@@ -1391,16 +1399,23 @@ def projects(values, prices):
         parts = group["parts"]
         if order := group.get("display_order"):
             parts = [parts[i] for i in order]
-        sequences = [total]
+        sequences = [(total, 0)]
         if len(parts) > 1 or any(p["qty"] > 1 for p in parts):
             unit = [p["unit_cents"] for p in parts]
             sums = [p["qty"] * p["unit_cents"] for p in parts]
-            sequences.extend([unit + total, total + unit, sums + total, total + sums])
+            for detail in (unit, sums):
+                sequences.extend([(detail + total, len(detail)), (total + detail, 0)])
+        exact = not group.get("minimum") and "max_cents" not in group
         ends = {
             start + len(seq)
             for start in ends
-            for seq in sequences
+            for seq, offset in sequences
             if values[start : start + len(seq)] == seq
+            and all(
+                exact and i == start + offset
+                for i in compared_totals
+                if start <= i < start + len(seq)
+            )
         }
         if not ends:
             return False
@@ -1461,13 +1476,18 @@ def price_error(proposal, prices, refs, vote, evidence):
         # Only server-verified commercial components reach quote storage.
         bound = Budget.model_validate(budget)
         limit = bound.limit_cents
+        if {"price_within", "price_over"}.intersection(bound.roles) and not (
+            any(c["category"] == "price" and "prices" in c["references"] for c in vote["claims"])
+            and any(c["category"] == "customer_amount" for c in vote["claims"])
+        ):
+            return "Vincule a comparação ao orçamento da cliente e ao total calculado."
         for claim in vote["claims"]:
             if claim["category"] == "customer_amount" and (
                 bound.reference not in claim["references"]
                 or not any(role != "price" for role in bound.roles)
             ):
                 return "Confira a fala da cliente e a função de cada quantia pessoal."
-            if claim["category"] == "price" and "price" not in bound.roles:
+            if claim["category"] == "price" and not PRICE_ROLES.intersection(bound.roles):
                 return "O limite e o saldo da cliente não comprovam um preço."
         # A redundant envelope around independently attested commercial prices
         # is not evidence of a customer's limit. Never use its amount or source.
@@ -1497,8 +1517,13 @@ def price_error(proposal, prices, refs, vote, evidence):
         ):
             return "Confira o cálculo de origem de cada saldo."
         bases = iter(bound.basis or [])
+        compared_totals = set()
         for value, role in zip(actual, bound.roles, strict=True):
-            if role == "price":
+            if role in PRICE_ROLES:
+                if role != "price":
+                    if (role == "price_within") != (value <= limit):
+                        return "Confira se o total cabe no limite comprovado da cliente."
+                    compared_totals.add(len(commercial))
                 commercial.append(value)
             elif role == "limit":
                 if value != limit:
@@ -1532,7 +1557,7 @@ def price_error(proposal, prices, refs, vote, evidence):
         if not commercial:
             # A difference can be the whole answer. No price was quoted.
             return
-        if not projects(commercial, prices):
+        if not projects(commercial, prices, compared_totals=compared_totals):
             return "Cite apenas os preços da composição calculada, na ordem informada."
         return
     personal = any(c["category"] == "customer_amount" for c in vote["claims"])
@@ -2462,7 +2487,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 roles = (vote.get("budget") or {}).get("roles")
                 if (
                     proven
-                    and (not roles or "price" in roles)
+                    and (not roles or PRICE_ROLES.intersection(roles))
                     and not row.get("effects_denied")
                     and not row.get("consultation_only")
                 ):

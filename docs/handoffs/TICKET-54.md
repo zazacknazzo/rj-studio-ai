@@ -1,5 +1,28 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## #60 · Comparação com o teto de gasto
+
+A [R04](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8122176852)
+usou 0e16fa1cc67523a46a220d5ba74ea2be5ffa03bf. A T03 parou no primeiro
+turno. A leitura e o cálculo estavam certos. A resposta citou só o total
+comercial e comparou com o teto sem repetir o valor da cliente. Na auditoria
+foram devolvidos dois papéis para um número. A divergência impediu o envio.
+
+O formato do segundo Luna limita os papéis às quantias escritas. Uma
+comparação pode qualificar o próprio total. Exigir a fonte da cliente, a
+prova comercial, a posição de total exato e a desigualdade correta. O CRM
+continua recebendo a cotação comercial. Sem interpretar frases no código.
+O autor recebeu orientação mais breve para manter a continuidade sem induzir
+a repetir a hora de término, em particular depois da T07.
+
+Reprodução com a proposta privada preservada e o parecer tipado simulado.
+A comparação correta passou e a invertida foi recusada. As oito provas de
+tests/test_luna_budget60.py e a seleção local de 954 testes passaram, com
+359 condicionais fora da seleção executada. Verificar a CI e a próxima
+prova com os dois modelos. A R04 não avaliou estas mudanças. Operação
+exclusiva do orquestrador no #59. O Mac executa só o protocolo da #60,
+com 248 chamadas já usadas. Não repetir R04, abrir B ou ativar o canal.
+
 ## #60 · R03 analisada e melhoria de continuidade após a prova
 
 Base dcae61db4d33c7fd37a629d1f6f049caeb6151db no #59. Trabalho exclusivo
