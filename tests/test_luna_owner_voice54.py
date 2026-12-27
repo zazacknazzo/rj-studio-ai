@@ -119,6 +119,9 @@ def test_private_publication_reaches_both_author_passes_under_history_pressure(
         voice = payload["voice"]
         assert voice["business"] == owner_workspace.BRAND
         assert voice["strategy"] and voice["expressions"]
+        assert "Só diga a hora de saída se ela perguntar" in voice["strategy"]
+        assert "destaque chegada e saída" not in voice["strategy"]
+        assert "Só informe a hora de saída se a cliente perguntar" in wire["instructions"]
         assert wire["instructions"].endswith(dialogue.RECEPTION)
         assert voice["examples"] == profile.snapshot()["dialogues"]
         assert len(voice["examples"]) == 4
@@ -129,7 +132,9 @@ def test_private_publication_reaches_both_author_passes_under_history_pressure(
         assert payload["service:corte"]["price"]["cents"] == 9500
     assert data(calls["correction"])["voice"] == data(calls["generation"])["voice"]
     assert data(calls["correction"])["prices"][0]["total_cents"] == 18500
-    assert len(data(calls["correction"])["result"]["options"]) == 3
+    options = data(calls["correction"])["result"]["options"]
+    assert [o["finish"] for o in options] == ["11:15", "16:15", "18:15"]
+    assert data(calls["reaudit"])["result"]["options"] == options
     for stage in ("audit", "reaudit"):
         assert "voice" not in data(calls[stage])
         assert dialogue.RECEPTION not in calls[stage]["instructions"]
@@ -169,7 +174,9 @@ def test_previous_panel_can_be_maintained_but_needs_its_new_voice_before_activat
     assert current.snapshot()["dialogues"] and not previous["dialogues"]
 
 
-@pytest.mark.parametrize("previous", [owner_workspace._LEGACY, owner_workspace._D39])
+@pytest.mark.parametrize(
+    "previous", [owner_workspace._LEGACY, owner_workspace._D39, owner_workspace._D42]
+)
 def test_private_publication_never_replaces_a_draft(publish, previous):
     profile = publish(previous)
     draft = profile.edition.model_copy(deep=True)
@@ -229,9 +236,12 @@ def test_cp12_personality_can_only_be_upgraded_intact(publish):
     assert before["dialogues"] != profile.snapshot()["dialogues"]
 
 
-@pytest.mark.parametrize("version", [2, 3, 4])
-def test_d39_upgrade_preserves_everything_except_voice_and_is_idempotent(publish, version):
-    previous = owner_workspace._D39
+@pytest.mark.parametrize(
+    "previous,version",
+    [(owner_workspace._D39, n) for n in (2, 3, 4)]
+    + [(owner_workspace._D42, n) for n in (2, 3, 4, 5)],
+)
+def test_voice_upgrade_keeps_catalog_and_is_idempotent(publish, previous, version):
     profile = publish(previous)
     for revision in range(2, version):
         profile.change(
@@ -251,8 +261,9 @@ def test_d39_upgrade_preserves_everything_except_voice_and_is_idempotent(publish
     assert current.version == version + 1
 
 
-def test_modified_d39_is_never_migrated(publish):
-    edited = owner_workspace._D39.model_copy(deep=True)
+@pytest.mark.parametrize("prior", [owner_workspace._D39, owner_workspace._D42])
+def test_modified_prior_voice_is_never_migrated(publish, prior):
+    edited = prior.model_copy(deep=True)
     edited.personality.examples[0].response = "Edição local."
     profile = publish(edited)
     with pytest.raises(ValueError, match="synthetic_profile_required"):

@@ -1,5 +1,28 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D46 · Horários de início, término somente a pedido
+
+Base 518e69695efe8c1dbc4e7ecbbfe530e0360d97f7. A D45 mostrou que o autor
+ainda enumerava saídas junto das opções. O perfil publicado sugeria dar
+destaque à saída quando útil e a orientação após a consulta reforçava esse
+critério. O titular restringiu o anúncio da saída a perguntas sobre o fim.
+Agora o autor recebe essa orientação inclusive nas confirmações. Pode
+considerar compromissos em silêncio. Dados de término, auditor, permissões,
+cálculos e transações preservados. O perfil anterior intacto é reconhecido
+em manutenção para migração sob pausa. Conferida equivalência com a
+publicação de ensaio da base.
+
+Ruff check e format passaram. Seleção de Luna, CRM e Agenda com 945
+aprovações e 331 exclusões de ambiente. A suíte do perfil com PostgreSQL
+descartável e Worker local passou em 17 casos. As provas verificam os
+dados e as instruções dos dois papéis. Aderência espontânea ainda depende
+de observação. Conferir CI pelo SHA e estado da sessão em privado.
+Só houve autorização para trocar a persona dentro do saldo e prazo
+remanescentes da D45. Sem reativação adicional, merge ou produção.
+
+    git fetch origin && git rev-parse HEAD '@{u}'
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest tests/test_luna_reception60.py tests/test_luna_scope54.py tests/test_luna_offer_context54.py tests/test_luna_owner_voice54.py
+
 ## D44 · Como oferecer horários no WhatsApp
 
 Base 417f0be31f47bd638601d521d3e8ed301662febe do PR #62. O titular pediu

@@ -67,3 +67,25 @@ def test_slot_guidance_covers_followups_and_empty_results_but_not_receipts():
     booked = dict(context, result=dict(kind="receipt", completed="book"))
     wire = dialogue.wire("answer52", dialogue.Answer, "", booked)
     assert dialogue.SLOT_STYLE not in wire["instructions"]
+
+
+@pytest.mark.parametrize("kind", ["options", "need_name", "receipt"])
+def test_finish_is_internal_unless_requested_even_after_booking(kind):
+    slot = dict(option("a", "09:00")["public"], finish="10:00")
+    proof = (
+        dict(kind=kind, completed="book", visit=slot)
+        if kind == "receipt"
+        else dict(kind=kind, options=[slot])
+    )
+    for question in ("Que horários tem?", "Se eu for às nove, que horas termino?"):
+        wire = dialogue.wire(
+            "answer52",
+            dialogue.Answer,
+            dialogue.CONTINUE,
+            dict(result=proof),
+            [dict(role="user", content=question)],
+        )
+        assert "Só informe a hora de saída se a cliente perguntar" in wire["instructions"]
+        assert question not in wire["instructions"]
+        assert json.loads(wire["input"][0]["content"])["result"] == proof
+        assert wire["input"][-1]["content"] == question

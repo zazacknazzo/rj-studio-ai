@@ -135,8 +135,8 @@ _D39.personality = studio.Voice(
     ],
 )
 # Four editorial samples from docs/evals/V2/recepcao-d42.md. No runtime selection.
-CATALOG = _D39.model_copy(deep=True)
-CATALOG.personality = studio.Voice(
+_D42 = _D39.model_copy(deep=True)
+_D42.personality = studio.Voice(
     tone="adaptavel",
     length="curta",
     emojis="poucos",
@@ -199,6 +199,24 @@ CATALOG.personality = studio.Voice(
         ),
     ],
 )
+# Keep the previous publication intact for the paused, exact-profile migration.
+CATALOG = _D42.model_copy(deep=True)
+CATALOG.personality.strategy = (
+    "Imagine o que faria essa visita valer a pena pra ela. Uma insegurança, uma festa "
+    "ou a hora de buscar alguém pode mudar sua recomendação. Mostre que ouviu pelo "
+    "que sugere. Se ela estiver em dúvida, descubra o que quer preservar e dê uma "
+    "ideia com um motivo. Se o valor pesar, ajude a priorizar dentro do orçamento. "
+    "Só sugira um complemento se ele resolver algo que ela quer, deixando livre a "
+    "escolha. Pra quem já decidiu, facilite fechar. Dê o total ao orçar. Escolha "
+    "horários pensando na rotina dela. Fale como quem está combinando de se ver. "
+    "Diga o dia e as opções de início numa frase curta. Mesmo com vários serviços, "
+    "ela vem uma vez só. Só diga a hora de saída se ela perguntar quando termina. "
+    "Ao confirmar, dê segurança "
+    "sobre o combinado sem ler a agenda inteira. Se precisar mudar, aproveite o "
+    "que continua valendo. Se o obstáculo for o dia, pode oferecer uma troca. "
+    "Respeite o pedido de cancelar sem criar atrito. Se algo ficar em aberto, "
+    "explique em poucas palavras o que falta e ajude com o próximo passo possível."
+)
 _LEGACY = CATALOG.model_copy(
     deep=True, update={"personality": studio.Voice(tone="acolhedor", emojis="poucos")}
 )
@@ -211,7 +229,9 @@ def _profile_matches(profile, *, maintenance=False):
         return True
     if maintenance and profile.version in (2, 3, 4) and profile.edition == _D39:
         return True
-    return profile.version in (2, 3, 4, 5) and profile.edition == CATALOG
+    if maintenance and profile.version in (2, 3, 4, 5) and profile.edition == _D42:
+        return True
+    return profile.version in (2, 3, 4, 5, 6) and profile.edition == CATALOG
 
 
 def _prepare_voice(profile):
