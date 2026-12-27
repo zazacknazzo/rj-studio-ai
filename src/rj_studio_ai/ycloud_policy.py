@@ -44,6 +44,12 @@ def logical_identity(provider_message_id):
     return hashlib.sha256(("ycloud:" + provider_message_id).encode()).hexdigest()
 
 
+def draft_identity(provider_message_id):
+    # One audited draft per inbound, independent of its single delivery turn.
+    # Separate domains avoid collisions with actual provider IDs of any format.
+    return hashlib.sha256(("ycloud-draft-v1:" + provider_message_id).encode()).hexdigest()
+
+
 def validate_prior_reservations(value=None):
     if value is None:
         value = {"calls": 0, "tokens": 0, "microusd": 0, "source_sha256": "0" * 64}
@@ -758,16 +764,25 @@ class YCloudJournal(AudioBudgetMixin, WahaSafetyJournal):
 class YCloudModelReservation:
     """Called after local durable reservation and strictly before paid model I/O."""
 
-    def __init__(self, witness, *, defer_reconciliation=False, correction_check=None, purpose=None):
-        if purpose is not None and purpose not in PURPOSES:
+    def __init__(
+        self,
+        witness,
+        *,
+        defer_reconciliation=False,
+        correction_check=None,
+        purpose=None,
+        draft=False,
+    ):
+        if (draft or purpose is not None) and purpose not in PURPOSES:
             raise ValueError("invalid_model_purpose")
+        self._identity = draft_identity if draft else logical_identity
         self.purpose = purpose
         self.check = correction_check
         self.witness = witness
         self.defer_reconciliation = defer_reconciliation
 
     def key(self, message):
-        identity = logical_identity(message.provider_message_id)
+        identity = self._identity(message.provider_message_id)
         if self.purpose:
             return call_key(identity, self.purpose)
         return ("2:" if self.check else "") + identity
@@ -790,7 +805,7 @@ class YCloudModelReservation:
         journal.reserve(
             **bounds,
             model_reservation=reservation_details(
-                logical_identity(message.provider_message_id),
+                self._identity(message.provider_message_id),
                 self.witness.policy_id,
                 bounds["input_tokens"],
                 bounds["output_tokens"],
@@ -856,7 +871,7 @@ class YCloudModelReservation:
             or not 0 < output_tokens <= MAX_OUTPUT_TOKENS
         ):
             raise ValueError("ycloud_unpriced_model_request")
-        identity = logical_identity(message.provider_message_id)
+        identity = self._identity(message.provider_message_id)
         fields = reservation_details(
             identity,
             self.witness.policy_id,

@@ -27,11 +27,15 @@ def paid_call(budgeted, message, purpose, wire, invoke, *, gate, eligible=None):
 
 
 def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
+    from .livia_pg.pilot import draft_authority
+
     settings = budgeted.settings
     journal = budgeted.journal
     accounting = budgeted.reserve_external
+    draft = draft_authority.get()
     if (
         purpose not in PURPOSES
+        or (draft is not None and (draft[0].journal is not journal or draft[1] != message))
         or not isinstance(accounting, YCloudModelReservation)
         or not settings.installation_id
         or settings.ycloud_operation_mode != "continuous"
@@ -49,7 +53,11 @@ def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
         raise GenerationFailure("context_limit")
     bounds = dict(input_tokens=input_bound, output_tokens=wire["max_output_tokens"], model=MODEL)
     stage = YCloudModelReservation(
-        accounting.witness, defer_reconciliation=True, purpose=purpose, correction_check=eligible
+        accounting.witness,
+        defer_reconciliation=True,
+        purpose=purpose,
+        correction_check=eligible,
+        draft=draft is not None,
     )
     with journal.lock:
         if (
@@ -61,7 +69,9 @@ def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
         if getattr(settings, "owner_persona", None):
             from .livia_pg.owner_session import permits_call
 
-            if not permits_call(accounting.witness.pilot_store, purpose, bounds):
+            if not permits_call(
+                accounting.witness.pilot_store, purpose, bounds, reserve_turn=draft is not None
+            ):
                 raise GenerationFailure("owner_budget_or_session_closed")
         revision = journal.control_revision
         stage.reserve_local(journal, message, **bounds)
@@ -93,9 +103,6 @@ def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
             return stage.key(message) in journal.credits
 
     try:
-        from .livia_pg.pilot import draft_authority
-
-        draft = draft_authority.get()
         from .livia_pg.owner_session import current, personal
 
         lock = journal.lock if personal(settings) else nullcontext()

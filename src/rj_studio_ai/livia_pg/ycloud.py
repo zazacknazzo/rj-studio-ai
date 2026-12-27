@@ -365,7 +365,7 @@ def channel_turn(
             from . import crm52
             from .dialogue import Calendar
 
-            token = crm52.enrich(desk, mid, args)
+            token = crm52.enrich(desk, mid, args, read_only=claim is None)
             intake = bool(claim and not desk.own_agenda)
             if claim and desk.own_agenda and token:
                 args["tools"] = Calendar(

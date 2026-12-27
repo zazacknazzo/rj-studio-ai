@@ -9,15 +9,23 @@ from rj_studio_ai.domain import InboundMessage
 from rj_studio_ai.generation import GenerationFailure
 from rj_studio_ai.grounding import finalize_reply
 from rj_studio_ai.livia_persona import institution
-from rj_studio_ai.ycloud_policy import logical_identity
+from rj_studio_ai.ycloud_policy import draft_identity, logical_identity
 
-from . import inbox, interpret, pilot, recovery
+from . import inbox, interpret, owner_session, pilot, recovery
 
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     conversation: str = Field(pattern="^[a-f0-9]{32}$")
     cursor: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+def enabled(store):
+    # Personal permission expires with the exact window. Never persist it as
+    # a company-wide setting or activate the legacy assisted mode.
+    if owner_session.personal(store.settings):
+        return owner_session.operator_replies(store)
+    return getattr(store.journal, "suggestions_enabled", False)
 
 
 def control(state, action):
@@ -104,6 +112,11 @@ def _key(store, db, data, profile):
 def offer(store, db, data, profile):
     from .turn import required
 
+    if not enabled(store) or (
+        owner_session.personal(store.settings)
+        and (data["reply_mode"] != "ready" or not data["can_reply"])
+    ):
+        return
     row = inbound(db, data["latest"])
     if (
         not row
@@ -111,15 +124,37 @@ def offer(store, db, data, profile):
         or required(row[-1])
         or row[3] != store.settings.ycloud_phone
         or not pilot.includes(store.settings, row[2])
+        or not owner_session.in_window(store, db, row[1])
     ):
         return
     key = _key(store, db, data, profile)
     if not key:
         return
+    attempted = logical_identity(row[1]) in store.journal.model_reservations
+    drafted = draft_identity(row[1]) in store.journal.model_reservations
+    # A return attempt supersedes even a cached draft if the automated turn
+    # ends in a veto. Legacy drafts used only the original identity.
+    if attempted and drafted:
+        return
     cached = getattr(store, "suggestions", {}).get(data["chat"]["id"])
     if cached and cached["revision"] == key:
         data["suggestion"] = cached
-    elif logical_identity(row[1]) not in store.journal.model_reservations:
+    elif (
+        not attempted
+        and not drafted
+        and (
+            not owner_session.personal(store.settings)
+            or owner_session.permits_call(
+                store,
+                "generation",
+                dict(
+                    input_tokens=store.settings.llm_input_token_budget,
+                    output_tokens=store.settings.openai_max_output_tokens,
+                ),
+                reserve_turn=True,
+            )
+        )
+    ):
         data["suggestible"] = key
 
 
@@ -136,6 +171,7 @@ def _source(store, db, row, data, key):
     params = ([], sender, [row[2]], sender, ref, ref, sender, sender, accepted, sender)
     if (
         pilot.recipient(db, store.settings, ref) != row[2]
+        or not owner_session.in_window(store, db, row[1])
         or inbound(db, data["latest"]) != row
         or inbox.automation_state(db, ref)["revision"] != data["control"]["revision"]
     ):
@@ -170,7 +206,7 @@ def draft(state, message, identity, *, expired, remote, snapshot, current, revis
                 if (
                     expired()
                     or journal.paused
-                    or not journal.suggestions_enabled
+                    or not enabled(store)
                     or journal.control_revision != revision
                     or journal.unresolved != reserved
                     or not recovery.installation_matches(store)
@@ -234,7 +270,7 @@ def create(company, member, form, expired, *, concurrent=False):
         def current(db):
             return _source(store, db, row, data, key)
 
-        identity = logical_identity(row[1])
+        identity = draft_identity(row[1]) if "catalog" in snapshot else logical_identity(row[1])
         if identity in running:
             raise HTTPException(409)
         running[identity] = row[2]

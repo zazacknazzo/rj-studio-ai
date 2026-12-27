@@ -53,7 +53,7 @@ def window(lab, **changes):
     lab.confirmation.chmod(0o600)
 
 
-def setup(lab, tmp_path, monkeypatch):
+def setup(lab, tmp_path, monkeypatch, *, operator_replies=False, max_calls=10):
     from test_luna_channel52 import configure
 
     monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
@@ -110,8 +110,9 @@ def setup(lab, tmp_path, monkeypatch):
         channels,
         proof.parent,
         verified=True,
+        operator_replies=operator_replies,
         minutes=5,
-        calls=10,
+        calls=max_calls,
         sends=5,
         microbrl=1044480,
         clock=lambda: int(time() * 1000) - 1000,

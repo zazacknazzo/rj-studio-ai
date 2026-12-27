@@ -40,8 +40,11 @@ def run(
     calls=None,
     sends=None,
     microbrl=None,
+    operator_replies=False,
     clock=None,
 ):
+    if operator_replies and action != "window":
+        raise ValueError()
     private_directory(root)
     private_directory(approvals)
     (path,) = root.glob("*/channel.json")
@@ -75,6 +78,9 @@ def run(
                     active=remote.get("active"),
                     purpose_version=remote.get("purpose_version"),
                     owner_version=remote.get("owner_version"),
+                    owner_replies_version=remote.get("owner_replies_version"),
+                    operator_replies=(remote.get("owner_session") or {}).get("operator_replies")
+                    is True,
                     general=s.general_inbound,
                     isolated=bool(s.owner_persona),
                     usage=remote.get("owner_usage"),
@@ -129,6 +135,8 @@ def run(
         print("Registro da lista preparado. A sessão continua fechada.")
         return
     if action == "window" and s.owner_persona and type(minutes) is int and 1 <= minutes <= 120:
+        if operator_replies and remote.get("owner_replies_version") != 1:
+            raise ValueError()
         now = (clock or VerifiedBudgetClock())()
         until = now + minutes * 60_000
         if until > (remote.get("price_review") or policy["monthly_budget"])["valid_until"] or (
@@ -141,6 +149,7 @@ def run(
             max_calls=calls,
             max_submissions=sends,
             max_microbrl=microbrl,
+            operator_replies=operator_replies,
         )
         proof = owner_session.Confirmation(
             audience_scope=audience,
@@ -148,7 +157,7 @@ def run(
             price_reviewed_ms=now,
             owner_session=limits,
         )
-        write_new(receipt, proof.model_dump_json())
+        write_new(receipt, proof.model_dump_json(exclude_defaults=True))
         print("Janela preparada. Abertura somente pelo painel.")
         return
     raise ValueError()
@@ -165,6 +174,11 @@ def main():
         "--verified",
         action="store_true",
         help="Confirma titular, autorização da etapa e revisão de preços e tetos.",
+    )
+    parser.add_argument(
+        "--operator-replies",
+        action="store_true",
+        help="Autoriza sugestões e respostas do operador nesta janela, sob os mesmos tetos.",
     )
     for name in ("minutes", "calls", "sends", "microbrl"):
         parser.add_argument("--" + name, type=int)

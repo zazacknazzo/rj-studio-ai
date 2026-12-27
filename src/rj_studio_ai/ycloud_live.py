@@ -284,7 +284,9 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             return self._active_snapshot(manual)
 
     def _active_snapshot(self, manual):
-        if owner_session.personal(self.settings) and (manual or not owner_session.current(self)):
+        if owner_session.personal(self.settings) and not (
+            owner_session.operator_replies(self) if manual else owner_session.current(self)
+        ):
             return False
         if not manual and getattr(self.journal, "manual_only", False):
             return False
@@ -427,6 +429,14 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
             )
             is not None
         )
+        # A previous personal test can leave a valid 24-hour service window.
+        # Only an authenticated inbound admitted in *this* test authorizes typing.
+        if (
+            manual
+            and owner_session.personal(s)
+            and (not evidence or evidence[0].source_at <= self.journal.admission_after)
+        ):
+            return False
         consent = ConsentEvidence(
             s.ycloud_phone,
             message.recipient_address,
@@ -1252,7 +1262,10 @@ def create_ycloud_app(
                                     or not owner_session.current(store)
                                 ):
                                     return
-                                control("pause")
+                                from .livia_pg.manual import panel_echo
+
+                                if not panel_echo(store, event):
+                                    control("pause")
                     for event in batch.events:
                         if isinstance(event, InboundMessageReceived) and is_waha_opt_out(
                             event.body

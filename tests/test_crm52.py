@@ -257,6 +257,23 @@ def test_episode_recall_and_incompatible_identity(box):
     assert not box.args["history"] and "care_context" not in box.args["facts"]
 
 
+def test_read_only_draft_recalls_only_current_memory_without_maintenance(box, monkeypatch):
+    box.receive("Qual foi a cor da festa?")
+    with box.store._connect() as db:
+        for value, days in (("goiaba", 100), ("ameixa", 3)):
+            memory.seed(
+                db, box.person, "Festa", value, visit=visit(db, box.person, "Manicure"), days=days
+            )
+
+    def mutation(*args, **kwargs):
+        pytest.fail("drafts cannot write to memory")
+
+    for name in ("_metric", "_purge", "rebuild"):
+        monkeypatch.setattr(memory, name, mutation)
+    assert crm52.enrich(box.store, box.inbound, box.args, read_only=True)
+    assert "goiaba" in str(box.args) and "ameixa" not in str(box.args)
+
+
 def test_relink_severs_old_history_even_without_memory(box):
     from test_agenda_pg import CLIENT, post
 

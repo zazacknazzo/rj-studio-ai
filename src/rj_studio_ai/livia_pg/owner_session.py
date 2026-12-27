@@ -25,6 +25,7 @@ class Limits(BaseModel):
     max_calls: int = Field(ge=2, le=100)
     max_submissions: int = Field(ge=1, le=50)
     max_microbrl: int = Field(ge=1, le=10_444_800)
+    operator_replies: bool = False
 
 
 class Confirmation(BaseModel):
@@ -77,10 +78,18 @@ class Window:
         return self.confirmation.owner_session
 
     def matches(self, result):
+        session = result.get("owner_session")
         return (
             result.get("owner_version") == 1
             and result.get("purpose_version") == 1
-            and result.get("owner_session") == self.limits.model_dump()
+            and session == self.limits.model_dump(exclude_defaults=True)
+            and (
+                not self.limits.operator_replies
+                or (
+                    result.get("owner_replies_version") == 1
+                    and session.get("operator_replies") is True
+                )
+            )
         )
 
 
@@ -128,6 +137,13 @@ def current(store):
         return False
 
 
+def operator_replies(store):
+    if not personal(store.settings):
+        return False
+    with store.journal.lock:
+        return current(store) and store.owner_window.limits.operator_replies
+
+
 def admit(store, sent, customer):
     j = store.journal
     now = datetime.now(UTC)
@@ -168,7 +184,40 @@ def submissions(db):
     ).fetchone()[0]
 
 
-def permits_call(store, purpose, bounds):
+def _remaining(store, db, remote=None):
+    # Manual attempts stay in the journal across personas. Only automatic
+    # deliveries move to the archive when the owner switches workspaces.
+    window = store.owner_window
+    used = submissions(db) + len(store.journal.manual_attempts) - window.submissions
+    if remote is not None and (
+        not window.matches(remote) or (remote.get("owner_usage") or {}).get("submissions") != used
+    ):
+        return False
+    return 0 <= used < window.limits.max_submissions
+
+
+def time_to_send(store):
+    # Keep time for the grant and transport (5 s each) before consuming a
+    # one-shot manual attempt. Both boundaries still check the exact expiry.
+    window = store.owner_window
+    return (
+        window is not None
+        and window.deadline - monotonic() > 10
+        and window.limits.until_ms - int(datetime.now(UTC).timestamp() * 1000) > 10_000
+    )
+
+
+def can_submit(store, *, remote=None):
+    if not personal(store.settings):
+        return True
+    with store.journal.lock:
+        if not current(store) or not time_to_send(store):
+            return False
+        with store._connect() as db:
+            return _remaining(store, db, remote)
+
+
+def permits_call(store, purpose, bounds, *, reserve_turn=False):
     if not personal(store.settings):
         return True
     if not current(store):
@@ -177,9 +226,12 @@ def permits_call(store, purpose, bounds):
     cost = microbrl(reservation_cost(bounds["input_tokens"], bounds["output_tokens"]))
     calls = j.calls - w.calls
     required = 2 if purpose in ("generation", "correction") else 1
-    if required == 2:
-        # Leave room for a full factual audit before buying a new author pass.
-        cost += microbrl(
+    if reserve_turn:
+        # A draft must leave enough for the author and auditor on return.
+        required += 2
+    if required > 1:
+        # Future calls are budgeted at their configured maximum.
+        cost += (required - 1) * microbrl(
             reservation_cost(
                 store.settings.llm_input_token_budget, store.settings.openai_max_output_tokens
             )
@@ -192,7 +244,7 @@ def permits_call(store, purpose, bounds):
             and budget["models_reserved"] + required <= budget["monthly_model_cap"]
             and 0 <= calls <= w.limits.max_calls - required
             and 0 <= microbrl(j.reserved_microusd - w.reserved) <= w.limits.max_microbrl - cost
-            and 0 <= submissions(db) - w.submissions < w.limits.max_submissions
+            and _remaining(store, db)
         )
 
 
@@ -229,20 +281,32 @@ def activate(store, remote):
             or budget["pending_usage_settlements"]
             or remote.get("owner_version") != 1
             or remote.get("purpose_version") != 1
+            or (proof.owner_session.operator_replies and remote.get("owner_replies_version") != 1)
             or not recovery.reconciled(store, remote, activating=True)
         ):
             raise ValueError()
         with store._connect() as db:
+            # Reopening the channel does not release an operator's pause. Only the
+            # opted-in owner can continue a held chat, with a fresh admission cutoff.
             if (
                 pilot.blocked(db, j)
+                or (
+                    proof.owner_session.operator_replies
+                    and not db.execute("SELECT to_regclass('public.operator_returns')").fetchone()[
+                        0
+                    ]
+                )
                 or db.execute(
                     "SELECT 1 FROM message_processing WHERE state IN ('processing','retryable')"
-                    " UNION ALL SELECT 1 FROM conversation_automation_controls WHERE paused=1"
-                    " LIMIT 1"
+                    " UNION ALL SELECT 1 FROM conversation_automation_controls a"
+                    " JOIN conversations c ON c.id=a.conversation_id WHERE a.paused=1"
+                    " AND NOT (?=1 AND c.provider='ycloud' AND c.customer_address=?"
+                    " AND a.channel_id=?) LIMIT 1",
+                    (int(proof.owner_session.operator_replies), s.ledger_owner, s.ycloud_phone),
                 ).fetchone()
             ):
                 raise ValueError()
-            count = submissions(db)
+            count = submissions(db) + len(j.manual_attempts)
         window = Window(
             proof,
             path,
@@ -259,7 +323,7 @@ def activate(store, remote):
             expected_revision=remote["revision"],
             policy_id=store.witness.policy_id,
             audience_scope=audience,
-            owner_session=window.limits.model_dump(),
+            owner_session=window.limits.model_dump(exclude_defaults=True),
         )
         if (
             not window.matches(result)

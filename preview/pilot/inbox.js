@@ -465,8 +465,10 @@ function controls() {
           ? "A Lívia continua respondendo até você assumir."
           : offered() && action === "take"
             ? reason(data.chat) || "Conversa com a equipe"
-            : guidance[action] ||
-              "Atendimento com " + (data?.chat.owner || "a equipe") + ".",
+            : action === "return" && data.resume_pending
+              ? "Ao devolver, a Lívia vai preparar uma resposta para a última mensagem."
+              : guidance[action] ||
+                "Atendimento com " + (data?.chat.owner || "a equipe") + ".",
   );
 }
 feed.addEventListener("scroll", () => {
@@ -518,6 +520,7 @@ async function change(data) {
         action: form.action,
         cursor: data.cursor,
         confirmed: true,
+        ...(form.action === "return" && data.resume_pending ? { resume_pending: true } : {}),
         conversation: form.conversation,
         operation: form.operation,
       });
@@ -528,7 +531,9 @@ async function change(data) {
         {
           take: "Atendimento assumido. A Lívia está pausada.",
           resolve: "Pendência resolvida. A conversa permanece pausada.",
-          return: "Conversa devolvida para novas mensagens.",
+          return: data.resume_pending
+            ? "Conversa devolvida. A Lívia vai preparar uma resposta."
+            : "Conversa devolvida para novas mensagens.",
         }[form.action],
       );
     } catch (e) {
@@ -616,7 +621,9 @@ $("#act").onclick = (e) => {
     ],
     return: [
       "Devolver à Lívia?",
-      "A Lívia atenderá apenas mensagens novas. As anteriores não serão reenviadas.",
+      data.resume_pending
+        ? "A Lívia vai preparar agora uma resposta para a última mensagem da cliente."
+        : "A Lívia atenderá apenas mensagens novas. Nada será enviado agora.",
       "Devolver",
     ],
   }[data.action];
@@ -633,7 +640,7 @@ $("#act").onclick = (e) => {
   modal.querySelector("button").onclick = () => modal.close();
   modal.querySelector(".primary").onclick = () => {
     modal.close();
-    if (data.cursor !== thread?.cursor)
+    if (data.cursor !== thread?.cursor || data.resume_pending !== thread?.resume_pending)
       return announce("A conversa mudou. Confira o histórico.");
     change(data);
   };
@@ -773,6 +780,7 @@ function compose() {
             ? "Não é possível enviar agora. Confira Conexões."
             : {
                 take: "Assuma a conversa para responder por aqui.",
+                personal_waiting: "Aguarde uma mensagem da cliente neste teste para responder.",
                 other: "Outra pessoa assumiu esta conversa.",
                 window:
                   "Já se passaram 24 horas. Aguarde uma nova mensagem do cliente.",

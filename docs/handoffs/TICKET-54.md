@@ -1,5 +1,46 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D50 · assumir, responder e devolver com mensagem pendente
+
+27/12/2026. O titular pediu sugestão no campo da conversa assumida, envio
+pelo painel e resposta à última mensagem pendente na devolução. A branch
+`codex/livia-54-atendimento-d50` parte do PR #63 em `00d00ef`. Mudança da
+regra anterior restrita à devolução confirmada no painel contextual com
+operador habilitado. A retomada geral mantém o corte de admissão.
+
+A última mensagem de texto precisa ter origem verificada, pertencer à sessão
+e estar sem resposta nem tentativa automática. A confirmação cita a pergunta.
+O recibo, o controle e o retorno à fila são gravados em uma transação. Uma
+nova tomada antes da primeira tentativa pode interromper o trabalho. Nesse
+caso é possível devolver de novo após conferir o histórico. A execução e a
+entrega continuam sob autorização, limite financeiro e auditoria normal.
+
+O rascunho usa identidade própria de cobrança e não executa ferramentas nem
+grava no CRM. Antes de comprar uma sugestão pessoal, reservar espaço para
+mais um par de chamadas. O painel nunca envia o texto sem ação do operador.
+Composição manual só após assumir, com nova entrada na janela pessoal e
+saldo de envios. Uma resposta pelo aplicativo empresarial ainda pausa a
+sessão pessoal. Conferir recibos quando houver incerteza, sem repetir.
+
+Provas locais com entradas assinadas, PostgreSQL descartável, Worker local,
+Lunas programados e HTTP capturado. Cobertura de painel em tela de celular,
+migração de uma base existente, reversão da transação, troca de mensagens
+durante sugestão, devolução com e sem pendência e limites por sessão.
+O primeiro teste novo de navegador falhou por executar o modelo simulado
+dentro do loop do Playwright. A fila agora é drenada após sair do navegador.
+A repetição passou. Reproduzir com as dependências do ensaio instaladas.
+
+    npm test --prefix infra/waha-authority
+    LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia python -m pytest tests/test_owner_return50.py tests/test_owner_manual50.py tests/test_draft_budget54.py tests/test_connected_browser49.py tests/test_luna_owner54.py tests/test_luna_upgrade49.py tests/test_luna_assistance.py tests/test_luna_booking54.py
+
+Verificar a CI e o [registro de orquestração](https://github.com/zazacknazzo/rj-studio-ai/tree/docs/orquestracao-54-pessoal-02d9314/docs/orquestracao)
+antes de qualquer intervenção. A D49 só cobria a instalação anterior.
+[Procedimento de manutenção e de abertura](../operations/canal54.md).
+Atualização do mesmo Worker, migração em pausa e janela com
+`--operator-replies` exigem autorização do titular. Este código não autoriza
+publicação, reabertura, merge nem operação comercial. Sem validação com
+modelos pagos ou no aparelho nesta etapa.
+
 ## D48 · Agendamento, Conversas e ficha
 
 Em 27/12, o titular pediu rever as três telas do painel e devolver uma conversa
