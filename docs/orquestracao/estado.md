@@ -1,5 +1,7 @@
 # Estado da Lívia em 26/12/2026
 
+> **[experimento #59](https://github.com/zazacknazzo/rj-studio-ai/pull/59) · [1989240](https://github.com/zazacknazzo/rj-studio-ai/commit/1989240f6299fdbb1675fb3bf5c34eae824fbe40).** [Fluxo de confirmação em duas chamadas](confirmacao-54.md) após a escolha de uma opção entregue. Evidência com modelos programados. A base do #58 permanece separada. Sem homologação real, gastos ou ativação.
+
 > **Atualização posterior ao plano da #54 · [D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Só inteligência e testes. A implantação da Agenda está suspensa. [Revisão do CP22](revisao-cp22.md) · [PR #58](https://github.com/zazacknazzo/rj-studio-ai/pull/58) · [309e3e3](https://github.com/zazacknazzo/rj-studio-ai/commit/309e3e3b84b3e5d8aa9b042b9415bac815389269). A amostra com os dois Lunas reais aprovou 2 de 12 jornadas no CP20. A integração do CP22 passou, mas a nova avaliação real está pendente. A extensão do laboratório depende de autorização. Preservar a amostra B, as 237 chamadas finais e o saldo pessoal. Salon Soft oficial.
 
 [Início](README.md) · [Próximos passos](proximos-passos.md) · [Como atualizar](protocolo.md)

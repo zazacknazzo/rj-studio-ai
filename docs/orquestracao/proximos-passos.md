@@ -1,5 +1,7 @@
 # Próximos passos · [CP22](revisao-cp22.md) · produção suspensa pela D37
 
+**Orquestração · [experimento #59](https://github.com/zazacknazzo/rj-studio-ai/pull/59).** O executor da #54 deve comparar a base do #58 e a [proposta testada](confirmacao-54.md) na mesma tarefa antes de ampliar o fluxo. Conferir se os dois Lunas conseguem concluir a escolha inteira sem outra autorização da cliente e sem depender do modelo após gravar. Nenhum merge ou gasto implícito.
+
 **Ordem atual da #54.** Partir do [PR #58](https://github.com/zazacknazzo/rj-studio-ai/pull/58) em [309e3e3](https://github.com/zazacknazzo/rj-studio-ai/commit/309e3e3b84b3e5d8aa9b042b9415bac815389269). Ver [resultados, diagnóstico e sequência proposta](revisao-cp22.md). Primeiro comprovar a recuperação antes e depois de gravar e conferir o contexto da cliente. A extensão de desenvolvimento está pendente. Manter as 237 chamadas de avaliação separadas. Usar a amostra B somente após congelar uma candidata que passou nas contraprovas. Não abrir o teste pessoal sem cumprir a [D38](https://github.com/zazacknazzo/rj-studio-ai/blob/309e3e3b84b3e5d8aa9b042b9415bac815389269/docs/orquestracao/homologacao-54.md).
 
 [Início](README.md) · [Estado verificado](estado.md) · [Decisões D15–D34](decisoes.md) · [Riscos e controles](operacao.md)

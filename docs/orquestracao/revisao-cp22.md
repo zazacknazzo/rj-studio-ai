@@ -1,5 +1,7 @@
 # Reserva, conversa e recuperação · revisão do CP22
 
+> **Seguimento experimental.** O [experimento #59](https://github.com/zazacknazzo/rj-studio-ai/pull/59) testa a retirada das duas inferências posteriores à gravação quando a fala já pôde ser auditada. [Fluxo de confirmação em duas chamadas](confirmacao-54.md). Os resultados deste documento pertencem às revisões originais.
+
 26/12/2026 · [Missão #54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) · [PR #58](https://github.com/zazacknazzo/rj-studio-ai/pull/58) · [309e3e3](https://github.com/zazacknazzo/rj-studio-ai/commit/309e3e3b84b3e5d8aa9b042b9415bac815389269) · [Protocolo e evidências do executor](https://github.com/zazacknazzo/rj-studio-ai/blob/309e3e3b84b3e5d8aa9b042b9415bac815389269/docs/orquestracao/homologacao-54.md) · [Passagem](https://github.com/zazacknazzo/rj-studio-ai/blob/309e3e3b84b3e5d8aa9b042b9415bac815389269/docs/handoffs/TICKET-54.md)
 
 **Parecer do orquestrador.** Manter o teste pessoal fechado. A avaliação com os dois Lunas reprovou o [CP20](https://github.com/zazacknazzo/rj-studio-ai/commit/416fe173e9bd81efbf79c5c4125afd6189c3178f). O CP22 tem correções verificáveis e passou na integração. Ainda não foi homologado com os modelos reais. Preservar D33, D37 e D38, a interface e o Salon Soft como agenda oficial.
