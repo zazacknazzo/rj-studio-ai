@@ -1,5 +1,13 @@
 # Confirmação de uma escolha já entregue · #54
 
+## D51 · ensaio pessoal pelo painel
+
+27/12/2026. O titular autorizou atualizar a base fictícia, o painel e a autoridade privada e reabrir uma vez para seu próprio número. Exceção pessoal à D38 antes de terminar a homologação. Mesmos limites de até 30 minutos, 40 chamadas incluindo sugestões, R$ 4,18 de reserva máxima de IA e 20 envios compartilhados com o operador, sem custo adicional de WhatsApp. Sem renovação implícita. D37 mantida, sem produção, merge, laboratório ou abertura de B.
+
+Instalado o [PR #64 em d8ef666](https://github.com/zazacknazzo/rj-studio-ai/pull/64) com as quatro [verificações de CI aprovadas](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52151191304). Em pausa, conferidos código, vínculos e estado da autoridade, migração e conciliação da base nos dois lados da manutenção. Conversa, entregas, ficha e visita preservadas. Os 14 eventos sintéticos locais em pausa não moveram os contadores. Conferidos aplicativo, canal, isolamento do painel, assinatura obrigatória, franquia e reserva.
+
+Uma abertura confirmada com titular único, envio pelo painel habilitado para a sessão e conversa sob controle humano. O modo inicial foi `personal_waiting`. Só uma nova entrada da sessão abre o campo e permite a sugestão pessoal. Os controles globais de sugestão permanecem desligados. O operador decide se envia ou confirma a devolução de uma pergunta sem resposta. Abertura verificada, teste real das três funções a conferir. Após expirar, conferir pausa, conciliação e pendências, recolher o comprovante e parar o túnel. A abertura registrada não é prova de atividade atual nem autorização para outra janela.
+
 ## Encerramento da D49 e revisão da D50
 
 27/12/2026. A autoridade expirou no prazo e o painel formalizou a pausa no ciclo seguinte. Permissão da D49 retirada e túnel parado. O operador manteve a conversa assumida. Sem chamadas ou submissões nesta janela. Conferidos o histórico, os recibos, a ficha e a visita preservados. O painel continua em consulta na revisão anterior. Não devolver a conversa em nome do titular.

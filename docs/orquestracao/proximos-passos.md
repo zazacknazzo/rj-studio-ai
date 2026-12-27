@@ -1,5 +1,7 @@
 # Próximos passos · PR #59 · produção suspensa pela D37
 
+> **[D51 · ensaio pelo painel](confirmacao-54.md#d51--ensaio-pessoal-pelo-painel).** O titular autorizou a manutenção privada e uma janela única. Instalado o [PR #64](https://github.com/zazacknazzo/rj-studio-ai/pull/64) em `d8ef666`. Abertura verificada com a conversa assumida e resposta pessoal habilitada. Aferir o teste real e o encerramento antes de prosseguir. Sem renovação ou produção.
+
 > **[Encerramento da D49 e revisão da D50](confirmacao-54.md#encerramento-da-d49-e-revisão-da-d50).** Canal em pausa. Mantida a conversa assumida. PR #64 em `d8ef666`, sem instalação no canal. Conferir CI e autorização para manutenção e janela exclusiva.
 
 > **[D50 · resposta na devolução](confirmacao-54.md#d50--resposta-na-devolução).** No [PR #64](https://github.com/zazacknazzo/rj-studio-ai/pull/64), sugestão auditada, envio pelo painel e atendimento da última mensagem elegível na devolução. A D49 não se estende a esta versão. Conferir CI e autorização antes da manutenção e do teste pessoal. Produção suspensa pela D37.
