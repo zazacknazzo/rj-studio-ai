@@ -1,5 +1,15 @@
 # Confirmação de uma escolha já entregue · #54
 
+## Fechamento da integração após a R04 · 27/12
+
+| Revisão do #59 | Integração Agenda e PostgreSQL | Sem rede | Evidência com Lunas reais |
+| --- | ---: | ---: | --- |
+| [0e16fa1](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52117943467) | 1.347 | 3.853 | R04, com a retenção em T03 |
+| [ef0d59e](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52120200262) | 1.355 | 3.861 | Só testes programados na correção do orçamento |
+| [694ac44](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52120579838) | 1.357 | 3.863 | Só testes programados no escopo da consulta técnica |
+
+As três integrações passaram sem exclusões no PostgreSQL. Cada trabalho sem rede teve 95 exclusões de ambiente. Os testes do canal e da recuperação também passaram. Não somar as baterias. A [revisão atual](https://github.com/zazacknazzo/rj-studio-ai/commit/694ac44ae300e0a7e4e51e1c9f7b8146b25629e1) ainda não comprova a experiência conversacional real. A [#60](https://github.com/zazacknazzo/rj-studio-ai/issues/60) não solicita nova execução. As 248 chamadas já registradas permaneceram inalteradas.
+
 ## R04 · 27/12 · parecer do orquestrador
 
 **Reprovada para abertura do canal pessoal.** O [agregado na #60](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8122176852) coincide com o arquivo privado do [laboratório e3b43e2](https://github.com/zazacknazzo/rj-studio-ai/commit/e3b43e25db0c4c1a629b0654706d532cf61580b9). O produto avaliado foi [0e16fa1](https://github.com/zazacknazzo/rj-studio-ai/commit/0e16fa1cc67523a46a220d5ba74ea2be5ffa03bf). Não houve envio ao WhatsApp nem acesso a B. R01 a R04 encerradas. Não há nova rodada em execução ou solicitada.

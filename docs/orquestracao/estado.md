@@ -1,6 +1,6 @@
 # Estado da Lívia em 27/12/2026
 
-**27/12 · [PR #59](https://github.com/zazacknazzo/rj-studio-ai/pull/59) · [R04 examinada](confirmacao-54.md).** Nove jornadas completas, uma retenção na comparação com o teto de gasto. Cinco reservas e um cancelamento. Revisões ef0d59e e 694ac44 posteriores à prova, sem comprovação com modelos reais. R01 a R04 encerradas. [#60](https://github.com/zazacknazzo/rj-studio-ai/issues/60) sem ordem de nova execução. 248 chamadas registradas. Não repetir. Preservar B, as 237 chamadas finais e o canal pessoal fechado. Produção suspensa, interface preservada, Salon Soft oficial.
+**27/12 · [PR #59](https://github.com/zazacknazzo/rj-studio-ai/pull/59) · [R04 examinada](confirmacao-54.md).** Nove jornadas completas, uma retenção na comparação com o teto de gasto. Cinco reservas e um cancelamento. [CI da revisão 694ac44](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52120579838) aprovada. As correções de orçamento e consulta à equipe são posteriores à R04 e ainda não foram avaliadas com os modelos reais. R01 a R04 encerradas. [#60](https://github.com/zazacknazzo/rj-studio-ai/issues/60) sem ordem de nova execução. 248 chamadas registradas. Não repetir. Preservar B, as 237 chamadas finais e o canal pessoal fechado. Produção suspensa, interface preservada, Salon Soft oficial.
 
 ## Histórico anterior à R03
 
