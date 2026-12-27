@@ -1,5 +1,11 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+A CI offline de c134ab255c260459840d2ddde2bf517897726382 não conseguiu
+importar o módulo de Agenda sem o driver opcional. A suíte com PostgreSQL
+agora inclui obrigatoriamente as três contraprovas de vínculo da #60.
+O trabalho offline usa o mesmo critério de disponibilidade das demais
+provas de Agenda. Sem alteração do produto nesta correção da seleção.
+
 ## Visita própria completa na ficha · #60 R02
 
 Na [R02](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8110567307)

@@ -2,6 +2,7 @@
 
 import pytest
 
+pytest.importorskip("psycopg")
 from rj_studio_ai.livia_pg import crm_leads
 
 
