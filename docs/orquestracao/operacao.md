@@ -1,5 +1,7 @@
 # Canal, operação e riscos
 
+> **Sessão pessoal D40 · resultado parcial.** Primeira entrega verificada. A validação de limite pessoal reteve a resposta posterior em uma conversa sem valor informado pela cliente. Revisão humana aberta antes de qualquer reserva. Ver [diagnóstico e contraprova](confirmacao-54.md#d40-e-revisão-independente). Não repetir mensagens nem ampliar a janela.
+
 > **27/12/2026 · [D40 e revisão independente](confirmacao-54.md#d40-e-revisão-independente).** O titular autorizou uma única sessão pessoal de desenvolvimento em [02d9314](https://github.com/zazacknazzo/rj-studio-ai/commit/02d9314782bcce92c1b999921b8624ff317f0f0e), antes da homologação. A abertura foi verificada em ambiente fictício. Conferir o resultado e o encerramento em privado. Não reabrir por este registro. D38 preservada para as próximas janelas. R01–R04 encerradas, B lacrada, produção suspensa e Salon Soft oficial.
 
 > **[D37](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57).** Na #54, o plano original não autoriza execução. Produção suspensa. As autorizações pessoais posteriores foram específicas para os ensaios do CP10 e do CP11, sem renovação implícita. Conferir o estado em privado. [Incidente de identificação e reserva](reserva-cp11.md). A correção no [CP12](reserva-cp11.md#candidata-cp12) foi preparada sem gasto de IA nem envio externo. Não refazer a gravação histórica, restaurar aprovações ou alterar o canal para validá-la.
