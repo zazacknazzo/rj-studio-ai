@@ -46,7 +46,12 @@ def check_repo():
     changes = git("diff", "--name-only", TREE, "HEAD").splitlines()
     need(
         set(changes)
-        == {"checks/livia/prova59.py", "checks/livia/test_prova59.py", "docs/handoffs/LAB-59.md"},
+        == {
+            "checks/livia/prova59.py",
+            "checks/livia/test_prova59.py",
+            "docs/handoffs/LAB-59.md",
+            "tests/test_luna_lab59.py",
+        },
         "unexpected_change",
     )
     need(not git("status", "--porcelain"), "dirty_checkout")
@@ -629,18 +634,183 @@ def run(sha, live):
             checkpoint()
 
 
-@contextmanager
-def disposable_db():
-    import re
-    import secrets
+# CP52's existing binaries only. All database paths are new, private and disposable.
+NATIVE = OLD.parents[3] / "2026-12-24/execute-integralmente-a-miss-o-52/work/mac/native"
+PG_FILES = {
+    "bin/initdb": "1625390716e1bd34a2988000551ac0a14ef97e1e3aff801839625df221563543",
+    "bin/postgres": "c74c12728fa9e7dfd0e4d29812d6a0af6a171ea0581f7c46e86d72bf0cc76556",
+    "lib/postgresql/vector.dylib": (
+        "0719b6ee25d6cc4b0b2e264e6102d29126c59b03995b6bea435bfcf21d2559d2"
+    ),
+    "share/postgresql/extension/vector.control": (
+        "83de3012aafd63cd0d3cb3f179b6c7d4f709ed0bbb0f0b1ae3f8789b0b6e6b53"
+    ),
+    "share/postgresql/extension/vector--0.8.2.sql": (
+        "7fb5bb279ef83bf9204bfac7405bb5c9a05e49f5ac7d64d1eb4464d103b80f32"
+    ),
+}
+IMAGE = "pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966"
 
+
+def check_native():
+    for relative, digest in PG_FILES.items():
+        with (NATIVE / relative).open("rb") as file:
+            need(hashlib.file_digest(file, "sha256").hexdigest() == digest, "native_digest")
+
+
+def verify_pg(password, process=None):
     import psycopg
 
-    need(not os.getenv("DOCKER_HOST"), "local_docker_context_required")
-    endpoint = subprocess.check_output(
-        ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], text=True
+    for _ in range(60):
+        need(process is None or process.poll() is None, "pg_stopped")
+        try:
+            with psycopg.connect(
+                host="127.0.0.1",
+                port=56738,
+                user="postgres",
+                dbname="postgres",
+                password=password,
+                connect_timeout=2,
+                sslmode="disable",
+            ) as db:
+                need(db.info.server_version // 10000 == 17, "pg_version")
+                db.execute("CREATE EXTENSION vector")
+                version, distance = db.execute(
+                    "SELECT extversion, '[1,0]'::vector <=> '[0,1]'::vector "
+                    "FROM pg_extension WHERE extname='vector'"
+                ).fetchone()
+                need(version == "0.8.2" and distance == 1, "vector_version")
+                db.rollback()
+            return
+        except psycopg.OperationalError:
+            time.sleep(0.5)
+    raise RuntimeError("disposable_pg_not_ready")
+
+
+@contextmanager
+def native_db(path, password):
+    import signal
+    import tempfile
+
+    check_native()
+    with tempfile.TemporaryDirectory(prefix="pg59-", dir=path.parent) as temp:
+        data = Path(temp) / "data"
+        env = {"PATH": os.environ["PATH"], "LC_ALL": "C", "TZ": "America/Sao_Paulo"}
+        with (Path(temp) / "private.log").open("xb") as log:
+            subprocess.run(
+                [
+                    str(NATIVE / "bin/initdb"),
+                    "-D",
+                    str(data),
+                    "-U",
+                    "postgres",
+                    "--no-locale",
+                    "--encoding=UTF8",
+                    "--auth=scram-sha-256",
+                    "--pwfile",
+                    str(path),
+                    "--no-sync",
+                ],
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=True,
+                timeout=60,
+            )
+            server = subprocess.Popen(
+                [
+                    str(NATIVE / "bin/postgres"),
+                    "-D",
+                    str(data),
+                    "-h",
+                    "127.0.0.1",
+                    "-p",
+                    "56738",
+                    "-c",
+                    "unix_socket_directories=",
+                ],
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+            try:
+                verify_pg(password, server)
+                yield
+            finally:
+                if server.poll() is None:
+                    server.send_signal(signal.SIGINT)
+                    try:
+                        server.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        server.send_signal(signal.SIGQUIT)
+                        server.wait(timeout=10)
+
+
+def docker_local():
+    # Explicit Unix endpoints per invocation. Never switch the user's active context.
+    found = subprocess.check_output(
+        ["docker", "context", "ls", "--format", "{{json .}}"], text=True, timeout=10
     )
-    need(endpoint.strip().startswith("unix://"), "local_socket_required")
+    contexts = [json.loads(line) for line in found.splitlines() if line.strip()]
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k in ("HOME", "PATH", "TMPDIR", "LANG", "DOCKER_CONFIG")
+    }
+    for row in sorted(contexts, key=lambda r: r.get("Current") is not True):
+        endpoint = row.get("DockerEndpoint") or ""
+        if not endpoint.startswith("unix:///") or row.get("Error"):
+            continue
+        cmd = ["docker", "--host", endpoint]
+        try:
+            probe = subprocess.run(
+                [*cmd, "info", "--format", "{{.OSType}}"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=8,
+            )
+        except subprocess.TimeoutExpired:
+            continue
+        if probe.returncode == 0 and probe.stdout.strip() == "linux":
+            return cmd, env
+    raise RuntimeError("no_local_engine")
+
+
+@contextmanager
+def docker_db(path, password):
+    import re
+
+    cmd, env = docker_local()
+    container = subprocess.check_output(
+        [
+            *cmd,
+            "run",
+            "--rm",
+            "--pull=missing",
+            "-d",
+            "-p",
+            "127.0.0.1:56738:5432",
+            "-e",
+            "POSTGRES_PASSWORD",
+            IMAGE,
+        ],
+        text=True,
+        env=dict(env, POSTGRES_PASSWORD=password),
+    ).strip()
+    need(re.fullmatch("[a-f0-9]{64}", container), "docker_id")
+    try:
+        verify_pg(password)
+        yield
+    finally:
+        subprocess.run([*cmd, "stop", container], env=env, check=True, stdout=subprocess.DEVNULL)
+
+
+@contextmanager
+def disposable_db():
+    import secrets
+    from contextlib import ExitStack
+
     base = ROOT / ".local"
     base.mkdir(mode=0o700, exist_ok=True)
     need(
@@ -651,49 +821,21 @@ def disposable_db():
     )
     password = secrets.token_urlsafe(36)
     path = base / "pg-owner"
-    with path.open("x") as f:
-        f.write(password)
-    container = None
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
+        f.write(password + "\n")
     try:
-        image = "pgvector/pgvector:0.8.2-pg17-bookworm"
-        container = subprocess.check_output(
-            [
-                "docker",
-                "run",
-                "--rm",
-                "--pull=never",
-                "-d",
-                "-p",
-                "127.0.0.1:56738:5432",
-                "-e",
-                "POSTGRES_PASSWORD",
-                image,
-            ],
-            text=True,
-            env=dict(os.environ, POSTGRES_PASSWORD=password),
-        ).strip()
-        need(re.fullmatch("[a-f0-9]{64}", container), "docker_id")
-        for _ in range(50):
+        with ExitStack() as resources:
             try:
-                with psycopg.connect(
-                    host="127.0.0.1",
-                    port=56738,
-                    user="postgres",
-                    dbname="postgres",
-                    password=password,
-                    connect_timeout=2,
-                    sslmode="disable",
-                ) as db:
-                    need(db.info.server_version // 10000 == 17, "pg_version")
-                break
-            except psycopg.OperationalError:
-                time.sleep(1)
-        else:
-            raise RuntimeError("disposable_pg_not_ready")
-        yield
+                resources.enter_context(native_db(path, password))
+                backend = "native"
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                print("NATIVE_UNAVAILABLE", type(exc).__name__, flush=True)
+                resources.enter_context(docker_db(path, password))
+                backend = "docker"
+            print("DATABASE_OK", backend, "PG17 vector-0.8.2", flush=True)
+            # Never repeat smoke, billing or any part of R01 on a second backend.
+            yield
     finally:
-        if container and re.fullmatch("[a-f0-9]{64}", container):
-            subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
         path.unlink()
 
 

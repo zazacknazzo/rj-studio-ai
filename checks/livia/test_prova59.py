@@ -305,3 +305,111 @@ def test_environment_isolates_the_local_channel(monkeypatch):
     env = p.local_env()
     assert "private" not in env.values()
     assert env["LIVIA_PG_PORT"] == "56738" and env["LIVIA_COMPOSE"] == "0"
+
+
+def test_local_engine_after_stale_context(monkeypatch):
+    from types import SimpleNamespace
+
+    contexts = [
+        dict(Current=True, DockerEndpoint="unix:///gone"),
+        dict(DockerEndpoint="ssh://remote.invalid"),
+        dict(DockerEndpoint="tcp://127.0.0.1:2375"),
+        dict(DockerEndpoint="unix:///ok"),
+    ]
+    probes = []
+
+    def listing(cmd, **kwargs):
+        assert cmd[:3] == ["docker", "context", "ls"]
+        return "\n".join(json.dumps(item) for item in contexts)
+
+    def probe(cmd, **kwargs):
+        assert cmd[:2] == ["docker", "--host"] and cmd[3] == "info"
+        probes.append(cmd[2])
+        return SimpleNamespace(returncode=int(cmd[2] != "unix:///ok"), stdout="linux")
+
+    monkeypatch.setenv("DOCKER_HOST", "tcp://example.invalid")
+    monkeypatch.setenv("DOCKER_CONTEXT", "unknown")
+    monkeypatch.setattr(p.subprocess, "check_output", listing)
+    monkeypatch.setattr(p.subprocess, "run", probe)
+    cmd, env = p.docker_local()
+    assert probes == ["unix:///gone", "unix:///ok"]
+    assert cmd[2] == probes[-1]
+    assert not {"DOCKER_HOST", "DOCKER_CONTEXT"} & env.keys()
+    assert p.IMAGE.split("@")[1] in (p.ROOT / "infra/agenda/compose.yaml").read_text()
+
+
+def test_no_remote_engine(monkeypatch):
+    remote = json.dumps(dict(Current=True, DockerEndpoint="ssh://remote.invalid"))
+    monkeypatch.setattr(p.subprocess, "check_output", lambda *a, **kw: remote)
+    monkeypatch.setattr(p.subprocess, "run", lambda *a, **kw: pytest.fail("remote probe"))
+    with pytest.raises(RuntimeError, match="no_local_engine"):
+        p.docker_local()
+
+
+def test_native_cleanup_after_failure_never_replays(home, monkeypatch):
+    import signal
+    from pathlib import Path
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(p, "ROOT", home)
+    monkeypatch.setattr(p, "check_native", lambda: None)
+    monkeypatch.setattr(p, "docker_local", lambda: pytest.fail("must not retry R01"))
+    server = Mock()
+    server.poll.return_value = None
+    start = Mock(return_value=server)
+    init = Mock()
+    monkeypatch.setattr(p.subprocess, "Popen", start)
+    monkeypatch.setattr(p.subprocess, "run", init)
+    monkeypatch.setattr(p, "verify_pg", lambda *_: None)
+    with pytest.raises(RuntimeError, match="interrupted"), p.disposable_db():
+        data = Path(init.call_args.args[0][2])
+        assert data.parent.parent == home / ".local"
+        assert "--auth=scram-sha-256" in init.call_args.args[0]
+        assert str(data) in start.call_args.args[0]
+        assert "127.0.0.1" in start.call_args.args[0]
+        raise RuntimeError("interrupted")
+    server.send_signal.assert_called_once_with(signal.SIGINT)
+    assert not data.parent.exists()
+    assert not (home / ".local" / "pg-owner").exists()
+
+
+def test_never_replace_existing_password(home, monkeypatch):
+    monkeypatch.setattr(p, "ROOT", home)
+    path = home / ".local" / "pg-owner"
+    path.parent.mkdir(mode=0o700)
+    path.write_text("keep")
+    with pytest.raises(FileExistsError), p.disposable_db():
+        pytest.fail("existing instance")
+    assert path.read_text() == "keep"
+
+
+def test_modified_native_package_rejected(home, monkeypatch):
+    monkeypatch.setattr(p, "NATIVE", home)
+    (home / "bin").mkdir()
+    (home / "bin/initdb").write_bytes(b"other")
+    with pytest.raises(RuntimeError, match="native_digest"):
+        p.check_native()
+
+
+@pytest.mark.parametrize(
+    "v,d,valid", [("0.8.2", 1, True), ("0.8.0", 1, False), ("0.8.2", 0, False)]
+)
+def test_pg_proof_rolls_back(monkeypatch, v, d, valid):
+    from unittest.mock import MagicMock
+
+    import psycopg
+
+    db = MagicMock()
+    db.info.server_version = 170012
+    db.execute.return_value.fetchone.return_value = (v, d)
+    connect = MagicMock()
+    connect.return_value.__enter__.return_value = db
+    monkeypatch.setattr(psycopg, "connect", connect)
+    if valid:
+        p.verify_pg("synthetic")
+        db.rollback.assert_called_once()
+    else:
+        with pytest.raises(RuntimeError, match="vector_version"):
+            p.verify_pg("synthetic")
+    assert connect.call_args.kwargs["host"] == "127.0.0.1"
+    assert connect.call_args.kwargs["port"] == 56738

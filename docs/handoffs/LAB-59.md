@@ -8,11 +8,13 @@ O laboratório é separado do produto. A base remota verificada antes da criaç�
 
 ## Ponto de controle
 
-O orquestrador executou localmente 80 testes sem chamadas reais, incluindo 26 do laboratório. Verificou as cobranças com transporte simulado, a interrupção sem métrica, o limite por rodada, as datas, o isolamento de credenciais, a vinculação ao pedido e a saída agregada. O leitor recuperou os seis silêncios nos 12 casos antigos da amostra A. O ensaio integrado no Mac e a qualidade da revisão com os modelos reais ainda estão pendentes. Uma rodada capturada não significa aprovação.
+O orquestrador executou localmente 80 testes sem chamadas reais, incluindo 26 do laboratório. Verificou as cobranças com transporte simulado, a interrupção sem métrica, o limite por rodada, as datas, o isolamento de credenciais, a vinculação ao pedido e a saída agregada. O leitor recuperou os seis silêncios nos 12 casos antigos da amostra A. A retomada acrescenta oito verificações e uma prova isolada do Docker Linux na CI. O ensaio integrado no Mac e a qualidade da revisão com os modelos reais ainda estão pendentes. Uma rodada capturada não significa aprovação.
 
 ## Execução única
 
-Usar a conta local que contém o laboratório do CP22, com acesso à pasta de trabalho da conversa original. Manter o ambiente anterior intacto. Se faltar o Docker local, o Worker, a imagem já instalada, o arquivo verificado de laboratório ou o acesso autorizado, devolver a etapa e o motivo sanitizado. Sem alterar permissões ou instalar dependências no projeto anterior.
+Usar a conta local que contém o laboratório do CP22, com acesso à pasta de trabalho da conversa original. Manter o ambiente anterior intacto. A tentativa anterior parou antes da R01 e das chamadas. A retomada usa o mesmo orçamento de desenvolvimento. Se faltar o Worker, o arquivo verificado do laboratório ou o acesso autorizado, devolver a etapa e o motivo sanitizado. Sem alterar permissões ou instalar dependências no projeto anterior.
+
+**Retomada da #60.** Usar o novo SHA da issue. O contexto do CP22 e a presença da imagem em cache deixaram de ser pré-requisitos. O executor confere os executáveis e a extensão do PostgreSQL nativo da #52 e cria uma base vazia em pasta temporária, sem reutilizar nenhum banco. Se a inicialização local falhar antes da prova, escolhe um Docker Linux acessível por socket local e pode baixar automaticamente a imagem pública de pgvector identificada pelo mesmo digest de `infra/agenda/compose.yaml`. Não baixar imagens manualmente nem mudar o contexto global. Conferir `DATABASE_OK` com PostgreSQL 17 e pgvector 0.8.2. Quando o teste já começou, nenhuma falha o repete em outro banco.
 
 Em um shell novo, definir `LAB_SHA` pelo valor completo fixado na issue, depois executar o bloco. Usar o Git autenticado do Mac. A cópia temporária é descartável, sem envio de commits.
 
@@ -30,7 +32,8 @@ D="$(mktemp -d "${TMPDIR:-/tmp}/livia59.XXXXXXXX")"
 git clone --quiet --branch codex/livia-54-provas-mac-59 --single-branch https://github.com/zazacknazzo/rj-studio-ai.git "$D/checkout"
 cd "$D/checkout"
 test "$(git rev-parse HEAD)" = "$LAB_SHA"
-test "$(git rev-parse HEAD^)" = a0a31de886d0bbb93186e574043d94c7da81c9cc
+git merge-base --is-ancestor 9a80ede560069108fc1723459a33b13371a24118 HEAD
+git merge-base --is-ancestor a0a31de886d0bbb93186e574043d94c7da81c9cc HEAD
 test -z "$(git status --porcelain)"
 cmp infra/waha-authority/package-lock.json "$BASE/repo/infra/waha-authority/package-lock.json"
 cp -R "$BASE/repo/infra/waha-authority/node_modules" infra/waha-authority/
@@ -39,7 +42,7 @@ export PYTHONPATH=src:tests:checks/livia PYTHONDONTWRITEBYTECODE=1
 "$PY" -m pytest -q -p no:cacheprovider -o addopts='' --tb=short checks/livia/test_prova59.py tests/test_luna_integrated54.py tests/test_luna_conditional54.py tests/test_luna_transport54.py
 ```
 
-Com os testes aprovados, escolher **um** dos caminhos abaixo. Os dois rodam os oito testes de assinatura, concorrência e reserva com Worker e Postgres descartável e uma saudação simulada pelo caminho real da aplicação. A porta local exclusiva é 56738. O canal usa o adaptador simulado. O modo pago já inclui o gratuito.
+Com os 88 testes aprovados, escolher **um** dos caminhos abaixo. Os dois rodam os oito testes de assinatura, concorrência e reserva com Worker e Postgres descartável e uma saudação simulada pelo caminho real da aplicação. A porta local exclusiva é 56738. O canal usa o adaptador simulado. O modo pago já inclui o gratuito.
 
 ### Sem autorização explícita de desenvolvimento para esta extensão
 
@@ -58,7 +61,7 @@ Definir `CAP` com 120 ou 400 conforme autorizado e `REF` com a referência curta
 ```bash
 : "${CAP:?teto total autorizado}" "${REF:?referência à autorização}"
 "$PY" -B - "$CAP" "$REF" <<'PY'
-from prova59 import HOME, TARGET, UNIT, END, write_private, need, rows
+from prova59 import HOME, TARGET, UNIT, END, write_private, need, rows, grant, datetime, UTC
 import os, sys
 n = int(sys.argv[1])
 need(n in (120, 400) and sys.argv[2].strip(), "invalid_scope")
@@ -66,8 +69,11 @@ HOME.mkdir(mode=0o700, exist_ok=True)
 need(not HOME.is_symlink() and HOME.stat().st_uid == os.getuid()
      and HOME.stat().st_mode & 0o077 == 0, "unsafe")
 need(not rows() and not (HOME / "R01").exists(), "started")
-write_private(HOME / "grant.json", dict(scope="dev59-synthetic", target=TARGET,
-    calls=n, microbrl=n*UNIT, expires=END.isoformat(), reference=sys.argv[2]))
+proof = HOME / "grant.json"
+if not proof.exists():
+    write_private(proof, dict(scope="dev59-synthetic", target=TARGET,
+        calls=n, microbrl=n*UNIT, expires=END.isoformat(), reference=sys.argv[2]))
+need(grant(datetime.now(UTC)) == n, "incompatible_grant")
 PY
 "$PY" -B checks/livia/prova59.py live
 ```
@@ -83,6 +89,6 @@ O provedor de teste só é usado para cenários sintéticos fixos. Cada reserva 
 
 ## Devolução na própria issue de execução
 
-- Comentar somente o SHA, a contagem local, `SIGNED_OK`, `SMOKE_OK` e o modo executado. Se houver falha, incluir a etapa e a classe sanitizada, sem mensagem de exceção ou caminhos privados.
+- Comentar somente o SHA, a contagem local, `DATABASE_OK`, `SIGNED_OK`, `SMOKE_OK` e o modo executado. Se houver falha, incluir a etapa e a classe sanitizada, sem mensagem de exceção ou caminhos privados.
 - Se R01 tiver começado, anexar como texto no mesmo comentário **apenas** o conteúdo revisado de `$LAB/R01/summary.json`. Ele contém contagens, marcações fechadas, etapas de transporte, revisões e estimativa em microreais. Se a saída divergir desse formato, reter o arquivo.
 - Deixar os registros completos protegidos no Mac para o orquestrador. Nunca enviar conversas, entradas ou saídas brutas de modelo, dados do banco, credenciais, números de telefone, grant, ledger, logs ou diretórios no GitHub. Não emitir um parecer de qualidade ou abrir o canal.
