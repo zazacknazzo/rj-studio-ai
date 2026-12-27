@@ -1,5 +1,7 @@
 # Registro de decisões
 
+> **D41 · 27/12/2026 · avaliação do titular.** O titular reconheceu na [jornada pessoal da D40](confirmacao-54.md#d40-e-revisão-independente) o fluxo que quer preservar para o MVP. Considerou a conversa razoavelmente boa e priorizou refinar a forma de atender. É uma preferência de produto sobre a experiência testada. Permanecem os critérios de segurança, homologação e liberação de D33 e D37–D40. Nenhuma autorização adicional de operação ou lançamento.
+
 > **[D40 · mudança de persona a pedido do titular](confirmacao-54.md#d40-e-revisão-independente).** Reabertura individual verificada com outra cliente fictícia, somente no saldo e prazo restantes. Sem nova permissão de retomada, correção de produto ou homologação.
 
 > **[D40 · 27/12/2026](confirmacao-54.md#d40-e-revisão-independente) · exceção à D38 limitada a uma sessão.** O titular autorizou um teste pessoal em 02d9314 para observar o vínculo da confirmação com a Agenda fictícia. Abertura verificada. Não autoriza outra janela, consumo de laboratório, ampliação de público ou produção. D38 continua vigente fora dessa sessão.
