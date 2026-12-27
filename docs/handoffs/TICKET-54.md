@@ -1,5 +1,226 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## #59 · Da cotação ao agendamento · D39
+
+Base 694ac44ae300e0a7e4e51e1c9f7b8146b25629e1. A [D39](https://github.com/zazacknazzo/rj-studio-ai/blob/ffeb8544e4c8077585cd7270a4c789d1e2e9c807/docs/orquestracao/atendimento.md#da-cotação-ao-agendamento)
+orienta o primeiro Luna na leitura e após a consulta. Respeitar a prioridade
+e o orçamento. Se houver abertura, facilitar a escolha do dia ou oferecer
+uma vaga já verificada para a combinação. Dar espaço se a cliente quiser
+pensar. A iniciativa comercial fica a critério do autor. Auditor, permissões,
+agenda, perfil publicado e regras de gravação permanecem iguais.
+
+As três novas provas usam respostas simuladas. Elas verificam que a cotação
+aceita tanto o convite quanto a pausa, e que é possível sugerir a combinação
+consultada sem reservá-la. Não medem a escolha espontânea do Luna. Seleção
+local de Luna, Agenda e CRM com 927 aprovações e 331 exclusões de ambiente.
+Conferir CI no SHA publicado. Em eventual avaliação autorizada, observar
+iniciativa e respeito à indecisão em diálogo inédito. R01 a R04 encerradas.
+Sem nova execução na #60. Preservar B, WhatsApp e produção fechados.
+
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest tests/test_luna_budget60.py tests/test_luna_scope54.py tests/test_luna_reception60.py tests/test_luna_owner_voice54.py
+
+## #60 · Limite da consulta à equipe após a R04
+
+Na T09 a assistente ofereceu uma consulta interna para serviço ausente do
+catálogo. Não houve solicitação nem tarefa real. A reprodução isolada de
+team_review.scope recusou tanto serviço ausente como identificador desconhecido.
+O contexto dos dois Lunas agora explicita que só há consulta vinculada a um
+serviço publicado. Não supor uma nova capacidade ou cadastrar por aproximação.
+Com o catálogo vazio, a capacidade de abrir consulta fica desativada.
+
+Base ef0d59e5df93a03654f92031a28a30662e6a4b26 no #59. Seleção local com 956
+aprovações e 359 exclusões de ambiente. Conferir tests/test_luna_reporting54.py
+e a CI. As duas mudanças posteriores à R04 têm provas simuladas. A qualidade
+com os dois Lunas está em aberto. Encerradas R01 a R04. Nenhuma ordem para
+nova execução. B, WhatsApp e produção fechados.
+
+## #60 · Comparação com o teto de gasto
+
+A [R04](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8122176852)
+usou 0e16fa1cc67523a46a220d5ba74ea2be5ffa03bf. A T03 parou no primeiro
+turno. A leitura e o cálculo estavam certos. A resposta citou só o total
+comercial e comparou com o teto sem repetir o valor da cliente. Na auditoria
+foram devolvidos dois papéis para um número. A divergência impediu o envio.
+
+O formato do segundo Luna limita os papéis às quantias escritas. Uma
+comparação pode qualificar o próprio total. Exigir a fonte da cliente, a
+prova comercial, a posição de total exato e a desigualdade correta. O CRM
+continua recebendo a cotação comercial. Sem interpretar frases no código.
+O autor recebeu orientação mais breve para manter a continuidade sem induzir
+a repetir a hora de término, em particular depois da T07.
+
+Reprodução com a proposta privada preservada e o parecer tipado simulado.
+A comparação correta passou e a invertida foi recusada. As oito provas de
+tests/test_luna_budget60.py e a seleção local de 954 testes passaram, com
+359 condicionais fora da seleção executada. Verificar a CI e a próxima
+prova com os dois modelos. A R04 não avaliou estas mudanças. Operação
+exclusiva do orquestrador no #59. O Mac executa só o protocolo da #60,
+com 248 chamadas já usadas. Não repetir R04, abrir B ou ativar o canal.
+
+## #60 · R03 analisada e melhoria de continuidade após a prova
+
+Base dcae61db4d33c7fd37a629d1f6f049caeb6151db no #59. Trabalho exclusivo
+do orquestrador. A [R03](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8121728279)
+avaliou o produto c264d73. Foram 29 respostas em 29 turnos e seis reservas
+conferidas com uma cancelada depois. Conferência separada das operações e
+da experiência de leitura. A repetição de detalhes e uma sugestão comercial
+adiada limitaram o resultado. Na disputa por um horário, uma mudança foi
+tratada como erro na oferta anterior.
+
+O autor recebe a mesma orientação de voz ao interpretar e ao responder
+após consulta. Usar o que a cliente já sabe, propor a alternativa quando
+viável e comunicar o necessário. Sem filtro de linguagem ou textos fixos.
+Uma opção própria apresentada e agora indisponível deixa apenas dia, hora e
+serviços como contexto. Sem ID de execução, motivo, comando ou dados de
+terceiros. Não comprimir a ordem de um conjunto parcialmente indisponível.
+O auditor continua factual e a transação continua responsável pela gravação.
+
+Na seleção local passaram 946 testes, com 359 exclusões de ambiente.
+Conferir tests/test_luna_reception60.py e a prova de disponibilidade em
+tests/test_agenda52.py na CI. A R03 não avaliou estas novas alterações.
+Usar a #60 para localizar a próxima prova, respeitar 167 chamadas já
+contabilizadas. B e 237 chamadas finais permanecem separadas. D33, D37 e
+D38 mantidas.
+
+## Prova de disputa durante a auditoria
+
+O teste de disputa de 63ab4ec falhou na bateria que atravessou a meia-noite
+de São Paulo. Ele calculou o dia relativo no pedido e outra vez na pausa.
+O log não permite afirmar que as datas divergiram. Agora o teste confere
+a data da oferta auditada, a profissional e o bloqueio persistido antes de
+liberar o auditor. Mantidas as exigências de ausência de visita, recibo e
+confirmação. Sem mudança do produto ou do laboratório congelado da R03.
+Base c264d73650ede73f1c5f42f512d8c94afbbe2df7. Conferir o teste de conflito
+em tests/test_agenda_conditional54.py na integração PostgreSQL.
+
+A CI offline de c134ab255c260459840d2ddde2bf517897726382 não conseguiu
+importar o módulo de Agenda sem o driver opcional. A suíte com PostgreSQL
+agora inclui obrigatoriamente as três contraprovas de vínculo da #60.
+O trabalho offline usa o mesmo critério de disponibilidade das demais
+provas de Agenda. Sem alteração do produto nesta correção da seleção.
+
+## Visita própria completa na ficha · #60 R02
+
+Na [R02](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8110567307)
+o terceiro serviço tinha uma condição no evento. A consulta não abriu um
+interesse incondicional. O livro da Agenda vinculou só os dois que já existiam.
+Agora uma nova reserva da própria cliente pelo canal vincula cada serviço
+distinto efetivado na mesma transação. Preservar os dados já existentes, sem
+deduzir autorização de contato, preço informado ou desistência. Não mudar a
+política de captação durante consultas, na recepção ou em remarcações.
+
+Base 36ddde27fff9b96ae534888c779a4250487d7c27 no #59. O orquestrador mantém
+a autoria. O Mac só executa o laboratório indicado na #60. A contraprova
+falhou antes e passou após a correção. Na seleção local, 942 passaram e
+359 dependem do ambiente. Verificar na CI o fluxo completo da opção
+condicional em tests/test_agenda_identity54.py com PostgreSQL e conferir a
+R03 antes de concluir sobre os dois Lunas. Sem homologação ou ativação.
+
+## Alcance da escolha · complemento posterior ao congelamento da R02
+
+Na T06 da R01 o pedido de consulta de uma opção menor encerrou um interesse
+no CRM antes da escolha final. O primeiro Luna marcou retirada. O parecer
+genérico do segundo foi aceito. Separar a composição da opção e o encerramento
+comercial. O parecer para retirada passa a distinguir `end_interest` de
+`selection_only`. A leitura da conversa cabe aos Lunas, sem correspondência de
+palavras. Uma aprovação genérica já não pode encerrar o interesse. A restrição
+a contato e as autorizações operacionais continuam independentes.
+
+Base conferida 63ab4ece34d019977c8466c9ad2012f412c31106, exclusiva do orquestrador
+no #59. O Mac executa a R02 sobre essa base, a partir do laboratório
+977d29c2fff024418013c88c38e315ed8415b720. Não atribuir os resultados da R02
+a este complemento. Rodar `python -m pytest tests/test_luna_decisions54.py`.
+Passaram 939 na seleção ampliada local, 358 condicionais de ambiente. A prova
+de preservação das duas oportunidades no PostgreSQL integra a CI. Exigir
+evidência separada com os dois modelos antes de aceitar a mudança.
+
+## Retorno da R01 · 26/12/2026 · PR #59
+
+O orquestrador é o escritor de `codex/livia-54-confirmacao-2-lunas`.
+A [R01](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8110100264)
+avaliou a base a0a31de886d0bbb93186e574043d94c7da81c9cc com os dois Lunas.
+Dez jornadas sintéticas, 25 dos 29 turnos previstos, 22 respostas e três silêncios.
+Quatro das seis reservas previstas foram gravadas. A prova de cancelamento não
+alcançou a fase de cancelar. A amostra B continua intacta. Estimativa de R$ 0,539004
+em 77 inferências, reserva de R$ 8,042496. Nunca reaproveitar a janela pessoal.
+
+O orquestrador leu os registros privados no Mac e reproduziu as causas em offline.
+Sem decisão profissional disponível, o esquema expunha uma ação impossível (T04).
+Na T07 um nome repetido com referência incorreta interrompeu a operação apesar
+da identidade já declarada. A comparação privada agora aceita a identidade
+vigente da própria conversa sem renovar a declaração, modificar o nome ou dar
+consentimento. Pedidos de terceiros preservam a prova histórica. Na T05, corte
+avulso e pacote eram citações distintas da mesma publicação. A primeira proposta
+tinha a referência de saldo errada e continua bloqueada. A correção auditada
+passa na reprodução usando o preço unitário comprovado junto do pacote.
+
+Cinco falhas em 12 contraprovas antes da mudança. Após corrigir, 12/12.
+A seleção maior encontrou uma regressão de consulta sobre acompanhante.
+Corrigida a separação por titular e repetida a seleção ampliada no Mac, com 933
+aprovações e 357 exclusões dependentes do ambiente. Duas provas novas exigem
+PostgreSQL e Worker. A avaliação com modelos reais desta revisão ainda está pendente.
+Para retomar, verificar o SHA atual no PR e seguir a descrição mais recente da #60.
+Rodar `python -m pytest tests/test_luna_resume60.py tests/test_luna_sequence54.py`
+na revisão congelada antes do teste integrado. Não editar a branch do laboratório
+nem integrar o produto na main. D33, D37 e D38 vigentes.
+
+## Execução direta · 26/12/2026 · PR #59
+
+O proprietário pediu que o orquestrador executasse esta rodada. Continuamos
+em `codex/livia-54-confirmacao-2-lunas`, sem tocar na branch do #58.
+Base remota 1989240f6299fdbb1675fb3bf5c34eae824fbe40, conferida por conteúdo
+dos oito arquivos sobre o mesmo CP22. Publicação pelo conector com verificação
+do pai, da árvore e do conteúdo. Os hashes dos commits locais de preparação
+podem diferir dos remotos por autoria e data. Usar o SHA do GitHub.
+
+Dez falhas reproduzidas com dados sintéticos antes da correção. O texto de
+confirmação podia ser impedido por citar também o estado da visita. O auditor
+recebia instruções sobre uma prova ainda indisponível. O histórico perdia o dia
+e o limite da cliente. Uma recusa da acompanhante suspendia a titular e o índice
+das recusas podia mudar quando uma medida era recusada pela ficha.
+
+Simplificamos as instruções dos dois papéis. A resposta de sucesso continua
+dependendo do recibo exato. A projeção do CRM preserva o índice do evento
+original. A autorização de contato incerta continua retida. Diagnóstico privado
+de conexão, leitura, escrita, indisponibilidade de conexão e prazo sem conteúdo
+de requisição ou dados da exceção. Sem retentativas automáticas.
+
+Seleção local com 929 aprovados e 319 dependentes de ambiente. Ruff aprovado.
+O caso de 13.000 bytes adicionais passou a caber. O ensaio mantém essa entrada
+e verifica também excesso real de contexto. Reproduzir sem rede
+
+```sh
+python -m pytest -q tests/test_luna_integrated54.py tests/test_luna_transport54.py tests/test_luna_offer_context54.py
+```
+
+Confirmar a CI no SHA publicado, inclusive PostgreSQL e Worker. Sem uso do
+saldo pessoal ou da amostra B. API de inferência inacessível neste ambiente.
+Extensão para novas chamadas de desenvolvimento ainda pendente. A versão
+não está homologada. Sem instalação, ativação ou produção.
+
+## Experimento isolado de orquestração · 26/12/2026
+
+Branch exclusiva `codex/livia-54-confirmacao-2-lunas` sobre o CP22
+`309e3e3b84b3e5d8aa9b042b9415bac815389269`, independente do executor do #58.
+[ADR proposta](../decisions/0053-confirmacao-com-recibo.md). Reproduzido o
+fluxo de quatro chamadas na base. O mesmo pedido, com texto já preparado
+e auditado, exige duas na proposta. O simulador falha se houver uma terceira.
+Quinze casos focados passaram. Na seleção local, 849 passaram e 318 dependem
+de ambiente. Ruff passou. A CI deve confirmar PostgreSQL e Worker isolados.
+
+Reprodução sem rede a partir de ambiente preparado
+
+```sh
+python -m pytest -q tests/test_luna_conditional54.py
+bash scripts/ci_agenda.sh "$(command -v python)"
+```
+
+Para o segundo comando, usar somente PostgreSQL descartável com pgvector,
+LIVIA_PG_PORT definido e Worker local, como na CI. Não usar a instalação
+pessoal. Pendente medir quantas vezes os Lunas reais usam a rota, a correção
+das ações e a naturalidade. Sem verba nova autorizada, sem abrir amostra
+independente e sem religar o WhatsApp. Nenhum efeito sobre o Salon Soft.
+
 [Ordem](https://github.com/zazacknazzo/rj-studio-ai/issues/54) ·
 [Especificação e D34 na main conferida](https://github.com/zazacknazzo/rj-studio-ai/blob/04cdfcd97a6558a2f660b5f506251438dee3879d/docs/orquestracao/producao-agenda-whatsapp.md).
 Origem https://github.com/zazacknazzo/rj-studio-ai.git. Branch dedicada

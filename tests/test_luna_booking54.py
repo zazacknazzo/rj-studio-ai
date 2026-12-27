@@ -189,3 +189,141 @@ def test_signed_choice_then_lowercase_name(salon, tmp_path, monkeypatch, interru
         ).fetchone() == (1,)
     usage = lab.state.store.witness.command("status")["owner_usage"]
     assert usage["calls"] == len(stages) and usage["submissions"] == 2
+
+
+@pytest.mark.parametrize("withdraw", [False, True])
+@pytest.mark.parametrize("known", [False, True])
+def test_signed_conditional_booking(salon, tmp_path, monkeypatch, withdraw, known):
+    """Only release the audited confirmation after a single matching commit."""
+    lab = setup(salon, tmp_path, monkeypatch)
+    login(lab.operator, *(tmp_path / "owner/owner.txt").read_text().splitlines())
+
+    def api(path):
+        response = lab.operator.get("/api/" + path)
+        assert response.status_code == 200
+        return response.json()
+
+    def receipts():
+        with lab.state.store._connect() as db:
+            return db.execute(
+                "SELECT count(*) FROM agenda_receipts WHERE operation LIKE 'agenda:%:visit'"
+            ).fetchone()[0]
+
+    today = date.fromisoformat(api("agenda")["today"])
+    day = (today + timedelta(days=(1 - today.weekday()) % 7 or 7)).isoformat()
+    inquiry = "terça às dez tem pé e mão?"
+    offered = "Tenho sim, das 10h às 11h15. Quer marcar?"
+    choice = "fecha os dois às dez, meu nome é laís reis"
+    initial_name = None
+    if known:
+        inquiry = "sou laís reis, " + inquiry
+        initial_name = dict(value="Laís Reis", value_source="customer")
+        choice = "fecha os dois às dez"
+    confirmed = "Laís, deixei pé e mão marcados pra terça às 10h!"
+    job = request("slots", services=["s25", "s81"], day=day, start="10:00")
+    del job["name"]
+    lab.answers = [
+        ("reading52", reading(agenda=job, introduction=initial_name)),
+        ("audit52", vote("customer", "agenda")),
+    ]
+    started, resume = Event(), Event()
+    infer = lab.model.infer
+    offer = None
+
+    def programmed(wire, remaining_budget):
+        nonlocal offer
+        if len(lab.calls) == 2:
+            proof = json.loads(wire["input"][0]["content"])["result"]
+            (offer,) = proof["options"]
+            lab.answers.extend(
+                [
+                    ("answer52", dict(message=offered, shown=[offer["id"]])),
+                    ("audit52", vote("result", claims=[("availability", "result")])),
+                ]
+            )
+        if len(lab.calls) == 5:
+            started.set()
+            assert resume.wait(10)
+        return infer(wire, remaining_budget)
+
+    monkeypatch.setattr(lab.model, "infer", programmed)
+    assert post(lab, A, "inquiry", inquiry) == 204
+    drain(lab, 1)
+    assert len(lab.calls) == 4 and not lab.answers
+    assert [m["text"]["body"] for m in lab.sent] == [offered]
+    (initial,) = api("state")["queue"]["crm"]["customers"]
+    assert initial["provisional"]
+    assert (initial["name"] or "").casefold() == ("laís reis" if known else "")
+
+    job = request("book", services=[], offer=offer["id"], consent="customer")
+    del job["name"]
+    proposal = reading(
+        message=confirmed,
+        agenda=job,
+        introduction=dict(value="Laís Reis", value_source="customer"),
+    )
+    approval = vote(
+        "customer",
+        "agenda",
+        "conditional",
+        claims=[("operation", "conditional")],
+        booking_claim="book",
+    )
+    lab.answers = [("reading52", proposal), ("audit52", approval)]
+    assert post(lab, A, "choice", choice) == 204
+    with ThreadPoolExecutor(2) as pool:
+        processing = pool.submit(drain, lab, 1)
+        try:
+            assert started.wait(10)
+            assert receipts() == 0 and len(lab.sent) == 1
+            if withdraw:
+                assert pool.submit(post, lab, A, "withdraw", "pera, não marca").result(5) == 204
+        finally:
+            resume.set()
+        processing.result(15)
+    assert len(lab.calls) == 6 and not lab.answers
+    audit = json.loads(lab.calls[5]["input"][0]["content"])
+    if known:
+        assert audit["agenda"]["identity"]["source"] == "declared_contact"
+        assert not any(e["kind"] == "introduction" for e in audit["reading"]["events"])
+    assert audit["phase"] == "conditional"
+    assert audit["proposal"] == dict(message=confirmed, shown=[])
+    assert audit["conditional"] == offer
+    if withdraw:
+        assert not api("agenda")["visits"] and receipts() == 0 and len(lab.sent) == 1
+        reply = "Claro, vou aguardar."
+        lab.answers = [
+            ("reading52", reading(reply, agenda=None, introduction=None)),
+            ("audit52", vote("customer")),
+        ]
+    else:
+        assert receipts() == 1 and len(lab.sent) == 2
+        reply = confirmed
+
+    # Replaying the signed request must never restart the booking.
+    assert post(lab, A, "choice", choice) == 204
+    drain(lab, 1)
+    assert [(m["to"], m["text"]["body"]) for m in lab.sent] == [(A, offered), (A, reply)]
+    usage = lab.state.store.witness.command("status")["owner_usage"]
+    assert usage["calls"] == len(lab.calls) == (8 if withdraw else 6)
+    assert usage["submissions"] == 2 and not lab.answers
+    view = api("agenda")
+    if withdraw:
+        assert not view["visits"] and receipts() == 0
+        return
+    (visit,) = view["visits"]
+    (customer,) = view["customers"]
+    (card,) = api("state")["queue"]["crm"]["customers"]
+    assert initial["id"] == card["id"] == visit["customer"] == customer["id"]
+    assert card["name"] == customer["name"] and card["name"].casefold() == "laís reis"
+    assert not card["provisional"] and visit["day"] == day and visit["version"] == 1
+    assert [(i["service"], i["start"], i["end"]) for i in visit["items"]] == [
+        ("s25", 600, 645),
+        ("s81", 645, 675),
+    ]
+    assert receipts() == 1
+    with lab.state.store._connect() as db:
+        assert db.execute(
+            "SELECT details::jsonb->>'receipt_reported' FROM private_turns "
+            "ORDER BY inbound DESC LIMIT 1"
+        ).fetchone() == ("true",)

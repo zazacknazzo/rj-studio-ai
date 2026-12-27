@@ -53,6 +53,7 @@ def _continuable(entry, events):
 class Request(BaseModel):
     # Only the reviewed server plan can carry this binding. Never part of the wire.
     _identity: tuple[str, str | None, str, datetime] | None = PrivateAttr(default=None)
+    _selection: dict | None = PrivateAttr(default=None)
     model_config = ConfigDict(strict=True, extra="forbid")
 
     op: Literal[
@@ -76,53 +77,29 @@ class Request(BaseModel):
 
 
 GUIDE = """
-Agenda própria. A equipe e você consultam a mesma base, em tempo real.
-visits mostra como as visitas da titular constam agora, inclusive alterações
-do balcão. Isto comprova o estado atual sem provar quem fez a alteração.
-Use slots para consultar a composição inteira (services em ordem,
-ids sem prefixo, variantes com :), inclusive ao mudar uma parte. day é a data
-local AAAA-MM-DD, weekday é o dia da semana se mencionado (segunda 1 a domingo 7).
-Horas HH:MM, start é a chegada exata, earliest/latest limitam a chegada e departure
-limita o fim. Uma chegada preferida é start. Reserve earliest para uma
-restrição real de chegada, pois exclui alternativas mais cedo. Os limites orientam
-a ferramenta. Não os atribua à cliente sem apoio na conversa. As opções são uma
-amostra de propostas disponíveis na consulta. Elas não estabelecem preferência
-nem garantem vaga ou reserva. Confira a data de cada alternativa.
-staff são ids da equipe por serviço (null sem preferência), offsets
-são minutos de cada início desde a chegada se a distribuição foi pedida. [] para
-livre escolha de equipe e [] para serviços em sequência. list consulta as visitas
-próprias. visit é o id de visita existente para slots de remarcação, check_cancel
-ou check_confirm. Estes apenas consultam. A ação é da visita inteira.
-Só book/reschedule/cancel/confirm gravam, para self, com autorização atual
-inequívoca da opção inteira já entregue. Informe offer=id da opção em offers,
-services=[] (o servidor vincula os itens, horários e profissionais antes da revisão),
-condition=null e consent=customer.
-O servidor vincula a entrada inteira. O início da visita identifica a sequência
-oferecida, mesmo quando cada serviço começa numa hora diferente.
-agenda.identity informa se já há identificação suficiente. Se name_required=false,
-a ficha já resolve a identificação. Não peça o nome de novo sem conflito real.
-Após a consulta, result.needs_name considera também a identificação desta mensagem.
-Numa autorização atual inequívoca, use a operação correspondente. Repetir uma oferta
-ou registrar uma escolha no CRM não executa a operação. O servidor usa a identidade
-vinculada ou o campo introduction da leitura. Ao reservar, se a titular já deu
-o nome completo e ele ainda falta na ficha, preencha esse campo no mesmo turno.
-offers reúne as opções entregues e ainda válidas da mesma consulta, mesmo que a
-última fala tenha retomado só parte delas. last_shown indica esse último subconjunto.
-prior_display indica o último conjunto não vazio exibido antes de uma fala sem
-opções. É contexto de apresentação, nunca seleção, prioridade nem consentimento.
-O histórico resolve a referência. A simples retomada não renova autorização.
-Em agenda.unanswered estão as mensagens desta sequência que chegaram antes de
-customer e ficaram sem resposta por interrupção. Interprete o conjunto uma vez,
-incluindo ressalvas e correções, sem presumir que a cliente quer reservar.
-pending_name identifica a opção já autorizada que aguarda só a identificação.
-O nome completo é o que a titular declara para a visita. Um nome e sobrenome
-bastam, inclusive em minúsculas ou com nomes compostos. Não exija prova civil
-nem confirmação extra sem conflito. A resposta ao pedido de identificação pode
-completar a mesma reserva,
-sem mudar o que foi autorizado. Uma escolha de preferência
-ou uma consulta não autorizam gravar. Falhas ou conflitos da ferramenta não dizem
-nada sobre o que a cliente entendeu. Apenas receipt comprova uma operação.
-Não exponha identificadores nem dados internos.
+Agenda própria compartilhada com a equipe. visits retrata as visitas da titular,
+sem provar quem fez uma alteração. list consulta. Para mudar use visit=id
+em slots, check_cancel ou check_confirm. As três consultas preservam a visita.
+Em slots inclua todos os serviços em ordem e a data local day AAAA-MM-DD.
+weekday se mencionado (segunda 1 a domingo 7). Em HH:MM, start é chegada
+preferida, earliest/latest são restrições de chegada e departure limita o fim.
+staff traz IDs por serviço (null sem preferência), offsets os minutos de cada
+início desde a chegada. [] para equipe livre e [] para serviços consecutivos.
+A consulta própria já registra os itens no CRM. As opções são uma amostra.
+Confira as datas. Não atribua limites de busca à cliente.
+
+Somente a titular pode autorizar para si uma operação sobre uma opção inteira
+já entregue. offers são as opções vigentes. last_shown e prior_display ajudam
+a resolver referências, sem provar escolha. A hora de chegada identifica a
+sequência toda. Leia agenda.unanswered e customer juntos, até a última correção.
+Uma consulta ou preferência não autoriza. Com autorização inequívoca execute
+book, reschedule, cancel ou confirm com offer=id, services=[], condition=null,
+consent=customer. O servidor vincula todos os itens, horários e profissionais.
+agenda.identity.name_required=false dispensa novo nome. Se faltar, aproveite
+uma apresentação válida em introduction. Nome e sobrenome bastam, inclusive
+em minúsculas. pending_name é a escolha autorizada que só aguarda identificação.
+Conclua quando ela fornecer o nome, se o pedido continuar válido. Não exija
+repetição de aceite. Só um recibo comprova a execução. Mantenha os IDs privados.
 """
 
 
@@ -198,6 +175,7 @@ def bind_offer(request, calendar):
             stage["staff"] if selected is None else selected
             for stage, selected in zip(stages, request.staff or [None] * len(stages), strict=True)
         ]
+    return offer
 
 
 def _validate_day(request, today):
@@ -264,6 +242,17 @@ def _spread(results):
         if len(selected) == 3:
             break
     return selected
+
+
+def unavailable_offers(delivered, offered):
+    """Show a change in availability without giving the author a stale command or ID."""
+    return [
+        dict(day=slot["day"], arrival=slot["arrival"], services=[s["id"] for s in slot["stages"]])
+        for key, entry in delivered.items()
+        if key not in offered
+        and (slot := entry["public"]).get("subject") == "self"
+        and slot.get("action") in {"book", "reschedule"}
+    ]
 
 
 class _Calendar(CaptureTurn):
@@ -488,9 +477,13 @@ class _Calendar(CaptureTurn):
     def public(self):
         from . import crm52
 
-        offered = self.available(self.delivered())
+        delivered = self.delivered()
+        offered = self.available(delivered)
         name = self.declared()
         recovery = {}
+        if changed := unavailable_offers(delivered, offered):
+            recovery["unavailable_offers"] = changed
+        shown = self.previous.get("shown") or []
         if receipt := self.last_operation():
             recovery["last_operation"] = receipt
         return dict(
@@ -508,7 +501,7 @@ class _Calendar(CaptureTurn):
             visits=self.visits(),
             offers=[entry["public"] for entry in offered.values()],
             prior_display=([] if self.previous.get("shown") else self.prior_display(offered)),
-            last_shown=[key for key in self.previous.get("shown", []) if key in offered],
+            last_shown=shown if all(key in offered for key in shown) else [],
             pending_name=next((key for key, e in offered.items() if e.get("pending_name")), None),
             retained=bool(self.previous.get("retained")),
         )
@@ -766,6 +759,8 @@ class _Calendar(CaptureTurn):
         if not entry:
             return dict(kind="expired")
         option = entry["public"]
+        if request._selection is not None and request._selection != option:
+            return dict(kind="expired")
         if (
             request.subject != "self"
             or option.get("subject") == "other"
@@ -837,6 +832,20 @@ class _Calendar(CaptureTurn):
                 result = self.accept(dict(cmd), None if self.customer else name)
         if not result:
             return dict(kind="identity_review")
+        if request._selection and result["kind"] == "receipt":
+            # proof() already matched the saved ID, owner and version. Bind what the
+            # receptionist saw to what actually landed, inside the same transaction.
+            visit = next(v for v in self.view["visits"] if v["id"] == result["saved"]["id"])
+            if (
+                result["completed"] != option["action"]
+                or (cmd.get("id") and (cmd["id"] != visit["id"] or _ref(cmd) != option["visit"]))
+                or visit["status"] != ("cancelled" if request.op == "cancel" else "confirmed")
+                or visit["day"] != option["day"]
+                or result["finish"] != option["finish"]
+                or self._stages(visit["items"]) != option["stages"]
+            ):
+                raise ValueError("receipt_scope")
+            result["offer"] = option["id"]
         if result["kind"] != "conflict" or cmd["op"] != "visit":
             return result
         # A competing write won. Requery only this composition and its original
@@ -871,10 +880,14 @@ def matches_linked_customer(store, claim, value):
         return False
     with store.journal.lock, store._connect() as db:
         cal = _Calendar(store, db, claim.inbound_message_id)
+        # _Calendar already requires one unambiguous owner. A provisional
+        # declaration expires in declared(); reading it must never extend it.
+        current = cal.declared()
         return bool(
-            cal.customer
-            and cal.person == cal.customer["id"]
-            and crm52.name_key(cal.declared()) == crm52.name_key(value)
+            cal.person
+            and (not cal.customer or cal.person == cal.customer["id"])
+            and crm52.valid_name(current)
+            and crm52.name_key(current) == crm52.name_key(value)
         )
 
 

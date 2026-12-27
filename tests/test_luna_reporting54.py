@@ -93,3 +93,21 @@ def test_question_scope_is_explicit_in_the_author_contract_only_with_a_team(conn
     _, calls = run(plan, vote("customer"), intake=connected)
     events = calls["generation"]["text"]["format"]["schema"]["properties"]["events"]
     assert ("consultation" in events.get("description", "")) == connected
+
+
+@pytest.mark.parametrize("catalog", [True, False])
+def test_technical_review_requires_a_published_service_in_both_model_contexts(catalog):
+    reply = "O que você quer mudar no cabelo?"
+    row, calls = run(
+        reading(reply, intake=None),
+        vote("customer"),
+        intake=True,
+        message="Vocês têm outro tratamento?",
+        **({} if catalog else {"facts": {}}),
+    )
+    assert row["final"] == reply and not row.get("consultation")
+    for stage in ("generation", "audit"):
+        capability = data(calls[stage])["capabilities"]
+        assert capability["can_request_technical_review"] is catalog
+        assert capability["technical_review_scope"] == ("published_service" if catalog else None)
+        assert ("service:ID" in calls[stage]["instructions"]) is catalog

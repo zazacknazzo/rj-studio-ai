@@ -33,6 +33,21 @@ from rj_studio_ai.providers.openai_contract import (
 )
 
 
+def _transport_phase(error):
+    """Return a bounded label, never addresses, headers, payloads or exception text."""
+    if isinstance(error, (httpx.ConnectError, httpx.ConnectTimeout)):
+        return "connect"
+    if isinstance(error, httpx.PoolTimeout):
+        return "pool"
+    if isinstance(error, (httpx.WriteError, httpx.WriteTimeout)):
+        return "write"
+    if isinstance(error, (httpx.ReadError, httpx.ReadTimeout)):
+        return "read"
+    if isinstance(error, TimeoutError):
+        return "deadline"
+    return "transport"
+
+
 class OpenAIReplyGenerator:
     provider = "openai"
 
@@ -103,6 +118,7 @@ class OpenAIReplyGenerator:
         data = None
         usage = None
         error_code = None
+        phase = None
         error_type = GenerationFailure
         try:
             response = asyncio.run(self._request(payload, remaining_budget))
@@ -143,9 +159,11 @@ class OpenAIReplyGenerator:
                         },
                         allow_unverified_prose=context.response_mode == "llm",
                     )
-        except (TimeoutError, httpx.TimeoutException):
+        except (TimeoutError, httpx.TimeoutException) as exc:
+            phase = _transport_phase(exc)
             error_type, error_code = GenerationTimeout, "provider_timeout"
-        except httpx.HTTPError:
+        except httpx.HTTPError as exc:
+            phase = _transport_phase(exc)
             error_type, error_code = TransientGenerationError, "provider_connection"
         except UsageValidationError as error:
             error_code = error.code
@@ -169,7 +187,11 @@ class OpenAIReplyGenerator:
             incomplete_reason=incomplete_reason(data),
         )
         if error_code:
-            raise error_type(error_code, metric) from None
+            error = error_type(error_code, metric)
+            if phase:
+                error.transport_phase = phase
+                error.request_budget_ms = round(remaining_budget * 1000)
+            raise error from None
         if context is None:
             return decision, metric
         return GeneratedReply(decision=decision, metric=metric)

@@ -46,6 +46,41 @@ class Journey:
         return SimpleNamespace(context=pair.calls[0][1], row=row, state=state, proof=proof)
 
 
+def test_option_only_cannot_close_another_interest(tmp_path, monkeypatch):
+    root = tmp_path / "scope"
+    with client(root) as c:
+        d = setup(c, root)
+        j = Journey(d, monkeypatch)
+        intro = "Estou pensando em fazer pé e mão"
+        j.send(
+            intro,
+            "Pra qual dia você pensou?",
+            events=[event("query", intro, s) for s in FIRST],
+        )
+        (card,) = d.state()["queue"]["crm"]["customers"]
+        before = {lead["service"]: lead["stage"] for lead in card["leads"]}
+        assert before == {FOOT: "interest", HAND: "interest"}
+
+        # The author dropped a service from the CRM. The auditor only
+        # witnessed a change of selection. A separate reply is still possible.
+        request_text = "Amanhã. Pode ver só a mão pra eu comparar?"
+        j.pair.calls.clear()
+        j.pair.override = {2: vote("customer", decisions={"e0": "selection_only"})}
+        j.pair.plan = reading(
+            "Entendi.",
+            agenda=None,
+            events=[event("withdraw", request_text, FOOT), event("query", request_text, HAND)],
+        )
+        j.pair.reply = "Prefere de manhã ou à tarde?"
+        _, response = d.send(request_text, j.ref)
+        assert response == j.pair.reply
+        row = trace(d)[-1][0]
+        assert row["effects_denied"] and row["status"] == "approved"
+        (after,) = d.state()["queue"]["crm"]["customers"]
+        assert {lead["service"]: lead["stage"] for lead in after["leads"]} == before
+        assert not d.agenda()["visits"]
+
+
 def test_c_compare_modify_choose_and_commit(tmp_path, monkeypatch):
     root = tmp_path / "compare"
     with client(root) as c:

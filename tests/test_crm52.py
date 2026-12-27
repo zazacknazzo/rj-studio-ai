@@ -154,6 +154,18 @@ def test_subjects_and_authority(box):
     assert not box.callbacks()
 
 
+def test_companion_does_not_suspend_or_restore_the_owners_callback(box):
+    due = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+    box.turn("Me chama depois pelo corte", change("callback", "cut", when=due))
+    assert box.callbacks() == [due]
+    box.turn("A minha irmã não quer receber mensagem.", change("refuse", subject="other"))
+    assert box.callbacks() == [due]
+    box.turn("Pode me deixar que eu mesma falo com vocês.", change("refuse"))
+    assert not box.callbacks()
+    box.turn("Ela prefere falar direto com vocês.", change("refuse", subject="other"))
+    assert not box.callbacks()
+
+
 def test_false_or_stale_consent_and_replay(box):
     due = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
     event = change("callback", "cut", when=due)

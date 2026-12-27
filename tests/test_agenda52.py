@@ -656,6 +656,10 @@ def test_repeated_availability_expires_and_rechecks_occupation(tmp_path, exchang
             assert not current_delivery(db, again.inbound)
         fresh = exchange(d, "Ainda tem?", offer.ref, reply="Vou consultar de novo.")
         assert not fresh.context["offers"]
+        assert fresh.context["unavailable_offers"] == [
+            dict(day=day, arrival="14:00", services=SERVICES)
+        ]
+        assert not fresh.context["last_shown"]
         assert len(d.agenda()["visits"]) == 1
 
 

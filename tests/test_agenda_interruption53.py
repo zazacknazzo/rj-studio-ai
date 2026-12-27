@@ -69,7 +69,13 @@ class Pair:
             decisions = w["text"]["format"]["schema"]["properties"].get("decisions")
             if decisions and "decisions" not in response:
                 response = dict(
-                    response, decisions={k: "customer_decision" for k in decisions["required"]}
+                    response,
+                    decisions={
+                        k: "end_interest"
+                        if "end_interest" in decisions["properties"][k]["enum"]
+                        else "customer_decision"
+                        for k in decisions["required"]
+                    },
                 )
             return provider.response(json.dumps(response))
 
