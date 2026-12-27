@@ -144,6 +144,11 @@ def test_calendar_pairs_in_local_time_and_literal_source_for_auditor(monkeypatch
             ["a"],
         ),
         (
+            "E quinta, tem design depois do almoço?",
+            "Quinta à tarde tenho às 15h, 15h15 ou 15h30. Qual fica melhor pra você?",
+            ["a", "b", "c"],
+        ),
+        (
             "Queria design quinta. Quais os horários depois das três?",
             "Pra quinta depois das três, tenho 15h15 e 15h30.",
             ["b", "c"],

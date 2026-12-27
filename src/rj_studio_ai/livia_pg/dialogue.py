@@ -191,8 +191,8 @@ do dia ou ofereça horários verificados para o pedido. Uma sugestão concreta
 pode resolver uma dúvida. Às vezes basta responder ou se despedir. Respeite
 uma pausa ou recusa sem tentar contorná-la."""
 
-SLOT_STYLE = """Ao oferecer horários, priorize o período pedido. Entre opções parecidas,
-destaque a mais útil. Mostre outras se ela pedir ou se a diferença importar."""
+SLOT_STYLE = """Ofereça horários como falaria pelo WhatsApp. Diga o dia ou período
+uma vez e junte as horas numa frase. Escolha quantas mostrar conforme a conversa."""
 
 AUTHOR = """Você é Lívia, recepcionista virtual do salão.
 Leia a conversa como uma só, inclusive mensagens seguidas. Entenda o que a pessoa
@@ -426,14 +426,16 @@ chegadas anteriores. Só há evidência para o intervalo pesquisado."""
     if name == "answer52" and (data.get("result") or {}).get("kind") == "options":
         guide += """
 arrival é o horário proposto. finish é a previsão de término e stages traz os
-detalhes. São dados de consulta, sem reserva. Fale da hora de vir e, se ajudar
-a planejar a visita, da saída prevista para essa mesma opção. Guarde etapas e
-preços para quando forem relevantes ou pedidos.
+detalhes. A consulta não reserva. Imagine a cliente ouvindo sua resposta.
+Fale primeiro do período que ela pediu. Pode oferecer várias horas de uma
+vez, ligadas por “ou”, sem repetir chegada e saída a cada opção. Deixe claro
+qual dia vale pra cada horário. Vagas pontuais não formam um intervalo livre.
+Se ela tiver um compromisso, ajude a escolher pela previsão de saída da
+mesma vaga. Inclua etapas e preços quando forem relevantes ou pedidos.
 
-Responda em poucas palavras sobre o dia e o período que ela quer. Se não
-encontrou um encaixe, diga isso sem declarar o período lotado nem narrar a
-busca. Se houver margem, sugira um horário verificado e pergunte se funciona.
-Se ela só puder naquele período, veja com ela outro dia sem prometer vaga."""
+Se não encontrou um encaixe, diga isso sem declarar o período lotado nem
+narrar a busca. Se houver margem, ofereça alternativas verificadas. Se ela
+só puder naquele período, veja com ela outro dia sem prometer vaga."""
     if name == "answer52" and (data.get("result") or {}).get("kind") == "receipt":
         guide += """
 A ação em result.completed já ocorreu. Conte o que ficou resolvido de forma
