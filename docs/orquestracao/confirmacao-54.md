@@ -1,5 +1,13 @@
 # Confirmação de uma escolha já entregue · #54
 
+## Resultado das integrações · 27/12/2026
+
+Todas as verificações passaram na [base da R03, c264d73](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52049814670) e na [revisão dcae61d do PR #59](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52050219227). Cada uma teve 1.343 aprovações no trabalho de Agenda e PostgreSQL sem exclusões, 3.849 no trabalho offline com 95 exclusões de ambiente, além do canal e do ensaio de recuperação. As contagens se sobrepõem. Não somar as baterias.
+
+A consulta condicionada deixou dois interesses antes da confirmação. A visita gravada em seguida registrou os três serviços e a consulta direta ao banco retornou três vínculos. A prova de concorrência verificou que a profissional estava bloqueada no dia da opção auditada. Sem visita, recibo ou confirmação indevida nessa disputa. A causa histórica da falha de 63ab4ec permanece indeterminada.
+
+**Aguardando o resultado real da R03 na [#60](https://github.com/zazacknazzo/rj-studio-ai/issues/60).** Essas integrações simulam as respostas dos modelos. Não comprovam a naturalidade nem autorizam abrir o canal. A evidência mais recente disponível com os dois Lunas continua sendo a R02 interrompida. O operador já recebeu o protocolo. Conferir os registros privados e a issue antes de retomar. Proibido repetir rodada iniciada.
+
 ## R02 encerrada por integridade · R03 de desenvolvimento · 27/12/2026
 
 A [R02](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8110567307) parou na primeira de dez jornadas. Duas respostas, uma visita, três serviços, um recibo e dois vínculos na ficha. O terceiro serviço estava condicionado a um horário de saída. O CRM preservou a condição na consulta. Ao gravar a reserva, só ligava à visita as oportunidades já abertas. A evidência privada da R02 inclui o resultado da reconciliação e a ficha retornada pela API. O laboratório ainda não lia diretamente a tabela de oportunidades.
