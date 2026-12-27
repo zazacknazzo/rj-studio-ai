@@ -890,6 +890,7 @@ def reconcile(store, db, inbound, row):
 def _accessory_only(events, vote, proof, row):
     kinds = {e.kind for e in events}
     claims = vote.get("claims", [])
+    source = "conditional" if proof.get("offer") and row.get("receipt_reported") else "result"
     return (
         "preference" in kinds
         and kinds <= {"preference", "introduction", "query", "interest", "choose"}
@@ -899,7 +900,7 @@ def _accessory_only(events, vote, proof, row):
         and proof.get("saved")
         and vote.get("contact") is True
         and claims
-        and all(c["category"] == "operation" and c["references"] == ["result"] for c in claims)
+        and all(c["category"] == "operation" and c["references"] == [source] for c in claims)
     )
 
 

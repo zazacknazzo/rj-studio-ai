@@ -53,6 +53,7 @@ def _continuable(entry, events):
 class Request(BaseModel):
     # Only the reviewed server plan can carry this binding. Never part of the wire.
     _identity: tuple[str, str | None, str, datetime] | None = PrivateAttr(default=None)
+    _selection: dict | None = PrivateAttr(default=None)
     model_config = ConfigDict(strict=True, extra="forbid")
 
     op: Literal[
@@ -198,6 +199,7 @@ def bind_offer(request, calendar):
             stage["staff"] if selected is None else selected
             for stage, selected in zip(stages, request.staff or [None] * len(stages), strict=True)
         ]
+    return offer
 
 
 def _validate_day(request, today):
@@ -766,6 +768,8 @@ class _Calendar(CaptureTurn):
         if not entry:
             return dict(kind="expired")
         option = entry["public"]
+        if request._selection is not None and request._selection != option:
+            return dict(kind="expired")
         if (
             request.subject != "self"
             or option.get("subject") == "other"
@@ -837,6 +841,20 @@ class _Calendar(CaptureTurn):
                 result = self.accept(dict(cmd), None if self.customer else name)
         if not result:
             return dict(kind="identity_review")
+        if request._selection and result["kind"] == "receipt":
+            # proof() already matched the saved ID, owner and version. Bind what the
+            # receptionist saw to what actually landed, inside the same transaction.
+            visit = next(v for v in self.view["visits"] if v["id"] == result["saved"]["id"])
+            if (
+                result["completed"] != option["action"]
+                or (cmd.get("id") and (cmd["id"] != visit["id"] or _ref(cmd) != option["visit"]))
+                or visit["status"] != ("cancelled" if request.op == "cancel" else "confirmed")
+                or visit["day"] != option["day"]
+                or result["finish"] != option["finish"]
+                or self._stages(visit["items"]) != option["stages"]
+            ):
+                raise ValueError("receipt_scope")
+            result["offer"] = option["id"]
         if result["kind"] != "conflict" or cmd["op"] != "visit":
             return result
         # A competing write won. Requery only this composition and its original

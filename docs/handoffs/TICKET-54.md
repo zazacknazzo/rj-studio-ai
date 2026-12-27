@@ -1,5 +1,28 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## Experimento isolado de orquestração · 26/12/2026
+
+Branch exclusiva `codex/livia-54-confirmacao-2-lunas` sobre o CP22
+`309e3e3b84b3e5d8aa9b042b9415bac815389269`, independente do executor do #58.
+[ADR proposta](../decisions/0053-confirmacao-com-recibo.md). Reproduzido o
+fluxo de quatro chamadas na base. O mesmo pedido, com texto já preparado
+e auditado, exige duas na proposta. O simulador falha se houver uma terceira.
+Quinze casos focados passaram. Na seleção local, 849 passaram e 318 dependem
+de ambiente. Ruff passou. A CI deve confirmar PostgreSQL e Worker isolados.
+
+Reprodução sem rede a partir de ambiente preparado
+
+```sh
+python -m pytest -q tests/test_luna_conditional54.py
+bash scripts/ci_agenda.sh "$(command -v python)"
+```
+
+Para o segundo comando, usar somente PostgreSQL descartável com pgvector,
+LIVIA_PG_PORT definido e Worker local, como na CI. Não usar a instalação
+pessoal. Pendente medir quantas vezes os Lunas reais usam a rota, a correção
+das ações e a naturalidade. Sem verba nova autorizada, sem abrir amostra
+independente e sem religar o WhatsApp. Nenhum efeito sobre o Salon Soft.
+
 [Ordem](https://github.com/zazacknazzo/rj-studio-ai/issues/54) ·
 [Especificação e D34 na main conferida](https://github.com/zazacknazzo/rj-studio-ai/blob/04cdfcd97a6558a2f660b5f506251438dee3879d/docs/orquestracao/producao-agenda-whatsapp.md).
 Origem https://github.com/zazacknazzo/rj-studio-ai.git. Branch dedicada

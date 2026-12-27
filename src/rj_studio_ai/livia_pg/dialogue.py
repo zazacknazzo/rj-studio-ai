@@ -221,8 +221,11 @@ que cada opção inclui e nas condições do salão. Evite insistir após uma re
 Não transfira condições de um serviço a outro. Diferencie informação do salão de
 sugestão sua, avaliação necessária de avaliação agendável e consulta de encaminhamento.
 Os preços do salão estão em centavos. Use R$ para valores na resposta.
-Se precisar do cálculo ou de uma ferramenta, deixe message vazia. Você continuará
-com o resultado. Se já tem os fatos, escreva a fala completa em message.
+Se já tem os fatos, escreva a fala completa em message. Em book, reschedule,
+cancel ou confirm de uma opção entregue com identificação suficiente, escreva
+agora como contaria o sucesso à cliente, com shown vazio. A fala só sai se
+a agenda gravar aquela operação exata. Se faltam dados ou precisa consultar
+uma ferramenta para compor a resposta, deixe message vazia e aguarde o resultado.
 Somente a conversa natural deve chegar à cliente, sem metadados."""
 EXTERNAL = """Você não vê a agenda externa. A recepção humana confere pedidos.
 Você pode explicar esse processo, esclarecer dúvidas e coletar o que ainda faltar.
@@ -368,7 +371,7 @@ def project_delivery(data):
 
 
 def wire(name, model, guide, data, turns=()):
-    if name == "answer52" or (name == "audit52" and data.get("phase") == "reply"):
+    if name == "answer52" or (name == "audit52" and data.get("phase") in {"reply", "conditional"}):
         data = project_delivery(data)
         if "before_send" in data:
             guide += """
@@ -505,7 +508,7 @@ Confira no contexto se é uma apresentação da própria titular, inclusive
 quando apenas responde ao pedido do nome. Não exija que já conste da ficha.
 A coincidência textual não prova titularidade nem intenção de agendar."""
         if (
-            data.get("phase") == "plan"
+            data.get("phase") in {"plan", "conditional"}
             and (data.get("reading", {}).get("agenda") or {}).get("op") in agenda52.WRITES
         ):
             request_data = data["reading"]["agenda"]
@@ -588,7 +591,7 @@ Uma pergunta sobre o que a empresa faz não é ordem para acionar a equipe. Auto
 não permite alegar que alguém já a recebeu, examinou ou respondeu."""
         else:
             schema["properties"].pop("consultation_authorized")
-        if data.get("phase") == "reply":
+        if data.get("phase") in {"reply", "conditional"}:
             schema["properties"]["booking_claim"].pop("default", None)
             schema["properties"]["unverified_money"].pop("default", None)
             payload["instructions"] += """
@@ -604,6 +607,14 @@ unverified_money indica que a fala promete um valor monetário sem prova,
 inclusive implícito, gratuito ou sem unidade monetária verificável.
 O cálculo automático mede apenas importâncias com unidade em reais.
 Considere quantidades, horários e condições pelo significado, sem presumir preços."""
+            if data.get("phase") == "conditional":
+                payload["instructions"] += """
+Em phase=conditional confira juntos a autorização atual da operação e o texto
+para depois do sucesso. conditional é a opção entregue. A fala só sairá com
+recibo exato dessa operação. Para este efeito, em vez de exigir result antecipado,
+use operation com referência conditional e booking_claim igual à ação comunicada.
+Confira todos os fatos da proposta. Vete se o compromisso divergir do pedido
+ou da opção, ou se a fala não comunicar a operação. O estilo cabe à recepcionista."""
         else:
             schema["properties"].pop("booking_claim")
             schema["properties"].pop("unverified_money")
@@ -707,7 +718,7 @@ use unclear. Vete efeitos sem respaldo, sem julgar a estratégia de venda."""
         sequence = (data.get("agenda") or {}).get("unanswered")
         if (
             sequence
-            and data.get("phase") == "plan"
+            and data.get("phase") in {"plan", "conditional"}
             and ((data["reading"].get("agenda") or {}).get("op") in agenda52.WRITES)
         ):
             parts = [*sequence, "customer"]
@@ -883,6 +894,9 @@ def operational_error(vote, data):
     result = data.get("result") or {}
     prior = (data.get("agenda") or {}).get("offers", [])
     shown = data["proposal"]["shown"]
+    selected = data.get("conditional")
+    if selected and vote.get("booking_claim") != selected["action"]:
+        return "Confira a ação comunicada para a opção escolhida."
     if claimed := vote.get("booking_claim"):
         proofs = {
             ref
@@ -893,7 +907,8 @@ def operational_error(vote, data):
         last = (data.get("agenda") or {}).get("last_operation") or {}
         request = (data.get("reading") or {}).get("agenda") or {}
         if data.get("effects_denied") or not (
-            (
+            (selected and "conditional" in proofs and selected["id"] == request.get("offer"))
+            or (
                 "result" in proofs
                 and result.get("kind") == "receipt"
                 and result.get("completed") == claimed
@@ -910,6 +925,8 @@ def operational_error(vote, data):
     for claim in vote["claims"]:
         refs = claim["references"]
         kind = claim["category"]
+        if selected and kind in {"no_booking", "no_effect"}:
+            return "Confira o efeito da operação proposta."
         if (
             kind == "no_booking"
             and result.get("kind") == "receipt"
@@ -927,7 +944,8 @@ def operational_error(vote, data):
         ):
             return "Uma operação ocorreu neste turno. Confira o comprovante."
         if kind == "operation" and not (
-            ("consultation" in refs and data.get("consultation"))
+            ("conditional" in refs and selected)
+            or ("consultation" in refs and data.get("consultation"))
             or ("withdraw_consultation" in refs and data.get("withdraw_consultation"))
             or (
                 "agenda" in refs
@@ -1535,7 +1553,7 @@ def bind_selection(plan, context, message):
         request.consent = message
     request.services = expand(request.services, choices)
     if job and job.op in agenda52.WRITES and job.offer:
-        agenda52.bind_offer(job, context["agenda"])
+        return agenda52.bind_offer(job, context["agenda"])
     if not job or job.op != "slots" or job.subject != "self" or job.condition is not None:
         return
     agenda52.validate_scope(plan.events, "book", job.services)
@@ -1954,7 +1972,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             row["identity_source"] = (
                 "current" if plan.introduction.value_source == "customer" else "history"
             )
-        bind_selection(plan, context, message)
+        selection = bind_selection(plan, context, message)
         if any(e.kind == "check_request" for e in plan.events):
             raise ValueError("duplicate_order_source")
         check = getattr(plan, "intake", None)
@@ -2140,14 +2158,26 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         answer = Answer(message=plan.message, shown=plan.shown)
         for stage in ("audit", "reaudit"):
             planning = stage == "audit" and continuation
-            proposal = None if planning else answer.model_dump()
+            selected = (
+                selection
+                if planning
+                and write
+                and answer.message.strip()
+                and not answer.shown
+                and not unavailable
+                else None
+            )
+            proposal = None if planning and not selected else answer.model_dump()
             audit_data = dict(
                 data,
                 **refs,
                 customer=message,
-                phase="plan" if planning else "reply",
+                phase="conditional" if selected else "plan" if planning else "reply",
                 proposal=proposal,
             )
+            if selected:
+                audit_data["conditional"] = selected
+                bound.pop("message", None)
             audit_data.pop("reading", None)
             audit_data["reading"] = {
                 k: v for k, v in bound.items() if k not in ("message", "shown")
@@ -2217,8 +2247,32 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             )
             if incomplete:
                 issue = "A autorização precisa considerar toda a sequência sem resposta."
+            if (
+                (not planning or selected)
+                and not incomplete
+                and vote["approved"]
+                and not (blocked_question or blocked_name or disputed)
+            ):
+                # A calculation is a tool result. Only a price actually communicated
+                # can become a quote. An unused calculation must not force repetition.
+                spoken = commercial_amounts(amounts(answer.message), vote, prices)
+                proven = price_proof(vote, context, prices, spoken)
+                checked = dict(
+                    audit_data, prices=proven, spoken_amounts=spoken, calculations=prices
+                )
+                issue = operational_error(vote, checked) or price_error(
+                    answer.message, proven, used, vote, checked
+                )
+                if unavailable and vote["refusals_respected"] is not True:
+                    issue = "A fala não comprovou que respeita a recusa da ferramenta de ficha."
+                if order and vote.get("order_matches") is not True:
+                    row.update(status="review", validation="external_scope_unverified")
+                    break
+                if not answer.message.strip() or len(answer.message) > 4000:
+                    issue = "Fala vazia ou acima do limite do canal."
             denied = (
                 incomplete
+                or (bool(selected) and bool(issue))
                 or bool(disputed)
                 or blocked_name
                 or blocked_question
@@ -2276,97 +2330,13 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 data.pop("field_updates", None)
                 data.pop("field_removals", None)
                 issue = "Nenhum efeito autorizado. Responda sem agir. " + (issue or "")
-            if (
-                not planning
-                and vote["approved"]
-                and not (blocked_question or blocked_name or disputed)
-            ):
-                # A calculation is a tool result. Only a price actually communicated
-                # can become a quote. An unused calculation must not force repetition.
-                spoken = commercial_amounts(amounts(answer.message), vote, prices)
-                proven = price_proof(vote, context, prices, spoken)
-                checked = dict(
-                    audit_data, prices=proven, spoken_amounts=spoken, calculations=prices
-                )
-                issue = operational_error(vote, checked) or price_error(
-                    answer.message, proven, used, vote, checked
-                )
-                if unavailable and vote["refusals_respected"] is not True:
-                    issue = "A fala não comprovou que respeita a recusa da ferramenta de ficha."
-                if order and vote.get("order_matches") is not True:
-                    row.update(status="review", validation="external_scope_unverified")
-                    break
-                if not answer.message.strip() or len(answer.message) > 4000:
-                    issue = "Fala vazia ou acima do limite do canal."
-                if not issue:
-                    if (answer.shown and not tools) or (
-                        tools
-                        and (data.get("result") or {}).get("kind") != "receipt"
-                        and not tools.run(
-                            agenda52.carry,
-                            tools.current,
-                            answer.shown,
-                            context["agenda"] if "agenda" in used else None,
-                            plan.events,
-                            (vote["booking_claim"], answer.message)
-                            if vote.get("booking_claim")
-                            else None,
-                        )
-                    ):
-                        row.update(
-                            status="review", validation="offer_not_current", shown=answer.shown
-                        )
-                        break
-                    row.update(status="approved", final=answer.message, shown=answer.shown)
-                    if (data.get("result") or {}).get("kind") == "receipt":
-                        row["receipt_reported"] = any(
-                            c["category"] == "operation" and "result" in c["references"]
-                            for c in vote["claims"]
-                        )
-                    if not row.get("effects_denied"):
-                        if identity:
-                            row["verified_introduction"] = identity
-                        if any(e.kind == "callback" for e in plan.events):
-                            row["callback_plan"] = callback_plan
-                        if question:
-                            row["consultation"] = question
-                        if withdrawal:
-                            row["withdraw_consultation"] = withdrawal
-                        if fields or removals:
-                            row["field_updates"] = fields | dict.fromkeys(removals)
-                    roles = (vote.get("budget") or {}).get("roles")
-                    if (
-                        proven
-                        and (not roles or "price" in roles)
-                        and not row.get("effects_denied")
-                        and not row.get("consultation_only")
-                    ):
-                        row["evidence"]["prices"] = proven
-                        fresh = [g for g in proven if "historical_reference" not in g]
-                        if fresh:
-                            row["quote"] = _quote_rows(fresh, context)
-                            row["quoted_for"] = plan.quote_subject
-                    if order:
-                        row["appointment"] = order
-                    break
-            if stage == "reaudit":
-                if (
-                    question
-                    and not (job or order or fields or removals or withdrawal)
-                    and not row.get("effects_denied")
-                    and team_review.independent(plan.events, row)
-                ):
-                    # Only a twice-verified, internal question can survive a
-                    # rejected reply. The CRM rechecks the batch before writing.
-                    row["internal_question"] = question
-                row.update(status="review", validation=issue)
-                break
-            if write:
-                # Reserve space for the largest legal receipt and leave time for both
-                # remaining calls before crossing the irreversible boundary.
-                next_wire = wire("answer52", Answer, CONTINUE, dict(data, voice=voice), turns)
-                if len(json.dumps(next_wire, ensure_ascii=False).encode()) + 6000 > 32768:
-                    raise GenerationFailure("context_limit")
+            if planning and write:
+                job._selection = selected
+                if not selected:
+                    # A reply dependent on the result still needs room for its receipt.
+                    next_wire = wire("answer52", Answer, CONTINUE, dict(data, voice=voice), turns)
+                    if len(json.dumps(next_wire, ensure_ascii=False).encode()) + 6000 > 32768:
+                        raise GenerationFailure("context_limit")
                 if identity:
                     job._identity = (
                         identity["name"],
@@ -2381,6 +2351,14 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 data.pop("identity_reference", None)
                 data["result"] = {k: v for k, v in proof.items() if k != "saved"}
                 if proof["kind"] == "receipt":
+                    if selected and (
+                        proof.get("offer") != selected["id"]
+                        or proof.get("completed") != job.op
+                        or not (proof.get("saved") or {}).get("id")
+                        or not proof["saved"].get("version")
+                    ):
+                        row.update(status="review", validation="receipt_scope")
+                        break
                     if not prices and (confirmed := transfer_price(proof, context)):
                         data["prices"] = prices = confirmed
                         row["evidence"]["prices"] = prices
@@ -2405,6 +2383,73 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                     # would approve a message with no operation claims.
                     row.update(status="review", handoff=True, validation="identity_review")
                     break
+            if (
+                (not planning or (selected and (data.get("result") or {}).get("kind") == "receipt"))
+                and vote["approved"]
+                and not denied
+                and not issue
+            ):
+                if (answer.shown and not tools) or (
+                    tools
+                    and (data.get("result") or {}).get("kind") != "receipt"
+                    and not tools.run(
+                        agenda52.carry,
+                        tools.current,
+                        answer.shown,
+                        context["agenda"] if "agenda" in used else None,
+                        plan.events,
+                        (vote["booking_claim"], answer.message)
+                        if vote.get("booking_claim")
+                        else None,
+                    )
+                ):
+                    row.update(status="review", validation="offer_not_current", shown=answer.shown)
+                    break
+                row.update(status="approved", final=answer.message, shown=answer.shown)
+                if (data.get("result") or {}).get("kind") == "receipt":
+                    row["receipt_reported"] = any(
+                        c["category"] == "operation"
+                        and ("conditional" if selected else "result") in c["references"]
+                        for c in vote["claims"]
+                    )
+                if not row.get("effects_denied"):
+                    if identity:
+                        row["verified_introduction"] = identity
+                    if any(e.kind == "callback" for e in plan.events):
+                        row["callback_plan"] = callback_plan
+                    if question:
+                        row["consultation"] = question
+                    if withdrawal:
+                        row["withdraw_consultation"] = withdrawal
+                    if fields or removals:
+                        row["field_updates"] = fields | dict.fromkeys(removals)
+                roles = (vote.get("budget") or {}).get("roles")
+                if (
+                    proven
+                    and (not roles or "price" in roles)
+                    and not row.get("effects_denied")
+                    and not row.get("consultation_only")
+                ):
+                    row["evidence"]["prices"] = proven
+                    fresh = [g for g in proven if "historical_reference" not in g]
+                    if fresh:
+                        row["quote"] = _quote_rows(fresh, context)
+                        row["quoted_for"] = plan.quote_subject
+                if order:
+                    row["appointment"] = order
+                break
+            if stage == "reaudit":
+                if (
+                    question
+                    and not (job or order or fields or removals or withdrawal)
+                    and not row.get("effects_denied")
+                    and team_review.independent(plan.events, row)
+                ):
+                    # Only a twice-verified, internal question can survive a
+                    # rejected reply. The CRM rechecks the batch before writing.
+                    row["internal_question"] = question
+                row.update(status="review", validation=issue)
+                break
             row["continuation"] = continuation
             recalculate = (
                 issue
@@ -2431,7 +2476,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                     data,
                     feedback=issue,
                     voice=voice,
-                    draft=plan.message if issue and not unavailable else None,
+                    draft=plan.message if issue and not unavailable and not selected else None,
                     **({"bind_offers": True} if binding else {}),
                 ),
                 turns,
