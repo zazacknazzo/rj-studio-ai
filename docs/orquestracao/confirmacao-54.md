@@ -1,5 +1,9 @@
 # Confirmação de uma escolha já entregue · #54
 
+## D47 · ordens distintas
+
+R05 de desenvolvimento autorizada uma vez no canal simulado, teto de 120 chamadas e R$ 12,54 de reserva sob o mesmo livro cumulativo da #60. Sem envio. Não reutilizar o nome da branch de outra tentativa. A versão pessoal pode ser aberta uma única vez pelo operador após a avaliação com nova cliente sintética, titular exclusivo, saldos e isolamento verificados conforme o procedimento. O titular aceitou CI e homologação pendentes e riscos de bloqueio e divergência de horário. Não estender a exceção.
+
 ## D46 · início e término
 
 **27/12/2026.** A D45 encerrou com três respostas entregues, nenhuma visita e nenhuma pendência. Retorno editorial do titular incorporado na [D46](atendimento.md#saída-só-a-pedido). [Revisão e provas locais](https://github.com/zazacknazzo/rj-studio-ai/blob/f98a12ae60f736293e3bd9e130fb3d08ee6a7667/docs/handoffs/TICKET-54.md). Conferência das instruções e da publicação v5 no painel instalado após transferência em pausa. A versão anterior intacta foi preservada para conferência de migração. Autoridade conciliada antes e depois. Nova persona fictícia vazia. Quatorze entradas sintéticas em pausa sem mudar contadores. Acesso externo ao painel e requisição sem assinatura recusados. Franquia, coexistência e lista individual confirmadas. Reabertura a pedido do titular para o saldo e prazo residuais, com [CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52140265801) ainda em andamento na preparação. Conferir experiência e encerramento em privado. Não supor adesão do modelo por testes simulados. Permanecem as limitações de interrupção, coerência e homologação. Não reutilizar a exceção.

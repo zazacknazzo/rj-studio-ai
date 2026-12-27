@@ -1,5 +1,7 @@
 # Canal, operação e riscos
 
+> **[D47 · continuidade e decisão comercial](atendimento.md#voz-e-decisão-comercial).** 27/12. O titular aprovou os sete pontos no [PR #62](https://github.com/zazacknazzo/rj-studio-ai/commit/7f13184f062dc52d44295c572bdda599c4936c91), uma R05 inédita da #60 com até 120 das 152 chamadas de desenvolvimento e uma janela pessoal isolada da nova versão, em exceção à D38, após a avaliação. Ordens independentes, sem renovação. B lacrada, 237 reservadas, sem merge, homologação ou produção.
+
 > **[D46 · saída só a pedido](atendimento.md#saída-só-a-pedido).** O titular rejeitou a enumeração de términos na D45. [PR #62](https://github.com/zazacknazzo/rj-studio-ai/pull/62) em [f98a12a](https://github.com/zazacknazzo/rj-studio-ai/commit/f98a12ae60f736293e3bd9e130fb3d08ee6a7667). O titular autorizou uma única troca de persona e versão na exceção pessoal, só no saldo e prazo restantes. [Reabertura verificada](confirmacao-54.md#d46--início-e-término). Sem autorização posterior, ampliação de público, rodada, merge ou produção.
 
 > **[D45 · teste pessoal de horários](confirmacao-54.md#d45--teste-pessoal-de-horários).** O titular autorizou uma única janela pessoal antecipada em 518e696, com limites e expiração próprios. Abertura verificada em ambiente fictício. A exceção à D38 admite CI em andamento. Conferir estado e encerramento em privado. Sem nova ativação, ampliação de público, rodada da #60, merge ou produção.

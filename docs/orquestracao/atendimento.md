@@ -1,5 +1,11 @@
 # Como avaliar a Lívia em uma conversa
 
+## Voz e decisão comercial
+
+D47. Mediação do orquestrador em 27/12 no PR #62. Menos instruções técnicas, ativadas segundo o contexto. O autor revê a própria fala onde há histórico, mantém a voz de uma recepcionista experiente e conduz a escolha sem orçamento automático ou pressão. Dois diálogos mais longos ilustram ritmo e continuidade. Na leitura, a decisão estruturada vem antes do texto, sem nova chamada ou veto linguístico. A saída só entra quando pedida. Mesma auditoria factual e de autorização. Redução de 49% nos caracteres de instrução de uma leitura simples, sem inferir redução equivalente de custo.
+
+Sétimo ponto em laboratório com dez diálogos inéditos, incluindo interrupção, desistência, objeção, conflito, orçamento e cancelamento. Avaliar turnos em sequência, oportunidade comercial, contexto, latência, falsos bloqueios e correspondência entre fala, CRM, Agenda e comprovantes. Não é avaliação independente.
+
 [Início](README.md) · [Decisões D11–D14, D28–D29, D33 e D39](decisoes.md) · [Serviços e Agenda](produto-v2.md) · [Canal](operacao.md)
 
 **O teste de qualidade é o diálogo que a cliente recebe, incluindo o próximo turno.** A pessoa precisa sentir que foi ouvida, obter uma resposta útil e conseguir avançar quando quiser. Uma resposta factual pode ser comercialmente ruim.
