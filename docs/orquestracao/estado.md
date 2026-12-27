@@ -1,5 +1,7 @@
 # Estado da Lívia em 27/12/2026
 
+> **27/12/2026 · [D43 · nova voz](confirmacao-54.md#d43--nova-voz).** [PR #62](https://github.com/zazacknazzo/rj-studio-ai/pull/62) em 417f0be sobre #59. Abertura pessoal antecipada verificada com nova persona fictícia, após encerrar D40. Conferir situação e expiração em privado. Sem reativação por este registro. D38 mantida para outras sessões. R01–R04 encerradas, B lacrada, produção suspensa e Salon Soft oficial.
+
 > **[D41 · retorno do titular](decisoes.md)**. Na segunda persona da [D40](confirmacao-54.md#d40-e-revisão-independente), a remarcação atualizou a visita original e preservou os dois vínculos no CRM. O titular quer manter esse fluxo e refinar a conversa. Produção continua suspensa.
 
 > **[D40 · reserva no teste pessoal](confirmacao-54.md#d40-e-revisão-independente).** Na segunda persona, uma visita confirmada, dois serviços vinculados à ficha e confirmação entregue. A retenção da primeira persona segue aberta. Conferir o encerramento em privado. Sem reativação implícita ou liberação de produção.
