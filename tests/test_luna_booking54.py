@@ -195,7 +195,15 @@ def test_signed_choice_then_lowercase_name(salon, tmp_path, monkeypatch, interru
 @pytest.mark.parametrize("known", [False, True])
 def test_signed_conditional_booking(salon, tmp_path, monkeypatch, withdraw, known):
     """Only release the audited confirmation after a single matching commit."""
-    lab = setup(salon, tmp_path, monkeypatch)
+    conditional_booking(salon, tmp_path, monkeypatch, withdraw, known)
+
+
+def test_return_answers_without_reusing_an_offer_from_before_takeover(salon, tmp_path, monkeypatch):
+    conditional_booking(salon, tmp_path, monkeypatch, False, False, returned=True)
+
+
+def conditional_booking(salon, tmp_path, monkeypatch, withdraw, known, *, returned=False):
+    lab = setup(salon, tmp_path, monkeypatch, operator_replies=returned)
     login(lab.operator, *(tmp_path / "owner/owner.txt").read_text().splitlines())
 
     def api(path):
@@ -254,6 +262,26 @@ def test_signed_conditional_booking(salon, tmp_path, monkeypatch, withdraw, know
     (initial,) = api("state")["queue"]["crm"]["customers"]
     assert initial["provisional"]
     assert (initial["name"] or "").casefold() == ("laís reis" if known else "")
+
+    if returned:
+        from test_owner_return50 import action, answer, chat
+
+        # The reviewed question is eligible again. An old slot is not a
+        # current booking capability after operator intervention.
+        action(lab, chat(lab), "take")
+        assert post(lab, A, "choice", choice) == 204
+        action(lab, chat(lab), "return", resume_pending=True)
+        resume.set()
+        reply = "Posso conferir de novo esse horário pra você?"
+        answer(lab, reply)
+        drain(lab, 2)
+        assert len(lab.calls) == 6 and not lab.answers
+        turn = lab.calls[4]["input"]
+        assert not json.loads(turn[0]["content"])["agenda"]["offers"]
+        assert turn[-1]["content"] == choice
+        assert [m["text"]["body"] for m in lab.sent] == [offered, reply]
+        assert receipts() == 0 and not api("agenda")["visits"]
+        return
 
     job = request("book", services=[], offer=offer["id"], consent="customer")
     del job["name"]

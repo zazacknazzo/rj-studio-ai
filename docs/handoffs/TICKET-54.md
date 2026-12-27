@@ -28,7 +28,15 @@ migração de uma base existente, reversão da transação, troca de mensagens
 durante sugestão, devolução com e sem pendência e limites por sessão.
 O primeiro teste novo de navegador falhou por executar o modelo simulado
 dentro do loop do Playwright. A fila agora é drenada após sair do navegador.
-A repetição passou. Reproduzir com as dependências do ensaio instaladas.
+A repetição passou. O ensaio de uma escolha feita durante a pausa mostrou
+que a oferta anterior perde a autoridade para efetivar uma visita. Manter
+essa proteção. A retomada permite responder e consultar a Agenda novamente.
+
+Passaram os 37 testes do Worker, uma seleção de 40 casos de atendimento,
+orçamento e Agenda e 8 casos focados após os ajustes finais, com sobreposição.
+O pytest geral direto no Mac exigiu repetir G0 com a barreira de rede e áudio
+com prlimit. Essas duas seleções passaram em Linux sem rede, 44 casos.
+Reproduzir com as dependências do ensaio instaladas.
 
     npm test --prefix infra/waha-authority
     LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia python -m pytest tests/test_owner_return50.py tests/test_owner_manual50.py tests/test_draft_budget54.py tests/test_connected_browser49.py tests/test_luna_owner54.py tests/test_luna_upgrade49.py tests/test_luna_assistance.py tests/test_luna_booking54.py
