@@ -56,16 +56,22 @@ def access(browser, c, width, email, inbox, issues):
     p.on("pageerror", lambda e: issues.append(str(e)))
     p.goto(ORIGIN)
     p.fill("#email", email)
+    expect(p.locator('[data-step="forgot"]')).to_have_text("Esqueci minha senha")
+    expect(p.locator('[data-step="reset"]')).to_have_text("Ativar meu convite")
     if email == ADMIN:
         p.tap('[data-step="forgot"]')
         p.tap("#auth .primary")
+        expect(p.get_by_label("Código de recuperação")).to_be_visible()
     else:
         p.tap('[data-step="reset"]')
+        expect(p.get_by_label("Código do convite")).to_be_visible()
     expect(p.locator("#code")).to_be_visible()
     password = secrets.token_urlsafe(26)
     p.fill("#code", inbox[email][0])
     p.fill("#password", password)
-    p.tap("#auth .primary")
+    with p.expect_response(ORIGIN + "/api/reset") as reset:
+        p.tap("#auth .primary")
+    assert reset.value.ok
     expect(p.locator("#auth h1")).to_have_text("Acesso da equipe")
     p.fill("#password", password)
     p.tap("#auth .primary")
@@ -101,7 +107,21 @@ def test_invitation_to_suspension(engine, width, isolated, delivered):  # noqa: 
             expect(a.locator(".admin-row p")).to_contain_text("Gerência")
             p.tap('[data-action="normal"]')
             expect(p.locator("#ag-date")).to_be_visible(timeout=24000)
+            p.tap("main [data-start-guide]")
+            expect(p.locator("#dialog-title")).to_have_text("Configurar a agenda")
+            p.check('.start-guide [value="catalog"]')
+            p.tap(".start-example summary")
+            expect(p.locator(".start-example small")).to_contain_text("Nada é salvo ou enviado")
+            p.tap(".start-guide .primary")
+            p.reload()
+            expect(p.locator("#ag-date")).to_be_visible(timeout=24000)
+            p.tap('[data-action="profile"]')
+            p.tap("dialog [data-start-guide]")
+            expect(p.locator('.start-guide [value="catalog"]')).to_be_checked()
+            expect(p.locator(".start-progress span")).to_have_text("1 de 4")
             assert p.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+            assert p.locator("dialog[open]").evaluate("d => d.scrollWidth === d.clientWidth")
+            p.tap(".start-guide .primary")
             a.tap("[data-edit]")
             a.uncheck('#user [name="active"]')
             a.tap("#user .primary")
@@ -109,6 +129,9 @@ def test_invitation_to_suspension(engine, width, isolated, delivered):  # noqa: 
             expect(a.locator(".admin-row .tag")).to_have_text("Revogado")
             expect(p.locator("#auth h1")).to_have_text("Acesso da equipe", timeout=15000)
             assert not p.locator("#ag-date").count()
+            assert not p.evaluate(
+                "Object.keys(sessionStorage).some(k=>k.startsWith('livia.guide.'))"
+            )
             assert not issues, issues
         finally:
             browser.close()

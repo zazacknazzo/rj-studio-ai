@@ -9,9 +9,11 @@ import {
   icon,
   modal,
   announce,
+  skeleton,
   explain,
   feedback,
 } from "./ui.js";
+import { guideButton, setGuideContext } from "./onboarding.js";
 
 function passwordField(title, fresh, optional = false) {
   return `<div class="password-field">
@@ -52,7 +54,7 @@ function prepareForm(form) {
           target.minLength === 12
             ? "Use de 12 a 128 caracteres."
             : "Digite sua senha.",
-        code: "Digite o código de recuperação.",
+        code: "Digite o código de acesso.",
         company: "Selecione a empresa desta pessoa.",
         limit: "Informe um número inteiro entre 1 e 10.000.",
       }[field];
@@ -90,9 +92,13 @@ export function login({mode: context, recovery, inbox, online}) {
     form.innerHTML = `
       <div>
         <h1>${setup ? "Configure seu autenticador" : "Verifique seu acesso"}</h1>
-        <p>${setup
-          ? "No aplicativo autenticador, adicione a conta Lívia com uma chave de configuração baseada em tempo. Use a chave abaixo apenas no seu aparelho."
-          : "Abra o aplicativo autenticador e digite o código de seis números da Agenda da Lívia."}</p>
+        ${setup
+          ? `<ol class="start-auth">
+              <li>No celular, abra o aplicativo autenticador e adicione uma conta chamada Lívia.</li>
+              <li>Escolha inserir a chave manualmente e use a chave abaixo. Selecione a opção baseada em tempo.</li>
+              <li>Digite aqui os seis números que aparecerem no aplicativo.</li>
+            </ol>`
+          : "<p>Abra a conta Lívia no aplicativo autenticador e digite os seis números exibidos.</p>"}
       </div>
       ${setup ? `<div class="factor-key"><small>Chave pessoal</small>
         <code>${safe(challenge.secret)}</code>
@@ -104,6 +110,7 @@ export function login({mode: context, recovery, inbox, online}) {
       <button type="button" data-back>Voltar para entrar</button>
       <small>Se perdeu o aparelho, procure quem administra seu acesso.</small>`;
     const input = form.elements.otp;
+    const submit = form.querySelector(".primary");
     form.querySelector("[data-back]").onclick = () => show("login");
     const title = form.querySelector("h1");
     title.tabIndex = -1;
@@ -112,6 +119,7 @@ export function login({mode: context, recovery, inbox, online}) {
       event.preventDefault();
       if (busy) return;
       busy = form.inert = true;
+      submit.textContent = "Verificando…";
       try {
         const result = await request("login", { ...credentials, otp: input.value });
         if (!result?.token) throw new Error();
@@ -124,27 +132,30 @@ export function login({mode: context, recovery, inbox, online}) {
           : explain(error));
       } finally {
         busy = form.inert = false;
+        submit.textContent = "Confirmar e entrar";
       }
     };
   }
-  function show(mode, message = "") {
+  function show(mode, message = "", invitation = false) {
     const reset = mode === "reset";
     const forgot = mode === "forgot";
     const signIn = mode === "login";
     const submit = signIn
       ? "Entrar"
       : reset
-        ? "Redefinir senha"
+        ? invitation ? "Criar senha" : "Redefinir senha"
         : "Solicitar código";
     document.title = submit + " · Lívia";
     main.innerHTML = `<form class="stack" id="auth" method="post">
       <div>
-        <h1>${signIn ? team ? "Acesso da equipe" : "Acesse sua conta" : reset ? "Crie uma nova senha" : "Recupere seu acesso"}</h1>
+        <h1>${signIn ? team ? "Acesso da equipe" : "Acesse sua conta" : invitation ? "Ativar meu convite" : reset ? "Crie uma nova senha" : "Recupere seu acesso"}</h1>
         <p>${
           signIn
             ? online
-              ? "Use o e-mail do convite. No primeiro acesso, tenha um aplicativo autenticador à mão."
+              ? "Entre com seu e-mail e sua senha. Se recebeu um convite, ative sua conta abaixo."
               : "Entre com o e-mail cadastrado pela sua equipe."
+            : invitation
+              ? "Use o código do convite enviado por e-mail. Ele vale por 15 minutos. Depois de criar a senha, entre para configurar o autenticador no celular."
             : mailbox
               ? forgot
                 ? "Informe o e-mail da sua conta para receber um código de uso único."
@@ -157,13 +168,14 @@ export function login({mode: context, recovery, inbox, online}) {
       </div>
       ${message ? `<p class="hint" role="status">${safe(message)}</p>` : ""}
       <label>E-mail<input name="email" id="email" type="email" value="${safe(email)}" maxlength="200" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
-      ${reset ? '<label>Código de recuperação<input id="code" name="code" maxlength="128" required autocomplete="one-time-code" autocapitalize="none" spellcheck="false"></label>' : ""}
+      ${reset ? `<label>${invitation ? "Código do convite" : "Código de recuperação"}<input id="code" name="code" maxlength="128" required autocomplete="one-time-code" autocapitalize="none" spellcheck="false"></label>` : ""}
       ${forgot ? "" : passwordField(reset ? "Nova senha" : "Senha", reset)}
       <p role="alert" class="error"></p>
       <button type="submit" class="primary">${submit}</button>
-      ${forgot || (online && signIn) ? '<button type="button" data-step="reset">Já tenho um código</button>' : ""}
+      ${online && signIn ? '<button type="button" data-step="reset" class="start-activate">Ativar meu convite</button>' : ""}
+      ${forgot ? '<button type="button" data-step="reset">Já tenho um código</button>' : ""}
       ${reset ? '<button type="button" data-step="forgot">Solicitar outro código</button>' : ""}
-      ${signIn && recovery === "disabled" ? '<small>Para recuperar o acesso, procure quem administra sua conta.</small>' : `<button type="button" data-step="${signIn ? "forgot" : "login"}">${signIn ? online ? "Primeiro acesso ou esqueci minha senha" : "Esqueci minha senha" : "Voltar para entrar"}</button>`}
+      ${signIn && recovery === "disabled" ? '<small>Para recuperar o acesso, procure quem administra sua conta.</small>' : `<button type="button" data-step="${signIn ? "forgot" : "login"}">${signIn ? "Esqueci minha senha" : "Voltar para entrar"}</button>`}
     </form>
     <aside class="access-art status">
       <div class="voice">${Array.from(
@@ -186,7 +198,7 @@ export function login({mode: context, recovery, inbox, online}) {
       button.onclick = () => {
         if (busy) return;
         email = form.elements.email.value;
-        show(button.dataset.step);
+        show(button.dataset.step, "", button.classList.contains("start-activate"));
       };
     });
     form.onsubmit = async (event) => {
@@ -197,13 +209,13 @@ export function login({mode: context, recovery, inbox, online}) {
       if (reset) data.code = data.code.trim();
       if (reset && !data.code) {
         form.elements.code.focus();
-        return feedback("Digite o código de recuperação.");
+        return feedback(invitation ? "Digite o código do convite." : "Digite o código de recuperação.");
       }
       action.textContent = signIn
         ? "Entrando…"
         : forgot
           ? "Solicitando código…"
-          : "Alterando senha…";
+          : invitation ? "Criando senha…" : "Alterando senha…";
       busy = true;
       form.inert = true;
       try {
@@ -216,6 +228,7 @@ export function login({mode: context, recovery, inbox, online}) {
         }
         if (!result?.ok) throw new Error();
         if (forgot) show("reset");
+        else if (invitation) show("login", "Senha criada. Entre com ela para configurar o autenticador.");
         else show("login", "Senha alterada. Entre com a nova senha.");
       } catch (error) {
         const invalid = ["400", "401", "422"].includes(error.message);
@@ -266,6 +279,7 @@ export function admin() {
   let busy = false;
   let seq = 0;
   function render() {
+    setGuideContext({ admin: true, online: data.online });
     if (data.online) {
       delete tabs.empresas;
       document.querySelector(".brand").href = "#usuarios";
@@ -278,6 +292,7 @@ export function admin() {
     const suspended = (company) => data.online && data.users.some(
       (user) => user.email === managers.get(company) && !user.active,
     );
+    const setup = data.online && data.companies.some((c) => !c.manager || suspended(c.key));
     document.title = tabs[key] + " · Administração · Lívia";
     nav.innerHTML = Object.entries(tabs)
       .map(
@@ -293,12 +308,15 @@ export function admin() {
       <p class="intro">${
         people
           ? data.online
-            ? "Convide pelo e-mail individual. Depois do primeiro acesso, defina a gerência. A gerência concede as permissões de cada agenda. Editar uma conta encerra suas sessões."
+            ? (setup
+                ? "Convide quem vai gerenciar a agenda com a permissão de Operação. Após o primeiro acesso, atualize a lista e defina a gerência."
+                : "Convide cada pessoa pelo e-mail individual. A gerência libera o acesso às agendas.") + " Editar uma conta encerra suas sessões."
             : names.size
             ? "Cada pessoa acessa uma empresa. Ao editar uma conta, você encerra as sessões dessa pessoa."
             : 'Antes de criar usuários, <a href="#empresas">cadastre uma empresa</a>.'
           : "A pausa e o limite desta tela valem apenas para as simulações. O atendimento pelo WhatsApp é gerenciado em Conexões."
       }</p>
+      ${setup ? guideButton() : ""}
       <div class="section-title"><h2>${rows.length} ${rows.length === 1 ? (people ? "conta" : "empresa") : people ? "contas" : "empresas"}</h2>
         <button data-action="refresh">Atualizar</button></div>
       <div class="panel admin">
@@ -538,7 +556,7 @@ export function admin() {
           modal(result.invited ? "Convite enviado" : "Convite não confirmado",
             `<p>${result.invited
               ? "Confira com a pessoa se o código chegou. Após o primeiro acesso, atualize a lista e revise as permissões."
-              : "A conta foi criada, mas o e-mail falhou. Confira o serviço de envio. Depois, peça à pessoa que solicite um código em Primeiro acesso."}</p>
+              : "A conta foi criada, mas o e-mail falhou. Confira o serviço de envio. Depois, peça à pessoa que solicite um código em Esqueci minha senha."}</p>
             <button class="primary" data-action="close" autofocus>Entendi</button>`);
         } else announce(people ? "Acesso salvo." : "Empresa salva.");
       } catch (error) {
@@ -566,6 +584,7 @@ export function admin() {
   }
   async function refresh(restoreFocus = false) {
     const id = ++seq;
+    if (!data) main.innerHTML = skeleton("Carregando contas…");
     main.inert = true;
     main.setAttribute("aria-busy", "true");
     const action = main.querySelector('[data-action="refresh"]');

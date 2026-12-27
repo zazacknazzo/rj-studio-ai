@@ -71,9 +71,14 @@ class Config(identity.Form):
         message["From"], message["To"] = self.smtp_from, email
         action = "convite da equipe" if invitation else "recuperação de senha"
         message["Subject"] = "Agenda da Lívia · " + action
+        steps = (
+            "escolha “Ativar meu convite”"
+            if invitation
+            else "escolha “Esqueci minha senha” e depois “Já tenho um código”"
+        )
         message.set_content(
             f"Seu código de uso único é\n\n{code}\n\n"
-            f"Acesse {self.origin} e escolha “Já tenho um código”. "
+            f"Acesse {self.origin} e {steps}. "
             "Ele vale por 15 minutos. Nunca compartilhe códigos ou senhas. "
             "Se não esperava este e-mail, ignore e avise a administração."
         )

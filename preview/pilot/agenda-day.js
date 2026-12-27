@@ -89,3 +89,27 @@ export function navigateGrid(event) {
   next?.focus({preventScroll: true});
   next?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
+
+// The booking rules allow a pause within a service. A block needs the whole
+// interval to be free, so use full items rather than the segmented grid.
+export function nextBlock(data, request) {
+  const { day, staff, start, end } = request;
+  const person = data.staff.find((p) => p.id === staff && p.block);
+  if (!person || day !== request.until || request.all || end - start >= 1440)
+    return;
+  const occupied = [
+    ...data.visits
+      .filter((v) => v.day === day && v.status !== "cancelled")
+      .flatMap((v) => v.items.filter((i) => i.staff === staff)),
+    ...data.blocks.filter((b) => b.staff === staff && b.day === day),
+    ...person.breaks,
+  ];
+  let begin = Math.max(start, person.start, day === data.today ? data.now : 0);
+  const length = end - start;
+  for (const slot of occupied.sort((a, b) => a.start - b.start)) {
+    if (slot.start >= begin + length) break;
+    begin = Math.max(begin, slot.end);
+  }
+  if (begin === start || begin + length > person.end) return;
+  return { start: time(begin), end: time(begin + length) };
+}

@@ -1,5 +1,7 @@
 import {
   main,
+  sessionFingerprint,
+  skeleton,
   request,
   safe as s,
   icon as i,
@@ -11,7 +13,7 @@ import {
 } from "./ui.js";
 import { editProfile, editField, editLead, linkProfile } from "./crm-forms.js";
 import { customerDetail, memoryAction } from "./care-profile.js";
-import { phone } from "./visit-summary.js";
+import { contactPhone as phone } from "./agenda-review.js";
 
 const small = matchMedia("(max-width:759px)");
 const uid = () => crypto.randomUUID().replaceAll("-", "");
@@ -67,14 +69,16 @@ const act = (cmd, text, img = "", extra = "") =>
   `<button type="button" data-care="${cmd}" ${extra}>${img ? i(img) : ""}${text}</button>`;
 const link = (href, text, img = "", cls = "") =>
   `<a class="care-link ${cls}" href="${s(href)}">${img ? i(img) : ""}${text}</a>`;
-const sortTasks = (a, b) =>
-  Number(a.kind === "lead") - Number(b.kind === "lead") ||
-  Number(b.urgent) - Number(a.urgent) ||
-  a.due.localeCompare(b.due);
+const batch = 60;
+const workspace = "livia.care.d52";
+const defaultFilter = (section) => section === "pendencias" ? "today" : "all";
+const freshList = (section) => ({ query: "", filter: defaultFilter(section), limit: batch });
+const selectHint = () => blank("Selecione uma pessoa", "Escolha um resultado para ver os detalhes.");
 
 export function desk(refresh) {
   const drafts = new Map(),
     states = {},
+    profileTabs = new Map(),
     positions = new Map();
   let data,
     q,
@@ -92,9 +96,76 @@ export function desk(refresh) {
     byChat,
     chats,
     taskGroups,
-    profileTab = "Resumo",
+    searchTimer,
+    available = [],
+    filtered = [],
+    navigate = false,
     epoch = 0;
   const $ = (sel) => main.querySelector(sel);
+  // Session data carries no permissions. Reconcile against the authorized
+  // snapshot before restoring any draft, including after a reload.
+  const session = sessionStorage.getItem("livia.pilot");
+  let fingerprint, latest, restoring = true;
+  function save() {
+    if (!main.isConnected || !fingerprint || sessionStorage.getItem("livia.pilot") !== session) return;
+    try {
+      const notes = [...drafts].filter(([, d]) => d.text || d.dismiss || d.uncertain);
+      sessionStorage.setItem(workspace, JSON.stringify({
+        fingerprint, states, notes,
+        positions: [...positions].slice(-150),
+        tabs: [...profileTabs].slice(-100),
+      }));
+    } catch {
+      // Storage may be full. Keep edits in memory, never restore an older copy.
+      sessionStorage.removeItem(workspace);
+      fingerprint = null;
+      announce("Sem espaço nesta aba. Copie o rascunho antes de recarregar.");
+    }
+  }
+  function sync(snapshot) {
+    latest = snapshot;
+    if (restoring) return;
+    const visible = new Map((snapshot?.queue ? snapshot.chats : []).map((c) => [c.id, c]));
+    for (const [id, d] of drafts) {
+      const c = visible.get(id);
+      if (!c || c.customer !== d.customer || ["other", "optout"].includes(c.reply_mode))
+        drafts.delete(id);
+    }
+    if (!snapshot?.queue) {
+      positions.clear();
+      profileTabs.clear();
+      for (const section of Object.keys(states)) delete states[section];
+    }
+    save();
+  }
+  sessionFingerprint().then((key) => {
+    fingerprint = key;
+    const old = JSON.parse(sessionStorage.getItem(workspace) || "null");
+    if (!old || old.fingerprint !== key) return;
+    for (const section of Object.keys(titles)) {
+      const st = old.states?.[section];
+      if (typeof st?.query === "string" && typeof st.filter === "string")
+        states[section] = { ...freshList(section), ...st };
+    }
+    for (const [id, d] of old.notes)
+      if (typeof d.text === "string")
+        drafts.set(id, { ...d, own: true, text: d.uncertain?.text || d.text });
+    for (const [key, pos] of old.positions) positions.set(key, pos);
+    for (const [id, tab] of old.tabs)
+      if (["Resumo", "Visitas", "Oportunidades", "Memórias"].includes(tab)) profileTabs.set(id, tab);
+  }).catch(() => {
+    sessionStorage.removeItem(workspace);
+  }).finally(() => {
+    restoring = false;
+    if (latest) sync(latest);
+    if (active) render();
+  });
+  window.addEventListener("pagehide", () => {
+    // A revoked grant clears the workspace before forcing a reload.
+    if (!sessionStorage.getItem(workspace)) return;
+    capture();
+    save();
+  }, { capture: true });
   const now = (at) =>
     new Date(at).toLocaleTimeString("pt-BR", {
       timeZone: q.zone,
@@ -141,16 +212,18 @@ export function desk(refresh) {
     )
       drafts.delete(chat.id);
     if (!drafts.has(chat.id))
-      drafts.set(chat.id, { text: "", own: false, base: chat.review });
+      drafts.set(chat.id, { customer: chat.customer, text: "", own: false, base: chat.review });
     return drafts.get(chat.id);
   }
   function context() {
     return {
       crm: q.crm,
+      query: page === "clientes" ? states[page].query.trim() : "",
       async reload(id) {
-        if (id && page === "clientes" && id !== selected)
-          location.hash = launch("clientes", id);
+        const here = location.hash;
         await refresh();
+        if (id && page === "clientes" && location.hash === here && id !== selected)
+          location.hash = launch("clientes", id);
       },
     };
   }
@@ -161,8 +234,14 @@ export function desk(refresh) {
       if (!groups.has(t.customer)) groups.set(t.customer, []);
       groups.get(t.customer).push(t);
     }
+    for (const tasks of groups.values()) tasks.sort(sortTasks);
     return groups;
   }
+  const priority = (t) => t.kind === "lead" ? 2 : t.due < q.today ? 0 : 1;
+  const sortTasks = (a, b) =>
+    priority(a) - priority(b) ||
+    Number(b.urgent) - Number(a.urgent) ||
+    a.due.localeCompare(b.due);
   function taskRows(filter) {
     const items = new Map();
     for (const t of q.items) {
@@ -218,24 +297,25 @@ export function desk(refresh) {
       .sort((a, b) => name(a).localeCompare(name(b), "pt-BR"))
       .map((p) => ({ id: p.id, p }));
   }
-  function matches({ p, chat, tasks }, query) {
-    return (
-      !query ||
-      tidy(
-        [
-          name(p),
-          p.phone,
-          chat?.messages.at(-1)?.text,
-          p.origin,
-          tasks?.map((t) => t.reason),
-          p.leads?.map((l) => l.name),
-        ]
-          .flat()
-          .join(" "),
-      ).includes(tidy(query)) ||
-      (/^\d[\d\s()-]+$/.test(query) &&
-        p.phone?.replace(/\D/g, "").includes(query.replace(/\D/g, "")))
-    );
+  function matches(entry, query) {
+    if (!query) return true;
+    const { p, tasks } = entry;
+    // Search named fields only. A different client mentioning the searched
+    // name in a WhatsApp message must never keep that conversation selected.
+    entry.search ??= tidy([
+      name(p),
+      p.phone,
+      ...(tasks?.map((t) => t.reason) || []),
+      ...(page === "clientes" ? p.leads.map((l) => l.name) : []),
+    ].join(" "));
+    if (entry.search.includes(query)) return true;
+    const digits = query.replace(/\D/g, "");
+    return !!digits && /^[+\d\s()-]+$/.test(query) &&
+      phone(p.phone).replace(/\D/g, "").includes(digits);
+  }
+  function laterUrgency() {
+    const urgent = q.items.filter((t) => t.status === "open" && t.urgent && t.due > q.today).length;
+    return urgent ? urgent + (urgent === 1 ? " urgente" : " urgentes") : "";
   }
   function row({ id, p, tasks, chat }, type, chosen) {
     const t = tasks?.[0],
@@ -281,10 +361,11 @@ export function desk(refresh) {
     return `<a data-cell="${s(id)}" class="care-row ${chosen === id ? "is-current" : ""}" href="${launch(type, id)}" ${chosen === id ? 'aria-current="true"' : ""}>
     ${badge(p)}<span class="care-copy">
     <span class="care-line"><strong>${s(name(p))}</strong>${date ? `<time ${since ? `data-wait="${Number(since)}"` : ""} class="${late && !closed ? "late" : ""}">${s(date)}</time>` : ""}</span>
-    <span class="care-brief">${t?.urgent && !closed ? '<span class="care-dot" aria-label="Urgente"></span>' : ""}${s(reason)}${tasks?.length > 1 ? ` · +${tasks.length - 1}` : ""}</span>
+    <span class="care-brief">${!closed && tasks?.some((x) => x.urgent) ? '<b class="care-urgent">Urgente</b> ' : ""}${s(reason)}${tasks?.length > 1 ? ` · +${tasks.length - 1}` : ""}</span>
     ${chat && !t ? ownerLabel(chat) : next ? `<span class="care-next">${s(next)}${t && !closed ? `<span>${s(t.owner === q.me ? "Você" : t.owner || "Equipe")}</span>` : ""}</span>` : ""}</span></a>`;
   }
   function filters(type, st) {
+    const urgency = type === "pendencias" && laterUrgency();
     const choices =
       type === "pendencias"
         ? [
@@ -293,7 +374,7 @@ export function desk(refresh) {
             st.filter === "mine"
               ? [["mine", "Minhas"]]
               : []),
-            ["later", "Próximas"],
+            ["later", "Próximas" + (urgency ? ` <span class="care-urgent">${urgency}</span>` : "")],
             ["history", "Histórico"],
           ]
         : type === "conversas"
@@ -313,35 +394,47 @@ export function desk(refresh) {
               ["maintenance", "Manutenção a avaliar"],
               ["other", "Outros contatos"],
             ];
-    const search = `<label class="care-find">${i("search")}<input aria-label="Buscar em ${titles[type]}" type="search" id="care-search" value="${s(st.query)}" placeholder="${type === "clientes" ? "Nome, telefone ou serviço" : "Buscar cliente"}"></label>`;
+    const search = `<label class="care-find">${i("search")}<input aria-label="Buscar em ${titles[type]}" type="search" id="care-search" maxlength="220" autocomplete="off" value="${s(st.query)}" placeholder="${type === "clientes" ? "Nome, telefone ou serviço" : type === "pendencias" ? "Cliente ou tarefa" : "Nome ou telefone"}"></label>`;
     return type === "pendencias"
       ? `<div class="care-segment">${choices.map(([k, v]) => act("filter", v, "", `data-key="${k}" aria-pressed="${k === st.filter}"`)).join("")}</div>${search}`
       : `${search}<select aria-label="Filtrar ${titles[type]}" id="care-filter">${choices.map(([k, v]) => opt(k, v, st.filter)).join("")}</select>`;
   }
+  function channelOff() {
+    return data.team && !data.capture;
+  }
+  function emptyList(type) {
+    if (type === "conversas")
+      return channelOff()
+        ? blank("Sem histórico", "As conversas anteriores ficam disponíveis para consulta.")
+        : blank("Nenhuma conversa nova", data.connectedCare
+            ? "As mensagens das clientes aparecerão aqui."
+            : "As conversas de teste aparecerão aqui.");
+    if (type === "clientes")
+      return blank("Nenhuma ficha ainda", "Use Nova cliente para cadastrar o primeiro contato.");
+    return blank("Nada para hoje", "As tarefas em atraso também aparecem aqui.");
+  }
   function grouped(rows, st) {
-    if (!rows.length)
-      return blank(
-        st.query ? "Nenhum resultado" : "Tudo em dia",
-        st.query
-          ? "Confira o nome ou telefone."
-          : page === "pendencias"
-            ? "Nenhuma tarefa nesta lista."
-            : "Nenhum registro neste filtro.",
-      );
-    if (page !== "pendencias" || st.filter !== "today")
-      return rows.map((x) => row(x, page, selected)).join("");
+    if (!rows.length) {
+      if (st.query || st.filter !== defaultFilter(page))
+        return blank(st.query ? "Nenhum resultado" : "Nenhum registro neste filtro",
+          st.query ? "Confira a busca ou tente outro nome." : "Experimente outro filtro.") +
+          act("clear", st.query ? "Limpar busca" : "Limpar filtro", "", 'class="care-clear care-outline"');
+      return emptyList(page);
+    }
+    const visible = rows.slice(0, st.limit);
+    const more = visible.length < rows.length
+      ? act("more", "Mostrar mais · " + visible.length + " de " + rows.length, "", 'class="care-clear care-outline"')
+      : "";
+    const cells = (part) => part.map((x) => row(x, page, selected)).join("");
+    if (page !== "pendencias" || st.filter !== "today") return cells(visible) + more;
     const sections = ["Em atraso", "Hoje", "Oportunidades"];
-    return sections
-      .map((label, n) => {
-        const part = rows.filter(
-          ({ tasks: [t] }) =>
-            (t.kind === "lead" ? 2 : t.due < q.today ? 0 : 1) === n,
-        );
-        return part.length
-          ? `<h3 class="care-band">${label} · ${part.length}</h3>${part.map((x) => row(x, page, selected)).join("")}`
-          : "";
-      })
-      .join("");
+    return sections.map((label, n) => {
+      const belongs = ({ tasks }) => priority(tasks[0]) === n;
+      const part = visible.filter(belongs);
+      return part.length
+        ? `<h3 class="care-band">${label} · ${rows.filter(belongs).length}</h3>${cells(part)}`
+        : "";
+    }).join("") + more;
   }
   function startConversation() {
     if (data.team)
@@ -354,6 +447,7 @@ export function desk(refresh) {
   }
   function home() {
     const today = taskRows("today"),
+      urgency = laterUrgency(),
       recent = listItems("conversas", "all");
     const panel = (
       type,
@@ -364,7 +458,7 @@ export function desk(refresh) {
        rows
          .slice(0, 5)
          .map((x) => row(x, type))
-         .join("") || blank("Tudo em dia")
+         .join("") || emptyList(type)
      }</div></section>`;
     const status = data.team
       ? data.capture
@@ -376,12 +470,20 @@ export function desk(refresh) {
           : "WhatsApp · agenda integrada"
         : data.paused ? "Simulação pausada" : "Demonstração · mensagens fictícias, sem envio externo";
     return `<div class="care-heading"><h1>Início</h1>${startConversation()}</div>
-    <div class="care-home"><p class="care-status">${i("time")} ${status} ${data.team || data.reception ? "" : link("#conexoes", "Ver conexão", "right")}</p>
-    <div>${panel("pendencias", "Atenção necessária hoje · " + q.count, today)}${panel("conversas", "Conversas recentes", recent)}</div></div>`;
+    <div class="care-home" data-scroll="inicio"><p class="care-status">${i("time")} ${status} ${data.team || data.reception ? "" : link("#conexoes", "Ver conexão", "right")}</p>
+    <div>${panel("pendencias", "Hoje · " + q.count + (urgency ? ` <small class="care-urgent">Próximas · ${urgency}</small>` : ""), today)}${panel("conversas", "Conversas recentes", recent)}</div></div>`;
   }
   function taskPill(t) {
-    return `<button class="care-task" data-care="task" data-key="${t.id}">
-    ${i(t.kind === "photo" ? "photo" : "pendencias")}<span><b>${s(t.reason)}</b><small>${t.status === "open" ? s(t.action) : t.status === "done" ? "Resolvida" : "Encerrada"} · ${s(t.owner === q.me ? "Você" : t.owner || "Equipe")} · ${t.due === q.today ? "Hoje" : day(t.due)}</small></span>${i("mais")}</button>`;
+    const open = t.status === "open", manual = open && t.kind === "manual";
+    const urgency = open && t.urgent ? '<span class="care-urgent">Urgente</span> ' : "";
+    const action = manual ? "" : (open ? s(t.action) : t.status === "done" ? "Resolvida" : "Encerrada") + " · ";
+    return `<div class="care-obligation">
+      <button class="care-task" data-care="task" data-key="${s(t.id)}">
+        ${i(t.kind === "photo" ? "photo" : "pendencias")}<span><b>${urgency}${s(t.reason)}</b>
+        <small>${action}${s(t.owner === q.me ? "Você" : t.owner || "Equipe")} · ${t.due === q.today ? "Hoje" : day(t.due)}</small></span>${i("right")}
+      </button>
+      ${manual ? act("finish", "Resolver", "check", `data-key="${s(t.id)}" class="care-outline" aria-label="Resolver tarefa · ${s(t.reason)}"`) : ""}
+    </div>`;
   }
   function controls(chat) {
     if (!chat.action || (data.team && !data.capture)) return "";
@@ -424,7 +526,7 @@ export function desk(refresh) {
       return "Pode escrever agora. Aguarde a Lívia concluir para enviar.";
     if (data.connectedCare && chat.reply_mode === "ready" && !chat.action && chat.can_reply)
       return "Limite da Lívia atingido. Você ainda pode responder.";
-    if (suggestion) return "Digite para começar outra mensagem.";
+    if (suggestion) return "Toque no texto para editar.";
     return data.connectedCare ? "Resposta pelo WhatsApp" : "Somente nesta demonstração.";
   }
   function composer(chat) {
@@ -433,7 +535,7 @@ export function desk(refresh) {
     if (personal(chat)) return personalControls(chat);
     const d = draft(chat),
       blocked = modes[chat.reply_mode];
-    const check = d.uncertain
+    const check = d.uncertain && !busy
       ? `<p class="care-warning" role="alert">Envio sem confirmação. Confira o histórico. ${act("check", "Conferir envio")}</p>`
       : "";
     if (chat.reply_mode === "offline")
@@ -454,10 +556,10 @@ export function desk(refresh) {
     ${check}
     <div class="care-editor ${suggest ? "suggested" : ""}">
     ${preparing ? `<div class="care-caption" role="status"><b>${i("time")}Lívia está preparando uma sugestão…</b></div>` : ""}
-    ${suggest ? `<div class="care-caption"><b role="status">${i("edit")}Sugestão da Lívia</b>${act("edit", "Editar")}${act("dismiss", "", "close", 'aria-label="Dispensar sugestão"')}</div>` : ""}
+    ${suggest ? `<div class="care-caption"><b role="status">${i("edit")}Sugestão da Lívia</b>${act("edit", "Editar")}${act("dismiss", "Escrever do zero")}</div>` : ""}
     <div class="care-input"><textarea id="care-text" rows="1" maxlength="1000" aria-label="Mensagem para ${s(chat.name)}" placeholder="Escreva uma mensagem" ${busy || d.uncertain ? "readonly" : ""}>${s(content)}</textarea>
-    ${act("send", "", "send", `class="care-send" aria-label="Enviar resposta" ${!chat.can_reply || busy || stale || d.uncertain || !content.trim() ? "disabled" : ""}`)}</div></div>
-    <div class="care-hint"><span>${replyHint(chat, suggest)}</span>
+    ${act("send", "", "send", `class="care-send" aria-label="Enviar resposta" aria-describedby="care-recipient" ${!chat.can_reply || busy || stale || d.uncertain || !content.trim() ? "disabled" : ""}`)}</div></div>
+    <div class="care-hint"><span>${replyHint(chat, suggest)}</span><span id="care-recipient">Para ${s(chat.name)}</span>
     ${data.team || data.connectedCare ? "" : act("simulate", "Simular mensagem")}</div></div>`;
   }
   function thread(p, c, tasks) {
@@ -468,7 +570,7 @@ export function desk(refresh) {
     ${tasks.length ? `<div class="care-tasks">${tasks.map(taskPill).join("")}</div>` : ""}
     ${
       !c
-        ? `<div class="care-history care-internal"><h2>${s(tasks[0] && tasks[0].status !== "open" ? "Histórico da tarefa" : tasks[0]?.action || "Tarefa interna")}</h2><p>${s(p.summary || p.preferences || "Esta ficha ainda não tem conversa vinculada.")}</p>${tasks[0] ? act("task", "Ver tarefa", "pendencias", `data-key="${tasks[0].id}" class="care-primary"`) : ""}</div>`
+        ? `<div class="care-history care-internal"><p>${s(p.summary || p.preferences || "Esta ficha ainda não tem conversa vinculada.")}</p></div>`
         : `
     <div class="care-history" tabindex="0" aria-label="Histórico da conversa">
     ${story
@@ -560,8 +662,53 @@ export function desk(refresh) {
       }
     }
   }
+  function clearSelection(st) {
+    st.selected = selected = null;
+    st.awaitChoice = true;
+    if (target) history.replaceState(history.state, "", "#" + page);
+    target = undefined;
+    document.title = titles[page] + " · Lívia · " + data.company;
+  }
+  function directory(st) {
+    available = listItems(page, st.filter);
+    const find = (rows) => rows.find((r) => r.id === target);
+    // A genuine link or the browser's Back button can open a record outside
+    // a previous filter. A live refresh must never silently discard a search.
+    if (navigate && target) {
+      if (!find(available)) {
+        const filters = page === "pendencias" ? ["today", "later", "history"] : ["all"];
+        for (const filter of filters) {
+          const options = listItems(page, filter);
+          if (!find(options)) continue;
+          st.filter = filter;
+          available = options;
+          break;
+        }
+      }
+      const linked = find(available);
+      if (linked && !matches(linked, tidy(st.query.trim()))) st.query = "";
+    }
+    navigate = false;
+    const term = tidy(st.query.trim());
+    filtered = available.filter((r) => matches(r, term));
+    const explicit = target || st.selected;
+    if (explicit && !filtered.some((r) => r.id === explicit)) clearSelection(st);
+    selected = target || st.selected || (!small.matches && !st.awaitChoice && filtered[0]?.id);
+    const index = filtered.findIndex((r) => r.id === selected);
+    if (index !== -1) {
+      st.selected = selected;
+      st.awaitChoice = false;
+      st.limit = Math.max(st.limit, index + 1);
+    }
+    return filtered[index];
+  }
   function render() {
     if (!active) return;
+    clearTimeout(searchTimer);
+    if (restoring) {
+      main.innerHTML = skeleton("Recuperando sua sessão…");
+      return;
+    }
     const focus = capture(),
       st = states[page],
       version = ++epoch;
@@ -573,23 +720,19 @@ export function desk(refresh) {
         : "";
     document.body.classList.remove("care-focused");
     if (page === "inicio") {
+      selected = undefined;
       main.innerHTML = alert + home();
+      $(".care-home").scrollTop = positions.get("inicio")?.top || 0;
       return;
     }
-    const all = listItems(page, st.filter),
-      rows = all.filter((x) => matches(x, st.query));
     const pending = page === "pendencias",
       clients = page === "clientes";
-    const explicit = target || st.selected;
-    const suggested =
-      pending &&
-      st.filter === "today" &&
-      rows.find((r) => byChat.get(r.id)?.suggestion);
-    selected = explicit || (!small.matches && (suggested?.id || rows[0]?.id));
-    if (selected) st.selected = selected;
-    const record = rows.find((r) => r.id === selected);
-    const c = page === "conversas" ? chats.get(selected) : byChat.get(selected);
-    const p = people.get(selected) || (c && person(c));
+    const record = directory(st);
+    const rows = filtered;
+    const c = record?.chat || (record && byChat.get(record.id));
+    const p = record?.p;
+    const profileTab = profileTabs.get(p?.id) || "Resumo";
+    const off = page === "conversas" && channelOff();
     const ts = record?.tasks || taskGroups.get(p?.id) || [];
     const detail = Boolean(selected && (!small.matches || target));
     if (detail && !clients) suggest(c);
@@ -617,14 +760,21 @@ export function desk(refresh) {
       `<div class="care-heading"><h1>${titles[page]}</h1>${action}</div>
     <div class="care-stage ${detail ? "opened" : ""} ${page === "conversas" ? "care-inbox" : clients ? "care-clients" : ""}">
       <section class="care-list" aria-label="${titles[page]}">
-        <div class="care-filters"><div class="care-line"><h2>${title}</h2><span class="care-total">${rows.length}</span></div>${filters(page, st)}</div>
+        <div class="care-filters"><div class="care-line"><h2>${title}</h2><span class="care-total" role="status">${rows.length}</span></div>
+        ${off ? '<p class="care-off">WhatsApp desligado · histórico para consulta</p>' : ""}
+        ${filters(page, st)}</div>
         <div class="care-items" data-scroll="${page}-${st.filter}">${grouped(rows, st)}</div>
       </section>
       <section class="care-detail" aria-label="${p ? s(name(p)) : "Seleção"}">
         ${detail ? `<div class="care-mobile">${returnLink?.to === location.hash ? link(returnLink.href, returnLink.title, "back") : link("#" + page, titles[page], "back")}</div>` : ""}
-        ${detail && p ? (clients ? customerDetail({ p, badge, q, tab: profileTab, act, link, chat: c, owner: c && ownerLabel(c), tasks: ts, canBook: data.canBook !== false && !data.externalAgenda, version, current: () => version === epoch && active }) : thread(p, c, ts)) : blank(selected ? "Este registro mudou" : "Selecione uma pessoa", selected ? "Volte à lista para conferir." : "O histórico aparecerá aqui.")}
+        ${detail && p ? (clients ? customerDetail({ p, badge, q, tab: profileTab, act, link, chat: c, owner: c && ownerLabel(c), tasks: ts, canBook: data.canBook !== false && !data.externalAgenda, version, current: () => version === epoch && active,
+          restore: (el, initial) => {
+            const pos = positions.get(el.dataset.scroll);
+            if (pos && el.scrollTop === initial) el.scrollTop = pos.top;
+          } }) : thread(p, c, ts)) : off && !chats.size ? blank("Canal desligado", "O WhatsApp está desativado para a equipe.") : selectHint()}
       </section>
     </div>`;
+    save();
     document.body.classList.toggle("care-focused", detail && small.matches);
     if (offline || busy)
       main
@@ -650,8 +800,7 @@ export function desk(refresh) {
     const move = page !== key || target !== id;
     if (move) {
       capture();
-      if (key === "clientes" && id && states.clientes?.selected !== id)
-        profileTab = "Resumo";
+      navigate = true;
       if (returnLink?.to !== location.hash) returnLink = null;
 
       active = false;
@@ -660,19 +809,23 @@ export function desk(refresh) {
     page = key;
     target = id;
     data = snapshot;
+    if (latest !== snapshot) sync(snapshot);
     q = data.queue;
     offline = mode !== "normal";
-    states[page] ??= {
-      query: "",
-      filter: page === "pendencias" ? "today" : "all",
-    };
+    states[page] ??= freshList(page);
     people = new Map(q.crm.customers.map((p) => [p.id, p]));
     chats = new Map(data.chats.map((c) => [c.id, c]));
     byChat = new Map(
       data.chats.filter((c) => c.customer).map((c) => [c.customer, c]),
     );
     taskGroups = groupTasks();
-    if (reviewTask && dialog.open) {
+    if (dialog.open) {
+      for (const button of dialog.querySelectorAll('#care-task-form button:not([data-action="close"])'))
+        button.disabled = offline;
+    }
+    // A transport failure is not a change in the original decision. Preserve
+    // the edit until a fresh snapshot can verify the grant and the source.
+    if (!offline && reviewTask && dialog.open) {
       const task = q.items.find((t) => t.id === reviewTask.id);
       const chat = decisionChat(task, people.get(task?.customer));
       if (
@@ -690,7 +843,7 @@ export function desk(refresh) {
     if (!id && small.matches) states[page].selected = null;
     active = true;
     render();
-    if (move && selected && !small.matches) {
+    if (move && id && selected && !small.matches) {
       const chosen = main.querySelector(".care-items .is-current");
       const list = main.querySelector(".care-items");
       if (chosen && list) {
@@ -710,6 +863,8 @@ export function desk(refresh) {
     if (!active) return;
     if (reviewTask && dialog.open) dialog.close();
     capture();
+    clearTimeout(searchTimer);
+    save();
     active = false;
     epoch++;
     page = null;
@@ -726,6 +881,8 @@ export function desk(refresh) {
     });
     const el = $("#care-text");
     el.value = d.text;
+    el.setSelectionRange(d.text.length, d.text.length);
+    save();
     $(".care-caption")?.remove();
     $(".care-editor")?.classList.remove("suggested");
     $(".care-hint span").textContent = replyHint(chat);
@@ -733,6 +890,7 @@ export function desk(refresh) {
     autosize();
   }
   function currentChat() {
+    if (!selected) return;
     return page === "conversas" ? chats.get(selected) : byChat.get(selected);
   }
   function decisionChat(task, p) {
@@ -776,11 +934,47 @@ export function desk(refresh) {
         <span dir="auto">${s(m.text)}</span></div>`).join("")}
     </section>`;
   }
+  function canFinish(task) {
+    return task?.status === "open" && task.kind !== "identity" &&
+      (task.kind !== "technical" || task.canManage) && !task.source.startsWith("chat:");
+  }
+  function finishTask(task, p) {
+    if (!canFinish(task)) return;
+    modal("Resolver tarefa?",
+      `<p><b>${s(name(p))}</b></p><p>${s(task.reason)}</p>
+      <p>A tarefa vai para o histórico. Não será possível reabri-la.</p>
+      <div class="decision"><button data-action="close" autofocus>Cancelar</button>
+      <button class="primary" data-finish>Resolver tarefa</button></div>`);
+    const button = dialog.querySelector("[data-finish]");
+    const cmd = { op: "done", id: task.id, version: task.version, key: uid() };
+    button.onclick = async () => {
+      if (busy || offline || !button.isConnected) return;
+      busy = button.disabled = true;
+      try {
+        await request("tasks", cmd);
+        if (button.isConnected) dialog.close();
+        announce("Tarefa resolvida.");
+        await refresh();
+      } catch (err) {
+        if (button.isConnected) feedback(err.detail || explain(err), dialog);
+        else offline = true;
+      } finally {
+        busy = button.disabled = false;
+        render();
+      }
+    };
+  }
   function showTask(task, p) {
     const peopleList = [...people.values()].filter(
       (x) => x.kind === "customer",
     );
     const create = !task;
+    if (create && !peopleList.length) {
+      modal("Nova tarefa", `<p>Cadastre uma cliente para poder atribuir a tarefa à ficha dela.</p>
+        <div class="decision"><button data-action="close">Fechar</button>
+        <a class="care-link" href="#clientes">Abrir Clientes</a></div>`);
+      return;
+    }
     const technical = task?.kind === "technical";
     const canEdit = task?.status === "open" && (!technical || task.canManage);
     const owners = technical ? q.operators : ["", ...q.owners];
@@ -799,7 +993,7 @@ export function desk(refresh) {
       `<form id="care-task-form" class="stack">
      ${
        create
-         ? `<label>Cliente<select name="customer" required autofocus>${opt("", "Escolha uma cliente")}${peopleList.map((x) => opt(x.id, name(x) + " · " + x.phone, p?.id)).join("")}</select></label>
+         ? `<label>Cliente<select name="customer" required autofocus>${opt("", "Escolha uma cliente")}${peopleList.map((x) => opt(x.id, name(x) + " · " + phone(x.phone), p?.id)).join("")}</select></label>
       <label>O que precisa ser feito?<textarea name="reason" required maxlength="240" rows="2"></textarea></label>`
          : `<p>${s(name(p))} · ${s(task.action)}</p>
          ${technical && task.status === "open" && !task.canAnswer ? `<p>A decisão está com ${s(task.owner)}.</p>` : ""}
@@ -811,13 +1005,14 @@ export function desk(refresh) {
      ${
        create || canEdit
          ? `<div class="care-form"><label>Responsável<select name="owner">${owners.map((n) => opt(n, n || "Equipe", task?.owner)).join("")}</select></label>
-      <label>Prazo<input type="date" name="due" value="${s(task?.due || q.today)}" required></label></div>
+      <label>Prazo<input type="date" name="due" ${task?.due < q.today ? "" : `min="${s(q.today)}"`} value="${s(task?.due || q.today)}" required></label></div>
+      ${task?.due > q.today ? '<button type="button" data-today>Trazer para hoje</button>' : ""}
       ${create ? '<label class="ag-check"><input type="checkbox" name="urgent">Urgente</label>' : ""}`
          : ""
      }
      ${!create ? `<section class="care-timeline"><h3>Histórico</h3>${task.history.map((h) => `<p>${day(h.at)} · ${now(h.at)} · ${s(h.event)} · ${s(h.actor === "Lívia" ? "Lívia" : h.actor.split("@")[0])}${h.decision ? `<br>${s(h.decision.question)}<br>${decisionSummary(h.decision)}` : ""}</p>`).join("")}</section>` : ""}
      <div class="decision">
-      ${canEdit && task.kind !== "identity" && !task.source.startsWith("chat:") ? '<button value="done" type="submit">Resolver tarefa</button>' : ""}
+      ${canFinish(task) ? '<button value="done" type="button">Resolver tarefa</button>' : ""}
       <button type="button" data-action="close">${canEdit || create ? "Cancelar" : "Fechar"}</button>
       ${canEdit || create ? `<button value="save" class="primary" type="submit">${create ? "Criar tarefa" : "Salvar alterações"}</button>` : ""}</div>
      </form>`,
@@ -841,38 +1036,65 @@ export function desk(refresh) {
       if (first && box.scrollHeight > box.clientHeight)
         box.scrollTop = first.offsetTop - 8;
     }
+    form.querySelector('[value="done"]')?.addEventListener("click", () => {
+      if (dialog.hasAttribute("data-unsaved")) {
+        feedback("Salve suas alterações antes de resolver a tarefa.", dialog);
+        return;
+      }
+      finishTask(task, p);
+    });
+    form.querySelector("[data-today]")?.addEventListener("click", () => {
+      form.elements.due.value = q.today;
+      form.elements.due.dispatchEvent(new Event("input", { bubbles: true }));
+      form.elements.due.focus();
+    });
     form.querySelector("[data-evaluate]")?.addEventListener("click", () => {
+      if (dialog.hasAttribute("data-unsaved")) {
+        feedback("Salve o prazo ou a troca de responsável antes de abrir a ficha.", dialog);
+        return;
+      }
       dialog.close();
       editProfile(context(), p);
       dialog.querySelector('[name="note"]')?.focus();
     });
     form.onsubmit = async (e) => {
       e.preventDefault();
-      if (busy) return;
+      if (busy || offline) return;
       const values = Object.fromEntries(new FormData(form));
       const later = !create && values.due !== task.due;
+      const answer = e.submitter?.value === "answer";
+      const changed = !create && (later || values.owner !== task.owner);
+      if (answer && changed) {
+        feedback("Para liberar a decisão, mantenha o prazo e o responsável originais.", dialog);
+        return;
+      }
+      if (!answer && (values.answer || values.amount)) {
+        feedback(changed
+          ? "A decisão e a tarefa são salvas separadamente. Para alterar o prazo ou o responsável, deixe a decisão e o valor em branco."
+          : "Use Liberar decisão para registrar a orientação e o valor.", dialog);
+        return;
+      }
       const args = create
         ? { ...values, op: "create", urgent: !!values.urgent, key }
         : {
             id: task.id,
             version: task.version,
-            op:
-              e.submitter?.value === "done"
-                ? "done"
-                : later
-                  ? "later"
-                  : "assign",
+            op: later ? "later" : "assign",
             owner: values.owner,
             due: values.due,
             key,
           };
-      busy = true;
+      if (args.op === "later" && values.due < q.today) {
+        feedback("Escolha hoje ou uma data futura.", dialog);
+        return;
+      }
+      if (!create && !answer && !changed) {
+        feedback("Escolha outro prazo ou responsável antes de salvar.", dialog);
+        return;
+      }
+      busy = form.inert = true;
       try {
-        if (e.submitter?.value === "answer") {
-          if (values.owner !== task.owner) {
-            feedback("Salve a troca de responsável antes de liberar a decisão.", dialog);
-            return;
-          }
+        if (answer) {
           args.op = "answer";
           args.answer = values.answer;
           args.cents = values.amount ? Math.round(Number(values.amount) * 100) : null;
@@ -880,16 +1102,21 @@ export function desk(refresh) {
         await request("tasks", args);
         dialog.close();
         announce(create ? "Tarefa criada." : "Tarefa atualizada.");
-        if (create && page === "pendencias") {
+        const move = (create || args.op === "later") && page === "pendencias";
+        const here = location.hash;
+        if (move) {
+          delete states[page].resume;
           states[page].filter = values.due > q.today ? "later" : "today";
           states[page].query = "";
-          location.hash = launch("pendencias", values.customer);
         }
         await refresh();
+        if (move && page === "pendencias" && location.hash === here)
+          location.hash = launch("pendencias", create ? values.customer : task.customer);
       } catch (err) {
-        feedback(err.detail || explain(err), dialog);
+        if (dialog.open) feedback(err.detail || explain(err), dialog);
+        else offline = true;
       } finally {
-        busy = false;
+        busy = form.inert = false;
         render();
       }
     };
@@ -924,9 +1151,10 @@ export function desk(refresh) {
     const d = chat && draft(chat);
     const op = { action, id: chat?.id, operation: uid(), ...extra };
     if (action !== "customer") op.review = revision;
-    let success = false;
+    let success = false, newConversation;
     busy = true;
     notice = "";
+    if (action === "manual") d.uncertain = op;
     render();
     try {
       let result;
@@ -948,12 +1176,29 @@ export function desk(refresh) {
           throw new Error("unknown");
       } else result = await request("action", op);
       success = true;
-      if (action === "manual") drafts.delete(chat.id);
+      if (action === "manual") {
+        drafts.delete(chat.id);
+        save();
+      }
+      if (location.hash === previous && page === "pendencias" && action === "resolve") {
+        // Keep the now-closed task visible while the operator hands back the chat.
+        const st = states[page];
+        if (st.filter !== "history") st.resume = { id: selected, filter: st.filter };
+        st.filter = "history";
+        st.query = "";
+      } else if (location.hash === previous && page === "pendencias" && action === "release") {
+        const st = states[page];
+        if (st.resume?.id === selected) {
+          st.filter = st.resume.filter;
+          delete st.resume;
+          clearSelection(st);
+        }
+      }
       if (result && action === "take" && d.own && d.base === revision && !d.uncertain)
         d.base = result.chats.find((x) => x.id === chat.id)?.review;
       if (action === "customer" && !chat && location.hash === previous) {
         const fresh = result.chats.find((x) => x.id === result.opened);
-        if (fresh) location.hash = launch("conversas", fresh.id);
+        if (fresh) newConversation = fresh.id;
       }
       // The personal control reports its own state inline, including on small screens.
       if (!personal(chat) || chat.resume_pending) announce(
@@ -968,6 +1213,7 @@ export function desk(refresh) {
         }[action],
       );
     } catch (error) {
+      if (action === "manual") d.uncertain = null;
       if (error.detail === "authority_unavailable")
         notice = "Envio indisponível. Confira a conexão e os limites do canal.";
       else if (action === "manual" && ["413", "422"].includes(error.message))
@@ -989,6 +1235,8 @@ export function desk(refresh) {
       }
       busy = false;
       render();
+      if (success && location.hash === previous && newConversation)
+        location.hash = launch("conversas", newConversation);
       if (success && location.hash === previous && action === "manual") {
         const log = $(".care-history");
         if (log) log.scrollTop = log.scrollHeight;
@@ -1001,7 +1249,7 @@ export function desk(refresh) {
       "Transferir conversa",
       `<form class="stack"><label>Quem assume o atendimento de ${s(chat.name)}?
        <select name="owner" required>${opt("", "Escolha uma pessoa")}${operators.map((addr) => opt(addr, addr)).join("")}</select></label>
-       <p>A conversa continua pausada. Seu rascunho permanece nesta janela.</p>
+       <p>A conversa continua pausada. Seu rascunho será descartado ao transferir.</p>
        <div class="decision"><button type="button" data-action="close">Cancelar</button><button class="primary">Transferir</button></div></form>`,
     );
     const form = dialog.querySelector("form");
@@ -1009,7 +1257,7 @@ export function desk(refresh) {
     form.onsubmit = async (event) => {
       event.preventDefault();
       if (busy) return;
-      busy = true;
+      busy = form.inert = true;
       try {
         await request("tasks/transfer", {
           conversation: chat.id,
@@ -1024,7 +1272,7 @@ export function desk(refresh) {
         if (dialog.open) feedback(err.detail || explain(err), dialog);
         else notice = explain(err);
       } finally {
-        busy = false;
+        busy = form.inert = false;
         render();
       }
     };
@@ -1068,54 +1316,72 @@ export function desk(refresh) {
     };
   }
   function changeFilter(value) {
-    states[page].filter = value;
-    states[page].selected = null;
-    target = null;
-    history.replaceState(null, "", "#" + page);
+    const st = states[page];
+    if (st.filter === value) return;
+    delete st.resume;
+    const matchesCurrent = listItems(page, value).some((r) =>
+      r.id === selected && matches(r, tidy(st.query.trim())));
+    if (!matchesCurrent) {
+      capture();
+      clearSelection(st);
+    }
+    st.filter = value;
+    st.limit = batch;
     render();
+  }
+  function search(value) {
+    const st = states[page], term = tidy(value.trim()), list = $(".care-items");
+    st.query = value;
+    st.limit = batch;
+    // Remove the old actions synchronously, before debouncing a large directory.
+    const row = available.find((r) => r.id === selected);
+    if (!row || !matches(row, term)) {
+      capture();
+      clearSelection(st);
+      epoch++;
+      $(".care-stage").classList.remove("opened");
+      $(".care-detail").setAttribute("aria-label", "Seleção");
+      $(".care-detail").innerHTML = selectHint();
+      document.body.classList.remove("care-focused");
+    }
+    clearTimeout(searchTimer);
+    const update = () => {
+      filtered = available.filter((r) => matches(r, term));
+      st.limit = Math.max(batch, filtered.findIndex((r) => r.id === selected) + 1);
+      list.innerHTML = grouped(filtered, st);
+      list.scrollTop = 0;
+      list.removeAttribute("aria-busy");
+      $(".care-total").textContent = filtered.length;
+      save();
+    };
+    if (available.length <= batch) return update();
+    list.setAttribute("aria-busy", "true");
+    list.innerHTML = skeleton("Buscando…");
+    $(".care-total").textContent = "…";
+    searchTimer = setTimeout(update, 130);
   }
   main.addEventListener("change", (e) => {
     if (e.target.id === "care-filter") changeFilter(e.target.value);
   });
-  main.addEventListener("beforeinput", (e) => {
-    if (e.target.id !== "care-text" || busy) return;
-    const c = currentChat();
-    if (c && !draft(c).own && $(".suggested")) {
-      if (
-        e.cancelable &&
-        !e.isComposing &&
-        e.inputType.startsWith("insert") &&
-        e.data != null
-      ) {
-        e.preventDefault();
-        own(c, false);
-        e.target.value = e.data.slice(0, 1000);
-        e.target.dispatchEvent(new Event("input", { bubbles: true }));
-      } else own(c, false);
-    }
-  });
   main.addEventListener("keydown", (e) => {
     if (e.target.id !== "care-text") return;
-    if (e.key === "Enter" && ($(".suggested") || !e.target.value.trim()))
+    if (!e.isComposing && e.key === "Enter" && ($(".suggested") || !e.target.value.trim()))
       e.preventDefault();
   });
   main.addEventListener("input", (e) => {
-    if (e.target.id === "care-search") {
-      const st = states[page];
-      st.query = e.target.value;
-      const list = $(".care-items"),
-        items = listItems(page, st.filter).filter((r) => matches(r, st.query));
-      list.innerHTML = grouped(items, st);
-      list.scrollTop = 0;
-      $(".care-total").textContent = items.length;
-    }
+    if (e.target.id === "care-search") search(e.target.value);
     if (e.target.id === "care-text") {
-      const c = currentChat(),
-        d = draft(c);
+      const c = currentChat();
+      if (!c || busy || e.target.readOnly) return;
+      const d = draft(c);
       if (!d.text) d.base = c.review;
       d.text = e.target.value;
       d.own = true;
+      d.dismiss = c.suggestion?.revision;
       $(".care-caption")?.remove();
+      $(".care-editor")?.classList.remove("suggested");
+      $(".care-hint span").textContent = replyHint(c);
+      save();
       autosize();
       $(".care-send").disabled =
         !c.can_reply ||
@@ -1124,9 +1390,6 @@ export function desk(refresh) {
         busy ||
         !!d.uncertain;
     }
-  });
-  main.addEventListener("focusin", (e) => {
-    if (e.target.id === "care-text" && $(".suggested")) e.target.select();
   });
   main.addEventListener("click", async (e) => {
     if (!active) return;
@@ -1145,6 +1408,13 @@ export function desk(refresh) {
       };
     }
     const cell = e.target.closest("[data-cell]");
+    if ((page === "inicio" || page === "clientes") &&
+        e.target.closest('a[href^="#pendencias"]') && !e.target.closest(".care-mobile") &&
+        !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+      // The home panel and the customer card link to open obligations,
+      // even if the same person has a previously selected historical task.
+      states.pendencias = freshList("pendencias");
+    }
     if (cell) {
       focusBack = cell.dataset.cell;
       // The default split-pane selection is already on screen. A delayed
@@ -1164,13 +1434,13 @@ export function desk(refresh) {
       return;
     }
     const b = e.target.closest("button[data-care]");
-    if (!b || busy || b.disabled || e.detail > 1) return;
+    if (!b || busy || b.disabled || e.detail > 1 || !b.isConnected) return;
     const cmd = b.dataset.care,
       k = b.dataset.key;
     const chat = currentChat(),
       p = people.get(selected) || (chat && person(chat));
     const d = chat && draft(chat);
-    const task = q.items.find((x) => x.id === k);
+    const task = q.items.find((x) => x.id === k && x.customer === p?.id);
     switch (cmd) {
       case "filter":
         return changeFilter(k);
@@ -1189,10 +1459,30 @@ export function desk(refresh) {
           p.leads.find((x) => x.id === k),
         );
       case "tab":
-        profileTab = k;
+        profileTabs.set(selected, k);
         return render();
+      case "more": {
+        const st = states[page], old = st.limit;
+        st.limit += batch;
+        $(".care-items").innerHTML = grouped(filtered, st);
+        $(".care-items").querySelectorAll("[data-cell]")[old]?.focus();
+        save();
+        return;
+      }
+      case "clear": {
+        const field = $("#care-search");
+        if (field.value) {
+          field.value = "";
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          field.focus();
+        } else changeFilter(defaultFilter(page));
+        return;
+      }
       case "memory":
         return memoryAction(p, k, refresh);
+      case "finish":
+        if (task?.kind === "manual") return finishTask(task, p);
+        break;
       case "task":
         if (task) return showTask(task, people.get(task.customer));
         break;
@@ -1299,5 +1589,5 @@ export function desk(refresh) {
       if (node.textContent !== text) node.textContent = text;
     }
   }
-  return { open, leave, updateWait };
+  return { open, leave, sync, updateWait };
 }

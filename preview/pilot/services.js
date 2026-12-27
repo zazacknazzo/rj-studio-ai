@@ -1,4 +1,5 @@
 import { safe, icon, modal, dialog, feedback, main } from "./ui.js";
+import { duration } from "./visit-summary.js";
 
 const status = { active: "Ativo", inactive: "Inativo", archived: "Arquivado" };
 const availability = {
@@ -7,6 +8,15 @@ const availability = {
   unavailable: "Indisponível",
   consult: "Sob consulta",
 };
+function offerHelp(state, offer) {
+  if (state !== "active")
+    return "A Lívia não oferece este serviço. Ele fica fora de novos agendamentos.";
+  return ({
+    available: "A Lívia pode oferecer o serviço. Para agendar, ainda precisa conferir a profissional e a vaga.",
+    consult: "A Lívia pode orientar a cliente a consultar a equipe. O serviço fica fora da busca de vagas.",
+    unavailable: "A Lívia pode informar que o serviço está indisponível. Ele fica fora da busca de vagas.",
+  })[offer] || "Para manter o cadastro ativo, escolha a oferta e o tipo de preço.";
+}
 const durations = { "": "Não informada", fixed: "Fixa", variable: "Variável" };
 const prices = {
   "": "Não informado",
@@ -53,12 +63,13 @@ export const describe = (s) =>
   s
     ? [
         s.name,
-        status[s.status],
+        "Cadastro · " + status[s.status],
         s.category,
         price(s.price),
         "Oferta · " + availability[s.availability || ""],
+        offerHelp(s.status, s.availability),
         "Duração · " +
-          (s.minutes ? s.minutes + " min" : durations[s.duration || ""]),
+          (s.minutes ? duration(s.minutes) : durations[s.duration || ""]),
         ...Object.entries(notes).map(
           ([key, label]) => s[key] && label + " · " + s[key],
         ),
@@ -132,25 +143,39 @@ export function catalog(draft, writable) {
  </section>`;
 }
 
+// Keep searches in memory for this tab only, without storing names in the URL.
+let filters = {};
 export function mountCatalog(draft, active, writable, apply, guard) {
   const list = draft.services || [];
   const search = main.querySelector("#search"),
     category = main.querySelector("#service-category"),
     filter = main.querySelector("#service-status");
+  search.value = filters.search || "";
+  filter.value = filters.status || "";
+  if (filters.category && list.some((s) => s.category === filters.category))
+    category.value = filters.category;
+  const published = new Map(active.services?.map((item) => [item.id, item]));
+  const index = list.map((s) => ({
+    pending: JSON.stringify(s) !== JSON.stringify(published.get(s.id)),
+    text: normalize(describe(s)),
+  }));
+  let timeout;
   const show = () => {
+    clearTimeout(timeout);
+    if (!search.isConnected) return;
+    filters = { search: search.value, category: category.value, status: filter.value };
     const words = normalize(search.value.trim()).split(/\s+/);
     main.querySelector("#service-list").innerHTML =
       list
         .map((s, i) => {
-          const current = active.services?.find((old) => old.id === s.id);
-          const pending = JSON.stringify(s) !== JSON.stringify(current);
+          const { pending, text } = index[i];
           if (
             (category.value && category.value !== s.category) ||
             (filter.value &&
               (filter.value === "draft"
                 ? !pending
                 : filter.value !== s.status)) ||
-            !words.every((w) => normalize(describe(s)).includes(w))
+            !words.every((w) => text.includes(w))
           )
             return "";
           const action = (key, label) =>
@@ -158,23 +183,30 @@ export function mountCatalog(draft, active, writable, apply, guard) {
           return `<article class="topic"><div><h3>${safe(s.name)}</h3><small>${safe(s.category)}</small></div>
    <div class="fact"><div><small>${status[s.status]}</small>${pending ? '<span class="pending-label">Rascunho</span>' : ""}
    <p>${safe(price(s.price))}</p>
-   <small>${safe([s.status === "active" && availability[s.availability || ""], s.professional, s.minutes ? s.minutes + " min" : durations[s.duration]].filter(Boolean).join(" · "))}</small></div>
+   <small>${safe([s.status === "active" && availability[s.availability || ""], s.professional, s.minutes ? duration(s.minutes) : durations[s.duration]].filter(Boolean).join(" · "))}</small></div>
    ${action("edit", writable ? "Editar" : "Ver")}</div>
    ${
      writable
-       ? `<div class="service-actions">${list.length < 150 ? action("duplicate", "Duplicar") : ""}
+       ? `<details class="service-more"><summary aria-label="Mais opções · ${safe(s.name)}">Mais opções</summary>
+   <div class="service-actions">${list.length < 150 ? action("duplicate", "Duplicar") : ""}
    ${s.status === "active" ? action("inactive", "Desativar") : action("active", "Ativar")}
-   ${s.status === "archived" ? action("inactive", "Desarquivar") : action("archived", "Arquivar")}</div>`
+   ${s.status === "archived" ? action("inactive", "Desarquivar") : action("archived", "Arquivar")}</div></details>`
        : ""
    }</article>`;
         })
         .join("") ||
       (list.length
-        ? '<div class="empty"><h3>Nenhum resultado</h3><button data-catalog="reset">Limpar filtros</button></div>'
-        : `<div class="empty">${icon("servicos")}<h3>Seu catálogo está vazio</h3><p>${writable ? "Comece pelo nome e defina como o serviço é cobrado." : "Os serviços da empresa aparecerão aqui."}</p></div>`);
+        ? '<div class="empty"><h3>Nenhum resultado</h3><p>Revise o nome, a categoria ou a situação.</p><button data-catalog="reset">Limpar filtros</button></div>'
+        : `<div class="empty">${icon("servicos")}<h3>Seu catálogo está vazio</h3><p>${writable ? "Em Novo serviço, defina o nome, a oferta e o preço. Revise o rascunho antes de publicar." : "Os serviços da empresa aparecerão aqui."}</p></div>`);
   };
   show();
-  for (const field of [search, category, filter]) field.oninput = show;
+  filter.oninput = category.oninput = show;
+  search.oninput = () => {
+    if (list.length < 50) return show();
+    filters.search = search.value;
+    clearTimeout(timeout);
+    timeout = setTimeout(show, 100);
+  };
   main.querySelector(".library").onclick = (event) => {
     const button = event.target.closest("[data-catalog]");
     if (!button || event.detail > 1) return;
@@ -182,6 +214,7 @@ export function mountCatalog(draft, active, writable, apply, guard) {
     if (action === "reset") {
       search.value = category.value = filter.value = "";
       show();
+      search.focus();
       return;
     }
     const i = Number(button.dataset.index),
@@ -237,13 +270,14 @@ function edit(s, original, proposal, list, apply, guard) {
     `<form id="service-form" class="stack">
  ${proposal ? `<div class="hint"><strong>Registro anterior</strong>${proposal.rows.map((row) => `<p>${safe(row.statement)}</p>`).join("")}</div>` : ""}
  ${input("name", "Nome do serviço", s.name, 120, "required autofocus")}
- <div class="service-pair">${input("category", "Categoria", s.category, 80, 'list="groups"')}
+ ${input("category", "Categoria", s.category, 80, 'list="groups"')}
  <datalist id="groups">${categories(list)
    .map((c) => `<option value="${safe(c)}"></option>`)
    .join("")}</datalist>
- ${select("status", "Situação", status, s.status)}</div>
- ${select("availability", "Disponibilidade do serviço", availability, s.availability)}
- <small>Um serviço ativo pode ser informado pela Lívia. Isso não confirma horários na agenda.</small>
+ <div class="service-offer">
+ <div class="service-pair">${select("status", "Cadastro no catálogo", status, s.status)}
+ ${select("availability", "Oferta à cliente", availability, s.availability)}</div>
+ <small id="offer-help" role="status"></small></div>
  ${select("kind", "Tipo de preço", prices, p.kind)}
  <div class="service-pair" id="amounts">${decimal("cents", "Valor (R$)", p.cents)}${decimal("max_cents", "Máximo (R$)", p.max_cents)}</div>
  <div id="variants" class="stack"><button type="button" id="add-variant">${icon("add")} Adicionar variação</button></div>
@@ -284,6 +318,9 @@ function edit(s, original, proposal, list, apply, guard) {
   p.variants?.forEach(variant);
   function toggle() {
     const kind = f.kind.value;
+    const help = form.querySelector("#offer-help");
+    const text = offerHelp(f.status.value, f.availability.value);
+    if (help.textContent !== text) help.textContent = text;
     f.availability.required = f.kind.required = f.status.value === "active";
     const show = (field, enabled) => {
       field.closest("label").hidden = field.disabled = !enabled;

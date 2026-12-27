@@ -12,6 +12,10 @@ import {
 import { login, admin } from "./account.js";
 import { operate } from "./operations.js";
 import { hasChanges } from "./studio.js";
+import { guideButton } from "./onboarding.js";
+import { installInteractions } from "./experience.js";
+
+installInteractions();
 
 const account = document.querySelector("[data-action=profile]");
 const roles = {
@@ -31,6 +35,7 @@ document.addEventListener("click", (event) => {
         <div><dt>Acesso</dt><dd>${account.dataset.access || roles[identity.role]}</dd></div>
         ${account.dataset.company ? `<div><dt>Empresa</dt><dd>${safe(account.dataset.company)}</dd></div>` : ""}
       </dl>
+      ${guideButton()}
       ${hasChanges() ? '<p class="error">Ao sair, você perderá as alterações que ainda não salvou.</p>' : ""}
       <div class="decision"><button data-action="close" autofocus>Voltar</button>
       <button class="primary" data-action="logout">Sair da conta</button></div>`,

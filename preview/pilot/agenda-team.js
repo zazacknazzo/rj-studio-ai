@@ -46,6 +46,7 @@ export function team(ctx, mode = "team", defaults = {}) {
   const { data, root, show, time } = ctx;
   if (mode === "block") return block(ctx, defaults);
   if (!data.manager) return;
+  if (mode === "new") return professional(ctx);
   const people = data.staff
     .map((person, i) => {
       const names = person.name.trim().split(/\s+/);

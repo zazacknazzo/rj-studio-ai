@@ -467,8 +467,8 @@ def _change(db, form, rows, people, now, actor, owners, manager, grants):
             due = date.fromisoformat(form.due)
         except ValueError:
             raise HTTPException(422, "Confira a data.") from None
-        if form.op == "later":
-            require(due > now.date(), "Escolha uma data futura.")
+        if form.op in ("create", "later"):
+            require(due >= now.date(), "Escolha hoje ou uma data futura.")
     require(form.owner in ("", *owners), "Escolha um responsável da equipe.")
     if form.op == "create":
         require(
@@ -515,10 +515,11 @@ def _change(db, form, rows, people, now, actor, owners, manager, grants):
             event = "Responsável · " + (delegated or "Equipe")
         elif form.op == "later":
             require(form.due, "Escolha uma data.")
+            earlier = form.due < row["due"]
             row["due"] = form.due
             if "owner" in form.model_fields_set:
                 row["owner"] = delegated
-            event = "Adiada para " + due.strftime("%d/%m/%Y")
+            event = ("Antecipada para " if earlier else "Adiada para ") + due.strftime("%d/%m/%Y")
         else:
             require(not row["source"].startswith("chat:"), "Assuma e resolva pela conversa.")
             require(row["kind"] != "identity", "Confirme a titular na ficha da cliente.")

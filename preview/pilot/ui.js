@@ -20,10 +20,21 @@ export const safe = (value) =>
   );
 export const route = () => location.hash.slice(1).split("/")[0] || "inicio";
 
+export function skeleton(message = "Carregando…") {
+  return `<section class="lv-loading" aria-busy="true"><p role="status">${safe(message)}</p><div aria-hidden="true"></div></section>`;
+}
+
+export function clearWorkspace() {
+  // Drafts belong to one authenticated tab. Display preferences contain no identities.
+  for (const name of Object.keys(sessionStorage)) {
+    if (/^livia\.(care\.|guide\.|agenda\.d52$|open$|drafts$)/.test(name))
+      sessionStorage.removeItem(name);
+  }
+}
+
 export function startSession(token) {
   if (!token || ended) return;
-  sessionStorage.removeItem("livia.open");
-  sessionStorage.removeItem("livia.drafts");
+  clearWorkspace();
   sessionStorage.setItem(key, token);
   location.replace("/");
 }
@@ -42,8 +53,7 @@ window.addEventListener("pageshow", (e) => {
 export async function leave(revoke = false) {
   if (ended) return;
   scrub();
-  sessionStorage.removeItem("livia.open");
-  sessionStorage.removeItem("livia.drafts");
+  clearWorkspace();
   sessionStorage.removeItem(key);
   let result = "expired";
   if (revoke && ticket) {
@@ -77,7 +87,29 @@ function verify() {
   }
 }
 
+// Do not retry writes. A late response can represent a completed operation.
 export async function request(path, body, poll) {
+  if (!body || path === "inbox" || path === "real/inbox/suggest") {
+    return send(path, body, poll);
+  }
+  const root = document.querySelector("dialog[open]") || document.body;
+  const status = document.createElement("div");
+  status.className = "lv-progress";
+  status.setAttribute("role", "status");
+  const delay = setTimeout(() => {
+    if (ended || !root.isConnected || root.tagName === "DIALOG" && !root.open) return;
+    root.append(status);
+    status.textContent = path === "login" ? "Verificando acesso…" : "Processando…";
+  }, 700);
+  try {
+    return await send(path, body, poll);
+  } finally {
+    clearTimeout(delay);
+    status.remove();
+  }
+}
+
+async function send(path, body, poll) {
   verify();
   const headers = { "Content-Type": "application/json" };
   if (poll?.tag) headers["If-None-Match"] = poll.tag;
@@ -149,6 +181,7 @@ export function announce(message) {
 }
 
 const paths = {
+  copy: "M9 9h12v12H9ZM14 6V3H3v11h3",
   repeat: "M20 8a9 9 0 1 0 .4 7M20 3v5h-5M12 7v5l3 2",
   history: "M4 8a9 9 0 1 1-.4 7M4 3v5h5M12 7v5l-3 2",
   hand: "M8 12V5a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a8 8 0 0 1-14 5l-4-6a1.7 1.7 0 0 1 3-1l3 3z",

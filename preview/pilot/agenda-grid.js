@@ -282,7 +282,9 @@ function grid(target, data, day, staff, week, mobile, list, columns) {
         : day < data.today ? "Histórico do dia"
         : day === data.today && staff.every((p) => p.end <= data.now)
           ? "Expediente encerrado. Avance a data para ver novos horários."
-          : "Sem vagas neste dia";
+          : staff.length === 1
+            ? `${staff[0].name} sem vagas neste dia`
+            : "Sem vagas neste dia para a equipe selecionada";
   else if (!cols.some((c) => c.events.some((e) => e.v)))
     target.closest(".ag-main").querySelector(".ag-note").textContent =
       "Dia sem visitas";

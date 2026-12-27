@@ -1,5 +1,6 @@
 import {
   main,
+  skeleton,
   dialog,
   modal,
   feedback,
@@ -9,7 +10,8 @@ import {
   icon,
   announce,
 } from "./ui.js";
-import { duration, phone, visitTime, visitStatus } from "./visit-summary.js";
+import { duration, visitTime, visitStatus } from "./visit-summary.js";
+import { contactPhone as phone } from "./agenda-review.js";
 
 const money = (v) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
@@ -47,9 +49,11 @@ function memories(target, p, data, current) {
     input = form.querySelector("input"),
     out = target.querySelector(".care-results"),
     note = target.querySelector("[role=status]");
+  const submit = form.querySelector("button");
   let seq = 0;
   input.oninput = () => {
     seq++;
+    submit.disabled = false;
     if (!input.value)
       request("memory/" + encodeURIComponent(p.id))
         .then((next) => {
@@ -62,6 +66,7 @@ function memories(target, p, data, current) {
     const term = input.value.trim(),
       ticket = ++seq;
     if (!term) return;
+    submit.disabled = true;
     note.textContent = "Buscando no histórico…";
     try {
       const r = await request("memory/search", { customer: p.id, query: term });
@@ -72,9 +77,13 @@ function memories(target, p, data, current) {
           ? "Resultados para a conversa"
           : "Busca apenas por texto.";
       viewed = { id: p.id, rows: r.results };
-      out.innerHTML = memoryRows(r.results);
+      out.innerHTML = r.results.length
+        ? memoryRows(r.results)
+        : "<p>Nenhum resultado. Tente outro termo ou limpe a busca para ver o histórico.</p>";
     } catch (err) {
       if (current() && ticket === seq) note.textContent = explain(err);
+    } finally {
+      if (current() && ticket === seq) submit.disabled = false;
     }
   };
 }
@@ -157,10 +166,11 @@ export function customerDetail({
   tasks,
   canBook,
   current,
+  restore,
 }) {
   const tabs = ["Resumo", "Visitas", "Oportunidades", "Memórias"];
   const grid = `<div class="care-person care-customer">
-   <div class="care-id">${badge(p, "big")}<div><h2>${s(p.name || "Contato sem nome")}</h2><small>${s([phone(p.phone), p.provisional ? "Cadastro incompleto" : kind[p.kind], p.origin].filter(Boolean).join(" · "))}</small></div></div>
+   <div class="care-id">${badge(p, "big")}<div><h2>${s(p.name || "Contato sem nome")}</h2><small class="care-contact">${p.phone ? `<span>${s(phone(p.phone))}<button type="button" data-copy="${s(p.phone)}" aria-label="Copiar telefone">${icon("copy")}</button></span>` : ""}${s([p.provisional ? "Cadastro incompleto" : kind[p.kind], p.origin].filter(Boolean).join(" · "))}</small></div></div>
    <div class="care-tools">${act("profile", "Editar", "edit", 'class="care-outline"')}
    ${p.conversation ? link("#conversas/" + p.conversation, "Conversa", "conversas") : ""}
    ${p.provisional ? act("link", "Vincular ficha", "conexoes") : canBook && p.kind === "customer" ? link("#agenda/marcar/" + p.id, "Agendar", "agenda", "care-primary") : ""}</div></div>
@@ -209,6 +219,8 @@ export function customerDetail({
     if (!current()) return;
     const target = main.querySelector("[data-visits],[data-memory]");
     if (!target) return;
+    const panel = target.closest(".care-profile"), initial = panel.scrollTop;
+    target.innerHTML = skeleton(tab === "Memórias" ? "Buscando memórias…" : "Buscando visitas…");
     try {
       if (tab === "Memórias") {
         const data = await request("memory/" + encodeURIComponent(p.id));
@@ -242,6 +254,7 @@ export function customerDetail({
             ? `<h3>Próxima visita</h3>${cards(visits.filter(upcoming).slice(0, 1))}`
             : `<h3>Próximas visitas</h3>${cards(visits.filter(upcoming))}<h3>Histórico</h3>${cards(visits.filter((v) => !upcoming(v)).reverse())}`;
       }
+      if (current()) restore(panel, initial);
     } catch (e) {
       if (!current()) return;
       target.innerHTML = `<p role="alert">${s(explain(e))}</p><button>Tentar novamente</button>`;

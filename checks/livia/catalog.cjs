@@ -84,6 +84,10 @@ async function exercise(browser, width) {
     return route.fulfill({ path });
   });
   const click = (s) => page.locator(s).first().click();
+  const more = async (action) => {
+    await click(".service-more summary");
+    await click(`[data-catalog=${action}]`);
+  };
   const fit = async (key) => {
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth),
@@ -115,7 +119,12 @@ async function exercise(browser, width) {
     await click("[data-catalog=new]");
     await page.fill("[name=name]", "Corte");
     await page.fill("[name=category]", "Cabelos");
+    await page.selectOption("[name=availability]", "unavailable");
+    assert.match(await page.innerText("#offer-help"), /indisponível/);
+    await page.selectOption("[name=availability]", "consult");
+    assert.match(await page.innerText("#offer-help"), /consultar a equipe/);
     await page.selectOption("[name=availability]", "available");
+    assert.match(await page.innerText("#offer-help"), /conferir a profissional e a vaga/);
     await page.selectOption("[name=kind]", "variant");
     await page.fill("[name=variant]", "Curto");
     await page.fill("[name=amount]", "101,09");
@@ -125,14 +134,15 @@ async function exercise(browser, width) {
     await fit("form");
     await click("#service-form .primary");
     await fit("list");
-    await click("[data-catalog=duplicate]");
+    await more("duplicate");
+    assert.match(await page.innerText("#offer-help"), /fora de novos agendamentos/);
     await page.fill("[name=name]", "Escova");
     await page.selectOption("[name=kind]", "minimum");
     await page.fill("[name=cents]", "65,10");
     await click("#service-form .primary");
-    await click("[data-catalog=active]");
-    await click("[data-catalog=inactive]");
-    await click("[data-catalog=archived]");
+    await more("active");
+    await more("inactive");
+    await more("archived");
     await page.selectOption("#service-status", "archived");
     assert.equal(await page.locator("#service-list article").count(), 1);
     await page.selectOption("#service-status", "draft");
@@ -156,6 +166,7 @@ async function exercise(browser, width) {
     await click("#example .primary");
     await click("[data-action=publish]");
     assert.match(await page.innerText(".changes"), /Tudo bem e você/);
+    assert.match(await page.innerText(".changes"), /conferir a profissional e a vaga/);
     await fit("publish");
     await click("#apply");
     await page.waitForSelector(".publish-bar", { state: "hidden" });
@@ -166,6 +177,10 @@ async function exercise(browser, width) {
     );
     assert.equal(state.draft.services[1].id, id);
     await nav("servicos");
+    await page.waitForSelector("[data-catalog=reset]");
+    assert.equal(await page.inputValue("#search"), "corte");
+    assert.equal(await page.inputValue("#service-status"), "draft");
+    await click("[data-catalog=reset]");
     await page.waitForSelector("#service-list article");
     await fit("published");
     assert.deepEqual(errors, []);

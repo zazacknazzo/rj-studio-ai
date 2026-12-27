@@ -9,6 +9,7 @@ import {
   explain,
   feedback,
   announce,
+  skeleton,
 } from "./ui.js";
 
 import { catalog, describe, mountCatalog } from "./services.js";
@@ -62,6 +63,11 @@ const dirty = () => state && different(draft, state.draft);
 export const hasChanges = () => Boolean(dirty() || busy);
 
 export async function studio(key, allowed, revision) {
+  if (state && writable !== allowed) {
+    if (dialog.open && main.querySelector(".studio")) dialog.close();
+    state = draft = conflict = undefined;
+    main.replaceChildren();
+  }
   // Conversation polling and hash navigation must not replace an editor in use.
   if (main.querySelector(".studio")?.id === key) {
     if (!busy && state && revision > state.revision) {
@@ -76,8 +82,9 @@ export async function studio(key, allowed, revision) {
     return;
   }
   writable = allowed;
-  if (!state || (!busy && !dirty() && !conflict)) {
-    main.innerHTML = '<p role="status">Carregando conteúdo…</p>';
+  const cached = state && revision != null && state.revision === revision;
+  if (!state || (!cached && !busy && !dirty() && !conflict)) {
+    main.innerHTML = skeleton("Carregando " + labels[key].toLowerCase() + "…");
     if (loading) return;
     loading = true;
     try {
