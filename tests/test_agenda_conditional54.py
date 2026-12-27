@@ -109,7 +109,8 @@ def test_approved_wording_cannot_replace_a_receipt(fresh, monkeypatch, failure):
     pair = Pair(monkeypatch)
     with client(root) as c:
         d = setup(c, root)
-        ref, oid = offer(d, pair, tomorrow(d))
+        day = tomorrow(d)
+        ref, oid = offer(d, pair, day)
         before = accepted(d)
         prepare(pair, "book", oid, BOOKED)
         if failure == "veto":
@@ -124,8 +125,19 @@ def test_approved_wording_cannot_replace_a_receipt(fresh, monkeypatch, failure):
             assert pair.calls[1][1]["phase"] == "conditional"
             assert not d.agenda()["visits"] and accepted(d) == before
             if failure == "conflict":
-                staff = next(s["id"] for s in d.agenda()["staff"] if s["name"] == "Oriana Melo")
-                post(c, "block", staff=staff, day=tomorrow(d), start=600, end=660, reason="Pausa")
+                # A second relative date can point to a different day after midnight.
+                chosen = pair.calls[1][1]["conditional"]
+                assert chosen["id"] == oid and chosen["day"] == day
+                first = chosen["stages"][0]
+                assert first["at"] == "10:00" and first["professional"] == "Oriana Melo"
+                (staff,) = (
+                    s["id"] for s in d.agenda()["staff"] if s["name"] == first["professional"]
+                )
+                post(c, "block", staff=staff, day=day, start=600, end=660, reason="Pausa")
+                assert any(
+                    b["staff"] == staff and b["day"] == day and b["start"] == 600
+                    for b in d.agenda()["blocks"]
+                )
         finally:
             pair.release.set()
         wait_for(lambda: len(accepted(d)) == 2)

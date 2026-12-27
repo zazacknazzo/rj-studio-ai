@@ -1,5 +1,16 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## Prova de disputa durante a auditoria
+
+O teste de disputa de 63ab4ec falhou na bateria que atravessou a meia-noite
+de São Paulo. Ele calculou o dia relativo no pedido e outra vez na pausa.
+O log não permite afirmar que as datas divergiram. Agora o teste confere
+a data da oferta auditada, a profissional e o bloqueio persistido antes de
+liberar o auditor. Mantidas as exigências de ausência de visita, recibo e
+confirmação. Sem mudança do produto ou do laboratório congelado da R03.
+Base c264d73650ede73f1c5f42f512d8c94afbbe2df7. Conferir o teste de conflito
+em tests/test_agenda_conditional54.py na integração PostgreSQL.
+
 A CI offline de c134ab255c260459840d2ddde2bf517897726382 não conseguiu
 importar o módulo de Agenda sem o driver opcional. A suíte com PostgreSQL
 agora inclui obrigatoriamente as três contraprovas de vínculo da #60.
