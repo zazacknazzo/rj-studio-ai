@@ -1,5 +1,7 @@
 # Próximos passos · PR #59 · produção suspensa pela D37
 
+> **[D42 · proposta para o titular](atendimento.md#naturalidade-e-iniciativa-comercial).** Primeiro, discutir a voz e a iniciativa comercial do Luna 1. Preservar o fluxo de reserva e remarcação. Implementação sujeita a aprovação. A retenção monetária continua registrada para retomada posterior. Não iniciar rodadas ou mudar a publicação por este registro.
+
 > **[D41](decisoes.md) · preservar o fluxo de reserva e remarcação.** Direção do titular para o MVP. Refinar a condução e a voz. O orquestrador recomenda testar também a cotação sem teto informado, a correspondência entre oferta e vaga e a comunicação após falhas. Avaliar em conversas inéditas no mesmo código congelado, sob autorização específica. A aprovação do fluxo nessa jornada não amplia a D40.
 
 > **[D40 · reserva no teste pessoal](confirmacao-54.md#d40-e-revisão-independente).** Na segunda persona, uma visita confirmada, dois serviços vinculados à ficha e confirmação entregue. A retenção da primeira persona segue aberta. Conferir o encerramento em privado. Sem reativação implícita ou liberação de produção.

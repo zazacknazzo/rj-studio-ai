@@ -6,6 +6,14 @@
 
 ## Voz do RJ Studio
 
+### Naturalidade e iniciativa comercial
+
+**D42 · direção do titular em 27/12/2026.** A prioridade é a qualidade da conversa e da condução comercial. A hipótese de mudar o prompt está em discussão. O titular reservou para si a aprovação da implementação.
+
+**Diagnóstico editorial do orquestrador.** Na [revisão da sessão](https://github.com/zazacknazzo/rj-studio-ai/blob/02d9314782bcce92c1b999921b8624ff317f0f0e/src/rj_studio_ai/livia_pg/owner_workspace.py#L86-L141), os cinco exemplos do perfil de ensaio cobrem descoberta, objeção, acompanhante, prazo e pausa. Nenhum acompanha uma decisão até a confirmação. A [orientação de recepção](https://github.com/zazacknazzo/rj-studio-ai/blob/02d9314782bcce92c1b999921b8624ff317f0f0e/src/rj_studio_ai/livia_pg/dialogue.py#L181-L189) já pede iniciativa e continuidade. Na jornada observada, a cotação reuniu horários muito próximos, detalhes da execução e pedido de identificação. A identificação voltou a ser solicitada na resposta seguinte. A remarcação confirmou o efeito, mas repetiu o itinerário.
+
+**Proposta pendente.** Experimentar uma orientação mais curta e exemplos de vários turnos em que a mesma informação leve a escolhas diferentes segundo o contexto. Observar se o autor distingue quem quer escolher, quem precisa de uma recomendação e quem quer espaço. Dar preferência à informação que muda a decisão. Comparar com a voz atual em diálogos inéditos sem transformar preferência editorial em regra de programa ou voto do auditor. Nenhuma alteração autorizada por esta nota.
+
 ### Referência do titular após a reserva e a remarcação
 
 **D41 · 27/12/2026 · avaliação do titular.** O titular reconheceu na [jornada pessoal da D40](confirmacao-54.md#d40-e-revisão-independente) o fluxo que quer preservar para o MVP. Considerou a conversa razoavelmente boa e priorizou refinar a forma de atender. É uma preferência de produto sobre a experiência testada. Permanecem os critérios de segurança, homologação e liberação de D33 e D37–D40. Nenhuma autorização adicional de operação ou lançamento.
