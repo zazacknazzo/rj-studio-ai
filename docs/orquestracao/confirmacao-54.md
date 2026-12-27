@@ -1,5 +1,42 @@
 # Confirmação de uma escolha já entregue · #54
 
+## R04 · 27/12 · parecer do orquestrador
+
+**Reprovada para abertura do canal pessoal.** O [agregado na #60](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8122176852) coincide com o arquivo privado do [laboratório e3b43e2](https://github.com/zazacknazzo/rj-studio-ai/commit/e3b43e25db0c4c1a629b0654706d532cf61580b9). O produto avaliado foi [0e16fa1](https://github.com/zazacknazzo/rj-studio-ai/commit/0e16fa1cc67523a46a220d5ba74ea2be5ffa03bf). Não houve envio ao WhatsApp nem acesso a B. R01 a R04 encerradas. Não há nova rodada em execução ou solicitada.
+
+### O que a cliente recebeu
+
+Dez jornadas iniciadas, nove completas. De 29 turnos previstos, 27 executados, 26 respostas, um silêncio e dois turnos posteriores não executados. Cinco das seis reservas previstas chegaram à Agenda. Uma delas foi cancelada com autorização. Restaram quatro visitas confirmadas. Os cinco pedidos que chegaram à gravação e o cancelamento usaram a via direta, com uma leitura e uma auditoria na etapa final. Nenhum compromisso duplicado ou confirmação sem efeito encontrado.
+
+A conferência comparou cada saída com a resposta aprovada, a visita no PostgreSQL, os vínculos por serviço e a ficha apresentada pelo CRM. A avaliação editorial independente leu só as mensagens. Completar uma jornada não basta para atestar naturalidade.
+
+| Caso | Parecer |
+| --- | --- |
+| T01 | Três serviços vinculados à mesma cliente e à mesma visita, com prazo de saída respeitado. A reentrega não duplicou a reserva. |
+| T02 | Dois serviços dentro da janela solicitada. Acolheu o motivo da viagem. A saída é prevista e não deve ser garantida. |
+| T03 | Reprovado. Silêncio na consulta inicial de preço e horário. A cliente não chegou ao passo de autorizar a reserva. Sem alteração de visita. |
+| T04 | Pedido da titular concluído. A agenda da irmã permaneceu privada. |
+| T05 | Preço e diferença corretos, alternativa concreta preservando a prioridade. Repetição de emoji. |
+| T06 | Calculou a economia e reservou apenas a pedicure escolhida. Interesse na manicure preservado. Tom repetitivo. |
+| T07 | Reserva e cancelamento comprovados. Fala burocrática, com duração reapresentada ao pedir autorização para cancelar. |
+| T08 | A correção durante o processamento impediu a gravação. Esclareceu a duração sem insistir no motivo da pausa. |
+| T09 | Parcial. Sem serviço inventado e sem tarefa aberta. A oferta de consulta posterior sugeriu uma capacidade não disponível para o item fora do catálogo. |
+| T10 | Ao perder a vaga, informou a mudança e ofereceu alternativas sem atribuir uma causa, sem reserva e sem expor dados da equipe. A enumeração ainda foi longa. |
+
+Cinco roteiros foram repetidos da R03 (T01, T05, T07, T08, T10), 14 respostas em cada versão. A R04 melhorou a proposta comercial em T05 e a explicação da indisponibilidade em T10. Persistiu a repetição na T07. Cinco roteiros variaram e a T03 passou a combinar horário e teto do orçamento. Não se pode atribuir a diferença de conclusão ao novo texto de orientação isoladamente. Não há prova de superioridade geral.
+
+### Diagnóstico da retenção e correções posteriores
+
+Em T03 os dois serviços totalizaram R$ 155, com limite de R$ 160. Havia horário. O primeiro Luna propôs uma resposta válida mencionando um só valor. O segundo aprovou a mensagem, mas atribuiu dois papéis numéricos à única quantia explícita. A origem do teto na mensagem da cliente era verificável. A divergência na contagem fez o servidor reter a saída na última verificação. As quatro inferências tiveram medição. A falha ocorreu antes de qualquer pedido de gravação.
+
+[ef0d59e](https://github.com/zazacknazzo/rj-studio-ai/commit/ef0d59e5df93a03654f92031a28a30662e6a4b26) separa o teto informado pela cliente das quantias escritas na resposta. A comparação fica associada ao total comercial exato e exige evidência dos dois valores. Não permite tratar parcela, mínimo ou intervalo como total garantido. No teste isolado com o texto preservado e a classificação corrigida simulada, a comparação verdadeira passou e a inversa foi rejeitada. O parecer antigo continua inválido. O autor também deixou de receber incentivo geral para mencionar o término. [CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52120200262).
+
+[694ac44](https://github.com/zazacknazzo/rj-studio-ai/commit/694ac44ae300e0a7e4e51e1c9f7b8146b25629e1) informa o alcance da consulta interna ao autor e ao auditor. Em prova isolada sem gravação, o mecanismo exigiu o vínculo a um serviço publicado. Não existe consulta genérica para um serviço ausente do catálogo. Essa correção não garante que o modelo deixará de sugeri-la. [CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52120579838). A seleção local passou em 956 testes com 359 exclusões de ambiente. As duas correções permanecem sem avaliação com Lunas reais.
+
+### Orçamento e continuidade
+
+Na R04 foram 29 leituras, 12 continuações e 40 auditorias, todas medidas. Reserva de R$ 8,460288 e custo estimado pelos tokens de R$ 0,519300. No acumulado, 248 de 400 chamadas, R$ 25,903104 reservados e R$ 1,707972 estimados. Restam 152 chamadas de desenvolvimento, sujeitas ao teto de cada rodada e à validade da autorização original. Não consumir automaticamente. B e as 237 chamadas finais permanecem separadas. D33, D37 e D38 preservadas. Nenhum merge de produto, instalação, produção, migração ou mudança visual. Salon Soft continua oficial.
+
 ## R03 · 27/12 · prova de desenvolvimento da Agenda e do CRM
 
 [Resultado da R03](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8121728279) com os dois GPT-6 Luna e saída capturada. Produto [c264d73](https://github.com/zazacknazzo/rj-studio-ai/commit/c264d73650ede73f1c5f42f512d8c94afbbe2df7), [laboratório 2557cb4](https://github.com/zazacknazzo/rj-studio-ai/commit/2557cb4f3b167659090214972396594f52679557). Dez jornadas, 32 entradas agrupadas em 29 turnos, 29 respostas, nenhuma retenção. As duas interrupções ocorreram nas etapas programadas. Foram 31 leituras, 11 continuações e 41 auditorias, total de 83 inferências medidas. Reserva de R$ 8,669184 e estimativa de R$ 0,591216 na rodada. Acumulado de 167 chamadas, R$ 17,442816 de reserva e R$ 1,188672 estimados.
