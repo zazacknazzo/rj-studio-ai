@@ -1,5 +1,34 @@
 # Confirmação de uma escolha já entregue · #54
 
+## R03 · 27/12 · prova de desenvolvimento da Agenda e do CRM
+
+[Resultado da R03](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8121728279) com os dois GPT-6 Luna e saída capturada. Produto [c264d73](https://github.com/zazacknazzo/rj-studio-ai/commit/c264d73650ede73f1c5f42f512d8c94afbbe2df7), [laboratório 2557cb4](https://github.com/zazacknazzo/rj-studio-ai/commit/2557cb4f3b167659090214972396594f52679557). Dez jornadas, 32 entradas agrupadas em 29 turnos, 29 respostas, nenhuma retenção. As duas interrupções ocorreram nas etapas programadas. Foram 31 leituras, 11 continuações e 41 auditorias, total de 83 inferências medidas. Reserva de R$ 8,669184 e estimativa de R$ 0,591216 na rodada. Acumulado de 167 chamadas, R$ 17,442816 de reserva e R$ 1,188672 estimados.
+
+### Conferência dos efeitos
+
+O orquestrador leu as conversas e confrontou os registros privados. Houve também uma revisão editorial só das mensagens e uma conferência separada dos efeitos. Seis reservas únicas, um cancelamento posterior autorizado, cinco visitas confirmadas ao final. Nenhuma confirmação indevida, duplicidade ou exposição de terceiro observada. O campo de estágio das oportunidades ligadas à visita é projetado pelo CRM a partir do estado dela.
+
+| Caso | Efeito e avaliação |
+| --- | --- |
+| T01 | Três itens na mesma visita e três vínculos na ficha, inclusive após interrupção e reentrega. Evitar transformar o horário estimado de saída em garantia. |
+| T02 | Dois serviços dentro do prazo. Oscilação de singular e plural. |
+| T03 | Dois serviços, preço e identificação antes da gravação. Pedido do nome repetido quase literalmente. |
+| T04 | Reserva própria e privacidade da acompanhante preservadas. |
+| T05 | Contas corretas com orçamento corrigido, sem gravação de visita. A prioridade declarada permitia sugerir uma opção concreta no mesmo turno. O CRM reteve as cotações. Não houve objeção formal gravada. |
+| T06 | Comparação correta, só a escolha final reservada. O interesse pelo outro serviço permaneceu cotado. |
+| T07 | Reserva e cancelamento comprovados. Repetição dos mesmos dados ao longo de quatro turnos. |
+| T08 | Pedido suspenso durante processamento, sem visita. Uma pergunta sobre duração recebeu uma retomada dispensável da pausa. |
+| T09 | Serviço sem comprovação no catálogo. A cliente estava pesquisando e o encaminhamento foi apenas oferecido. Nenhuma ação registrada. |
+| T10 | A recepção bloqueou a vaga entre oferta e aceite. Sem reserva, alternativas válidas. A resposta deu a entender que a consulta anterior estava errada. |
+
+### Próxima revisão
+
+[0e16fa1](https://github.com/zazacknazzo/rj-studio-ai/commit/0e16fa1cc67523a46a220d5ba74ea2be5ffa03bf) unifica a orientação de voz para o autor e distingue uma oferta anterior que perdeu disponibilidade. Somente os itens, a data e o horário da opção própria são projetados como contexto, sem comando ou ID. Uma mudança não comprova a causa nem autoriza uma alternativa. Luna 2 continua factual. Nenhum filtro por palavras ou roteiro de respostas.
+
+946 testes locais passaram, com 359 exclusões de ambiente. [Integração](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52117943467). O [laboratório da R04](https://github.com/zazacknazzo/rj-studio-ai/blob/e3b43e25db0c4c1a629b0654706d532cf61580b9/docs/handoffs/LAB-59.md) passou nos 130 testes sem rede. Repetir cinco jornadas e variar cinco para avaliar a experiência mantendo os controles operacionais. A [#60](https://github.com/zazacknazzo/rj-studio-ai/issues/60) identifica a única rodada pendente. Não atribuir os resultados de c264d73 a 0e16fa1.
+
+A amostra de desenvolvimento conhecida não comprova superioridade ou homologação. Amostra B e 237 chamadas finais preservadas. Teste pessoal e produção suspensos. Sem instalação, ativação, alteração de interface ou migração. Salon Soft oficial.
+
 ## Resultado das integrações · 27/12/2026
 
 Todas as verificações passaram na [base da R03, c264d73](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52049814670) e na [revisão dcae61d do PR #59](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52050219227). Cada uma teve 1.343 aprovações no trabalho de Agenda e PostgreSQL sem exclusões, 3.849 no trabalho offline com 95 exclusões de ambiente, além do canal e do ensaio de recuperação. As contagens se sobrepõem. Não somar as baterias.
