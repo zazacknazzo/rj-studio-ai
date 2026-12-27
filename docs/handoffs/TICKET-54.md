@@ -1,5 +1,24 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## #59 · Da cotação ao agendamento · D39
+
+Base 694ac44ae300e0a7e4e51e1c9f7b8146b25629e1. A [D39](https://github.com/zazacknazzo/rj-studio-ai/blob/ffeb8544e4c8077585cd7270a4c789d1e2e9c807/docs/orquestracao/atendimento.md#da-cotação-ao-agendamento)
+orienta o primeiro Luna na leitura e após a consulta. Respeitar a prioridade
+e o orçamento. Se houver abertura, facilitar a escolha do dia ou oferecer
+uma vaga já verificada para a combinação. Dar espaço se a cliente quiser
+pensar. A iniciativa comercial fica a critério do autor. Auditor, permissões,
+agenda, perfil publicado e regras de gravação permanecem iguais.
+
+As três novas provas usam respostas simuladas. Elas verificam que a cotação
+aceita tanto o convite quanto a pausa, e que é possível sugerir a combinação
+consultada sem reservá-la. Não medem a escolha espontânea do Luna. Seleção
+local de Luna, Agenda e CRM com 927 aprovações e 331 exclusões de ambiente.
+Conferir CI no SHA publicado. Em eventual avaliação autorizada, observar
+iniciativa e respeito à indecisão em diálogo inédito. R01 a R04 encerradas.
+Sem nova execução na #60. Preservar B, WhatsApp e produção fechados.
+
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest tests/test_luna_budget60.py tests/test_luna_scope54.py tests/test_luna_reception60.py tests/test_luna_owner_voice54.py
+
 ## #60 · Limite da consulta à equipe após a R04
 
 Na T09 a assistente ofereceu uma consulta interna para serviço ausente do

@@ -1,7 +1,7 @@
 """A spoken price can be compared to a ceiling that is not repeated aloud."""
 
 import pytest
-from test_luna_review52 import FACTS, reading, run, vote
+from test_luna_review52 import FACTS, data, reading, run, vote
 
 from rj_studio_ai.livia_pg import dialogue
 
@@ -9,6 +9,36 @@ from rj_studio_ai.livia_pg import dialogue
 @pytest.fixture(autouse=True)
 def contextual(monkeypatch):
     monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+
+
+@pytest.mark.parametrize(
+    "customer,ending",
+    [
+        ("Até 210. Quero a coloração, dá pra incluir o design?", "Qual dia fica bom pra você?"),
+        ("Até 210. Quero a coloração, mas ainda tô pensando.", "Pode pensar com calma."),
+    ],
+)
+def test_quote_can_invite_or_leave_space_without_selecting_a_visit(customer, ending):
+    reply = f"Os dois cabem, ficam R$ 200. Só a coloração sai por R$ 137. {ending}"
+    row, calls = run(
+        reading(reply, groups=[["verb", "iris"], ["verb"]], quote_subject="self"),
+        vote(
+            "customer",
+            "prices",
+            claims=[("price", "prices"), ("customer_amount", "customer")],
+            budget=dict(reference="customer", limit_cents=21000, roles=["price_within", "price"]),
+            quoted=[0, 1],
+        ),
+        message=customer,
+        history=[],
+        timestamps=[],
+    )
+    assert list(calls) == ["generation", "audit"]
+    assert row["final"] == reply and not row["shown"] and not row["events"]
+    assert [item["total"] for item in row["quote"]] == [20000, 13700]
+    assert "shown" not in calls["generation"]["text"]["format"]["schema"]["properties"]
+    assert data(calls["audit"])["customer"] == customer
+    assert dialogue.RECEPTION not in calls["audit"]["instructions"]
 
 
 def test_one_literal_has_one_role_even_when_discussing_a_budget():

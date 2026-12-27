@@ -21,6 +21,45 @@ class Availability:
         return dict(kind="options", options=[dict(id=self.offered[0], action="book")])
 
 
+def test_quote_with_a_day_can_offer_a_checked_combination_without_booking(monkeypatch):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    services = ["verb", "iris"]
+
+    class Morning(Availability):
+        offered = ["morning"]
+
+        def execute(self, job, approved):
+            assert job.services == services and job.day == "2027-01-07"
+            result = super().execute(job, approved)
+            result["options"][0].update(
+                day=job.day,
+                arrival="09:00",
+                stages=[dict(id="verb", at="09:00"), dict(id="iris", at="10:00")],
+            )
+            return result
+
+    reply = "Os dois ficam R$ 200. Quinta tenho às 9h pra fazer os dois, te atende?"
+    row, calls = run(
+        reading(
+            agenda=request("slots", services=services, day="2027-01-07"),
+            groups=[services],
+            quote_subject="self",
+        ),
+        vote("customer", "prices"),
+        message="Queria coloração e design na quinta dia 7 de janeiro de 2027. Quanto fica?",
+        history=[],
+        timestamps=[],
+        tools=Morning(),
+        repair=dict(message=reply, shown=Morning.offered),
+        again=vote("prices", "result", claims=[("price", "prices"), ("availability", "result")]),
+    )
+    assert row["final"] == reply and row["shown"] == Morning.offered
+    assert [item["total"] for item in row["quote"]] == [20000]
+    assert not row.get("receipt_reported")
+    assert data(calls["correction"])["result"]["kind"] == "options"
+    assert dialogue.RECEPTION not in calls["reaudit"]["instructions"]
+
+
 @pytest.mark.parametrize("authorized,valid", [(True, True), (True, False), (False, True)])
 def test_wide_search_can_support_a_narrower_audited_reply(monkeypatch, authorized, valid):
     monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
