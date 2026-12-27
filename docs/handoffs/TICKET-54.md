@@ -1,5 +1,26 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D42 · Voz e iniciativa do primeiro Luna
+
+Base do PR #59 em 02d9314782bcce92c1b999921b8624ff317f0f0e.
+O titular aprovou as cinco propostas editoriais. Leitura e continuação
+recebem a orientação comum. O Ateliê Aurora usa quatro dos [16 diálogos
+fictícios](../evals/V2/recepcao-d42.md) e uma estratégia mais curta.
+Só a transferência pausada admite migrar o perfil anterior intacto.
+Sem alterações de permissões, auditor, catálogo de serviços ou interface.
+
+Ruff passou. Seleção local Luna, Agenda e CRM com 932 aprovações e 331
+exclusões de ambiente. A prova com histórico longo verifica a chegada
+dos exemplos ao autor, a exclusão do auditor e o limite de bytes.
+Sem evidência de ganho espontâneo até avaliação real. Conferir CI pelo SHA
+e a situação da janela exclusiva no [registro de orquestração](https://github.com/zazacknazzo/rj-studio-ai/tree/docs/orquestracao-54-pessoal-02d9314/docs/orquestracao).
+A exceção para o titular tem validade própria e não permite reativação.
+Permanecem riscos de horário divergente e de falso bloqueio de preço.
+Não abrir B, #60, canal geral ou produção.
+
+    git fetch origin && git rev-parse HEAD '@{u}'
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest tests/test_luna_owner_voice54.py tests/test_luna_reception60.py tests/test_luna_budget60.py tests/test_luna_scope54.py
+
 ## #59 · Da cotação ao agendamento · D39
 
 Base 694ac44ae300e0a7e4e51e1c9f7b8146b25629e1. A [D39](https://github.com/zazacknazzo/rj-studio-ai/blob/ffeb8544e4c8077585cd7270a4c789d1e2e9c807/docs/orquestracao/atendimento.md#da-cotação-ao-agendamento)

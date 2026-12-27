@@ -15,7 +15,7 @@ from test_agenda52 import request
 from test_luna_review52 import data, reading, run, vote
 from test_pg_pilot import salon as private_salon
 
-from rj_studio_ai.livia_pg import agenda52, owner_workspace, studio, turn
+from rj_studio_ai.livia_pg import agenda52, dialogue, owner_workspace, studio, turn
 
 salon = private_salon
 
@@ -119,7 +119,11 @@ def test_private_publication_reaches_both_author_passes_under_history_pressure(
         voice = payload["voice"]
         assert voice["business"] == owner_workspace.BRAND
         assert voice["strategy"] and voice["expressions"]
-        assert any(example.get("continuation") for example in voice["examples"])
+        assert wire["instructions"].endswith(dialogue.RECEPTION)
+        assert voice["examples"] == profile.snapshot()["dialogues"]
+        assert len(voice["examples"]) == 4
+        assert all(example.get("continuation") for example in voice["examples"])
+        assert voice["examples"][0]["customer"] not in wire["instructions"]
         assert "RJ Studio" not in json.dumps(voice)
         assert len([key for key in payload if key.startswith("service:")]) == 6
         assert payload["service:corte"]["price"]["cents"] == 9500
@@ -128,6 +132,8 @@ def test_private_publication_reaches_both_author_passes_under_history_pressure(
     assert len(data(calls["correction"])["result"]["options"]) == 3
     for stage in ("audit", "reaudit"):
         assert "voice" not in data(calls[stage])
+        assert dialogue.RECEPTION not in calls[stage]["instructions"]
+        assert voice["examples"][0]["customer"] not in json.dumps(calls[stage], ensure_ascii=False)
     assert len(json.dumps(calls["generation"], ensure_ascii=False).encode()) <= 26800
     assert all(
         len(json.dumps(w, ensure_ascii=False).encode()) + 1024 <= 32768 for w in calls.values()
@@ -163,8 +169,9 @@ def test_previous_panel_can_be_maintained_but_needs_its_new_voice_before_activat
     assert current.snapshot()["dialogues"] and not previous["dialogues"]
 
 
-def test_private_publication_never_replaces_a_draft(publish):
-    profile = publish(owner_workspace._LEGACY)
+@pytest.mark.parametrize("previous", [owner_workspace._LEGACY, owner_workspace._D39])
+def test_private_publication_never_replaces_a_draft(publish, previous):
+    profile = publish(previous)
     draft = profile.edition.model_copy(deep=True)
     draft.personality.expressions = "Teste de edição."
     profile.change("test", studio.Change(action="save", revision=2, document=draft))
@@ -220,3 +227,34 @@ def test_cp12_personality_can_only_be_upgraded_intact(publish):
     assert profile.version == 3 and owner_workspace.sandbox(_panel(profile))
     assert before["catalog"] == profile.snapshot()["catalog"]
     assert before["dialogues"] != profile.snapshot()["dialogues"]
+
+
+@pytest.mark.parametrize("version", [2, 3, 4])
+def test_d39_upgrade_preserves_everything_except_voice_and_is_idempotent(publish, version):
+    previous = owner_workspace._D39
+    profile = publish(previous)
+    for revision in range(2, version):
+        profile.change(
+            "test", studio.Change(action="publish", revision=revision, document=previous)
+        )
+    assert profile.version == version
+    assert owner_workspace.sandbox(_panel(profile), maintenance=True)
+    assert not owner_workspace.sandbox(_panel(profile))
+    owner_workspace._prepare_voice(profile)
+    current = studio.Published(profile.store, owner_workspace.BRAND, False)
+    assert current.edition.model_dump(exclude={"personality"}) == previous.model_dump(
+        exclude={"personality"}
+    )
+    assert current.edition.personality != previous.personality
+    assert owner_workspace.sandbox(_panel(current))
+    owner_workspace._prepare_voice(current)
+    assert current.version == version + 1
+
+
+def test_modified_d39_is_never_migrated(publish):
+    edited = owner_workspace._D39.model_copy(deep=True)
+    edited.personality.examples[0].response = "Edição local."
+    profile = publish(edited)
+    with pytest.raises(ValueError, match="synthetic_profile_required"):
+        owner_workspace._prepare_voice(profile)
+    assert profile.version == 2 and profile.edition == edited
