@@ -1,5 +1,7 @@
 # Registro de decisões
 
+> **[D46 · saída só a pedido](atendimento.md#saída-só-a-pedido).** O titular rejeitou a enumeração de términos na D45. [PR #62](https://github.com/zazacknazzo/rj-studio-ai/pull/62) em [f98a12a](https://github.com/zazacknazzo/rj-studio-ai/commit/f98a12ae60f736293e3bd9e130fb3d08ee6a7667). O titular autorizou uma única troca de persona e versão na exceção pessoal, só no saldo e prazo restantes. [Reabertura verificada](confirmacao-54.md#d46--início-e-término). Sem autorização posterior, ampliação de público, rodada, merge ou produção.
+
 > **[D45 · teste pessoal de horários](confirmacao-54.md#d45--teste-pessoal-de-horários).** O titular autorizou uma única janela pessoal antecipada em 518e696, com limites e expiração próprios. Abertura verificada em ambiente fictício. A exceção à D38 admite CI em andamento. Conferir estado e encerramento em privado. Sem nova ativação, ampliação de público, rodada da #60, merge ou produção.
 
 > **[D44 · oferta de horários](atendimento.md#oferta-de-horários).** O titular pediu naturalidade ao apresentar os horários, inclusive quando há várias opções próximas. [PR #62](https://github.com/zazacknazzo/rj-studio-ai/pull/62) em [518e696](https://github.com/zazacknazzo/rj-studio-ai/commit/518e69695efe8c1dbc4e7ecbbfe530e0360d97f7). Mudança no prompt do autor, sem determinar a quantidade de opções. A sessão pessoal D43 segue vinculada a 417f0be. Nenhuma nova autorização operacional.

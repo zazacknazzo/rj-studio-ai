@@ -6,6 +6,10 @@
 
 ## Voz do RJ Studio
 
+### Saída só a pedido
+
+**D46 · 27/12/2026.** Substitui a discricionariedade da D44 sobre a previsão de saída. A orientação de agrupar os horários não bastou. A estratégia de ensaio ainda recomendava destacar chegada e saída e a continuação sugeria anunciar o término conforme a rotina da cliente. O titular definiu que a hora de saída só deve aparecer se a cliente perguntar pelo término. Para oferecer vagas, dizer o dia e as opções de início em linguagem de WhatsApp, inclusive quando há vários serviços. Considerar os compromissos ao selecionar opções, sem recitar a sequência ou os finais. Manter o dado no contexto para conferir a viabilidade e responder a uma pergunta explícita. Aplicar também em confirmações e remarcações. A orientação pertence ao autor. Sem filtro lexical, alteração de horário, resposta fixa ou veto editorial do auditor.
+
 ### Oferta de horários
 
 **D44 · 27/12/2026.** A leitura do titular é que a oferta soou como um relatório, com repetição de chegada, saída e sequência de serviços. O ponto central é a maneira de apresentar os horários. O [prompt do autor](https://github.com/zazacknazzo/rj-studio-ai/blob/518e69695efe8c1dbc4e7ecbbfe530e0360d97f7/src/rj_studio_ai/livia_pg/dialogue.py) orienta a dizer o dia ou período uma vez e juntar as horas numa frase quando fizer sentido. Pode mostrar várias vagas próximas. Preservar cada horário individual e evitar dar a entender que o intervalo inteiro está livre. Quando houver um compromisso, a previsão de saída da própria opção ajuda a escolher. Respeitar o período solicitado e os limites da amostra. Sem seleção determinística ou modelo adicional.

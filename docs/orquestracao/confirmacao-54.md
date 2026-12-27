@@ -1,5 +1,9 @@
 # Confirmação de uma escolha já entregue · #54
 
+## D46 · início e término
+
+**27/12/2026.** A D45 encerrou com três respostas entregues, nenhuma visita e nenhuma pendência. Retorno editorial do titular incorporado na [D46](atendimento.md#saída-só-a-pedido). [Revisão e provas locais](https://github.com/zazacknazzo/rj-studio-ai/blob/f98a12ae60f736293e3bd9e130fb3d08ee6a7667/docs/handoffs/TICKET-54.md). Conferência das instruções e da publicação v5 no painel instalado após transferência em pausa. A versão anterior intacta foi preservada para conferência de migração. Autoridade conciliada antes e depois. Nova persona fictícia vazia. Quatorze entradas sintéticas em pausa sem mudar contadores. Acesso externo ao painel e requisição sem assinatura recusados. Franquia, coexistência e lista individual confirmadas. Reabertura a pedido do titular para o saldo e prazo residuais, com [CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52140265801) ainda em andamento na preparação. Conferir experiência e encerramento em privado. Não supor adesão do modelo por testes simulados. Permanecem as limitações de interrupção, coerência e homologação. Não reutilizar a exceção.
+
 ## D45 · teste pessoal de horários
 
 **27/12/2026.** O titular pediu aplicar a [D44](atendimento.md#oferta-de-horários) e autorizou antecipar um único teste pessoal do [PR #62 em 518e696](https://github.com/zazacknazzo/rj-studio-ai/commit/518e69695efe8c1dbc4e7ecbbfe530e0360d97f7) antes de concluir a homologação e a CI. A última persona da D43 foi encerrada com três entregas, nenhuma visita e nenhuma pendência de envio. Autoridade e painel pausados e conciliados na troca. Apenas o arquivo do diálogo mudou no pacote do canal. Perfil fictício v4 preservado. A instrução para apresentar vários horários em uma frase foi conferida dentro do painel instalado.
