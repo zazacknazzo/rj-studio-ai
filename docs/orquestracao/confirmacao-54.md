@@ -1,5 +1,39 @@
 # Confirmação de uma escolha já entregue · #54
 
+## Correções executadas pelo orquestrador em [a0a31de](https://github.com/zazacknazzo/rj-studio-ai/commit/a0a31de886d0bbb93186e574043d94c7da81c9cc)
+
+26/12/2026 · [PR #59](https://github.com/zazacknazzo/rj-studio-ai/pull/59) · [testes do contrato](https://github.com/zazacknazzo/rj-studio-ai/blob/a0a31de886d0bbb93186e574043d94c7da81c9cc/tests/test_luna_integrated54.py) · [transporte](https://github.com/zazacknazzo/rj-studio-ai/blob/a0a31de886d0bbb93186e574043d94c7da81c9cc/tests/test_luna_transport54.py) · [prova de CRM](https://github.com/zazacknazzo/rj-studio-ai/blob/a0a31de886d0bbb93186e574043d94c7da81c9cc/tests/test_crm52.py)
+
+O proprietário pediu execução direta nesta rodada. A revisão continua sobre o #58, sem alteração da instalação. A primeira revisão do #59 é [1989240](https://github.com/zazacknazzo/rj-studio-ai/commit/1989240f6299fdbb1675fb3bf5c34eae824fbe40). As provas abaixo são novas e independentes das métricas da bateria real do CP20.
+
+| Falha reproduzida | Correção e prova |
+| --- | --- |
+| O aceite e o nome chegaram separados. O dia e o limite da cliente desapareceram da leitura. | Com a publicação fictícia do canal, as instruções do primeiro Luna caíram de 15.059 para 11.255 bytes no caso de três serviços. O pedido de leitura passou de 27.368 bytes com cinco falas anteriores para 23.813 com sete. Mesmo teto e mesma margem. |
+| O auditor recebia instruções para citar um recibo que ainda não existia e podia barrar uma operação ao citar também o estado da visita. | A referência exigida agora corresponde à fase. Conferir o estado da visita é compatível com a operação. A hipótese de sucesso só libera a fala após o recibo correspondente. A ausência de reserva após cancelar é consistente com a ação. |
+| Uma preferência secundária podia impedir a comunicação de uma visita válida. | O isolamento exige recibo, operação explícita e citações vinculadas à mesma prova. Mantidas as proteções para alterações sensíveis ou com fontes divergentes. |
+| A recusa de uma acompanhante podia suspender o retorno à titular. | A decisão comprovadamente de outra pessoa preserva a autorização anterior da titular, inclusive uma recusa prévia. Uma decisão incerta continua retida. |
+| O descarte de uma medida não comprovada deslocava o parecer sobre a recusa para outro evento. | O índice projetado aponta para o original. Testei o campo antes, entre e depois de duas decisões diferentes. |
+| A classificação de falhas de rede não diferenciava etapas. | Diagnóstico privado com fase da conexão, etapa do modelo, tempo disponível e consumido e indicação de gravação. Dezoito falhas simuladas no adaptador HTTP, com uma tentativa por caso. A causa das falhas históricas permanece desconhecida. |
+
+Na seleção de 21 testes do contrato, executei os mesmos arquivos de teste contra ambas as versões. Passaram 9 na anterior e 21 na nova. As dez falhas iniciais do registro de passagem foram complementadas com duas sobre preferências. A seleção local mais ampla teve 929 aprovações e 319 testes dependentes de ambiente. As contagens se sobrepõem.
+
+Em um ensaio adicional no simulador, variei a sequência interrompida de uma a quatro entradas, três grafias do nome e quatro tamanhos de histórico. Com decisões programadas para o pedido completo, a candidata manteve todas as falas e concluiu os 48 fechamentos em duas chamadas cada. Esse recorte mede integração com o histórico. Não mede compreensão espontânea nem entrega física.
+
+Para repetir a seleção de contrato em uma cópia da candidata, indicar em BASE o diretório limpo da revisão anterior. Usar o ambiente de testes do projeto.
+
+```sh
+for root in "${BASE:?Indique a revisão 1989240}/src" src; do
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${root}:tests:checks/livia" \
+    python -m pytest -c /dev/null -p no:cacheprovider -q tests/test_luna_integrated54.py
+done
+```
+
+**Limites da prova.** A rota de duas chamadas vale para a decisão final com uma fala antecipada. A consulta de vagas, a ausência de fala preparada e a recuperação de um conflito continuam podendo exigir quatro. A perda de rede ainda é possível. Novas inferências pagas de desenvolvimento permanecem sem autorização e o ambiente desta rodada não alcançou a API dos modelos. Manter a amostra B e as 237 chamadas finais reservadas, sem janela pessoal ou produção. O Salon Soft segue oficial. Para validar a candidata, começar por jornadas inéditas dos casos F1, F2, F5, F6, F8, F10, F11 e F12, medir quantas escolhas realmente usam a rota direta e aplicar a D38 no mesmo SHA. Preservar a liberdade do autor, inclusive diante de exemplos em que o proprietário tenha uma preferência de estilo diferente da do revisor.
+
+**Integração da revisão [a0a31de](https://github.com/zazacknazzo/rj-studio-ai/commit/a0a31de886d0bbb93186e574043d94c7da81c9cc).** Os quatro trabalhos passaram. A [CI de Agenda e conversa](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52038392234) registrou 1.318 testes de integração sem exclusões, 3.831 aprovações offline com 94 testes condicionais pulados e 20 aprovações de protocolo. O [ensaio de restauração no Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52038392216) passou em ambiente isolado. Há sobreposição entre as baterias.
+
+## Histórico da primeira revisão do PR #59
+
 26/12/2026 · [experimento #59](https://github.com/zazacknazzo/rj-studio-ai/pull/59) · [1989240](https://github.com/zazacknazzo/rj-studio-ai/commit/1989240f6299fdbb1675fb3bf5c34eae824fbe40) · [base CP22](revisao-cp22.md) · [decisão proposta](https://github.com/zazacknazzo/rj-studio-ai/blob/1989240f6299fdbb1675fb3bf5c34eae824fbe40/docs/decisions/0053-confirmacao-com-recibo.md)
 
 ## O que mudou
