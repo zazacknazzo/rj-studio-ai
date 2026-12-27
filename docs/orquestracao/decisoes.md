@@ -1,5 +1,7 @@
 # Registro de decisões
 
+> **[D40 · mudança de persona a pedido do titular](confirmacao-54.md#d40-e-revisão-independente).** Reabertura individual verificada com outra cliente fictícia, somente no saldo e prazo restantes. Sem nova permissão de retomada, correção de produto ou homologação.
+
 > **[D40 · 27/12/2026](confirmacao-54.md#d40-e-revisão-independente) · exceção à D38 limitada a uma sessão.** O titular autorizou um teste pessoal em 02d9314 para observar o vínculo da confirmação com a Agenda fictícia. Abertura verificada. Não autoriza outra janela, consumo de laboratório, ampliação de público ou produção. D38 continua vigente fora dessa sessão.
 
 > **#54 · 26/12.** Consultar as [D35 a D37 do executor](https://github.com/zazacknazzo/rj-studio-ai/blob/723463aa3a893fa570b3477991f00978bb785da7/docs/orquestracao/decisoes.md#L55-L57) e a [revisão do orquestrador](revisao-cp10.md). A D37 suspende a implantação da D34 e as contratações da D36. A janela de teste pessoal anterior terminou.

@@ -1,5 +1,7 @@
 # Próximos passos · PR #59 · produção suspensa pela D37
 
+> **[D40 · mudança de persona a pedido do titular](confirmacao-54.md#d40-e-revisão-independente).** Reabertura individual verificada com outra cliente fictícia, somente no saldo e prazo restantes. Sem nova permissão de retomada, correção de produto ou homologação.
+
 > **Sessão pessoal D40 · resultado parcial.** Primeira entrega verificada. A validação de limite pessoal reteve a resposta posterior em uma conversa sem valor informado pela cliente. Revisão humana aberta antes de qualquer reserva. Ver [diagnóstico e contraprova](confirmacao-54.md#d40-e-revisão-independente). Não repetir mensagens nem ampliar a janela.
 
 > **27/12/2026 · [D40 e revisão independente](confirmacao-54.md#d40-e-revisão-independente).** O titular autorizou uma única sessão pessoal de desenvolvimento em [02d9314](https://github.com/zazacknazzo/rj-studio-ai/commit/02d9314782bcce92c1b999921b8624ff317f0f0e), antes da homologação. A abertura foi verificada em ambiente fictício. Conferir o resultado e o encerramento em privado. Não reabrir por este registro. D38 preservada para as próximas janelas. R01–R04 encerradas, B lacrada, produção suspensa e Salon Soft oficial.
