@@ -1,5 +1,13 @@
 # Confirmação de uma escolha já entregue · #54
 
+## D53 · Teste pessoal da interface
+
+27/12/2026. O titular solicitou atualizar e abrir a Lívia no Mac e reabrir o teste no próprio WhatsApp com os mesmos limites da D51. Autorização única para o painel da [D52 no PR #65, 770dab1](https://github.com/zazacknazzo/rj-studio-ai/pull/65), antes da homologação independente. Até 30 minutos, 40 chamadas de IA incluindo sugestões, 20 envios somados da Lívia e do operador, reserva bruta de 4.177.920 microreais e franquia de serviço sem custo adicional de WhatsApp. Sem extensão ou nova abertura implícita. Permanecem D33, D37, D38 e D39. Sem produção, merge, laboratório ou abertura de B.
+
+As quatro verificações de CI do #65 passaram. Instalados código e painel da revisão no projeto privado existente em pausa. Worker e vínculos verificados sem republicação. Esquema já atualizado, conciliação dos dois lados confirmada. Mesma persona de ensaio, conversa, ficha e visita fictícias preservadas. Confirmados arquivos servidos, grade aberta no aplicativo nativo, controle de sessão, isolamento externo, rejeição de evento sem assinatura, 14 eventos sintéticos locais sem efeito nos contadores, titular único, coexistência, franquia e reserva.
+
+Uma abertura confirmada no painel e na autoridade. Conversa inicialmente no automático, sem pendência. Respostas manuais e sugestões habilitadas dentro dos limites pessoais. Expiração em 27/12/2026 às 19h49min30s de Brasília ou antes pelos limites e controles do canal. O registro da abertura não prova resposta ou entrega posterior. Após expirar, conferir pausa, recibos e saldos, recolher o comprovante e parar o túnel após a conciliação. Não reabrir sem nova ordem.
+
 ## D52 · Interface da recepção
 
 27/12/2026. O titular pediu aplicar a auditoria do turno e avaliar estados, memória, acabamento, responsividade, velocidade e primeiro acesso. [PR #65](https://github.com/zazacknazzo/rj-studio-ai/pull/65) em rascunho sobre o #64 em `d8ef666`. Revisão `770dab1`. [Matriz dos 21 achados e reprodução](https://github.com/zazacknazzo/rj-studio-ai/blob/770dab1ed0a8635655ff0b4c09c26fa109e7232e/docs/evidence/54/recepcao-d52.md).

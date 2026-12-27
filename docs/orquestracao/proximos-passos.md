@@ -1,5 +1,7 @@
 # Próximos passos · PR #59 · produção suspensa pela D37
 
+> **[D53 · Teste pessoal da interface](confirmacao-54.md#d53--teste-pessoal-da-interface).** [PR #65 em 770dab1](https://github.com/zazacknazzo/rj-studio-ai/pull/65) instalado no Mac do titular. CI aprovada. Uma janela pessoal confirmada até 19h49min30s de Brasília em 27/12/2026 ou antes pelos limites da D51. Reconciliar após o prazo. Sem renovação, merge ou produção.
+
 > **[D52 · Interface da recepção](confirmacao-54.md#d52--interface-da-recep%C3%A7%C3%A3o).** [PR #65](https://github.com/zazacknazzo/rj-studio-ai/pull/65) em rascunho sobre o #64. A busca protege a seleção da cliente. A sessão preserva rascunhos de resposta. A agenda confere diferenças e protege o histórico. Revisar o PR e validar o teclado, as áreas seguras e o zoom em aparelhos reais. Sem implantação ou reabertura do canal.
 
 ## Revisão do turno da recepção após a D51
