@@ -93,57 +93,31 @@ def canonicalize(events, facts):
     return result
 
 
-GUIDE = """events registra só mudanças da ficha e do pedido. [] é normal. Use null onde
-não se aplica. Por assunto e beneficiário, service = id do salão (serviço:variante quando
-definida), inclusive por referência implícita. Eventos só para o que a cliente manifesta
-agora. O servidor vincula cada evento à mensagem atual completa.
-Histórico identifica o assunto, nunca renova autorização.
-handoff suspende imediatamente toda conversa. Só se ela quer transferência imediata ou
-há risco que exige intervenção. Não confunda com poder escolher profissional ou solicitar
-contato em outro momento. É possível conversar sobre retorno sem abrir tarefa.
-O registro de retorno autorizado cria uma pendência, sem garantia de envio.
-requires_staff indica uma oportunidade controlada pela equipe. A assistente
-não pode alterar o retorno dessa oportunidade nem afirmar que o registrou.
-condition guarda somente condição impeditiva pendente.
-query identifica uma consulta. Sobre item já reservado, não abre nova oportunidade.
-Use interest ou choose para nova demanda, inclusive do mesmo serviço.
-groups e agenda.services delimitam a opção em discussão. Deixe fora os demais itens.
-withdraw encerra o interesse no CRM e bloqueia retorno. Exige desistência do serviço.
-replace identifica o novo serviço de uma troca decidida.
-Adiar a data ou desistir do horário não encerra por si o interesse no serviço
-nem solicita contato. Uma recomendação sua não é escolha nem desistência
-da cliente. Uma restrição de orçamento sobre o conjunto não é objection
-ao preço de cada serviço. Registre só o alcance manifestado por ela.
-callback só se pediu contato para si agora, com when no formato AAAA-MM-DD local
-para o dia entendido. Uma atualização autorizada de retorno inclui o dia e serviço
-vigentes. value é a preferência opcional de hora local HH:MM da cliente ou null.
-Uma preferência não bloqueia o pedido e não agenda envio. Uma exigência que
-impeça contato sem garantia de horário fica em condition. Se incerto, use uncertain.
-refuse bloqueia retorno à titular. Exige recusa dela ou decisão de ela mesma
-retomar o contato. A iniciativa de outra pessoa não altera essa permissão.
-service null em refuse bloqueia todos os assuntos da titular.
-Fora de events, introduction registra uma declaração de nome completo da própria
-titular. Se a ficha já identifica a titular e ela não se reapresentou agora, use
-null. Em value preserve a grafia dela. value_source=customer exige o nome nesta
-entrada, inclusive nas mensagens agrupadas. Se falta o nome na ficha, aproveite
-uma apresentação anterior ainda válida indicando o hN da fala em que ela deu o
-nome. Sem declaração segura, use null.
-Nunca use nome de acompanhante, de profissional, de citação ou de exemplo.
-Identificar a pessoa não dá permissão para reservar.
-Só registre em preference uma orientação duradoura expressa. Decisões circunstanciais,
-prioridades, hipóteses e orçamentos ficam no diálogo. Exceção em temporary, field para campo
-configurado. Use field = chave do assunto de care_context, nova chave breve ou ID do campo.
-Para salvar, use field com id configurado e fill=true. Nunca grave um valor ausente.
-Para retirar um dado da ficha a pedido da titular, use revoke com o mesmo id em
-field e value=null. Isso desativa o uso na ficha, sem apagar a conversa original.
-Em value copie o valor literal ou a opção configurada. value_source é a fala
-da própria cliente que contém o valor de ficha ou preferência (customer ou hN).
-Uma correção agora pode referir-se a um valor anterior. Não trate uma consulta
-à ficha como autorização de alteração. Para os demais eventos sem origem use value_source null.
-Para temporary, when limita a validade.
-revoke invalida o tópico, decline recusa coleta. episode exige serviço anterior realizado.
-Preserve a privacidade. Não memorize dados íntimos, sensíveis, hipóteses ou dados alheios.
-care_context só documenta a titular. Referências privadas não devem ser expostas a terceiros."""
+GUIDE = """events registra só mudanças manifestadas agora, por assunto e pessoa.
+[] é normal. Use null onde não se aplica. service é o ID do serviço ou variante.
+condition é impedimento pendente. query consulta, inclusive item já reservado.
+interest ou choose indica nova demanda. replace exige troca decidida. withdraw
+encerra interesse e retorno só se desistiu do serviço. Adiar data não basta.
+Limite do conjunto não é objection de cada item. Sugestão sua não é decisão dela.
+callback exige pedido atual da titular, serviço e when local AAAA-MM-DD. Em value
+ponha hora preferida HH:MM ou null. Não garante envio ou hora. Se exigir garantia,
+use condition. Não altere retorno de requires_staff. refuse bloqueia contato se ela
+recusou ou decidiu retomar por conta própria. service null abrange todos os assuntos.
+Em dúvida use uncertain. Um retorno não implica transferência.
+Em introduction preserve nome completo declarado pela titular, inclusive minúsculas.
+value_source=customer para esta entrada, hN para apresentação anterior válida se
+ainda faltar na ficha. Senão null. Nunca deduza de exemplos, terceiros ou citações.
+Nome não autoriza agendar. Só memorize dados da titular, sem dados íntimos, sensíveis
+ou hipóteses. preference exige preferência duradoura expressa, temporary usa when
+como validade. Orçamentos e escolhas ficam no diálogo. field identifica o tópico.
+value é literal, value_source aponta à fala da cliente (customer ou hN), senão null.
+revoke invalida o tópico, decline recusa coleta, episode exige serviço realizado."""
+
+FIELD_GUIDE = """
+Em care_context, field grava valor literal ou opção configurada por ID com fill=true.
+Só por solicitação da titular, revoke com mesmo ID e value=null retira o uso do
+campo, preservando o histórico. current_status=no_active_value indica campo vazio.
+Consultar não autoriza alterar. O servidor grava junto com a resposta."""
 
 
 @contextmanager

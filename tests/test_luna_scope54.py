@@ -133,3 +133,62 @@ def test_calendar_pairs_in_local_time_and_literal_source_for_auditor(monkeypatch
     assert not dialogue._current_introduction(dict(payload, customer="outra pessoa"))
     assert "presença literal" in calls["audit"]["instructions"]
     assert "sueli dias" not in calls["audit"]["instructions"]
+
+
+@pytest.mark.parametrize(
+    "message,reply,shown",
+    [
+        (
+            "Tem design na quinta de manhã?",
+            "De manhã não encontrei um encaixe na quinta. Às 15h te atende?",
+            ["a"],
+        ),
+        (
+            "E quinta, tem design depois do almoço?",
+            "Quinta à tarde tenho às 15h, 15h15 ou 15h30. Qual fica melhor pra você?",
+            ["a", "b", "c"],
+        ),
+        (
+            "Queria design quinta. Quais os horários depois das três?",
+            "Pra quinta depois das três, tenho 15h15 e 15h30.",
+            ["b", "c"],
+        ),
+    ],
+)
+def test_author_can_curate_nearby_times_without_losing_other_choices(
+    monkeypatch, message, reply, shown
+):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+
+    class Nearby(Availability):
+        offered = shown
+
+        def execute(self, job, approved):
+            assert job.op == "slots" and not approved
+            return dict(
+                kind="options",
+                exhaustive_day=False,
+                options=[
+                    dict(id=key, action="book", day=job.day, arrival=at)
+                    for key, at in zip("abc", ["15:00", "15:15", "15:30"], strict=True)
+                ],
+            )
+
+    row, calls = run(
+        reading(agenda=request("slots", services=["iris"], day="2027-01-07")),
+        vote("customer"),
+        message=message,
+        history=[],
+        timestamps=[],
+        tools=Nearby(),
+        repair=dict(message=reply, shown=shown),
+        again=vote("result", claims=[("appointment_slot", "result")]),
+    )
+    assert row["final"] == reply and row["shown"] == shown
+    assert not row.get("receipt_reported")
+    wire = calls["correction"]
+    assert dialogue.SLOT_STYLE in wire["instructions"]
+    assert dialogue.option_ids(data(wire)) == ["a", "b", "c"]
+    assert data(wire)["result"]["exhaustive_day"] is False
+    for stage in ("generation", "audit", "reaudit"):
+        assert dialogue.SLOT_STYLE not in calls[stage]["instructions"]

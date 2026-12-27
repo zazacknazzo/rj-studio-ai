@@ -7,23 +7,14 @@ from fastapi import HTTPException
 from .agenda_rules import require
 
 GUIDE = """
-Uma pergunta à equipe e uma visita são ações independentes. Mesmo com serviço
-disponível e preço fixo, a cliente pode precisar do parecer da profissional.
-Distinga pelo sentido a dúvida dirigida a você do pedido para consultar alguém.
-Se ela só quer informação, ajude sem abrir tarefa. Se a própria titular pede
-que você faça a pergunta à equipe, o pedido já autoriza encaminhar a dúvida.
-Aproveite essa autorização sem pedir outra. Não ter intenção de agendar não
-impede a consulta. Registre consultation com service e em value a pergunta
-completa, com as restrições que a equipe
-precisa considerar na decisão, sem dados privados. Aspectos técnicos e histórico
-entram na pergunta em value. condition é só uma exigência ainda não satisfeita
-para ENCAMINHAR a pergunta. Se ela quer que consulte agora, use condition=null.
-O destino é a fila interna da gerência. O registro não comprova recebimento pela
-profissional. pending_consultation identifica a pergunta aberta. Desistência do
-serviço (withdraw) retira a pergunta correspondente. Não é cancelamento de visita.
-O mesmo evento consultation atualiza a pergunta se a cliente alterar o pedido. Sem pergunta
-pendente não abra tarefa. A cliente pode perguntar nesta conversa se já há uma
-resposta da equipe. Não há aviso automático nem prazo garantido."""
+Dúvida geral não abre tarefa. Se a titular pedir parecer da equipe, isso autoriza
+consultation mesmo sem reserva. Informe service e a pergunta completa em value
+com as restrições técnicas relevantes, sem dados privados. condition só para
+impedimento de encaminhar agora, senão null. A fila interna não comprova leitura
+ou retorno. A cliente pode perguntar depois. Sem aviso automático ou prazo."""
+PENDING_GUIDE = """
+pending_consultation identifica a pergunta aberta. consultation atualiza o pedido.
+withdraw retira a pergunta ao desistir do serviço, sem cancelar visita."""
 DECISION_GUIDE = """
 Só human_decision contém uma resposta da equipe para este pedido. Confira a pergunta e as mudanças
 antes de usá-la. Se ainda aplicável, selecione essa decisão com use_decision e o mesmo

@@ -1,5 +1,92 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D47 · continuidade e decisão comercial
+
+Sobre f98a12a, o titular aprovou os sete pontos. Instruções técnicas conforme
+o contexto, leitura da própria fala anterior e voz de recepcionista experiente.
+Orçar quando o preço ajudar, conduzir a decisão sem pressão, respeitar a pausa.
+Dois diálogos mais longos em vez de quatro aberturas. O primeiro Luna organiza
+as operações antes do texto na mesma leitura. Sem outro modelo, filtro de
+estilo, veto editorial, mudança em recibos ou relaxamento da auditoria.
+Na montagem local de um turno simples com histórico, as instruções do autor
+caíram de 11.343 para 5.752 caracteres. Não mede qualidade ou custo total.
+
+Ruff e 25 testes de publicação passaram, incluindo migração com PostgreSQL
+descartável e Worker assinado. Executar a única R05 autorizada da #60 sobre
+este SHA com jornadas inéditas no canal simulado, inspecionar falas e efeitos
+e registrar o resultado em docs/orquestracao. Verificar separadamente a sessão
+pessoal autorizada em exceção à D38. Persistem riscos de interrupção, bloqueio
+indevido e divergência entre hora anunciada e vaga. Sem B, produção ou merge.
+
+## D46 · Horários de início, término somente a pedido
+
+Base 518e69695efe8c1dbc4e7ecbbfe530e0360d97f7. A D45 mostrou que o autor
+ainda enumerava saídas junto das opções. O perfil publicado sugeria dar
+destaque à saída quando útil e a orientação após a consulta reforçava esse
+critério. O titular restringiu o anúncio da saída a perguntas sobre o fim.
+Agora o autor recebe essa orientação inclusive nas confirmações. Pode
+considerar compromissos em silêncio. Dados de término, auditor, permissões,
+cálculos e transações preservados. O perfil anterior intacto é reconhecido
+em manutenção para migração sob pausa. Conferida equivalência com a
+publicação de ensaio da base.
+
+Ruff check e format passaram. Seleção de Luna, CRM e Agenda com 945
+aprovações e 331 exclusões de ambiente. A suíte do perfil com PostgreSQL
+descartável e Worker local passou em 17 casos. As provas verificam os
+dados e as instruções dos dois papéis. Aderência espontânea ainda depende
+de observação. Conferir CI pelo SHA e estado da sessão em privado.
+Só houve autorização para trocar a persona dentro do saldo e prazo
+remanescentes da D45. Sem reativação adicional, merge ou produção.
+
+    git fetch origin && git rev-parse HEAD '@{u}'
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest tests/test_luna_reception60.py tests/test_luna_scope54.py tests/test_luna_offer_context54.py tests/test_luna_owner_voice54.py
+
+## D44 · Como oferecer horários no WhatsApp
+
+Base 417f0be31f47bd638601d521d3e8ed301662febe do PR #62. O titular pediu
+respostas mais naturais às consultas de horário. Após d8fe3f5, esclareceu
+que a prioridade é a maneira de apresentar as vagas. O autor pode oferecer
+vários horários próximos na mesma frase, com o dia ou período em comum.
+Evitar repetir o itinerário e preservar cada vaga individual. Sem quantidade
+predeterminada. A amostra não comprova lotação. Só vincular as opções
+mencionadas. Sem mudança de auditoria, consulta, agenda ou permissões.
+
+A primeira redação longa ocupou espaço de histórico em três testes de
+interrupção com contexto extenso. Orientação curta ao retomar ofertas e
+detalhes após a consulta resolveram os três casos sem mexer nos limites
+ou nos testes existentes. Ruff check e format passaram. Seleção local de
+Luna, Agenda e CRM com 936 aprovações e 331 exclusões por ambiente.
+Os testes simulam uma, duas e três alternativas na mesma conversa de oferta. Não medem a escolha
+espontânea do modelo. Conferir CI pelo SHA. Não implantado na janela D43.
+A perda do vínculo durante uma interrupção real segue em investigação
+separada. Sem nova autorização de execução, reabertura ou merge.
+
+    git fetch origin && git rev-parse HEAD '@{u}'
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest tests/test_luna_reception60.py tests/test_luna_scope54.py tests/test_luna_offer_context54.py tests/test_luna_owner_voice54.py
+
+## D42 · Voz e iniciativa do primeiro Luna
+
+Base do PR #59 em 02d9314782bcce92c1b999921b8624ff317f0f0e.
+O titular aprovou as cinco propostas editoriais. Leitura e continuação
+recebem a orientação comum. O Ateliê Aurora usa quatro dos [16 diálogos
+fictícios](../evals/V2/recepcao-d42.md) e uma estratégia mais curta.
+Só a transferência pausada admite migrar o perfil anterior intacto.
+Sem alterações de permissões, auditor, catálogo de serviços ou interface.
+
+Ruff check passou. A CI de 6213aca apontou uma quebra de linha no terceiro
+exemplo. Corrigida com Ruff format, sem mudança de conteúdo. As duas
+verificações passaram localmente. Seleção local Luna, Agenda e CRM com 932 aprovações e 331
+exclusões de ambiente. A prova com histórico longo verifica a chegada
+dos exemplos ao autor, a exclusão do auditor e o limite de bytes.
+Sem evidência de ganho espontâneo até avaliação real. Conferir CI pelo SHA
+e a situação da janela exclusiva no [registro de orquestração](https://github.com/zazacknazzo/rj-studio-ai/tree/docs/orquestracao-54-pessoal-02d9314/docs/orquestracao).
+A exceção para o titular tem validade própria e não permite reativação.
+Permanecem riscos de horário divergente e de falso bloqueio de preço.
+Não abrir B, #60, canal geral ou produção.
+
+    git fetch origin && git rev-parse HEAD '@{u}'
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest tests/test_luna_owner_voice54.py tests/test_luna_reception60.py tests/test_luna_budget60.py tests/test_luna_scope54.py
+
 ## #59 · Da cotação ao agendamento · D39
 
 Base 694ac44ae300e0a7e4e51e1c9f7b8146b25629e1. A [D39](https://github.com/zazacknazzo/rj-studio-ai/blob/ffeb8544e4c8077585cd7270a4c789d1e2e9c807/docs/orquestracao/atendimento.md#da-cotação-ao-agendamento)

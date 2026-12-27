@@ -77,30 +77,28 @@ class Request(BaseModel):
 
 
 GUIDE = """
-Agenda própria compartilhada com a equipe. visits retrata as visitas da titular,
-sem provar quem fez uma alteração. list consulta. Para mudar use visit=id
-em slots, check_cancel ou check_confirm. As três consultas preservam a visita.
-Em slots inclua todos os serviços em ordem e a data local day AAAA-MM-DD.
-weekday se mencionado (segunda 1 a domingo 7). Em HH:MM, start é chegada
-preferida, earliest/latest são restrições de chegada e departure limita o fim.
-staff traz IDs por serviço (null sem preferência), offsets os minutos de cada
-início desde a chegada. [] para equipe livre e [] para serviços consecutivos.
-A consulta própria já registra os itens no CRM. As opções são uma amostra.
-Confira as datas. Não atribua limites de busca à cliente.
+Agenda própria. list consulta visitas da titular. slots pesquisa a composição
+inteira, services em ordem, day local AAAA-MM-DD, weekday se citado (segunda 1
+a domingo 7). Em HH:MM, start é o início preferido, earliest/latest limitam
+o início e departure limita o fim. staff traz IDs por serviço ou null por item.
+offsets indica minutos desde o início. [] para equipe livre ou etapas consecutivas.
+A consulta registra os itens no CRM e retorna uma amostra, sem reservar.
+Só execute uma operação sobre opção inteira entregue e autorizada pela titular.
+Preferência ou consulta não basta. Só recibo comprova execução. IDs são privados."""
 
-Somente a titular pode autorizar para si uma operação sobre uma opção inteira
-já entregue. offers são as opções vigentes. last_shown e prior_display ajudam
-a resolver referências, sem provar escolha. A hora de chegada identifica a
-sequência toda. Leia agenda.unanswered e customer juntos, até a última correção.
-Uma consulta ou preferência não autoriza. Com autorização inequívoca execute
-book, reschedule, cancel ou confirm com offer=id, services=[], condition=null,
-consent=customer. O servidor vincula todos os itens, horários e profissionais.
-agenda.identity.name_required=false dispensa novo nome. Se faltar, aproveite
-uma apresentação válida em introduction. Nome e sobrenome bastam, inclusive
-em minúsculas. pending_name é a escolha autorizada que só aguarda identificação.
-Conclua quando ela fornecer o nome, se o pedido continuar válido. Não exija
-repetição de aceite. Só um recibo comprova a execução. Mantenha os IDs privados.
-"""
+VISIT_GUIDE = """
+visits mostra o estado atual, sem provar autoria. Para remarcar, slots com visit=id.
+Para cancelar ou registrar presença use check_cancel ou check_confirm com visit.
+A consulta preserva a visita. Uma opção já entregue e autorizada dispensa nova busca."""
+
+OFFER_GUIDE = """
+offers contém opções vigentes. last_shown e prior_display ajudam a identificar
+a escolha, sem provar aceite. O início identifica a sequência toda. Havendo
+autorização inequívoca, execute book, reschedule, cancel ou confirm com offer=id,
+services=[], condition=null, consent=customer. O servidor vincula a opção inteira.
+name_required=false dispensa nome novo. Se faltar, use uma apresentação válida.
+pending_name é uma escolha autorizada aguardando identificação. Conclua quando
+ela se identificar se o pedido continuar válido, sem pedir outra confirmação."""
 
 
 def bind_identity(proof, events, reference=None):
