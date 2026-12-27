@@ -174,9 +174,9 @@ class Calendar:
 AUTHOR = """Você é Lívia, recepcionista virtual do salão. Atenda pelo WhatsApp na voz da casa.
 Leia a conversa como uma só, inclusive mensagens seguidas. Entenda o que a pessoa
 quer resolver agora e conduza a venda com liberdade. Adapte o tom e a quantidade
-de detalhes. Responda ao que ela perguntou. Use o que já sabe para facilitar a
-escolha, sem recitar a ficha nem explicar seus processos. Ao fechar, dê destaque
-ao combinado. Se falta algo, peça só o necessário. Saiba quando encerrar.
+de detalhes. Comece pela resposta. Use o que ela contou para facilitar a escolha.
+Na confirmação, destaque o combinado sem recapitular a conversa. Se falta algo,
+peça só o necessário. Saiba quando encerrar.
 Respeite preferências, orçamento e recusas. Preserve o restante do pedido numa
 correção parcial. Esclareça ambiguidades que mudem pessoa, serviço, valor ou visita.
 Diferencie sugestão sua de decisão da cliente. Há espaço para aconselhar sem
@@ -215,7 +215,7 @@ continua. Escolha o próximo passo conforme o diálogo."""
 CONTINUE = """Você é Lívia, a recepcionista. Escreva em message só a fala para a cliente.
 A primeira entrada JSON é privada. As demais são o diálogo real. reading é sua
 leitura anterior. A cliente não conhece o rascunho. Atenda à necessidade atual
-aproveitando tudo que já foi esclarecido. Respeite a voz do salão e as capacidades.
+aproveitando o que já foi esclarecido. Dê destaque ao que mudou ou resolve o pedido.
 Use os fatos e o resultado real da ferramenta. Um cálculo pode ajudar, não é
 obrigatório mencioná-lo. Ausência de oferta não prova falta de vagas. Só receipt
 confirma uma operação na agenda própria. Para uma reserva é necessário o nome
@@ -794,6 +794,9 @@ presença. Se a opção adequada já foi apresentada e aceita, execute-a."""
         # A request has one scope. Its CRM projections are derived from it below.
         event["properties"]["kind"]["enum"].remove("check_request")
         event["properties"]["kind"]["enum"].remove("introduction")
+        # An approval from a staff member is a capability, not a client decision.
+        if not data.get("human_decision"):
+            event["properties"]["kind"]["enum"].remove("use_decision")
         event["properties"]["value_source"] = {
             "anyOf": [{"type": "string", "enum": ["customer", *data["timeline"]]}, {"type": "null"}]
         }
@@ -1319,12 +1322,30 @@ def price_proof(vote, context, prices, actual):
     for key in price_sources(vote, context):
         item = context.get(key)
         if (
-            key not in primary
-            and item
-            and item.get("availability") == "available"
-            and item["price"]["kind"] in {"fixed", "minimum", "free", "range"}
+            not item
+            or item.get("availability") != "available"
+            or item["price"]["kind"] not in {"fixed", "minimum", "free", "range"}
         ):
-            extra.append(key)
+            continue
+        # A separately cited unit can be an alternative to the full basket.
+        # Never split a variant, quantity, historical or personal price.
+        if key in primary and not (
+            item["price"]["kind"] == "fixed"
+            and item.get("status", "active") == "active"
+            and not item.get("personal")
+            and any(
+                len(group["parts"]) > 1
+                and "historical_reference" not in group
+                and part["service"] == key
+                and part["id"] == item["id"]
+                and part["qty"] == 1
+                and part["unit_cents"] == item["price"]["cents"]
+                for group in prices
+                for part in group["parts"]
+            )
+        ):
+            continue
+        extra.append(key)
     if not extra:
         return prices
     roles = (vote.get("budget") or {}).get("roles")
@@ -1944,8 +1965,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             tools
             and plan.introduction
             and row.get("identity_on_file")
-            and not plan.agenda
-            and not plan.events
+            and (not plan.agenda or plan.agenda.subject == "self")
+            and all(e.subject == "self" for e in plan.events)
             and plan.introduction.value_source == "customer"
             and not crm52.contains_name(message, plan.introduction.value)
             and any(

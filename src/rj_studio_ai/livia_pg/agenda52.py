@@ -865,10 +865,14 @@ def matches_linked_customer(store, claim, value):
         return False
     with store.journal.lock, store._connect() as db:
         cal = _Calendar(store, db, claim.inbound_message_id)
+        # _Calendar already requires one unambiguous owner. A provisional
+        # declaration expires in declared(); reading it must never extend it.
+        current = cal.declared()
         return bool(
-            cal.customer
-            and cal.person == cal.customer["id"]
-            and crm52.name_key(cal.declared()) == crm52.name_key(value)
+            cal.person
+            and (not cal.customer or cal.person == cal.customer["id"])
+            and crm52.valid_name(current)
+            and crm52.name_key(current) == crm52.name_key(value)
         )
 
 

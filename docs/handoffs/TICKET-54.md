@@ -1,5 +1,35 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## Retorno da R01 · 26/12/2026 · PR #59
+
+O orquestrador é o escritor de `codex/livia-54-confirmacao-2-lunas`.
+A [R01](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8110100264)
+avaliou a base a0a31de886d0bbb93186e574043d94c7da81c9cc com os dois Lunas.
+Dez jornadas sintéticas, 25 dos 29 turnos previstos, 22 respostas e três silêncios.
+Quatro das seis reservas previstas foram gravadas. A prova de cancelamento não
+alcançou a fase de cancelar. A amostra B continua intacta. Estimativa de R$ 0,539004
+em 77 inferências, reserva de R$ 8,042496. Nunca reaproveitar a janela pessoal.
+
+O orquestrador leu os registros privados no Mac e reproduziu as causas em offline.
+Sem decisão profissional disponível, o esquema expunha uma ação impossível (T04).
+Na T07 um nome repetido com referência incorreta interrompeu a operação apesar
+da identidade já declarada. A comparação privada agora aceita a identidade
+vigente da própria conversa sem renovar a declaração, modificar o nome ou dar
+consentimento. Pedidos de terceiros preservam a prova histórica. Na T05, corte
+avulso e pacote eram citações distintas da mesma publicação. A primeira proposta
+tinha a referência de saldo errada e continua bloqueada. A correção auditada
+passa na reprodução usando o preço unitário comprovado junto do pacote.
+
+Cinco falhas em 12 contraprovas antes da mudança. Após corrigir, 12/12.
+A seleção maior encontrou uma regressão de consulta sobre acompanhante.
+Corrigida a separação por titular e repetida a seleção ampliada no Mac, com 933
+aprovações e 357 exclusões dependentes do ambiente. Duas provas novas exigem
+PostgreSQL e Worker. A avaliação com modelos reais desta revisão ainda está pendente.
+Para retomar, verificar o SHA atual no PR e seguir a descrição mais recente da #60.
+Rodar `python -m pytest tests/test_luna_resume60.py tests/test_luna_sequence54.py`
+na revisão congelada antes do teste integrado. Não editar a branch do laboratório
+nem integrar o produto na main. D33, D37 e D38 vigentes.
+
 ## Execução direta · 26/12/2026 · PR #59
 
 O proprietário pediu que o orquestrador executasse esta rodada. Continuamos

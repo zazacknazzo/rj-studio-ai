@@ -192,7 +192,8 @@ def test_signed_choice_then_lowercase_name(salon, tmp_path, monkeypatch, interru
 
 
 @pytest.mark.parametrize("withdraw", [False, True])
-def test_signed_conditional_booking(salon, tmp_path, monkeypatch, withdraw):
+@pytest.mark.parametrize("known", [False, True])
+def test_signed_conditional_booking(salon, tmp_path, monkeypatch, withdraw, known):
     """Only release the audited confirmation after a single matching commit."""
     lab = setup(salon, tmp_path, monkeypatch)
     login(lab.operator, *(tmp_path / "owner/owner.txt").read_text().splitlines())
@@ -213,11 +214,16 @@ def test_signed_conditional_booking(salon, tmp_path, monkeypatch, withdraw):
     inquiry = "terça às dez tem pé e mão?"
     offered = "Tenho sim, das 10h às 11h15. Quer marcar?"
     choice = "fecha os dois às dez, meu nome é laís reis"
+    initial_name = None
+    if known:
+        inquiry = "sou laís reis, " + inquiry
+        initial_name = dict(value="Laís Reis", value_source="customer")
+        choice = "fecha os dois às dez"
     confirmed = "Laís, deixei pé e mão marcados pra terça às 10h!"
     job = request("slots", services=["s25", "s81"], day=day, start="10:00")
     del job["name"]
     lab.answers = [
-        ("reading52", reading(agenda=job, introduction=None)),
+        ("reading52", reading(agenda=job, introduction=initial_name)),
         ("audit52", vote("customer", "agenda")),
     ]
     started, resume = Event(), Event()
@@ -246,7 +252,8 @@ def test_signed_conditional_booking(salon, tmp_path, monkeypatch, withdraw):
     assert len(lab.calls) == 4 and not lab.answers
     assert [m["text"]["body"] for m in lab.sent] == [offered]
     (initial,) = api("state")["queue"]["crm"]["customers"]
-    assert initial["provisional"] and not initial["name"]
+    assert initial["provisional"]
+    assert (initial["name"] or "").casefold() == ("laís reis" if known else "")
 
     job = request("book", services=[], offer=offer["id"], consent="customer")
     del job["name"]
@@ -276,6 +283,9 @@ def test_signed_conditional_booking(salon, tmp_path, monkeypatch, withdraw):
         processing.result(15)
     assert len(lab.calls) == 6 and not lab.answers
     audit = json.loads(lab.calls[5]["input"][0]["content"])
+    if known:
+        assert audit["agenda"]["identity"]["source"] == "declared_contact"
+        assert not any(e["kind"] == "introduction" for e in audit["reading"]["events"])
     assert audit["phase"] == "conditional"
     assert audit["proposal"] == dict(message=confirmed, shown=[])
     assert audit["conditional"] == offer
