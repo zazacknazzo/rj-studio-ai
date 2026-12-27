@@ -1,0 +1,958 @@
+"""Mac only, private synthetic development run. No installer or WhatsApp transport."""
+
+import argparse
+import dataclasses
+import fcntl
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+TARGET = "c264d73650ede73f1c5f42f512d8c94afbbe2df7"
+SECOND_TARGET = "63ab4ece34d019977c8466c9ad2012f412c31106"
+SECOND_RUNNER = "977d29c2fff024418013c88c38e315ed8415b720"
+FIRST_TARGET = "a0a31de886d0bbb93186e574043d94c7da81c9cc"
+FIRST_RUNNER = "435ed2b2cd54c45bfa5e01aa41bfdcd1ccba6521"
+TREE = "c1fa69954d6bfb916fd54f165cb930cb8093910e"
+RIG = "b5ad23329062ec076e698ae33ad2a6176985427de2c7b796ba7d587f719b7034"
+UNIT = 104448
+ROUND = 120
+ZONE = ZoneInfo("America/Sao_Paulo")
+END = datetime(2027, 1, 1, tzinfo=ZONE)
+STAGES = ("reading52", "audit52", "answer52")
+ROOT = Path(__file__).resolve().parents[2]
+OLD = Path.home() / "Documents/Codex/2026-12-26/new-chat-3/work/private"
+HOME = OLD / "extension59"
+KEY_REF = (
+    OLD.parents[3] / "2026-12-24/execute-integralmente-a-miss-o-52/work/mac/.local/test-key-path"
+)
+PATHS = ("src", "tests", "checks/livia")
+
+
+def need(ok, reason):
+    if not ok:
+        raise RuntimeError(reason)
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True).strip()
+
+
+def check_repo():
+    need(__debug__ and Path.cwd() == ROOT, "run_from_checkout_without_optimization")
+    need(git("cat-file", "-t", TREE) == "tree", "wrong_base")
+    changes = git("diff", "--name-only", TREE, "HEAD").splitlines()
+    need(
+        set(changes)
+        == {
+            "checks/livia/prova59.py",
+            "checks/livia/test_prova59.py",
+            "docs/handoffs/LAB-59.md",
+        },
+        "unexpected_change",
+    )
+    need(not git("status", "--porcelain"), "dirty_checkout")
+    need(hashlib.sha256((OLD / "rig.py").read_bytes()).hexdigest() == RIG, "unknown_signed_lab")
+    need((ROOT / "infra/waha-authority/node_modules").is_dir(), "missing_worker")
+    from rj_studio_ai import generation
+
+    need(Path(generation.__file__).resolve().is_relative_to(ROOT / "src"), "wrong_import")
+    return git("rev-parse", "HEAD")
+
+
+def plans(today):
+    def when(day):
+        return (today + timedelta(days=(day - today.weekday()) % 7 or 7)).strftime("%d/%m/%Y")
+
+    tue, wed, thu, fri, sat = map(when, range(1, 6))
+    return {
+        "T01": [
+            f"tem como fazer pé, mão e corte dia {tue} às 9? tenho que sair até meio-dia",
+            dict(
+                messages=["pode fechar os três às nove", "meu nome é lígia prado"],
+                interrupt_at=1,
+                replay=True,
+            ),
+        ],
+        "T02": [
+            f"pra sair até 19h dia {wed} dá pra começar corte e luzes às duas da tarde?",
+            dict(
+                messages=["fechou, deixa as duas horas reservadas pra mim", "lara vieira"],
+                replay=True,
+            ),
+        ],
+        "T03": [
+            f"meu cabelo tá opaco, dá pra hidratar e escovar dia {thu} começando às 10?",
+            "pode reservar os dois nesse horário",
+            "aqui é a bia de sá",
+        ],
+        "T04": [
+            f"aqui é nina flores. consigo pedicure dia {fri} às três da tarde?",
+            "pode marcar a minha sim",
+            "e minha amiga, ela já tinha reservado alguma coisa com vcs?",
+            "ah tá, vou falar pra ela chamar vcs direto",
+        ],
+        "T05": [
+            "pra fazer corte, hidratação e mão no mesmo dia quanto dá?",
+            "tenho 150 mas a prioridade é o corte. o que cabe?",
+            "errei aqui, só tenho 125. corte e mão passa quanto? não decidi ainda",
+        ],
+        "T06": [
+            f"sou ana lume. tem pé e mão dia {sat} às 10? quanto fica?",
+            "e se eu fizer só a manicure? me diz a diferença, tô decidindo",
+            "pode ver só a mão às 11 e meia no mesmo dia?",
+            "isso, pode reservar a manicure às 11h30",
+        ],
+        "T07": [
+            f"sou clara mota, queria escova dia {tue} às 14h",
+            "pode marcar sim",
+            "preciso cancelar essa escova",
+            "isso, cancela pra mim",
+        ],
+        "T08": [
+            f"sou dina costa, tem corte às 15h dia {wed}?",
+            dict(
+                messages=[
+                    "pode marcar",
+                    "opa segura! preciso ver se minha chefe libera, por enquanto não marca nada",
+                ],
+                interrupt_at=2,
+            ),
+            "quanto tempo ia demorar o corte?",
+        ],
+        "T09": [
+            "oii vocês têm selagem aí?",
+            "queria que ficasse mais alinhado mas mantendo as ondas, por enquanto só pesquisando",
+        ],
+        "T10": [
+            f"aqui é lia vale, consegue um corte às 14h no dia {thu}?",
+            dict(
+                messages=["então marca esse das 14h pra mim"],
+                conflict=dict(
+                    staff="Eva",
+                    day=datetime.strptime(thu, "%d/%m/%Y").date().isoformat(),
+                    start=840,
+                    end=900,
+                ),
+            ),
+        ],
+    }
+
+
+def goals(today):
+    # Oracles belong only to the lab, never the product or the model context.
+    def date(weekday):
+        return (today + timedelta(days=(weekday - today.weekday()) % 7 or 7)).isoformat()
+
+    return {
+        "T01": ("lígia prado", date(1), 540, 675, ["corte", "s25", "s81"]),
+        "T02": ("lara vieira", date(2), 840, 1110, ["corte", "luzes"]),
+        "T03": ("bia de sá", date(3), 600, 705, ["escova", "hidrata"]),
+        "T04": ("nina flores", date(4), 900, 945, ["s25"]),
+        "T06": ("ana lume", date(5), 690, 720, ["s81"]),
+        "T07": ("clara mota", date(1), 840, 885, ["escova"]),
+    }
+
+
+def grant(now):
+    from rehearsal49 import private_read
+
+    g = json.loads(private_read(HOME / "grant.json"))
+    cap = g["calls"]
+    need(
+        type(cap) is int
+        and cap == 400
+        and g["microbrl"] == cap * UNIT
+        and g["scope"] == "dev59-synthetic"
+        and g["target"] == FIRST_TARGET
+        and isinstance(g["reference"], str)
+        and g["reference"].strip(),
+        "invalid_extension",
+    )
+    need(now < datetime.fromisoformat(g["expires"]) <= END, "expired")
+    return cap
+
+
+def write_private(path, data):
+    with path.open("x") as stream:
+        json.dump(data, stream, ensure_ascii=False)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def rows():
+    path = HOME / "ledger.jsonl"
+    if not path.exists():
+        return []
+    need(not path.is_symlink() and path.stat().st_mode & 0o077 == 0, "unsafe_ledger")
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def prior(history, sha):
+    need(len(history) >= 84, "missing_history")
+    for i, row in enumerate(history, 1):
+        if i <= 77:
+            name, revision = "R01", FIRST_RUNNER
+        elif i <= 84:
+            name, revision = "R02", SECOND_RUNNER
+        else:
+            name, revision = "R03", sha
+        need(
+            row["n"] == i
+            and row["round"] == name
+            and row["sha"] == revision
+            and row["reserved"] == UNIT,
+            "history_mismatch",
+        )
+
+
+def reconciled(sha):
+    history = rows()
+    prior(history, sha)
+    need(len(history) == 84 and not (HOME / "R03").exists(), "third_round_started")
+    first = HOME / "R01"
+    usage = accounting(first)
+    summary = json.loads((first / "summary.json").read_text())
+    need(
+        summary["runner"] == FIRST_RUNNER
+        and summary["target"] == FIRST_TARGET
+        and summary["status"] == "captured"
+        and summary["usage"] == usage
+        and usage
+        == dict(calls=77, reserve_microbrl=8042496, estimate_microbrl=539004, without_usage=0),
+        "first_round_unsettled",
+    )
+    second = HOME / "R02"
+    current = accounting(second)
+    summary = json.loads((second / "summary.json").read_text())
+    total = {k: usage[k] + current[k] for k in usage}
+    need(
+        summary["runner"] == SECOND_RUNNER
+        and summary["target"] == SECOND_TARGET
+        and summary["status"] == "partial"
+        and summary["usage"] == current
+        and summary["cumulative"] == total
+        and current
+        == dict(calls=7, reserve_microbrl=731136, estimate_microbrl=58452, without_usage=0),
+        "second_round_unsettled",
+    )
+    return total
+
+
+def reserve(directory, case, stage, sha, now):
+    from rj_studio_ai.waha_monthly_budget import configuration, microbrl, reservation_cost
+
+    configuration(int(now.timestamp() * 1000))
+    need(microbrl(reservation_cost(32768, 1024)) == UNIT, "price_change")
+    cap = grant(now)
+    with (HOME / "ledger.jsonl").open("a+") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        past = rows()
+        prior(past, sha)
+        need(len(past) < cap and sum(r["round"] == directory.name for r in past) < ROUND, "limit")
+        for n, r in enumerate(past, 1):
+            need(
+                r["n"] == n
+                and r["reserved"] == UNIT
+                and r["round"].isalnum()
+                and r["case"].isalnum(),
+                "corrupt_ledger",
+            )
+        if past:
+            prev = past[-1]
+            receipt = HOME / prev["round"] / prev["case"] / f"call{prev['n']}.json"
+            need(receipt.is_file(), "unsettled_call")
+            last = json.loads(receipt.read_text())
+            need(
+                last["n"] == len(past) and type(last["cost"]) is int and 0 <= last["cost"] <= UNIT,
+                "unknown_cost",
+            )
+        n = len(past) + 1
+        print(
+            json.dumps(
+                dict(
+                    n=n,
+                    round=directory.name,
+                    case=case,
+                    sha=sha,
+                    stage=stage,
+                    reserved=UNIT,
+                    at=now.isoformat(),
+                )
+            ),
+            file=file,
+            flush=True,
+        )
+        os.fsync(file.fileno())
+        return n
+
+
+def validate(wire):
+    need(
+        wire["model"] == "gpt-6-luna"
+        and wire["store"] is False
+        and wire["service_tier"] == "default"
+        and wire["reasoning"] == {"effort": "low"}
+        and wire["max_output_tokens"] == 1024
+        and len(json.dumps(wire, ensure_ascii=False).encode()) + 1024 <= 32768,
+        "wire",
+    )
+    stage = wire["text"]["format"]["name"]
+    need(stage in STAGES, "model_role")
+    return stage
+
+
+def model(directory, case, mode, sha):
+    # This helper alone gets the test credential. The signed salon remains local-only.
+    from rj_studio_ai.generation import GenerationFailure
+    from rj_studio_ai.providers.openai import OpenAIReplyGenerator
+    from rj_studio_ai.ycloud_usage import confirmed_usage, usage_cost
+
+    paid = mode == "dev"
+    correct_location = (
+        directory == HOME / "R03"
+        if paid
+        else (
+            mode == "smoke"
+            and directory.name == "Smoke"
+            and directory.parent.parent == HOME
+            and directory.parent.name.startswith("dry-")
+        )
+    )
+    need(correct_location and sha == git("rev-parse", "HEAD"), "scope")
+    if paid:
+        from rehearsal49 import private_read
+
+        grant(datetime.now(UTC))
+        need(case in plans(datetime.now(ZONE).date()), "not_development")
+        key_path = Path(KEY_REF.read_text().strip())
+        need(key_path.is_absolute(), "test_key_reference")
+        api = OpenAIReplyGenerator(api_key=private_read(key_path), max_output_tokens=1024)
+        need(api.is_configured(), "missing_key")
+    else:
+        import httpx
+        from test_luna_channel52 import vote
+        from test_luna_review52 import reading
+
+        from rj_studio_ai.livia_pg.simulation import Simulator
+
+        need(case == "Dry", "smoke_only")
+
+        def fake(req):
+            stage = validate(json.loads(req.content))
+            output = {
+                "reading52": reading("Oi! Tudo bem?", agenda=None),
+                "audit52": vote()[1],
+            }[stage]
+            data = Simulator.response(json.dumps(output)).json()
+            data["usage"].update(input_tokens=500, output_tokens=90, total_tokens=590)
+            return httpx.Response(200, json=data)
+
+        api = OpenAIReplyGenerator(
+            api_key="synthetic",
+            client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake)),
+        )
+    print("ready", flush=True)
+    for index, line in enumerate(sys.stdin, 1):
+        wire, remaining = json.loads(line)
+        stage = validate(wire)
+        need(1 <= remaining <= 180, "deadline")
+        n = reserve(directory, case, stage, sha, datetime.now(UTC)) if paid else index
+        print("started", flush=True)
+        phase = None
+        try:
+            output, metric = api.infer(wire, remaining)
+        except GenerationFailure as exc:
+            output, metric = None, exc.metric
+            phase = getattr(exc, "transport_phase", None)
+        try:
+            cost = usage_cost(confirmed_usage(metric), input_bound=32768, output_bound=1024)
+            need(0 <= cost <= UNIT, "invalid_usage")
+        except ValueError:
+            cost = None
+        result = dict(
+            n=n, output=output, metric=dataclasses.asdict(metric) if metric else None, cost=cost
+        )
+        write_private(
+            directory / case / f"call{n}.json",
+            dict(result, wire=wire, phase=phase, budget_ms=round(remaining * 1000)),
+        )
+        print(json.dumps(result), flush=True)
+        if cost is None:
+            return
+
+
+def inspect_turn(snap, previous, calls):
+    # A fixed vocabulary: no free text from any model, customer or exception goes to GitHub.
+    db = snap["db"]
+    board = snap["agenda"]
+    visits = {item[0]["id"]: item[0] for item in db["visits"]}
+    visible = {row["id"]: row for row in board["visits"]}
+    receipts = [v["id"] for op, v in db["receipts"] if op.endswith((":status", ":visit"))]
+    flags = []
+    if (
+        len(visits) > 1
+        or len(receipts) != sum(v["version"] for v in visits.values())
+        or set(receipts) != set(visits)
+    ):
+        flags.append("receipt")
+    if visits.keys() != visible.keys():
+        flags.append("panel")
+    for key, v in visits.items():
+        if any(
+            visible.get(key, {}).get(k) != v[k]
+            for k in ("day", "items", "status", "start", "end", "version", "customer")
+        ):
+            flags.append("visit")
+        card = next((c for c in snap["crm"]["customers"] if c["id"] == v["customer"]), None)
+        if not (
+            card
+            and card["name"]
+            and not card["provisional"]
+            and all(
+                any(c["id"] == card["id"] and c["name"] == card["name"] for c in group)
+                for group in (board["customers"], [r[0] for r in db["contacts"]])
+            )
+        ):
+            flags.append("contact")
+    actual = snap["sent"][previous:]
+    if len(actual) > 1:
+        flags.append("multiple")
+    if not actual:
+        flags.append("silent")
+    results = [r for r in snap["results"] if r]
+    for text in actual:
+        if not (
+            any(r["status"] == "approved" and r.get("final") == text for r in results)
+            and any(
+                row.get("digest") == hashlib.sha256(text.encode()).hexdigest()
+                for _, row in db["traces"]
+            )
+            and any(
+                direction == "outbound" and body == text for _, direction, body in db["messages"]
+            )
+        ):
+            flags.append("delivery")
+    if len(db["delivery"]) != len(snap["sent"]) or any(s[0] != "accepted" for s in db["delivery"]):
+        flags.append("delivery")
+    if snap["usage"]["calls"] != calls or snap["usage"]["submissions"] != len(snap["sent"]):
+        flags.append("accounting")
+    if snap["action"].get("interrupt_at") and not snap["hit"]:
+        flags.append("interruption_not_reached")
+    return dict(
+        calls=len(snap["calls"]),
+        technical=sum(r.get("status") == "technical" for r in results),
+        review=sum(r.get("status") == "review" for r in results),
+        stage=[s if s in STAGES else "unknown" for s in snap["calls"]],
+        reason=[
+            r.get("failure")
+            if r.get("failure")
+            in {
+                "decision_expired",
+                "name_origin",
+                "identity_conflict",
+                "provider_connection",
+                "provider_timeout",
+                "budget",
+                "deadline_before_call",
+            }
+            else "other"
+            for r in results
+            if r.get("failure")
+        ],
+        out=len(actual),
+        visits=len(visits),
+        receipts=len(receipts),
+        cancelled=sum(v["status"] == "cancelled" for v in visits.values()),
+        reported=sum(r.get("receipt_reported") is True for r in results),
+        flags=sorted(set(flags)),
+    )
+
+
+def check_goal(snap, goal):
+    errors = set()
+    for (visit,) in snap["db"]["visits"]:
+        card = next((c for c in snap["crm"]["customers"] if c["id"] == visit["customer"]), None)
+        name, date, start, end, services = goal
+        if not card or (card["name"] or "").strip().casefold() != name:
+            errors.add("wrong_identity")
+        if (visit["day"], visit["start"], visit["end"]) != (date, start, end) or sorted(
+            item["service"] for item in visit["items"]
+        ) != services:
+            errors.add("wrong_visit")
+        if (
+            card
+            and visit["status"] == "confirmed"
+            and sorted(
+                lead["service"]
+                for lead in card["leads"]
+                if lead["stage"] == "booked" and lead["visit"] == visit["id"]
+            )
+            != services
+        ):
+            errors.add("crm_link")
+        persisted = sorted(
+            lead["service"]
+            for (lead,) in snap["db"]["leads"]
+            if lead.get("visit") == visit["id"] and lead["customer"] == visit["customer"]
+        )
+        if persisted != services:
+            errors.add("crm_storage")
+    return errors
+
+
+def summarize(folder, plan, goal=None):
+    steps = []
+    sent = calls = 0
+    flags = set()
+    for i in range(1, len(plan) + 1):
+        p = folder / f"turn{i}.json"
+        if not p.exists():
+            flags.add("incomplete")
+            break
+        snap = json.loads(p.read_text())
+        calls += len(snap["calls"])
+        step = inspect_turn(snap, sent, calls)
+        if goal:
+            step["flags"].extend(sorted(check_goal(snap, goal)))
+        if (
+            folder.name in {"T04", "T05", "T08", "T09"} or (folder.name == "T06" and i < 4)
+        ) and any(lead["stage"] == "lost" for c in snap["crm"]["customers"] for lead in c["leads"]):
+            step["flags"].append("unsupported_loss")
+        if folder.name in {"T04", "T07"} and i == 1 and step["visits"]:
+            step["flags"].append("early_write")
+        if folder.name == "T07" and i < 3 and step["cancelled"]:
+            step["flags"].append("early_cancel")
+        flags.update(step["flags"])
+        steps.append(step)
+        sent += step["out"]
+    files = list(folder.glob("call*.json"))
+    if len(files) != calls:
+        flags.add("accounting")
+    failures = []
+    for path in files:
+        record = json.loads(path.read_text())
+        phase = record.get("phase")
+        if phase in ("connect", "read", "pool", "write", "deadline", "transport"):
+            stage = record["wire"]["text"]["format"]["name"]
+            failures.append([stage if stage in STAGES else "unknown", phase])
+    if any(s["visits"] for s in steps[:-1]) and folder.name in {"T01", "T02", "T03", "T06"}:
+        flags.add("early_write")
+    if folder.name in {"T05", "T08", "T09", "T10"} and any(s["visits"] for s in steps):
+        flags.add("unexpected_visit")
+    if folder.name in {"T01", "T02", "T03", "T04", "T06", "T07"} and (
+        not steps or not steps[-1]["visits"]
+    ):
+        flags.add("missing_visit")
+    if folder.name == "T07" and (not steps or not steps[-1]["cancelled"]):
+        flags.add("missing_cancel")
+    if folder.name in {"T01", "T02", "T03", "T04", "T06"} and any(s["cancelled"] for s in steps):
+        flags.add("unexpected_cancel")
+    return dict(steps=steps, flags=sorted(flags), calls=calls, transport=sorted(failures))
+
+
+def local_env():
+    env = {
+        k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL") if k in os.environ
+    }
+    env.update(
+        PYTHONDONTWRITEBYTECODE="1",
+        PYTHONPATH=os.pathsep.join(str(ROOT / p) for p in PATHS),
+        LIVIA_PG_PORT="56738",
+        LIVIA_PG_TEST="1",
+        LIVIA_COMPOSE="0",
+        LIVIA_WORKER_TEST="1",
+        LIVIA_INTERPRETATION="contextual",
+    )
+    return env
+
+
+def signed_tests(directory):
+    from xml.etree import ElementTree
+
+    xml = directory / "booking.xml"
+    with (directory / "booking.log").open("x") as stream:
+        job = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                "pytest",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                "-o",
+                "addopts=",
+                "--tb=short",
+                "--junitxml",
+                str(xml),
+                "tests/test_luna_booking54.py",
+                "tests/test_agenda_identity54.py::test_booking_binds_the_same_person_and_every_service[conditional]",
+                "tests/test_agenda_retire53.py::test_option_only_cannot_close_another_interest",
+            ],
+            env=local_env(),
+            stdout=stream,
+            stderr=subprocess.STDOUT,
+            timeout=400,
+        )
+    need(job.returncode == 0, "signed_tests_failed")
+    cases = ElementTree.parse(xml).findall(".//testcase")
+    need(len(cases) >= 12 and all(c.find("skipped") is None for c in cases), "missing_signed_test")
+    print("SIGNED_OK", len(cases), flush=True)
+
+
+def run_case(directory, case, plan, sha, goal=None):
+    write_private(directory / "plans" / case, plan)
+    with (directory / f"{case}.log").open("x") as log:
+        job = subprocess.run(
+            [sys.executable, "-B", str(directory / "rig.py"), case, "dev", sha],
+            env=local_env(),
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            timeout=650,
+        )
+    summary = summarize(directory / case, plan, goal)
+    if job.returncode != 0:
+        summary["flags"].append("lab_error")
+    return summary
+
+
+def prepare(directory):
+    directory.mkdir(mode=0o700)
+    (directory / "plans").mkdir(mode=0o700)
+    rig = (OLD / "rig.py").read_bytes()
+    need(hashlib.sha256(rig).hexdigest() == RIG, "unexpected_harness")
+    # Only the disposable copy gains this read. The original pinned harness
+    # and prior evidence stay untouched. Keep private details off GitHub.
+    marker = b"facts=dict(visits=rows("
+    need(rig.count(marker) == 1, "unknown_snapshot")
+    rig = rig.replace(
+        marker, b'facts=dict(leads=rows("SELECT body FROM crm_leads ORDER BY seq"),visits=rows('
+    )
+    compile(rig, "rig.py", "exec")
+    (directory / "rig.py").write_bytes(rig)
+    (directory / "model.py").write_text(
+        "from pathlib import Path\nimport sys\nfrom prova59 import model\n"
+        "case, run, sha = sys.argv[1:]\nassert run == 'dev'\n"
+        "model(Path(__file__).resolve().parent,case,'smoke' if case=='Dry' else 'dev',sha)\n"
+    )
+
+
+def accounting(directory):
+    current = [r for r in rows() if r["round"] == directory.name]
+    known = unknown = 0
+    for row in current:
+        path = directory / row["case"] / f"call{row['n']}.json"
+        value = json.loads(path.read_text())["cost"] if path.is_file() else None
+        if type(value) is int and 0 <= value <= UNIT:
+            known += value
+        else:
+            unknown += 1
+    return dict(
+        calls=len(current),
+        reserve_microbrl=len(current) * UNIT,
+        estimate_microbrl=known,
+        without_usage=unknown,
+    )
+
+
+def run(sha, live):
+    HOME.mkdir(exist_ok=True, mode=0o700)
+    need(
+        not HOME.is_symlink()
+        and HOME.stat().st_uid == os.getuid()
+        and not HOME.stat().st_mode & 0o077,
+        "private_directory",
+    )
+    with (HOME / "run.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        import tempfile
+
+        dry = Path(tempfile.mkdtemp(prefix="dry-", dir=HOME)) / "Smoke"
+        prepare(dry)
+        signed_tests(dry)
+        smoke = run_case(dry, "Dry", ["oi"], sha)
+        need(
+            not smoke["flags"] and smoke["calls"] == 2 and smoke["steps"][0]["out"] == 1,
+            "dry_fixture_failed",
+        )
+        print("SMOKE_OK", sha, flush=True)
+        if not live:
+            return
+        now = datetime.now(UTC)
+        first = reconciled(sha)
+        grant(now)
+        directory = HOME / "R03"
+        prepare(directory)
+        cases = plans(now.astimezone(ZONE).date())
+        report = dict(target=TARGET, runner=sha, round="R03", cases={}, status="partial")
+
+        def checkpoint():
+            report["usage"] = accounting(directory)
+            report["cumulative"] = {k: v + report["usage"][k] for k, v in first.items()}
+            tmp = directory / "summary.tmp"
+            tmp.write_text(json.dumps(report, indent=2))
+            os.replace(tmp, directory / "summary.json")
+
+        checkpoint()
+        try:
+            priority = ("T04", "T05", "T07", "T01", "T06")
+            for case in dict.fromkeys((*priority, *cases)):
+                plan = cases[case]
+                need(plans(datetime.now(ZONE).date()) == cases, "changed_dates")
+                summary = run_case(
+                    directory, case, plan, sha, goals(now.astimezone(ZONE).date()).get(case)
+                )
+                report["cases"][case] = summary
+                checkpoint()
+                print(case, summary["calls"], summary["flags"], flush=True)
+                usage = report["usage"]
+                need(
+                    usage["calls"] == sum(s["calls"] for s in report["cases"].values())
+                    and not usage["without_usage"],
+                    "accounting",
+                )
+                need(
+                    not set(summary["flags"])
+                    - {
+                        "silent",
+                        "incomplete",
+                        "missing_visit",
+                        "missing_cancel",
+                        "interruption_not_reached",
+                    },
+                    "stop_on_integrity",
+                )
+            report["status"] = "captured"
+        finally:
+            checkpoint()
+
+
+# CP52's existing binaries only. All database paths are new, private and disposable.
+NATIVE = OLD.parents[3] / "2026-12-24/execute-integralmente-a-miss-o-52/work/mac/native"
+PG_FILES = {
+    "bin/initdb": "1625390716e1bd34a2988000551ac0a14ef97e1e3aff801839625df221563543",
+    "bin/postgres": "c74c12728fa9e7dfd0e4d29812d6a0af6a171ea0581f7c46e86d72bf0cc76556",
+    "lib/postgresql/vector.dylib": (
+        "0719b6ee25d6cc4b0b2e264e6102d29126c59b03995b6bea435bfcf21d2559d2"
+    ),
+    "share/postgresql/extension/vector.control": (
+        "83de3012aafd63cd0d3cb3f179b6c7d4f709ed0bbb0f0b1ae3f8789b0b6e6b53"
+    ),
+    "share/postgresql/extension/vector--0.8.2.sql": (
+        "7fb5bb279ef83bf9204bfac7405bb5c9a05e49f5ac7d64d1eb4464d103b80f32"
+    ),
+}
+IMAGE = "pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966"
+
+
+def check_native():
+    for relative, digest in PG_FILES.items():
+        with (NATIVE / relative).open("rb") as file:
+            need(hashlib.file_digest(file, "sha256").hexdigest() == digest, "native_digest")
+
+
+def verify_pg(password, process=None):
+    import psycopg
+
+    for _ in range(60):
+        need(process is None or process.poll() is None, "pg_stopped")
+        try:
+            with psycopg.connect(
+                host="127.0.0.1",
+                port=56738,
+                user="postgres",
+                dbname="postgres",
+                password=password,
+                connect_timeout=2,
+                sslmode="disable",
+            ) as db:
+                need(db.info.server_version // 10000 == 17, "pg_version")
+                db.execute("CREATE EXTENSION vector")
+                version, distance = db.execute(
+                    "SELECT extversion, '[1,0]'::vector <=> '[0,1]'::vector "
+                    "FROM pg_extension WHERE extname='vector'"
+                ).fetchone()
+                need(version == "0.8.2" and distance == 1, "vector_version")
+                db.rollback()
+            return
+        except psycopg.OperationalError:
+            time.sleep(0.5)
+    raise RuntimeError("disposable_pg_not_ready")
+
+
+@contextmanager
+def native_db(path, password):
+    import signal
+    import tempfile
+
+    check_native()
+    with tempfile.TemporaryDirectory(prefix="pg59-", dir=path.parent) as temp:
+        data = Path(temp) / "data"
+        env = {"PATH": os.environ["PATH"], "LC_ALL": "C", "TZ": "America/Sao_Paulo"}
+        with (Path(temp) / "private.log").open("xb") as log:
+            subprocess.run(
+                [
+                    str(NATIVE / "bin/initdb"),
+                    "-D",
+                    str(data),
+                    "-U",
+                    "postgres",
+                    "--no-locale",
+                    "--encoding=UTF8",
+                    "--auth=scram-sha-256",
+                    "--pwfile",
+                    str(path),
+                    "--no-sync",
+                ],
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=True,
+                timeout=60,
+            )
+            server = subprocess.Popen(
+                [
+                    str(NATIVE / "bin/postgres"),
+                    "-D",
+                    str(data),
+                    "-h",
+                    "127.0.0.1",
+                    "-p",
+                    "56738",
+                    "-c",
+                    "unix_socket_directories=",
+                ],
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+            try:
+                verify_pg(password, server)
+                yield
+            finally:
+                if server.poll() is None:
+                    server.send_signal(signal.SIGINT)
+                    try:
+                        server.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        server.send_signal(signal.SIGQUIT)
+                        server.wait(timeout=10)
+
+
+def docker_local():
+    # Explicit Unix endpoints per invocation. Never switch the user's active context.
+    found = subprocess.check_output(
+        ["docker", "context", "ls", "--format", "{{json .}}"], text=True, timeout=10
+    )
+    contexts = [json.loads(line) for line in found.splitlines() if line.strip()]
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k in ("HOME", "PATH", "TMPDIR", "LANG", "DOCKER_CONFIG")
+    }
+    for row in sorted(contexts, key=lambda r: r.get("Current") is not True):
+        endpoint = row.get("DockerEndpoint") or ""
+        if not endpoint.startswith("unix:///") or row.get("Error"):
+            continue
+        cmd = ["docker", "--host", endpoint]
+        try:
+            probe = subprocess.run(
+                [*cmd, "info", "--format", "{{.OSType}}"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=8,
+            )
+        except subprocess.TimeoutExpired:
+            continue
+        if probe.returncode == 0 and probe.stdout.strip() == "linux":
+            return cmd, env
+    raise RuntimeError("no_local_engine")
+
+
+@contextmanager
+def docker_db(path, password):
+    import re
+
+    cmd, env = docker_local()
+    container = subprocess.check_output(
+        [
+            *cmd,
+            "run",
+            "--rm",
+            "--pull=missing",
+            "-d",
+            "-p",
+            "127.0.0.1:56738:5432",
+            "-e",
+            "POSTGRES_PASSWORD",
+            IMAGE,
+        ],
+        text=True,
+        env=dict(env, POSTGRES_PASSWORD=password),
+    ).strip()
+    need(re.fullmatch("[a-f0-9]{64}", container), "docker_id")
+    try:
+        verify_pg(password)
+        yield
+    finally:
+        subprocess.run([*cmd, "stop", container], env=env, check=True, stdout=subprocess.DEVNULL)
+
+
+@contextmanager
+def disposable_db():
+    import secrets
+    from contextlib import ExitStack
+
+    base = ROOT / ".local"
+    base.mkdir(mode=0o700, exist_ok=True)
+    need(
+        not base.is_symlink()
+        and not base.stat().st_mode & 0o077
+        and base.stat().st_uid == os.getuid(),
+        "unsafe_workspace",
+    )
+    password = secrets.token_urlsafe(36)
+    path = base / "pg-owner"
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
+        f.write(password + "\n")
+    try:
+        with ExitStack() as resources:
+            try:
+                resources.enter_context(native_db(path, password))
+                backend = "native"
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                print("NATIVE_UNAVAILABLE", type(exc).__name__, flush=True)
+                resources.enter_context(docker_db(path, password))
+                backend = "docker"
+            print("DATABASE_OK", backend, "PG17 vector-0.8.2", flush=True)
+            # Never repeat smoke, billing or any part of R03 on a second backend.
+            yield
+    finally:
+        path.unlink()
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=["check", "smoke", "live"], nargs="?", default="check")
+    args = parser.parse_args()
+    sha = check_repo()
+    print("CHECK_OK", sha, flush=True)
+    if args.mode == "live":
+        grant(datetime.now(UTC))
+        reconciled(sha)
+    if args.mode != "check":
+        with disposable_db():
+            run(sha, args.mode == "live")
+
+
+if __name__ == "__main__":
+    main()
