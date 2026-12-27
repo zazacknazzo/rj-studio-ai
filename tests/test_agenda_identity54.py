@@ -16,14 +16,20 @@ SERVICES = [FOOT, HAND, CUT]
 RECEIPTS = "SELECT count(*) FROM agenda_receipts WHERE operation LIKE 'agenda:%:visit'"
 
 
-def offer(d, pair, day):
+def offer(d, pair, day, *, conditional=False):
+    text = "Amanhã às 10h dá pra fazer pé, mão e corte?"
+    events = []
+    if conditional:
+        text += " Tenho que sair antes do meio-dia."
+        events = [event("choose", text, CUT) | {"condition": "Terminar antes das 12h"}]
     pair.plan = reading(
         introduction=None,
+        events=events,
         agenda=request("slots", services=SERVICES, day=day, start="10:00"),
     )
     pair.reply = "Tenho às 10h para os três. Termina às 11h45."
     pair.override[4] = vote("result", claims=[("availability", "result")])
-    ref, delivered = d.send("Amanhã às 10h dá pra fazer pé, mão e corte?")
+    ref, delivered = d.send(text)
     assert delivered == pair.reply
     (oid,) = trace(d)[-1][1]["shown"]
     pair.calls.clear()
@@ -36,16 +42,18 @@ def card(d):
     return customer
 
 
-@pytest.mark.parametrize("source", ["current", "earlier", "history", "event"])
+@pytest.mark.parametrize("source", ["current", "earlier", "history", "event", "conditional"])
 def test_booking_binds_the_same_person_and_every_service(tmp_path, monkeypatch, source):
     root = tmp_path / "name"
     with client(root) as c:
         d = setup(c, root)
         pair = Pair(monkeypatch)
         day = tomorrow(d)
-        ref, oid = offer(d, pair, day)
+        ref, oid = offer(d, pair, day, conditional=source == "conditional")
         initial = card(d)
         assert initial["provisional"] and not initial["name"]
+        if source == "conditional":
+            assert {v["service"] for v in initial["leads"]} == {FOOT, HAND}
         declaration = "sou inês da luz"
         identity = dict(value=NAME, value_source="customer")
         book = "Pode reservar esse horário pra mim."
@@ -115,6 +123,7 @@ def test_booking_binds_the_same_person_and_every_service(tmp_path, monkeypatch, 
         assert sorted(
             (item["service"], item["stage"], item["visit"]) for item in person["leads"]
         ) == [(service, "booked", visit["id"]) for service in sorted(SERVICES)]
+        assert count(d, "SELECT count(*) FROM crm_leads WHERE body->>'visit' IS NOT NULL") == [(3,)]
 
 
 @pytest.mark.parametrize("case", ["other", "no_consent"])

@@ -1,5 +1,22 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## Visita própria completa na ficha · #60 R02
+
+Na [R02](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8110567307)
+o terceiro serviço tinha uma condição no evento. A consulta não abriu um
+interesse incondicional. O livro da Agenda vinculou só os dois que já existiam.
+Agora uma nova reserva da própria cliente pelo canal vincula cada serviço
+distinto efetivado na mesma transação. Preservar os dados já existentes, sem
+deduzir autorização de contato, preço informado ou desistência. Não mudar a
+política de captação durante consultas, na recepção ou em remarcações.
+
+Base 36ddde27fff9b96ae534888c779a4250487d7c27 no #59. O orquestrador mantém
+a autoria. O Mac só executa o laboratório indicado na #60. A contraprova
+falhou antes e passou após a correção. Na seleção local, 942 passaram e
+359 dependem do ambiente. Verificar na CI o fluxo completo da opção
+condicional em tests/test_agenda_identity54.py com PostgreSQL e conferir a
+R03 antes de concluir sobre os dois Lunas. Sem homologação ou ativação.
+
 ## Alcance da escolha · complemento posterior ao congelamento da R02
 
 Na T06 da R01 o pedido de consulta de uma opção menor encerrou um interesse

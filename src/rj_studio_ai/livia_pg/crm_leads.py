@@ -125,6 +125,7 @@ def scheduled(db, visit, old):
     before = {i["service"] for i in old["items"]} if old and old["customer"] == customer else set()
     if old and old["customer"] == customer and services == before:
         return
+    linked = set()
     for (item,) in db.execute("SELECT body FROM crm_leads WHERE body->>'visit'=?", (visit["id"],)):
         if item["service"] not in services or item["customer"] != customer:
             # A fresh request may already exist for this service. Keep its history distinct.
@@ -134,9 +135,21 @@ def scheduled(db, visit, old):
                 db,
                 dict(item, visit=None, version=item["version"] + 1, action="", due=None),
             )
+        else:
+            linked.add(item["service"])
     for key, item in active(db, customer).items():
-        if key in services - before:
+        if key in services - before - linked:
             put(db, dict(item, visit=visit["id"], version=item["version"] + 1))
+            linked.add(key)
+    # An inquiry may have been conditional or never captured. Only a new
+    # self-booking proves the missing outcome. No price or callback is inferred.
+    if old is None and visit["origin"] == "WhatsApp" and not visit.get("sender"):
+        for part in visit["items"]:
+            key = part["service"]
+            if key not in linked:
+                item = new_interest(customer, dict(id=key, name=part["name"]))
+                put(db, dict(item, visit=visit["id"], version=1, at=visit["history"][0]["at"]))
+                linked.add(key)
 
 
 def callback(text):
