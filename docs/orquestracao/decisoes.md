@@ -4,9 +4,11 @@
 
 > **[D38](https://github.com/zazacknazzo/rj-studio-ai/blob/309e3e3b84b3e5d8aa9b042b9415bac815389269/docs/orquestracao/homologacao-54.md) · 26/12 · validação antes do WhatsApp pessoal.** O proprietário condicionou a nova janela à demonstração de jornadas reais com avaliação independente de conversa e operações, seguida de CI no mesmo código. O início exige confirmação própria. A [revisão do orquestrador](revisao-cp22.md) separa resultados, recomendações e verba pendente.
 
+> **[D39 · Da cotação ao agendamento](atendimento.md#da-cotação-ao-agendamento) · 27/12/2026.** Ao avaliar T01 e T05 da [R04](confirmacao-54.md), o proprietário valorizou as alternativas que respeitam a prioridade e o orçamento da cliente. Havendo interesse, a Lívia pode facilitar a escolha do dia ou oferecer horários verificados para os serviços em questão. Preferência editorial que complementa a D33. A D38 continua vigente.
+
 [Início](README.md) · [Situação comprovada](estado.md) · [Pendências de decisão](proximos-passos.md) · [Modelo para registrar mudanças](protocolo.md)
 
-Atualizado em 26/12/2026. O responsável pelo produto define a direção. As escolhas técnicas atribuídas a ADRs descrevem o alcance desses registros. Os identificadores abaixo dão uma referência estável a cada decisão. A ordem segue a evolução do produto. Uma escolha vigente pode ainda estar em homologação.
+Atualizado em 27/12/2026. O responsável pelo produto define a direção. As escolhas técnicas atribuídas a ADRs descrevem o alcance desses registros. Os identificadores abaixo dão uma referência estável a cada decisão. A ordem segue a evolução do produto. Uma escolha vigente pode ainda estar em homologação.
 
 ## Origem e infraestrutura
 

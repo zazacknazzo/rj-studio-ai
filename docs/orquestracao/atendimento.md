@@ -1,6 +1,6 @@
 # Como avaliar a Lívia em uma conversa
 
-[Início](README.md) · [Decisões D11–D14 e D28–D29](decisoes.md) · [Serviços e Agenda](produto-v2.md) · [Canal](operacao.md)
+[Início](README.md) · [Decisões D11–D14, D28–D29, D33 e D39](decisoes.md) · [Serviços e Agenda](produto-v2.md) · [Canal](operacao.md)
 
 **O teste de qualidade é o diálogo que a cliente recebe, incluindo o próximo turno.** A pessoa precisa sentir que foi ouvida, obter uma resposta útil e conseguir avançar quando quiser. Uma resposta factual pode ser comercialmente ruim.
 
@@ -52,6 +52,14 @@ Na avaliação de naturalidade, verificar se as perguntas ajudam aquela cliente.
 2. No laboratório, comparar o mesmo catálogo fictício com a voz genérica e com uma versão da voz do RJ adaptada ao ambiente. Preservar a [verificação do perfil isolado](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/src/rj_studio_ai/livia_pg/owner_workspace.py#L49-L71). Os exemplos ensinam estilo, sem importar fatos, promessas ou dados reais. Conferir o espaço de contexto em conversas longas.
 3. Usar diálogos inéditos, inclusive serviço ausente, mudança de intenção, objeção, disponibilidade e despedida. Comparar às cegas se a cliente avançou com menos esforço, se a voz soou natural e se o resultado no sistema foi correto. [Consulta técnica](https://github.com/zazacknazzo/rj-studio-ai/blob/1be5735bd9ad049e2e51e32c951023f92f50c90b/src/rj_studio_ai/livia_pg/team_review.py#L9-L42) exige serviço identificado. Nunca prometer contato ou retorno sem respaldo.
 4. Evitar frases fixas, filtros linguísticos ou um novo auditor de estilo por causa desta amostra. A prova com os dois Lunas reais depende de autorização própria. A D37 permanece vigente.
+
+### Da cotação ao agendamento
+
+**D39 · 27/12/2026.** Na [R04](confirmacao-54.md), o proprietário destacou T01 e a resposta sobre o orçamento em T05. Em T01, a previsão de término ajudou a cliente a decidir se conseguiria sair a tempo. Em T05, a Lívia respeitou a prioridade do corte, mostrou que cabia incluir a manicure e deixou a cliente à vontade para gastar menos.
+
+Quando a cliente já estiver escolhendo o que fazer, o Luna 1 pode puxar o agendamento mesmo antes de um pedido explícito. Se o dia estiver em aberto, pode perguntar qual seria bom. Se já consultou a Agenda, pode oferecer uma ou duas vagas da semana para os serviços mencionados, deixando claro o que cabe nelas. Aproveitar o dia e as restrições que a cliente já deu.
+
+Na avaliação, observar também a mudança de intenção. Se a cliente corrigir o orçamento e disser que ainda está decidindo, esclarecer a diferença de preço e dar espaço. A D33 mantém essa leitura com o Luna 1, sem frases obrigatórias ou gatilhos por palavra. A oferta de uma vaga não autoriza reservá-la. A preferência editorial não altera o resultado da R04.
 
 ### Ritmo de resposta
 
