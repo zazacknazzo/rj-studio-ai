@@ -42,6 +42,7 @@ def protect(store, inbound, result):
             "proof": proof.get("kind"),
             "completed": proof.get("completed"),
             "reported": result.get("receipt_reported"),
+            "transport": result.get("transport"),
             "failure": result.get("failure"),
             "validation": result.get("validation"),
             "identity": {

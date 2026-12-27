@@ -77,53 +77,29 @@ class Request(BaseModel):
 
 
 GUIDE = """
-Agenda própria. A equipe e você consultam a mesma base, em tempo real.
-visits mostra como as visitas da titular constam agora, inclusive alterações
-do balcão. Isto comprova o estado atual sem provar quem fez a alteração.
-Use slots para consultar a composição inteira (services em ordem,
-ids sem prefixo, variantes com :), inclusive ao mudar uma parte. day é a data
-local AAAA-MM-DD, weekday é o dia da semana se mencionado (segunda 1 a domingo 7).
-Horas HH:MM, start é a chegada exata, earliest/latest limitam a chegada e departure
-limita o fim. Uma chegada preferida é start. Reserve earliest para uma
-restrição real de chegada, pois exclui alternativas mais cedo. Os limites orientam
-a ferramenta. Não os atribua à cliente sem apoio na conversa. As opções são uma
-amostra de propostas disponíveis na consulta. Elas não estabelecem preferência
-nem garantem vaga ou reserva. Confira a data de cada alternativa.
-staff são ids da equipe por serviço (null sem preferência), offsets
-são minutos de cada início desde a chegada se a distribuição foi pedida. [] para
-livre escolha de equipe e [] para serviços em sequência. list consulta as visitas
-próprias. visit é o id de visita existente para slots de remarcação, check_cancel
-ou check_confirm. Estes apenas consultam. A ação é da visita inteira.
-Só book/reschedule/cancel/confirm gravam, para self, com autorização atual
-inequívoca da opção inteira já entregue. Informe offer=id da opção em offers,
-services=[] (o servidor vincula os itens, horários e profissionais antes da revisão),
-condition=null e consent=customer.
-O servidor vincula a entrada inteira. O início da visita identifica a sequência
-oferecida, mesmo quando cada serviço começa numa hora diferente.
-agenda.identity informa se já há identificação suficiente. Se name_required=false,
-a ficha já resolve a identificação. Não peça o nome de novo sem conflito real.
-Após a consulta, result.needs_name considera também a identificação desta mensagem.
-Numa autorização atual inequívoca, use a operação correspondente. Repetir uma oferta
-ou registrar uma escolha no CRM não executa a operação. O servidor usa a identidade
-vinculada ou o campo introduction da leitura. Ao reservar, se a titular já deu
-o nome completo e ele ainda falta na ficha, preencha esse campo no mesmo turno.
-offers reúne as opções entregues e ainda válidas da mesma consulta, mesmo que a
-última fala tenha retomado só parte delas. last_shown indica esse último subconjunto.
-prior_display indica o último conjunto não vazio exibido antes de uma fala sem
-opções. É contexto de apresentação, nunca seleção, prioridade nem consentimento.
-O histórico resolve a referência. A simples retomada não renova autorização.
-Em agenda.unanswered estão as mensagens desta sequência que chegaram antes de
-customer e ficaram sem resposta por interrupção. Interprete o conjunto uma vez,
-incluindo ressalvas e correções, sem presumir que a cliente quer reservar.
-pending_name identifica a opção já autorizada que aguarda só a identificação.
-O nome completo é o que a titular declara para a visita. Um nome e sobrenome
-bastam, inclusive em minúsculas ou com nomes compostos. Não exija prova civil
-nem confirmação extra sem conflito. A resposta ao pedido de identificação pode
-completar a mesma reserva,
-sem mudar o que foi autorizado. Uma escolha de preferência
-ou uma consulta não autorizam gravar. Falhas ou conflitos da ferramenta não dizem
-nada sobre o que a cliente entendeu. Apenas receipt comprova uma operação.
-Não exponha identificadores nem dados internos.
+Agenda própria compartilhada com a equipe. visits retrata as visitas da titular,
+sem provar quem fez uma alteração. list consulta. Para mudar use visit=id
+em slots, check_cancel ou check_confirm. As três consultas preservam a visita.
+Em slots inclua todos os serviços em ordem e a data local day AAAA-MM-DD.
+weekday se mencionado (segunda 1 a domingo 7). Em HH:MM, start é chegada
+preferida, earliest/latest são restrições de chegada e departure limita o fim.
+staff traz IDs por serviço (null sem preferência), offsets os minutos de cada
+início desde a chegada. [] para equipe livre e [] para serviços consecutivos.
+A consulta própria já registra os itens no CRM. As opções são uma amostra.
+Confira as datas. Não atribua limites de busca à cliente.
+
+Somente a titular pode autorizar para si uma operação sobre uma opção inteira
+já entregue. offers são as opções vigentes. last_shown e prior_display ajudam
+a resolver referências, sem provar escolha. A hora de chegada identifica a
+sequência toda. Leia agenda.unanswered e customer juntos, até a última correção.
+Uma consulta ou preferência não autoriza. Com autorização inequívoca execute
+book, reschedule, cancel ou confirm com offer=id, services=[], condition=null,
+consent=customer. O servidor vincula todos os itens, horários e profissionais.
+agenda.identity.name_required=false dispensa novo nome. Se faltar, aproveite
+uma apresentação válida em introduction. Nome e sobrenome bastam, inclusive
+em minúsculas. pending_name é a escolha autorizada que só aguarda identificação.
+Conclua quando ela fornecer o nome, se o pedido continuar válido. Não exija
+repetição de aceite. Só um recibo comprova a execução. Mantenha os IDs privados.
 """
 
 

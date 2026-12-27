@@ -487,6 +487,15 @@ def meter(row, call, current):
             return text
         except GenerationFailure as exc:
             metric = exc.metric
+            if metric and (phase := getattr(exc, "transport_phase", None)):
+                row["transport"] = dict(
+                    stage=purpose,
+                    phase=phase,
+                    budget_ms=exc.request_budget_ms,
+                    elapsed_ms=metric.latency_ms,
+                    committed=(row.get("evidence", {}).get("agenda_proof") or {}).get("kind")
+                    == "receipt",
+                )
             if metric is None and (
                 getattr(exc, "before_provider", False)
                 or exc.error_code

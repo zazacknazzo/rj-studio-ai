@@ -1,5 +1,39 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## Execução direta · 26/12/2026 · PR #59
+
+O proprietário pediu que o orquestrador executasse esta rodada. Continuamos
+em `codex/livia-54-confirmacao-2-lunas`, sem tocar na branch do #58.
+Base remota 1989240f6299fdbb1675fb3bf5c34eae824fbe40, conferida por conteúdo
+dos oito arquivos sobre o mesmo CP22. Publicação pelo conector com verificação
+do pai, da árvore e do conteúdo. Os hashes dos commits locais de preparação
+podem diferir dos remotos por autoria e data. Usar o SHA do GitHub.
+
+Dez falhas reproduzidas com dados sintéticos antes da correção. O texto de
+confirmação podia ser impedido por citar também o estado da visita. O auditor
+recebia instruções sobre uma prova ainda indisponível. O histórico perdia o dia
+e o limite da cliente. Uma recusa da acompanhante suspendia a titular e o índice
+das recusas podia mudar quando uma medida era recusada pela ficha.
+
+Simplificamos as instruções dos dois papéis. A resposta de sucesso continua
+dependendo do recibo exato. A projeção do CRM preserva o índice do evento
+original. A autorização de contato incerta continua retida. Diagnóstico privado
+de conexão, leitura, escrita, indisponibilidade de conexão e prazo sem conteúdo
+de requisição ou dados da exceção. Sem retentativas automáticas.
+
+Seleção local com 929 aprovados e 319 dependentes de ambiente. Ruff aprovado.
+O caso de 13.000 bytes adicionais passou a caber. O ensaio mantém essa entrada
+e verifica também excesso real de contexto. Reproduzir sem rede
+
+```sh
+python -m pytest -q tests/test_luna_integrated54.py tests/test_luna_transport54.py tests/test_luna_offer_context54.py
+```
+
+Confirmar a CI no SHA publicado, inclusive PostgreSQL e Worker. Sem uso do
+saldo pessoal ou da amostra B. API de inferência inacessível neste ambiente.
+Extensão para novas chamadas de desenvolvimento ainda pendente. A versão
+não está homologada. Sem instalação, ativação ou produção.
+
 ## Experimento isolado de orquestração · 26/12/2026
 
 Branch exclusiva `codex/livia-54-confirmacao-2-lunas` sobre o CP22

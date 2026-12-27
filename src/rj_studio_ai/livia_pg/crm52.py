@@ -221,7 +221,7 @@ def callback_plan(events, context, today):
         if due < today or due.isoformat() != e.when:
             return None
         for restriction in restrictions:
-            if restriction.kind == "withdraw" and restriction.subject == "other":
+            if restriction.subject == "other" and restriction.kind in {"withdraw", "refuse"}:
                 continue
             other = restriction.service
             if (
@@ -319,6 +319,10 @@ def _commercial(db, batch, services, events, *, approved, contact, booked):
     scopes = set(current) | {"*"}
     stamp = int(now.timestamp() * 1000)
     for e in events:
+        # Only the owner's decision may close her lead or suspend her callback.
+        # A veto or uncertain ownership still keeps contact on hold.
+        if approved and contact and e.subject == "other" and e.kind in {"withdraw", "refuse"}:
+            continue
         key = e.service if e.service is not None else "*"
         if key in services:
             scopes.add(key)
@@ -891,6 +895,9 @@ def _accessory_only(events, vote, proof, row):
     kinds = {e.kind for e in events}
     claims = vote.get("claims", [])
     source = "conditional" if proof.get("offer") and row.get("receipt_reported") else "result"
+    allowed = {"operation", "visit_status"}
+    if proof.get("completed") == "cancel":
+        allowed.add("no_booking")
     return (
         "preference" in kinds
         and kinds <= {"preference", "introduction", "query", "interest", "choose"}
@@ -899,8 +906,8 @@ def _accessory_only(events, vote, proof, row):
         and proof.get("kind") == "receipt"
         and proof.get("saved")
         and vote.get("contact") is True
-        and claims
-        and all(c["category"] == "operation" and c["references"] == [source] for c in claims)
+        and any(c["category"] == "operation" for c in claims)
+        and all(c["category"] in allowed and c["references"] == [source] for c in claims)
     )
 
 

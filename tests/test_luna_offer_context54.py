@@ -1,5 +1,6 @@
 """The last delivered exchange and its unanswered acceptance form one unit."""
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -10,7 +11,7 @@ from rj_studio_ai.livia_pg import crm52, dialogue
 
 
 @pytest.mark.parametrize("n", [1, 2, 4])
-@pytest.mark.parametrize("padding", [6700, 13000])
+@pytest.mark.parametrize("padding", [6700, 13000, 32768])
 def test_protect_exchange_before_interrupted_messages(monkeypatch, n, padding):
     monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
     start = datetime.now(UTC) - timedelta(minutes=4)
@@ -42,10 +43,14 @@ def test_protect_exchange_before_interrupted_messages(monkeypatch, n, padding):
         zone="UTC",
         facts={"focus": [times[0]], "context_data": "x" * padding},
     )
-    if padding == 13000:
+    if padding == 32768:
         assert not calls and not row["final"] and row["failure"] == "interrupted_history"
         return
     assert row["final"], (row.get("failure"), row.get("status"), len(calls))
+    # The former 13k overflow now fits with all exchanges. Check the actual wire limit.
+    assert all(
+        len(json.dumps(w, ensure_ascii=False).encode()) + 1024 <= 32768 for w in calls.values()
+    )
     assert calls["generation"]["input"][1:-1] == history
     payload = data(calls["audit"])
     assert [payload[k] for k in payload["timeline"]] == history
@@ -54,8 +59,6 @@ def test_protect_exchange_before_interrupted_messages(monkeypatch, n, padding):
 
 @pytest.mark.parametrize("number", [0, 1, 3])
 def test_followup_keeps_the_request_and_the_answer_above_soft_target(monkeypatch, number):
-    import json
-
     monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
     origin = datetime.now(UTC) - timedelta(minutes=3)
     stamps = [origin + timedelta(seconds=i) for i in range(4 + number)]
@@ -98,8 +101,6 @@ def test_followup_keeps_the_request_and_the_answer_above_soft_target(monkeypatch
 
 
 def test_old_comparison_source_survives_without_becoming_active_focus(monkeypatch):
-    import json
-
     from test_luna_review52 import FACTS
 
     monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
