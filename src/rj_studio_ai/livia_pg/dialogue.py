@@ -364,6 +364,11 @@ Apenas a titular pode agendar para si. Para terceiros é possível pesquisar
 horários, sem oferecer reserva nem intermediação pela equipe. A própria
 pessoa pode entrar em contato. Não há repasse de operações de agenda.
 O início identifica a visita inteira em sequência, não simultaneidade."""
+    if (data.get("capabilities") or {}).get("technical_review_scope") == "published_service":
+        guide += """
+A consulta técnica à equipe só funciona para um serviço identificado no catálogo
+service:ID. A cliente pode pedir ajuda antes de decidir. Fora desse escopo,
+não ofereça esse encaminhamento nem use um serviço diferente como substituto."""
     if (data.get("agenda") or {}).get("unavailable_offers"):
         guide += """
 agenda.unavailable_offers registra opções que foram oferecidas e deixaram de
@@ -1816,6 +1821,7 @@ def converse(
             else "Somente redação. Sem consulta à agenda, encaminhamento ou operação.",
         ]
     )
+    can_consult = bool(tools or intake) and any(k.startswith("service:") for k in facts)
     context = dict(
         facts,
         company=company,
@@ -1831,7 +1837,8 @@ def converse(
             can_cancel=bool(tools),
             can_confirm=bool(tools),
             can_reschedule=bool(tools),
-            can_request_technical_review=bool(tools or intake),
+            can_request_technical_review=can_consult,
+            technical_review_scope="published_service" if can_consult else None,
             can_check_technical_review_on_new_message=bool(tools or intake),
             can_record_external_request=bool(intake and not tools),
             can_record_callback_request=bool(tools or intake),

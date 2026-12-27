@@ -1,5 +1,20 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## #60 · Limite da consulta à equipe após a R04
+
+Na T09 a assistente ofereceu uma consulta interna para serviço ausente do
+catálogo. Não houve solicitação nem tarefa real. A reprodução isolada de
+team_review.scope recusou tanto serviço ausente como identificador desconhecido.
+O contexto dos dois Lunas agora explicita que só há consulta vinculada a um
+serviço publicado. Não supor uma nova capacidade ou cadastrar por aproximação.
+Com o catálogo vazio, a capacidade de abrir consulta fica desativada.
+
+Base ef0d59e5df93a03654f92031a28a30662e6a4b26 no #59. Seleção local com 956
+aprovações e 359 exclusões de ambiente. Conferir tests/test_luna_reporting54.py
+e a CI. As duas mudanças posteriores à R04 têm provas simuladas. A qualidade
+com os dois Lunas está em aberto. Encerradas R01 a R04. Nenhuma ordem para
+nova execução. B, WhatsApp e produção fechados.
+
 ## #60 · Comparação com o teto de gasto
 
 A [R04](https://github.com/zazacknazzo/rj-studio-ai/issues/60#issuecomment-8122176852)
