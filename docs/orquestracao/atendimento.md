@@ -6,6 +6,14 @@
 
 ## Voz do RJ Studio
 
+### Continuidade após a D46
+
+Na nova persona o titular apontou repetição da saudação e do emoji em duas respostas seguidas. Entrega verificada nos dois turnos. A reconstrução em modo de leitura, usando a publicação e o histórico elegível, recuperou as duas falas anteriores ao segundo pedido, sem corte ou mudança de pessoa. A primeira resposta já havia sido aceita antes da segunda entrada. A política de privacidade não conserva o pedido completo ao modelo. A reconstrução não prova a entrada exata que ele recebeu.
+
+O [autor](https://github.com/zazacknazzo/rj-studio-ai/blob/f98a12ae60f736293e3bd9e130fb3d08ee6a7667/src/rj_studio_ai/livia_pg/dialogue.py) já recebe orientação de continuidade. O [perfil](https://github.com/zazacknazzo/rj-studio-ai/blob/f98a12ae60f736293e3bd9e130fb3d08ee6a7667/src/rj_studio_ai/livia_pg/owner_workspace.py) já pede poucos emojis. Em uma simulação local de pedido simples com o perfil de ensaio, o primeiro envio continha 11.343 caracteres de instruções, dos quais 808 em RECEPTION. O tamanho é um dado de projeto, sem prova de causalidade.
+
+**Proposta em avaliação.** Consolidar a voz, tirar redundâncias e expor instruções técnicas conforme as capacidades efetivamente disponíveis. Mostrar conversas inteiras com transições, diferenças de ritmo e encerramento. Preservar o histórico autorizado e avaliar se a resposta acrescenta algo útil antes de avançar. Comparar com a base em diálogos inéditos, incluindo custo, demora, insistência, retenção da escolha, operação e entrega. Sem veto de estilo pelo auditor, fórmulas de linguagem ou inferência adicional por padrão. A falha de interrupção de D43 exige reprodução técnica própria. Sem ordem de implementação ou rodada paga nesta análise.
+
 ### Saída só a pedido
 
 **D46 · 27/12/2026.** Substitui a discricionariedade da D44 sobre a previsão de saída. A orientação de agrupar os horários não bastou. A estratégia de ensaio ainda recomendava destacar chegada e saída e a continuação sugeria anunciar o término conforme a rotina da cliente. O titular definiu que a hora de saída só deve aparecer se a cliente perguntar pelo término. Para oferecer vagas, dizer o dia e as opções de início em linguagem de WhatsApp, inclusive quando há vários serviços. Considerar os compromissos ao selecionar opções, sem recitar a sequência ou os finais. Manter o dado no contexto para conferir a viabilidade e responder a uma pergunta explícita. Aplicar também em confirmações e remarcações. A orientação pertence ao autor. Sem filtro lexical, alteração de horário, resposta fixa ou veto editorial do auditor.

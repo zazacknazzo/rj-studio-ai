@@ -1,5 +1,7 @@
 # Estado da Lívia em 27/12/2026
 
+> **[27/12 · diagnóstico editorial após D46](atendimento.md#continuidade-após-a-d46).** O titular pediu avaliar mudanças estruturais para preservar a liberdade do primeiro Luna e reduzir repetição, excesso de emojis e outras falhas de naturalidade. A sessão mostrou repetição de saudação e emoji em respostas adjacentes. Proposta em discussão, sem aprovação de implementação ou nova execução.
+
 > **[D46 · saída só a pedido](atendimento.md#saída-só-a-pedido).** O titular rejeitou a enumeração de términos na D45. [PR #62](https://github.com/zazacknazzo/rj-studio-ai/pull/62) em [f98a12a](https://github.com/zazacknazzo/rj-studio-ai/commit/f98a12ae60f736293e3bd9e130fb3d08ee6a7667). O titular autorizou uma única troca de persona e versão na exceção pessoal, só no saldo e prazo restantes. [Reabertura verificada](confirmacao-54.md#d46--início-e-término). Sem autorização posterior, ampliação de público, rodada, merge ou produção.
 
 > **[D45 · teste pessoal de horários](confirmacao-54.md#d45--teste-pessoal-de-horários).** O titular autorizou uma única janela pessoal antecipada em 518e696, com limites e expiração próprios. Abertura verificada em ambiente fictício. A exceção à D38 admite CI em andamento. Conferir estado e encerramento em privado. Sem nova ativação, ampliação de público, rodada da #60, merge ou produção.
