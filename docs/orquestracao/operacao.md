@@ -1,6 +1,6 @@
 # Canal, operação e riscos
 
-> **[D51 · ensaio pelo painel](confirmacao-54.md#d51--ensaio-pessoal-pelo-painel).** O titular autorizou a manutenção privada e uma janela única. Instalado o [PR #64](https://github.com/zazacknazzo/rj-studio-ai/pull/64) em `d8ef666`. Abertura verificada com a conversa assumida e resposta pessoal habilitada. Aferir o teste real e o encerramento antes de prosseguir. Sem renovação ou produção.
+> **[D51 · ensaio pelo painel](confirmacao-54.md#d51--ensaio-pessoal-pelo-painel).** O titular autorizou a manutenção privada e uma janela única. Instalado o [PR #64](https://github.com/zazacknazzo/rj-studio-ai/pull/64) em `d8ef666`. Abertura verificada com a conversa assumida e resposta pessoal habilitada. O titular aprovou a experiência. Uma retomada respondeu à entrada pendente sem nova mensagem e teve entrega confirmada. Conferir o encerramento após o prazo. Sem renovação ou produção.
 
 > **[Encerramento da D49 e revisão da D50](confirmacao-54.md#encerramento-da-d49-e-revisão-da-d50).** Canal em pausa. Mantida a conversa assumida. PR #64 em `d8ef666`, sem instalação no canal. Conferir CI e autorização para manutenção e janela exclusiva.
 
