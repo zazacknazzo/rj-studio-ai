@@ -1,5 +1,16 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D52 · Interface da recepção
+
+27/12/2026. A pedido do titular, a revisão de interface parte do PR #64 em
+`d8ef666`. A seleção acompanha a busca. Rascunhos de resposta são privados
+da sessão na aba. A edição de visita mostra diferenças, preserva intervalos
+e impede uma remarcação sem alteração. O guia opcional fica em Minha conta.
+
+[Mapa dos 21 achados, critérios de aceite e ensaios](../evidence/54/recepcao-d52.md).
+Conferir o teclado virtual e o zoom nativo em aparelhos reais antes da
+liberação. A D51 encerrou. Sem nova janela pessoal ou mudança da D38.
+
 ## D50 · assumir, responder e devolver com mensagem pendente
 
 27/12/2026. O titular pediu sugestão no campo da conversa assumida, envio
