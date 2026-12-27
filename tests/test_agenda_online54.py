@@ -240,7 +240,8 @@ def test_recovery_requires_verified_mail_and_preserves_confirmed_factor(
 
 
 @pytest.mark.parametrize("port", [465, 587])
-def test_mail_auth_only_after_validated_tls(port, monkeypatch):
+@pytest.mark.parametrize("invitation", [False, True])
+def test_mail_auth_only_after_validated_tls(port, invitation, monkeypatch):
     config = configuration().model_copy(update={"smtp_port": port})
     calls = []
 
@@ -257,6 +258,10 @@ def test_mail_auth_only_after_validated_tls(port, monkeypatch):
 
         def send(message):
             assert message["To"] == ADMIN and ORIGIN in message.get_content()
+            body = message.get_content()
+            assert ("Ativar meu convite" in body) is invitation
+            assert ("Esqueci minha senha" in body) is not invitation
+            assert ("Já tenho um código" in body) is not invitation
             calls.append("send")
 
         yield SimpleNamespace(
@@ -265,7 +270,7 @@ def test_mail_auth_only_after_validated_tls(port, monkeypatch):
 
     monkeypatch.setattr(online_access.smtplib, "SMTP_SSL", server)
     monkeypatch.setattr(online_access.smtplib, "SMTP", server)
-    config.send(ADMIN, secrets.token_urlsafe(24), invitation=False)
+    config.send(ADMIN, secrets.token_urlsafe(24), invitation=invitation)
     assert calls == ["tls", "login", "send"]
 
 

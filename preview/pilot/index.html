@@ -2,7 +2,7 @@
 <html lang="pt-BR">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content, viewport-fit=cover" />
     <meta name="theme-color" content="#f7f8f5" />
     <meta
       http-equiv="Content-Security-Policy"
@@ -18,6 +18,8 @@
     <link rel="stylesheet" href="agenda-team.css" />
     <link rel="stylesheet" href="care.css" />
     <link rel="stylesheet" href="care-a11y.css" />
+    <link rel="stylesheet" href="onboarding.css" />
+    <link rel="stylesheet" href="experience.css" />
     <script type="module" src="app.js"></script>
   </head>
   <body data-integrated class="welcome">
@@ -40,7 +42,7 @@
       </button>
     </header>
     <nav aria-label="Principal"></nav>
-    <main id="main" tabindex="-1"><p role="status">Carregando…</p></main>
+    <main id="main" tabindex="-1"><section class="lv-loading" aria-busy="true"><p role="status">Carregando…</p><div aria-hidden="true"></div></section></main>
     <dialog aria-labelledby="dialog-title"></dialog>
     <div role="status" class="sr" id="notice"></div>
     <noscript>Ative o JavaScript para usar a Lívia.</noscript>

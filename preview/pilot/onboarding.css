@@ -1,0 +1,147 @@
+/* Contextual setup and service publishing use the same type and accent as the pilot. */
+.start-activate,
+.start-link,
+.service-offer,
+#service-list [data-catalog="edit"] {
+  background: var(--paper);
+  color: var(--pine);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+}
+.start-link {
+  margin-block: 12px;
+  min-height: 44px;
+  white-space: normal;
+  text-align: left;
+}
+.start-link svg {
+  flex-shrink: 0;
+}
+.start-auth {
+  padding-inline-start: 20px;
+  margin: 12px 0 0;
+  line-height: 1.45;
+}
+.start-auth li + li {
+  margin-top: 8px;
+}
+.start-progress,
+.start-guide .start-step label,
+.start-step a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.start-guide p,
+.start-example small {
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.start-progress {
+  margin: 16px 0;
+  color: var(--pine);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.start-progress progress {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--pine);
+}
+.start-step {
+  padding-block: 8px 12px;
+  border-top: 1px solid var(--rule);
+}
+.start-step label,
+.start-step a,
+.start-example summary,
+.service-more summary {
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.start-step a,
+.start-example summary,
+.service-more summary {
+  color: var(--pine);
+  font-size: 15px;
+  padding-block: 12px;
+}
+.start-step a {
+  width: fit-content;
+  gap: 4px;
+  padding-block: 8px;
+}
+.start-step input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  flex: none;
+  cursor: pointer;
+  accent-color: var(--pine);
+}
+.start-step :checked + span {
+  color: var(--pine);
+}
+.start-step p,
+.start-step a {
+  margin-inline-start: 32px;
+}
+.start-example {
+  background: var(--paper);
+  margin-block: 12px 20px;
+  padding-inline: 16px;
+  border-radius: 12px;
+}
+.start-example div {
+  padding-block: 6px;
+}
+.start-example time {
+  display: inline-block;
+  min-width: 64px;
+  color: var(--pine);
+  font-weight: 600;
+}
+.start-example small {
+  display: block;
+  padding-block: 8px 16px;
+}
+.start-guide .primary {
+  width: 100%;
+}
+.service-offer {
+  padding: 12px;
+}
+#offer-help {
+  margin-top: 8px;
+  color: var(--muted);
+}
+.service-more {
+  grid-column: 2;
+}
+.service-more summary {
+  margin-inline-start: auto;
+  padding-inline: 8px;
+  width: fit-content;
+}
+.service-actions {
+  justify-content: flex-end;
+}
+#service-list [data-catalog="archived"] {
+  color: var(--danger);
+}
+@media (hover: hover) {
+  .start-activate:hover,
+  .start-link:hover,
+  #service-list [data-catalog="edit"]:hover {
+    background: var(--mint);
+  }
+  .start-example summary:hover,
+  .start-step a:hover,
+  .service-more summary:hover {
+    text-decoration: underline;
+  }
+}
