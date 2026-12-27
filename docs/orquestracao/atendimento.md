@@ -1,5 +1,11 @@
 # Como avaliar a Lívia em uma conversa
 
+## Atendimento no painel
+
+D48. A conversa pessoal exibe quem responde, com o controle fixo junto do histórico. Se a Lívia já atende, é possível assumir. O operador que assumiu pode devolver a conversa mediante confirmação, após resolver uma eventual pendência. Isso vale a partir da próxima mensagem. Uma transferência não gera mensagem ou repetição automática. Sessão inativa não pode ser reaberta por esse controle. A verificação da autoria da pausa é independente da permissão para escrever manualmente.
+
+Agendamento detalha etapas, duração, valores e situação. Na ficha, próxima visita ganha prioridade, a equipe aparece uma vez por profissional e o resumo deixa de tratar a mesma reserva como várias oportunidades abertas. A aba Oportunidades preserva as linhas individuais. Nenhuma mudança em regras de reserva, CRM ou conteúdo do diálogo.
+
 ## Parecer da R05
 
 Revisão editorial do orquestrador, dez jornadas novas, sem comparação controlada. Na fala entregue, nenhuma nova saudação dentro da conversa, dois emojis em diálogos diferentes, nenhum término espontâneo. Quando perguntado, informou corretamente o fim. A cliente que mencionou dois serviços recebeu uma pergunta sobre o dia, sem preço automático. A oferta agrupou os três inícios corretos, ainda com expressão burocrática. Houve seis convites idênticos para reservar em diálogos distintos, nome completo numa confirmação e um encerramento redundante. Não impor contagem, sinônimos artificiais ou respostas prontas.

@@ -1,5 +1,7 @@
 # Próximos passos · PR #59 · produção suspensa pela D37
 
+> **[D48 · interface e devolução da conversa](confirmacao-54.md#d48--retorno-ao-atendimento-automático).** 27/12. Após aprovar a evolução da voz, o titular solicitou revisar Agendamento, Conversas e ficha, incluindo o retorno à Lívia. Essa é a exceção ao congelamento visual nessas três telas. [PR #63](https://github.com/zazacknazzo/rj-studio-ai/pull/63) sobre #62 em [00d00ef](https://github.com/zazacknazzo/rj-studio-ai/commit/00d00efe89eaa97ca1ce701d72dbdce073bf2681). Sem nova ordem de gasto, reabertura, merge ou produção. D37 vigente.
+
 > **[D47 · abertura pessoal verificada](confirmacao-54.md#d47--abertura-pessoal-verificada).** 27/12. Versão avaliada na R05, publicação v6, sessão exclusiva em ambiente fictício. Conferir estado atual e encerramento em privado. Exceção usada, sem reabertura automática ou ampliação de público. D37 mantida.
 
 > **[R05 encerrada · 27/12](confirmacao-54.md#r05-de-desenvolvimento).** D47 em [7f13184](https://github.com/zazacknazzo/rj-studio-ai/commit/7f13184f062dc52d44295c572bdda599c4936c91). Oito de dez jornadas completas, 26 respostas em 28 turnos executados, cinco reservas e um cancelamento. Dois bloqueios indevidos em identidade e orçamento. [Parecer](atendimento.md#parecer-da-r05). 328 de 400 chamadas de desenvolvimento usadas. As 72 restantes não são ordem de execução. Não repetir a rodada. B e avaliação independente intactas. Janela pessoal autorizada em separado, sem homologação nem produção.

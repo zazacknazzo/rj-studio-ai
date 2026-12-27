@@ -1,5 +1,11 @@
 # Confirmação de uma escolha já entregue · #54
 
+## D48 · retorno ao atendimento automático
+
+A restrição pessoal de envio manual também impedia a leitura do operador que assumiu a conversa. A D48 separa a leitura do recibo da pausa do direito de envio. A operação existente continua condicionada à sessão, saldo, revisão, autoria e entrega. [Mudanças e testes](https://github.com/zazacknazzo/rj-studio-ai/pull/63). O estado de inatividade fica explícito. A devolução não responde retroativamente.
+
+No Mac, PostgreSQL descartável e canal assinado em loopback. Passaram a tomada, desistência da devolução, confirmação explícita, recusa de revisão antiga, bloqueios por incidente e falta de orçamento, resolução humana, preservação de histórico e resposta só na próxima entrada. O navegador também percorreu o controle contra o servidor isolado. Prova visual adicional com três telas, dados sintéticos, larguras de 320 a 1440 px em Chromium e WebKit, e prévia sem transporte. Ainda requer avaliação visual do titular, sem teste novo por WhatsApp.
+
 ## D47 · abertura pessoal verificada
 
 27/12/2026. D46 encerrada e conciliada com duas entregas, sem visita ou envio pendente. Após a R05, transferência em pausa para nova persona fictícia. Publicação v6 comparada à edição de 7f13184, perfil íntegro. Conferidos isolamento, franquia, orçamento, conexão, lista exclusiva e conciliação. Quatorze entradas sintéticas em pausa sem movimentar contadores. Painel externo e webhook sem assinatura recusados. Grade local aberta. Autoridade e painel ativos na abertura, sem histórico, ficha, visita ou pendência. [Agenda Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52142111249), suíte offline e fixtures aprovadas, [PostgreSQL ainda em curso](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52142111203). Exceção consumida. Conferir encerramento e experiência em privado, sem nova autorização implícita.
