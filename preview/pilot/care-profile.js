@@ -9,25 +9,13 @@ import {
   icon,
   announce,
 } from "./ui.js";
+import { duration, phone, visitTime, visitStatus } from "./visit-summary.js";
 
 const money = (v) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
     v / 100,
   );
-const time = (n) =>
-  String(Math.floor(n / 60)).padStart(2, "0") +
-  ":" +
-  String(n % 60).padStart(2, "0");
 const day = (val) => val?.slice(0, 10).split("-").reverse().join("/") || "";
-const status = {
-  booked: "Agendado",
-  pending: "A confirmar",
-  confirmed: "Confirmado",
-  active: "Em atendimento",
-  done: "Finalizado",
-  missed: "Falta",
-  cancelled: "Cancelado",
-};
 const text = (title, msg) =>
   msg
     ? `<div class="care-fact"><dt>${s(title)}</dt><dd>${s(msg)}</dd></div>`
@@ -165,18 +153,21 @@ export function customerDetail({
   act,
   link,
   chat,
+  owner,
   tasks,
   canBook,
   current,
 }) {
   const tabs = ["Resumo", "Visitas", "Oportunidades", "Memórias"];
-  const grid = `<div class="care-person">
-   <div class="care-id">${badge(p, "big")}<div><h2>${s(p.name || "Contato sem nome")}</h2><small>${s(p.phone)} · ${p.provisional ? "Cadastro incompleto" : kind[p.kind]}</small></div></div>
+  const grid = `<div class="care-person care-customer">
+   <div class="care-id">${badge(p, "big")}<div><h2>${s(p.name || "Contato sem nome")}</h2><small>${s([phone(p.phone), p.provisional ? "Cadastro incompleto" : kind[p.kind], p.origin].filter(Boolean).join(" · "))}</small></div></div>
    <div class="care-tools">${act("profile", "Editar", "edit", 'class="care-outline"')}
    ${p.conversation ? link("#conversas/" + p.conversation, "Conversa", "conversas") : ""}
    ${p.provisional ? act("link", "Vincular ficha", "conexoes") : canBook && p.kind === "customer" ? link("#agenda/marcar/" + p.id, "Agendar", "agenda", "care-primary") : ""}</div></div>
    <div class="care-tabs">${tabs.map((t) => act("tab", t, "", `data-key="${t}" aria-pressed="${tab === t}"`)).join("")}</div>`;
+  // Booked items already belong to their visit. Keep the complete ledger on its tab.
   const leads = p.leads
+    .filter((l) => tab === "Oportunidades" || (!l.visit && l.stage !== "lost"))
     .map(
       (l) => `<div class="care-record"><span>
     <small>${s(l.priority)} · ${s(l.origin)}</small><b>${s(l.name)}${l.cents !== null ? " · " + money(l.cents) : ""}</b>
@@ -185,24 +176,30 @@ export function customerDetail({
     ${l.visit ? link("#agenda/visita/" + l.visit, "Ver visita", "agenda") : act("lead", "Editar", "edit", `data-key="${l.id}"`)}</div>`,
     )
     .join("");
-  const practical = `<section><div class="care-between"><h3>Atendimento</h3>${p.kind === "customer" ? act("create", "Nova tarefa", "add") : ""}</div>
-   ${p.identityReview ? '<p class="care-warning">A conversa trouxe outro nome. Confira a titular em Editar.</p>' : ""}
-   ${tasks.length ? link("#pendencias/" + p.id, s(tasks[0].reason), "pendencias") : ""}
-   <dl class="care-facts">${text("Resumo", p.summary)}${text("Preferências", p.preferences)}${text("Origem", p.origin)}
-    ${q.crm.fields
+  const info = text("Resumo", p.summary) + text("Preferências", p.preferences) +
+    q.crm.fields
       .filter((f) => f.visibility === "care")
       .map((f) => text(f.name, p.values[f.id]))
-      .join("")}</dl></section>`;
+      .join("");
+  const practical = owner || info || tasks.length || p.kind === "customer" ? `<section class="care-follow">
+     <div class="care-between"><div><h3>Atendimento</h3>${owner || ""}</div>${p.kind === "customer" ? act("create", "Nova tarefa", "add", 'class="care-outline"') : ""}</div>
+     ${tasks.length ? link("#pendencias/" + p.id, s(tasks[0].reason), "pendencias") : ""}
+     ${info ? `<dl class="care-facts">${info}</dl>` : ""}
+   </section>` : "";
   const internal = q.crm.fields
     .filter((f) => f.visibility === "internal")
     .map((f) => text(f.name, p.values[f.id]))
     .join("");
+  const last = chat?.messages.at(-1);
   const body =
     tab === "Resumo"
-      ? `${practical}<section data-visits><h3>Próxima visita</h3><p>Buscando horários…</p></section>
+      ? `${p.identityReview ? '<p class="care-warning">A conversa trouxe outro nome. Confira a titular em Editar.</p>' : ""}
+    <section data-visits><h3>Próxima visita</h3><p>Buscando horários…</p></section>
+    ${practical}
     ${leads ? `<section><h3>Oportunidades</h3>${leads}</section>` : ""}
     ${p.note || internal ? `<section class="care-private"><h3>Somente equipe</h3><p>${s(p.note)}</p><dl class="care-facts">${internal}</dl></section>` : ""}
-    ${chat ? `<section><h3>Última mensagem</h3><p>${s(chat.messages.at(-1)?.text)}</p>${link("#conversas/" + p.conversation, "Ver conversa", "right")}</section>` : ""}`
+    ${last ? `<section class="care-latest"><div class="care-between"><h3>Última mensagem</h3>${link("#conversas/" + chat.id, "Ver conversa", "right")}</div>
+      <div><small>${s(last.author)} · ${new Date(last.at).toLocaleString("pt-BR", {timeZone:q.zone, dateStyle:"short",timeStyle:"short"})}</small><p>${s(last.text)}</p></div></section>` : ""}`
       : tab === "Oportunidades"
         ? `<section><div class="care-between"><h3>Interesses</h3>${p.kind === "customer" ? act("lead", "Nova oportunidade", "add") : ""}</div>${leads || "<p>Nenhum interesse registrado.</p>"}</section>`
         : tab === "Memórias"
@@ -225,15 +222,21 @@ export function customerDetail({
         const upcoming = (v) =>
           !["cancelled", "missed", "done"].includes(v.status) &&
           (v.day > data.today || (v.day === data.today && v.end > data.now));
+        const staff = new Map(data.staff.map((st) => [st.id, st.name]));
         const cards = (list) =>
-          list
-            .map(
-              (
-                v,
-              ) => `<a class="care-record" href="#agenda/visita/${v.id}"><span><small>${day(v.day)} · ${time(v.start)} – ${time(v.end)} · ${status[v.status]}</small>
-         <b>${v.items.map((x) => s(x.name)).join(" + ")}</b><small>${v.items.map((x) => s(data.staff.find((st) => st.id === x.staff)?.name)).join(" · ")}</small></span>${icon("right")}</a>`,
-            )
-            .join("") || "<p>Nenhuma visita nas agendas visíveis.</p>";
+          list.map((v) => {
+            const names = [...new Set(v.items.map((x) => x.staff))]
+              .map((id) => staff.get(id)).filter(Boolean);
+            const price = v.partial ? "Visita compartilhada"
+              : v.items.every((item) => Number.isInteger(item.cents))
+                ? money(v.items.reduce((sum, item) => sum + item.cents, 0))
+                : "Valor variável";
+            return `<a class="care-visit" href="#agenda/visita/${encodeURIComponent(v.id)}">
+              <div>${visitTime(v)}${visitStatus(v)}</div>
+              <div><span><b>${v.items.map((x) => s(x.name)).join(" + ")}</b>
+              <small>${s([...names, duration(v.end - v.start), price].join(" · "))}</small></span>${icon("right")}</div>
+            </a>`;
+          }).join("") || "<p>Nenhuma visita nas agendas visíveis.</p>";
         target.innerHTML =
           tab === "Resumo"
             ? `<h3>Próxima visita</h3>${cards(visits.filter(upcoming).slice(0, 1))}`
@@ -248,6 +251,6 @@ export function customerDetail({
   queueMicrotask(load);
   return (
     grid +
-    `<div class="care-profile" data-scroll="profile-${p.id}-${tab}">${body}</div>`
+    `<div class="care-profile" ${tab === "Resumo" ? "data-summary" : ""} data-scroll="profile-${p.id}-${tab}">${body}</div>`
   );
 }

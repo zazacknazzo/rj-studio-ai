@@ -3,6 +3,7 @@ import { team } from "./agenda-team.js";
 import { openings } from "./agenda-openings.js";
 import { label, linkConversation } from "./agenda-link.js";
 import { time, minutes, format, status, offset } from "./agenda-grid.js";
+import { duration, phone, visitTime, visitStatus } from "./visit-summary.js";
 const amount = (n) =>
   (n / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const total = (items) =>
@@ -147,6 +148,20 @@ function reception(ctx) {
       )
       .join("");
   }
+  function itinerary(v) {
+    return `<section class="ag-itinerary" aria-label="Serviços">
+      ${[...v.items].sort((a, b) => a.start - b.start).map((item) => `
+        <div class="ag-stop">
+          <div class="ag-times"><time>${time(item.start)}</time><small>${time(item.end)}</small></div>
+          <div class="ag-stop-service"><b>${safe(item.name)}</b>
+            <small>${safe(person(item.staff)?.name)} · ${duration(item.end - item.start)}</small>
+            ${item.waitEnd ? `<small>Tempo de ação liberado de ${time(item.start + item.waitStart)} a ${time(item.start + item.waitEnd)}</small>` : ""}
+          </div>
+          <span>${safe(item.price)}</span>
+        </div>`).join("")}
+      <div class="ag-cost"><span>Total · ${duration(v.end - v.start)}</span><b>${v.partial ? "Visita compartilhada" : total(v.items)}</b></div>
+    </section>`;
+  }
   function details(id) {
     const v = visit(id);
     if (!v) return;
@@ -166,17 +181,21 @@ function reception(ctx) {
     );
     show(
       "Agendamento",
-      `<div class="ag-flow"><div class="ag-summary"><strong>${summaryText}</strong><p>${status[v.status]} · ${safe(v.origin)}${v.fit ? " · Encaixe" : ""}</p></div>
- <div>${row(c.name, label(ctx.data, c), 'id="ag-profile"')}${sender ? `<p>Agendado por ${safe(sender.name)}</p>` : ""}${conversation(sender || c, id)}</div>
- <div>${detailItems(v.items)}<div class="ag-cost"><b>${v.end - v.start} min</b><b>${v.partial ? "Visita compartilhada" : total(v.items)}</b></div></div>
- ${v.note ? `<div><h3>Observação interna</h3><p>${safe(v.note)}</p></div>` : ""}
- ${can ? `<div class="ag-pair"><label>Situação<select id="ag-status">${option(v.status, status[v.status], v.status)}${actions.map(([k, v]) => option(k, v)).join("")}</select></label><button id="ag-apply" disabled>Atualizar</button></div>` : ""}
- ${can && !["done", "missed", "active"].includes(v.status) && v.day >= ctx.data.today ? '<button id="ag-delay" class="ag-link">Ajustar por atraso</button>' : ""}
- ${repeat ? '<button id="ag-repeat" class="ag-link">Repetir visita em outra data</button>' : ""}
- ${v.history.length ? `<details><summary>Histórico de alterações</summary>${v.history.map((h) => `<p>${safe(h.text)}<small>${safe(h.actor)} · ${new Date(h.at).toLocaleString("pt-BR")}</small></p>`).join("")}</details>` : ""}
+      `<div class="ag-flow ag-visit">
+ <div class="ag-when">${visitTime(v)}<div>${visitStatus(v)}<small>${safe(v.origin)}${v.fit ? " · Encaixe" : ""}</small></div></div>
+ <div class="ag-who">${row(c.name, phone(label(ctx.data, c)), 'id="ag-profile"')}${conversation(sender || c, id)}
+ ${sender ? `<small>Agendado por ${safe(sender.name)}</small>` : ""}</div>
+ ${itinerary(v)}
+ ${v.note ? `<div class="ag-private"><h3>Observação interna</h3><p>${safe(v.note)}</p></div>` : ""}
+ ${can ? `<div class="ag-progress"><label for="ag-status">Situação</label><select id="ag-status">${option(v.status, status[v.status], v.status)}${actions.map(([k, v]) => option(k, v)).join("")}</select><button id="ag-apply" class="primary" hidden>Atualizar</button></div>` : ""}
+ <div class="ag-utilities">
+ ${can && !["done", "missed", "active"].includes(v.status) && v.day >= ctx.data.today ? `<button id="ag-delay">${icon("time")}Ajustar por atraso</button>` : ""}
+ ${repeat ? `<button id="ag-repeat" aria-label="Repetir visita em outra data">${icon("repeat")}Repetir visita</button>` : ""}
+ </div>
+ ${v.history.length ? `<details><summary>${icon("history")}Histórico de alterações${icon("right")}</summary>${v.history.map((h) => `<p>${safe(h.text)}<small>${safe(h.actor)} · ${new Date(h.at).toLocaleString("pt-BR")}</small></p>`).join("")}</details>` : ""}
  </div>`,
       can
-        ? '<button id="ag-cancel">Cancelar visita</button><button class="primary" id="ag-edit">Editar / remarcar</button>'
+        ? `<button id="ag-cancel">Cancelar visita</button><button class="primary" id="ag-edit">${icon("edit")}Editar / remarcar</button>`
         : '<button id="ag-back">Fechar</button>',
     );
     on("#ag-profile", () => profile(c.id, id));
@@ -199,7 +218,7 @@ function reception(ctx) {
     const change = (status) =>
       save({ op: "status", id, version: v.version, status });
     $("#ag-status").onchange = (e) =>
-      ($("#ag-apply").disabled = e.target.value === v.status);
+      ($("#ag-apply").hidden = e.target.value === v.status);
     on("#ag-apply", () => change($("#ag-status").value));
     on("#ag-edit", () => editor(editable(v), v));
     on("#ag-delay", () => {

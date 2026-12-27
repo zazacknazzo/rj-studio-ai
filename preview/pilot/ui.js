@@ -149,6 +149,9 @@ export function announce(message) {
 }
 
 const paths = {
+  repeat: "M20 8a9 9 0 1 0 .4 7M20 3v5h-5M12 7v5l3 2",
+  history: "M4 8a9 9 0 1 1-.4 7M4 3v5h5M12 7v5l-3 2",
+  hand: "M8 12V5a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a8 8 0 0 1-14 5l-4-6a1.7 1.7 0 0 1 3-1l3 3z",
   clientes:
     "M14 20H3v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1ZM9 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8ZM16 6h5m-5 4h5m-3 4h3",
   send: "M12 20V4M5 11l7-7 7 7",
