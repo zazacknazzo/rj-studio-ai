@@ -102,16 +102,20 @@ class PartOrder(Record):
     parts: list[int]
 
 
-def decision_keys(data):
-    return [
-        f"e{i}"
+def decision_scopes(data):
+    """One explicit authorization per visible CRM event, indexed after projection."""
+    return {
+        f"e{i}": "end_interest" if e["kind"] == "withdraw" else "customer_decision"
         for i, e in enumerate((data.get("reading") or {}).get("events", []))
         if e.get("subject") == "self" and e.get("kind") in {"withdraw", "refuse", "objection"}
-    ]
+    }
+
+
+Decision = Literal["customer_decision", "end_interest", "selection_only", "unsupported", "unclear"]
 
 
 class Verdict(Record):
-    decisions: dict[str, Literal["customer_decision", "unsupported", "unclear"]] | None = None
+    decisions: dict[str, Decision] | None = None
     sequence_review: dict[str, Literal["consistent", "conflict", "unclear"]] | None = None
     booking_claim: Literal["book", "cancel", "reschedule", "confirm"] | None = None
     part_order: list[PartOrder] | None = None
@@ -666,25 +670,30 @@ entre serviço e preço. Sem mudança, use null."""
             schema["properties"]["order_matches"] = {"type": "boolean"}
         else:
             schema["properties"].pop("order_matches")
-        if keys := decision_keys(data):
+        if scopes := decision_scopes(data):
             schema["properties"]["decisions"] = {
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
-                    key: {"type": "string", "enum": ["customer_decision", "unsupported", "unclear"]}
-                    for key in keys
+                    key: {
+                        "type": "string",
+                        "enum": (
+                            ["end_interest", "selection_only", "unsupported", "unclear"]
+                            if scope == "end_interest"
+                            else ["customer_decision", "unsupported", "unclear"]
+                        ),
+                    }
+                    for key, scope in scopes.items()
                 },
-                "required": keys,
+                "required": list(scopes),
             }
             payload["instructions"] += """
 Em decisions confira cada efeito de reading.events (e0 é o primeiro evento).
-Use customer_decision só se a titular manifestou isso agora nesse escopo.
-refuse bloqueia o retorno à própria titular (service null bloqueia tudo).
-Não atribua a ela iniciativas de terceiros. withdraw marca o serviço como
-recusado, não basta ficar fora de uma sugestão. objection registra que ela
-achou aquele item caro, não que o conjunto excede o orçamento. Se a decisão
-veio da assistente ou não corresponde ao pedido, use unsupported. Em dúvida
-use unclear. Vete efeitos sem respaldo, sem julgar a estratégia de venda."""
+Para withdraw escolha end_interest somente se a própria cliente desistiu do serviço.
+Isso fecha o interesse no CRM e bloqueia retorno. Se apenas delimita uma opção para
+comparar, consultar ou marcar, use selection_only. Para refuse (bloquear retorno) e
+objection (preço daquele item), customer_decision exige decisão dela nesse escopo.
+Use unsupported sem respaldo, unclear em dúvida. Vete o efeito indevido."""
         else:
             schema["properties"].pop("decisions")
         sequence = (data.get("agenda") or {}).get("unanswered")
@@ -2213,12 +2222,12 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             if not current():
                 row["status"] = "superseded"
                 break
-            keys = decision_keys(audit_data)
+            scopes = decision_scopes(audit_data)
             decisions = vote.get("decisions") or {}
             disputed = {
                 original
                 for i, original in enumerate(visible)
-                if f"e{i}" in keys and decisions.get(f"e{i}") != "customer_decision"
+                if f"e{i}" in scopes and decisions.get(f"e{i}") != scopes[f"e{i}"]
             }
             if disputed:
                 # Do not turn uncertain ownership into a permanent refusal.

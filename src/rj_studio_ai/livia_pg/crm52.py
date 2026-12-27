@@ -106,8 +106,10 @@ requires_staff indica uma oportunidade controlada pela equipe. A assistente
 não pode alterar o retorno dessa oportunidade nem afirmar que o registrou.
 condition guarda somente condição impeditiva pendente.
 query identifica uma consulta. Sobre item já reservado, não abre nova oportunidade.
-Use interest ou choose para nova demanda, inclusive do mesmo serviço. Na troca,
-withdraw encerra interesse no serviço que saiu, replace identifica o novo.
+Use interest ou choose para nova demanda, inclusive do mesmo serviço.
+groups e agenda.services delimitam a opção em discussão. Deixe fora os demais itens.
+withdraw encerra o interesse no CRM e bloqueia retorno. Exige desistência do serviço.
+replace identifica o novo serviço de uma troca decidida.
 Adiar a data ou desistir do horário não encerra por si o interesse no serviço
 nem solicita contato. Uma recomendação sua não é escolha nem desistência
 da cliente. Uma restrição de orçamento sobre o conjunto não é objection

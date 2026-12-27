@@ -1,5 +1,23 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## Alcance da escolha · complemento posterior ao congelamento da R02
+
+Na T06 da R01 o pedido de consulta de uma opção menor encerrou um interesse
+no CRM antes da escolha final. O primeiro Luna marcou retirada. O parecer
+genérico do segundo foi aceito. Separar a composição da opção e o encerramento
+comercial. O parecer para retirada passa a distinguir `end_interest` de
+`selection_only`. A leitura da conversa cabe aos Lunas, sem correspondência de
+palavras. Uma aprovação genérica já não pode encerrar o interesse. A restrição
+a contato e as autorizações operacionais continuam independentes.
+
+Base conferida 63ab4ece34d019977c8466c9ad2012f412c31106, exclusiva do orquestrador
+no #59. O Mac executa a R02 sobre essa base, a partir do laboratório
+977d29c2fff024418013c88c38e315ed8415b720. Não atribuir os resultados da R02
+a este complemento. Rodar `python -m pytest tests/test_luna_decisions54.py`.
+Passaram 939 na seleção ampliada local, 358 condicionais de ambiente. A prova
+de preservação das duas oportunidades no PostgreSQL integra a CI. Exigir
+evidência separada com os dois modelos antes de aceitar a mudança.
+
 ## Retorno da R01 · 26/12/2026 · PR #59
 
 O orquestrador é o escritor de `codex/livia-54-confirmacao-2-lunas`.

@@ -19,7 +19,10 @@ def event(kind, service="iris"):
 
 
 @pytest.mark.parametrize("kind", ["withdraw", "objection", "refuse"])
-@pytest.mark.parametrize("decision", ["unsupported", "unclear", None, "customer_decision"])
+@pytest.mark.parametrize(
+    "decision",
+    ["unsupported", "unclear", None, "customer_decision", "end_interest", "selection_only"],
+)
 def test_negative_decision_is_independent_of_free_form_approval(monkeypatch, kind, decision):
     monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
     events = [event("query", "verb"), event(kind, None if kind == "refuse" else "iris")]
@@ -37,7 +40,12 @@ def test_negative_decision_is_independent_of_free_form_approval(monkeypatch, kin
     assert "decisions" in schema["required"]
     assert row["status"] == "approved"
     assert row["reading"]["events"][1]["kind"] == kind
-    if decision == "customer_decision":
+    choices = schema["properties"]["decisions"]["properties"]["e1"]["enum"]
+    if kind == "withdraw":
+        assert "selection_only" in choices and "customer_decision" not in choices
+    else:
+        assert "customer_decision" in choices and "end_interest" not in choices
+    if decision == ("end_interest" if kind == "withdraw" else "customer_decision"):
         assert not row.get("effects_denied") and len(calls) == 2
         return
     assert row["effects_denied"] and row["final"] == "Tudo bem."
@@ -54,5 +62,8 @@ def test_decision_indices_cannot_move_between_events(monkeypatch):
         repair=answer("Certo."),
         again=vote("customer"),
     )
-    assert dialogue.decision_keys(data(calls["audit"])) == ["e0", "e1"]
+    assert dialogue.decision_scopes(data(calls["audit"])) == {
+        "e0": "end_interest",
+        "e1": "customer_decision",
+    }
     assert row["effects_denied"]
