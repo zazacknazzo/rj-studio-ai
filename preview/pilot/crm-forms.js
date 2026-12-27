@@ -1,4 +1,5 @@
 import { recent } from "./agenda-link.js";
+import { contactPhone, phoneCheck } from "./agenda-review.js";
 import {
   announce,
   dialog,
@@ -59,7 +60,7 @@ function panel(ctx, title, content, label, command, back) {
     const cmd = command(data, form);
     if (!cmd) return;
     const { path = "crm", payload, selectId, saved } = cmd;
-    save.disabled = true;
+    save.disabled = form.inert = true;
     save.textContent = "Salvando…";
     try {
       const result = await request(path, { ...payload, key });
@@ -74,7 +75,7 @@ function panel(ctx, title, content, label, command, back) {
         dialog,
       );
     } finally {
-      save.disabled = false;
+      save.disabled = form.inert = false;
       save.textContent = label;
     }
   };
@@ -104,14 +105,18 @@ function custom(field, person) {
 }
 
 export function editProfile(ctx, person) {
-  const draft = person || {};
+  const query = ctx.query || "";
+  const draft = person || {
+    name: /^[\p{L} '-]{2,120}$/u.test(query) ? query : "",
+    phone: /^\+?[\d\s()-]{8,32}$/.test(query) ? query : "",
+  };
   const fields = ctx.crm.fields;
   const form = panel(
     ctx,
     person ? "Editar ficha" : "Nova cliente",
     `
     ${input("name", "Nome completo", draft.name, 'maxlength="120" autofocus' + (draft.provisional ? "" : " required"), true)}
-    ${input("phone", "Telefone com DDD", draft.phone, 'type="tel" maxlength="32" required')}
+    ${input("phone", "Telefone com DDD", contactPhone(draft.phone), 'type="tel" minlength="8" maxlength="32" required')}
     ${
       person
         ? select(
@@ -138,9 +143,11 @@ export function editProfile(ctx, person) {
   `,
     person ? "Salvar ficha" : "Cadastrar",
     (data) => {
+      if (!verify()) return;
       const base = {
         name: data.get("name"),
-        phone: data.get("phone"),
+        phone: person && data.get("phone") === contactPhone(person.phone)
+          ? person.phone : data.get("phone"),
         preferences: data.get("preferences"),
       };
       if (!person)
@@ -179,6 +186,10 @@ export function editProfile(ctx, person) {
       };
     },
   );
+  const verify = phoneCheck(form, ctx.crm.customers, person, person ? null : (id) => {
+    dialog.close();
+    location.hash = "#clientes/" + encodeURIComponent(id);
+  });
   if (person) {
     const kind = form.elements.kind;
     kind.onchange = () => {

@@ -124,3 +124,199 @@ dialog .care-form > p + label,
     width: auto;
   }
 }
+
+/* Keep touch actions legible even at a narrow split-pane width. */
+.care-caption {
+  gap: 4px;
+  padding-inline: 0;
+}
+.care-caption button {
+  flex: none;
+  white-space: nowrap;
+  font-size: 12px;
+  min-height: 40px;
+}
+.care-hint {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+#care-recipient {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.care-urgent,
+.care small.care-urgent {
+  font-size: 12px;
+  font-weight: 600;
+  color: #8c3a0d;
+  background: #fff0d8;
+  border-radius: 6px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: middle;
+  letter-spacing: normal;
+}
+.care .care-obligation,
+.care .care-contact,
+.care .care-contact > span {
+  display: flex;
+  align-items: center;
+}
+.care-obligation {
+  padding-right: 8px;
+}
+.care-obligation + .care-obligation {
+  border-top: 1px solid #f4e8d3;
+}
+.care-obligation [data-care="finish"] {
+  flex: none;
+  background: #fff;
+}
+.care .care-contact {
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+.care .care-contact [data-copy] {
+  padding-inline: 8px;
+  min-height: 36px;
+}
+.care-contact [data-copy] svg {
+  width: 16px;
+}
+.care :is(.care-next, .care-task, .care-id, .care-contact, .care-lookup, .care-internal),
+.care .care-next > span,
+.care .care-form,
+dialog:has(#care-task-form) {
+  overflow-wrap: anywhere;
+}
+.care .care-next > span {
+  flex-shrink: 1;
+}
+.care .care-id h2 {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.care .care-items .care-clear {
+  display: flex;
+  margin: 12px auto;
+}
+.care-items > .care-blank:has(+ .care-clear) {
+  height: auto;
+  padding-bottom: 0;
+}
+.care .care-off {
+  margin: 0;
+  color: #674115;
+  background: #fff5e4;
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.care-segment button {
+  min-height: 40px;
+  flex-wrap: wrap;
+  padding-block: 4px;
+  row-gap: 2px;
+}
+.care-segment button:has(.care-urgent) {
+  flex-grow: 1.5;
+}
+.care-items .care-row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 96px;
+}
+.care-detail:has(.care-internal) .care-tasks {
+  max-height: 64%;
+}
+.care-history.care-internal {
+  height: auto;
+}
+@media (max-width: 759px) {
+  .care .care-contact [data-copy] {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .care .care-input textarea:focus-visible {
+    font-size: 16px;
+  }
+  .care .care-tabs {
+    gap: 2px;
+    padding-inline: 4px;
+  }
+  .care .care-tabs button {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 370px) {
+  .care-caption b svg,
+  .care-obligation .care-task > svg:first-child {
+    display: none;
+  }
+  .care .care-tabs button {
+    flex: 1 0 auto;
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+  .care-segment button {
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+  .care .care-segment .care-urgent {
+    font-size: 11px;
+    padding-inline: 3px;
+  }
+}
+.care-form .ag-shared:not([hidden]) {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--attention);
+  background: var(--attention-bg);
+  border-radius: var(--control-radius);
+  padding: 12px;
+}
+.care-form .ag-shared :is(p,strong) {
+  width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.care-form .ag-shared button {
+  background: white;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+  min-height: var(--touch);
+}
+@media (max-width:759px) {
+  .care-focused .care {
+    padding-top: var(--safe-t);
+    padding-inline: var(--safe-l) var(--safe-r);
+  }
+  html.lv-keyboard .care-focused .care {
+    position: fixed;
+    inset: var(--lv-top) 0 auto;
+    height: var(--lv-height);
+    padding-block: 0;
+  }
+  html.lv-keyboard .care-focused .care-detail:has(#care-text:focus) :is(.care-tools,.care-tasks,.care-hint,.care-id small,.care-id .care-face) {
+    display: none;
+  }
+}
+/* A single upcoming visit occupies one row, not a screenful of placeholders. */
+.care-profile .lv-loading {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+}
+.care-profile .lv-loading p {
+  margin: 0;
+}
+.care-profile[data-summary] .lv-loading > div {
+  height: 58px;
+  border-radius: var(--control-radius);
+}

@@ -2,6 +2,8 @@
 import {
   announce,
   sessionFingerprint,
+  clearWorkspace,
+  skeleton,
   request,
   main,
   nav,
@@ -12,6 +14,7 @@ import {
   route,
 } from "./ui.js";
 import "./diagnosis.js";
+import { setGuideContext } from "./onboarding.js";
 import { desk } from "./care.js";
 import { studio } from "./studio.js";
 const pending = (chat) => chat.pending;
@@ -27,12 +30,44 @@ export function operate() {
   let warning = "";
   const drafts = { customer: "", manual: "" };
 
-  let agenda;
+  let agenda, calendarModule, screenKey;
+  // Warm only the JS module, never fetch a record or generate a suggestion.
+  function loadCalendar() {
+    calendarModule ??= import("./agenda.js").catch(error => {
+      calendarModule = null;
+      throw error;
+    });
+    return calendarModule;
+  }
+  function warmCalendar(event) {
+    if (snapshot?.agenda && !calendarModule && !navigator.connection?.saveData &&
+        event.target.closest?.('a[href^="#agenda"]')) loadCalendar().catch(() => {});
+  }
+  document.addEventListener("pointerover", warmCalendar);
+  document.addEventListener("focusin", warmCalendar);
+  const positions = new Map();
+  function changeScreen(key) {
+    if (key === screenKey) return;
+    if (screenKey) positions.set(screenKey, window.scrollY);
+    screenKey = key;
+    // Section motion only on navigation, never on a background refresh.
+    main.classList.remove("lv-page");
+    requestAnimationFrame(() => {
+      if (!main.isConnected || key !== screenKey) return;
+      main.classList.add("lv-page");
+      if (!["agenda", "clientes", "conversas", "pendencias"].includes(key))
+        window.scrollTo(0, positions.get(key) || 0);
+    });
+  }
+  main.addEventListener("animationend", e => {
+    if (e.target === main) main.classList.remove("lv-page");
+  });
   const care = desk(async () => {
     const generation = ++sequence;
     const next = await request("state");
     if (generation !== sequence) return;
-    adopt(next);
+    if (!adopt(next)) return;
+    recover();
     mode = "normal";
     render();
   });
@@ -58,7 +93,9 @@ export function operate() {
       minute: "2-digit",
     });
   const active = () => snapshot.counts.active;
-  const count = (n) => `<span class="count">${n}</span>`;
+  const count = (n, today = false) => today
+    ? `<span class="count" title="Pendências de hoje e atrasadas" aria-label="${n} para hoje ou em atraso">${n}</span>`
+    : `<span class="count">${n}</span>`;
   const destination = (key) =>
     (integrated() && ["conversas", "pendencias"].includes(key)
       ? "/inbox.html"
@@ -69,7 +106,7 @@ export function operate() {
     key,
     selected,
   ) => `<a href="${destination(key)}" class="${secondary.includes(key) ? "secondary" : key}"
-  ${selected ? 'aria-current="page"' : ""}>${icon(key)}${pages[key]}${key === "pendencias" && snapshot ? (integrated() ? (known() ? count(priority.pending) : "") : count(snapshot.counts.pending)) : ""}</a>`;
+  ${selected ? 'aria-current="page"' : ""}>${icon(key)}${pages[key]}${key === "pendencias" && snapshot ? (integrated() ? (known() ? count(priority.pending) : "") : snapshot.queue ? count(snapshot.queue.count, true) : count(snapshot.counts.pending)) : ""}</a>`;
 
   function wait(at) {
     const min = Math.max(0, Math.floor((updated - at) / 60000));
@@ -464,7 +501,7 @@ export function operate() {
              <button data-action="normal">Atualizar agora</button>
            </section>`
         : mode === "loading"
-          ? '<p role="status">Carregando…</p>'
+          ? skeleton("Carregando sua equipe…")
           : '<div role="alert">Não foi possível carregar os dados. <button data-action="normal">Tentar novamente</button></div>';
       return;
     }
@@ -476,6 +513,7 @@ export function operate() {
       : Object.hasOwn(pages, path)
         ? path
         : "inicio";
+    changeScreen(key);
     if (key !== "agenda") agenda?.leave();
     const reception =
       snapshot?.queue &&
@@ -527,17 +565,17 @@ export function operate() {
     }
     if (key === "agenda") {
       if (!agenda) {
-        main.innerHTML = '<p role="status">Abrindo agenda…</p>';
-        import("./agenda.js")
+        main.innerHTML = skeleton("Abrindo agenda…");
+        loadCalendar()
           .then((module) => {
             agenda ??= module.calendar(() => chats, () => snapshot);
             if (route() === "agenda" || snapshot.restricted) agenda.open();
           })
-          .catch(
-            () =>
-              (main.innerHTML =
-                '<p role="alert">Agenda indisponível. <a href="/">Recarregar</a></p>'),
-          );
+          .catch(() => {
+            if (!main.isConnected || screenKey !== "agenda") return;
+            main.innerHTML = '<div class="ag-loading" role="alert">Não foi possível abrir a agenda. <button type="button">Tentar novamente</button></div>';
+            main.querySelector("button").onclick = render;
+          });
       } else agenda.open();
       return;
     }
@@ -751,7 +789,6 @@ export function operate() {
     drafts.customer = drafts.manual = warning = "";
     document.activeElement.blur();
     main.focus();
-    window.scrollTo(0, 0);
     render();
     if (integrated() && ["inicio", "conexoes"].includes(route())) refresh();
   });
@@ -832,7 +869,7 @@ export function operate() {
           brl: Number(value),
         });
         if (sequence === generation && main.isConnected) {
-          adopt(next);
+          if (!adopt(next)) return;
           announce(
             action === "budget"
               ? "Limite salvo."
@@ -855,7 +892,7 @@ export function operate() {
           revision: snapshot.real.revision,
         });
         if (sequence === generation && main.isConnected) {
-          adopt(next);
+          if (!adopt(next)) return;
           announce(
             moduleId
               ? "Configuração atualizada."
@@ -882,7 +919,7 @@ export function operate() {
       const created = result.chats.find(
         (chat) => !chats.some((old) => old.id === chat.id),
       );
-      adopt(result);
+      if (!adopt(result)) return;
       if (["take", "resolve", "automation"].includes(action))
         lastControl = performance.now();
       if (command.text && location.hash === route) drafts[action] = "";
@@ -945,17 +982,27 @@ export function operate() {
     if (warning) refresh();
   }
 
+  function accessChanged() {
+    // Stop old callbacks before the new grant is loaded. Leave handlers may
+    // remember positions, so remove workspace data only after they have run.
+    sequence++;
+    care.leave();
+    agenda?.leave();
+    dialog.close();
+    snapshot = current = null;
+    chats = [];
+    document.body.replaceChildren();
+    document.title = "Lívia";
+    clearWorkspace();
+    location.reload();
+    return false;
+  }
   function adopt({ observedAt, ...data }) {
+    if (!main.isConnected) return false;
+    if (snapshot && (data.pendingAccess || (snapshot.queue && !data.queue)))
+      return accessChanged();
     updated = observedAt;
     if (data.agenda) {
-      if (snapshot?.queue && !data.queue) {
-        // Drop open dialogs, drafts and cached CRM data when a grant is revoked.
-        dialog.close();
-        agenda?.leave();
-        main.replaceChildren();
-        location.reload();
-        return;
-      }
       pages = data.restricted
         ? { agenda: "Agenda" }
         : {
@@ -981,7 +1028,10 @@ export function operate() {
         );
     }
     snapshot = data;
+    setGuideContext(snapshot);
+    care.sync(snapshot);
     chats = data.chats;
+    return true;
   }
   async function loadQueue(next, generation) {
     if (
@@ -1017,16 +1067,77 @@ export function operate() {
       pendingRead = false;
     }
   }
+  const networkStatus = document.createElement("aside");
+  networkStatus.className = "lv-network";
+  networkStatus.hidden = true;
+  networkStatus.innerHTML = '<span role="status"></span><button type="button">Reconectar</button>';
+  document.body.append(networkStatus);
+  const reconnect = networkStatus.querySelector("button");
+  let lastGood = 0;
+  let disconnected = false;
+  function showDisconnection() {
+    const root = document.querySelector("dialog[open]:not(.lv-discard)");
+    if (!root || root.querySelector(".lv-interruption")) return;
+    const info = document.createElement("p");
+    info.className = "lv-interruption";
+    info.setAttribute("role", "alert");
+    info.textContent = "Sem conexão. Aguarde a reconexão antes de salvar.";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Reconectar";
+    button.onclick = retryConnection;
+    info.append(button);
+    (root.querySelector(".ag-body") || root).prepend(info);
+  }
+  function stale() {
+    if (!main.isConnected || !snapshot) return;
+    disconnected = true;
+    showDisconnection();
+    // The inbox and the legacy control panel have their own inline recovery.
+    networkStatus.hidden = Boolean(main.querySelector('.care-warning [data-care="retry"], .alert [data-action="normal"]'));
+    networkStatus.firstChild.textContent = lastGood
+      ? "Sem conexão. Última atualização às " + clock(lastGood) + "."
+      : "Sem conexão. Os dados podem estar desatualizados.";
+  }
+  function recover() {
+    lastGood = Date.now();
+    if (disconnected) {
+      document.querySelectorAll(".lv-interruption").forEach(node => node.remove());
+      announce("Conexão restabelecida.");
+    }
+    networkStatus.hidden = true;
+    disconnected = false;
+  }
+  function retryConnection() {
+    if (!main.isConnected || document.hidden) return;
+    document.dispatchEvent(new Event("livia:retry"));
+    refresh();
+  }
+  reconnect.onclick = retryConnection;
+  window.addEventListener("online", retryConnection);
+  function disconnect() {
+    if (!main.isConnected) return;
+    const next = snapshot ? "offline" : "error";
+    if (mode !== next) {
+      mode = next;
+      if (dialog.open && dialog.querySelector('#care-release, #care-recover, [data-finish], [data-action="confirm"]'))
+        dialog.close();
+      render();
+    }
+    stale();
+  }
+  window.addEventListener("offline", disconnect);
   let fetching = false;
   async function refresh(manual = false) {
     if (sending || fetching || !main.isConnected) return;
     const generation = sequence;
     fetching = true;
+    reconnect.disabled = true;
     try {
       const { observedAt, ...next } = await request("state");
       if (generation !== sequence || !main.isConnected) return;
       if (next.pendingAccess) {
-        if (snapshot) return location.reload();
+        if (snapshot) return accessChanged();
         if (mode !== "waiting") {
           mode = "waiting";
           render();
@@ -1036,6 +1147,7 @@ export function operate() {
       const changed = await loadQueue(next, generation);
       if (generation !== sequence || !main.isConnected) return;
       updated = observedAt;
+      recover();
       if (
         changed ||
         mode !== "normal" ||
@@ -1051,7 +1163,7 @@ export function operate() {
           dialog.close();
           warning = "A conversa mudou. Revise o histórico antes de devolver.";
         }
-        adopt({ observedAt, ...next });
+        if (!adopt({ observedAt, ...next })) return;
         mode = "normal";
         render();
       } else {
@@ -1072,21 +1184,19 @@ export function operate() {
         error.message === "401"
       )
         return;
-      const next = snapshot ? "offline" : "error";
-      if (mode !== next) {
-        mode = next;
-        if (current) dialog.close();
-        render();
-      }
+      disconnect();
     } finally {
       fetching = false;
+      reconnect.disabled = false;
     }
   }
 
   render();
   refresh();
   setInterval(() => {
-    if (!document.hidden) refresh();
+    if (document.hidden) return;
+    if (lastGood && Date.now() - lastGood > 22000 && !sending) stale();
+    refresh();
   }, 5500);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) refresh();
