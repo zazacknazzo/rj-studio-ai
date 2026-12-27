@@ -1,5 +1,7 @@
 # Estado da Lívia em 27/12/2026
 
+> **[D44 · oferta de horários](atendimento.md#oferta-de-horários).** O titular pediu naturalidade ao apresentar os horários, inclusive quando há várias opções próximas. [PR #62](https://github.com/zazacknazzo/rj-studio-ai/pull/62) em [518e696](https://github.com/zazacknazzo/rj-studio-ai/commit/518e69695efe8c1dbc4e7ecbbfe530e0360d97f7). Mudança no prompt do autor, sem determinar a quantidade de opções. A sessão pessoal D43 segue vinculada a 417f0be. Nenhuma nova autorização operacional.
+
 > **[D43 · interrupção no fechamento](confirmacao-54.md#interrupção-no-fechamento).** O titular autorizou trocar a persona uma vez, somente dentro do prazo e saldo remanescentes. Reabertura individual conferida, sem replay ou alteração do código. Conferir encerramento em privado. Nenhuma nova autorização.
 
 > **27/12/2026 · [D43 · nova voz](confirmacao-54.md#d43--nova-voz).** [PR #62](https://github.com/zazacknazzo/rj-studio-ai/pull/62) em 417f0be sobre #59. Abertura pessoal antecipada verificada com nova persona fictícia, após encerrar D40. Conferir situação e expiração em privado. Sem reativação por este registro. D38 mantida para outras sessões. R01–R04 encerradas, B lacrada, produção suspensa e Salon Soft oficial.

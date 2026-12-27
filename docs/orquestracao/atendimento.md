@@ -6,6 +6,12 @@
 
 ## Voz do RJ Studio
 
+### Oferta de horários
+
+**D44 · 27/12/2026.** A leitura do titular é que a oferta soou como um relatório, com repetição de chegada, saída e sequência de serviços. O ponto central é a maneira de apresentar os horários. O [prompt do autor](https://github.com/zazacknazzo/rj-studio-ai/blob/518e69695efe8c1dbc4e7ecbbfe530e0360d97f7/src/rj_studio_ai/livia_pg/dialogue.py) orienta a dizer o dia ou período uma vez e juntar as horas numa frase quando fizer sentido. Pode mostrar várias vagas próximas. Preservar cada horário individual e evitar dar a entender que o intervalo inteiro está livre. Quando houver um compromisso, a previsão de saída da própria opção ajuda a escolher. Respeitar o período solicitado e os limites da amostra. Sem seleção determinística ou modelo adicional.
+
+**Provas.** O primeiro rascunho ocupou espaço demais em três casos de histórico longo. A orientação compartilhada ficou curta e os detalhes acompanham o resultado da consulta. Os casos voltaram a passar sem mudar os limites. A seleção local teve 936 aprovações e 331 exclusões. As respostas simuladas com uma, duas ou três vagas verificam o vínculo das ofertas mencionadas. A fala espontânea ainda requer observação em nova execução autorizada. Ver [handoff](https://github.com/zazacknazzo/rj-studio-ai/blob/518e69695efe8c1dbc4e7ecbbfe530e0360d97f7/docs/handoffs/TICKET-54.md). A interrupção do aceite em D43 continua separada.
+
 ### Naturalidade e iniciativa comercial
 
 **D42 · direção do titular em 27/12/2026.** A prioridade é a qualidade da conversa e da condução comercial. O titular aprovou a implementação em D43.
