@@ -1,5 +1,7 @@
 # Registro de decisões
 
+> **[D50 · resposta na devolução](confirmacao-54.md#d50--resposta-na-devolução).** No [PR #64](https://github.com/zazacknazzo/rj-studio-ai/pull/64), sugestão auditada, envio pelo painel e atendimento da última mensagem elegível na devolução. A D49 não se estende a esta versão. Conferir CI e autorização antes da manutenção e do teste pessoal. Produção suspensa pela D37.
+
 > **[D49 · ensaio de devolução](confirmacao-54.md#d49--ensaio-pessoal-de-devolução).** O titular autorizou janela exclusiva para testar o retorno à Lívia no PR #63 antes da homologação. Abertura conferida, com a mesma conversa e visita fictícias. Verificar a situação atual em privado. Sem nova ativação, ampliação, merge ou produção.
 
 > **[D48 · interface e devolução da conversa](confirmacao-54.md#d48--retorno-ao-atendimento-automático).** 27/12. Após aprovar a evolução da voz, o titular solicitou revisar Agendamento, Conversas e ficha, incluindo o retorno à Lívia. Essa é a exceção ao congelamento visual nessas três telas. [PR #63](https://github.com/zazacknazzo/rj-studio-ai/pull/63) sobre #62 em [00d00ef](https://github.com/zazacknazzo/rj-studio-ai/commit/00d00efe89eaa97ca1ce701d72dbdce073bf2681). Sem nova ordem de gasto, reabertura, merge ou produção. D37 vigente.

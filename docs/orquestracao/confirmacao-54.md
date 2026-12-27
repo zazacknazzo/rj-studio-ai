@@ -1,5 +1,13 @@
 # Confirmação de uma escolha já entregue · #54
 
+## D50 · resposta na devolução
+
+27/12/2026. Após o ensaio da D49, o titular pediu para voltar a ter sugestão no campo, enviar pelo painel e fazer a Lívia responder à última pergunta da cliente quando ainda pendente. [PR #64](https://github.com/zazacknazzo/rj-studio-ai/pull/64) sobre o #63. O painel pessoal e a autoridade externa antes recusavam o envio manual. A autorização passa a ser específica da sessão, com teto de envios compartilhado, titular único e nova entrada necessária. A D49 permanece exclusiva da revisão anterior. Esta decisão de produto não autoriza gasto, publicação, ativação ou produção.
+
+Na conversa assumida, o rascunho tem cobrança própria, é auditado e não pode gravar dados, agendar ou enviar por si. Preservar saldo para uma resposta auditada na devolução. A confirmação identifica a última entrada de texto elegível da sessão. Uma resposta humana registrada, uma decisão automática já tentada, veto, revogação ou incerteza de entrega impedem o reprocessamento. A fila usa o mesmo ID de entrada e os dois Lunas. A devolução é gravada junto com o recibo e só permite a primeira tentativa. Se a equipe retomar antes de o processamento começar, outra devolução confirmada pode atender a pendência. A retomada da empresa nunca dispara atendimentos passados.
+
+Provas locais na revisão `2ada572` com dados fictícios, Worker local e envio capturado. Atendimento em tela de celular, sugestão aceita ou editada, envio único, chegada de mensagem nova, devolução durante geração, reentrada antes da primeira tentativa, limites, migração em pausa e reversão da transação. A suíte direta do Mac exigiu repetir a seleção de áudio em Linux e G0 com a barreira de rede do repositório. As duas seleções passaram em Linux sem rede. Sem prova paga ou entrega no aparelho para D50. Conferir [CI](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52150576749), [passagem](https://github.com/zazacknazzo/rj-studio-ai/blob/2ada57267b66bac6160ef5c055c146684d619ef2/docs/handoffs/TICKET-54.md) e [procedimento](https://github.com/zazacknazzo/rj-studio-ai/blob/2ada57267b66bac6160ef5c055c146684d619ef2/docs/operations/canal54.md). Antes de atualizar o mesmo Worker e migrar a base de ensaio, verificar autorização específica, pausa, alvo, saldos e conciliação. Se a concessão ou entrega ficar incerta, parar e conferir recibos. Não reenviar.
+
 ## D49 · ensaio pessoal de devolução
 
 27/12/2026. O titular pediu o ensaio do botão e autorizou uma única janela exclusiva antes da homologação, com limites de tempo, chamadas, respostas e reserva confirmados em privado. Exceção à D38 restrita ao [PR #63](https://github.com/zazacknazzo/rj-studio-ai/pull/63) na revisão `00d00ef`. A D37 permanece em vigor.
