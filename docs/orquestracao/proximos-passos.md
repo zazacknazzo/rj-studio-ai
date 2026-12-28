@@ -1,5 +1,7 @@
 # Próximos passos · PR #59 · produção suspensa pela D37
 
+> **[D56 · Reserva e cancelamento](confirmacao-54.md#d56--reserva-e-cancelamento-com-os-dois-lunas).** [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em `9687111`. Corrigidos os três bloqueios observados. Cancelamento real dos Lunas na R10, repetido localmente no código final. Na R12 uma reserva concluída, outra em aberto por nova pergunta sobre a sequência. Sem confirmação falsa ou duplicação. R10 a R12 encerradas. #60 em 436/440, sem nova ordem. Produção suspensa.
+
 > **[D55 · Validação com os dois Lunas](confirmacao-54.md#d55--validação-com-os-dois-lunas).** [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em `2a0b5cc`. A oferta passou. Reserva com duas confirmações e cancelamento de visita prévia ficaram sem resposta. Isolados bloqueios em referências de identidade, desistência comercial e horário da segunda etapa. R08 e R09 encerradas, 396/400 na #60. Quatro chamadas sem ordem ativa. Nenhum novo ajuste no produto. Produção suspensa.
 
 > **[D55 · Validação das correções](confirmacao-54.md#d55--validação-das-correções).** [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em `2a0b5cc`. Passaram 248 testes locais, incluindo três jornadas com confirmação interrompida, reserva e cancelamento com aceite. Recuperadas as três buscas da R07 com dados congelados. Falta verificar o atendimento dos dois Lunas reais após as mudanças. R08 preparada localmente, sem geração, aguardando autorização de até 18 chamadas da #60. Produção suspensa.
