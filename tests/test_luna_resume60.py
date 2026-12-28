@@ -62,7 +62,12 @@ def test_a_redundant_identity_cannot_grant_or_block_a_booking(same, consent):
     )
     row, calls = run(
         proposal,
-        REVIEW | dict(authorized=consent),
+        REVIEW
+        | dict(
+            authorized=consent,
+            references=[*REVIEW["references"], "h0"],
+            identity_echo_review=dict(source="h0", name="maíra sá", customer="same_holder"),
+        ),
         tools=desk,
         message="isso, pode fechar",
         history=[

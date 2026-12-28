@@ -124,6 +124,7 @@ class Verdict(Record):
     part_order: list[PartOrder] | None = None
     refusals_respected: bool | None = None
     identity_confirmed: bool | None = None
+    identity_echo_review: dict[str, str] | None = None
     historical_only: bool | None = None
     consultation_authorized: bool | None = None
     unverified_money: bool = False
@@ -555,6 +556,32 @@ Cite a fonte ou identity_reference no parecer. Confira
 terceiros e retificações. O nome não prova consentimento para a operação."""
         else:
             schema["properties"].pop("identity_confirmed")
+        if parts := data.get("identity_echo"):
+            sources = [
+                key for key in data["timeline"] if key not in parts and data[key]["role"] == "user"
+            ]
+            decisions = ["same_holder", "new_name", "other", "unclear"]
+            schema["properties"]["identity_echo_review"] = {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "source": {"type": "string", "enum": [*sources, "unclear"]},
+                    "name": {"type": "string"},
+                    **{key: {"type": "string", "enum": decisions} for key in parts},
+                },
+                "required": ["source", "name", *parts],
+            }
+            payload["instructions"] += """
+Em identity_echo_review identifique a titular pelo diálogo. Copie em name o
+nome completo que ela mesma declarou antes de identity_echo e em source a
+mensagem dessa declaração. Na dúvida use source unclear e name vazio.
+Confira cada entrada de identity_echo até o fim. Use same_holder só se o
+pedido continuar sendo da mesma titular, sem apresentação nem correção.
+Use new_name para uma apresentação ou correção, other para outra pessoa,
+unclear na dúvida. Nesses casos vete a escrita. Cite em references a fonte
+e cada entrada. A identidade não substitui o consentimento para a operação."""
+        else:
+            schema["properties"].pop("identity_echo_review")
         if any("historical_reference" in g for g in data.get("prices", [])):
             schema["properties"]["historical_only"] = {"type": "boolean"}
             payload["instructions"] += """
@@ -1677,6 +1704,48 @@ def removal_candidates(events, context):
     return proposed
 
 
+def _echo_from_history(plan, message, refs, pending):
+    """An interrupted input belongs to this turn, never to the proof of an echo."""
+    name = plan.introduction.value
+    source = plan.introduction.value_source
+    if source != "customer" and (source not in pending or source not in plan.refs):
+        return False
+    if crm52.contains_name(message, name) or any(
+        crm52.contains_name(refs[key]["content"], name) for key in pending
+    ):
+        return False  # A literal declaration still needs its normal origin and vote.
+    return any(
+        key not in pending and turn["role"] == "user" and crm52.contains_name(turn["content"], name)
+        for key, turn in refs.items()
+    )
+
+
+def _verified_echo(name, vote, data):
+    """Corroboration can veto a write, never supply a new name or consent.
+
+    The auditor independently selects the prior speaker, literal and current scope.
+    Source checks cannot detect both readers misclassifying a new introduction.
+    """
+    review = vote.get("identity_echo_review") or {}
+    source = review.get("source")
+    holder = review.get("name")
+    parts = data["identity_echo"]
+    return (
+        source in data["timeline"]
+        and source not in parts
+        and data[source]["role"] == "user"
+        and crm52.contains_name(data[source]["content"], holder)
+        and crm52.name_key(holder) == crm52.name_key(name)
+        and {source, *parts} <= set(vote["references"])
+        and set(review) == {"source", "name", *parts}
+        and all(
+            review[k] == "same_holder"
+            and (data[k] if k == "customer" else data[k]["content"]).strip()
+            for k in parts
+        )
+    )
+
+
 def bind_introduction(plan, message, refs):
     """Project the author's single self-declaration to both existing consumers."""
     selected = plan.introduction
@@ -2038,22 +2107,18 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         if isinstance(envelope, dict) and isinstance(envelope.get("agenda"), dict):
             envelope["agenda"].setdefault("name", None)
         plan = schema.model_validate(envelope)
+        echo_name = None
         if (
             tools
             and plan.introduction
             and row.get("identity_on_file")
             and (not plan.agenda or plan.agenda.subject == "self")
-            and all(e.subject == "self" for e in plan.events)
-            and plan.introduction.value_source == "customer"
-            and not crm52.contains_name(message, plan.introduction.value)
-            and any(
-                turn["role"] == "user"
-                and crm52.contains_name(turn["content"], plan.introduction.value)
-                for turn in history
-            )
+            and all(e.subject == "self" and e.kind != "introduction" for e in plan.events)
+            and _echo_from_history(plan, message, refs, context["agenda"].get("unanswered", ()))
             and tools.run(agenda52.matches_linked_customer, plan.introduction.value)
         ):
             # A redundant echo is not a declaration. Never refresh identity from history.
+            echo_name = plan.introduction.value
             plan.introduction = None
             row["identity_echo_ignored"] = True
         bind_introduction(plan, message, refs)
@@ -2267,6 +2332,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 phase="conditional" if selected else "plan" if planning else "reply",
                 proposal=proposal,
             )
+            if planning and write and echo_name:
+                # The auditor sees the messages, not the CRM value or the author's guess.
+                audit_data["identity_echo"] = [*context["agenda"].get("unanswered", ()), "customer"]
             if selected:
                 audit_data["conditional"] = selected
                 bound.pop("message", None)
@@ -2322,6 +2390,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 vote["identity_confirmed"] is not True
                 or not {identity["source"], "identity_reference"} & used
             )
+            if "identity_echo" in audit_data:
+                row["identity_echo_verified"] = _verified_echo(echo_name, vote, audit_data)
+                blocked_name = not row["identity_echo_verified"]
             if blocked_name:
                 if stage == "reaudit":
                     row.update(

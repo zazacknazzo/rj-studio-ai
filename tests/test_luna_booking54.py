@@ -297,6 +297,11 @@ def conditional_booking(salon, tmp_path, monkeypatch, withdraw, known, *, return
         claims=[("operation", "conditional")],
         booking_claim="book",
     )
+    if known:
+        approval["references"].append("h0")
+        approval["identity_echo_review"] = dict(
+            source="h0", name="laís reis", customer="same_holder"
+        )
     lab.answers = [("reading52", proposal), ("audit52", approval)]
     assert post(lab, A, "choice", choice) == 204
     with ThreadPoolExecutor(2) as pool:
