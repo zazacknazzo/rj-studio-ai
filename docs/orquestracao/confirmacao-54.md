@@ -1,5 +1,11 @@
 # Confirmação de uma escolha já entregue · #54
 
+## Encerramento da D53
+
+27/12/2026. A janela pessoal do [PR #65](https://github.com/zazacknazzo/rj-studio-ai/pull/65) expirou às 19h49min30s de Brasília. Na conferência às 22h44, autoridade inativa, painel em pausa, nenhuma entrega incerta e nenhuma pendência. Zero chamadas, zero envios e zero reserva adicional registrados nessa janela. A conversa, a ficha e a visita de ensaio conferem com o estado anterior. Comprovante recolhido, túnel parado e painel local preservado. A D53 não acrescenta prova de conversa real na nova interface.
+
+As quatro verificações da versão `770dab1` passaram. Continuam pendentes revisão e integração da candidata, avaliação independente do atendimento, teste no balcão com aparelho físico e implantação da Agenda autorizada pelo titular. A instalação de ensaio e a Agenda online são separadas. Comprovar a disputa da última vaga entre recepção e WhatsApp na mesma Agenda antes de habilitar reservas automáticas. A D37 permanece válida, com Salon Soft oficial. Nenhuma nova janela ou chamada de modelo autorizada nesta conferência.
+
 ## D53 · Teste pessoal da interface
 
 27/12/2026. O titular solicitou atualizar e abrir a Lívia no Mac e reabrir o teste no próprio WhatsApp com os mesmos limites da D51. Autorização única para o painel da [D52 no PR #65, 770dab1](https://github.com/zazacknazzo/rj-studio-ai/pull/65), antes da homologação independente. Até 30 minutos, 40 chamadas de IA incluindo sugestões, 20 envios somados da Lívia e do operador, reserva bruta de 4.177.920 microreais e franquia de serviço sem custo adicional de WhatsApp. Sem extensão ou nova abertura implícita. Permanecem D33, D37, D38 e D39. Sem produção, merge, laboratório ou abertura de B.
