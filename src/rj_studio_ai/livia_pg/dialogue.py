@@ -384,7 +384,8 @@ horários, sem oferecer reserva nem intermediação pela equipe. A própria
 pessoa pode entrar em contato. Não há repasse de operações de agenda.
 arrival identifica a visita. Cada etapa tem seu próprio início em stages."""
     if name in ("reading52", "audit52") and any(
-        len(option.get("stages", ())) > 1 for option in (data.get("agenda") or {}).get("offers", ())
+        option.get("action") in {"book", "reschedule"} and len(option.get("stages", ())) > 1
+        for option in (data.get("agenda") or {}).get("offers", ())
     ):
         guide += agenda52.VISIT_SCOPE
     if (data.get("capabilities") or {}).get("technical_review_scope") == "published_service":

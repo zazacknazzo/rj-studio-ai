@@ -7,12 +7,32 @@ import pytest
 from test_agenda52 import request
 from test_luna_review52 import answer, data, reading, run, vote
 
-from rj_studio_ai.livia_pg import agenda52, crm52
+from rj_studio_ai.livia_pg import agenda52, crm52, dialogue
 
 FIRST = "Pode marcar os dois pra mim."
 ECHO = "Isso, confirmo os dois às 14h."
 BOOKED = "Reservei a coloração e o design para as 14h."
 CHECK = "Vou conferir antes de confirmar."
+
+
+@pytest.mark.parametrize(
+    "action,count,applies",
+    [
+        ("book", 1, False),
+        ("book", 2, True),
+        ("reschedule", 2, True),
+        ("cancel", 2, False),
+        ("confirm", 2, False),
+    ],
+)
+def test_arrival_guidance_is_scoped_to_multistage_slots(action, count, applies):
+    offer = dict(id="one", action=action, stages=[dict(id="verb"), dict(id="iris")][:count])
+    if action in {"book", "reschedule"}:
+        offer["arrival"] = "14:00"
+    context = dict(timeline={}, agenda=dict(offers=[offer]))
+    for name, model in (("reading52", dialogue.Internal), ("audit52", dialogue.Verdict)):
+        payload = dialogue.wire(name, model, "", context)
+        assert (agenda52.VISIT_SCOPE in payload["instructions"]) is applies
 
 
 class Desk(agenda52._Calendar):
