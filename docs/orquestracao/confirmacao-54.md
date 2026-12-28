@@ -1,5 +1,17 @@
 # Confirmação de uma escolha já entregue · #54
 
+## D55 · Validação das correções
+
+28/12/2026. O titular pediu validar as correções. A árvore local `05a6360` coincide com a da revisão [2a0b5cc do PR #66](https://github.com/zazacknazzo/rj-studio-ai/commit/2a0b5ccd02b69110fb39c4de88700372c8679f25). Nenhuma mudança no produto. Esta etapa mede o comportamento do software com registros anteriores e respostas controladas.
+
+Com as leituras originais e a Agenda congelada da R07, T01, T02 e T08 voltaram a oferecer respectivamente hidratação às 16h, luzes e corte às 14h, 14h15 e 14h30 e pedicure às 16h. A busca direta com o código de publicação ainda reproduz o erro anterior. A resolução no caminho atual da conversa recuperou os serviços e intervalos corretos. Na T07 foi barrada a alegação de cancelamento sem comprovante. A pergunta vinculada ao pedido certo passou. Ação, horário ou referência incompatíveis e aprovação genérica não passaram. Essas verificações não repetem a geração dos Lunas.
+
+Passaram 245 casos selecionados do projeto e três jornadas complementares locais, 248 sem saltos. Entre os selecionados estão o atendimento, catálogo, agenda compartilhada, disputa da vaga, nome, limite de preço, autorização e proteção da resposta desatualizada. No navegador em 1440 e 390 px, abrir a visita, remarcar e cancelar durante a digitação conservou o rascunho, avisou sobre a visita cancelada e bloqueou o envio antigo.
+
+As três jornadas adicionais cobriram pé e mão, luzes com corte e hidratação com escova. Usaram entradas assinadas, PostgreSQL, Worker e respostas programadas. Para cada jornada, cinco entradas distintas, uma interrompida pela segunda confirmação, quatro respostas capturadas e uma única visita com dois serviços. Reentregas não duplicaram o efeito. O pedido de cancelamento manteve a visita confirmada até o aceite explícito. Após o aceite, mesmo identificador na versão 2, comprovante, dois vínculos cancelados na ficha, sem próxima visita. Conferido após reinício em pausa.
+
+Preparação local da R08 sem geração. Em separado, passaram 138 testes do laboratório, 15 controles assinados e o ensaio de transporte simulado. Não somar baterias. Na #60 continuam 382/400 chamadas utilizadas. A tentativa 329 continua reservada. Aguardando ordem separada para uma única jornada fictícia inédita com os dois Lunas, no máximo 18 chamadas de desenvolvimento e R$ 1,880064 de reserva. Verificar confirmação interrompida, busca, reserva, pergunta de cancelamento e resposta final com comprovante. Não ampliar o saldo nem repetir rodadas. Permanecem pendentes revisão de código e homologação. Amostra B lacrada, 237 chamadas independentes intactas, WhatsApp fechado, Salon Soft oficial, produção suspensa.
+
 ## Verificação final da D54
 
 28/12/2026. [PR #66 na revisão 2a0b5cc](https://github.com/zazacknazzo/rj-studio-ai/commit/2a0b5ccd02b69110fb39c4de88700372c8679f25) em rascunho. Conferida a igualdade da árvore local e da remota. A revisão 92b6ab2 passou em 222 casos locais selecionados. Na CI dessa revisão, 1.598 passaram e um teste ainda usava o voto antigo para a pergunta de cancelamento. Reproduzido localmente. A revisão seguinte só acrescenta o voto independente da pergunta ao caso simulado e verifica que a visita permanece ativa antes do aceite. O caso e as 13 contraprovas locais passaram. Código do produto inalterado desde c45fba2.
