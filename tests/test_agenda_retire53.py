@@ -386,7 +386,11 @@ def test_d_contact_refusal_distinct_from_withdrawal_and_cancellation(tmp_path, m
             "Quer cancelar a manicure de amanhã às 14h?",
             job=request("check_cancel", visit=vid, services=[HAND]),
             claims=[("fact", "result")],
+            status_question="ask_cancel",
         )
+        assert cancellation.proof["requires_acceptance"]
+        (active,) = d.agenda()["visits"]
+        assert active["id"] == booked.proof["saved"]["id"] and active["status"] == "confirmed"
         (choice,) = cancellation.row["shown"]
         withdrawal = "Desisti da manicure. Essa é a única visita?"
         listed = j.send(
