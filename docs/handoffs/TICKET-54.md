@@ -6,14 +6,15 @@ Candidata no [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66)
 sobre o #65. Consultar [resultados, falhas e pendências](../evidence/54/integrada-d54.md).
 A prova do canal em conjunto com a recepção vale no ambiente interno de
 ensaio. O Mac pessoal continua na D53. Não importar reservas, trocar a
-agenda oficial ou reabrir o WhatsApp nesta revisão. A R06 parou e não pode
-ser repetida. Não usar as chamadas independentes.
+agenda oficial ou reabrir o WhatsApp nesta revisão. A R06 parou. A R07 terminou com
+três silêncios. Não repetir essas rodadas ou usar chamadas independentes.
+As correções posteriores à R07 ainda precisam de prova real.
 
 Para reproduzir sem IA externa, em PostgreSQL local **descartável** com
 pgvector, dependências do piloto e Worker instalados, definir LIVIA_PG_PORT
 e configurar o proprietário do banco de ensaio conforme scripts/ci_agenda.sh.
 
-    LIVIA_COMPOSE=0 LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia python -m pytest -q tests/test_luna_{name,preco,slot_proof,team,last_slot,stale}54.py
+    LIVIA_COMPOSE=0 LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia python -m pytest -q tests/test_luna_{catalog_ref,check_status,name,preco,slot_proof,team,last_slot,stale}54.py
 
 ## D52 · Interface da recepção
 

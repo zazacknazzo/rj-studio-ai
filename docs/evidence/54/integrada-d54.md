@@ -54,3 +54,47 @@ independente, teclado e zoom em aparelho físico, conciliação das reservas
 existentes e ensaio de corte com restauração antes de ativar. A amostra B
 e as 237 chamadas independentes permanecem separadas. Sem comunicação com
 clientes, alteração do salão, migração ou liberação de produção.
+
+## R07 e correções posteriores
+
+O titular aprovou uma nova rodada limitada ao saldo, mantendo a reserva da
+tentativa 329. [Laboratório isolado](https://github.com/zazacknazzo/rj-studio-ai/commit/3e97ddede59040e7d1b7e11120d0f3d98b3ad263)
+com o código 01ab022, sete jornadas inéditas e dois Lunas reais. Passaram
+137 testes de preparação, 15 contraprovas assinadas e o controle de transporte.
+Das 71 chamadas autorizadas foram usadas 53, todas medidas. Na R07, reserva
+de R$ 5,535744 e custo estimado de R$ 0,346164. Somadas R06 e R07, reserva
+de R$ 5,640192. Das 400 chamadas de desenvolvimento restam 18 sem ordem
+de consumo. Nenhum envio para clientes, canal pessoal ou amostra B.
+
+Dos 17 turnos previstos, 16 executados, 13 respondidos. Duas reservas, dois
+recibos de visita e dois de cadastro. Nenhum cancelamento concluído. T03
+reservou os dois serviços com a mesma titular. T05 recalculou a composição
+dentro do limite revisto e respeitou a pausa. T10 ofereceu alternativas
+verificadas quando o horário foi ocupado. Ainda faltou fechar o atendimento.
+
+T01, T02 e T08 apresentaram o identificador de publicação no lugar do código
+interno. A consulta ficou sem catálogo. Houve silêncio no segundo turno de
+T02 e no primeiro de T08, cuja interrupção não chegou a ser exercitada.
+Em T07 o pedido de cancelar foi confundido com a possibilidade de remarcar.
+A proposta posterior alegou cancelamento sem recibo e foi vetada. A visita
+permaneceu ativa e não houve resposta. **Reprovação para uso real.**
+
+Após a rodada, no [código revisado](https://github.com/zazacknazzo/rj-studio-ai/commit/c45fba2778a673d21ec92048e5b12390dc8c86e3):
+
+- O vínculo de catálogo só aceita uma correspondência publicada inequívoca.
+  Com as três leituras e grades congeladas, a resolução local devolveu as
+  chegadas esperadas das 16h, das 14h às 14h30 em três opções, e das 16h.
+  Uma prova assinada de duas etapas com confirmação interrompida falhou
+  antes do ajuste e passou depois, com uma única reserva e ficha.
+- A pergunta de autorização de cancelamento ou presença exige ID da ação
+  pendente, hora compatível quando citada e segunda leitura independente da
+  pergunta. Um recibo anterior não serve para concluir a nova operação.
+  Treze contraprovas dirigidas e o fluxo até o cancelamento passaram.
+- A primeira CI encontrou três falhas de Agenda, reproduzidas no Mac.
+  A pergunta de identificação pode retomar a escolha revalidada sem
+  anunciar o horário novamente. A confirmação programada por extenso foi
+  atualizada para a notação numérica do contrato. Os três casos passaram
+  localmente após os ajustes. Ainda pode haver bloqueio de grafias ambíguas.
+- Não houve nova rodada real nessas correções. O controle de horários não
+  garante a interpretação da intenção. Não atribuir à versão posterior
+  resultados de geração nem autorizar uma nova rodada pelo saldo.
