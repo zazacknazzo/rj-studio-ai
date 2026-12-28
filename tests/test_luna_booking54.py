@@ -47,7 +47,7 @@ def test_signed_choice_then_lowercase_name(salon, tmp_path, monkeypatch, interru
     today = date.fromisoformat(api("agenda")["today"])
     day = (today + timedelta(days=(1 - today.weekday()) % 7 or 7)).isoformat()
     inquiry = "tem como fazer pé e mão na próxima terça às 10h?"
-    offered = "Tenho às 10h, termina às 11h15. Quer marcar?"
+    offered = "Tenho às 10h. Quer marcar?"
     choice = "marca as duas às 10h então"
     name = "meu nome é inês da luz"
     burst = choice + "\n" + name

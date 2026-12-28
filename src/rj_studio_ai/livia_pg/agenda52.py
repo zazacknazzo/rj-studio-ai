@@ -460,7 +460,7 @@ class _Calendar(CaptureTurn):
         if not reported:
             recovered = recovery_deliveries(self.db, self.receipt_origin, self.inbound)
             reported = recovered.get(self.receipt_origin) == "reported"
-        keys = ("completed", "visit", "cancelled", "status", "finish", "replaced_slot")
+        keys = ("completed", "visit", "slot", "cancelled", "status", "finish", "replaced_slot")
         return dict(
             **{key: proof[key] for key in keys if key in proof},
             delivery_confirmed=row[2] or reported,

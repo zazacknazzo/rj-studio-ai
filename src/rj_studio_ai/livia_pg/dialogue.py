@@ -13,7 +13,7 @@ from pydantic import field_validator
 
 from rj_studio_ai.generation import GenerationFailure, GenerationTimeout
 
-from . import agenda52, crm52, team_review
+from . import agenda52, crm52, slot_proof, team_review
 from .luna import Record, elapsed, encode, local_clock, meter, request
 from .money import currency_amounts as amounts
 from .money import source_amounts
@@ -193,7 +193,14 @@ preço, pergunta, entusiasmo, nome ou emoji. Deixe só o que acrescenta algo.
 Uma resposta curta sem enfeites pode ser a mais atenciosa."""
 
 SLOT_STYLE = """Ofereça só os horários de início. Junte os do mesmo dia numa frase
-curta, como falaria pelo WhatsApp. Sem rótulos ou roteiro da visita."""
+curta, como falaria pelo WhatsApp. Sem rótulos ou roteiro da visita.
+Use algarismos (9h, 14h15) na ordem de shown ou escreva [[vaga]] uma vez no
+lugar dos horários. A Agenda insere os inícios antes da auditoria. Se cotar
+serviços diferentes dos que cabem na vaga, deixe [[vaga]] numa linha própria.
+A Agenda inclui quais serviços cabem. Para detalhar as etapas a pedido da
+cliente, use [[etapas]] numa única vaga. Não duplique nenhum desses trechos.
+Se perguntarem quando termina, pode usar o intervalo das 9h às 10h, por exemplo.
+Não repita o horário pedido que não está disponível."""
 
 AUTHOR = """Você é Lívia, recepcionista virtual do salão. Interprete o diálogo inteiro,
 inclusive mensagens consecutivas. A cliente decide. Preserve o restante do pedido
@@ -2417,6 +2424,14 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 and not unavailable
                 else None
             )
+            offer_error = None
+            outcome = data.get("result") or {}
+            if selected or (selection and outcome.get("kind") == "receipt"):
+                offer_error = slot_proof.confirmation_error(answer.message, selection, outcome)
+            elif not planning:
+                answer.message, offer_error = slot_proof.bind(answer.message, answer.shown, data)
+                if stage == "reaudit":
+                    row["correction"] = answer.message
             proposal = None if planning and not selected else answer.model_dump()
             audit_data = dict(
                 data,
@@ -2520,8 +2535,11 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 checked = dict(
                     audit_data, prices=proven, spoken_amounts=spoken, calculations=prices
                 )
-                issue = operational_error(vote, checked) or price_error(
-                    answer.message, proven, used, vote, checked
+                issue = (
+                    offer_error
+                    or slot_proof.report_error(answer.message, vote, checked)
+                    or operational_error(vote, checked)
+                    or price_error(answer.message, proven, used, vote, checked)
                 )
                 if unavailable and vote["refusals_respected"] is not True:
                     issue = "A fala não comprovou que respeita a recusa da ferramenta de ficha."

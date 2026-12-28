@@ -1,0 +1,217 @@
+"""Calendar literals in an outbound proposal. No routing or customer-intent detection."""
+
+import re
+from collections import Counter
+from datetime import date
+from unicodedata import normalize
+
+_CLOCK = re.compile(
+    r"(?<!\d)(\d{1,2})\s*(?::\s*(\d{2})h?|h(?:oras?|s)?(?:\s*(\d{2})(?:min)?)?)(?!\w)",
+    re.I,
+)
+# Other notations are ambiguous in a calendar assertion (12h vs 24h, quantities,
+# fractions of hours). Fail closed for an explicit time in an unsupported unit.
+_CARDINAL = (
+    r"(?:uma|duas|três|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|"
+    r"catorze|quatorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte)"
+)
+_IMPRECISE = re.compile(
+    rf"\b{_CARDINAL}\s+horas?\b|\bàs\s+{_CARDINAL}\b"
+    r"|\b(?:às|as|das)\s+\d{1,2}\b(?!\s*[:/h])"
+    rf"|\b(?:h|horas?)\s+e\s+meia\b|\d(?:h|:\d\d)\s+e\s+(?:meia|{_CARDINAL}|\d+(?!:))\b",
+    re.I,
+)
+_DATE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b")
+_DAY = re.compile(r"\bdia\s+(\d{1,2})\b", re.I)
+_WEEKDAY = re.compile(
+    r"\b(segunda|terça|quarta|quinta|sexta|sábado|domingo)(?:-feira)?\b"
+    r"(?=\s*(?:às\b|dia\b|,?\s*\d|[,.!?]|$))",
+    re.I,
+)
+_WEEK = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+_TOKEN = "[[vaga]]"
+_STEPS = "[[etapas]]"
+_TIME_ERROR = (
+    "Confira os inícios em shown, na ordem da fala. Use [[vaga]] uma única vez "
+    "para inserir os horários verificados sem repeti-los."
+)
+_SCOPE_ERROR = "A composição da vaga difere da consulta. Não anuncie esse encaixe."
+_DATE_ERROR = "Confira a data e o horário da opção. Use horas em algarismos no formato 24h."
+
+
+def _times(message):
+    return [f"{int(h):02}:{m or other or '00'}" for h, m, other in _CLOCK.findall(message)]
+
+
+def _ambiguous(message, day):
+    if _IMPRECISE.search(message) or (
+        not _CLOCK.search(message) and re.search(rf"\bpara as {_CARDINAL}\b", message, re.I)
+    ):
+        return True
+    if not day:
+        return False
+    expected = date.fromisoformat(day)
+    return (
+        any(int(d) != expected.day for d in _DAY.findall(message))
+        or any(d.casefold() != _WEEK[expected.weekday()] for d in _WEEKDAY.findall(message))
+        or any(
+            int(d) != expected.day
+            or int(m) != expected.month
+            or (y and y != str(expected.year)[-len(y) :])
+            for d, m, y in _DATE.findall(message)
+        )
+    )
+
+
+def _join(values, word):
+    return ", ".join(values[:-1]) + f" {word} " + values[-1] if len(values) > 1 else values[0]
+
+
+def _format(hour):
+    h, m = hour.split(":")
+    return f"{int(h)}h{m if m != '00' else ''}"
+
+
+def _interval(message, times, start, finish):
+    # Two real endpoints are not proof of two arrivals. Only accept the
+    # mathematical range, never two free-standing clock literals.
+    if times != [start, finish]:
+        return False
+    first, last = _CLOCK.finditer(message)
+    between = message[first.end() : last.start()].casefold().strip(" ,")
+    return between in {"–", "—", "-", "até"} or (
+        between == "às" and message[: first.start()].casefold().rstrip().endswith("das")
+    )
+
+
+def confirmation_error(message, option, result=None):
+    """Pre-write confirmation, or post-write report of the same transaction."""
+    message = normalize("NFKC", message)
+    if _TOKEN in message or _STEPS in message or _ambiguous(message, option.get("day")):
+        return _DATE_ERROR
+    times = _times(message)
+    if not times:
+        return None
+    stages = option.get("stages", [])
+    start = option.get("arrival") or (stages and stages[0].get("at"))
+    if times == [start] or _interval(message, times, start, option.get("finish")):
+        return None
+    if option.get("action") == "reschedule" and result:
+        old = (result.get("replaced_slot") or {}).get("start")
+        if times == [old, start]:
+            return None
+    return "A hora comunicada não confere com a visita escolhida."
+
+
+def bind(message, shown, data):
+    """Return exactly the text to audit and a non-overridable problem, if any."""
+    result = data.get("result")
+    fresh = result is not None and result.get("kind") == "options"
+    options = (
+        result.get("options", [])
+        if result is not None
+        else (data.get("agenda") or {}).get("offers", [])
+    )
+    pool = {o["id"]: o for o in options if o.get("action") in ("book", "reschedule")}
+    normalized = normalize("NFKC", message)
+    times = _times(normalized)
+    markers = message.count(_TOKEN) + message.count(_STEPS)
+    if not shown or not pool:
+        if markers or (fresh and pool and (times or _IMPRECISE.search(normalized))):
+            return message, _TIME_ERROR
+        return message, None
+    if not set(shown) <= pool.keys() or len(set(shown)) != len(shown):
+        return message, _TIME_ERROR
+    slots = [pool[key] for key in shown]
+    if _ambiguous(normalized, slots[0].get("day")):
+        return message, _DATE_ERROR
+    reading = data.get("reading") or {}
+    job = reading.get("agenda") or {}
+    groups = reading.get("groups") or [
+        [
+            part["service"].removeprefix("service:")
+            for part in price["parts"]
+            for _ in range(part.get("qty", 1))
+        ]
+        for price in data.get("prices") or []
+        if price.get("parts")
+    ]
+    if not fresh and not times and not markers and not groups:
+        # A reference to an already delivered choice need not repeat a time.
+        return message, None
+    stages = slots[0].get("stages", [])
+    ids = [s["id"] for s in stages]
+    starts = []
+    for slot in slots:
+        parts = slot.get("stages", [])
+        if (
+            not parts
+            or [s["id"] for s in parts] != ids
+            or slot.get("day") != slots[0].get("day")
+            or (fresh and job.get("services") and job["services"] != ids)
+        ):
+            return message, _SCOPE_ERROR
+        start = slot.get("arrival") or parts[0].get("at")
+        if not start or parts[0].get("at") != start:
+            return message, _TIME_ERROR
+        starts.append(start)
+
+    # A price comparison is not an instruction to reserve every quoted item.
+    # A narrower offer has its own explicit line, with no authored scope label.
+    partial = any(Counter(k.split(":")[0] for k in group) != Counter(ids) for group in groups)
+    if markers:
+        if markers != 1 or times:
+            return message, _TIME_ERROR
+        names = [
+            s.get("service") or (data.get("service:" + s["id"]) or {}).get("name") for s in stages
+        ]
+        if _STEPS in message:
+            if len(slots) != 1 or not all(names) or partial:
+                return message, _SCOPE_ERROR
+            detail = [f"{n} às {_format(s['at'])}" for n, s in zip(names, stages, strict=True)]
+            return message.replace(_STEPS, _join(detail, "e")), None
+        literal = _join([_format(h) for h in starts], "ou")
+        if partial:
+            if not all(names) or _TOKEN not in message.splitlines():
+                return message, _SCOPE_ERROR
+            literal += " só para " + _join(names, "e")
+        return message.replace(_TOKEN, literal), None
+    if partial:
+        return message, "A cotação e a vaga são diferentes. Use [[vaga]] em linha própria."
+    if times == starts or (
+        len(slots) == 1 and _interval(normalized, times, starts[0], slots[0].get("finish"))
+    ):
+        return message, None
+    return message, _TIME_ERROR
+
+
+def report_error(message, vote, evidence):
+    """Compare read-only reports to current visits, not to previous chat text."""
+    if evidence.get("conditional") or evidence["proposal"]["shown"]:
+        return None
+    result = evidence.get("result") or {}
+    agenda = evidence.get("agenda") or {}
+    source = result if result.get("kind") == "list" else agenda
+    if result.get("kind") == "receipt":
+        return None  # Same-turn writes have already checked their actual selection.
+    if vote.get("booking_claim") and (last := agenda.get("last_operation")):
+        slot = last.get("slot") or {}
+        if slot.get("stages"):
+            start = _times(slot["stages"][0]["at"])
+            if start:
+                return confirmation_error(
+                    message, dict(slot, arrival=start[0], finish=last.get("finish"))
+                )
+    if source is agenda and not any(
+        c["category"] in {"visit_status", "operation"} and "agenda" in c["references"]
+        for c in vote["claims"]
+    ):
+        return None
+    visits = source.get("visits") or []
+    if len(visits) == 1:
+        return confirmation_error(message, visits[0])
+    if visits:
+        starts = [v["stages"][0]["at"] for v in visits if v.get("stages")]
+        if not Counter(_times(normalize("NFKC", message))) <= Counter(starts):
+            return _TIME_ERROR
+    return None

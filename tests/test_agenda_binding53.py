@@ -135,7 +135,7 @@ def _two(d, exchange):
     first = exchange(
         d,
         text,
-        reply="Tenho às oito e às oito e quinze. Qual prefere?",
+        reply="Tenho às 8h e às 8h15. Qual prefere?",
         job=request("slots", services=[FOOT], day=day, earliest="08:00", latest="08:15"),
         events=[event("introduction", text, value="Rita Marins")],
         present=2,
@@ -227,7 +227,7 @@ def test_prior_self_identification_never_supplies_consent(tmp_path, monkeypatch,
         text = "Oi, aqui é Bela Freitas. Consegue pedicure amanhã antes das nove?"
         first = j.send(
             text,
-            "Bela Freitas, tenho às oito.",
+            "Bela Freitas, tenho às 8h.",
             job=request("slots", services=[FOOT], day=tomorrow(d), start="08:00"),
             claims=[("availability", "result")],
         )

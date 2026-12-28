@@ -118,6 +118,7 @@ def test_approved_wording_cannot_replace_a_receipt(fresh, monkeypatch, failure):
             pair.reply = "Vou aguardar sua confirmação."
         else:
             pair.reply = "Esse horário acabou de ficar ocupado. Quer ver outro?"
+            pair.override[3] = dict(message=pair.reply, shown=[])
         pair.stop = 2
         try:
             inject(d, BOOK, ref)

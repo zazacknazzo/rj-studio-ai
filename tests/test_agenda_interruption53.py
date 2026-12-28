@@ -265,6 +265,7 @@ def test_staff_blocks_during_audit(tmp_path, monkeypatch):
             staff = next(t["id"] for t in d.agenda()["staff"] if t["name"] == "Oriana Melo")
             post(c, "block", staff=staff, day=tomorrow(d), start=840, end=900, reason="Reunião")
             pair.reply = "Esse horário ficou indisponível. Quer outra opção?"
+            pair.override[3] = dict(message=pair.reply, shown=[])
         finally:
             pair.release.set()
         wait_for(lambda: len(accepted(d)) == 2)

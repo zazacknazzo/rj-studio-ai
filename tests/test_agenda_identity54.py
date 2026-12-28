@@ -27,7 +27,7 @@ def offer(d, pair, day, *, conditional=False):
         events=events,
         agenda=request("slots", services=SERVICES, day=day, start="10:00"),
     )
-    pair.reply = "Tenho às 10h para os três. Termina às 11h45."
+    pair.reply = "Tenho às 10h para os três."
     pair.override[4] = vote("result", claims=[("availability", "result")])
     ref, delivered = d.send(text)
     assert delivered == pair.reply

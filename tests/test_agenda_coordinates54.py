@@ -102,7 +102,7 @@ def test_contradictory_check_retires_old_cancellation_before_next_approval(fresh
             d,
             "O que ficou?",
             ref,
-            reply="Pé e mão amanhã às duas.",
+            reply="Pé e mão amanhã às 14h.",
             job=request("list", services=[]),
         )
         vid = listed.proof["visits"][0]["id"]

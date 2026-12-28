@@ -16,6 +16,7 @@ class Pending(Capture):
     def run(self, method, *args):
         before = super().run(method, *args)
         if method == dialogue.agenda52.context:
+            before["offers"][0]["stages"][0]["at"] = "14:00"
             before.update(
                 prior_display=["xy1"],
                 pending_name="xy1",

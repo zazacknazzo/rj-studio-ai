@@ -214,7 +214,7 @@ def test_delivered_subset_survives_until_selection_without_granting_consent(tmp_
             d,
             "Aquela no fim do dia termina que horas?",
             first.ref,
-            reply="A das 17h termina às 18h15.",
+            reply="Das 17h às 18h15.",
             shown=ids[2:],
         )
         assert [o["id"] for o in back.context["offers"]] == ids
@@ -366,7 +366,7 @@ def test_whole_visit(tmp_path, exchange):
             d,
             DIALOGUE[3],
             ref,
-            reply="Amanhã, com Oriana, pedicure às 15h e manicure às 15h45.",
+            reply="Amanhã, com Oriana, [[etapas]].",
             job=request("slots", day=day, start="15:00", earliest="12:00", departure="17:00"),
             refs=["h0", "h1", "h2", "customer"],
         )
@@ -800,7 +800,7 @@ def test_calendar_and_authorization_boundaries(tmp_path, exchange, monkeypatch):
             d,
             "Pode ser das quatro em diante. Consigo 18h30?",
             ref,
-            reply="Às 18h30 não cabe. Consigo às 16h, com a Oriana.",
+            reply="Nesse horário não cabe. Consigo às 16h, com a Oriana.",
             job=request("slots", day=day, weekday=weekday, start="18:30", earliest="16:00"),
         )
         assert not offered.proof["exact"]
@@ -889,7 +889,7 @@ def test_prior_display_is_context_only_after_identification(tmp_path, exchange):
             d,
             "Quais as opções de amanhã?",
             job=request("slots", day=tomorrow(d), earliest="09:00", latest="17:00"),
-            reply="Posso oferecer três horários.",
+            reply="Tenho às 9h, 13h ou 17h.",
             present=3,
         )
         ids = first.state["shown"]

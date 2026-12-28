@@ -129,7 +129,7 @@ def test_c_compare_modify_choose_and_commit(tmp_path, monkeypatch):
         staff = {p["name"]: p["id"] for p in three.context["agenda"]["team"]}
         four = j.send(
             choice,
-            "Tenho corte às 14h com a Helena e manicure às 14h30 com a Oriana. Termina às 15h.",
+            "Tenho corte com a Helena e manicure com a Oriana, das 14h às 15h.",
             job=request(
                 "slots",
                 services=["@2"],
@@ -154,7 +154,7 @@ def test_c_compare_modify_choose_and_commit(tmp_path, monkeypatch):
         yes = "Pode reservar essa para mim, confirmo."
         five = j.send(
             yes,
-            "Lia, reservei seu corte com a Helena às 14h e a manicure com a Oriana às 14h30.",
+            "Lia, reservei às 14h o corte com a Helena e a manicure com a Oriana.",
             job=request("book", services=[], consent=yes, offer=option["id"]),
             claims=[("operation", "result")],
         )
@@ -227,7 +227,7 @@ def test_d_same_question_boundary_and_closing(tmp_path, monkeypatch, minutes):
         assert not d.agenda()["visits"]
         second = j.send(
             "Agora consulte amanhã com a Vera, exatamente às 14h para sair às 14h30.",
-            "Encontrei às 14h com a Vera, até 14h30."
+            "Com a Vera, das 14h às 14h30."
             if fits
             else "Não encontrei uma opção que caiba nesse intervalo com a Vera.",
             job=request(
