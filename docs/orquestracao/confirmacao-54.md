@@ -1,5 +1,7 @@
 # Confirmação de uma escolha já entregue · #54
 
+> **[D58 · Resultado da avaliação independente](avaliacao-b-54.md).** 28/12. [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em `b7e7070`. CI verde, 1.756 testes de Agenda e conversas em PostgreSQL sem pulos. Homologação reprovada. Sete de doze jornadas cumpriram os objetivos operacionais e seis tiveram consenso. Quatro respostas retidas e uma troca de data não concluída. B encerrada, 108 chamadas medidas, 129 remanescentes sem ordem ativa. Usar casos inéditos para recuperar o atendimento e preservar as proteções. Sem merge, WhatsApp ou produção.
+
 ## D57 · Reconfirmação de uma visita com várias etapas
 
 28/12/2026. O titular pediu resolver as reconfirmações mantendo a liberdade dos Lunas e autorizou as chamadas necessárias para esta correção. Ordens de desenvolvimento separadas na #60, quatro conversas fictícias por rodada, até 40 chamadas e R$ 4,177920 por ordem. Depender da correção prévia para outra rodada. Contar desde a última chamada efetiva. Preservar a reserva integral da tentativa 329 e a validade original até 31/12 em São Paulo. Sem canal pessoal, clientes reais, amostra B ou uso das 237 chamadas independentes.
