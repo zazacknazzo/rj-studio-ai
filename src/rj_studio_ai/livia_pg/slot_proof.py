@@ -264,6 +264,18 @@ def bind(message, shown, data):
         # Automatic pricing of its stages is not a new offer.
         return message, None
     if markers:
+        # A spare placeholder after a complete sentence adds no slot when
+        # the sole visit was already timed. Re-validate the entire visible
+        # proposal before audit, including stage labels and service scope.
+        if markers == 1 and times and len(slots) == 1 and not partial:
+            body, token, rest = message.partition(_TOKEN)
+            if (
+                token
+                and not rest.strip()
+                and body[-1:].isspace()
+                and body.rstrip().endswith((".", "?", "!"))
+            ):
+                return bind(body.rstrip(), shown, data)
         if markers != 1 or times:
             return message, _TIME_ERROR
         names = [

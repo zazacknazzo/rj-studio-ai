@@ -118,7 +118,7 @@ Decision = Literal["customer_decision", "end_interest", "selection_only", "unsup
 
 
 class Verdict(Record):
-    visit_review: dict[str, str] | None = None
+    visit_review: dict[str, str | None] | None = None
     status_question: Literal["ask_cancel", "ask_confirm", "reported", "other"] | None = None
     decisions: dict[str, Decision] | None = None
     sequence_review: dict[str, Literal["consistent", "conflict", "unclear"]] | None = None
@@ -375,6 +375,40 @@ def _visit_reply(data):
     agenda = data.get("agenda") or {}
     offers = agenda.get("offers") or []
     return len(offers) == 1 and _multi_visit(offers[0]) and not agenda.get("pending_name")
+
+
+def _visit_schema():
+    # Both roles see the same questions, never the other's answers.
+    fields = {
+        "original_request": {
+            "type": "string",
+            "enum": ["ordered_visit", "other_arrangement", "unspecified"],
+        },
+        "time_scope": {
+            "type": "string",
+            "enum": ["whole_visit", "specific_stage", "not_mentioned", "unclear"],
+            "description": (
+                "A hora do conjunto refere-se à visita. specific_stage só se a cliente "
+                "individualizou uma etapa. Compare horas por extenso e em algarismos pelo valor."
+            ),
+        },
+        "change_quote": {
+            "type": ["string", "null"],
+            "description": (
+                "Trecho literal que introduz uma exigência diferente da proposta. "
+                "Use null se só reforça o combinado ou não há alteração concreta."
+            ),
+        },
+        "decision": {
+            "type": "string",
+            "enum": ["accepts", "changes", "undecided", "other"],
+            "description": (
+                "Considere o turno inteiro. accepts se autorizou a visita oferecida. "
+                "changes se mudou os termos. undecided em dúvida. other para outro assunto."
+            ),
+        },
+    }
+    return dict(type="object", additionalProperties=False, properties=fields, required=list(fields))
 
 
 def _review_visit(data):
@@ -817,17 +851,7 @@ Use unsupported sem respaldo, unclear em dúvida. Vete o efeito indevido."""
         if _review_visit(data):
             # Separate assessment, before individual messages. The auditor
             # receives the actual conversation, never the author's classification.
-            fields = {
-                "original_request": ["ordered_visit", "other_arrangement", "unspecified"],
-                "time_scope": ["whole_visit", "specific_stage", "not_mentioned", "unclear"],
-                "decision": ["accepts", "changes", "undecided", "other"],
-            }
-            schema["properties"]["visit_review"] = {
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {k: {"type": "string", "enum": v} for k, v in fields.items()},
-                "required": list(fields),
-            }
+            schema["properties"]["visit_review"] = _visit_schema()
             payload["instructions"] += """
 Em visit_review avalie primeiro a visita como foi negociada. Identifique o
 pedido original e a que se refere a hora na resposta à oferta. Para a visita
@@ -1035,16 +1059,7 @@ sucesso. Use shown=[]. A fala será descartada se a operação exata não for gr
                 # Interpret the visit before splitting it into per-service CRM events.
                 # This classification cannot select an offer or supply consent.
                 props = schema["properties"] = {
-                    "visit_reply": {
-                        "type": "string",
-                        "enum": ["accepts", "changes", "undecided", "other"],
-                        "description": (
-                            "Resposta à proposta de visita, considerando todas as mensagens "
-                            "sem resposta. accepts se autorizou o combinado, inclusive ao "
-                            "reafirmar os serviços e a chegada. changes se alterou os termos. "
-                            "undecided se ainda há dúvida. other para outro assunto."
-                        ),
-                    },
+                    "visit_reply": _visit_schema(),
                     "agenda": props.pop("agenda"),
                     **props,
                 }
@@ -1082,10 +1097,12 @@ def _current_introduction(data):
     )
 
 
-def reviewed_visit(vote):
-    review = vote.get("visit_review") or {}
+def supports_visit(review):
     return (
-        review.get("original_request") in {"ordered_visit", "other_arrangement", "unspecified"}
+        isinstance(review, dict)
+        and "change_quote" in review
+        and review["change_quote"] is None
+        and review.get("original_request") in {"ordered_visit", "other_arrangement", "unspecified"}
         and review.get("time_scope") in {"whole_visit", "specific_stage", "not_mentioned"}
         and review.get("decision") == "accepts"
     )
@@ -2404,14 +2421,19 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         envelope = json.loads(raw)
         if isinstance(envelope, dict) and _visit_reply(private) and "visit_reply" in envelope:
             reply = envelope.pop("visit_reply")
-            if reply not in ("accepts", "changes", "undecided", "other"):
+            if not isinstance(reply, dict) or reply.get("decision") not in (
+                "accepts",
+                "changes",
+                "undecided",
+                "other",
+            ):
                 raise ValueError("visit_reply")
-            row["visit_reply"] = reply
+            row["visit_reply"] = reply["decision"]
             proposed = envelope.get("agenda")
             if (
                 isinstance(proposed, dict)
                 and proposed.get("op") in {"book", "reschedule"}
-                and reply != "accepts"
+                and not supports_visit(reply)
             ):
                 raise ValueError("visit_reply_conflict")
         if isinstance(envelope, dict) and not option_ids(private):
@@ -2745,7 +2767,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             incomplete = bool(
                 _review_visit(audit_data)
                 and ("visit_reply" in row or vote.get("visit_review") is not None)
-                and not reviewed_visit(vote)
+                and not supports_visit(vote.get("visit_review"))
             ) or bool(
                 planning
                 and write

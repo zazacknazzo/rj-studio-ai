@@ -13,7 +13,12 @@ FIRST = "Pode marcar os dois pra mim."
 ECHO = "Isso, confirmo os dois às 14h."
 BOOKED = "Reservei a coloração e o design para as 14h."
 CHECK = "Vou conferir antes de confirmar."
-APPROVAL = dict(original_request="ordered_visit", time_scope="whole_visit", decision="accepts")
+APPROVAL = dict(
+    original_request="ordered_visit",
+    time_scope="whole_visit",
+    change_quote=None,
+    decision="accepts",
+)
 
 
 @pytest.mark.parametrize(
@@ -112,7 +117,7 @@ def attempt(
     choice=None,
     sequence=None,
     shown=True,
-    reply="accepts",
+    reply=APPROVAL,
     assessment=APPROVAL,
 ):
     monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
@@ -146,7 +151,7 @@ def attempt(
         repair=answer(CHECK),
         again=vote("customer"),
     )
-    if reply != "accepts":
+    if reply != APPROVAL:
         assert list(calls) == ["generation"]
         return desk.view["visits"], row, None
     audit = data(calls["audit"])
@@ -158,6 +163,8 @@ def attempt(
             and "sequence_review" in schema["required"]
         )
         assert schema["properties"]["visit_review"]["required"] == list(APPROVAL)
+        author = calls["generation"]["text"]["format"]["schema"]
+        assert author["properties"]["visit_reply"] == schema["properties"]["visit_review"]
     for stage in ("generation", "audit"):
         assert (agenda52.VISIT_SCOPE in calls[stage]["instructions"]) is shown
     assert audit["agenda"]["unanswered"] == ["h2"]
@@ -172,6 +179,7 @@ def attempt(
         {},
         {"decision": "accepts"},
         APPROVAL | {"time_scope": "unclear"},
+        APPROVAL | {"change_quote": "Somente se começar junto."},
         APPROVAL | {"decision": "changes"},
         APPROVAL | {"decision": "undecided"},
         APPROVAL | {"decision": "other"},
@@ -182,7 +190,11 @@ def test_each_review_must_independently_support_the_visit(monkeypatch, assessmen
     assert not visits and row["effects_denied"] and not row.get("receipt_reported")
 
 
-@pytest.mark.parametrize("reply", ["changes", "undecided", "other"])
+@pytest.mark.parametrize(
+    "reply",
+    [APPROVAL | {"decision": k} for k in ("changes", "undecided", "other")]
+    + [APPROVAL | {"change_quote": "agora só mais tarde"}, APPROVAL | {"time_scope": "unclear"}],
+)
 def test_inconsistent_author_decisions_cannot_write(monkeypatch, reply):
     visits, row, _ = attempt(monkeypatch, reply=reply)
     assert not visits and row["status"] == "review"

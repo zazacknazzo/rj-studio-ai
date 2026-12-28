@@ -214,6 +214,29 @@ def test_full_search_one_visit_may_announce_the_ordered_schedule():
         assert slot_proof.bind("Luzes às 14h e corte às 17h30.", ["offered"], partial)[1]
 
 
+def test_trailing_placeholder_does_not_repeat_a_verified_arrival():
+    option = delivered()
+    data = dict(
+        result=dict(kind="options", options=[option]),
+        reading=dict(agenda=dict(op="slots", services=["alpha", "beta"])),
+    )
+    for message in (
+        "Tenho esse encaixe no dia 30/12, começando às 14h. Quer que eu reserve?",
+        "As luzes começam às 14h e o corte às 17h30, na mesma visita. Quer reservar assim?",
+    ):
+        assert slot_proof.bind(message + " [[vaga]]", ["offered"], data) == (message, None)
+    for wrong in (
+        "Às 15h. [[vaga]]",
+        "Às 14h ou [[vaga]]",
+        "Às 14h. [[vaga]] [[vaga]]",
+        "Às 14h. [[etapas]]",
+        "Corte às 14h e luzes às 17h30. [[vaga]]",
+        "Luzes às 14h e corte às 17h45. [[vaga]]",
+        "No dia 31/12 às 14h. [[vaga]]",
+    ):
+        assert slot_proof.bind(wrong, ["offered"], data)[1]
+
+
 @pytest.mark.parametrize(
     "text",
     [
