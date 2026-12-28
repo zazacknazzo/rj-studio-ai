@@ -829,10 +829,16 @@ class _Calendar(CaptureTurn):
             if (
                 request.op != "cancel"
                 or request.offer is not None
-                or request.name is not None
                 or not self.customer
                 or self.person != self.customer["id"]
                 or not crm52.valid_name(self.declared())
+                or (
+                    request.name is not None
+                    and (
+                        not request._identity
+                        or crm52.name_key(request.name) != crm52.name_key(self.declared())
+                    )
+                )
                 or self.today != today
                 or body != authorized
                 or request.visit != scope.visit

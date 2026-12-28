@@ -118,15 +118,32 @@ def extend(schema, payload, *, auditor=False):
 def authorize(plan, agenda, body, author, vote):
     """Bind both independent readings to this whole inbound before taking the lock."""
     job = plan.agenda
+    # An explicit citation of the holder's prior introduction can be the
+    # author's sole historical reference. Consent and both order quotes must
+    # still come from this inbound. The lock checks the actual linked name.
+    named_holder = (
+        job.name is not None
+        and job._identity is not None
+        and job._identity[:3] == (job.name, None, body)
+        and vote.get("identity_confirmed") is True
+        and any(
+            e.kind == "introduction"
+            and e.value_source in plan.refs
+            and e.value_source not in (None, "customer")
+            and e.value == job.name
+            and {e.value_source, "identity_reference"}.intersection(vote["references"])
+            for e in plan.events
+        )
+    )
     if (
         not available(agenda)
         or job.op != "cancel"
         or job.offer is not None
         or job.subject != "self"
         or job.condition is not None
-        or job.name is not None
+        or (job.name is not None and not named_holder)
         or job.consent != body
-        or "customer" not in plan.refs
+        or ("customer" not in plan.refs and not named_holder)
         or not vote["approved"]
         or not {"customer", "agenda"}.issubset(vote["references"])
         or any(

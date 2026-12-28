@@ -345,3 +345,46 @@ def test_full_quote_can_include_the_visit_locator(monkeypatch, both):
 def test_a_locator_alone_is_never_authorization(quote):
     scope = cancel_visit.Scope.model_validate(dict(order("v", None), order=quote))
     assert not scope.grounded(quote)
+
+
+@pytest.mark.parametrize(
+    "change", ["none", "different_name", "stale", "no_consent", "veto", "missing_source"]
+)
+def test_citing_the_original_holder_never_supplies_or_replaces_consent(monkeypatch, change):
+    from datetime import UTC, datetime, timedelta
+
+    desk = Calendar(monkeypatch)
+    desk.message = MESSAGE
+    name = "Vera Luz" if change != "different_name" else "Sandra Vaz"
+    stamp = datetime.now(UTC) - timedelta(hours=25 if change == "stale" else 1)
+    job = request(
+        "cancel",
+        visit=desk.scope["visit"],
+        services=[],
+        consent=None if change == "no_consent" else "customer",
+    )
+    plan = reading(
+        agenda=job,
+        introduction=dict(value=name, value_source="h0"),
+        refs=["h0"],
+        cancel_scope=desk.scope,
+    )
+    refs = ["customer", "agenda"]
+    if change != "missing_source":
+        refs += ["identity_reference", "h0"]
+    review = vote(*refs, identity_confirmed=change != "veto", cancel_scope=desk.scope)
+    row, _ = run(
+        plan,
+        review,
+        message=MESSAGE,
+        history=[dict(role="user", content="Sou " + name)],
+        timestamps=[stamp.strftime(crm52._STAMP)],
+        zone="UTC",
+        tools=desk,
+        repair=answer(SENT),
+        again=RECEIPT,
+    )
+    if change == "none":
+        assert row["receipt_reported"] and len(desk.writes) == 1
+    else:
+        assert not desk.writes and not row["final"]
