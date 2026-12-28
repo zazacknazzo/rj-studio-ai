@@ -1,8 +1,8 @@
 """An explicit, current order may identify a visit independently of a prior offer."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict
 
 GUIDE = """
 cancel_scope é null salvo ordem atual, explícita e incondicional da titular
@@ -12,7 +12,7 @@ troca, desistência da ordem ou dúvida não autorizam. A única visita na agend
 não identifica o alvo. Copie separadamente em order e locator os trechos
 literais de customer que dão a ordem e identificam a visita. Em day, start e
 services só registre o que ela indicou para identificar essa visita (data local,
-hora de chegada, IDs dos serviços na ordem da visita). Omita o restante com
+chegada HH:MM, IDs dos serviços na ordem da visita). Omita o restante com
 null ou []. Em visit use o id da visita correspondente em agenda.visits."""
 
 AUTHOR = """
@@ -25,6 +25,22 @@ citando ambas. O alvo proposto está oculto. Só a coincidência das leituras
 permite cancelar sem oferta. Com cancel_scope null só cabe esclarecer."""
 
 
+def _arrival(value):
+    """Only normalize structured arrival coordinates, never the customer's wording."""
+    if value is None:
+        return None
+    if (
+        len(value) != 5
+        or value[2] not in {":", "h"}
+        or not value.isascii()
+        or not (value[:2] + value[3:]).isdigit()
+        or int(value[:2]) >= 24
+        or int(value[3:]) >= 60
+    ):
+        raise ValueError("invalid_arrival")
+    return value[:2] + ":" + value[3:]
+
+
 class Scope(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     decision: Literal["cancel_my_whole_visit_now", "unclear"]
@@ -32,7 +48,7 @@ class Scope(BaseModel):
     locator: str
     visit: str
     day: str | None
-    start: str | None
+    start: Annotated[str | None, AfterValidator(_arrival)]
     services: list[str]
 
     def target(self, visits):
@@ -62,6 +78,15 @@ class Scope(BaseModel):
             and locator in body
             and locator not in order
             and order not in locator
+        )
+
+    def common(self, other):
+        return self.model_copy(
+            update=dict(
+                day=self.day if self.day == other.day else None,
+                start=self.start if self.start == other.start else None,
+                services=self.services if self.services == other.services else [],
+            )
         )
 
 
@@ -110,20 +135,27 @@ def authorize(plan, agenda, body, author, vote):
     try:
         first = Scope.model_validate(author)
         second = Scope.model_validate(vote.get("cancel_scope"))
-    except ValidationError:
+        arrival = _arrival(job.start)
+    except ValueError:
         return False
+    visits = agenda["visits"]
+    shared = first.common(second)
     if (
         not first.grounded(body)
         or not second.grounded(body)
         or job.visit != first.visit
-        or (first.visit, first.day, first.start, first.services)
-        != (second.visit, second.day, second.start, second.services)
-        or not (target := first.target(agenda["visits"]))
+        or not (target := first.target(visits))
+        or second.target(visits) != target
+        or shared.target(visits) != target
+        or job.day not in (None, target["day"])
+        or arrival not in (None, target["stages"][0]["at"])
     ):
         return False
     services = [s["id"] for s in target["stages"]]
     if job.services and job.services != services:
         return False
-    job.services = services
-    job._cancel = (agenda["today"], body, target, first)
+    job.services, job.start = services, arrival
+    # The lock rechecks the least restrictive scope. Neither reading can
+    # disambiguate a competing visit with a coordinate supplied by it alone.
+    job._cancel = (agenda["today"], body, target, shared)
     return True

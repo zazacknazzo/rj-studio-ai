@@ -44,6 +44,14 @@ def offer(
     problem=None,
 ):
     board = Thursday()
+    before, marker, after = alternative.partition("[[etapas]]")
+    if not marker:
+        before, marker, after = alternative.partition("[[vaga]]")
+    backup = (
+        dict(before=before, detail="stages" if marker == "[[etapas]]" else "arrivals", after=after)
+        if marker
+        else None
+    )
     row, calls = run(
         reading(agenda=request("slots", services=["iris", "verb"], day="2027-01-07")),
         vote("customer"),
@@ -51,7 +59,7 @@ def offer(
         history=[],
         timestamps=[],
         tools=board,
-        repair=dict(message=text, shown=list(shown), arrival_text=alternative),
+        repair=dict(message=text, shown=list(shown), arrival_text=backup),
         again=vote("result", claims=claims, issue=problem),
     )
     assert list(calls) == ["generation", "audit", "correction", "reaudit"]
@@ -59,6 +67,7 @@ def offer(
     schema = calls["correction"]["text"]["format"]["schema"]
     assert "arrival_text" in schema["required"]
     assert "default" not in schema["properties"]["arrival_text"]
+    assert schema["$defs"]["SlotText"]["required"] == ["before", "detail", "after"]
     return row, data(calls["reaudit"])["proposal"]
 
 
@@ -89,6 +98,13 @@ def test_author_can_preserve_details_or_use_the_original_voice():
     row, proposal = offer(original, alternative="Outra às [[vaga]].")
     assert not row.get("offer_recovery")
     assert row["final"] == original == proposal["message"]
+
+
+def test_fields_around_a_fragment_are_freely_written_but_do_not_supply_clocks():
+    phrase = dialogue.SlotText(before="Sim, às", detail="arrivals", after="te atende?")
+    assert phrase.phrase() == "Sim, às [[vaga]] te atende?"
+    row, proposal = offer("Posso às 9h e às 9h30.", alternative=phrase.phrase())
+    assert row["final"] == proposal["message"] == "Sim, às 9h te atende?"
 
 
 @pytest.mark.parametrize(

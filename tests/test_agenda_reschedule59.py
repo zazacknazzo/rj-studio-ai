@@ -14,12 +14,27 @@ from test_agenda_pg import post
 from test_agenda_team53 import fresh as isolated
 from test_luna_review52 import reading, vote
 
-from rj_studio_ai.livia_pg import agenda52, slot_proof
+from rj_studio_ai.livia_pg import agenda52, dialogue, slot_proof
 
 fresh = isolated
 postgres = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="disposable PG only")
 MOVE = "Pode passar os três pro novo horário."
 MOVED = "Transferi sua visita inteira das 10h para as 14h."
+
+
+def test_a_transfer_is_a_future_choice_not_a_condition_of_the_new_opening():
+    from test_luna_review52 import data
+
+    opening = dict(id="a", action="book", day="2027-03-04", arrival="14:30")
+    original = dict(opening, move_visits=["visit-v3"])
+    result = dict(kind="options", options=[original], exact=True)
+    for stage, model in (("answer52", dialogue.SlotAnswer), ("audit52", dialogue.Verdict)):
+        payload = dialogue.wire(stage, model, "", dict(result=result))
+        assert data(payload)["result"] == dict(result, options=[opening])
+    assert result["options"][0]["move_visits"] == ["visit-v3"]
+    context = dict(timeline={}, agenda=dict(offers=result["options"]))
+    reading = dialogue.wire("reading52", dialogue.Internal, "", context)
+    assert data(reading)["agenda"]["offers"] == [original]
 
 
 def test_conditional_move_can_mention_only_the_selected_version_as_its_origin():

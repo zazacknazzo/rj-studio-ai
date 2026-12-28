@@ -11,7 +11,7 @@ from test_agenda_interruption53 import YES, Pair
 from test_agenda_team53 import fresh as isolated
 from test_luna_review52 import answer, data, reading, run, vote
 
-from rj_studio_ai.livia_pg import agenda52, crm52
+from rj_studio_ai.livia_pg import agenda52, cancel_visit, crm52
 
 fresh = isolated
 MESSAGE = "Desmarca pra mim a visita toda de amanhã. Vou deixar pra depois."
@@ -120,6 +120,64 @@ def test_two_visits_require_coordinates_that_actually_distinguish_them(monkeypat
     assert row["receipt_reported"] and [cmd["id"] for cmd in desk.writes] == ["visit"]
 
 
+@pytest.mark.parametrize("swap", [False, True])
+def test_equivalent_arrivals_and_extra_matching_details_preserve_the_order(monkeypatch, swap):
+    desk = Calendar(monkeypatch)
+    later = [dict(item, start=item["start"] + 120) for item in desk.visit["items"]]
+    desk.cal.future.append(dict(desk.visit, id="later", items=later, start=900, end=975))
+    desk.context["visits"] = desk.cal.visits()
+    first = dict(desk.scope, start="13:00")
+    second = dict(desk.scope, start="13h00", services=["f-23", "f-82"])
+    if swap:
+        first, second = second, first
+    row, _ = desk.turn(
+        message="Desmarca a visita toda de amanhã às 13h, pé e mão.",
+        author=first,
+        review=vote("customer", "agenda", cancel_scope=second),
+        request_changes=dict(start=first["start"]),
+        repair=answer(SENT),
+        again=RECEIPT,
+    )
+    assert row["receipt_reported"] and [cmd["id"] for cmd in desk.writes] == ["visit"]
+
+
+@pytest.mark.parametrize("hour", ["00h00", "09:05", "23h59"])
+def test_structured_arrival_is_canonical(hour):
+    scope = cancel_visit.Scope.model_validate(dict(order("v", None), start=hour))
+    assert scope.start == hour.replace("h", ":")
+
+
+@pytest.mark.parametrize(
+    "hour", ["24:00", "23h60", "9h00", "09h", "13:0", "13H00", "13.00", "１３h００", "13h00 "]
+)
+def test_invalid_arrival_is_never_discarded_as_an_extra_field(hour):
+    with pytest.raises(ValueError, match="invalid_arrival"):
+        cancel_visit.Scope.model_validate(dict(order("v", None), start=hour))
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_shared_day_alone_must_be_unique_before_and_under_lock(monkeypatch, late):
+    desk = Calendar(monkeypatch)
+    # Both full readings uniquely select the first visit. Only the day is shared.
+    item = dict(desk.visit["items"][0], start=900)
+    desk.cal.future.append(dict(desk.visit, id="extra", items=[item], start=900, end=945))
+    if not late:
+        desk.context["visits"] = desk.cal.visits()
+    row, _ = desk.turn(
+        message="Desmarca a visita toda de amanhã às 13h, pé e mão.",
+        author=dict(desk.scope, start="13:00"),
+        review=vote("customer", "agenda", cancel_scope=dict(desk.scope, services=["f-23", "f-82"])),
+        repair=answer(SENT) if late else dict(message=QUESTION, shown=["pending"]),
+        again=RECEIPT if late else vote("result", status_question="ask_cancel"),
+    )
+    assert not desk.writes
+    if late:
+        assert desk.checked == [("cancel", True)]
+        assert row["evidence"]["agenda_proof"]["kind"] == "expired" and not row["final"]
+    else:
+        assert desk.checked == [("check_cancel", False)] and row["final"] == QUESTION
+
+
 def test_generic_order_does_not_choose_the_only_visit(monkeypatch):
     desk = Calendar(monkeypatch)
     desk.scope.update(locator="minha visita", day=None)
@@ -143,7 +201,12 @@ def test_generic_order_does_not_choose_the_only_visit(monkeypatch):
         "current_locator",
         "exact_visit",
         "date",
-        "same_coordinates",
+        "no_common_coordinate",
+        "extra_day",
+        "extra_arrival",
+        "extra_services",
+        "partial_services",
+        "malformed_arrival",
         "specific_coordinate",
         "single_match",
         "linked_identity",
@@ -172,8 +235,19 @@ def test_missing_evidence_can_only_offer_an_audited_check(monkeypatch, missing):
         second["visit"] = "other"
     elif missing == "date":
         first["day"] = second["day"] = "2032-04-11"
-    elif missing == "same_coordinates":
-        second["start"] = "13:00"
+    elif missing == "no_common_coordinate":
+        second.update(day=None, start="13:00")
+    elif missing == "extra_day":
+        first.update(day=None, start="13:00")
+        second.update(day="2032-04-11", start="13h00")
+    elif missing == "extra_arrival":
+        second["start"] = "13h45"
+    elif missing == "extra_services":
+        first["services"] = ["f-82", "f-23"]
+    elif missing == "partial_services":
+        second["services"] = ["f-23"]
+    elif missing == "malformed_arrival":
+        first["start"] = "13h"
     elif missing == "specific_coordinate":
         first["day"] = second["day"] = None
     elif missing == "single_match":

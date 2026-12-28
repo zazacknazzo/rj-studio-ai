@@ -25,9 +25,26 @@ class Answer(Record):
     shown: list[str]
 
 
+class SlotText(Record):
+    before: str
+    detail: Literal["arrivals", "stages"]
+    after: str
+
+    def phrase(self):
+        # The variable part has one insertion point by construction. Never
+        # infer which clocks the author wanted from the text of the first draft.
+        marker = "[[etapas]]" if self.detail == "stages" else "[[vaga]]"
+        prefix, suffix = self.before.rstrip(" "), self.after.lstrip(" ")
+        if prefix and not prefix.endswith("\n"):
+            prefix += " "
+        if suffix and suffix[0] not in ".,?!…\n":
+            suffix = " " + suffix
+        return prefix + marker + suffix
+
+
 class SlotAnswer(Answer):
     # Only the selected and bound text may reach the reviewer or the customer.
-    arrival_text: str = ""
+    arrival_text: SlotText | None = None
 
 
 class Recalculation(Answer):
@@ -468,11 +485,16 @@ def _review_visit(data):
 
 
 def wire(name, model, guide, data, turns=()):
-    if (data.get("result") or {}).get("kind") == "options" and (
-        days := slot_proof.weekdays(data["result"].get("options", []))
-    ):
-        data = dict(data, clock=dict(data.get("clock") or {}, offer_days=days))
-        guide += "\nConfira o dia de cada vaga em clock.offer_days, inclusive na fala final."
+    if (data.get("result") or {}).get("kind") == "options":
+        # Transfer eligibility is a future choice, never a condition of availability.
+        # Preserve it in the journal for reading and reviewing a later selection.
+        options = data["result"].get("options", [])
+        if any("move_visits" in o for o in options):
+            visible = [{k: v for k, v in o.items() if k != "move_visits"} for o in options]
+            data = dict(data, result=dict(data["result"], options=visible))
+        if days := slot_proof.weekdays(options):
+            data = dict(data, clock=dict(data.get("clock") or {}, offer_days=days))
+            guide += "\nConfira o dia de cada vaga em clock.offer_days, inclusive na fala final."
     if name == "answer52" or (name == "audit52" and data.get("phase") in {"reply", "conditional"}):
         data = project_delivery(data)
         if "before_send" in data:
@@ -512,8 +534,9 @@ Se o pedido dependia de uma dessas opções, consultar alternativas com slots
         or (data.get("result") or {}).get("conflict")
     ):
         guide += """
-Se ela tentou fechar uma vaga que deixou de estar disponível, esclareça
-logo o que ficou sem reservar ou alterar. Ajude a escolher outra que sirva."""
+Se ela tentou fechar uma vaga que deixou de estar disponível, esclareça logo
+o que ficou sem reservar ou alterar. Preserve essa informação nas duas versões,
+sem repetir a hora que se perdeu. Ajude a escolher outra que sirva."""
     previous = (data.get("agenda") or {}).get("last_operation") or {}
     if previous.get("receipt_reported") is False and previous.get("completed") in agenda52.WRITES:
         if name == "audit52":
@@ -1098,10 +1121,10 @@ Uma chave de baskets identifica a composição já entregue para retomar um cál
         fields["arrival_text"].pop("default", None)
         schema["required"].append("arrival_text")
         payload["instructions"] += """
-Em arrival_text escreva outra forma breve de dizer o mesmo para as mesmas
-opções de shown, usando [[vaga]] uma vez em vez de digitar horários. Se ela
-pediu as etapas de uma visita, use [[etapas]] no lugar. Só uma versão vai
-à revisão. Sem oferta, deixe arrival_text vazio."""
+Em arrival_text componha uma alternativa breve à mesma fala. A Agenda insere
+as horas entre before e after. Escreva esses dois trechos sem horas ou marcadores.
+Escolha arrivals para os inícios de shown ou stages para os serviços e horários
+de uma única visita se ela pediu os detalhes. Sem oferta use null."""
     if model is Recalculation:
         schema["properties"]["revised_groups"].pop("default", None)
         schema["required"].append("revised_groups")
@@ -3160,8 +3183,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 data["prices"] = prices
                 bound = dict(bound, groups=repaired.revised_groups)
                 data["reading"] = bound
-            if isinstance(repaired, SlotAnswer):
-                alternative = repaired.arrival_text
+            if isinstance(repaired, SlotAnswer) and repaired.arrival_text:
+                alternative = repaired.arrival_text.phrase()
             answer = Answer(message=repaired.message, shown=repaired.shown)
             row.update(correction=answer.message, proposed_options=answer.shown)
     except (TimeoutError, GenerationTimeout) as error:
