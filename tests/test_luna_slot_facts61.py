@@ -1,0 +1,237 @@
+"""One authored message, checked against the exact calendar source before delivery."""
+
+import pytest
+from test_luna_check_status54 import ask
+from test_luna_review52 import data, vote
+from test_luna_slot_proof54 import trial
+
+from rj_studio_ai.livia_pg import slot_proof
+
+VISIT = dict(
+    id="visit-v3",
+    day="2027-01-06",
+    stages=[
+        dict(id="a", service="Design", at="10:00"),
+        dict(id="b", service="Coloração", at="10:45", professional="Clara"),
+    ],
+    finish="12:15",
+)
+OFFER = dict(
+    VISIT,
+    id="destination",
+    action="reschedule",
+    visit=VISIT["id"],
+    day="2027-01-07",
+    arrival="14:00",
+    stages=[dict(s, at=t) for s, t in zip(VISIT["stages"], ["14:00", "14:45"], strict=True)],
+    finish="16:15",
+)
+RECEIPT = dict(
+    kind="receipt",
+    completed="reschedule",
+    slot=dict(day=OFFER["day"], stages=[dict(at="14h00"), dict(at="14h45")]),
+    finish="16:15",
+    replaced_slot=dict(day=VISIT["day"], start="10:00"),
+)
+
+
+def search(text, *options, limits=None, reading=None):
+    shown = [s["id"] for s in options]
+    context = dict(
+        reading=reading or {},
+        result=dict(kind="options", options=list(options), search_limits=limits),
+        agenda=dict(visits=[VISIT]),
+    )
+    return slot_proof.bind(text, shown, context)
+
+
+@pytest.mark.parametrize(
+    "author,expected",
+    [
+        (
+            "Com [[fim]], dá tempo. Tenho às [[inicio]].",
+            "Com término às 12h, dá tempo. Tenho às 9h.",
+        ),
+        (
+            "Que tal às [[inicio]]? Primeiro [[etapa:1]]. Depois, [[etapa:2]].",
+            "Que tal às 9h? Primeiro Coloração às 9h. Depois, Design às 11h.",
+        ),
+        (
+            "Na quinta dá pra fazer [[etapas]], com [[fim]].",
+            "Na quinta dá pra fazer Coloração às 9h e Design às 11h, com término às 12h.",
+        ),
+    ],
+)
+def test_reviewer_sees_exact_customer_text(monkeypatch, author, expected):
+    row, audit = trial(monkeypatch, author)
+    assert row["final"] == expected
+    assert audit["proposal"] == dict(message=expected, shown=["a"])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Só [[fim]].",
+        "Tenho [[inicio]] ou [[fim]].",
+        "Tenho [[etapa:1]] ou [[etapa:2]].",
+        "[[etapa:2]]. Depois [[etapa:1]].",
+        "[[etapa:2]].",
+        "Tenho [[inicio]] e às 11h.",
+        "Tenho [[inicio]] e às 15h5.",
+        "Tenho [[inicio]] e meia.",
+        "Na sexta [[inicio]].",
+        "Dia 8/01 [[inicio]].",
+        "Design às [[inicio]].",
+        "Às [[inicio]] por R$ 8.",
+        "[[inicio]] com [[fim]]30.",
+        "Às [[inicio]] ou [[inicio]].",
+        "Às [[inicio]] com [[fim].",
+        "Às [[inicio]] com [[fim",
+        "Às [[inicio]] com ［［fim］］",
+        "[[inicio]] e [[etapa:3]].",
+        "[[inicio]] e [[serviço]].",
+        "[[etapas]] com escova.",
+        "[[etapas]] e [[etapa:2]].",
+        "[[anterior]] e [[inicio]].",
+        "[[inicio]] e [[limite]].",
+    ],
+)
+def test_even_approved_words_cannot_change_a_fact(monkeypatch, text):
+    row, _ = trial(monkeypatch, text)
+    assert row["status"] == "review" and not row["final"]
+
+
+def test_status_question_is_checked_after_rendering(monkeypatch):
+    row, calls, desk = ask(
+        monkeypatch,
+        "confirm",
+        "Confirma às [[inicio]], com [[fim]]?",
+        ["pending"],
+        vote("result", status_question="ask_confirm"),
+    )
+    assert row["final"] == "Confirma às 10h, com término às 11h?"
+    assert data(calls["reaudit"])["proposal"]["message"] == row["final"]
+    assert desk.shown == ["pending"]
+
+
+def test_composition_and_day_stay_with_the_verified_option():
+    different = dict(agenda=dict(op="slots", services=["b", "a"]))
+    assert search("[[inicio]]", OFFER, reading=different)[1]
+    assert search("[[inicio]]", OFFER, reading=dict(groups=[["a"]]))[1]
+    assert search("[[etapas]]", OFFER, reading=dict(groups=[["a"]]))[1]
+    assert search("[[inicio]]", dict(OFFER, arrival="10:30"))[1]
+    assert search("[[inicio]]", OFFER, dict(OFFER, id="second"))[1]
+    assert search("[[inicio]]", dict(OFFER, stages=list(reversed(OFFER["stages"]))))[1]
+    assert search("[[inicio]], [[fim]]", dict(OFFER, finish="14:45"))[1]
+    assert search("[[etapas]] com Clara.", OFFER)[1] is None
+    assert search("[[etapas]] com Bia.", OFFER)[1]
+
+
+def test_limit_is_a_departure_filter_and_never_an_extra_arrival():
+    other = dict(VISIT, action="book", day=OFFER["day"])
+    limits = dict(earliest="10:00", latest="14:00", departure="16:30")
+    text = "Dentro do [[limite]], tenho [[vaga]]."
+    assert search(text, OFFER, other, limits=limits) == (
+        "Dentro do limite das 16h30, tenho 14h ou 10h.",
+        None,
+    )
+    assert search(text, OFFER, other, limits=dict(latest="16:30"))[1]
+    assert search(text, OFFER, other, limits=dict(limits, earliest="10:15"))[1]
+    assert search(text, OFFER, other, limits=dict(limits, latest="13:45"))[1]
+    assert search(text, OFFER, other, limits=dict(limits, departure="16:00"))[1]
+    assert search(text, OFFER, other, limits=limits, reading=dict(agenda=dict(departure="16:00")))[
+        1
+    ]
+    assert search("[[limite]]", OFFER, limits=limits)[1]
+    assert search("[[vaga]] ou [[limite]]?", OFFER, limits=limits)[1]
+    assert search("[[vaga]] ou 16h30?", OFFER, limits=limits)[1]
+
+
+@pytest.mark.parametrize(
+    "authored,expected",
+    [
+        (
+            "Agora ficou para quinta às [[inicio]]. Saiu o [[anterior]].",
+            "Agora ficou para quinta às 14h. Saiu o horário anterior de 06/01 às 10h.",
+        ),
+        (
+            "Mudei do [[anterior]] para 07/01 às [[inicio]], com [[fim]].",
+            "Mudei do horário anterior de 06/01 às 10h para 07/01 às 14h, com término às 16h15.",
+        ),
+    ],
+)
+def test_move_can_explain_destination_before_origin_in_every_phase(authored, expected):
+    assert search(authored, OFFER) == (expected, None)
+    bind = slot_proof.bind_confirmation
+    assert bind(authored, OFFER, visits=[VISIT]) == (expected, None)
+    assert bind(authored, OFFER, RECEIPT) == (expected, None)
+    assert slot_proof.bind(authored, [], dict(result=RECEIPT)) == (expected, None)
+    context = dict(agenda=dict(last_operation=RECEIPT), proposal=dict(shown=[]), authored=authored)
+    assert slot_proof.bind(authored, [], context) == (expected, None)
+    claim = dict(booking_claim="reschedule")
+    assert slot_proof.report_error(expected, claim, context) is None
+    assert slot_proof.report_error(expected.replace("14h", "16h"), claim, context)
+    assert slot_proof.report_error(expected.replace("06/01", "05/01"), claim, context)
+
+
+def test_same_number_is_not_proof_of_the_source_version_or_destination():
+    authored = "Ficou às [[inicio]] em vez do [[anterior]]."
+    bind = slot_proof.bind_confirmation
+    for visits in ([], [VISIT, VISIT], [dict(VISIT, id="old")]):
+        assert bind(authored, OFFER, visits=visits)[1]
+    assert bind(authored, OFFER, dict(kind="receipt"), visits=[VISIT])[1]
+    assert bind(authored, dict(OFFER, action="book"), RECEIPT)[1]
+    assert bind(authored, OFFER, dict(RECEIPT, completed="book"))[1]
+    assert bind("[[anterior]]", OFFER, RECEIPT)[1]
+    assert bind("Quarta às [[inicio]]. Em vez do [[anterior]].", OFFER, RECEIPT)[1]
+    assert bind("Coloração às [[inicio]]. Em vez do [[anterior]].", OFFER, RECEIPT)[1]
+    assert bind("Antes às 10h. Agora [[inicio]].", OFFER, RECEIPT)[1]
+    assert bind("Sua reserva às [[vaga]].", OFFER, RECEIPT)[1]
+
+
+@pytest.mark.parametrize("listing", [False, True])
+@pytest.mark.parametrize(
+    "authored,expected",
+    [
+        ("A previsão é de [[fim]].", "A previsão é de término às 12h15."),
+        ("Está assim: [[etapa:2]].", "Está assim: Coloração às 10h45."),
+        ("Às [[inicio]], com [[fim]].", "Às 10h, com término às 12h15."),
+        ("Ficou [[etapas]].", "Ficou Design às 10h e Coloração às 10h45."),
+    ],
+)
+def test_a_read_uses_one_current_visit_and_rechecks_the_same_text(listing, authored, expected):
+    source = "result" if listing else "agenda"
+    vote = dict(claims=[dict(category="visit_status", references=[source])])
+    context = dict(proposal=dict(shown=[]), authored=authored)
+    context[source] = dict(kind="list", visits=[VISIT])
+    assert slot_proof.bind(authored, [], context) == (expected, None)
+    assert slot_proof.report_error(expected, vote, context) is None
+    assert slot_proof.report_error(expected + " E às 12h15.", vote, context)
+    context[source]["visits"].append(dict(VISIT, id="ambiguous"))
+    assert slot_proof.bind(authored, [], context)[1]
+    assert slot_proof.report_error(expected, vote, context)
+
+
+def test_followup_can_report_current_stages_after_an_already_delivered_receipt():
+    context = dict(agenda=dict(visits=[VISIT], last_operation=dict(RECEIPT, receipt_reported=True)))
+    assert slot_proof.bind("[[etapas]] com [[fim]].", [], context) == (
+        "Design às 10h e Coloração às 10h45 com término às 12h15.",
+        None,
+    )
+    assert slot_proof.bind("Às 10h fiquei livre.", [], dict(result=RECEIPT))[1]
+
+
+def test_movements_require_the_same_scope_and_a_versioned_source():
+    text = "Do [[anterior]] para [[inicio]]."
+    bind = slot_proof.bind_confirmation
+    old = dict(VISIT, stages=[dict(VISIT["stages"][0], id="other"), VISIT["stages"][1]])
+    assert bind(text, OFFER, visits=[old])[1]
+    assert bind(text, dict(OFFER, subject="other"), visits=[VISIT])[1]
+
+
+def test_valid_options_do_not_restrict_the_authors_followup_question():
+    text = "Cabe às [[inicio]], com [[fim]]. Confere ou quer outro dia?"
+    assert search(text, OFFER) == (
+        "Cabe às 14h, com término às 16h15. Confere ou quer outro dia?",
+        None,
+    )

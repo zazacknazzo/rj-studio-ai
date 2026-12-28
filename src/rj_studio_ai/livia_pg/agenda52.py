@@ -10,7 +10,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, PrivateAttr
 
-from .agenda_chat import CaptureTurn
+from .agenda_chat import CaptureTurn, _bound
 from .cancel_visit import Scope
 
 WRITES = frozenset({"book", "reschedule", "cancel", "confirm"})
@@ -417,6 +417,12 @@ class _Calendar(CaptureTurn):
 
     def proof(self, receipt):
         proof = super().proof(receipt)
+        if proof.get("completed") == "cancel" and "removed_stage" in receipt:
+            visit = next(v for v in self.view["visits"] if v["id"] == receipt["id"])
+            stages = self._stages(visit["items"])
+            if proof["cancelled"] or stages != receipt["remaining_stages"]:
+                return dict(kind="expired")
+            proof.update(removed_stage=receipt["removed_stage"], remaining_stages=stages)
         if proof.get("completed") == "reschedule":
             if "replaced_slot" in receipt:
                 proof["replaced_slot"] = receipt["replaced_slot"]
@@ -529,7 +535,17 @@ class _Calendar(CaptureTurn):
         if not reported:
             recovered = recovery_deliveries(self.db, self.receipt_origin, self.inbound)
             reported = recovered.get(self.receipt_origin) == "reported"
-        keys = ("completed", "visit", "slot", "cancelled", "status", "finish", "replaced_slot")
+        keys = (
+            "completed",
+            "visit",
+            "slot",
+            "cancelled",
+            "status",
+            "finish",
+            "replaced_slot",
+            "removed_stage",
+            "remaining_stages",
+        )
         return dict(
             **{key: proof[key] for key in keys if key in proof},
             delivery_confirmed=row[2] or reported,
@@ -819,9 +835,40 @@ class _Calendar(CaptureTurn):
             proof["search_limits"] = limits
         return self.keep(proof, entries, renew=True)
 
+    def _cancel_stage(self, target, service):
+        """Persist an exact subtraction and its two-sided receipt in this transaction."""
+        from .agenda_rules import window
+
+        removed = [i for i in target["items"] if i["service"] == service]
+        kept = [i for i in target["items"] if i["service"] != service]
+        if len(removed) != 1 or not kept:
+            return dict(kind="scope")
+        expected = dict(target, items=kept, version=target["version"] + 1, **window(kept))
+        (removed_stage,) = self._stages(removed)
+        remaining_stages = self._stages(kept)
+        saved = self.run(
+            op="cancel_stage", id=target["id"], version=target["version"], service=service
+        )
+        current = next((v for v in saved["visits"] if v["id"] == saved["result"]["id"]), None)
+        # The AI projection excludes staff history and notes on both sides.
+        # Comparing whole items also protects prices, durations and waiting periods.
+        if current != expected:
+            raise ValueError("receipt_scope")
+        self.view = saved
+        receipt = dict(
+            self.make_receipt(current, "cancel"),
+            removed_stage=removed_stage,
+            remaining_stages=remaining_stages,
+        )
+        proof = self.proof(receipt)
+        if proof.get("kind") != "receipt":
+            raise ValueError("receipt_scope")
+        return self.remember(proof, receipt=receipt)
+
     def commit(self, request, body):
         from . import crm52
 
+        partial = None
         if request._cancel:
             # Re-evaluate uniqueness under the write lock, including any new visits.
             today, authorized, reviewed, scope = request._cancel
@@ -843,11 +890,14 @@ class _Calendar(CaptureTurn):
                 or body != authorized
                 or request.visit != scope.visit
                 or len(targets) != 1
+                or not _bound(targets[0], self.customer)
                 or scope.target(self.visits()) != reviewed
             ):
                 return dict(kind="expired")
             entry = self._status_entry(targets[0], "cancel", None)
             request._selection = entry["public"]
+            if scope.partial:
+                partial = (targets[0], scope.services[0])
         elif (
             request.op in {"cancel", "confirm"}
             and request.offer is None
@@ -866,6 +916,7 @@ class _Calendar(CaptureTurn):
         option = move or entry["public"]
         if request._selection is not None and request._selection != option:
             return dict(kind="expired")
+        services = [partial[1]] if partial else [i["id"] for i in option["stages"]]
         if (
             request.subject != "self"
             or option.get("subject") == "other"
@@ -873,7 +924,7 @@ class _Calendar(CaptureTurn):
             or request.consent != body
             or request.condition is not None
             or request.op != option["action"]
-            or request.services != [i["id"] for i in option["stages"]]
+            or request.services != services
             or request.visit is not None
             and request.visit != option.get("visit")
         ):
@@ -942,6 +993,8 @@ class _Calendar(CaptureTurn):
             result = dict(kind="conflict")
         else:
             with crm52.agenda_write(self.db, self.inbound):
+                if partial:
+                    return self._cancel_stage(*partial)
                 result = self.accept(dict(cmd), None if self.customer else name)
         if not result:
             return dict(kind="identity_review")

@@ -5,6 +5,9 @@ from collections import Counter
 from datetime import date
 from unicodedata import normalize
 
+from . import slot_facts
+from .slot_facts import has_marker
+
 _CLOCK = re.compile(
     r"(?<!\d)(\d{1,2})\s*(?::\s*(\d{2})h?|h(?:oras?|s)?(?:\s*(\d{2})(?:min)?)?)(?!\w)",
     re.I,
@@ -31,6 +34,7 @@ _WEEKDAY = re.compile(
 )
 _WEEK = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
 _DATE_LABEL = re.compile(rf"{_WEEKDAY.pattern}|(?:\bdia\s+)?{_DATE.pattern}|{_DAY.pattern}", re.I)
+_ALTERNATIVES = {"ou", "alternativas", "opções"}
 _TOKEN = "[[vaga]]"
 _STEPS = "[[etapas]]"
 _TIME_ERROR = (
@@ -112,15 +116,6 @@ def _matches_visits(message, visits):
     return True
 
 
-def _join(values, word):
-    return ", ".join(values[:-1]) + f" {word} " + values[-1] if len(values) > 1 else values[0]
-
-
-def _format(hour):
-    h, m = hour.split(":")
-    return f"{int(h)}h{m if m != '00' else ''}"
-
-
 def _interval(message, times, start, finish):
     # Two real endpoints are not proof of two arrivals. Only accept the
     # mathematical range, never two free-standing clock literals.
@@ -192,6 +187,14 @@ def _arrival_scope(message, stages):
     return True
 
 
+def _professional_matches(suffix, stage):
+    if not re.match(r"\s+com\s+", suffix, re.I):
+        return True
+    companion = re.split(r"[,.;!?\n]", suffix, maxsplit=1)[0]
+    name = re.sub(r"^com (?:(?:a|o) )?", "", _words(companion))
+    return name and (_words(stage.get("professional") or "") + " ").startswith(name + " ")
+
+
 def _stage_detail(message, times, stages, start):
     """Match a complete visit with a distinct service label for every clock."""
     if len(times) < 2 or times[0] != start or times != [s.get("at") for s in stages]:
@@ -202,13 +205,8 @@ def _stage_detail(message, times, stages, start):
 
     clocks = list(_CLOCK.finditer(message))
     suffix = message[clocks[-1].end() :]
-    if re.match(r"\s+com\s+", suffix, re.I):
-        companion = re.split(r"[,.;!?\n]", suffix, maxsplit=1)[0]
-        name = re.sub(r"^com (?:(?:a|o) )?", "", _words(companion))
-        if not name or not (_words(stages[-1].get("professional") or "") + " ").startswith(
-            name + " "
-        ):
-            return False
+    if not _professional_matches(suffix, stages[-1]):
+        return False
     bounds = [0, *(m.end() for m in clocks)]
     ends = [*(m.start() for m in clocks), len(message)]
     fragments = [_words(message[a:b]) for a, b in zip(bounds, ends, strict=True)]
@@ -270,8 +268,7 @@ def _stage_detail(message, times, stages, start):
         return False
     middle = message[clocks[0].end() : clocks[1].start()]
     pair = re.split(r"[;.,\n–—]", middle, maxsplit=1)
-    alternatives = {"ou", "alternativas", "opções"}
-    if len(pair) != 2 or any(alternatives.intersection(part.split()) for part in fragments):
+    if len(pair) != 2 or any(_ALTERNATIVES.intersection(part.split()) for part in fragments):
         return False
     left, right = map(_words, pair)
     left = re.sub(r"^(?:(?:começa|começam|fica|ficam|será|serão) )?(?:(?:o|a|os|as) )?", "", left)
@@ -283,21 +280,117 @@ def _stage_detail(message, times, stages, start):
     )
 
 
-def confirmation_error(message, option, result=None, *, visits=()):
+def _original(option, result, visits):
+    """A receipt supersedes the owner's pre-write snapshot, even when incomplete."""
+    if option.get("action") != "reschedule" or option.get("subject") == "other":
+        return {}
+    if result:
+        if result.get("completed", "reschedule") != "reschedule":
+            return {}
+        return result.get("replaced_slot") or {}
+    matches = [v for v in visits if option.get("visit") and v.get("id") == option["visit"]]
+    if len(matches) != 1 or not matches[0].get("day") or not matches[0].get("stages"):
+        return {}
+    old = matches[0]
+    for field in ("id", "staff"):
+        before = [s.get(field) for s in old["stages"]]
+        after = [s.get(field) for s in option.get("stages", ())]
+        if after and all(before) and all(after) and before != after:
+            return {}
+    return dict(day=old["day"], start=old["stages"][0].get("at"))
+
+
+def _render(
+    message,
+    slots,
+    *,
+    original,
+    limits=None,
+    offer=False,
+    require_arrival=False,
+    partial=False,
+    structured_stages=False,
+):
+    """Bind one calendar assertion and verify the complete, visible result."""
+    normalized = normalize("NFKC", message)
+    literal = _times(normalized)
+    stages = slots[0].get("stages", [])
+    if literal:
+        # Only the previous structured fallback explicitly allows the arrival
+        # to be repeated before the complete, selected itinerary.
+        intro, token, rest = normalized.partition(_STEPS)
+        if not (
+            structured_stages
+            and token
+            and not has_marker(intro + rest)
+            and stages
+            and literal == _times(intro) == [stages[0].get("at")]
+            and _arrival_scope(intro, stages)
+        ):
+            return message, _TIME_ERROR
+    if _ambiguous(normalized, slots[0].get("day")):
+        return message, _DATE_ERROR
+    rendered = slot_facts.expand(
+        message,
+        slots,
+        original=original,
+        limits=limits or {},
+        offer=offer,
+        require_arrival=require_arrival,
+        partial=partial,
+    )
+    if not rendered:
+        return message, _TIME_ERROR
+    expanded, evidence = rendered
+    visible = normalize("NFKC", expanded)
+    expected = [*literal, *(t for t, _ in evidence)]
+    if has_marker(visible) or _times(visible) != expected or _ambiguous(visible, None):
+        return expanded, _TIME_ERROR
+    if "[[anterior]]" in message:
+        for clause, (_, day) in zip(_clock_clauses(visible), evidence, strict=True):
+            if _ambiguous(clause, day):
+                return expanded, _DATE_ERROR
+    elif _ambiguous(visible, slots[0].get("day")):
+        return expanded, _DATE_ERROR
+    # Separate clocks must not suggest a choice between parts of one visit.
+    between = message[message.index("[[") : message.rindex("]]")]
+    if len(evidence) > 1 and _ALTERNATIVES.intersection(_words(between).split()):
+        return expanded, _SCOPE_ERROR
+    for token in ("[[inicio]]", "[[anterior]]", _TOKEN):
+        if token not in message:
+            continue
+        start = original["start"] if token == "[[anterior]]" else stages[0]["at"]
+        if not _arrival_scope(normalized.replace(token, start), stages):
+            return expanded, _SCOPE_ERROR
+    for index, stage in enumerate(stages, 1):
+        token = _STEPS if _STEPS in normalized and index == len(stages) else f"[[etapa:{index}]]"
+        _, found, suffix = normalized.partition(token)
+        if found and not _professional_matches(suffix.partition("[[")[0].rstrip(), stage):
+            return expanded, _SCOPE_ERROR
+    return expanded, None
+
+
+def bind_confirmation(message, option, result=None, *, visits=()):
+    """Return the pre-write or receipt message to review, never an unbound reference."""
+    if has_marker(message):
+        return _render(message, [option], original=_original(option, result, visits))
+    return message, confirmation_error(message, option, result, visits=visits)
+
+
+def confirmation_error(message, option, result=None, *, visits=(), authored=None):
     """Pre-write confirmation, or post-write report of the same transaction."""
+    if authored and has_marker(authored):
+        # Rebuild from the independent review's source. Never infer a role
+        # from a matching number in the already rendered customer message.
+        bound, error = bind_confirmation(authored, option, result, visits=visits)
+        return error or (_TIME_ERROR if bound != message else None)
     message = normalize("NFKC", message)
-    if _TOKEN in message or _STEPS in message:
+    if has_marker(message):
         return _DATE_ERROR
     times = _times(message)
     stages = option.get("stages", [])
     start = option.get("arrival") or (stages and stages[0].get("at"))
-    old = (result or {}).get("replaced_slot") or {}
-    if not result and option.get("action") == "reschedule" and option.get("visit"):
-        # Conditional wording precedes the receipt. Only the exact, versioned
-        # source in this owner's calendar can support the original start.
-        matches = [v for v in visits if v.get("id") == option["visit"]]
-        if len(matches) == 1 and matches[0].get("day") and matches[0].get("stages"):
-            old = dict(day=matches[0]["day"], start=matches[0]["stages"][0]["at"])
+    old = _original(option, result, visits)
     if option.get("action") == "reschedule" and times == [old.get("start"), start]:
         origin, destination = _clock_clauses(message)
         if _ambiguous(origin, old.get("day")) or _ambiguous(destination, option.get("day")):
@@ -316,6 +409,35 @@ def confirmation_error(message, option, result=None, *, visits=()):
     return "A hora comunicada não confere com a visita escolhida."
 
 
+def _receipt(last):
+    slot = last.get("slot") or {}
+    items = last.get("remaining_stages") or slot.get("stages", ())
+    stages = [dict(stage, at=slot_facts.clock(stage.get("at"))) for stage in items]
+    return dict(slot, stages=stages, finish=last.get("finish"), action=last.get("completed"))
+
+
+def _bind_report(message, shown, result, agenda):
+    """An explicit check, a live receipt, or a single visit. Never guess among visits."""
+    kind = result.get("kind")
+    if kind == "check":
+        options = result.get("options") or []
+        if len(options) == 1 and shown == [options[0]["id"]]:
+            return bind_confirmation(message, options[0])
+    elif not shown:
+        if kind == "receipt":
+            return bind_confirmation(message, _receipt(result), result)
+        if not result or kind == "list":
+            visits = (result or agenda).get("visits") or []
+            last = None if result else agenda.get("last_operation")
+            if last and ("[[anterior]]" in message or last.get("receipt_reported") is False):
+                return bind_confirmation(message, _receipt(last), last)
+            if len(visits) == 1:
+                return bind_confirmation(message, visits[0])
+            if last and not visits:
+                return bind_confirmation(message, _receipt(last), last)
+    return message, _TIME_ERROR
+
+
 def bind(message, shown, data, *, structured_stages=False):
     """Return exactly the text to audit and a non-overridable problem, if any."""
     result = data.get("result")
@@ -328,12 +450,12 @@ def bind(message, shown, data, *, structured_stages=False):
     pool = {o["id"]: o for o in options if o.get("action") in ("book", "reschedule")}
     normalized = normalize("NFKC", message)
     times = _times(normalized)
-    markers = message.count(_TOKEN) + message.count(_STEPS)
+    markers = has_marker(normalized)
     pending_name = (result or {}).get("kind") == "need_name"
     if not shown or not pool:
-        if markers or (
-            (fresh or pending_name) and pool and (times or _IMPRECISE.search(normalized))
-        ):
+        if markers or ((result or {}).get("kind") == "receipt" and result.get("slot")):
+            return _bind_report(message, shown, result or {}, data.get("agenda") or {})
+        if (fresh or pending_name) and pool and (times or _IMPRECISE.search(normalized)):
             return message, _TIME_ERROR
         return message, None
     if not set(shown) <= pool.keys() or len(set(shown)) != len(shown):
@@ -358,6 +480,9 @@ def bind(message, shown, data, *, structured_stages=False):
     stages = slots[0].get("stages", [])
     ids = [s["id"] for s in stages]
     starts = []
+    limits = (result or {}).get("search_limits") or {}
+    if any(job.get(k) and job[k] != value for k, value in limits.items()):
+        return message, _TIME_ERROR
     for slot in slots:
         parts = slot.get("stages", [])
         if (
@@ -369,6 +494,8 @@ def bind(message, shown, data, *, structured_stages=False):
             return message, _SCOPE_ERROR
         start = slot.get("arrival") or parts[0].get("at")
         if not start or parts[0].get("at") != start:
+            return message, _TIME_ERROR
+        if limits and not slot_facts.within_window(slot, limits):
             return message, _TIME_ERROR
         starts.append(start)
 
@@ -389,50 +516,31 @@ def bind(message, shown, data, *, structured_stages=False):
         # A spare placeholder after a complete sentence adds no slot when
         # the sole visit was already timed. Re-validate the entire visible
         # proposal before audit, including stage labels and service scope.
-        if markers == 1 and times and len(slots) == 1 and not partial:
+        if times and len(slots) == 1 and not partial:
             body, token, rest = message.partition(_TOKEN)
             if (
                 token
+                and not has_marker(body)
                 and not rest.strip()
                 and body[-1:].isspace()
                 and body.rstrip().endswith((".", "?", "!"))
             ):
                 return bind(body.rstrip(), shown, data)
-        if markers != 1 or (times and not (structured_stages and _STEPS in message)):
-            return message, _TIME_ERROR
-        names = [
-            s.get("service") or (data.get("service:" + s["id"]) or {}).get("name") for s in stages
+        first = slots[0]
+        named = [
+            dict(s, service=s.get("service") or (data.get("service:" + s["id"]) or {}).get("name"))
+            for s in stages
         ]
-        if _STEPS in message:
-            if len(slots) != 1 or not all(names) or partial:
-                return message, _SCOPE_ERROR
-            # Only the author's separate structured choice of stage detail
-            # permits an introduction that repeats the exact arrival.
-            if times:
-                intro = normalized.partition(_STEPS)[0]
-                if times != starts or _times(intro) != starts:
-                    return message, _TIME_ERROR
-                if not _arrival_scope(intro, stages):
-                    return message, _SCOPE_ERROR
-            detail = [f"{n} às {_format(s['at'])}" for n, s in zip(names, stages, strict=True)]
-            expanded = message.replace(_STEPS, _join(detail, "e"))
-            expected = [*times, *(s["at"] for s in stages)]
-        else:
-            literal = _join([_format(h) for h in starts], "ou")
-            if partial:
-                if not all(names) or _TOKEN not in message.splitlines():
-                    return message, _SCOPE_ERROR
-                literal += " só para " + _join(names, "e")
-            expanded = message.replace(_TOKEN, literal)
-            expected = starts
-        # Authored text next to a fragment can change the rendered time.
-        # Check every clock in the actual message, including the last stage.
-        visible = normalize("NFKC", expanded)
-        if _times(visible) != expected or _ambiguous(visible, slots[0].get("day")):
-            return expanded, _TIME_ERROR
-        if _TOKEN in message and not _arrival_scope(expanded, stages):
-            return expanded, _SCOPE_ERROR
-        return expanded, None
+        return _render(
+            message,
+            [dict(first, stages=named), *slots[1:]],
+            original=_original(first, None, (data.get("agenda") or {}).get("visits", ())),
+            limits=limits,
+            offer=True,
+            require_arrival=fresh or pending_name,
+            partial=partial,
+            structured_stages=structured_stages,
+        )
     if partial:
         return message, "A cotação e a vaga são diferentes. Use [[vaga]] em linha própria."
     if times == starts or (
@@ -481,31 +589,25 @@ def report_error(message, vote, evidence):
     result = evidence.get("result") or {}
     agenda = evidence.get("agenda") or {}
     source = result if result.get("kind") == "list" else agenda
+    authored = evidence.get("authored")
     if result.get("kind") == "receipt":
-        return None  # Same-turn writes have already checked their actual selection.
+        # Same-turn references were already bound to the selected offer or
+        # the receipt itself. A display-only receipt can omit service names.
+        return None
     if vote.get("booking_claim") and (last := agenda.get("last_operation")):
-        slot = last.get("slot") or {}
-        if slot.get("stages"):
-            start = _times(slot["stages"][0]["at"])
-            if start:
-                return confirmation_error(
-                    message,
-                    dict(
-                        slot,
-                        arrival=start[0],
-                        finish=last.get("finish"),
-                        action=last.get("completed"),
-                    ),
-                    last,
-                )
+        slot = _receipt(last)
+        if slot["stages"]:
+            return confirmation_error(message, slot, last, authored=authored)
     if source is agenda and not any(
         c["category"] in {"visit_status", "operation"} and "agenda" in c["references"]
-        for c in vote["claims"]
+        for c in vote.get("claims", ())
     ):
-        return None
+        return _TIME_ERROR if authored and has_marker(authored) else None
     visits = source.get("visits") or []
     if len(visits) == 1:
-        return confirmation_error(message, visits[0])
+        return confirmation_error(message, visits[0], authored=authored)
+    if authored and has_marker(authored):
+        return _TIME_ERROR
     if visits and not _matches_visits(normalize("NFKC", message), visits):
         return _TIME_ERROR
     return None

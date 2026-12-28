@@ -889,7 +889,7 @@ def _accessory_only(events, vote, proof, row):
     claims = vote.get("claims", [])
     source = "conditional" if proof.get("offer") and row.get("receipt_reported") else "result"
     allowed = {"operation", "visit_status"}
-    if proof.get("completed") == "cancel":
+    if proof.get("completed") == "cancel" and not proof.get("removed_stage"):
         allowed.add("no_booking")
     return (
         "preference" in kinds
@@ -1018,8 +1018,14 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
     if approved and any(named(e, row.get("verified_introduction")) for e in events):
         row["identity_reconciled"] = True
     proof = (row.get("evidence") or {}).get("agenda_proof") or {}
+    removed = proof.get("removed_stage")
+    review_returns = row.get("cancel_return_review", ())
+    if removed:
+        # Only the removed service and its family can be in doubt. A request
+        # for no further contact remains an independent protective restriction.
+        review_returns = set(review_returns) & {removed["id"], removed["id"].partition(":")[0]}
     booked = set()
-    if proof.get("completed") in ("book", "reschedule") and proof.get("saved"):
+    if (proof.get("completed") in ("book", "reschedule") or removed) and proof.get("saved"):
         booked = {
             k
             for (k,) in db.execute(
@@ -1038,13 +1044,17 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         approved=approved,
         contact=contact,
         booked=booked,
-        review_returns=row.get("cancel_return_review", ()),
+        review_returns=review_returns,
     )
     if complete and row["status"] == "review" and row.get("internal_question"):
         from . import team_review
 
         if team_review.independent(events, row):
-            question = team_review.scope(events, {"service:" + k: v for k, v in services.items()})
+            published = {"service:" + k: v for k, v in services.items()}
+            # This path runs only on the authenticated desk. Both votes must
+            # certify the same internal question, even when the reply is held.
+            published["capabilities"] = {"can_ask_reception": True}
+            question = team_review.scope(events, published)
             if question == row["internal_question"]:
                 outcome["consultation"] = team_review.ask(
                     db, batch, inbound, question, store.profile.version

@@ -94,6 +94,16 @@ class ChangeStatus(Operation):
     conversation: Ref | None = None
 
 
+class CancelStage(Operation):
+    """Internal reduction of a versioned visit. No replacement items are accepted."""
+
+    op: Literal["cancel_stage"]
+    id: Ref
+    version: int = Field(ge=1)
+    service: Ref
+    conversation: Ref
+
+
 class Interval(Form):
     start: Minute
     end: Duration

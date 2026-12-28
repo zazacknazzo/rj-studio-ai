@@ -541,6 +541,21 @@ class Book:
             dict(old, status=f.status), f"{STATUS[old['status']]} → {STATUS[f.status]}"
         )
 
+    def cancel_stage(self, f):
+        # Deleting one item never re-quotes, moves, confirms or reassigns the others.
+        allowed(self.ai and self.own_agenda)
+        old = self.previous(f)
+        removed = [i for i in old["items"] if i["service"] == f.service]
+        allowed(len(removed) == 1 and len(old["items"]) > 1)
+        items = [i for i in old["items"] if i["service"] != f.service]
+        visit = dict(old, items=items, **window(items))
+        item = removed[0]
+        return self.save_visit(
+            visit,
+            f"Cancelada apenas a etapa {item['name']} das {clock(item['start'])}"
+            f" · Visita mantida em {span_label(visit)}",
+        )
+
     def openings(self, f):
         staff = self.state["staff"]
         requested = f.staff if f.staff is not None else [k for k in staff if self.can(k, "write")]
@@ -676,7 +691,7 @@ class Book:
         # The idempotency key refers to a past command, not a permanent access grant.
         if self.manager:
             return
-        if f.op in {"visit", "status"}:
+        if f.op in {"visit", "status", "cancel_stage"}:
             visit = self.state["visits"].get(result["id"])
             allowed(visit and all(self.can(i["staff"], "write") for i in visit["items"]))
             if self.ai:
@@ -705,10 +720,14 @@ class Book:
 
     def apply(self, f):
         allowed(self.writable)
+        if f.op == "cancel_stage":
+            allowed(self.ai and self.own_agenda)
         if not self.own_agenda and f.op in {"visit", "status", "slots", "next", "block", "unblock"}:
             raise HTTPException(409, "Confirme a vaga na agenda oficial.")
         if self.ai:
-            allowed(f.op in {"customer", "slots", "visit", "status"} and f.conversation)
+            allowed(
+                f.op in {"customer", "slots", "visit", "status", "cancel_stage"} and f.conversation
+            )
         handlers = {
             "staff": self.staff,
             "grant": self.grant,
@@ -719,6 +738,7 @@ class Book:
             "unblock": self.unblock,
             "visit": self.visit,
             "status": self.status,
+            "cancel_stage": self.cancel_stage,
         }
         if f.op == "next":
             return self.openings(f)
@@ -754,7 +774,12 @@ def snapshot(store, member):
 def execute(store, member, payload, *, ai=False):
     allowed(ai == (member is None))
     try:
-        form = forms.parse(payload)
+        # Keep this internal command out of the public reception API.
+        form = (
+            forms.CancelStage.model_validate(payload)
+            if ai and isinstance(payload, dict) and payload.get("op") == "cancel_stage"
+            else forms.parse(payload)
+        )
         if "\\u0000" in canonical(payload):
             raise ValueError()
     except (ValueError, TypeError):

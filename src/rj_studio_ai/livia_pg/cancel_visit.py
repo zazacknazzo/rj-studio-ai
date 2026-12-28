@@ -1,23 +1,29 @@
 """An explicit, current order may identify a visit independently of a prior offer."""
 
+from copy import deepcopy
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 GUIDE = """
-cancel_scope é null salvo ordem atual, explícita e incondicional da titular
-para cancelar agora UMA visita inteira, identificada na própria entrada.
-Julgue a mensagem até o fim. Pergunta, hipótese, fala citada, parte da visita,
-troca, desistência da ordem ou dúvida não autorizam. A única visita na agenda
-não identifica o alvo. Copie separadamente em order e locator os trechos
-literais de customer que dão a ordem e identificam a visita. Em day, start e
-services só registre o que ela indicou para identificar essa visita (data local,
-chegada HH:MM, IDs dos serviços na ordem da visita). Omita o restante com
-null ou []. Em visit use o id da visita correspondente em agenda.visits."""
+cancel_scope exige ordem atual, explícita e incondicional da titular em customer.
+Julgue até o fim. Pergunta, hipótese, citação, troca, recuo ou dúvida pedem null.
+cancel_my_whole_visit_now cancela UMA visita inteira. cancel_my_stage_now
+retira só UMA etapa de visita composta e preserva todas as outras como estão,
+inclusive horários. Diferencie o alvo do que ela quer manter.
+Copie de customer em order a ordem e em locator o trecho que identifica o alvo.
+Em day e start use só data local e chegada HH:MM indicadas por ela, senão null.
+Em services use só IDs que ela identifica na fala. Para etapa, apenas o ID
+retirado. Para visita inteira, a composição se mencionada por ela, senão [].
+Em service_quotes copie de customer a expressão do serviço de cada ID, em
+ordem, ou [] sem IDs. Não complete coordenadas ou serviços pela ficha.
+Em visit use o id correspondente em agenda.visits. Uma visita única não
+basta para identificar o alvo. Se houver ambiguidade, esclareça."""
 
 AUTHOR = """
 Nesse caso use cancel com visit, offer=null, consent=customer, condition=null.
-Sem ordem específica use check_cancel para propor a ação, ou esclareça a dúvida."""
+Em agenda.services use [] ou só o ID a retirar no parcial. check_cancel propõe
+cancelar a visita inteira. Nunca o use para uma retirada parcial."""
 
 REVIEW = """
 Identifique por conta própria a visita e a autorização em customer e agenda,
@@ -43,17 +49,23 @@ def _arrival(value):
 
 class Scope(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
-    decision: Literal["cancel_my_whole_visit_now", "unclear"]
+    decision: Literal["cancel_my_whole_visit_now", "cancel_my_stage_now", "unclear"]
     order: str
     locator: str
     visit: str
     day: str | None
     start: Annotated[str | None, AfterValidator(_arrival)]
     services: list[str]
+    service_quotes: list[str] = Field(default_factory=list)
+
+    @property
+    def partial(self):
+        return self.decision == "cancel_my_stage_now"
 
     def target(self, visits):
         # Apply *only* the customer-supplied coordinates before checking the ID.
-        if not (self.day or self.start or self.services):
+        cited = set(self.services) if self.service_quotes else set()
+        if not (self.day or self.start or cited):
             return None
         matches = [
             v
@@ -61,21 +73,34 @@ class Scope(BaseModel):
             if v.get("stages")
             and self.day in (None, v["day"])
             and self.start in (None, v["stages"][0]["at"])
-            and set(self.services).issubset(s["id"] for s in v["stages"])
+            and cited.issubset(s["id"] for s in v["stages"])
         ]
         if len(matches) != 1 or matches[0]["id"] != self.visit:
             return None
-        # A partial service list can make two visits ambiguous, never select one.
-        if self.services and self.services != [s["id"] for s in matches[0]["stages"]]:
+        # Resolve against all visits before testing whether the operation is legal.
+        # A single-item visit or a duplicate service may itself be the intended target.
+        items = [s["id"] for s in matches[0]["stages"]]
+        if self.partial:
+            if len(self.services) != 1 or len(items) < 2 or items.count(self.services[0]) != 1:
+                return None
+        elif self.services and self.services != items:
             return None
         return matches[0]
 
     def grounded(self, body):
         order, locator = self.order.strip(), self.locator.strip()
+        if self.service_quotes:
+            if len(self.service_quotes) != len(self.services) or any(
+                q.strip() not in body or not any(c.isalpha() for c in q)
+                for q in self.service_quotes
+            ):
+                return False
+        elif self.partial:
+            return False
         # A quote of the full instruction may contain the visit locator.
         # That locator alone, even with punctuation, cannot evidence an order.
         return (
-            self.decision == "cancel_my_whole_visit_now"
+            self.decision != "unclear"
             and bool(locator)
             and order in body
             and locator in body
@@ -88,7 +113,11 @@ class Scope(BaseModel):
             update=dict(
                 day=self.day if self.day == other.day else None,
                 start=self.start if self.start == other.start else None,
-                services=self.services if self.services == other.services else [],
+                # A composition copied from the calendar is a constraint only.
+                # It must never resolve an ambiguity without two customer citations.
+                services=self.services
+                if self.service_quotes and other.service_quotes and self.services == other.services
+                else [],
             )
         )
 
@@ -108,11 +137,23 @@ def available(agenda):
 
 def extend(schema, payload, *, auditor=False):
     scope = Scope.model_json_schema()
+    scope["required"] = list(scope["properties"])
     for field in [scope, *scope["properties"].values()]:
         field.pop("title", None)
     field = {"anyOf": [scope, {"type": "null"}]}
     schema["properties"] = {"cancel_scope": field, **schema["properties"]}
     payload["instructions"] += GUIDE + (REVIEW if auditor else AUTHOR)
+
+
+def lookup(job, author, vote):
+    """A failed partial order cannot mint consent for cancelling the entire visit."""
+    scopes = (author, vote.get("cancel_scope"))
+    partial = any(
+        isinstance(s, dict) and s.get("decision") == "cancel_my_stage_now" for s in scopes
+    )
+    return job.model_copy(
+        update=dict(op="check_cancel", consent=None, visit=None if partial else job.visit)
+    )
 
 
 def authorize(plan, agenda, body, author, vote):
@@ -128,7 +169,6 @@ def authorize(plan, agenda, body, author, vote):
         and vote.get("identity_confirmed") is True
         and any(
             e.kind == "introduction"
-            and e.value_source in plan.refs
             and e.value_source not in (None, "customer")
             and e.value == job.name
             and {e.value_source, "identity_reference"}.intersection(vote["references"])
@@ -144,7 +184,7 @@ def authorize(plan, agenda, body, author, vote):
         or (job.name is not None and not named_holder)
         or job.consent != body
         or ("customer" not in plan.refs and not named_holder)
-        or not vote["approved"]
+        or not all(vote.get(k) is True for k in ("approved", "authorized", "coherent"))
         or not {"customer", "agenda"}.issubset(vote["references"])
         or any(
             e.subject != "self" or e.condition is not None or e.kind in {"uncertain", "replace"}
@@ -163,6 +203,7 @@ def authorize(plan, agenda, body, author, vote):
     if (
         not first.grounded(body)
         or not second.grounded(body)
+        or first.decision != second.decision
         or job.visit != first.visit
         or not (target := first.target(visits))
         or second.target(visits) != target
@@ -171,11 +212,11 @@ def authorize(plan, agenda, body, author, vote):
         or arrival not in (None, target["stages"][0]["at"])
     ):
         return False
-    services = [s["id"] for s in target["stages"]]
+    services = shared.services if shared.partial else [s["id"] for s in target["stages"]]
     if job.services and job.services != services:
         return False
-    job.services, job.start = services, arrival
+    job.services, job.start = list(services), arrival
     # The lock rechecks the least restrictive scope. Neither reading can
     # disambiguate a competing visit with a coordinate supplied by it alone.
-    job._cancel = (agenda["today"], body, target, shared)
+    job._cancel = (agenda["today"], body, deepcopy(target), shared)
     return True
