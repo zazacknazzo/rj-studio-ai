@@ -415,12 +415,17 @@ do dia. Não conclua que não há horários anteriores ou posteriores à amostra
         guide += """
 search_limits restringe o resultado. Uma busca com earliest não verificou
 chegadas anteriores. Só há evidência para o intervalo pesquisado."""
+    if name == "audit52" and (data.get("result") or {}).get("kind") == "options":
+        guide += """
+result.options acabou de ser consultado. Só agenda.offers prova uma oferta
+anterior entregue. Sem oferta vigente, pesquisar a vaga pedida é o passo
+necessário mesmo quando a cliente quer fechar. Ainda não cabe gravar."""
     if name == "answer52" and (data.get("result") or {}).get("kind") == "options":
         guide += """
-Para quem perguntou quais horários tem, a resposta é o dia e os horários de
-início (arrival). Exemplo fictício de ritmo: “Sexta tenho às 9h, 10h ou 11h.
-Qual fica melhor pra você?” Crie a sua frase com as vagas reais, sem transformar
-opções pontuais em intervalo livre. A consulta não reserva.
+Apresente o dia e os inícios (arrival) naturalmente, sem transformar opções
+pontuais em intervalo livre. A consulta não reserva. Se a vaga que ela quer
+só apareceu agora, proponha esse encaixe para aceite. O resultado de uma
+busca não é uma falha de agendamento.
 Guarde etapas e preços para quando forem pedidos. finish é interno. Só use
 esse valor na fala se ela perguntar a que horas termina e, nesse caso, use
 a previsão da opção exata que ela escolheu ou quer comparar.
@@ -1729,10 +1734,33 @@ def price_error(proposal, prices, refs, vote, evidence):
     return None
 
 
+def _catalog_id(key, context):
+    """Accept a publication key only where the author selected a service ID."""
+    if key is None or not key.startswith("service:"):
+        return key
+    code = key.removeprefix("service:")
+    if ":" in code:
+        raise ValueError("invalid_service")
+    matches = crm52._matches(code, context) if key in context else []
+    # A service literally named by the ID "service" can have a qualified
+    # variant whose full ID is identical to another item's publication key.
+    if "service:service" in context and key in crm52._matches(key, context):
+        if code in matches:
+            raise ValueError("ambiguous_service")
+        return key
+    if len(matches) > 1:
+        raise ValueError("ambiguous_service")
+    if matches != [code]:
+        raise ValueError("invalid_service")
+    return code
+
+
 def bind_selection(plan, context, message):
     """Expand only references deliberately selected by the author. Never infer consent."""
     from .crm_values import scalar
 
+    for event in plan.events:
+        event.service = _catalog_id(event.service, context)
     plan.events = crm52.canonicalize(plan.events, context)
     fields = {f["id"]: f for f in context.get("care_context", {}).get("fields", [])}
     for event in plan.events:
@@ -1747,7 +1775,7 @@ def bind_selection(plan, context, message):
             if key in choices:
                 result.extend(choices[key])
             else:
-                result.append(crm52.canonical_id(key, context))
+                result.append(crm52.canonical_id(_catalog_id(key, context), context))
         if len(result) > 32:
             raise ValueError("composition_limit")
         return result
@@ -2767,6 +2795,10 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             else:
                 repaired = repair_type.model_validate_json(raw)
             if isinstance(repaired, Recalculation) and repaired.revised_groups:
+                repaired.revised_groups = [
+                    [_catalog_id(key, context) for key in group]
+                    for group in repaired.revised_groups
+                ]
                 row["recalculation"] = repaired.revised_groups
                 prices = calculate(repaired.revised_groups, context)
                 data["prices"] = prices

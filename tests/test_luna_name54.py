@@ -234,7 +234,10 @@ def test_a_real_declaration_in_the_pending_message_still_needs_an_identity_vote(
 
 @pytest.mark.skipif(not LOCAL, reason="disposable PostgreSQL and local Worker only")
 @pytest.mark.parametrize("salon", ["owner"], indirect=True)
-def test_interrupted_booking_on_signed_channel_is_applied_once(salon, tmp_path, monkeypatch):
+@pytest.mark.parametrize("qualified", [False, True])
+def test_interrupted_booking_on_signed_channel_is_applied_once(
+    salon, tmp_path, monkeypatch, qualified
+):
     from inbox_lab import login
     from test_agenda52 import request
     from test_luna_owner54 import setup
@@ -254,11 +257,14 @@ def test_interrupted_booking_on_signed_channel_is_applied_once(salon, tmp_path, 
     offered = "Tenho às 10h, quer reservar?"
     choice, repeat = "Quero, pode marcar!", "Isso, às dez."
     confirmed = "Ficou marcado pra terça às 10h!"
-    job = request("slots", services=["s25", "s81"], day=day, start="10:00")
+    ids = ["s25", "s81"]
+    supplied = [f"service:{key}" for key in ids] if qualified else ids
+    events = [event("query", key) for key in supplied] if qualified else []
+    job = request("slots", services=supplied, day=day, start="10:00")
     del job["name"]
     intro = dict(value=NAME, value_source="customer")
     lab.answers = [
-        ("reading52", reading(agenda=job, introduction=intro)),
+        ("reading52", reading(agenda=job, introduction=intro, events=events)),
         ("audit52", vote("customer", "agenda")),
     ]
     infer = lab.model.infer
@@ -268,7 +274,10 @@ def test_interrupted_booking_on_signed_channel_is_applied_once(salon, tmp_path, 
     def programmed(wire, remaining_budget):
         nonlocal offer
         if len(lab.calls) == 2:
-            (offer,) = data(wire)["result"]["options"]
+            result = data(wire)["result"]
+            assert result["kind"] == "options"
+            (offer,) = result["options"]
+            assert [stage["id"] for stage in offer["stages"]] == ids
             lab.answers.extend(
                 [
                     ("answer52", dict(message=offered, shown=[offer["id"]])),
@@ -285,6 +294,11 @@ def test_interrupted_booking_on_signed_channel_is_applied_once(salon, tmp_path, 
     drain(lab, 1)
     (initial,) = api("state")["queue"]["crm"]["customers"]
     assert initial["provisional"] and initial["name"] == NAME
+    if qualified:
+        assert sorted(lead["service"] for lead in initial["leads"]) == ids
+        reviewed = data(lab.calls[1])["reading"]
+        assert reviewed["agenda"]["services"] == ids
+        assert [e["service"] for e in reviewed["events"] if e["kind"] == "query"] == ids
     job = request("book", services=[], offer=offer["id"], consent="customer")
     del job["name"]
     lab.answers = [
