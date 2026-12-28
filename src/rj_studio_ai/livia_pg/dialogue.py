@@ -118,6 +118,7 @@ Decision = Literal["customer_decision", "end_interest", "selection_only", "unsup
 
 
 class Verdict(Record):
+    visit_review: dict[str, str] | None = None
     status_question: Literal["ask_cancel", "ask_confirm", "reported", "other"] | None = None
     decisions: dict[str, Decision] | None = None
     sequence_review: dict[str, Literal["consistent", "conflict", "unclear"]] | None = None
@@ -374,6 +375,14 @@ def _visit_reply(data):
     agenda = data.get("agenda") or {}
     offers = agenda.get("offers") or []
     return len(offers) == 1 and _multi_visit(offers[0]) and not agenda.get("pending_name")
+
+
+def _review_visit(data):
+    return (
+        data.get("phase") in {"plan", "conditional"}
+        and ((data.get("reading") or {}).get("agenda") or {}).get("op") in {"book", "reschedule"}
+        and _visit_reply(data)
+    )
 
 
 def wire(name, model, guide, data, turns=()):
@@ -805,6 +814,30 @@ objection (preço daquele item), customer_decision exige decisão dela nesse esc
 Use unsupported sem respaldo, unclear em dúvida. Vete o efeito indevido."""
         else:
             schema["properties"].pop("decisions")
+        if _review_visit(data):
+            # Separate assessment, before individual messages. The auditor
+            # receives the actual conversation, never the author's classification.
+            fields = {
+                "original_request": ["ordered_visit", "other_arrangement", "unspecified"],
+                "time_scope": ["whole_visit", "specific_stage", "not_mentioned", "unclear"],
+                "decision": ["accepts", "changes", "undecided", "other"],
+            }
+            schema["properties"]["visit_review"] = {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {k: {"type": "string", "enum": v} for k, v in fields.items()},
+                "required": list(fields),
+            }
+            payload["instructions"] += """
+Em visit_review avalie primeiro a visita como foi negociada. Identifique o
+pedido original e a que se refere a hora na resposta à oferta. Para a visita
+inteira compare com arrival. Compare com stages quando a cliente fixou o início
+de uma etapa específica. Aceitar todos os serviços no horário de chegada
+preserva a sequência solicitada. A diferença entre a chegada e um início
+interno não é divergência. Aceite só com autorização para a opção inteira.
+Se ela alterou o combinado ou a autorização é incerta, vete."""
+        else:
+            schema["properties"].pop("visit_review")
         sequence = (data.get("agenda") or {}).get("unanswered")
         if (
             sequence
@@ -1046,6 +1079,15 @@ def _current_introduction(data):
         and e.get("value_source") in (None, "customer")
         and crm52.contains_name(data.get("customer", ""), e.get("value"))
         for e in (data.get("reading") or {}).get("events", [])
+    )
+
+
+def reviewed_visit(vote):
+    review = vote.get("visit_review") or {}
+    return (
+        review.get("original_request") in {"ordered_visit", "other_arrangement", "unspecified"}
+        and review.get("time_scope") in {"whole_visit", "specific_stage", "not_mentioned"}
+        and review.get("decision") == "accepts"
     )
 
 
@@ -2698,7 +2740,13 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             if blocked_question and stage == "reaudit":
                 row.update(status="review", validation="consultation_denied", effects_denied=True)
                 break
+            # Older recorded pairs lack both visit-level fields. A new
+            # classification can veto a write but can never authorize one.
             incomplete = bool(
+                _review_visit(audit_data)
+                and ("visit_reply" in row or vote.get("visit_review") is not None)
+                and not reviewed_visit(vote)
+            ) or bool(
                 planning
                 and write
                 and unanswered

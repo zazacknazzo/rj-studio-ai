@@ -13,6 +13,7 @@ FIRST = "Pode marcar os dois pra mim."
 ECHO = "Isso, confirmo os dois às 14h."
 BOOKED = "Reservei a coloração e o design para as 14h."
 CHECK = "Vou conferir antes de confirmar."
+APPROVAL = dict(original_request="ordered_visit", time_scope="whole_visit", decision="accepts")
 
 
 @pytest.mark.parametrize(
@@ -104,7 +105,16 @@ class Desk(agenda52._Calendar):
         )
 
 
-def attempt(monkeypatch, *, message=ECHO, choice=None, sequence=None, shown=True, reply="accepts"):
+def attempt(
+    monkeypatch,
+    *,
+    message=ECHO,
+    choice=None,
+    sequence=None,
+    shown=True,
+    reply="accepts",
+    assessment=APPROVAL,
+):
     monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
     now = datetime.now(UTC) - timedelta(seconds=30)
     desk = Desk(message, now, shown)
@@ -116,6 +126,8 @@ def attempt(monkeypatch, *, message=ECHO, choice=None, sequence=None, shown=True
         booking_claim="book" if shown else None,
         sequence_review=sequence or dict(h2="consistent", customer="consistent"),
     )
+    if assessment is not None and shown:
+        review["visit_review"] = assessment
     job = request("book", services=[], offer="one", consent="customer") | (choice or {})
     row, calls = run(
         reading(
@@ -138,11 +150,36 @@ def attempt(monkeypatch, *, message=ECHO, choice=None, sequence=None, shown=True
         assert list(calls) == ["generation"]
         return desk.view["visits"], row, None
     audit = data(calls["audit"])
+    assert "visit_reply" not in audit and "visit_reply" not in audit["reading"]
+    if shown and not choice:
+        schema = calls["audit"]["text"]["format"]["schema"]
+        assert (
+            list(schema["properties"])[0] == "visit_review"
+            and "sequence_review" in schema["required"]
+        )
+        assert schema["properties"]["visit_review"]["required"] == list(APPROVAL)
     for stage in ("generation", "audit"):
         assert (agenda52.VISIT_SCOPE in calls[stage]["instructions"]) is shown
     assert audit["agenda"]["unanswered"] == ["h2"]
     assert audit["h2"]["content"] == FIRST and audit["customer"] == message
     return desk.view["visits"], row, audit
+
+
+@pytest.mark.parametrize(
+    "assessment",
+    [
+        None,
+        {},
+        {"decision": "accepts"},
+        APPROVAL | {"time_scope": "unclear"},
+        APPROVAL | {"decision": "changes"},
+        APPROVAL | {"decision": "undecided"},
+        APPROVAL | {"decision": "other"},
+    ],
+)
+def test_each_review_must_independently_support_the_visit(monkeypatch, assessment):
+    visits, row, _ = attempt(monkeypatch, assessment=assessment)
+    assert not visits and row["effects_denied"] and not row.get("receipt_reported")
 
 
 @pytest.mark.parametrize("reply", ["changes", "undecided", "other"])
