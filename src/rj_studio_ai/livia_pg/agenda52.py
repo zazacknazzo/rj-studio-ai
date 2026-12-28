@@ -89,7 +89,9 @@ Preferência ou consulta não basta. Só recibo comprova execução. IDs são pr
 VISIT_GUIDE = """
 visits mostra o estado atual, sem provar autoria. Para remarcar, slots com visit=id.
 Para cancelar ou registrar presença use check_cancel ou check_confirm com visit.
-A consulta preserva a visita. Uma opção já entregue e autorizada dispensa nova busca."""
+Separe o pedido de cancelar da intenção de marcar outra data mais tarde.
+A consulta preserva a visita. Só o aceite da proposta entregue permite executar
+a ação. Se a opção entregue já foi aceita, conclua sem nova busca."""
 
 OFFER_GUIDE = """
 offers contém opções vigentes. last_shown e prior_display ajudam a identificar

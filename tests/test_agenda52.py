@@ -132,6 +132,8 @@ def exchange(monkeypatch):
                 issue=None if accepted else "Sem autorização atual",
                 references=[k for k in ["customer", "result", "agenda", "prices"] if data.get(k)],
             )
+            if "status_question" in wire["text"]["format"]["schema"]["properties"]:
+                answer["status_question"] = "ask_" + data["result"]["options"][0]["action"]
         return self.response(json.dumps(answer))
 
     monkeypatch.setattr(Simulator, "exchange", script)

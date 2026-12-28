@@ -118,6 +118,7 @@ Decision = Literal["customer_decision", "end_interest", "selection_only", "unsup
 
 
 class Verdict(Record):
+    status_question: Literal["ask_cancel", "ask_confirm", "reported", "other"] | None = None
     decisions: dict[str, Decision] | None = None
     sequence_review: dict[str, Literal["consistent", "conflict", "unclear"]] | None = None
     booking_claim: Literal["book", "cancel", "reschedule", "confirm"] | None = None
@@ -237,7 +238,7 @@ CONTINUE = """Você é Lívia. O primeiro JSON é privado e as demais entradas s
 Em message responda à cliente com base no resultado real. reading é sua leitura
 anterior. Não exponha o plano, sistemas ou revisões. Só receipt confirma a operação
 na agenda própria. Consultar horários dispensa nome. Para fechar peça só o dado
-que ainda falta. Não repita operações ou pedidos já autorizados.
+que ainda falta. Não repita uma operação que já tem recibo.
 intake é um pedido de conferência humana. callback e field_updates são registros
 junto da fala. Não garanta contato. Um cálculo não exige citar preço. Para valores
 use apenas cálculos comprovados. Respeite limites declarados e não atribua filtros
@@ -402,10 +403,9 @@ replaced_slot indica de onde a mesma visita foi transferida. O horário anterior
 para ela. Não houve cancelamento separado. A visita permanece ativa."""
     if (data.get("result") or {}).get("kind") == "check":
         guide += """
-check identifica a visita e a ação disponível, sem alterar nada. A própria
-recepção virtual pode concluir a ação após o aceite desta opção pela titular.
-Não há encaminhamento para a equipe. Deixe clara a ação e qual é a visita no diálogo.
-Inclua o ID da opção em shown na resposta que a oferece."""
+check é uma proposta pendente. A visita continua como estava. A mensagem
+anterior motivou a consulta. A cliente ainda precisa aceitar esta opção
+específica para que a Lívia possa executá-la. Não anuncie a conclusão."""
     if (data.get("result") or {}).get("exhaustive_day") is False:
         guide += """
 A busca mostra uma amostra. exact informa se encontrou a chegada solicitada
@@ -620,6 +620,18 @@ Uma pergunta sobre o que a empresa faz não é ordem para acionar a equipe. Auto
 não permite alegar que alguém já a recebeu, examinou ou respondeu."""
         else:
             schema["properties"].pop("consultation_authorized")
+        if data.get("phase") == "reply" and (data.get("result") or {}).get("kind") == "check":
+            schema["properties"]["status_question"] = {
+                "type": "string",
+                "enum": ["ask_cancel", "ask_confirm", "reported", "other"],
+            }
+            payload["instructions"] += """
+Julgue a fala independentemente da intenção. Em status_question indique se
+pede autorização para cancelar (ask_cancel) ou registrar presença (ask_confirm)
+na visita de result. Se disser que já ocorreu, use reported e vete. Nos demais
+casos use other. Para aprovar, exija a pergunta sobre a ação certa e cite result."""
+        else:
+            schema["properties"].pop("status_question")
         if data.get("phase") in {"reply", "conditional"}:
             schema["properties"]["booking_claim"].pop("default", None)
             schema["properties"]["unverified_money"].pop("default", None)
@@ -905,7 +917,21 @@ a ficha. O servidor confere os novos valores antes de qualquer entrega."""
         result = data.get("result")
         if (result and result.get("kind") == "options") or (result is None and choices):
             payload["instructions"] += "\n" + SLOT_STYLE
-        if choices:
+        if name == "answer52" and (result or {}).get("kind") == "check" and len(choices) == 1:
+            # Only an explicitly offered action can be accepted in a subsequent turn.
+            fields = schema["properties"]
+            fields["shown"].update(minItems=1, maxItems=1)
+            fields["shown"]["items"]["enum"] = choices
+            fields["message"] = fields.pop("message")
+            fields["message"]["description"] = (
+                "Pergunta breve à titular para autorizar a ação de result nesta visita."
+            )
+            schema["required"] = list(fields)
+            payload["instructions"] += """
+Em shown selecione o ID da proposta. Em message peça o aceite da titular
+para a ação exata, identificando a visita pelo contexto. Preserve a decisão
+dela sobre remarcar ou deixar para depois. IDs são privados."""
+        elif choices:
             payload["instructions"] += (
                 "\nEm shown, inclua todos e somente os IDs das opções que você "
                 "menciona na resposta, inclusive ao retomar uma oferta. "
@@ -972,6 +998,25 @@ def operational_error(vote, data):
     prior = (data.get("agenda") or {}).get("offers", [])
     shown = data["proposal"]["shown"]
     selected = data.get("conditional")
+    if result.get("kind") == "check":
+        options = result.get("options") or []
+        if len(options) != 1 or result.get("requires_acceptance") is not True:
+            return "Falta uma ação identificada para aceite."
+        option = options[0]
+        if (
+            option.get("action") not in {"cancel", "confirm"}
+            or shown != [option["id"]]
+            or vote.get("status_question") != "ask_" + option["action"]
+            or vote.get("booking_claim")
+            or "result" not in vote.get("references", [])
+            or any(
+                c["category"] == "operation" and {"result", "agenda"}.intersection(c["references"])
+                for c in vote["claims"]
+            )
+        ):
+            return "Ainda falta o aceite da titular para essa ação na visita consultada."
+        if error := slot_proof.confirmation_error(data["proposal"]["message"], option):
+            return error
     if selected and vote.get("booking_claim") != selected["action"]:
         return "Confira a ação comunicada para a opção escolhida."
     effect = (
