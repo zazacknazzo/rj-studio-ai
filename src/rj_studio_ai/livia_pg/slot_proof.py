@@ -85,7 +85,7 @@ def _interval(message, times, start, finish):
 
 
 def _stage_detail(message, times, stages, start):
-    """Match a complete visit, with a service label on the same side of each clock."""
+    """Match a complete visit with a distinct service label for every clock."""
     if len(times) < 2 or times[0] != start or times != [s.get("at") for s in stages]:
         return False
 
@@ -111,7 +111,7 @@ def _stage_detail(message, times, stages, start):
 
     # A whole label or its unique short form must end at a label boundary.
     # Matching the head anywhere also accepted another variant or added service.
-    def labels_in(part):
+    def labels_in(part, before_clock):
         found = set()
         for label, short in aliases.items():
             padded = f" {part} "
@@ -122,6 +122,16 @@ def _stage_detail(message, times, stages, start):
             # Only the label boundary in the authored time statement is checked.
             # A qualifier is part of the name, never evidence for the short form.
             tail = after.split()
+            # A complete temporal link between the name and its clock is not
+            # a catalogue qualifier. Do not accept a bare preposition or any
+            # extra words (a different variant, an added service, etc.).
+            if (
+                before_clock
+                and tail
+                and tail[-1] in {"às", "as", "à", "a"}
+                and " ".join(tail[:-1]) in {"em seguida", "na sequência", "logo depois", "depois"}
+            ):
+                tail = tail[-1:]
             if tail and tail[0] not in {
                 "às",
                 "as",
@@ -139,9 +149,28 @@ def _stage_detail(message, times, stages, start):
             found.add(label)
         return found
 
-    mentions = [labels_in(part) for part in fragments]
+    mentions = [labels_in(part, i < len(clocks)) for i, part in enumerate(fragments)]
     expected = [{label} for label in labels]
-    return mentions == [*expected, set()] or mentions == [set(), *expected]
+    if mentions == [*expected, set()] or mentions == [set(), *expected]:
+        return True
+
+    # Clock A, label A; label B, clock B. Require a punctuation boundary
+    # and consume both complete labels, without skipping any qualifiers.
+    if len(clocks) != 2 or mentions[0] != set() or mentions[-1] != set():
+        return False
+    middle = message[clocks[0].end() : clocks[1].start()]
+    pair = re.split(r"[;.,\n–—]", middle, maxsplit=1)
+    alternatives = {"ou", "alternativas", "opções"}
+    if len(pair) != 2 or any(alternatives.intersection(part.split()) for part in fragments):
+        return False
+    left, right = map(words, pair)
+    left = re.sub(r"^(?:(?:começa|começam|fica|ficam|será|serão) )?(?:(?:o|a|os|as) )?", "", left)
+    right = re.sub(r"^(?:e )?(?:(?:o|a|os|as) )?", "", right)
+    right = re.sub(r" (?:às|as|à|a)$", "", right)
+    right = re.sub(r" (?:começa|começam|fica|ficam|será|serão)$", "", right)
+    return all(
+        name in {label, aliases[label]} for name, label in zip((left, right), labels, strict=True)
+    )
 
 
 def confirmation_error(message, option, result=None):

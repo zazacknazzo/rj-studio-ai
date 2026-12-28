@@ -95,13 +95,13 @@ A consulta preserva a visita. Só o aceite da proposta entregue permite executar
 a ação. Se a opção entregue já foi aceita, conclua sem nova busca."""
 
 VISIT_SCOPE = """
-Compare o pedido original, a opção entregue e o pedido atual por inteiro.
-Numa visita em sequência, a hora da visita é a chegada (arrival). Se a
-cliente aceita o conjunto repetindo esse início, mantém os horários de
-cada etapa (stages). Isso por si só não pede que comecem juntas.
-Só atribua uma condição nova se houver evidência na conversa. Respeite
-mudanças, inclusive de ordem ou simultaneidade. Esclareça o que continuar
-ambíguo. Uma hora isolada, sem contexto de aceite, não autoriza reserva."""
+Compare o pedido original, a oferta entregue e o turno atual inteiro.
+A cliente reserva UMA visita com vários serviços. A hora que acompanha
+o conjunto identifica a visita (arrival), mesmo repetida no aceite.
+Os inícios de stages são a organização interna desse mesmo compromisso.
+Preserve a sequência combinada. Só atribua uma mudança à cliente se
+ela trouxer informação que difere da proposta. Respeite essa mudança.
+Uma preferência sem autorização não basta. Esclareça dúvidas reais."""
 
 OFFER_GUIDE = """
 offers contém opções vigentes. last_shown e prior_display ajudam a identificar

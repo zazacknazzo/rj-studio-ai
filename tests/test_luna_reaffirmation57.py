@@ -33,6 +33,12 @@ def test_arrival_guidance_is_scoped_to_multistage_slots(action, count, applies):
     for name, model in (("reading52", dialogue.Internal), ("audit52", dialogue.Verdict)):
         payload = dialogue.wire(name, model, "", context)
         assert (agenda52.VISIT_SCOPE in payload["instructions"]) is applies
+        schema = payload["text"]["format"]["schema"]
+        if name == "reading52" and applies:
+            assert list(schema["properties"])[:2] == ["visit_reply", "agenda"]
+            assert schema["required"] == list(schema["properties"])
+        else:
+            assert "visit_reply" not in schema["properties"]
 
 
 class Desk(agenda52._Calendar):
@@ -98,7 +104,7 @@ class Desk(agenda52._Calendar):
         )
 
 
-def attempt(monkeypatch, *, message=ECHO, choice=None, sequence=None, shown=True):
+def attempt(monkeypatch, *, message=ECHO, choice=None, sequence=None, shown=True, reply="accepts"):
     monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
     now = datetime.now(UTC) - timedelta(seconds=30)
     desk = Desk(message, now, shown)
@@ -112,7 +118,9 @@ def attempt(monkeypatch, *, message=ECHO, choice=None, sequence=None, shown=True
     )
     job = request("book", services=[], offer="one", consent="customer") | (choice or {})
     row, calls = run(
-        reading(BOOKED, agenda=job, refs=["h2", "customer"]),
+        reading(
+            BOOKED, agenda=job, refs=["h2", "customer"], **({"visit_reply": reply} if shown else {})
+        ),
         review,
         message=message,
         tools=desk,
@@ -126,12 +134,22 @@ def attempt(monkeypatch, *, message=ECHO, choice=None, sequence=None, shown=True
         repair=answer(CHECK),
         again=vote("customer"),
     )
+    if reply != "accepts":
+        assert list(calls) == ["generation"]
+        return desk.view["visits"], row, None
     audit = data(calls["audit"])
     for stage in ("generation", "audit"):
         assert (agenda52.VISIT_SCOPE in calls[stage]["instructions"]) is shown
     assert audit["agenda"]["unanswered"] == ["h2"]
     assert audit["h2"]["content"] == FIRST and audit["customer"] == message
     return desk.view["visits"], row, audit
+
+
+@pytest.mark.parametrize("reply", ["changes", "undecided", "other"])
+def test_inconsistent_author_decisions_cannot_write(monkeypatch, reply):
+    visits, row, _ = attempt(monkeypatch, reply=reply)
+    assert not visits and row["status"] == "review"
+    assert row["failure"] == "visit_reply_conflict"
 
 
 def test_reaffirming_one_arrival_books_the_whole_offered_sequence(monkeypatch):

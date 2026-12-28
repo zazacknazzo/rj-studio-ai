@@ -190,12 +190,20 @@ def test_full_search_one_visit_may_announce_the_ordered_schedule():
     )
     for msg in [
         "Tenho luzes às 14h e corte feminino às 17h30. Quer reservar?",
+        "Consigo as luzes às 14h e o corte em seguida, às 17h30, no dia 30/12. Quer reservar?",
+        "Luzes às 14h e corte feminino na sequência, às 17h30.",
+        "Luzes às 14h e o corte logo depois às 17h30.",
         "No dia 30/12, luzes às 14h e corte às 17h30. Posso agendar?",
         "14h luzes, 17h30 corte feminino.",
     ]:
         assert slot_proof.bind(msg, ["offered"], data) == (msg, None)
     for msg in [
         "Luzes às 14h e corte feminino às 17h45.",
+        "Luzes às 14h e corte em seguida, às 17h45.",
+        "Luzes às 14h e corte em camadas às 17h30.",
+        "Luzes às 14h e corte em seguida com escova às 17h30.",
+        "Luzes às 14h ou corte em seguida às 17h30.",
+        "Corte às 14h e luzes em seguida às 17h30.",
         "Luzes às 14h ou corte às 17h30?",
         "Tenho às 14h e às 17h30.",
         "Corte às 14h e luzes às 17h30.",
@@ -204,3 +212,42 @@ def test_full_search_one_visit_may_announce_the_ordered_schedule():
     for services in (["beta"], ["beta", "alpha"], [], ["alpha", "beta", "other"]):
         partial = data | dict(reading=dict(agenda=dict(op="slots", services=services)))
         assert slot_proof.bind("Luzes às 14h e corte às 17h30.", ["offered"], partial)[1]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Às 14h começam as luzes; o corte fica às 17h30. Posso reservar nesse formato?",
+        "14h luzes. Corte feminino às 17h30.",
+        "Às 14h começam as luzes, e o corte começa às 17h30.",
+        "30/12, às 14h começam as luzes\nO corte será às 17h30.",
+    ],
+)
+def test_mixed_clock_positions_require_distinct_clauses(text):
+    context = dict(agenda=dict(offers=[delivered()]), reading=dict(agenda=None))
+    assert slot_proof.bind(text, ["offered"], context) == (text, None)
+    assert slot_proof.confirmation_error(text, delivered()) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Às 14h começam as luzes e o corte fica às 17h30.",
+        "Às 14h começam as luzes; ou o corte fica às 17h30?",
+        "Duas opções: às 14h começam as luzes; o corte fica às 17h30.",
+        "Às 14h começam as luzes; o corte fica às 17h30. Qual das alternativas?",
+        "Às 14h começam as luzes; o corte fica às 17h45.",
+        "Às 17h30 começam as luzes; o corte fica às 14h.",
+        "Às 14h começa o corte; as luzes ficam às 17h30.",
+        "Às 14h começam as luzes; o corte masculino fica às 17h30.",
+        "Às 14h começam as luzes; o corte feminino com escova fica às 17h30.",
+        "Às 14h começam as luzes com escova; o corte fica às 17h30.",
+        "Às 14h começam as luzes; a escova fica às 17h30.",
+        "Às 14h começam as luzes; o corte fica às 17h30 do dia 31.",
+        "Às 14h começam as luzes; o corte fica às 17h30 em 31/12.",
+    ],
+)
+def test_mixed_clock_positions_cannot_supply_a_different_offer(text):
+    context = dict(agenda=dict(offers=[delivered()]), reading=dict(agenda=None))
+    assert slot_proof.bind(text, ["offered"], context)[1]
+    assert slot_proof.confirmation_error(text, delivered())

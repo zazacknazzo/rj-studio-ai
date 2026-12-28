@@ -366,6 +366,16 @@ def project_delivery(data):
     return view
 
 
+def _multi_visit(option):
+    return option.get("action") in {"book", "reschedule"} and len(option.get("stages", ())) > 1
+
+
+def _visit_reply(data):
+    agenda = data.get("agenda") or {}
+    offers = agenda.get("offers") or []
+    return len(offers) == 1 and _multi_visit(offers[0]) and not agenda.get("pending_name")
+
+
 def wire(name, model, guide, data, turns=()):
     if name == "answer52" or (name == "audit52" and data.get("phase") in {"reply", "conditional"}):
         data = project_delivery(data)
@@ -384,8 +394,7 @@ horários, sem oferecer reserva nem intermediação pela equipe. A própria
 pessoa pode entrar em contato. Não há repasse de operações de agenda.
 arrival identifica a visita. Cada etapa tem seu próprio início em stages."""
     if name in ("reading52", "audit52") and any(
-        option.get("action") in {"book", "reschedule"} and len(option.get("stages", ())) > 1
-        for option in (data.get("agenda") or {}).get("offers", ())
+        _multi_visit(option) for option in (data.get("agenda") or {}).get("offers", ())
     ):
         guide += agenda52.VISIT_SCOPE
     if (data.get("capabilities") or {}).get("technical_review_scope") == "published_service":
@@ -989,6 +998,23 @@ sucesso. Use shown=[]. A fala será descartada se a operação exata não for gr
         # Plan before wording, without another call. Only message is customer-facing.
         if name == "reading52":
             props = schema["properties"]
+            if _visit_reply(data):
+                # Interpret the visit before splitting it into per-service CRM events.
+                # This classification cannot select an offer or supply consent.
+                props = schema["properties"] = {
+                    "visit_reply": {
+                        "type": "string",
+                        "enum": ["accepts", "changes", "undecided", "other"],
+                        "description": (
+                            "Resposta à proposta de visita, considerando todas as mensagens "
+                            "sem resposta. accepts se autorizou o combinado, inclusive ao "
+                            "reafirmar os serviços e a chegada. changes se alterou os termos. "
+                            "undecided se ainda há dúvida. other para outro assunto."
+                        ),
+                    },
+                    "agenda": props.pop("agenda"),
+                    **props,
+                }
             for field in ("message", "shown"):
                 if field in props:
                     props[field] = props.pop(field)
@@ -2334,6 +2360,18 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         row["truncated"] = context.get("history_incomplete", False)
         raw = ask("generation", "reading52", schema, guide, private, turns)
         envelope = json.loads(raw)
+        if isinstance(envelope, dict) and _visit_reply(private) and "visit_reply" in envelope:
+            reply = envelope.pop("visit_reply")
+            if reply not in ("accepts", "changes", "undecided", "other"):
+                raise ValueError("visit_reply")
+            row["visit_reply"] = reply
+            proposed = envelope.get("agenda")
+            if (
+                isinstance(proposed, dict)
+                and proposed.get("op") in {"book", "reschedule"}
+                and reply != "accepts"
+            ):
+                raise ValueError("visit_reply_conflict")
         if isinstance(envelope, dict) and not option_ids(private):
             envelope.setdefault("shown", [])
         if isinstance(envelope, dict) and isinstance(envelope.get("events"), list):
@@ -2934,6 +2972,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         row["failure"] = str(error) if type(error) is ValueError else "schema"
         if row["failure"] in {
             "scope_conflict",
+            "visit_reply_conflict",
             "name_origin",
             "identity_conflict",
             "interrupted_history",
