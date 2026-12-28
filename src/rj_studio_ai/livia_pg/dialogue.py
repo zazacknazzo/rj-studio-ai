@@ -35,6 +35,8 @@ class SlotText(Record):
         # infer which clocks the author wanted from the text of the first draft.
         marker = "[[etapas]]" if self.detail == "stages" else "[[vaga]]"
         prefix, suffix = self.before.rstrip(" "), self.after.lstrip(" ")
+        if suffix[:1].isdigit():
+            return ""  # An unattached number could extend the final clock.
         if prefix and not prefix.endswith("\n"):
             prefix += " "
         if suffix and suffix[0] not in ".,?!…\n":
@@ -2586,7 +2588,12 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             row["identity_source"] = (
                 "current" if plan.introduction.value_source == "customer" else "history"
             )
+        # Keep the author's distinction between a query and new demand. A
+        # service added solely by the slot search has no such interpretation.
+        authored_count = len(plan.events)
         selection = bind_selection(plan, context, message)
+        if len(plan.events) > authored_count:
+            row["slot_queries"] = [e.service for e in plan.events[authored_count:]]
         if any(e.kind == "check_request" for e in plan.events):
             raise ValueError("duplicate_order_source")
         check = getattr(plan, "intake", None)

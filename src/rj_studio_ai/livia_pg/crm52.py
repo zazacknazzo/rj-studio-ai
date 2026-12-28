@@ -254,9 +254,19 @@ def _commercial_events(db, batch, row, events):
         return events
     from .agenda52 import _ref
 
-    # A new slot search is explicit demand for its composition. A move can only
-    # reference the exact visit. Never choose among multiple future visits.
+    # A general search can also offer a transfer. Only the author's query about
+    # an already booked service is an inquiry. Preserve the ordinary slot-search
+    # default for application-added events, and all explicit new demand.
     fresh = set(job.get("services", [])) if search and not target else set()
+    proof = (row.get("evidence") or {}).get("agenda_proof") or {}
+    transferable = {
+        ref
+        for option in proof.get("options", ())
+        if option.get("action") == "book"
+        and option.get("subject") == "self"
+        and option["id"] in row.get("shown", ())
+        for ref in option.get("move_visits", ())
+    }
     reserved, moving = set(), set()
     for (visit,) in db.execute(
         """SELECT body FROM agenda_records WHERE kind='visits' AND body->>'customer'=?
@@ -270,6 +280,8 @@ def _commercial_events(db, batch, row, events):
         reserved.update(linked)
         if target and _ref(visit) == target:
             moving.update(linked)
+        elif fresh and transferable and _ref(visit) in transferable:
+            fresh.difference_update(linked.difference(row.get("slot_queries", ())))
     inquiries = reserved - fresh
     return [
         e

@@ -181,3 +181,30 @@ def test_every_clock_in_a_rendered_itinerary_is_rechecked():
         "Design às 9h e Coloração às 10h.",
         None,
     )
+
+
+def test_arrival_can_introduce_the_exact_itinerary_with_explicit_stage_selection():
+    text = "Começando às 9h, fica assim. [[etapas]]."
+    expected = "Começando às 9h, fica assim. Design às 9h e Coloração às 9h45."
+    for primary in [text, "Às 8h?"]:
+        row, proposal = offer(primary, alternative=text)
+        assert row["offer_recovery"]
+        assert row["final"] == proposal["message"] == expected
+    assert not offer(text, alternative="")[0]["final"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Vindo às 8h45, [[etapas]].",
+        "Vindo às 9h e meia, [[etapas]].",
+        "Pode ser às 9h ou às 9h45? [[etapas]]",
+        "A coloração começa às 9h. [[etapas]]",
+        "[[etapas]]. Chegando às 9h.",
+        "Vindo às 9h, [[etapas]]30.",
+        "Às 9h então. [[etapas]] ou [[etapas]].",
+    ],
+)
+def test_itinerary_does_not_license_a_different_or_ambiguous_clock(text):
+    row, _ = offer(text, alternative=text)
+    assert not row["final"] and row["status"] == "review"

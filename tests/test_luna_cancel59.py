@@ -322,3 +322,26 @@ def test_direct_order_commits_exactly_the_reviewed_version(fresh, monkeypatch):
         assert after["id"] == before["id"] and after["version"] == before["version"] + 1
         assert after["status"] == "cancelled" and after["items"] == before["items"]
         assert row["receipt_reported"] and state["receipt"]["completed"] == "cancel"
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_full_quote_can_include_the_visit_locator(monkeypatch, both):
+    desk = Calendar(monkeypatch)
+    full = dict(
+        desk.scope,
+        order="Desmarca pra mim a visita toda de amanhã",
+        locator="visita toda de amanhã",
+    )
+    row, _ = desk.turn(
+        author=full,
+        review=vote("customer", "agenda", cancel_scope=full if both else desk.scope),
+        repair=answer(SENT),
+        again=RECEIPT,
+    )
+    assert row["receipt_reported"] and len(desk.writes) == 1
+
+
+@pytest.mark.parametrize("quote", ["", "amanhã", "amanhã.", "amanhã!", "amanhã amanhã"])
+def test_a_locator_alone_is_never_authorization(quote):
+    scope = cancel_visit.Scope.model_validate(dict(order("v", None), order=quote))
+    assert not scope.grounded(quote)

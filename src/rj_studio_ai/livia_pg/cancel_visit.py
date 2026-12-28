@@ -72,12 +72,15 @@ class Scope(BaseModel):
 
     def grounded(self, body):
         order, locator = self.order.strip(), self.locator.strip()
+        # A quote of the full instruction may contain the visit locator.
+        # That locator alone, even with punctuation, cannot evidence an order.
         return (
             self.decision == "cancel_my_whole_visit_now"
+            and bool(locator)
             and order in body
             and locator in body
-            and locator not in order
             and order not in locator
+            and any(c.isalpha() for c in order.replace(locator, ""))
         )
 
     def common(self, other):

@@ -1,20 +1,23 @@
 """A delivered opening can support either an explicit transfer or a new booking."""
 
 import os
+from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 
 pytest.importorskip("psycopg")
-from test_agenda52 import client, request, setup, tomorrow, trace
+from test_agenda52 import client, event, request, setup, tomorrow, trace
 from test_agenda_conditional54 import BOOK, BOOKED, complete
 from test_agenda_coordinates54 import fixture as coordinates
-from test_agenda_identity54 import RECEIPTS, SERVICES, offer
+from test_agenda_identity54 import RECEIPTS, SERVICES, card, offer
 from test_agenda_interruption53 import Pair, accepted, count, inject, wait_for
 from test_agenda_pg import post
+from test_agenda_returns53 import returns
 from test_agenda_team53 import fresh as isolated
 from test_luna_review52 import reading, vote
 
-from rj_studio_ai.livia_pg import agenda52, dialogue, slot_proof
+from rj_studio_ai.livia_pg import agenda52, crm52, dialogue, slot_proof
 
 fresh = isolated
 postgres = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="disposable PG only")
@@ -61,23 +64,66 @@ def test_conditional_move_can_mention_only_the_selected_version_as_its_origin():
         assert check(misleading, multiple, receipt)
 
 
-def alternative(d, pair):
-    day = tomorrow(d)
-    ref, oid = offer(d, pair, day)
-    booked = complete(d, pair, ref, "book", oid, BOOK, BOOKED)
+def test_transfer_inquiry_preserves_separate_demand_and_the_default_slot_search():
+    foot, hand, cut = SERVICES
+    visit = dict(id="visit", version=2, items=[dict(service=s) for s in SERVICES])
+    batch = SimpleNamespace(customer="owner", now=datetime(2031, 3, 5, tzinfo=UTC))
+
+    def execute(sql, params):
+        assert params[0] == batch.customer
+        return [(visit,)]
+
+    db = SimpleNamespace(execute=execute)
+    option = dict(id="offer", subject="self", action="book", move_visits=[agenda52._ref(visit)])
+    row = dict(
+        reading=dict(agenda=request("slots", services=SERVICES)),
+        slot_queries=[hand],
+        shown=["offer"],
+        evidence=dict(agenda_proof=dict(kind="options", options=[option])),
+    )
+    changes = [
+        event("query", "Consulta", foot),
+        event("query", "Consulta", hand),
+        event("interest", "Consulta", foot),
+        event("choose", "Consulta", cut),
+        event("callback", "Consulta", foot),
+        dict(event("query", "Consulta", foot), subject="other"),
+    ]
+    events = [crm52.Event.model_validate(e) for e in changes]
+    assert crm52._commercial_events(db, batch, row, events) == events[1:]
+    assert crm52._commercial_events(db, batch, dict(row, shown=[]), events) == events
+    visit["version"] += 1
+    assert crm52._commercial_events(db, batch, row, events) == events
+
+
+def query_alternative(d, pair, ref, booked):
+    before = card(d)
     pair.calls.clear()
     pair.override.clear()
-    pair.plan = reading(agenda=request("slots", services=SERVICES, day=day, start="14:00"))
+    text = "E se eu for à tarde, tem as mesmas profissionais?"
+    pair.plan = reading(
+        agenda=request("slots", services=SERVICES, day=booked["day"], start="14:00"),
+        events=[event("query", text, key) for key in SERVICES],
+    )
     pair.reply = "Tenho vaga para os três às 14h."
-    assert d.send("E se eu for à tarde, tem as mesmas profissionais?", ref)[1] == pair.reply
+    assert d.send(text, ref)[1] == pair.reply
     assert d.agenda()["visits"] == [booked]
+    assert card(d)["leads"] == before["leads"]
     row, state, *_ = trace(d)[-1]
+    assert [e["service"] for e in row["events"]] == SERVICES
+    assert not row["quote_subjects"] and not row["crm"]["changes"]
     (choice,) = row["evidence"]["agenda_proof"]["options"]
     assert state["shown"] == [choice["id"]]
     assert choice["action"] == "book" and choice["move_visits"] == [agenda52._ref(booked)]
     assert "visit" not in choice and "id" not in state["options52"][choice["id"]]["command"]
     pair.calls.clear()
-    return ref, booked, choice
+    return choice
+
+
+def alternative(d, pair):
+    ref, oid = offer(d, pair, tomorrow(d))
+    booked = complete(d, pair, ref, "book", oid, BOOK, BOOKED)
+    return ref, booked, query_alternative(d, pair, ref, booked)
 
 
 def decide(pair, choice, action, *, conditional=True):
@@ -127,6 +173,12 @@ def test_same_opening_respects_the_authorized_operation(fresh, monkeypatch, acti
         )
         assert proof["offer"] == choice["id"] and proof["kind"] == "receipt"
         visits = d.agenda()["visits"]
+        customer = card(d)
+        assert customer["id"] == original["customer"]
+        assert sorted((i["service"], i["visit"], i["stage"]) for i in customer["leads"]) == sorted(
+            (key, v["id"], "booked") for v in visits for key in SERVICES
+        )
+        assert not returns(d)
         if action == "book":
             assert review["conditional"] == choice and plan["visit"] is None
             assert len(visits) == 2 and original in visits
@@ -142,6 +194,48 @@ def test_same_opening_respects_the_authorized_operation(fresh, monkeypatch, acti
         assert (saved["start"], saved["end"]) == (840, 945)
         assert [item["service"] for item in saved["items"]] == SERVICES
         assert [i["staff"] for i in original["items"]] == [i["staff"] for i in saved["items"]]
+
+
+@postgres
+def test_transfer_keeps_the_same_owners_independent_interest_and_callback(fresh, monkeypatch):
+    root = fresh("independent")
+    pair = Pair(monkeypatch)
+    with client(root) as c:
+        d = setup(c, root)
+        day = tomorrow(d)
+        ref, oid = offer(d, pair, day)
+        booked = complete(d, pair, ref, "book", oid, BOOK, BOOKED)
+        foot, _, cut = SERVICES
+        text = "Também quero outro corte. Me chamem amanhã às 16h sobre outra pedicure."
+        pair.calls.clear()
+        pair.override.clear()
+        pair.plan = reading(
+            "Anotei seu pedido de retorno.",
+            agenda=None,
+            events=[
+                event("interest", text, cut),
+                dict(event("callback", text, foot, "16:00"), when=day),
+            ],
+        )
+        pair.override[2] = vote("customer", "callback", claims=[("callback_record", "callback")])
+        assert d.send(text, ref)[1] == pair.plan["message"]
+        before = card(d)
+        independent = {lead["service"]: lead for lead in before["leads"] if not lead["visit"]}
+        assert independent[cut]["stage"] == "interest"
+        assert independent[foot]["stage"] == "requested" and independent[foot]["due"] == day
+        assert independent[foot]["callbackPreferredTime"] == "16:00"
+        (task,) = returns(d)
+        choice = query_alternative(d, pair, ref, booked)
+        decide(pair, choice, "reschedule")
+        assert d.send(MOVE, ref)[1] == MOVED
+        after = card(d)
+        assert after["id"] == before["id"] == booked["customer"]
+        assert after["leads"] == before["leads"]
+        (retained,) = returns(d)
+        assert retained["id"] == task["id"] and retained["due"] == day
+        assert retained["action"] == task["action"] and "16:00" in retained["action"]
+        (changed,) = d.agenda()["visits"]
+        assert changed["id"] == booked["id"] and changed["start"] == 840
 
 
 @postgres

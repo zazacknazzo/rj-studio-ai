@@ -316,7 +316,7 @@ def confirmation_error(message, option, result=None, *, visits=()):
     return "A hora comunicada não confere com a visita escolhida."
 
 
-def bind(message, shown, data):
+def bind(message, shown, data, *, structured_stages=False):
     """Return exactly the text to audit and a non-overridable problem, if any."""
     result = data.get("result")
     fresh = result is not None and result.get("kind") == "options"
@@ -398,7 +398,7 @@ def bind(message, shown, data):
                 and body.rstrip().endswith((".", "?", "!"))
             ):
                 return bind(body.rstrip(), shown, data)
-        if markers != 1 or times:
+        if markers != 1 or (times and not (structured_stages and _STEPS in message)):
             return message, _TIME_ERROR
         names = [
             s.get("service") or (data.get("service:" + s["id"]) or {}).get("name") for s in stages
@@ -406,9 +406,17 @@ def bind(message, shown, data):
         if _STEPS in message:
             if len(slots) != 1 or not all(names) or partial:
                 return message, _SCOPE_ERROR
+            # Only the author's separate structured choice of stage detail
+            # permits an introduction that repeats the exact arrival.
+            if times:
+                intro = normalized.partition(_STEPS)[0]
+                if times != starts or _times(intro) != starts:
+                    return message, _TIME_ERROR
+                if not _arrival_scope(intro, stages):
+                    return message, _SCOPE_ERROR
             detail = [f"{n} às {_format(s['at'])}" for n, s in zip(names, stages, strict=True)]
             expanded = message.replace(_STEPS, _join(detail, "e"))
-            expected = [s["at"] for s in stages]
+            expected = [*times, *(s["at"] for s in stages)]
         else:
             literal = _join([_format(h) for h in starts], "ou")
             if partial:
@@ -458,10 +466,10 @@ def alternative(text, shown, data, problem):
         or not shown
         or (data.get("result") or {}).get("kind") != "options"
         or text.count(_TOKEN) + text.count(_STEPS) != 1
-        or _times(normalize("NFKC", text))
+        or (_TOKEN in text and _times(normalize("NFKC", text)))
     ):
         return None
-    bound, error = bind(text, shown, data)
+    bound, error = bind(text, shown, data, structured_stages=_STEPS in text)
     if not error and "[[" not in bound and "]]" not in bound:
         return bound
 
