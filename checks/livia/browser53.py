@@ -238,6 +238,8 @@ def test_front_desk_day(engine, isolated):  # noqa: F811
             assert manager.writes[-2] == manager.writes[-1]
             d.tap('[form="ag-editor"]')
             expect(d.locator(".ag-error button").first).to_be_visible()
+            expect(d.locator('[form="ag-editor"]')).to_be_disabled()
+            expect(d.locator(".ag-error")).to_contain_text("Escolha outro horário")
             desk.check("disputa")
             assert desk.conflicts == 1
             assert len(get(c)["visits"]) == 2

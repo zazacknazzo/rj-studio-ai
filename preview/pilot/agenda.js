@@ -137,18 +137,7 @@ function calendar(chats, scope = () => ({})) {
       const current = ["visit", "status"].includes(payload.op)
         ? update.visits.find((v) => v.id === update.result.id)
         : null;
-      if (current) {
-        day = current.day;
-        week = false;
-        selected = current.id;
-        if (
-          filter &&
-          !current.items.some((i) =>
-            data.staff.some((p) => p.id === i.staff && matches(p, filter)),
-          )
-        )
-          filter = current.items[0].staff;
-      }
+      if (current) selectVisit(current);
       root.close();
       pending = null;
       if (active) {
@@ -188,6 +177,17 @@ function calendar(chats, scope = () => ({})) {
       const fresh = choices.filter((a) => a.day !== previous?.day || a.start !== previous?.start);
       notice(e.conflict?.message || e.detail || explain(e), fresh, choose);
       const box = root.querySelector(".ag-error");
+      const editor = root.querySelector("#ag-editor");
+      if (choices.length && choose && payload.op === "visit" && editor) {
+        const submit = root.querySelector('[form="ag-editor"]');
+        box.firstChild?.after(" Escolha outro horário ou ajuste a visita.");
+        if (submit) {
+          submit.disabled = true;
+          editor.addEventListener("input", () => {
+            submit.disabled = false;
+          }, { once: true, capture: true });
+        }
+      }
       const offer = (label, fn) => {
         const button = document.createElement("button");
         button.textContent = label;
@@ -297,9 +297,21 @@ function calendar(chats, scope = () => ({})) {
     draw(false);
     if (!week) showCurrentTime();
   }
+  function selectVisit(current) {
+    day = current.day;
+    week = false;
+    selected = current.id;
+    if (
+      filter &&
+      !current.items.some((i) =>
+        data.staff.some((p) => p.id === i.staff && matches(p, filter)),
+      )
+    )
+      filter = current.items[0].staff;
+  }
   function reveal(id) {
     const el = $(`[data-visit="${CSS.escape(id)}"]`);
-    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    el?.scrollIntoView({ block: "center", inline: "nearest" });
     if (el) focusKey = el.dataset.focus;
   }
   async function refresh(forced = false) {
@@ -365,18 +377,18 @@ function calendar(chats, scope = () => ({})) {
         tag = poll.tag;
         data = next;
         online = true;
-        draw();
-        if (initial && !resumed) showCurrentTime();
         const [, target, ref] = location.hash.split("/");
+        const visit = ref && target === "visita" && next.visits.find((v) => v.id === ref);
+        if (visit) selectVisit(visit);
+        draw(!visit);
+        if (visit) reveal(ref);
+        else if (initial && !resumed) showCurrentTime();
         if (ref && ["visita", "marcar"].includes(target))
           history.replaceState(null, "", "#agenda");
-        if (
-          ref &&
-          target === "visita" &&
-          next.visits.some((v) => v.id === ref)
-        ) {
+        if (ref && target === "visita") {
           back = null;
-          desk.details(ref);
+          if (visit) desk.details(ref);
+          else announce("A visita não está disponível nas suas agendas. Confira a ficha.");
         } else if (
           ref &&
           target === "marcar" &&
@@ -502,6 +514,10 @@ function calendar(chats, scope = () => ({})) {
       $(".ag-note").textContent = "Sem conexão · tentando reconectar…";
     sc.scrollTop = top;
     sc.scrollLeft = left;
+    const showOverflow = () => {
+      sc.classList.toggle("ag-more", sc.scrollLeft + sc.clientWidth + 2 < sc.scrollWidth);
+    };
+    showOverflow();
     const press = (s, f) => {
       const b = $(s);
       if (b) b.onclick = f;
@@ -673,6 +689,7 @@ function calendar(chats, scope = () => ({})) {
     // Save the selection immediately and coalesce subsequent manual scrolling.
     rememberGrid();
     sc.onscroll = () => {
+      showOverflow();
       clearTimeout(scrollTimer);
       scrollTimer = setTimeout(rememberGrid, 90);
     };

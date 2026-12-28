@@ -1341,6 +1341,9 @@
   }
 }
 
+.ag-scroll.ag-more {
+  mask-image: linear-gradient(to left, transparent, #000 24px);
+}
 .ag-stage {
   display: flex;
   gap: 18px;

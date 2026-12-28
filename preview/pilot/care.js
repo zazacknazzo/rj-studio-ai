@@ -13,6 +13,7 @@ import {
 } from "./ui.js";
 import { editProfile, editField, editLead, linkProfile } from "./crm-forms.js";
 import { customerDetail, memoryAction } from "./care-profile.js";
+import { status as visitStatus, time as visitTime } from "./agenda-grid.js";
 import { contactPhone as phone } from "./agenda-review.js";
 
 const small = matchMedia("(max-width:759px)");
@@ -545,6 +546,10 @@ export function desk(refresh) {
     if (blocked)
       return `<div class="care-compose">${check || `<p class="care-warning">${s(blocked)}</p>`}${d.text ? `<label>Seu rascunho<textarea readonly>${s(d.text)}</textarea></label>` : ""}</div>`;
     const stale = !d.uncertain && d.own && d.text && d.base !== chat.review;
+    const cancelled = !data.externalAgenda && person(chat)?.cancelledVisit;
+    const change = cancelled
+      ? `A visita de ${s(day(cancelled.day))} às ${visitTime(cancelled.start)} foi cancelada.`
+      : "A conversa mudou.";
     const task = preparingDrafts.get(chat.id);
     const preparing = !d.own && !chat.suggestion &&
       (chat.preparing_suggestion || (task && task.source === chat.messages.at(-1)?.id));
@@ -552,7 +557,7 @@ export function desk(refresh) {
       !d.own && chat.suggestion && d.dismiss !== chat.suggestion.revision;
     const content = suggest ? chat.suggestion.text : d.text;
     return `<div class="care-compose">
-    ${stale ? `<div class="care-warning" role="alert">A conversa mudou. Seu rascunho foi mantido. ${act("review", "Revisei a conversa")}</div>` : ""}
+    ${stale ? `<div class="care-warning" role="alert">${change} Seu rascunho foi mantido. ${act("review", "Revisei a conversa")}</div>` : ""}
     ${check}
     <div class="care-editor ${suggest ? "suggested" : ""}">
     ${preparing ? `<div class="care-caption" role="status"><b>${i("time")}Lívia está preparando uma sugestão…</b></div>` : ""}
@@ -564,7 +569,16 @@ export function desk(refresh) {
   }
   function thread(p, c, tasks) {
     const story = c?.messages || [];
-    const links = `${p?.id ? link(launch("clientes", p.id), "Ficha", "clientes") : ""}${link(p?.id && !p.provisional && data.canBook !== false && !data.externalAgenda ? launch("agenda/marcar", p.id) : "#agenda", "Agenda", "agenda")}`;
+    const visit = !data.externalAgenda && p?.conversation === c?.id && p?.nextVisit;
+    const canBook = p?.id && !p.provisional && data.canBook !== false &&
+      q.crm.canBook !== false && !data.externalAgenda;
+    const calendar = visit
+      ? `<a class="care-link care-booked" href="${launch("agenda/visita", visit.id)}"
+          aria-label="Ver visita de ${s(name(p))}, ${s(day(visit.day))} às ${visitTime(visit.start)}">
+          ${i("agenda")}<span><b>${s(day(visit.day))} · ${visitTime(visit.start)}</b>
+          <small>${visit.partial ? "Etapa visível" : s(visitStatus[visit.status])}</small></span>${i("right")}</a>`
+      : link(canBook ? launch("agenda/marcar", p.id) : "#agenda", canBook ? "Agendar" : "Agenda", "agenda");
+    const links = (p?.id ? link(launch("clientes", p.id), "Ficha", "clientes") : "") + calendar;
     const title = `<div class="care-id">${badge(p, "big")}<div><h2>${s(name(p))}</h2><small>${c ? ownerLabel(c) : s(phone(p.phone))}</small></div></div>`;
     return `<div class="care-person care-chat">${title}<div class="care-tools">${links}${c && !personal(c) ? controls(c) : ""}</div></div>
     ${tasks.length ? `<div class="care-tasks">${tasks.map(taskPill).join("")}</div>` : ""}
