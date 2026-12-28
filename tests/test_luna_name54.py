@@ -19,6 +19,8 @@ ECHO = dict(
         source="h0", name="elisa sá", h2="same_holder", customer="same_holder"
     ),
 )
+CITATIONS = dict(source="h0", h2="h2", customer="customer", other=["agenda", "conditional"])
+NAMED_ECHO = dict(ECHO, references=CITATIONS)
 LOCAL = os.getenv("LIVIA_PG_TEST") == os.getenv("LIVIA_WORKER_TEST") == "1"
 if LOCAL:
     from test_pg_pilot import salon as disposable
@@ -93,8 +95,9 @@ def interrupted(
 
 
 @pytest.mark.parametrize("source", ["h2", "customer"])
-def test_two_acceptances_discard_only_the_verified_echo(source):
-    desk, row, calls = interrupted(source=source, review=ECHO)
+@pytest.mark.parametrize("echo", [ECHO, NAMED_ECHO], ids=["legacy", "named"])
+def test_two_acceptances_discard_only_the_verified_echo(source, echo):
+    desk, row, calls = interrupted(source=source, review=echo)
     audit = data(calls["audit"])
     assert audit["agenda"]["unanswered"] == ["h2"]
     assert row["identity_echo_ignored"] and "identity_reference" not in audit
@@ -104,10 +107,66 @@ def test_two_acceptances_discard_only_the_verified_echo(source):
     review = schema["properties"]["identity_echo_review"]
     assert review["required"] == ["source", "name", "h2", "customer"]
     assert review["properties"]["source"]["enum"] == ["h0", "unclear"]
+    refs = schema["properties"]["references"]
+    assert refs["required"] == ["source", "h2", "customer", "other"]
+    assert refs["additionalProperties"] is False
+    assert refs["properties"]["source"]["enum"] == ["h0", "unclear"]
+    for key in audit["identity_echo"]:
+        assert refs["properties"][key]["enum"] == [key]
+    claim = schema["$defs"]["Claim"]["properties"]["references"]
+    assert claim["type"] == "array" and claim["minItems"] == 1
+    assert refs["properties"]["other"]["items"] == claim["items"]
+    assert set(row["audit"]["references"]) == set(ECHO["references"])
     assert audit["reading"]["agenda"].get("name") is None
     assert [e["kind"] for e in row["events"]] == ["choose"]
     assert desk.job.name is None and desk.job.consent == audit["customer"]
     assert desk.calls == [("book", True)] and row["receipt_reported"]
+
+
+@pytest.mark.parametrize(
+    "citations",
+    [
+        dict(source="h0", h2="h2", other=["agenda", "conditional"]),
+        dict(source="h0", h2="h2", other=["agenda", "conditional", "customer"]),
+        dict(CITATIONS, customer="h2"),
+        dict(CITATIONS, source="unclear", other=["agenda", "conditional", "h0"]),
+    ],
+)
+def test_named_echo_citations_cannot_be_inferred_from_a_complete_review(citations):
+    desk, row, _ = interrupted(review=dict(ECHO, references=citations))
+    assert row["failure"] == "schema"
+    assert not desk.calls and not row.get("receipt_reported")
+
+
+def test_auditor_can_abstain_without_citing_a_previous_holder():
+    review = dict(ECHO["identity_echo_review"], source="unclear", name="")
+    desk, row, _ = interrupted(
+        review=dict(
+            identity_echo_review=review,
+            references=dict(CITATIONS, source="unclear"),
+            approved=False,
+            authorized=False,
+            issue="Não consegui confirmar a titular.",
+        )
+    )
+    assert "h0" not in row["audit"]["references"]
+    assert not row["identity_echo_verified"] and row["effects_denied"]
+    assert not desk.calls and row["final"] == "Vou conferir."
+
+
+def test_explicit_citations_cannot_turn_a_previous_acceptance_into_a_name_source():
+    desk, row, calls = interrupted(
+        source="customer",
+        pending=False,
+        review=dict(
+            identity_echo_review=dict(source="h2", name=NAME, customer="same_holder"),
+            references=dict(source="h2", customer="customer", other=["agenda", "conditional"]),
+        ),
+    )
+    refs = calls["audit"]["text"]["format"]["schema"]["properties"]["references"]
+    assert refs["properties"]["source"]["enum"] == ["h0", "h2", "unclear"]
+    assert not row["identity_echo_verified"] and row["effects_denied"]
+    assert not desk.calls and not row.get("receipt_reported")
 
 
 @pytest.mark.parametrize(
@@ -141,7 +200,7 @@ def test_uncorroborated_echo_cannot_reach_a_write(change):
     ],
 )
 def test_ignoring_an_echo_still_needs_consent_and_the_entire_review(review):
-    desk, row, _ = interrupted(review=ECHO | review)
+    desk, row, _ = interrupted(review=NAMED_ECHO | review)
     assert row["identity_echo_ignored"] and row["effects_denied"]
     assert not desk.calls and not row.get("receipt_reported")
 
@@ -153,7 +212,9 @@ def test_identity_change_or_missing_independent_verdict_cannot_reuse_a_link(loca
     key = "h2" if location == "first" else "customer"
     review = None
     if decision:
-        review = dict(ECHO, identity_echo_review=ECHO["identity_echo_review"] | {key: decision})
+        review = dict(
+            NAMED_ECHO, identity_echo_review=ECHO["identity_echo_review"] | {key: decision}
+        )
     desk, row, calls = interrupted(**{location: correction}, review=review)
     audit = data(calls["audit"])
     assert (audit[key] if key == "customer" else audit[key]["content"]) == correction
@@ -162,6 +223,9 @@ def test_identity_change_or_missing_independent_verdict_cannot_reuse_a_link(loca
     assert row["final"] == "Vou conferir." and not row.get("verified_introduction")
     assert "identity_echo" not in data(calls["reaudit"])
     assert "identity_echo_review" not in calls["reaudit"]["text"]["format"]["schema"]["properties"]
+    assert (
+        calls["reaudit"]["text"]["format"]["schema"]["properties"]["references"]["type"] == "array"
+    )
 
 
 @pytest.mark.parametrize(
@@ -197,6 +261,8 @@ def test_uninterrupted_turn_also_needs_an_independent_holder_check():
         source="customer", pending=False, current="Sou Lara Lima, reserve pra mim."
     )
     assert data(calls["audit"])["identity_echo"] == ["customer"]
+    refs = calls["audit"]["text"]["format"]["schema"]["properties"]["references"]
+    assert refs["required"] == ["source", "customer", "other"]
     assert not row["identity_echo_verified"] and row["effects_denied"]
     assert not desk.calls and not row.get("receipt_reported")
 
@@ -314,7 +380,9 @@ def test_interrupted_booking_on_signed_channel_is_applied_once(
         ),
         (
             "audit52",
-            REVIEW | ECHO | dict(sequence_review=dict(h2="consistent", customer="consistent")),
+            REVIEW
+            | NAMED_ECHO
+            | dict(sequence_review=dict(h2="consistent", customer="consistent")),
         ),
     ]
     assert post(lab, A, "choice", choice) == 204

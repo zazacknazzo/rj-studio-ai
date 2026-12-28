@@ -143,6 +143,24 @@ class Verdict(Record):
     issue: str | None
     approved: bool
 
+    @field_validator("references", mode="before")
+    @classmethod
+    def echo_citations(cls, value, info):
+        # Older votes already carry a flat list. Never infer a citation from a verdict.
+        review = info.data.get("identity_echo_review")
+        if not review or not isinstance(value, dict):
+            return value
+        parts = [key for key in review if key not in ("name", "source")]
+        if (
+            value.keys() != {"source", *parts, "other"}
+            or value["source"] != review.get("source")
+            or any(value[key] != key for key in parts)
+            or not isinstance(value["other"], list)
+        ):
+            raise ValueError("identity_echo_citations")
+        prior = [] if value["source"] == "unclear" else [value["source"]]
+        return [*prior, *(value[key] for key in parts), *value["other"]]
+
     @field_validator("consultation_authorized", mode="before")
     @classmethod
     def submission_scope(cls, value):
@@ -590,8 +608,10 @@ mensagem dessa declaração. Na dúvida use source unclear e name vazio.
 Confira cada entrada de identity_echo até o fim. Use same_holder só se o
 pedido continuar sendo da mesma titular, sem apresentação nem correção.
 Use new_name para uma apresentação ou correção, other para outra pessoa,
-unclear na dúvida. Nesses casos vete a escrita. Cite em references a fonte
-e cada entrada. A identidade não substitui o consentimento para a operação."""
+unclear na dúvida. Nesses casos vete a escrita. Em references.source repita
+identity_echo_review.source, inclusive quando for unclear. Cite cada entrada
+no campo de sua chave e as demais provas em references.other. Citar não
+significa aprovar. A identidade não substitui o consentimento para a operação."""
         else:
             schema["properties"].pop("identity_echo_review")
         if any("historical_reference" in g for g in data.get("prices", [])):
@@ -813,6 +833,18 @@ Uma consulta de visitas existentes não comprova disponibilidade."""
         for field in [schema, schema["$defs"]["Claim"]]:
             field["properties"]["references"]["minItems"] = 1
             field["properties"]["references"]["items"]["enum"] = keys
+        if parts := data.get("identity_echo"):
+            fields = schema["properties"]
+            fields["references"] = {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "source": fields["identity_echo_review"]["properties"]["source"],
+                    **{key: {"type": "string", "enum": [key]} for key in parts},
+                    "other": {"type": "array", "items": fields["references"]["items"]},
+                },
+                "required": ["source", *parts, "other"],
+            }
     if name == "reading52":
         # One identity on the wire. Only a visible customer utterance may be cited.
         schema["properties"]["introduction"].pop("default", None)
@@ -1856,6 +1888,25 @@ def bind_selection(plan, context, message):
         )
 
 
+def _cancel_events(events, job, calendar):
+    """A cancellation concerns a visit. Its booked items cannot also close
+    sales leads in the same operation. Preserve independent contact decisions.
+    Use only the owner's versioned visit, never the author's list of services.
+    """
+    if job.subject != "self" or not job.visit:
+        return events
+    visit = next((v for v in calendar.get("visits", []) if v["id"] == job.visit), None)
+    if not visit:
+        return events
+    items = {s["id"] for s in visit.get("stages", [])}
+    items.update(key.partition(":")[0] for key in tuple(items))
+    return [
+        e
+        for e in events
+        if not (e.kind == "withdraw" and e.subject == "self" and e.service in items)
+    ]
+
+
 def removal_candidates(events, context):
     """Null is never itself permission. Declare the proposed removal for a separate vote."""
     definitions = {f["id"]: f for f in context.get("care_context", {}).get("fields", [])}
@@ -2329,6 +2380,12 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         reading = plan.model_dump(exclude={"introduction"})
         row.update(reading=reading, events=reading["events"], original=plan.message or None)
         job = getattr(plan, "agenda", None)
+        # Keep the original reading for diagnosis and conservative callback checks.
+        # Project before assigning indices for decisions or sourced fields.
+        callback_events = plan.events
+        if job and job.op in {"check_cancel", "cancel"}:
+            plan.events = _cancel_events(plan.events, job, context["agenda"])
+            row["events"] = [e.model_dump() for e in plan.events]
         write = job and job.op in agenda52.WRITES
         if any(e.kind == "handoff" for e in plan.events):
             row.update(status="review", handoff=True)
@@ -2409,9 +2466,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         # auditor and continuation inputs for a multi-event reading.
         bound = dict(
             {k: v for k, v in reading.items() if k != "shown"},
-            events=[{**event, "quote": "customer"} for event in reading["events"]],
+            events=[{**event, "quote": "customer"} for event in row["events"]],
         )
-        callback_plan = crm52.callback_plan(plan.events, context, now.date())
+        callback_plan = crm52.callback_plan(callback_events, context, now.date())
         data = dict(context, prices=prices, reading=bound, intake=order)
         if deferred:
             data["consultation_deferred"] = True

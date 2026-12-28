@@ -84,6 +84,37 @@ def _interval(message, times, start, finish):
     )
 
 
+def _stage_detail(message, times, stages, start):
+    """Match a complete visit, with a service label on the same side of each clock."""
+    if len(times) < 2 or times[0] != start or times != [s.get("at") for s in stages]:
+        return False
+
+    def words(text):
+        return " ".join(re.findall(r"\w+", normalize("NFKC", text).casefold()))
+
+    labels = [words(stage.get("service") or "") for stage in stages]
+    if not all(labels):
+        return False
+    # A short catalogue label is sufficient only if it identifies one service.
+    heads = Counter(label.split()[0] for label in set(labels))
+    aliases = {}
+    for label in labels:
+        head = label.split()[0]
+        aliases[label] = head if len(head) >= 3 and heads[head] == 1 else label
+
+    clocks = list(_CLOCK.finditer(message))
+    bounds = [0, *(m.end() for m in clocks)]
+    ends = [*(m.start() for m in clocks), len(message)]
+    fragments = [words(message[a:b]) for a, b in zip(bounds, ends, strict=True)]
+    if any("ou" in part.split() for part in fragments[1:-1]):
+        return False
+    mentions = [
+        {name for name, key in aliases.items() if f" {key} " in f" {part} "} for part in fragments
+    ]
+    expected = [{label} for label in labels]
+    return mentions == [*expected, set()] or mentions == [set(), *expected]
+
+
 def confirmation_error(message, option, result=None):
     """Pre-write confirmation, or post-write report of the same transaction."""
     message = normalize("NFKC", message)
@@ -95,6 +126,8 @@ def confirmation_error(message, option, result=None):
     stages = option.get("stages", [])
     start = option.get("arrival") or (stages and stages[0].get("at"))
     if times == [start] or _interval(message, times, start, option.get("finish")):
+        return None
+    if _stage_detail(message, times, stages, start):
         return None
     if option.get("action") == "reschedule" and result:
         old = (result.get("replaced_slot") or {}).get("start")
