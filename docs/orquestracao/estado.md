@@ -1,5 +1,7 @@
 # Estado da Lívia em 27/12/2026
 
+> **[D57 · Reconfirmação de uma visita com várias etapas](confirmacao-54.md#d57--reconfirmação-de-uma-visita-com-várias-etapas).** [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em `16ba009`. Os dois Lunas reais concluíram os quatro casos da R18. Dois aceites sem reconfirmação, duas mudanças de plano sem reserva. O agrupamento preserva as fontes e só ocorre após identificar a titular. #60 em 656/660, rodadas encerradas. Conferir a CI completa e a homologação. Canal pessoal fechado, produção suspensa.
+
 > **[D56 · Reserva e cancelamento](confirmacao-54.md#d56--reserva-e-cancelamento-com-os-dois-lunas).** [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em `9687111`. Corrigidos os três bloqueios observados. Cancelamento real dos Lunas na R10, repetido localmente no código final. Na R12 uma reserva concluída, outra em aberto por nova pergunta sobre a sequência. Sem confirmação falsa ou duplicação. R10 a R12 encerradas. #60 em 436/440, sem nova ordem. Produção suspensa.
 
 > **[D55 · Validação com os dois Lunas](confirmacao-54.md#d55--validação-com-os-dois-lunas).** [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em `2a0b5cc`. A oferta passou. Reserva com duas confirmações e cancelamento de visita prévia ficaram sem resposta. Isolados bloqueios em referências de identidade, desistência comercial e horário da segunda etapa. R08 e R09 encerradas, 396/400 na #60. Quatro chamadas sem ordem ativa. Nenhum novo ajuste no produto. Produção suspensa.
