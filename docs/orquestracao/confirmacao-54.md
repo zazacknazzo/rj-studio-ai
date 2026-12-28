@@ -1,5 +1,11 @@
 # Confirmação de uma escolha já entregue · #54
 
+## Verificação final da D54
+
+28/12/2026. [PR #66 na revisão 2a0b5cc](https://github.com/zazacknazzo/rj-studio-ai/commit/2a0b5ccd02b69110fb39c4de88700372c8679f25) em rascunho. Conferida a igualdade da árvore local e da remota. A revisão 92b6ab2 passou em 222 casos locais selecionados. Na CI dessa revisão, 1.598 passaram e um teste ainda usava o voto antigo para a pergunta de cancelamento. Reproduzido localmente. A revisão seguinte só acrescenta o voto independente da pergunta ao caso simulado e verifica que a visita permanece ativa antes do aceite. O caso e as 13 contraprovas locais passaram. Código do produto inalterado desde c45fba2.
+
+Na revisão final passaram os quatro trabalhos. [Agenda Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52218421268) e [verificações do piloto](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52218421221). Suíte com PostgreSQL de 1.599 testes sem pulos, suíte offline com 3.975 aprovados e 109 pulados, integração do Worker com 20 aprovados. Não somar baterias sobrepostas. Encerrado o banco local de ensaio. Nenhuma nova geração após a R07, instalação, virada ou comunicação com clientes. A aprovação técnica não homologa o atendimento. Manter próximos passos da D54 abaixo.
+
 ## D54 · Agenda integrada e segunda auditoria
 
 27/12/2026. O titular pediu corrigir os problemas observados na R05, integrar a Agenda e realizar outra auditoria profunda antes de pôr a Lívia online. [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em rascunho sobre o #65, código [01ab022](https://github.com/zazacknazzo/rj-studio-ai/commit/01ab02265abe772737c657c23894c7554ec255bd) e complemento apenas documental [f6aad65](https://github.com/zazacknazzo/rj-studio-ai/blob/f6aad655ba7c11f68e7f6dc1ff4f86846234bbb7/docs/evidence/54/integrada-d54.md). Preservados D33, D37, D38 e D39. Sem merge, instalação, migração, abertura do canal ou produção. Salon Soft oficial. A última instalação pessoal continua na D53.
