@@ -1,5 +1,25 @@
 # Confirmação de uma escolha já entregue · #54
 
+## D55 · Validação com os dois Lunas
+
+28/12/2026. Mesma árvore de produto do [PR #66 em 2a0b5cc](https://github.com/zazacknazzo/rj-studio-ai/commit/2a0b5ccd02b69110fb39c4de88700372c8679f25). Os dois laboratórios foram autorizados separadamente no chat, dentro do saldo de desenvolvimento da #60, com dados fictícios, PostgreSQL descartável, canal assinado e transporte de saída simulado. Nenhuma alteração de produto ou da instalação pessoal.
+
+[R08](https://github.com/zazacknazzo/rj-studio-ai/commit/8b1fbcd2ae9d47a0fb446b478515ce5c3b4833ca) autorizada até 18 chamadas, R$ 1,880064 de reserva. Passaram 138 testes, 15 controles assinados e o ensaio de transporte. Houve 10 chamadas medidas, 3 leituras, 2 continuações e 5 auditorias. Reserva de R$ 1,044480 e estimativa de R$ 0,073212. Captura encerrada, atendimento reprovado.
+
+A busca por dois serviços usou os códigos completos do catálogo e mostrou somente o início solicitado, 14h, com composição e horário corretos. Demorou 9,53 s. Em seguida duas confirmações interromperam a leitura inicial. Conferidos o vínculo de interrupção, uma única resposta aceita ao primeiro pedido, zero visita, zero comprovante e dois interesses no CRM. Após 18,08 s a confirmação foi para revisão sem resposta. O cancelamento não chegou a iniciar na R08.
+
+Causa reproduzida offline. Na revisão de identidade, o auditor selecionou a origem anterior e classificou as duas mensagens como da mesma titular, mas omitiu a última de `references`. A verificação `_verified_echo` barrou a escrita. A tentativa seguinte alegou indevidamente falha na validação da titularidade e foi vetada. Em duas contraprovas com entradas assinadas, banco local e saídas de modelos congeladas, o registro original reproduziu a revisão sem reserva. Mudando apenas a referência ausente no voto simulado, a mesma oferta gerou uma única visita e comprovante. Identificadores efêmeros ajustados à base de teste. É uma contraprova causal, não uma autorização para preencher referências ou liberar o agendamento no produto.
+
+[R09](https://github.com/zazacknazzo/rj-studio-ai/commit/0d0eec017c59611b6b1cb7a8d25958b549997001) autorizada uma vez para cancelar uma visita fictícia prévia, até oito chamadas e R$ 0,835584. Passaram 139 testes, 15 controles assinados e o ensaio de transporte. No preparo local, telefone coincidente sem vínculo explícito não possibilitou localizar a visita. A preparação final criou a reserva pelo fluxo assinado com respostas programadas, conferindo titular, conversa, Agenda e duas oportunidades. As oito inferências simuladas e duas saídas capturadas desse preparo foram excluídas da contagem real.
+
+R09 encerrada com captura parcial. Quatro chamadas medidas, uma leitura, uma continuação e duas auditorias. R$ 0,417792 de reserva e R$ 0,029784 de estimativa. Após 12 s, zero resposta para o cancelamento. O auditor aprovou a pergunta de confirmação, mas divergiu em duas avaliações de desistência comercial, primeiro `end_interest` e depois `selection_only`. O CRM e a Agenda mantiveram os dois serviços, a mesma visita confirmada na versão 1 e só o comprovante de reserva. O laboratório interrompeu o caso por falta de resposta aprovada. Nenhum aceite simulado após o silêncio. O indicador de vínculo ausente deriva da falta de saída, sem evidência de entrega a destinatário errado.
+
+Três contraprovas com o canal simulado. A original repetiu `decision_unverified`. Retirar os eventos de desistência e os votos correspondentes revelou uma segunda recusa em `slot_proof.py`. A pergunta indicava os inícios corretos dos dois serviços, mas o verificador só aceitou a hora inicial. Omitir também o início do segundo serviço liberou a pergunta. Em todas as variantes a visita foi preservada. Nenhuma inferência paga nas cinco contraprovas das duas rodadas.
+
+Reconciliação da #60. Mais 14 chamadas medidas, R$ 1,462272 reservados e R$ 0,102996 estimados. Acumulado 396/400, R$ 41,361408 reservados e R$ 2,666136 estimados nos consumos medidos, além da reserva integral mantida para a chamada 329 sem medição. Restam quatro chamadas de desenvolvimento sem ordem ativa. Não repetir R08 ou R09. Amostra B fechada e 237 chamadas independentes intactas.
+
+**Atendimento reprovado para produção.** Próximo trabalho recomendado. Corrigir a citação de evidências na auditoria de identidade sem inventar referências, separar a solicitação de cancelamento da desistência comercial e rever o tratamento de horários por etapa sem autorizar horários incorretos. Manter a exigência de aceite e comprovante. Repetir as contraprovas após corrigir o código e só então novas jornadas sob nova ordem. WhatsApp fechado e Salon Soft oficial.
+
 ## D55 · Validação das correções
 
 28/12/2026. O titular pediu validar as correções. A árvore local `05a6360` coincide com a da revisão [2a0b5cc do PR #66](https://github.com/zazacknazzo/rj-studio-ai/commit/2a0b5ccd02b69110fb39c4de88700372c8679f25). Nenhuma mudança no produto. Esta etapa mede o comportamento do software com registros anteriores e respostas controladas.

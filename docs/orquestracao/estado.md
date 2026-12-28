@@ -1,5 +1,7 @@
 # Estado da Lívia em 27/12/2026
 
+> **[D55 · Validação com os dois Lunas](confirmacao-54.md#d55--validação-com-os-dois-lunas).** [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em `2a0b5cc`. A oferta passou. Reserva com duas confirmações e cancelamento de visita prévia ficaram sem resposta. Isolados bloqueios em referências de identidade, desistência comercial e horário da segunda etapa. R08 e R09 encerradas, 396/400 na #60. Quatro chamadas sem ordem ativa. Nenhum novo ajuste no produto. Produção suspensa.
+
 > **[D55 · Validação das correções](confirmacao-54.md#d55--validação-das-correções).** [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em `2a0b5cc`. Passaram 248 testes locais, incluindo três jornadas com confirmação interrompida, reserva e cancelamento com aceite. Recuperadas as três buscas da R07 com dados congelados. Falta verificar o atendimento dos dois Lunas reais após as mudanças. R08 preparada localmente, sem geração, aguardando autorização de até 18 chamadas da #60. Produção suspensa.
 
 > **[D54 · Verificação final](confirmacao-54.md#verificação-final-da-d54).** [PR #66 em 2a0b5cc](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em rascunho. Quatro verificações aprovadas, 1.599 casos com PostgreSQL sem pulos. A R07 foi anterior às correções e reprovou o atendimento. Não repetir a rodada. Revisão de código e nova prova de atendimento pendentes. Sem ativação ou mudança da agenda oficial.
