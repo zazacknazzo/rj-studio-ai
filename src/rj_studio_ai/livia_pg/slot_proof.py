@@ -25,8 +25,8 @@ _IMPRECISE = re.compile(
 _DATE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b")
 _DAY = re.compile(r"\bdia\s+(\d{1,2})\b", re.I)
 _WEEKDAY = re.compile(
-    r"\b(segunda|terça|quarta|quinta|sexta|sábado|domingo)(?:-feira)?\b"
-    r"(?=\s*(?:às\b|dia\b|,?\s*\d|[,.!?]|$))",
+    r"\b(segunda|terça|quarta|quinta|sexta|sábado|domingo)\b"
+    r"(?:-feira\b|(?=\s*(?:às\b|dia\b|,?\s*\d|[,.!?]|$)))",
     re.I,
 )
 _WEEK = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
@@ -283,7 +283,7 @@ def _stage_detail(message, times, stages, start):
     )
 
 
-def confirmation_error(message, option, result=None):
+def confirmation_error(message, option, result=None, *, visits=()):
     """Pre-write confirmation, or post-write report of the same transaction."""
     message = normalize("NFKC", message)
     if _TOKEN in message or _STEPS in message:
@@ -292,10 +292,18 @@ def confirmation_error(message, option, result=None):
     stages = option.get("stages", [])
     start = option.get("arrival") or (stages and stages[0].get("at"))
     old = (result or {}).get("replaced_slot") or {}
+    if not result and option.get("action") == "reschedule" and option.get("visit"):
+        # Conditional wording precedes the receipt. Only the exact, versioned
+        # source in this owner's calendar can support the original start.
+        matches = [v for v in visits if v.get("id") == option["visit"]]
+        if len(matches) == 1 and matches[0].get("day") and matches[0].get("stages"):
+            old = dict(day=matches[0]["day"], start=matches[0]["stages"][0]["at"])
     if option.get("action") == "reschedule" and times == [old.get("start"), start]:
         origin, destination = _clock_clauses(message)
         if _ambiguous(origin, old.get("day")) or _ambiguous(destination, option.get("day")):
             return _DATE_ERROR
+        if not _arrival_scope(origin, stages) or not _arrival_scope(destination, stages):
+            return _SCOPE_ERROR
         return None
     if _ambiguous(message, option.get("day")):
         return _DATE_ERROR
@@ -399,14 +407,24 @@ def bind(message, shown, data):
             if len(slots) != 1 or not all(names) or partial:
                 return message, _SCOPE_ERROR
             detail = [f"{n} às {_format(s['at'])}" for n, s in zip(names, stages, strict=True)]
-            return message.replace(_STEPS, _join(detail, "e")), None
-        literal = _join([_format(h) for h in starts], "ou")
-        if partial:
-            if not all(names) or _TOKEN not in message.splitlines():
-                return message, _SCOPE_ERROR
-            literal += " só para " + _join(names, "e")
-        expanded = message.replace(_TOKEN, literal)
-        return expanded, None if _arrival_scope(expanded, stages) else _SCOPE_ERROR
+            expanded = message.replace(_STEPS, _join(detail, "e"))
+            expected = [s["at"] for s in stages]
+        else:
+            literal = _join([_format(h) for h in starts], "ou")
+            if partial:
+                if not all(names) or _TOKEN not in message.splitlines():
+                    return message, _SCOPE_ERROR
+                literal += " só para " + _join(names, "e")
+            expanded = message.replace(_TOKEN, literal)
+            expected = starts
+        # Authored text next to a fragment can change the rendered time.
+        # Check every clock in the actual message, including the last stage.
+        visible = normalize("NFKC", expanded)
+        if _times(visible) != expected or _ambiguous(visible, slots[0].get("day")):
+            return expanded, _TIME_ERROR
+        if _TOKEN in message and not _arrival_scope(expanded, stages):
+            return expanded, _SCOPE_ERROR
+        return expanded, None
     if partial:
         return message, "A cotação e a vaga são diferentes. Use [[vaga]] em linha própria."
     if times == starts or (
@@ -424,6 +442,13 @@ def bind(message, shown, data):
     ):
         return message, None
     return message, _TIME_ERROR
+
+
+def weekdays(options):
+    """Give both speakers the calendar, including dates outside the current week."""
+    return {
+        o["day"]: _WEEK[date.fromisoformat(o["day"]).weekday()] for o in options if o.get("day")
+    }
 
 
 def alternative(text, shown, data, problem):

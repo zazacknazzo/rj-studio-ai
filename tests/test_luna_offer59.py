@@ -99,6 +99,9 @@ def test_author_can_preserve_details_or_use_the_original_voice():
         dict(alternative="Que tal 9h30?"),
         dict(alternative="Tenho às 10h. [[vaga]]"),
         dict(alternative="Na sexta dia 8 tenho às [[vaga]]."),
+        dict(alternative="Sexta [[vaga]]."),
+        dict(alternative="Na sexta tenho às [[vaga]].", problem="O dia da oferta é quinta."),
+        dict(alternative="Sexta-feira consigo às [[vaga]]."),
         dict(alternative="Às [[vaga]] ou [[vaga]]?"),
         dict(alternative="Às [[vaga]] por R$ 8."),
         dict(alternative="Tenho [[vaga]] [[serviço]]."),
@@ -121,3 +124,44 @@ def test_only_a_fresh_search_for_the_same_composition_can_supply_clocks():
         context = dict(data, result=dict(kind=kind, options=[option]))
         assert not slot_proof.alternative("Tenho às [[vaga]].", ["s"], context, issue)
     assert not slot_proof.alternative("Tenho às [[vaga]].", ["s"], data, issue)
+
+
+def test_calendar_labels_support_semantic_review_without_mistaking_ordinals_for_dates():
+    options = [dict(id="s", action="book", day="2027-01-07")]
+    context = dict(result=dict(kind="options", options=options))
+    for name, model in (("answer52", dialogue.SlotAnswer), ("audit52", dialogue.Verdict)):
+        wire = dialogue.wire(name, model, "", context)
+        assert data(wire)["clock"]["offer_days"] == {"2027-01-07": "quinta"}
+        assert data(wire)["result"] == context["result"]
+    assert "clock" not in context
+    row, _ = offer("Às 9h dá pra começar. Na segunda etapa você faz a coloração.")
+    assert row["final"] and not row.get("offer_recovery")
+
+
+@pytest.mark.parametrize(
+    "fragment", ["[[vaga]]30", "1[[vaga]]", "[[vaga]] e meia", "[[vaga]]15min"]
+)
+def test_words_outside_a_verified_fragment_cannot_change_the_displayed_clock(fragment):
+    row, _ = offer(alternative=f"Na quinta, às {fragment}.")
+    assert not row["final"] and row["status"] == "review"
+    row, _ = offer(text=f"Na quinta, às {fragment}.", alternative="")
+    assert not row["final"] and row["status"] == "review"
+
+
+def test_every_clock_in_a_rendered_itinerary_is_rechecked():
+    slot = dict(
+        id="s",
+        action="book",
+        arrival="09:00",
+        stages=[
+            dict(id="iris", service="Design", at="09:00"),
+            dict(id="verb", service="Coloração", at="10:00"),
+        ],
+    )
+    context = dict(result=dict(kind="options", options=[slot]))
+    assert slot_proof.bind("[[etapas]]30.", ["s"], context)[1]
+    assert slot_proof.bind("[[etapas]] e meia.", ["s"], context)[1]
+    assert slot_proof.bind("[[etapas]].", ["s"], context) == (
+        "Design às 9h e Coloração às 10h.",
+        None,
+    )

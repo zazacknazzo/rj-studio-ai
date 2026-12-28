@@ -14,12 +14,36 @@ from test_agenda_pg import post
 from test_agenda_team53 import fresh as isolated
 from test_luna_review52 import reading, vote
 
-from rj_studio_ai.livia_pg import agenda52
+from rj_studio_ai.livia_pg import agenda52, slot_proof
 
 fresh = isolated
 postgres = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="disposable PG only")
 MOVE = "Pode passar os três pro novo horário."
-MOVED = "Transferi sua visita inteira para as 14h."
+MOVED = "Transferi sua visita inteira das 10h para as 14h."
+
+
+def test_conditional_move_can_mention_only_the_selected_version_as_its_origin():
+    old = dict(id="v1", day="2027-01-06", stages=[dict(at="10:00")])
+    option = dict(action="reschedule", visit="v1", day="2027-01-07", arrival="14:00")
+    message = "Passei de quarta às 10h para quinta às 14h."
+    check = slot_proof.confirmation_error
+    assert check(message, option, visits=[old]) is None
+    assert check(message, option, visits=[old, old])
+    assert check(message, option, visits=[])
+    assert check(message, option, visits=[dict(old, id="v2")])
+    assert check(message, option, visits=[dict(old, day="2027-01-05")])
+    assert check(message, option, visits=[dict(old, stages=[dict(at="10:15")])])
+    assert check(message, dict(option, action="book"), visits=[old])
+    assert check(message, option, dict(kind="receipt"), visits=[old])
+    stages = [dict(service="Design", at="14:00"), dict(service="Coloração", at="14:45")]
+    multiple = dict(option, stages=stages)
+    for misleading in (
+        "Passei a coloração das 10h para as 14h.",
+        "Das 10h para as 14h a coloração.",
+    ):
+        assert check(misleading, multiple, visits=[old])
+        receipt = dict(replaced_slot=dict(day=old["day"], start="10:00"))
+        assert check(misleading, multiple, receipt)
 
 
 def alternative(d, pair):

@@ -468,6 +468,11 @@ def _review_visit(data):
 
 
 def wire(name, model, guide, data, turns=()):
+    if (data.get("result") or {}).get("kind") == "options" and (
+        days := slot_proof.weekdays(data["result"].get("options", []))
+    ):
+        data = dict(data, clock=dict(data.get("clock") or {}, offer_days=days))
+        guide += "\nConfira o dia de cada vaga em clock.offer_days, inclusive na fala final."
     if name == "answer52" or (name == "audit52" and data.get("phase") in {"reply", "conditional"}):
         data = project_delivery(data)
         if "before_send" in data:
@@ -2768,7 +2773,12 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             offer_error = None
             outcome = data.get("result") or {}
             if selected or (selection and outcome.get("kind") == "receipt"):
-                offer_error = slot_proof.confirmation_error(answer.message, selection, outcome)
+                offer_error = slot_proof.confirmation_error(
+                    answer.message,
+                    selection,
+                    outcome,
+                    visits=context["agenda"].get("visits", ()) if selected else (),
+                )
             elif not planning:
                 answer.message, offer_error = slot_proof.bind(answer.message, answer.shown, data)
                 if alternative and offer_error:
