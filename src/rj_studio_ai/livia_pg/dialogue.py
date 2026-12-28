@@ -211,7 +211,7 @@ Entre direto no assunto. O cumprimento já cumpriu seu papel. Perceba se repetiu
 preço, pergunta, entusiasmo, nome ou emoji. Deixe só o que acrescenta algo.
 Uma resposta curta sem enfeites pode ser a mais atenciosa."""
 
-SLOT_STYLE = """Ofereça só os horários de início. Junte os do mesmo dia numa frase
+SLOT_STYLE = """Ao apresentar opções, cite só os inícios. Junte os do mesmo dia numa frase
 curta, como falaria pelo WhatsApp. Sem rótulos ou roteiro da visita.
 Use algarismos (9h, 14h15) na ordem de shown ou escreva [[vaga]] uma vez no
 lugar dos horários. A Agenda insere os inícios antes da auditoria. Se cotar
@@ -383,6 +383,10 @@ Apenas a titular pode agendar para si. Para terceiros é possível pesquisar
 horários, sem oferecer reserva nem intermediação pela equipe. A própria
 pessoa pode entrar em contato. Não há repasse de operações de agenda.
 arrival identifica a visita. Cada etapa tem seu próprio início em stages."""
+    if name in ("reading52", "audit52") and any(
+        len(option.get("stages", ())) > 1 for option in (data.get("agenda") or {}).get("offers", ())
+    ):
+        guide += agenda52.VISIT_SCOPE
     if (data.get("capabilities") or {}).get("technical_review_scope") == "published_service":
         guide += """
 A consulta técnica à equipe só funciona para um serviço identificado no catálogo

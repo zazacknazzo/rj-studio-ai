@@ -94,13 +94,19 @@ Cancelar a visita, mesmo sem remarcar, não implica desistir do serviço
 A consulta preserva a visita. Só o aceite da proposta entregue permite executar
 a ação. Se a opção entregue já foi aceita, conclua sem nova busca."""
 
+VISIT_SCOPE = """
+Compare o pedido original, a opção entregue e o pedido atual por inteiro.
+Numa visita em sequência, a hora da visita é a chegada (arrival). Se a
+cliente aceita o conjunto repetindo esse início, mantém os horários de
+cada etapa (stages). Isso por si só não pede que comecem juntas.
+Só atribua uma condição nova se houver evidência na conversa. Respeite
+mudanças, inclusive de ordem ou simultaneidade. Esclareça o que continuar
+ambíguo. Uma hora isolada, sem contexto de aceite, não autoriza reserva."""
+
 OFFER_GUIDE = """
 offers contém opções vigentes. last_shown e prior_display ajudam a identificar
-a escolha, sem provar aceite. Cada opção é uma visita. A chegada vale para
-o conjunto. Ao aceitar os serviços e repetir a hora de chegada, a cliente
-pode estar confirmando a sequência já oferecida. Só mude a ordem se ela pedir.
-Se exigir simultaneidade, não use uma sequência incompatível. Havendo autorização
-inequívoca, execute book, reschedule, cancel ou confirm com offer=id,
+a escolha, sem provar aceite. Cada opção é uma visita. Havendo autorização
+inequívoca, conclua sem pedir novo aceite. Use book, reschedule, cancel ou confirm com offer=id,
 services=[], condition=null, consent=customer. O servidor vincula a opção inteira.
 name_required=false dispensa nome novo. Se faltar, use uma apresentação válida.
 pending_name é uma escolha autorizada aguardando identificação. Conclua quando

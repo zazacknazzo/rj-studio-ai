@@ -1,0 +1,160 @@
+"""Two inbound messages, one delivered visit. No provider or database required."""
+
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+from test_agenda52 import request
+from test_luna_review52 import answer, data, reading, run, vote
+
+from rj_studio_ai.livia_pg import agenda52, crm52
+
+FIRST = "Pode marcar os dois pra mim."
+ECHO = "Isso, confirmo os dois às 14h."
+BOOKED = "Reservei a coloração e o design para as 14h."
+CHECK = "Vou conferir antes de confirmar."
+
+
+class Desk(agenda52._Calendar):
+    """Keep delivery scope, binding, coordinates and commit checks in production code."""
+
+    current = True
+
+    def __init__(self, message, stamp, shown):
+        self.body, self.stamp = message, stamp
+        self.person = "owner"
+        self.customer = dict(id=self.person, name="Bianca Luz", version=1)
+        self.today = "2032-04-05"
+        self.future = []
+        self.view = dict(
+            staff=[dict(id="s", version=1, name="Sol")],
+            services=[dict(id="verb", name="Coloração"), dict(id="iris", name="Design")],
+            visits=[],
+            pairsVersion=1,
+            now=600,
+        )
+        self.inbound = 4
+        self.db = SimpleNamespace(execute=lambda *_: SimpleNamespace(fetchone=lambda: None))
+        items = [
+            dict(service="verb", staff="s", start=840),
+            dict(service="iris", staff="s", start=1050),
+        ]
+        cmd = dict(op="visit", day="2032-04-06", items=items)
+        option = dict(
+            id="one",
+            action="book",
+            day=cmd["day"],
+            arrival="14:00",
+            stages=self._stages(items),
+            finish="18:30",
+        )
+        self.previous = dict(
+            owner=self.owner(),
+            subject_id=self.person,
+            versions=self.versions([cmd]),
+            options52={"one": dict(public=option, command=cmd)},
+            shown=["one"] if shown else [],
+        )
+
+    def run(self, fn, *args):
+        if fn == agenda52.context:
+            return dict(
+                offers=[item["public"] for item in self.delivered().values()],
+                identity=dict(full_name_on_file=True, name_required=False),
+                _unanswered=[self.stamp],
+            )
+        assert fn == agenda52.carry and not args[1]
+        return True
+
+    def execute(self, job, approved):
+        assert approved and job.op == "book"
+        return self.commit(job, self.body)
+
+    def accept(self, cmd, name):
+        assert cmd["op"] == "visit" and name is None
+        self.view["visits"].append(dict(cmd, id="created", status="confirmed", version=1))
+        return dict(
+            kind="receipt", completed="book", saved=dict(id="created", version=1), finish="18:30"
+        )
+
+
+def attempt(monkeypatch, *, message=ECHO, choice=None, sequence=None, shown=True):
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    now = datetime.now(UTC) - timedelta(seconds=30)
+    desk = Desk(message, now, shown)
+    review = vote(
+        "customer",
+        "h2",
+        "agenda",
+        claims=[("operation", "conditional")] if shown else [],
+        booking_claim="book" if shown else None,
+        sequence_review=sequence or dict(h2="consistent", customer="consistent"),
+    )
+    job = request("book", services=[], offer="one", consent="customer") | (choice or {})
+    row, calls = run(
+        reading(BOOKED, agenda=job, refs=["h2", "customer"]),
+        review,
+        message=message,
+        tools=desk,
+        zone="UTC",
+        history=[
+            dict(role="user", content="Queria fazer coloração e design amanhã."),
+            dict(role="assistant", content="Tenho coloração às 14h e depois design às 17h30."),
+            dict(role="user", content=FIRST),
+        ],
+        timestamps=[(now - timedelta(minutes=i)).strftime(crm52._STAMP) for i in (2, 1, 0)],
+        repair=answer(CHECK),
+        again=vote("customer"),
+    )
+    audit = data(calls["audit"])
+    for stage in ("generation", "audit"):
+        assert (agenda52.VISIT_SCOPE in calls[stage]["instructions"]) is shown
+    assert audit["agenda"]["unanswered"] == ["h2"]
+    assert audit["h2"]["content"] == FIRST and audit["customer"] == message
+    return desk.view["visits"], row, audit
+
+
+def test_reaffirming_one_arrival_books_the_whole_offered_sequence(monkeypatch):
+    visits, row, audit = attempt(monkeypatch)
+    (visit,) = visits
+    assert [(i["service"], i["start"]) for i in visit["items"]] == [("verb", 840), ("iris", 1050)]
+    assert audit["reading"]["agenda"]["consent"] == ECHO
+    assert row["status"] == "approved" and row["final"] == BOOKED
+    assert row["receipt_reported"] and row["evidence"]["agenda_proof"]["saved"]["id"] == visit["id"]
+
+
+@pytest.mark.parametrize(
+    "message,choice",
+    [
+        ("Só se puder fazer os dois ao mesmo tempo.", dict(condition="ao mesmo tempo")),
+        ("Só quero se ambos começarem às 14h.", dict(offsets=[0, 0])),
+        ("Na verdade só o design.", dict(services=["iris"])),
+        ("Inverte a ordem pra mim.", dict(services=["iris", "verb"])),
+        ("Mudei de ideia. Só consigo às 15h.", dict(start="15:00")),
+        ("Ainda não confirma.", dict(consent=None)),
+    ],
+)
+def test_generic_approval_cannot_override_a_structured_constraint(monkeypatch, message, choice):
+    visits, row, _ = attempt(monkeypatch, message=message, choice=choice)
+    assert not visits and not row.get("receipt_reported")
+    assert row["status"] == "approved" and row["final"] == CHECK
+
+
+@pytest.mark.parametrize(
+    "sequence",
+    [
+        dict(h2="consistent", customer="conflict"),
+        dict(h2="unclear", customer="consistent"),
+        dict(h2="consistent"),
+    ],
+)
+def test_a_conflicting_or_unreviewed_part_cannot_authorize_the_other(monkeypatch, sequence):
+    visits, row, _ = attempt(monkeypatch, message="Espera, não marca ainda.", sequence=sequence)
+    assert not visits and not row.get("receipt_reported")
+    assert row["effects_denied"] and row["final"] == CHECK
+
+
+def test_search_result_never_shown_cannot_be_booked_even_after_two_yeses(monkeypatch):
+    visits, row, audit = attempt(monkeypatch, shown=False)
+    assert not audit["agenda"]["offers"] and not visits
+    assert not row.get("receipt_reported") and row["final"] == CHECK
