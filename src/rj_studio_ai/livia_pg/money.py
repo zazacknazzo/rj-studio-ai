@@ -47,7 +47,7 @@ _PRICE = re.compile(
 _UNIT = re.compile(
     r"\s*(?:min(?:utos?)?|h|horas?|horarios?|dias?|semanas?|meses|pessoas?|gramas?|g|cm|ml|vezes|anos?)\b"
 )
-_RATE = re.compile(r"\s*(?:%|por cento\b(?! e ))")
+_RATE = re.compile(r"\s*(?:%|por\s+cento\b(?! e ))")
 _INSTALLMENTS = re.compile(r"\b(\d+)\s*x\b")
 
 
@@ -73,6 +73,13 @@ def _other_currency(before, after):
 
 def installments(text):
     return set(_INSTALLMENTS.findall(_plain(text)))
+
+
+def _ambiguous_word(token, before):
+    """Keep bare counts and the second half of a percentage out of monetary proof."""
+    return token[0] in {"um", "dois", "duas", "tres"} or (
+        token[0] == "cento" and re.search(r"\bpor\s*$", before)
+    )
 
 
 def unassigned_numbers(text, values, labels):
@@ -104,6 +111,8 @@ def unassigned_numbers(text, values, labels):
 
 
 def _cents(match):
+    if not match[1]:
+        return 100 * _cardinal(match[0])
     return 100 * int(match[1].replace(".", "")) + int(match[2] or 0)
 
 
@@ -232,10 +241,9 @@ def money(text, *, explicit=False):
                 )
                 or _UNIT.match(text, end)
                 or _RATE.match(text, end)
-                or (value[0] == "cento" and before.endswith("por "))
+                or _ambiguous_word(value, before)
                 or text[end:].startswith(("/", ":", "%"))
                 or re.search(r"\d[:/]$", before)
-                or value[0] in {"um", "dois", "duas", "tres"}
                 or (before.endswith(" e ") and (value[0] in _VALUES and _VALUES[value[0]] < 20))
             ):
                 continue
@@ -261,7 +269,7 @@ def money(text, *, explicit=False):
                 )
                 through = end
                 continue
-            cents = _cents(value) if value[1] else _cardinal(value[0]) * 100
+            cents = _cents(value)
             if change := _CHANGE.match(text, end):
                 fraction = _cardinal(change[1])
                 if fraction >= 100 or value[2]:
@@ -308,10 +316,11 @@ def source_amounts(text):
     # No marked currency. Compare an exact number, excluding quantities,
     # time, fractions and suffixes. The models decide whom it belongs to.
     values = set()
-    for token in _NUMBER.finditer(normalized):
+    for token in _VALUE.finditer(normalized):
         before, after = normalized[: token.start()].rstrip(), normalized[token.end() :].lstrip()
         if (
-            re.search(r"(?:\d[.,]|[+−–/:€£$-])$", before)
+            _ambiguous_word(token, before)
+            or re.search(r"(?:\d[.,]|[+−–/:€£$-])$", before)
             or _other_currency(before, after)
             or _CENTAVOS.match(after)
             or _UNSUPPORTED_SCALE.match(normalized, token.end())
@@ -321,5 +330,8 @@ def source_amounts(text):
             or _INSTALLMENTS.match(normalized, token.start())
         ):
             continue
-        values.add(_cents(token))
+        try:
+            values.add(_cents(token))
+        except ValueError:
+            continue  # Never certify individual pieces of a malformed cardinal.
     return values

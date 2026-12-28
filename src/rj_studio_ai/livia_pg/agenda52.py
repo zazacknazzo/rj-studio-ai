@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, PrivateAttr
 
 from .agenda_chat import CaptureTurn
+from .cancel_visit import Scope
 
 WRITES = frozenset({"book", "reschedule", "cancel", "confirm"})
 
@@ -54,6 +55,7 @@ class Request(BaseModel):
     # Only the reviewed server plan can carry this binding. Never part of the wire.
     _identity: tuple[str, str | None, str, datetime] | None = PrivateAttr(default=None)
     _selection: dict | None = PrivateAttr(default=None)
+    _cancel: tuple[str, str, dict, Scope] | None = PrivateAttr(default=None)
     model_config = ConfigDict(strict=True, extra="forbid")
 
     op: Literal[
@@ -83,16 +85,18 @@ a domingo 7). Em HH:MM, start é o início preferido, earliest/latest limitam
 o início e departure limita o fim. staff traz IDs por serviço ou null por item.
 offsets indica minutos desde o início. [] para equipe livre ou etapas consecutivas.
 A consulta registra os itens no CRM e retorna uma amostra, sem reservar.
-Só execute uma operação sobre opção inteira entregue e autorizada pela titular.
+Reservar, remarcar ou confirmar presença exige opção inteira entregue e autorizada.
 Preferência ou consulta não basta. Só recibo comprova execução. IDs são privados."""
 
 VISIT_GUIDE = """
 visits mostra o estado atual, sem provar autoria. Para remarcar, slots com visit=id.
-Para cancelar ou registrar presença use check_cancel ou check_confirm com visit.
+Uma oferta book pode trazer move_visits, as visitas compatíveis com esse horário.
+Decida pela conversa. Se a titular autorizou a troca, use reschedule com offer
+e o visit escolhido entre elas. Se quer outra reserva, use book sem visit.
+Para propor cancelamento ou presença use check_cancel ou check_confirm com visit.
 Cancelar a visita, mesmo sem remarcar, não implica desistir do serviço
 (withdraw). Registre separadamente qualquer recusa de contato (refuse).
-A consulta preserva a visita. Só o aceite da proposta entregue permite executar
-a ação. Se a opção entregue já foi aceita, conclua sem nova busca."""
+A consulta preserva a visita. Se a opção entregue já foi aceita, conclua sem nova busca."""
 
 VISIT_SCOPE = """
 Compare o pedido original, a oferta entregue e o turno atual inteiro.
@@ -157,6 +161,34 @@ def _minute(value):
     return minute
 
 
+def _can_move(visit, command):
+    """Preserve the same owner, ordered stages, team and relative times as slots(visit)."""
+
+    def composition(items):
+        start = items[0]["start"]
+        return [(i["service"], i["staff"], i["start"] - start) for i in items]
+
+    return (
+        command["op"] == "visit"
+        and not command.get("id")
+        and command.get("customer") == visit["customer"]
+        and (command["day"], command["items"][0]["start"]) != (visit["day"], visit["start"])
+        and composition(command["items"]) == composition(visit["items"])
+    )
+
+
+def _move_option(request, offer):
+    """Project only a move explicitly selected from the delivered versioned choices."""
+    if (
+        request.op == "reschedule"
+        and request.subject == offer.get("subject") == "self"
+        and offer.get("action") == "book"
+        and request.visit
+        and request.visit in offer.get("move_visits", ())
+    ):
+        return dict(offer, action=request.op, visit=request.visit)
+
+
 def bind_offer(request, calendar):
     """Expand only omitted coordinates of a delivered choice before plan review.
 
@@ -169,6 +201,10 @@ def bind_offer(request, calendar):
     if len(matches) != 1:
         return
     offer = matches[0]
+    if move := _move_option(request, offer):
+        if not any(v["id"] == request.visit for v in calendar.get("visits", ())):
+            return
+        offer = move
     if offer.get("action") != request.op or offer.get("subject") == "other":
         return
     stages = offer.get("stages") or []
@@ -398,8 +434,17 @@ class _Calendar(CaptureTurn):
         commands = [entry["command"] for entry in entries.values()]
         if not commands or state.get("versions") != self.versions(commands):
             return {}
+
+        def current(entry):
+            # A changed visit loses its transfer option, not the independent opening.
+            option = entry["public"]
+            if not (moves := option.get("move_visits")):
+                return entry
+            live = {_ref(v) for v in self.future}
+            return dict(entry, public=dict(option, move_visits=[m for m in moves if m in live]))
+
         return {
-            key: entry
+            key: current(entry)
             for key, entry in entries.items()
             if (
                 not entry["command"].get("id")
@@ -543,6 +588,23 @@ class _Calendar(CaptureTurn):
             versions=self.versions([entry["command"] for entry in entries.values()]),
         )
 
+    def _status_entry(self, target, action, key):
+        cmd = dict(
+            op="status",
+            id=target["id"],
+            version=target["version"],
+            status="cancelled" if action == "cancel" else "confirmed",
+        )
+        option = dict(
+            id=key,
+            action=action,
+            visit=_ref(target),
+            day=target["day"],
+            finish=_clock(target["end"]),
+            stages=self._stages(target["items"]),
+        )
+        return dict(public=option, command=cmd)
+
     def read(self, request):
         if request.op == "list":
             if request.subject != "self":
@@ -573,25 +635,13 @@ class _Calendar(CaptureTurn):
             if not target:
                 return reject(dict(kind="missing_visit"))
             action = "cancel" if request.op == "check_cancel" else "confirm"
-            cmd = dict(
-                op="status",
-                id=target["id"],
-                version=target["version"],
-                status="cancelled" if action == "cancel" else "confirmed",
-            )
-            option = dict(
-                id=uuid4().hex[:12],
-                action=action,
-                visit=_ref(target),
-                day=target["day"],
-                finish=_clock(target["end"]),
-                stages=self._stages(target["items"]),
-            )
+            entry = self._status_entry(target, action, uuid4().hex[:12])
+            option = entry["public"]
             if not _matches_time(request, option) or not _matches_staff(
                 request, [stage["staff"] for stage in option["stages"]]
             ):
                 return reject(dict(kind="scope"))
-            entries = {option["id"]: dict(public=option, command=cmd)}
+            entries = {option["id"]: entry}
             return self.keep(
                 dict(kind="check", options=[option], requires_acceptance=True), entries, renew=True
             )
@@ -737,6 +787,12 @@ class _Calendar(CaptureTurn):
             )
             if target:
                 option.update(visit=_ref(target))
+            elif request.subject == "self":
+                # A general search can still support a later explicit choice to move.
+                # Freeze eligibility at delivery. Never pick a visit for the customer.
+                matches = [_ref(v) for v in self.future if _can_move(v, choice)]
+                if matches:
+                    option["move_visits"] = matches
             options.append(option)
             entries[option["id"]] = dict(
                 public=option,
@@ -766,21 +822,42 @@ class _Calendar(CaptureTurn):
     def commit(self, request, body):
         from . import crm52
 
-        if (
+        if request._cancel:
+            # Re-evaluate uniqueness under the write lock, including any new visits.
+            today, authorized, reviewed, scope = request._cancel
+            targets = [v for v in self.future if _ref(v) == request.visit]
+            if (
+                request.op != "cancel"
+                or request.offer is not None
+                or request.name is not None
+                or not self.customer
+                or self.person != self.customer["id"]
+                or not crm52.valid_name(self.declared())
+                or self.today != today
+                or body != authorized
+                or request.visit != scope.visit
+                or len(targets) != 1
+                or scope.target(self.visits()) != reviewed
+            ):
+                return dict(kind="expired")
+            entry = self._status_entry(targets[0], "cancel", None)
+            request._selection = entry["public"]
+        elif (
             request.op in {"cancel", "confirm"}
             and request.offer is None
             and request.visit
             and request.condition is None
         ):
-            # An appointment reference permits a lookup only. A missing offer
-            # never substitutes for delivery and a separate acceptance.
+            # An appointment reference alone permits a lookup only.
             return self.read(
                 request.model_copy(update=dict(op="check_" + request.op, consent=None))
             )
-        entry = self.delivered().get(request.offer)
+        else:
+            entry = self.delivered().get(request.offer)
         if not entry:
             return dict(kind="expired")
-        option = entry["public"]
+        move = _move_option(request, entry["public"])
+        option = move or entry["public"]
         if request._selection is not None and request._selection != option:
             return dict(kind="expired")
         if (
@@ -796,6 +873,14 @@ class _Calendar(CaptureTurn):
         ):
             return dict(kind="not_authorized")
         cmd = entry["command"]
+        if move:
+            # Re-resolve the exact owner-scoped version under the write lock. Keep
+            # the delivered command untouched, including every new slot coordinate.
+            targets = [v for v in self.future if _ref(v) == request.visit]
+            if len(targets) != 1 or not _can_move(targets[0], cmd):
+                return dict(kind="expired")
+            target = targets[0]
+            cmd = dict(cmd, id=target["id"], version=target["version"], sender=target["sender"])
         if not _matches_time(request, option):
             return dict(kind="scope")
         if request.staff:
@@ -854,20 +939,23 @@ class _Calendar(CaptureTurn):
                 result = self.accept(dict(cmd), None if self.customer else name)
         if not result:
             return dict(kind="identity_review")
-        if request._selection and result["kind"] == "receipt":
+        if (request._selection or move) and result["kind"] == "receipt":
             # proof() already matched the saved ID, owner and version. Bind what the
             # receptionist saw to what actually landed, inside the same transaction.
             visit = next(v for v in self.view["visits"] if v["id"] == result["saved"]["id"])
             if (
                 result["completed"] != option["action"]
                 or (cmd.get("id") and (cmd["id"] != visit["id"] or _ref(cmd) != option["visit"]))
+                or (request._cancel and visit["version"] != cmd["version"] + 1)
+                or (move and not result.get("replaced_slot"))
                 or visit["status"] != ("cancelled" if request.op == "cancel" else "confirmed")
                 or visit["day"] != option["day"]
                 or result["finish"] != option["finish"]
                 or self._stages(visit["items"]) != option["stages"]
             ):
                 raise ValueError("receipt_scope")
-            result["offer"] = option["id"]
+            if option["id"]:
+                result["offer"] = option["id"]
         if result["kind"] != "conflict" or cmd["op"] != "visit":
             return result
         # A competing write won. Requery only this composition and its original

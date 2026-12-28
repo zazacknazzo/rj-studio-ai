@@ -426,6 +426,21 @@ def bind(message, shown, data):
     return message, _TIME_ERROR
 
 
+def alternative(text, shown, data, problem):
+    """Before review only, try another wording by the same author for the same slots."""
+    if (
+        problem not in (_TIME_ERROR, _SCOPE_ERROR)
+        or not shown
+        or (data.get("result") or {}).get("kind") != "options"
+        or text.count(_TOKEN) + text.count(_STEPS) != 1
+        or _times(normalize("NFKC", text))
+    ):
+        return None
+    bound, error = bind(text, shown, data)
+    if not error and "[[" not in bound and "]]" not in bound:
+        return bound
+
+
 def report_error(message, vote, evidence):
     """Compare read-only reports to current visits, not to previous chat text."""
     if evidence.get("conditional") or evidence["proposal"]["shown"]:

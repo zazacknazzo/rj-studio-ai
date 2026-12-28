@@ -13,7 +13,7 @@ from pydantic import field_validator
 
 from rj_studio_ai.generation import GenerationFailure, GenerationTimeout
 
-from . import agenda52, crm52, slot_proof, team_review
+from . import agenda52, cancel_visit, crm52, slot_proof, team_review
 from .luna import Record, elapsed, encode, local_clock, meter, request
 from .money import currency_amounts as amounts
 from .money import source_amounts
@@ -23,6 +23,11 @@ from .quote_proof import _index, _quote_rows
 class Answer(Record):
     message: str
     shown: list[str]
+
+
+class SlotAnswer(Answer):
+    # Only the selected and bound text may reach the reviewer or the customer.
+    arrival_text: str = ""
 
 
 class Recalculation(Answer):
@@ -118,6 +123,7 @@ Decision = Literal["customer_decision", "end_interest", "selection_only", "unsup
 
 
 class Verdict(Record):
+    cancel_scope: dict | None = None
     visit_review: dict[str, str | None] | None = None
     status_question: Literal["ask_cancel", "ask_confirm", "reported", "other"] | None = None
     decisions: dict[str, Decision] | None = None
@@ -205,7 +211,8 @@ Veja a conversa pelo lado da cliente. O que ela precisa agora? Responda a isso.
 Quando já escolheu, facilite o próximo passo sem refazer perguntas. Quando hesita,
 uma sugestão que leve em conta o que ela contou pode ajudar. Dê espaço à pausa.
 Só informe a hora de saída se a cliente perguntar quando termina. Isso vale
-também ao confirmar ou remarcar. Use prazos em silêncio para escolher vagas."""
+também ao confirmar ou remarcar. Se ela tem um compromisso, confira o fim da
+visita e diga se dá tempo, sem antecipar a hora de saída."""
 
 CONTINUITY = """A conversa já começou. Releia sua última fala antes de escrever.
 Entre direto no assunto. O cumprimento já cumpriu seu papel. Perceba se repetiu
@@ -495,6 +502,13 @@ estar disponíveis nessa composição. A causa é desconhecida. Não conclua que
 a informação anterior era errada. Esses dados nunca autorizam uma ação.
 Se o pedido dependia de uma dessas opções, consultar alternativas com slots
 é um passo válido. Uma alternativa precisa de nova escolha da cliente."""
+    if name == "answer52" and (
+        (data.get("agenda") or {}).get("unavailable_offers")
+        or (data.get("result") or {}).get("conflict")
+    ):
+        guide += """
+Se ela tentou fechar uma vaga que deixou de estar disponível, esclareça
+logo o que ficou sem reservar ou alterar. Ajude a escolher outra que sirva."""
     previous = (data.get("agenda") or {}).get("last_operation") or {}
     if previous.get("receipt_reported") is False and previous.get("completed") in agenda52.WRITES:
         if name == "audit52":
@@ -635,7 +649,14 @@ A aplicação verificou a presença literal do nome proposto na fala customer.
 Confira no contexto se é uma apresentação da própria titular, inclusive
 quando apenas responde ao pedido do nome. Não exija que já conste da ficha.
 A coincidência textual não prova titularidade nem intenção de agendar."""
+        schema["properties"].pop("cancel_scope")
         if (
+            data.get("phase") == "plan"
+            and (data.get("reading", {}).get("agenda") or {}) == {"op": "cancel"}
+            and cancel_visit.available(data.get("agenda") or {})
+        ):
+            cancel_visit.extend(schema, payload, auditor=True)
+        elif (
             data.get("phase") in {"plan", "conditional"}
             and (data.get("reading", {}).get("agenda") or {}).get("op") in agenda52.WRITES
         ):
@@ -670,6 +691,11 @@ cite cada uma dessas entradas junto com customer. São partes do mesmo pedido
 ainda sem resposta. Considere ressalvas e mudanças até o fim. Uma oferta, um
 nome ou o plano, por si sós, não autorizam a operação.
 book cria uma visita. confirm registra presença numa visita existente."""
+            if request_data["op"] == "reschedule":
+                payload["instructions"] += """
+Uma oferta book também vale para transferir uma visita listada em move_visits.
+Confira se a titular autorizou trocar essa visita inteira pelo horário oferecido,
+com os mesmos serviços. Não confunda com marcar uma visita adicional."""
         schema["properties"]["suspend"].pop("default", None)
         if data.get("pending_consultation") and not data.get("withdraw_consultation"):
             payload["instructions"] += """
@@ -819,10 +845,9 @@ descrita, nunca da coincidência de valores. Se não puder identificar, vete."""
                 "balance é a sobra e shortfall a falta. Se a resposta compara um total "
                 "com o teto mesmo implícito, use price_within se diz que cabe ou "
                 "price_over se diz que ultrapassa. É um só papel para esse total. "
-                "Nessa comparação, cite price com prices e "
-                "customer_amount com a origem do teto em reference e limit_cents, "
-                "mesmo quando o teto fica implícito. Para só informar preço de catálogo "
-                "sem orçamento pessoal, budget=null."
+                "Ao comparar, cite price com prices e customer_amount com a fala de origem "
+                "em reference. Confira a quem se aplica o teto e use limit_cents mesmo "
+                "se ela o escreveu por extenso. Sem orçamento pessoal, budget=null."
             )
         else:
             schema["properties"].pop("budget")
@@ -1007,7 +1032,9 @@ confira como search_result com result. Não é uma oferta de horário."""
             # Identity is already on file or provided once by an introduction.
             props = schema["$defs"]["Request"]["properties"]
             actions = {o.get("action") for o in data.get("agenda", {}).get("offers", [])}
-            # An existing visit is not a delivered cancellation or attendance option.
+            if cancel_visit.available(data.get("agenda") or {}):
+                actions.add("cancel")
+                cancel_visit.extend(schema, payload)
             props["op"]["enum"] = [
                 op for op in props["op"]["enum"] if op not in {"cancel", "confirm"} or op in actions
             ]
@@ -1061,6 +1088,15 @@ Uma chave de baskets identifica a composição já entregue para retomar um cál
         schema["required"] = list(schema["properties"])
         for key in ["refs", "focus"]:
             schema["properties"][key]["items"]["enum"] = ["customer", *data["timeline"]]
+    if model is SlotAnswer:
+        fields = schema["properties"]
+        fields["arrival_text"].pop("default", None)
+        schema["required"].append("arrival_text")
+        payload["instructions"] += """
+Em arrival_text escreva outra forma breve de dizer o mesmo para as mesmas
+opções de shown, usando [[vaga]] uma vez em vez de digitar horários. Se ela
+pediu as etapas de uma visita, use [[etapas]] no lugar. Só uma versão vai
+à revisão. Sem oferta, deixe arrival_text vazio."""
     if model is Recalculation:
         schema["properties"]["revised_groups"].pop("default", None)
         schema["required"].append("revised_groups")
@@ -2474,6 +2510,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         row["truncated"] = context.get("history_incomplete", False)
         raw = ask("generation", "reading52", schema, guide, private, turns)
         envelope = json.loads(raw)
+        cancel_scope = envelope.pop("cancel_scope", None) if isinstance(envelope, dict) else None
         if isinstance(envelope, dict) and _visit_reply(private) and "visit_reply" in envelope:
             reply = envelope.pop("visit_reply")
             if not isinstance(reply, dict) or reply.get("decision") not in (
@@ -2716,6 +2753,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         # A draft predating a refused update cannot describe the tool outcome.
         continuation = bool(job or deferred or unavailable or not plan.message.strip())
         answer = Answer(message=plan.message, shown=plan.shown)
+        alternative = ""
         for stage in ("audit", "reaudit"):
             planning = stage == "audit" and continuation
             selected = (
@@ -2733,6 +2771,13 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 offer_error = slot_proof.confirmation_error(answer.message, selection, outcome)
             elif not planning:
                 answer.message, offer_error = slot_proof.bind(answer.message, answer.shown, data)
+                if alternative and offer_error:
+                    replacement = slot_proof.alternative(
+                        alternative, answer.shown, data, offer_error
+                    )
+                    if replacement:
+                        row["offer_recovery"] = offer_error
+                        answer.message, offer_error = replacement, None
                 if stage == "reaudit":
                     row["correction"] = answer.message
             proposal = None if planning and not selected else answer.model_dump()
@@ -2753,6 +2798,11 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             audit_data["reading"] = {
                 k: v for k, v in bound.items() if k not in ("message", "shown")
             }
+            direct_cancel = planning and write and job.op == "cancel" and job.offer is None
+            if direct_cancel:
+                # The auditor must locate the visit independently in the entire owner's calendar.
+                audit_data["reading"]["agenda"] = {"op": "cancel"}
+                row["cancel_scope"] = cancel_scope
             vote, used = _check(
                 ask(stage, "audit52", Verdict, audit_guide, audit_data),
                 evidence_keys(audit_data),
@@ -2852,6 +2902,12 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                     or operational_error(vote, checked)
                     or price_error(answer.message, proven, used, vote, checked)
                 )
+                if row.get("offer_recovery") and not any(
+                    c["category"] in {"availability", "appointment_slot"}
+                    and "result" in c["references"]
+                    for c in vote["claims"]
+                ):
+                    issue = "Falta conferir a oferta na consulta atual."
                 if unavailable and vote["refusals_respected"] is not True:
                     issue = "A fala não comprovou que respeita a recusa da ferramenta de ficha."
                 if order and vote.get("order_matches") is not True:
@@ -2933,7 +2989,12 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                         message,
                         datetime.fromisoformat(identity["declared_at"]),
                     )
-                proof = tools.execute(job, True)
+                if direct_cancel and not cancel_visit.authorize(
+                    plan, context["agenda"], message, cancel_scope, vote
+                ):
+                    job = job.model_copy(update=dict(op="check_cancel", consent=None))
+                    write = False
+                proof = tools.execute(job, write)
                 if not proof:
                     raise GenerationFailure("superseded")
                 row["evidence"]["agenda_proof"] = proof
@@ -3048,6 +3109,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 )
             )
             repair_type = Recalculation if recalculate else Answer
+            if (data.get("result") or {}).get("kind") == "options" and option_ids(data):
+                repair_type = SlotAnswer
             binding = (
                 not planning
                 and vote["approved"]
@@ -3087,6 +3150,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 data["prices"] = prices
                 bound = dict(bound, groups=repaired.revised_groups)
                 data["reading"] = bound
+            if isinstance(repaired, SlotAnswer):
+                alternative = repaired.arrival_text
             answer = Answer(message=repaired.message, shown=repaired.shown)
             row.update(correction=answer.message, proposed_options=answer.shown)
     except (TimeoutError, GenerationTimeout) as error:
