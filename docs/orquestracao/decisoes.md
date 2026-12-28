@@ -1,5 +1,7 @@
 # Registro de decisões
 
+> **[D54 · Integração e segunda auditoria](confirmacao-54.md#d54--agenda-integrada-e-segunda-auditoria).** [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em `92b6ab2`. Disputa da vaga aprovada nas duas ordens no ensaio. R06 encerrada por autenticação, R07 encerrada com três silêncios. Correções posteriores com provas locais, sem nova geração. Restam 18 chamadas de desenvolvimento sem ordem de uso. Avaliação independente e ativação pendentes. Salon Soft oficial, produção suspensa e WhatsApp fechado.
+
 > **[D53 · Teste pessoal da interface](confirmacao-54.md#d53--teste-pessoal-da-interface).** [PR #65 em 770dab1](https://github.com/zazacknazzo/rj-studio-ai/pull/65) instalado no Mac do titular. CI aprovada. Uma janela pessoal confirmada até 19h49min30s de Brasília em 27/12/2026 ou antes pelos limites da D51. Reconciliar após o prazo. Sem renovação, merge ou produção.
 
 > **[D52 · Interface da recepção](confirmacao-54.md#d52--interface-da-recep%C3%A7%C3%A3o).** [PR #65](https://github.com/zazacknazzo/rj-studio-ai/pull/65) em rascunho sobre o #64. A busca protege a seleção da cliente. A sessão preserva rascunhos de resposta. A agenda confere diferenças e protege o histórico. Sem implantação ou reabertura do canal.
