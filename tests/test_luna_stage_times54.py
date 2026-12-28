@@ -163,3 +163,44 @@ def test_followup_is_bound_to_one_delivered_choice_and_unchanged_scope():
         dict(agenda=dict(offers=[dict(option, arrival="14:30")])),
     ):
         assert slot_proof.bind(EXPLANATION, ["offered"], context | extra)[1]
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+@pytest.mark.parametrize("label", ["Corte masculino", "Corte feminino com escova"])
+def test_a_service_cannot_be_extended_using_the_same_prefix(fresh, label):
+    option = delivered()
+    data = (
+        dict(
+            result=dict(kind="options", options=[option]),
+            reading=dict(agenda=dict(op="slots", services=["alpha", "beta"])),
+        )
+        if fresh
+        else dict(agenda=dict(offers=[option]))
+    )
+    text = f"Luzes às 14h e {label} às 17h30. Posso reservar?"
+    assert slot_proof.confirmation_error(text, option)
+    assert slot_proof.bind(text, ["offered"], data)[1]
+
+
+def test_full_search_one_visit_may_announce_the_ordered_schedule():
+    option = delivered()
+    data = dict(
+        result=dict(kind="options", options=[option]),
+        reading=dict(agenda=dict(op="slots", services=["alpha", "beta"])),
+    )
+    for msg in [
+        "Tenho luzes às 14h e corte feminino às 17h30. Quer reservar?",
+        "No dia 30/12, luzes às 14h e corte às 17h30. Posso agendar?",
+        "14h luzes, 17h30 corte feminino.",
+    ]:
+        assert slot_proof.bind(msg, ["offered"], data) == (msg, None)
+    for msg in [
+        "Luzes às 14h e corte feminino às 17h45.",
+        "Luzes às 14h ou corte às 17h30?",
+        "Tenho às 14h e às 17h30.",
+        "Corte às 14h e luzes às 17h30.",
+    ]:
+        assert slot_proof.bind(msg, ["offered"], data)[1]
+    for services in (["beta"], ["beta", "alpha"], [], ["alpha", "beta", "other"]):
+        partial = data | dict(reading=dict(agenda=dict(op="slots", services=services)))
+        assert slot_proof.bind("Luzes às 14h e corte às 17h30.", ["offered"], partial)[1]

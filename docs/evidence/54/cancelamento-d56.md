@@ -21,3 +21,11 @@ Na R10 o cancelamento passou do pedido ao comprovante em uma visita anterior. Na
 O esclarecimento pode detalhar uma única opção já entregue quando os serviços e os inícios conferem na ordem certa. A exceção não se aplica a uma nova busca ou oferta parcial e não configura consentimento. O modelo continua responsável por identificar um aceite ou uma mudança no pedido.
 
 O caso gravado passou com o horário real e permaneceu em revisão com o início de uma etapa trocado. Na bateria offline da versão seguinte, 1.187 passaram e 346 foram pulados. Não somar baterias sobrepostas.
+
+## Oferta inicial e retorno comercial
+
+Na R11 a primeira oferta de cada jornada ficou retida por informar os inícios dos dois serviços, antes de ser possível responder com a reserva. Uma busca completa por serviços na ordem correta agora pode apresentar o itinerário de uma única opção da Agenda. A identificação deve corresponder ao serviço. Um prefixo comum seguido de outro qualificativo não basta. Uma opção parcial, uma troca de ordem ou um horário de etapa errado não podem ser tratados como uma composição completa. O reconhecimento de abreviações continua conservador.
+
+Uma oportunidade independente com retorno solicitado para o mesmo serviço entra em conferência quando a leitura sugere desistência em conjunto com o cancelamento. A oportunidade não é encerrada. O pedido explícito de bloqueio de contato prevalece.
+
+Passaram 1.199 testes offline das famílias de conversa, Agenda e CRM, com 346 pulados nesse modo. Detalhes dos controles com canal assinado e da validação real na central de orquestração.

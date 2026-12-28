@@ -282,7 +282,7 @@ def _commercial_events(db, batch, row, events):
     ]
 
 
-def _commercial(db, batch, services, events, *, approved, contact, booked):
+def _commercial(db, batch, services, events, *, approved, contact, booked, review_returns=()):
     from . import crm_leads
 
     current, customer, now = batch.current, batch.customer, batch.now
@@ -434,6 +434,11 @@ def _commercial(db, batch, services, events, *, approved, contact, booked):
                 due=due,
             )
         crm_leads.put(db, dict(item, version=item["version"] + 1, at=now.isoformat()))
+    # A separate request to call back may have been made after the booking.
+    # Keep its lead intact and suspend outreach until the ambiguity is resolved.
+    for key in review_returns:
+        if key not in blocked and current.get(key, {}).get("stage") == "requested":
+            hold.add(key)
     return dict(hold=sorted(hold), blocked=sorted(blocked), generic=generic, events=trace)
 
 
@@ -1014,7 +1019,14 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         }
     commercial = _commercial_events(db, batch, row, events)
     outcome = _commercial(
-        db, batch, services, commercial, approved=approved, contact=contact, booked=booked
+        db,
+        batch,
+        services,
+        commercial,
+        approved=approved,
+        contact=contact,
+        booked=booked,
+        review_returns=row.get("cancel_return_review", ()),
     )
     if complete and row["status"] == "review" and row.get("internal_question"):
         from . import team_review

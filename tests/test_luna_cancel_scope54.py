@@ -168,3 +168,78 @@ def test_cancellation_offer_cannot_end_interest_or_supply_its_own_consent(author
         assert row["final"] == "Cancelei sua visita."
     else:
         assert row["effects_denied"]
+
+
+def _callbacks(monkeypatch, row, stages):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from rj_studio_ai.livia_pg import crm52, crm_leads, tasks
+
+    now = datetime.now(UTC)
+    current = {}
+    for key, stage in stages.items():
+        lead = crm_leads.new_interest("owner", dict(id=key, name=key))
+        lead.update(stage=stage, version=1)
+        if stage == "requested":
+            lead.update(action="Retornar", due=now.date().isoformat())
+        current[key] = lead
+    saved = dict(current)
+    monkeypatch.setattr(crm_leads, "put", lambda db, item: saved.update({item["service"]: item}))
+    events = [crm52.Event.model_validate(e) for e in row["events"]]
+    batch = SimpleNamespace(
+        current=current, customer="owner", now=now, prior={}, body=events[0].quote if events else ""
+    )
+    policy = crm52._commercial(
+        None,
+        batch,
+        current,
+        events,
+        approved=True,
+        contact=True,
+        booked=set(),
+        review_returns=row.get("cancel_return_review", ()),
+    )
+    person = dict(id="owner", leads=[crm_leads.public(v, {}) for v in saved.values()])
+    signals = {t["source"]: t["kind"] for t in tasks._signals(person, None, now, policy)}
+    actions = {k: signals.get("lead:" + v["id"] + ":1") for k, v in saved.items()}
+    return policy, saved, actions
+
+
+@pytest.mark.parametrize("withdrawal", ["iris", "iris:a"])
+def test_existing_callback_for_cancelled_item_only_goes_to_review(monkeypatch, withdrawal):
+    row, _, _ = check(["iris:a"], [event("withdraw", withdrawal)])
+    stages = dict.fromkeys(["iris", "iris:a", "iris:b", "verb"], "requested")
+    policy, saved, actions = _callbacks(monkeypatch, row, stages)
+    assert policy["hold"] == ["iris", "iris:a"] and not policy["blocked"]
+    assert all(v["stage"] == "requested" and v["due"] and v["version"] == 1 for v in saved.values())
+    assert actions == {"iris": "review", "iris:a": "review", "iris:b": "return", "verb": "return"}
+
+
+def test_contact_refusal_takes_precedence_over_callback_review(monkeypatch):
+    decisions = {"e0": "customer_decision"}
+    row, _, _ = check(
+        ["iris"], [event("withdraw"), event("refuse")], before=decisions, after=decisions
+    )
+    policy, saved, actions = _callbacks(
+        monkeypatch, row, {"iris": "requested", "verb": "requested"}
+    )
+    assert policy["blocked"] == ["iris"] and not policy["hold"]
+    assert saved["iris"]["stage"] == "interest" and saved["iris"]["due"] is None
+    assert actions == {"iris": None, "verb": "return"}
+
+
+@pytest.mark.parametrize("stages", [{}, {"iris": "interest"}, {"iris": "quoted"}])
+def test_no_callback_no_hold_or_lead_change(monkeypatch, stages):
+    row, _, _ = check(["iris"], [event("withdraw")])
+    policy, saved, _ = _callbacks(monkeypatch, row, stages)
+    assert not policy["hold"] and not policy["blocked"]
+    assert {k: v["stage"] for k, v in saved.items()} == stages
+    assert all(v["version"] == 1 for v in saved.values())
+
+
+def test_cancellation_without_withdrawal_preserves_independent_callback(monkeypatch):
+    row, _, _ = check(["iris"], [])
+    policy, _, actions = _callbacks(monkeypatch, row, {"iris": "requested"})
+    assert not policy["hold"] and not policy["blocked"]
+    assert actions == {"iris": "return"}

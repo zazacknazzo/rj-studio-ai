@@ -1896,17 +1896,24 @@ def _cancel_events(events, job, calendar):
     Use only the owner's versioned visit, never the author's list of services.
     """
     if job.subject != "self" or not job.visit:
-        return events
+        return events, []
     visit = next((v for v in calendar.get("visits", []) if v["id"] == job.visit), None)
     if not visit:
-        return events
-    items = {s["id"] for s in visit.get("stages", [])}
-    items.update(key.partition(":")[0] for key in tuple(items))
+        return events, []
+    # Only the exact stage and its unspecified parent overlap. Never hold
+    # a sibling variant, even when the author used the family ID.
+    withdrawn = {e.service for e in events if e.kind == "withdraw" and e.subject == "self"}
+    review = set()
+    for stage in visit.get("stages", []):
+        key = stage["id"]
+        parent = key.partition(":")[0]
+        if key in withdrawn or parent in withdrawn:
+            review.update((key, parent))
     return [
         e
         for e in events
-        if not (e.kind == "withdraw" and e.subject == "self" and e.service in items)
-    ]
+        if not (e.kind == "withdraw" and e.subject == "self" and e.service in review)
+    ], sorted(review)
 
 
 def removal_candidates(events, context):
@@ -2386,7 +2393,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         # Project before assigning indices for decisions or sourced fields.
         callback_events = plan.events
         if job and job.op in {"check_cancel", "cancel"}:
-            plan.events = _cancel_events(plan.events, job, context["agenda"])
+            plan.events, review = _cancel_events(plan.events, job, context["agenda"])
+            if review:
+                row["cancel_return_review"] = review
             row["events"] = [e.model_dump() for e in plan.events]
         write = job and job.op in agenda52.WRITES
         if any(e.kind == "handoff" for e in plan.events):

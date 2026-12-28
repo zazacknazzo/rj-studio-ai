@@ -108,9 +108,38 @@ def _stage_detail(message, times, stages, start):
     fragments = [words(message[a:b]) for a, b in zip(bounds, ends, strict=True)]
     if any("ou" in part.split() for part in fragments[1:-1]):
         return False
-    mentions = [
-        {name for name, key in aliases.items() if f" {key} " in f" {part} "} for part in fragments
-    ]
+
+    # A whole label or its unique short form must end at a label boundary.
+    # Matching the head anywhere also accepted another variant or added service.
+    def labels_in(part):
+        found = set()
+        for label, short in aliases.items():
+            padded = f" {part} "
+            key = label if f" {label} " in padded else short
+            _, token, after = padded.partition(f" {key} ")
+            if not token:
+                continue
+            # Only the label boundary in the authored time statement is checked.
+            # A qualifier is part of the name, never evidence for the short form.
+            tail = after.split()
+            if tail and tail[0] not in {
+                "às",
+                "as",
+                "à",
+                "a",
+                "e",
+                "fica",
+                "ficam",
+                "começa",
+                "começam",
+                "será",
+                "serão",
+            }:
+                return None
+            found.add(label)
+        return found
+
+    mentions = [labels_in(part) for part in fragments]
     expected = [{label} for label in labels]
     return mentions == [*expected, set()] or mentions == [set(), *expected]
 
@@ -228,11 +257,12 @@ def bind(message, shown, data):
         len(slots) == 1 and _interval(normalized, times, starts[0], slots[0].get("finish"))
     ):
         return message, None
-    # Only a follow-up about one previously delivered choice can describe its
-    # named stages directly. A fresh offer still needs verified arrivals or [[etapas]].
+    # One complete itinerary can be explained on first display or later.
+    # The second stage is never a separate selectable arrival.
+    complete_search = fresh and job.get("op") == "slots" and job.get("services") == ids
+    followup = result is None and not job
     if (
-        result is None
-        and not job
+        (complete_search or followup)
         and len(slots) == 1
         and _stage_detail(normalized, times, stages, starts[0])
     ):
