@@ -145,7 +145,7 @@ class Verdict(Record):
     cancel_scope: dict | None = None
     partial_notice: bool | None = None
     visit_review: dict[str, str | None] | None = None
-    clock_roles: list[Literal["arrival", "departure", "other"]] | None = None
+    clock_roles: list[Literal["arrival", "departure", "limit", "other"]] | None = None
     status_question: Literal["ask_cancel", "ask_confirm", "reported", "other"] | None = None
     decisions: dict[str, Decision] | None = None
     sequence_review: dict[str, Literal["consistent", "conflict", "unclear"]] | None = None
@@ -253,7 +253,8 @@ VISIT_TIMES = """A Agenda insere horas na sua frase. Para uma única opção ou 
 quando ela perguntar o término. Pode usar junto com [[inicio]].
 Para detalhar uma sequência, [[etapas]] já inclui os nomes e os horários.
 Na troca, [[anterior]] já inclui a expressão ‘horário anterior de’ e a data
-com hora. Não misture marcadores com horas digitadas."""
+com hora. [[limite]] vira “limite das …” a partir de search_limits.departure.
+Prefira uma só forma por frase. As horas digitadas também serão conferidas."""
 
 AUTHOR = """Você é Lívia, recepcionista virtual do salão. Interprete o diálogo inteiro,
 inclusive mensagens consecutivas. A cliente decide. Preserve o restante do pedido
@@ -525,9 +526,9 @@ pessoa pode entrar em contato. Não há repasse de operações de agenda.
 arrival identifica a visita. Cada etapa tem seu próprio início em stages."""
     if name == "reading52" and (data.get("agenda") or {}).get("visits"):
         guide += """
-Se ela cogita acrescentar algo à visita, confira a opção em slots para o serviço
-adicional no horário compatível com a visita vigente. A duração não prova vaga.
-Uma dúvida ou estimativa não autoriza mudar a visita."""
+Para encaixar algo depois da visita, pesquise só o serviço adicional em slots
+com visit=null e earliest a partir de finish. Aplique os limites da cliente.
+visit=id é exclusivo da transferência integral em slots. A consulta não altera nada."""
     if name in ("reading52", "audit52") and any(
         _multi_visit(option) for option in (data.get("agenda") or {}).get("offers", ())
     ):
@@ -582,7 +583,13 @@ agenda.last_operation comprova uma operação já realizada que ainda precisa
 ser comunicada. Ao responder, dê a notícia da ação que você concluiu, além
 de atender ao que a cliente pede agora. Dizer só o horário pode deixá-la em
 dúvida. Não execute a ação novamente. Respeite mudança de pedido ou recusa."""
-    if _partial_receipt(data):
+    partial = _partial_receipt(data)
+    if partial == "agenda" and previous.get("receipt_reported"):
+        guide += """
+A retirada de uma etapa já foi comunicada. Responda à pergunta atual sem
+repetir o aviso. Se voltar a relatar a retirada, diferencie removed_stage
+de remaining_stages, que seguem na mesma visita."""
+    elif partial:
         guide += """
 O comprovante registra o cancelamento só de removed_stage. A mesma visita
 continua com remaining_stages. Diga qual serviço saiu e qual ficou, sem
@@ -726,22 +733,24 @@ A coincidência textual não prova titularidade nem intenção de agendar."""
         if clocks and (data.get("agenda") or data.get("result") or data.get("conditional")):
             schema["properties"]["clock_roles"] = {
                 "type": "array",
-                "items": {"type": "string", "enum": ["arrival", "departure", "other"]},
+                "items": {"type": "string", "enum": ["arrival", "departure", "limit", "other"]},
                 "minItems": len(clocks),
                 "maxItems": len(clocks),
             }
             payload["instructions"] += """
 Em clock_roles classifique cada hora escrita na fala pela ordem em que aparece.
-arrival é o início da visita, departure é o término solicitado pela cliente e
-other é outro uso. Vete horários trocados, saída não pedida ou dados sem prova."""
+arrival é início, departure é o término previsto, limit é o prazo da cliente,
+mesmo que coincida com a saída. other é outro uso.
+Vete horários trocados, saída não pedida ou dados sem prova."""
         else:
             schema["properties"].pop("clock_roles")
-        if _partial_receipt(data) and data.get("phase") == "reply":
+        if partial and data.get("phase") == "reply":
             schema["properties"]["partial_notice"] = {"type": "boolean"}
             payload["instructions"] += """
 partial_notice exige que a mensagem identifique exatamente a etapa retirada e o
 que segue marcado. Para relatar a retirada, exija booking_claim cancel e operation
-com a fonte do comprovante. Vete cancelamento integral ou efeito sem prova."""
+com a fonte do comprovante. Vete cancelamento integral ou efeito sem prova.
+Em perguntas e relatos só do estado atual, partial_notice pode ser false."""
         else:
             schema["properties"].pop("partial_notice")
         schema["properties"].pop("cancel_scope")
@@ -1314,7 +1323,7 @@ def _partial_receipt(data):
     if result.get("kind") == "receipt":
         return "result" if result.get("removed_stage") else None
     previous = (data.get("agenda") or {}).get("last_operation") or {}
-    if previous.get("receipt_reported") is False and previous.get("removed_stage"):
+    if previous.get("removed_stage"):
         return "agenda"
     return None
 
@@ -1349,7 +1358,14 @@ def operational_error(vote, data):
     if (
         partial
         and not selected
-        and (partial == "result" or vote.get("booking_claim"))
+        and (
+            partial == "result"
+            or vote.get("booking_claim")
+            or any(
+                c["category"] in {"operation", "no_booking"} and partial in c["references"]
+                for c in vote["claims"]
+            )
+        )
         and (
             vote.get("partial_notice") is not True
             or vote.get("booking_claim") != "cancel"
@@ -2695,6 +2711,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         # Keep the author's distinction between a query and new demand. A
         # service added solely by the slot search has no such interpretation.
         authored_count = len(plan.events)
+        review_check = getattr(plan, "agenda", None) and cancel_visit.review_check(
+            plan.agenda, context["agenda"], cancel_scope
+        )
         selection = bind_selection(plan, context, message)
         if len(plan.events) > authored_count:
             row["slot_queries"] = [e.service for e in plan.events[authored_count:]]
@@ -2735,7 +2754,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             if review:
                 row["cancel_return_review"] = review
             row["events"] = [e.model_dump() for e in plan.events]
-        write = job and job.op in agenda52.WRITES
+        write = job and (job.op in agenda52.WRITES or review_check)
         if any(e.kind == "handoff" for e in plan.events):
             row.update(status="review", handoff=True)
             row["latency_ms"] = elapsed(start)
@@ -2872,6 +2891,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         if removals:
             data["field_removals"] = removals
         if job and not write:
+            if job.op == "check_cancel":
+                job = cancel_visit.lookup(job, cancel_scope, {})
             proof = tools.execute(job, False)
             if not proof:
                 raise GenerationFailure("superseded")
@@ -2953,7 +2974,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             audit_data["reading"] = {
                 k: v for k, v in bound.items() if k not in ("message", "shown")
             }
-            direct_cancel = planning and write and job.op == "cancel" and job.offer is None
+            direct_cancel = (
+                planning and write and job.op in {"cancel", "check_cancel"} and job.offer is None
+            )
             if direct_cancel:
                 # The auditor must locate the visit independently in the entire owner's calendar.
                 audit_data["reading"]["agenda"] = {"op": "cancel"}
@@ -3069,7 +3092,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                     authored=authored,
                 )
                 issue = (
-                    offer_error
+                    slot_proof.review_offer(offer_error, vote, checked)
                     or slot_proof.departure_error(authored, vote)
                     or slot_proof.report_error(answer.message, vote, checked)
                     or operational_error(vote, checked)

@@ -131,6 +131,54 @@ def test_inaccurate_notice_is_held_without_losing_the_partial_receipt(monkeypatc
     assert len(desk.writes) == 1
 
 
+@pytest.mark.parametrize("reported", [True, False])
+@pytest.mark.parametrize("case", ["whole", "omitted", "absence", "notice", "status", "question"])
+def test_prior_stage_removal_only_proves_the_partial_effect(monkeypatch, reported, case):
+    desk = StageCalendar(monkeypatch)
+    result, _ = desk.turn(
+        message=PARTIAL, repair=answer("Retirei o pé. A mão segue marcada."), again=NOTICE
+    )
+    proof = result["evidence"]["agenda_proof"]
+    desk.cal.future = desk.cal.view["visits"]
+    desk.context.update(
+        visits=desk.cal.visits(),
+        last_operation=dict(
+            {k: v for k, v in proof.items() if k not in {"kind", "saved"}},
+            receipt_reported=reported,
+        ),
+    )
+    text = "Cancelei a visita inteira."
+    claims = [("operation", "agenda")]
+    claim = "cancel"
+    if case == "omitted":
+        claim = None
+    elif case == "absence":
+        text, claims, claim = "Não ficou nada marcado.", [("no_booking", "agenda")], None
+    elif case == "notice":
+        text = "Retirei o pé e mantive a mão."
+    elif case == "status":
+        text, claims, claim = "A mão está marcada.", [("visit_status", "agenda")], None
+    elif case == "question":
+        text, claims, claim = "Quer conferir o horário da mão?", [], None
+    review = vote("agenda", booking_claim=claim, claims=claims, partial_notice=case == "notice")
+    row, calls = run(
+        reading(text, agenda=None),
+        review,
+        tools=desk,
+        message="E a mão?",
+        history=[],
+        timestamps=[],
+        repair=answer(text),
+        again=review,
+    )
+    assert "partial_notice" in calls["audit"]["text"]["format"]["schema"]["required"]
+    if case in {"notice", "status", "question"}:
+        assert row["final"] == text and len(calls) == 2
+    else:
+        assert row["status"] == "review" and not row["final"]
+    assert len(desk.writes) == 1
+
+
 @pytest.mark.parametrize(
     "change",
     ["veto", "whole", "different", "no_quote", "bad_quote", "only", "duplicate", "other_visit"],

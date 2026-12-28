@@ -16,14 +16,16 @@ Em day e start use só data local e chegada HH:MM indicadas por ela, senão null
 Em services use só IDs que ela identifica na fala. Para etapa, apenas o ID
 retirado. Para visita inteira, a composição se mencionada por ela, senão [].
 Em service_quotes copie de customer a expressão do serviço de cada ID, em
-ordem, ou [] sem IDs. Não complete coordenadas ou serviços pela ficha.
+ordem, ou [] sem IDs. Uma quantidade não nomeia serviços. Sem nomes, deixe
+services e service_quotes vazios. Não complete coordenadas ou serviços pela ficha.
 Em visit use o id correspondente em agenda.visits. Uma visita única não
 basta para identificar o alvo. Se houver ambiguidade, esclareça."""
 
 AUTHOR = """
 Nesse caso use cancel com visit, offer=null, consent=customer, condition=null.
-Em agenda.services use [] ou só o ID a retirar no parcial. check_cancel propõe
-cancelar a visita inteira. Nunca o use para uma retirada parcial."""
+Em agenda.services use [] ou só o ID a retirar no parcial. Reserve check_cancel
+para propor cancelar a visita inteira quando ainda falta autorização. Nesse
+caso, cancel_scope e consent são null. Nunca o use para uma retirada parcial."""
 
 REVIEW = """
 Identifique por conta própria a visita e a autorização em customer e agenda,
@@ -108,6 +110,15 @@ class Scope(BaseModel):
             and any(c.isalpha() for c in order.replace(locator, ""))
         )
 
+    def without_calendar_labels(self, target):
+        # These labels are metadata, never customer evidence. Keep every ID
+        # as a constraint and require the actual order and locator separately.
+        if self.services == [s["id"] for s in target["stages"]] and self.service_quotes == [
+            s.get("service") for s in target["stages"]
+        ]:
+            return self.model_copy(update=dict(service_quotes=[]))
+        return self
+
     def common(self, other):
         return self.model_copy(
             update=dict(
@@ -156,6 +167,20 @@ def lookup(job, author, vote):
     )
 
 
+def review_check(job, agenda, author):
+    """Route a conflicting tool choice to blind review before doing any lookup."""
+    return (
+        job.op == "check_cancel"
+        and job.consent == "customer"
+        and job.offer is None
+        and job.subject == "self"
+        and job.condition is None
+        and isinstance(author, dict)
+        and author.get("decision") == "cancel_my_whole_visit_now"
+        and available(agenda)
+    )
+
+
 def authorize(plan, agenda, body, author, vote):
     """Bind both independent readings to this whole inbound before taking the lock."""
     job = plan.agenda
@@ -177,7 +202,7 @@ def authorize(plan, agenda, body, author, vote):
     )
     if (
         not available(agenda)
-        or job.op != "cancel"
+        or job.op not in {"cancel", "check_cancel"}
         or job.offer is not None
         or job.subject != "self"
         or job.condition is not None
@@ -200,6 +225,20 @@ def authorize(plan, agenda, body, author, vote):
         return False
     visits = agenda["visits"]
     shared = first.common(second)
+    if job.op == "check_cancel" or not (first.grounded(body) and second.grounded(body)):
+        # A conflicting tool choice or copied labels need two matching time coordinates.
+        # They alone must identify a unique visit, including under lock.
+        shared = shared.model_copy(update=dict(services=[], service_quotes=[]))
+        if (
+            shared.decision != "cancel_my_whole_visit_now"
+            or second.decision != shared.decision
+            or not shared.day
+            or not shared.start
+            or not (timed := shared.target(visits))
+        ):
+            return False
+        first = first.without_calendar_labels(timed)
+        second = second.without_calendar_labels(timed)
     if (
         not first.grounded(body)
         or not second.grounded(body)
@@ -215,7 +254,7 @@ def authorize(plan, agenda, body, author, vote):
     services = shared.services if shared.partial else [s["id"] for s in target["stages"]]
     if job.services and job.services != services:
         return False
-    job.services, job.start = list(services), arrival
+    job.op, job.services, job.start = "cancel", list(services), arrival
     # The lock rechecks the least restrictive scope. Neither reading can
     # disambiguate a competing visit with a coordinate supplied by it alone.
     job._cancel = (agenda["today"], body, deepcopy(target), shared)

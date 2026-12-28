@@ -273,3 +273,41 @@ def test_reported_roles_require_matching_times_and_a_live_visit(message, roles, 
     proof = vote("agenda", claims=[("visit_status", "agenda")], clock_roles=roles)
     evidence = dict(proposal=dict(shown=[]), agenda={"visits": [VISIT]})
     assert (slot_proof.report_error(message, proof, evidence) is None) == valid
+
+
+def test_one_insertion_and_a_complete_typed_stage_are_rechecked():
+    job = dict(agenda=dict(op="slots", services=["a", "b"]))
+    text = "Às [[inicio]] com o Design; a Coloração fica às 14h45."
+    assert search(text, OFFER, reading=job) == (text.replace("[[inicio]]", "14h"), None)
+    for bad in (
+        text.replace("14h45", "14h30"),
+        text.replace("Design", "Coloração"),
+        text.replace("com o Design;", "ou"),
+        text + " Também 15h.",
+    ):
+        assert search(bad, OFFER, reading=job)[1]
+
+
+def test_limit_is_bound_to_the_request_and_the_independent_reader():
+    limits = dict(departure="17:00")
+    line = "Tenho às [[vaga]]. Cabe no limite das 17h."
+    text, err = search(line, OFFER, limits=limits)
+    data = dict(
+        proposal=dict(message=text),
+        result=dict(kind="options", search_limits=limits),
+    )
+    assert err and text == line.replace("[[vaga]]", "14h")
+    for roles in (None, ["arrival", "arrival"], ["limit", "arrival"], ["arrival", "limit"]):
+        v = vote("result", claims=[("appointment_slot", "result")], clock_roles=roles)
+        assert (slot_proof.review_offer(err, v, data) is None) == (roles == ["arrival", "limit"])
+    for bad in (line.replace("17h", "18h"), "Tenho às [[vaga]] ou às 17h."):
+        _, problem = search(bad, OFFER, limits=limits)
+        assert problem and slot_proof.review_offer(problem, v, data)
+
+
+@pytest.mark.parametrize("authored", ["Você sai às 10h.", "Você sai às [[inicio]]."])
+def test_an_arrival_does_not_prove_a_departure(authored):
+    v = vote("agenda", claims=[("visit_status", "agenda")], clock_roles=["departure"])
+    e = dict(proposal=dict(shown=[]), agenda=dict(visits=[VISIT]), authored=authored)
+    assert slot_proof.report_error("Você sai às 10h.", v, e)
+    assert slot_proof.departure_error("Você sai às [[inicio]].", v)

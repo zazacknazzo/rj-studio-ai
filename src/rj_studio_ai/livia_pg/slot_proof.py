@@ -271,7 +271,9 @@ def _stage_detail(message, times, stages, start):
     if len(pair) != 2 or any(_ALTERNATIVES.intersection(part.split()) for part in fragments):
         return False
     left, right = map(_words, pair)
-    left = re.sub(r"^(?:(?:começa|começam|fica|ficam|será|serão) )?(?:(?:o|a|os|as) )?", "", left)
+    left = re.sub(
+        r"^(?:com )?(?:(?:começa|começam|fica|ficam|será|serão) )?(?:(?:o|a|os|as) )?", "", left
+    )
     right = re.sub(r"^(?:e )?(?:(?:o|a|os|as) )?", "", right)
     right = re.sub(r" (?:às|as|à|a)$", "", right)
     right = re.sub(r" (?:começa|começam|fica|ficam|será|serão)$", "", right)
@@ -526,6 +528,25 @@ def bind(message, shown, data, *, structured_stages=False):
                 and body.rstrip().endswith((".", "?", "!"))
             ):
                 return bind(body.rstrip(), shown, data)
+        # Re-run the complete literal check after substituting the *one*
+        # selected arrival. A second typed time has no implied authority.
+        if (
+            times
+            and len(slots) == 1
+            and not partial
+            and slot_facts.references(message) in (["inicio"], ["vaga"])
+        ):
+            rendered = slot_facts.expand(
+                message,
+                slots,
+                original={},
+                limits=limits,
+                offer=True,
+                require_arrival=True,
+                partial=False,
+            )
+            if rendered and not has_marker(rendered[0]):
+                return bind(rendered[0], shown, data)
         first = slots[0]
         named = [
             dict(s, service=s.get("service") or (data.get("service:" + s["id"]) or {}).get("name"))
@@ -543,6 +564,20 @@ def bind(message, shown, data, *, structured_stages=False):
         )
     if partial:
         return message, "A cotação e a vaga são diferentes. Use [[vaga]] em linha própria."
+    deadline = limits.get("departure")
+    if (
+        fresh
+        and deadline
+        and times.count(deadline) == 1
+        and [t for t in times if t != deadline] == starts
+        and not _ALTERNATIVES.intersection(_words(normalized).split())
+        and all(
+            _arrival_scope(clause, stages)
+            for at, clause in zip(times, _clock_clauses(normalized), strict=True)
+            if at != deadline
+        )
+    ):
+        return message, _WINDOW_REVIEW
     if times == starts or (
         len(slots) == 1 and _interval(normalized, times, starts[0], slots[0].get("finish"))
     ):
@@ -582,12 +617,43 @@ def alternative(text, shown, data, problem):
         return bound
 
 
+_WINDOW_REVIEW = "Diferencie o limite da cliente das horas disponíveis."
+
+
+def review_offer(error, vote, evidence):
+    """Only a second reading of the actual message can certify a free-form deadline."""
+    if error != _WINDOW_REVIEW:
+        return error
+    result = evidence.get("result") or {}
+    deadline = (result.get("search_limits") or {}).get("departure")
+    clocks = review_clocks(evidence["proposal"]["message"])
+    if not deadline or not clocks or result.get("kind") != "options":
+        return error
+    expected = ["limit" if t == deadline else "arrival" for t in clocks]
+    if (
+        expected.count("limit") != 1
+        or vote.get("clock_roles") != expected
+        or not any(
+            c["category"] in {"availability", "appointment_slot"} and "result" in c["references"]
+            for c in vote.get("claims", ())
+        )
+    ):
+        return error
+    return None
+
+
 def review_clocks(message):
     return _times(normalize("NFKC", message))
 
 
 def departure_error(authored, vote):
     if "[[saida]]" not in authored:
+        if (
+            slot_facts.references(authored) in (["inicio"], ["vaga"])
+            and not review_clocks(authored)
+            and "departure" in (vote.get("clock_roles") or [])
+        ):
+            return _TIME_ERROR
         return None
     expected = [
         "departure" if part == "saida" else "arrival" for part in slot_facts.references(authored)
@@ -634,6 +700,14 @@ def report_error(message, vote, evidence):
         # Same-turn references were already bound to the selected offer or
         # the receipt itself. A display-only receipt can omit service names.
         return None
+    if (
+        "departure" in (vote.get("clock_roles") or [])
+        and len(review_clocks(message)) == 1
+        and not (authored and any(k in authored for k in ("[[saida]]", "[[fim]]")))
+    ):
+        visits = source.get("visits") or []
+        if len(visits) != 1 or not _verified_report(message, visits[0], vote):
+            return _TIME_ERROR
     if vote.get("booking_claim") and (last := agenda.get("last_operation")):
         slot = _receipt(last)
         if slot["stages"]:

@@ -388,3 +388,109 @@ def test_citing_the_original_holder_never_supplies_or_replaces_consent(monkeypat
         assert row["receipt_reported"] and len(desk.writes) == 1
     else:
         assert not desk.writes and not row["final"]
+
+
+@pytest.mark.parametrize("op", ["check_cancel", "cancel"])
+@pytest.mark.parametrize("review_copied", [False, True])
+def test_explicit_whole_order_with_calendar_labels_needs_blind_review(
+    monkeypatch, review_copied, op
+):
+    desk = Calendar(monkeypatch)
+    scope = dict(desk.scope, locator="amanhã às 13h", start="13:00")
+    copied = dict(scope, services=["f-23", "f-82"], service_quotes=["Pedicure", "Manicure"])
+    row, calls = desk.turn(
+        message="Desmarca os dois serviços de amanhã às 13h.",
+        request_changes=dict(op=op, services=copied["services"]),
+        author=copied,
+        review=vote("customer", "agenda", cancel_scope=copied if review_copied else scope),
+        repair=answer(SENT),
+        again=RECEIPT,
+    )
+    assert row["reading"]["agenda"]["op"] == op
+    audit = data(calls["audit"])
+    assert audit["reading"]["agenda"] == {"op": "cancel"}
+    assert "cancel_scope" not in audit["reading"] and "result" not in audit
+    assert "cancel_scope" in calls["audit"]["text"]["format"]["schema"]["required"]
+    assert desk.checked == [("cancel", True)] and row["receipt_reported"]
+    assert desk.writes == [dict(op="status", id="visit", version=3, status="cancelled")]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "no_review",
+        "no_consent",
+        "different_visit",
+        "missing_day",
+        "missing_time",
+        "false_order",
+        "false_locator",
+        "false_service",
+        "other_id",
+        "stage",
+        "tie",
+        "late_tie",
+    ],
+)
+def test_lookup_cannot_infer_a_whole_order_or_use_copied_names(monkeypatch, change):
+    desk = Calendar(monkeypatch)
+    first = dict(
+        desk.scope,
+        locator="amanhã às 13h",
+        start="13:00",
+        services=["f-23", "f-82"],
+        service_quotes=["Pedicure", "Manicure"],
+    )
+    second = first.copy()
+    changes = dict(op="check_cancel")
+    if change == "no_review":
+        second = None
+    elif change == "no_consent":
+        changes["consent"] = None
+    elif change == "different_visit":
+        second["visit"] = "other"
+    elif change == "missing_day":
+        second["day"] = None
+    elif change == "missing_time":
+        second["start"] = None
+    elif change == "false_order":
+        first["order"] = "Cancele"
+    elif change == "false_locator":
+        second["locator"] = "hoje"
+    elif change == "false_service":
+        first["service_quotes"] = ["Pedicure", "Corte"]
+    elif change == "other_id":
+        first["services"] = ["f-23", "f-20"]
+    elif change == "stage":
+        second.update(decision="cancel_my_stage_now", services=["f-23"], service_quotes=["pé"])
+    else:
+        desk.cal.future.append(dict(desk.visit, id="other", items=desk.visit["items"][:1]))
+        if change == "tie":
+            desk.context["visits"] = desk.cal.visits()
+    row, _ = desk.turn(
+        message="Desmarca os dois serviços de amanhã às 13h.",
+        author=first,
+        request_changes=changes,
+        review=vote("customer", "agenda", cancel_scope=second),
+        repair=answer(QUESTION),
+        again=vote("customer"),
+    )
+    assert not desk.writes
+    if change == "stage":
+        assert row["evidence"]["agenda_proof"]["kind"] == "missing_visit"
+    if change == "late_tie":
+        assert row["evidence"]["agenda_proof"]["kind"] == "expired"
+
+
+@pytest.mark.parametrize("consent", ["customer", None])
+def test_partial_scope_mislabeled_lookup_cannot_offer_a_whole_visit(monkeypatch, consent):
+    desk = Calendar(monkeypatch)
+    desk.scope.update(decision="cancel_my_stage_now", services=["f-23"], service_quotes=["pé"])
+    row, _ = desk.turn(
+        message="Desmarca só o pé de amanhã.",
+        request_changes=dict(op="check_cancel", consent=consent),
+        repair=answer("Qual etapa?"),
+        again=vote("customer"),
+    )
+    assert not desk.writes and not desk.shown
+    assert row["evidence"]["agenda_proof"]["kind"] == "missing_visit"
