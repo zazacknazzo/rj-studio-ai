@@ -392,6 +392,29 @@ def _visit_view(data):
     return dict(data, agenda={"one_visit": visit, **agenda})
 
 
+def _group_visit_reply(payload, data):
+    # One inbound turn, with distinct source keys even for identical messages.
+    # Only the model's view changes. Keep the original history for all checks.
+    pending = data["agenda"].get("unanswered")
+    if not pending:
+        return
+    parts = [*pending, "customer"]
+    history = payload["input"]
+    batch = history[-len(parts) :]
+    if (
+        len(history) <= len(parts)
+        or list(data["timeline"])[-len(pending) :] != pending
+        or any(t["role"] != "user" for t in batch)
+    ):
+        raise ValueError("interrupted_history")
+    reply = {ref: t["content"] for ref, t in zip(parts, batch, strict=True)}
+    history[-len(parts) :] = [dict(role="user", content=encode(reply))]
+    payload["instructions"] += """
+A última entrada reúne uma só resposta à proposta, na ordem de recebimento.
+As chaves hN e customer identificam os trechos originais para citação.
+Interprete em conjunto, inclusive se o último trecho corrige o anterior."""
+
+
 def _visit_schema():
     # Both roles see the same questions, never the other's answers.
     fields = {
@@ -1100,6 +1123,8 @@ sucesso. Use shown=[]. A fala será descartada se a operação exata não for gr
             payload["instructions"] += "\n" + CONTINUITY
         payload["instructions"] += "\n" + RECEPTION
     if (name == "reading52" and _visit_reply(data)) or (name == "audit52" and _review_visit(data)):
+        if name == "reading52":
+            _group_visit_reply(payload, data)
         payload["instructions"] += agenda52.VISIT_EXAMPLES
     return payload
 
@@ -2798,7 +2823,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             incomplete = bool(
                 _review_visit(audit_data)
                 and ("visit_reply" in row or vote.get("visit_review") is not None)
-                and not supports_visit(vote.get("visit_review"))
+                and ("visit_reply" not in row or not supports_visit(vote.get("visit_review")))
             ) or bool(
                 planning
                 and write

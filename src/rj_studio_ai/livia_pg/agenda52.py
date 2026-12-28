@@ -107,9 +107,10 @@ VISIT_EXAMPLES = """
 Exemplo de interpretação, sem modelo de resposta. A cliente pediu uma
 escova e depois maquiagem. Foi oferecida uma visita às 9h, com a maquiagem
 às 10h. A pergunta era se queria reservar essa visita.
-• “Sim, pode deixar as duas pras nove” aceita exatamente essa proposta.
-  ordered_visit, whole_visit, change_quote null, accepts. Vale mesmo se
-  ela já tinha dito sim. A hora é de agenda.one_visit, não de cada etapa.
+• “Sim” seguido de “reserva as duas às 9h” aceita exatamente essa proposta.
+  ordered_visit, whole_visit, change_quote null, accepts. A cliente nomeia
+  o conjunto pela chegada, como em “fecho as duas pras nove”. Continua
+  valendo a maquiagem às 10h. Não há ressalva ou motivo para reconfirmar.
 • “Mas preciso fazer as duas ao mesmo tempo” altera a sequência.
   changes, com a condição expressa. Não reserve a proposta anterior.
 Julgue o diálogo real pelo sentido, inclusive ressalvas ou correções."""

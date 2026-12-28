@@ -1,6 +1,7 @@
 """Two inbound messages, one delivered visit. No provider or database required."""
 
 import copy
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -156,7 +157,10 @@ def attempt(
     job = request("book", services=[], offer="one", consent="customer") | (choice or {})
     row, calls = run(
         reading(
-            BOOKED, agenda=job, refs=["h2", "customer"], **({"visit_reply": reply} if shown else {})
+            BOOKED,
+            agenda=job,
+            refs=["h2", "customer"],
+            **({"visit_reply": reply} if shown and reply is not None else {}),
         ),
         review,
         message=message,
@@ -171,10 +175,14 @@ def attempt(
         repair=answer(CHECK),
         again=vote("customer"),
     )
-    if reply != APPROVAL:
+    if reply is not None and reply != APPROVAL:
         assert list(calls) == ["generation"]
         return desk.view["visits"], row, None
     audit = data(calls["audit"])
+    if shown:
+        turns = calls["generation"]["input"][1:]
+        assert [part["role"] for part in turns] == ["user", "assistant", "user"]
+        assert json.loads(turns[-1]["content"]) == {"h2": FIRST, "customer": message}
     assert "visit_reply" not in audit and "visit_reply" not in audit["reading"]
     if shown and not choice:
         schema = calls["audit"]["text"]["format"]["schema"]
@@ -190,6 +198,35 @@ def attempt(
     assert audit["agenda"]["unanswered"] == ["h2"]
     assert audit["h2"]["content"] == FIRST and audit["customer"] == message
     return desk.view["visits"], row, audit
+
+
+def test_reviewer_cannot_supply_an_absent_author_assessment(monkeypatch):
+    visits, row, _ = attempt(monkeypatch, reply=None)
+    assert not visits and row["effects_denied"] and not row.get("receipt_reported")
+
+
+def test_grouping_does_not_merge_sources_or_swallow_assistant_turns():
+    context = dict(agenda=dict(unanswered=["h1", "h2"]), timeline=dict.fromkeys(["h0", "h1", "h2"]))
+    repeated = dict(role="user", content="Sim.")
+    last = dict(role="user", content="Espera, não marca!")
+    body = dict(
+        instructions="",
+        input=[
+            dict(role="user", content="{}"),
+            dict(role="assistant", content="Posso reservar?"),
+            repeated,
+            repeated,
+            last,
+        ],
+    )
+    original = copy.deepcopy(body)
+    dialogue._group_visit_reply(body, context)
+    assert json.loads(body["input"][-1]["content"]) == dict(
+        h1="Sim.", h2="Sim.", customer="Espera, não marca!"
+    )
+    original["input"][-2] = dict(role="assistant", content="outra oferta")
+    with pytest.raises(ValueError, match="interrupted_history"):
+        dialogue._group_visit_reply(original, context)
 
 
 @pytest.mark.parametrize(
