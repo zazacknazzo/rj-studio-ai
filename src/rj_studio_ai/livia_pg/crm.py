@@ -365,8 +365,38 @@ command = TypeAdapter(
 )
 
 
+def _calendar_links(book, visits):
+    """Index only what this operator can actually open, never a lead or a phone match."""
+    upcoming, cancelled = {}, {}
+    if not book.own_agenda:
+        return upcoming, cancelled
+    now = book.now.date().isoformat(), book.now.hour * 60 + book.now.minute
+    for visit in visits:
+        if (visit["day"], visit["end"]) <= now:
+            continue
+        key = visit["customer"]
+        if visit["status"] == "cancelled" and visit.get("history"):
+            # The operator may have lost sight of an old stage. Never reconstruct
+            # an event that the per-column projection removed from the history.
+            stamp = visit["history"][0]["at"]
+            if not visit.get("partial") and stamp > cancelled.get(key, {}).get("at", ""):
+                cancelled[key] = dict(at=stamp, day=visit["day"], start=visit["start"])
+            continue
+        if visit["status"] not in {"booked", "pending", "confirmed", "active"}:
+            continue
+        other = upcoming.get(key)
+        if other and (other["day"], other["start"]) <= (visit["day"], visit["start"]):
+            continue
+        # Partial visits already have the times of the visible stages only.
+        upcoming[key] = {
+            k: visit[k] for k in ("id", "day", "start", "status", "partial") if k in visit
+        }
+    return upcoming, cancelled
+
+
 def _cards(book):
     visits, customers = book.visible()
+    upcoming, cancelled = _calendar_links(book, visits)
     visible = {(v["id"], v["customer"], i["service"]) for v in visits for i in v["items"]}
     data = {r["id"]: dict(r, provisional=False, agendaVersion=r["version"]) for r in customers}
     for key, opaque, name, phone, version in book.db.execute(
@@ -414,6 +444,11 @@ def _cards(book):
             leads=[],
             values={**structured, **current_values(manual, definitions)},
         )
+        if row["conversation"] and row["kind"] == "customer" and not row["provisional"]:
+            if key in upcoming:
+                row["nextVisit"] = upcoming[key]
+            elif key in cancelled:
+                row["cancelledVisit"] = cancelled[key]
     policies = crm_turn.policies(book.db)
     for key, item in book.db.execute("SELECT customer,body FROM crm_leads ORDER BY seq DESC"):
         if key in data and data[key]["kind"] == "customer":
@@ -438,6 +473,7 @@ def snapshot(store, member):
         agenda.allowed(book.care)
         return dict(
             customers=list(_cards(book).values()),
+            canBook=book.own_agenda and any(book.can(k, "write") for k in book.state["staff"]),
             fields=fields(db),
             services=list(book.services.values()),
             today=book.now.date().isoformat(),

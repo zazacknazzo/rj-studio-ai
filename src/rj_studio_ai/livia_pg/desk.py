@@ -72,7 +72,14 @@ def workspace(company):
     if external:
         channel = external.state.store
         desk = getattr(getattr(channel, "pg", None), "desk", None)
-        if desk and desk.company is company and desk.profile is company.profile:
+        if (
+            desk
+            and desk.store is channel
+            and desk.company is company
+            and desk.profile is company.profile
+            and company.channel == "simulation-" + desk.company_key
+            and desk.own_agenda == (channel.settings.v2_schedule == "internal")
+        ):
             return desk
     return None
 
@@ -295,6 +302,7 @@ class ChannelDesk:
             queue=queue,
             chats=chats,
             connectedCare=True,
+            canBook=queue["crm"]["canBook"],
             externalAgenda=not self.own_agenda,
             counts=dict(
                 active=len(chats), paused=sum(c["manual"] for c in chats), pending=queue["count"]
