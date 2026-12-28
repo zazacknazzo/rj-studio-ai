@@ -116,8 +116,11 @@ def bind(message, shown, data):
     normalized = normalize("NFKC", message)
     times = _times(normalized)
     markers = message.count(_TOKEN) + message.count(_STEPS)
+    pending_name = (result or {}).get("kind") == "need_name"
     if not shown or not pool:
-        if markers or (fresh and pool and (times or _IMPRECISE.search(normalized))):
+        if markers or (
+            (fresh or pending_name) and pool and (times or _IMPRECISE.search(normalized))
+        ):
             return message, _TIME_ERROR
         return message, None
     if not set(shown) <= pool.keys() or len(set(shown)) != len(shown):
@@ -159,6 +162,16 @@ def bind(message, shown, data):
     # A price comparison is not an instruction to reserve every quoted item.
     # A narrower offer has its own explicit line, with no authored scope label.
     partial = any(Counter(k.split(":")[0] for k in group) != Counter(ids) for group in groups)
+    if (
+        pending_name
+        and len(pool) == 1
+        and not times
+        and not markers
+        and (not reading.get("groups") or not partial)
+    ):
+        # Revalidating an already chosen slot only to ask for identification.
+        # Automatic pricing of its stages is not a new offer.
+        return message, None
     if markers:
         if markers != 1 or times:
             return message, _TIME_ERROR

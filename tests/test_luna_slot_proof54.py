@@ -215,3 +215,32 @@ def test_asked_for_end_or_stages_can_use_factual_interval_or_detail(monkeypatch)
         == payload["proposal"]["message"]
         == "Na quinta, Coloração às 9h e Design às 11h."
     )
+
+
+def test_pending_identity_does_not_need_a_second_announcement_of_the_same_time():
+    from rj_studio_ai.livia_pg.slot_proof import bind
+
+    option = dict(
+        id="current",
+        action="book",
+        day="2027-01-07",
+        arrival="09:00",
+        stages=[dict(id="verb", at="09:00"), dict(id="iris", at="10:00")],
+    )
+    context = dict(
+        result=dict(kind="need_name", options=[option]),
+        reading=dict(agenda=dict(op="book"), groups=[["verb", "iris"]]),
+        prices=[dict(parts=[dict(service="service:verb"), dict(service="service:iris")])],
+    )
+    question = "Me diz o seu nome completo?"
+    assert bind(question, ["current"], context) == (question, None)
+    assert bind(question, ["current"], dict(context, reading={})) == (question, None)
+    assert bind(question, ["current"], dict(context, reading=dict(groups=[["verb"]])))[1]
+    assert bind("Para as 9h, qual seu nome?", ["current"], context)[1] is None
+    for shown in ([], ["current"]):
+        assert bind("Qual seu nome para as 10h?", shown, context)[1]
+    assert bind("Seu nome para sexta?", ["current"], context)[1]
+    assert bind(question, ["another"], context)[1]
+    assert bind(
+        question, ["current"], dict(context, result=dict(kind="options", options=[option]))
+    )[1]

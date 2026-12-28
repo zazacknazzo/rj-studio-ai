@@ -258,7 +258,7 @@ def test_prior_self_identification_never_supplies_consent(tmp_path, monkeypatch,
             issue="Não é a titular." if outcome == "denied" else None,
         )
         ok = outcome == "approve"
-        pair.reply = "Reservei para amanhã às oito." if ok else "Preciso conferir antes de agendar."
+        pair.reply = "Reservei para amanhã às 8h." if ok else "Preciso conferir antes de agendar."
         pair.override[4] = (
             vote("customer", "result", claims=[("operation", "result")]) if ok else vote("customer")
         )
