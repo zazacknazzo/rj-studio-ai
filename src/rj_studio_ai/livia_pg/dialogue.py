@@ -651,8 +651,9 @@ ou da opção, ou se a fala não comunicar a operação. O estilo cabe à recepc
                 payload["instructions"] += """
 Em budget.basis vincule cada balance ou shortfall ao índice do cálculo
 em prices que a fala usou, desde zero, na ordem dessas diferenças.
-Sem saldo ou falta use null. O índice vem do serviço e da composição
-descritos, nunca da coincidência de valores. Se não puder identificar, vete."""
+Comparar com o teto não é dizer quanto sobra ou falta. Sem valor de
+saldo ou falta, use null, mesmo com quoted. O índice vem da composição
+descrita, nunca da coincidência de valores. Se não puder identificar, vete."""
             else:
                 budget_schema["properties"].pop("basis")
             budget_schema["properties"]["reference"]["enum"] = [
@@ -663,12 +664,14 @@ descritos, nunca da coincidência de valores. Se não puder identificar, vete.""
                 "\nA fala contém valores em centavos na ordem "
                 + encode(literal)
                 + ". Em budget use um único papel por valor escrito, na mesma ordem. "
-                "price é preço comercial, limit só se a resposta repete o teto em números, "
+                "price é preço sem comparar com o teto, limit só ao repetir o teto em números, "
                 "balance é a sobra e shortfall a falta. Se a resposta compara um total "
-                "com o teto, use price_within se diz que cabe ou price_over se diz que "
-                "ultrapassa. É um só papel para esse total. Cite price com prices e "
+                "com o teto mesmo implícito, use price_within se diz que cabe ou "
+                "price_over se diz que ultrapassa. É um só papel para esse total. "
+                "Nessa comparação, cite price com prices e "
                 "customer_amount com a origem do teto em reference e limit_cents, "
-                "mesmo quando o teto fica implícito. Sem orçamento pessoal, budget=null."
+                "mesmo quando o teto fica implícito. Para só informar preço de catálogo "
+                "sem orçamento pessoal, budget=null."
             )
         else:
             schema["properties"].pop("budget")
@@ -1184,6 +1187,28 @@ def visible_estimates(receipts, stamps, history):
             yield dict(source=f"h{last}", service=item["service"], cents=item["cents"])
 
 
+def _delivered_superset(selected, context):
+    """Only a unique prior basket of fixed public services can prove a reduction."""
+    originals = {
+        tuple(group) for group in context.get("baskets", {}).values() if selected < Counter(group)
+    }
+    if len(originals) != 1:
+        return None
+    (original,) = originals
+    sources = [context.get("service:" + code, {}) for code in original]
+    if all(
+        item.get("id") == code
+        and item.get("availability") == "available"
+        and item.get("status", "active") == "active"
+        and (item.get("price") or {}).get("kind") == "fixed"
+        and not item.get("personal")
+        for code, item in zip(original, sources, strict=True)
+    ):
+        with suppress(ValueError):
+            return calculate([original], context)[0]
+    return None
+
+
 def calculations(plan, context):
     """Separate published prices, historical arithmetic and unavailable baskets."""
     prices, missing = [], []
@@ -1225,28 +1250,15 @@ def calculations(plan, context):
                 historical_reference=proof["source"],
             )
         )
-    if compare and not missing and len(prices) == 1 and amounts(plan.message):
-        # The author may quote only the remaining basket. Expose a unique
-        # delivered superset for arithmetic, never infer it from an amount.
-        selected = Counter(plan.groups[0])
-        originals = {
-            tuple(group)
-            for group in context.get("baskets", {}).values()
-            if selected < Counter(group)
-        }
-        if len(originals) == 1:
-            (original,) = originals
-            sources = [context.get("service:" + code, {}) for code in original]
-            if all(
-                item.get("id") == code
-                and item.get("availability") == "available"
-                and item.get("status", "active") == "active"
-                and (item.get("price") or {}).get("kind") == "fixed"
-                and not item.get("personal")
-                for code, item in zip(original, sources, strict=True)
-            ):
-                with suppress(ValueError):
-                    prices.extend(calculate([original], context))
+    # Only the remaining basket may be spoken. Never infer the prior one by price.
+    if (
+        compare
+        and not missing
+        and len(prices) == 1
+        and amounts(plan.message)
+        and (original := _delivered_superset(Counter(plan.groups[0]), context))
+    ):
+        prices.append(original)
     return prices, missing
 
 
@@ -1324,11 +1336,29 @@ def customer_amounts(evidence, key):
     return set()
 
 
+def _current_limit(evidence, reference):
+    """Reject competing amounts at the cited turn or in a later user correction."""
+    values = customer_amounts(evidence, reference)
+    if len(values) != 1:
+        return None
+    if reference != "customer":
+        index = int(reference[1:])
+        for key in evidence:
+            later = key == "customer" or (
+                key.startswith("h") and key[1:].isdigit() and int(key[1:]) > index
+            )
+            if later and customer_amounts(evidence, key) - values:
+                return None
+    return next(iter(values))
+
+
 def declared_limits(vote, evidence, actual):
     for claim in vote["claims"]:
         if claim["category"] == "customer_amount":
             for key in claim["references"]:
-                yield from customer_amounts(evidence, key).intersection(actual)
+                limit = _current_limit(evidence, key)
+                if limit in actual:
+                    yield limit
 
 
 def price_keys(refs, context):
@@ -1502,6 +1532,43 @@ def commercial_amounts(actual, vote, calculated):
     return [value for i, value in enumerate(actual) if i not in positions]
 
 
+def _published_unit(group, sources, evidence):
+    """Recheck the full citation, never find an item by the amount spoken."""
+    if len(group["parts"]) != 1:
+        return False
+    key = group["parts"][0]["service"]
+    item = evidence.get(key) or {}
+    if (
+        key not in sources
+        or item.get("personal")
+        or (item.get("price") or {}).get("kind") != "fixed"
+    ):
+        return False
+    with suppress(ValueError):
+        return calculate([[key.removeprefix("service:")]], {key: item}) == [group]
+    return False
+
+
+def _single_quoted_total(vote, prices, calculated):
+    """Only an independently selected, exact basket can bind a redundant annotation."""
+    quoted = vote.get("quoted")
+    if quoted is None and len(calculated) == 1:
+        quoted = [0]
+    if len(prices) != 1 or not quoted or len(quoted) != 1:
+        return None
+    index = quoted[0]
+    group = prices[0]
+    if (
+        0 <= index < len(calculated)
+        and group == calculated[index]
+        and not group.get("minimum")
+        and "max_cents" not in group
+        and "historical_reference" not in group
+    ):
+        return index
+    return None
+
+
 def price_error(proposal, prices, refs, vote, evidence):
     compared = {
         index for diff in vote.get("differences") or [] for index in (diff["first"], diff["second"])
@@ -1526,51 +1593,78 @@ def price_error(proposal, prices, refs, vote, evidence):
         and not components(prices) <= set(price_sources(vote, evidence))
     ):
         return "Falta prova do cálculo."
+    personal = any(c["category"] == "customer_amount" for c in vote["claims"])
     if budget := vote.get("budget"):
         # The auditor supplies the roles and the source of the customer's amount.
         # Only server-verified commercial components reach quote storage.
         bound = Budget.model_validate(budget)
         limit = bound.limit_cents
-        if {"price_within", "price_over"}.intersection(bound.roles) and not (
-            any(c["category"] == "price" and "prices" in c["references"] for c in vote["claims"])
-            and any(c["category"] == "customer_amount" for c in vote["claims"])
-        ):
+        calculated = evidence.get("calculations", [])
+        sources = set(refs) & {
+            key for c in vote["claims"] if c["category"] == "price" for key in c["references"]
+        }
+        comparison = {"price_within", "price_over"}.intersection(bound.roles)
+        if comparison and not ("prices" in sources and personal):
             return "Vincule a comparação ao orçamento da cliente e ao total calculado."
         for claim in vote["claims"]:
-            if claim["category"] == "customer_amount" and (
-                bound.reference not in claim["references"]
-                or not any(role != "price" for role in bound.roles)
+            if (
+                claim["category"] == "customer_amount"
+                and bound.reference not in claim["references"]
             ):
                 return "Confira a fala da cliente e a função de cada quantia pessoal."
             if claim["category"] == "price" and not PRICE_ROLES.intersection(bound.roles):
                 return "O limite e o saldo da cliente não comprovam um preço."
         # A redundant envelope around independently attested commercial prices
         # is not evidence of a customer's limit. Never use its amount or source.
-        if (
-            actual
-            and bound.roles == ["price"] * len(actual)
-            and bound.basis is None
-            and "prices" in refs
-            and any(
-                c["category"] == "price" and "prices" in c["references"] for c in vote["claims"]
-            )
-            and all(group in evidence.get("calculations", []) for group in prices)
-            and projects(actual, prices)
-        ):
-            return
-        if len(actual) != len(bound.roles) or limit not in customer_amounts(
-            evidence, bound.reference
-        ):
+        if not personal and actual and bound.roles == ["price"] * len(actual):
+            if (
+                bound.basis is None
+                and not any(customer_amounts(evidence, key) for key in evidence)
+                and all(
+                    ("prices" in sources and group in calculated)
+                    or _published_unit(group, sources, evidence)
+                    for group in prices
+                )
+                and projects(actual, prices)
+            ):
+                return
+            return "Confira os preços com o cálculo ou a publicação de cada serviço."
+        if len(actual) != len(bound.roles) or _current_limit(evidence, bound.reference) != limit:
             return "Confira a origem e o valor do limite da cliente."
+        # Without a comparison role, require a provable reduction of the
+        # customer's own previous basket across the verified ceiling. A lone
+        # catalog price below a ceiling cannot establish this relationship.
+        if personal and all(role == "price" for role in bound.roles):
+            if (
+                bound.roles == ["price"]
+                and bound.basis is None
+                and "prices" in sources
+                and _single_quoted_total(vote, prices, calculated) is not None
+                and actual[0] == prices[0]["total_cents"] < limit
+            ):
+                items = prices[0]["parts"]
+                if all(p["service"] == "service:" + p["id"] for p in items):
+                    selected = Counter({p["id"]: p["qty"] for p in items})
+                    original = _delivered_superset(selected, evidence)
+                    if original and original in calculated and original["total_cents"] > limit:
+                        return
+            return "Confira a comparação entre o total e o limite da cliente."
         commercial = []
-        calculated = evidence.get("calculations", [])
         delta_count = sum(role in {"balance", "shortfall"} for role in bound.roles)
-        if bound.basis is not None and (
-            len(bound.basis) != delta_count
-            or "prices" not in refs
-            or any(not 0 <= i < len(calculated) for i in bound.basis)
-        ):
-            return "Confira o cálculo de origem de cada saldo."
+        if bound.basis is not None:
+            # A repeated quote index proves no balance. It is harmless only
+            # when it identifies the very basket being compared to the ceiling.
+            redundant = (
+                not delta_count
+                and comparison
+                and bound.basis == [_single_quoted_total(vote, prices, calculated)]
+            )
+            if (
+                (len(bound.basis) != delta_count and not redundant)
+                or "prices" not in refs
+                or any(not 0 <= i < len(calculated) for i in bound.basis)
+            ):
+                return "Confira o cálculo de origem de cada saldo."
         bases = iter(bound.basis or [])
         compared_totals = set()
         for value, role in zip(actual, bound.roles, strict=True):
@@ -1615,7 +1709,6 @@ def price_error(proposal, prices, refs, vote, evidence):
         if not projects(commercial, prices, compared_totals=compared_totals):
             return "Cite apenas os preços da composição calculada, na ordem informada."
         return
-    personal = any(c["category"] == "customer_amount" for c in vote["claims"])
     if (not personal or not actual) and projects(actual, prices):
         return
     # A customer's own amount never becomes a commercial quote. If the
