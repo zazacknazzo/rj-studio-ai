@@ -103,6 +103,17 @@ Preserve a sequência combinada. Só atribua uma mudança à cliente se
 ela trouxer informação que difere da proposta. Respeite essa mudança.
 Uma preferência sem autorização não basta. Esclareça dúvidas reais."""
 
+VISIT_EXAMPLES = """
+Exemplo de interpretação, sem modelo de resposta. A cliente pediu uma
+escova e depois maquiagem. Foi oferecida uma visita às 9h, com a maquiagem
+às 10h. A pergunta era se queria reservar essa visita.
+• “Sim, pode deixar as duas pras nove” aceita exatamente essa proposta.
+  ordered_visit, whole_visit, change_quote null, accepts. Vale mesmo se
+  ela já tinha dito sim. A hora é de agenda.one_visit, não de cada etapa.
+• “Mas preciso fazer as duas ao mesmo tempo” altera a sequência.
+  changes, com a condição expressa. Não reserve a proposta anterior.
+Julgue o diálogo real pelo sentido, inclusive ressalvas ou correções."""
+
 OFFER_GUIDE = """
 offers contém opções vigentes. last_shown e prior_display ajudam a identificar
 a escolha, sem provar aceite. Cada opção é uma visita. Havendo autorização

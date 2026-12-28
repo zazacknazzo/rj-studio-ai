@@ -377,6 +377,21 @@ def _visit_reply(data):
     return len(offers) == 1 and _multi_visit(offers[0]) and not agenda.get("pending_name")
 
 
+def _visit_view(data):
+    # Show the single bookable unit before its staff timetable. The original
+    # offer, clocks, references and instructions remain available for checks.
+    agenda = data["agenda"]
+    offer = agenda["offers"][0]
+    if not offer.get("arrival"):
+        return data
+    visit = {
+        "offer": offer["id"],
+        "start_for_entire_visit": offer["arrival"],
+        "included_services": [stage["id"] for stage in offer["stages"]],
+    }
+    return dict(data, agenda={"one_visit": visit, **agenda})
+
+
 def _visit_schema():
     # Both roles see the same questions, never the other's answers.
     fields = {
@@ -388,15 +403,16 @@ def _visit_schema():
             "type": "string",
             "enum": ["whole_visit", "specific_stage", "not_mentioned", "unclear"],
             "description": (
-                "A hora do conjunto refere-se à visita. specific_stage só se a cliente "
-                "individualizou uma etapa. Compare horas por extenso e em algarismos pelo valor."
+                "Compare o horário indicado, inclusive por extenso, com o início da visita. "
+                "Ao aceitar os dois serviços nesse horário use whole_visit. "
+                "specific_stage exige que a cliente individualize algum início interno."
             ),
         },
         "change_quote": {
             "type": ["string", "null"],
             "description": (
-                "Trecho literal que introduz uma exigência diferente da proposta. "
-                "Use null se só reforça o combinado ou não há alteração concreta."
+                "Só o trecho que muda uma condição da proposta. Reafirmar o conjunto e "
+                "seu horário é null. Não use a própria confirmação como ressalva."
             ),
         },
         "decision": {
@@ -440,6 +456,8 @@ arrival identifica a visita. Cada etapa tem seu próprio início em stages."""
         _multi_visit(option) for option in (data.get("agenda") or {}).get("offers", ())
     ):
         guide += agenda52.VISIT_SCOPE
+        if _visit_reply(data):
+            data = _visit_view(data)
     if (data.get("capabilities") or {}).get("technical_review_scope") == "published_service":
         guide += """
 A consulta técnica à equipe só funciona para um serviço identificado no catálogo
@@ -496,9 +514,16 @@ result.options acabou de ser consultado. Só agenda.offers prova uma oferta
 anterior entregue. Sem oferta vigente, pesquisar a vaga pedida é o passo
 necessário mesmo quando a cliente quer fechar. Ainda não cabe gravar."""
     if name == "answer52" and (data.get("result") or {}).get("kind") == "options":
+        if not data["result"].get("options") and (data.get("agenda") or {}).get("offers"):
+            guide += """
+A nova busca veio vazia. Responda à condição nova sem voltar a apresentar
+o horário anterior. A busca não comprovou um novo encaixe."""
+        else:
+            guide += """
+Apresente o dia e os inícios disponíveis naturalmente, sem transformar
+opções pontuais em intervalo livre."""
         guide += """
-Apresente o dia e os inícios (arrival) naturalmente, sem transformar opções
-pontuais em intervalo livre. A consulta não reserva. Se a vaga que ela quer
+A consulta não reserva. Se a vaga que ela quer
 só apareceu agora, proponha esse encaixe para aceite. O resultado de uma
 busca não é uma falha de agendamento.
 Guarde etapas e preços para quando forem pedidos. finish é interno. Só use
@@ -900,6 +925,10 @@ e preencha booking_claim. O horário é da visita. Vete promessas de vaga adicio
             payload["instructions"] += """
 Sem opções verificáveis, vete qualquer afirmação de vaga livre.
 Uma consulta de visitas existentes não comprova disponibilidade."""
+            if (data.get("result") or {}).get("kind") == "options":
+                payload["instructions"] += """
+Se a resposta só relata que a busca não encontrou a combinação solicitada,
+confira como search_result com result. Não é uma oferta de horário."""
         keys = sorted(evidence_keys(data))
         for field in [schema, schema["$defs"]["Claim"]]:
             field["properties"]["references"]["minItems"] = 1
@@ -1070,6 +1099,8 @@ sucesso. Use shown=[]. A fala será descartada se a operação exata não for gr
         if any(turn.get("role") == "assistant" for turn in turns):
             payload["instructions"] += "\n" + CONTINUITY
         payload["instructions"] += "\n" + RECEPTION
+    if (name == "reading52" and _visit_reply(data)) or (name == "audit52" and _review_visit(data)):
+        payload["instructions"] += agenda52.VISIT_EXAMPLES
     return payload
 
 

@@ -1,5 +1,6 @@
 """Two inbound messages, one delivered visit. No provider or database required."""
 
+import copy
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -45,6 +46,25 @@ def test_arrival_guidance_is_scoped_to_multistage_slots(action, count, applies):
             assert schema["required"] == list(schema["properties"])
         else:
             assert "visit_reply" not in schema["properties"]
+
+
+def test_whole_visit_and_stages_are_visible_without_changing_the_offer():
+    slot = dict(
+        id="one",
+        action="book",
+        arrival="14:00",
+        stages=[dict(id="verb", at="14:00"), dict(id="iris", at="17:30")],
+    )
+    context = dict(timeline={}, agenda=dict(offers=[slot]))
+    before = copy.deepcopy(context)
+    for name, model in (("reading52", dialogue.Internal), ("audit52", dialogue.Verdict)):
+        payload = dialogue.wire(name, model, "", context)
+        view = data(payload)["agenda"]
+        assert view["offers"] == before["agenda"]["offers"]
+        assert view["one_visit"] == dict(
+            offer="one", start_for_entire_visit="14:00", included_services=["verb", "iris"]
+        )
+    assert context == before
 
 
 class Desk(agenda52._Calendar):
