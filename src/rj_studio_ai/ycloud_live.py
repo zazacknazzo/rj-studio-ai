@@ -578,7 +578,8 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
         if current and self.pg is not None:
             from .livia_pg.ycloud import audited_submission
 
-            if not audited_submission(self, c, current[0], message.body):
+            unsent = None if started else (delivery_id, owner_token)
+            if not audited_submission(self, c, current[0], message.body, unsent=unsent):
                 return None
         return current
 
