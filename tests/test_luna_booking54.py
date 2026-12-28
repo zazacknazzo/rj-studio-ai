@@ -13,7 +13,7 @@ pytest.importorskip("psycopg")
 from inbox_lab import login
 from test_agenda52 import request
 from test_luna_owner54 import setup, window
-from test_luna_review52 import reading, vote
+from test_luna_review52 import reading, scripted_booking, vote
 from test_pg_pilot import A, drain, post
 from test_pg_pilot import salon as disposable
 
@@ -122,7 +122,7 @@ def test_signed_choice_then_lowercase_name(salon, tmp_path, monkeypatch, interru
             else:
                 assert proof["kind"] == "receipt" and proof["completed"] == "book"
                 result = dict(message=confirmed, shown=[])
-        response = Simulator.response(json.dumps(result)).json()
+        response = Simulator.response(json.dumps(scripted_booking(wire, result))).json()
         response["usage"].update(input_tokens=500, output_tokens=90, total_tokens=590)
         return httpx.Response(200, json=response)
 

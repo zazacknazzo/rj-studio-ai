@@ -2,7 +2,7 @@
 
 import pytest
 from test_luna_identity54 import Capture, action
-from test_luna_review52 import answer, data, reading, run, vote
+from test_luna_review52 import ACCEPTED_VISIT, answer, data, reading, run, vote
 
 from rj_studio_ai.livia_pg import dialogue
 
@@ -23,6 +23,31 @@ class Composite(Capture):
         return dict(super().execute(job, approved), visit="Design e coloração")
 
 
+@pytest.mark.parametrize("complete", [True, False])
+def test_uninterrupted_booking_needs_both_visit_assessments_only(complete):
+    board = Composite()
+    plan = reading(agenda=action(), introduction=dict(value="Mila Santos", value_source="customer"))
+    review = vote("customer", "agenda")
+    if complete:
+        plan["visit_reply"] = ACCEPTED_VISIT
+        review["visit_review"] = ACCEPTED_VISIT
+    row, calls = run(
+        plan,
+        review,
+        message="fecha os dois pra mim, mila santos",
+        tools=board,
+        repair=answer("Reservei os dois." if complete else "Vou conferir."),
+        again=vote("result", claims=[("operation", "result")], booking_claim="book")
+        if complete
+        else vote("customer"),
+    )
+    required = calls["audit"]["text"]["format"]["schema"]["required"]
+    assert "visit_review" in required and "sequence_review" not in required
+    assert board.calls == ([("book", True)] if complete else [])
+    assert bool(row.get("receipt_reported")) == complete
+    assert bool(row.get("effects_denied")) != complete
+
+
 @pytest.mark.parametrize("value", ["200", "199,99", None])
 def test_booking_can_report_exact_offer_total_without_a_second_quote_request(value):
     board = Composite()
@@ -31,8 +56,12 @@ def test_booking_can_report_exact_offer_total_without_a_second_quote_request(val
     if value:
         claims.append(("price", "prices"))
     row, calls = run(
-        reading(agenda=action(), introduction=dict(value="Mila Santos", value_source="customer")),
-        vote("customer", "agenda"),
+        reading(
+            agenda=action(),
+            introduction=dict(value="Mila Santos", value_source="customer"),
+            visit_reply=ACCEPTED_VISIT,
+        ),
+        vote("customer", "agenda", visit_review=ACCEPTED_VISIT),
         message="fecha os dois pra mim, mila santos",
         tools=board,
         repair=answer(proposal),

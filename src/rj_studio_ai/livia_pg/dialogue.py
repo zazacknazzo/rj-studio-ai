@@ -1166,12 +1166,9 @@ def supports_visit(review):
     )
 
 
-def reviewed_sequence(vote, used, unanswered):
+def reviewed_sequence(vote, unanswered):
     required = {"customer", *unanswered}
-    parts = vote.get("sequence_review")
-    if parts is None:
-        # Earlier reviews certified coverage with explicit evidence citations.
-        return required <= used
+    parts = vote.get("sequence_review") or {}
     return set(parts) == required and all(value == "consistent" for value in parts.values())
 
 
@@ -2820,17 +2817,19 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             if blocked_question and stage == "reaudit":
                 row.update(status="review", validation="consultation_denied", effects_denied=True)
                 break
-            # Older recorded pairs lack both visit-level fields. A new
-            # classification can veto a write but can never authorize one.
+            # Enforce the same conditional requirements as the wire schema.
+            # Citations alone cannot establish consent across an interruption.
             incomplete = bool(
                 _review_visit(audit_data)
-                and ("visit_reply" in row or vote.get("visit_review") is not None)
-                and ("visit_reply" not in row or not supports_visit(vote.get("visit_review")))
+                and (
+                    row.get("visit_reply") != "accepts"
+                    or not supports_visit(vote.get("visit_review"))
+                )
             ) or bool(
                 planning
                 and write
                 and unanswered
-                and not reviewed_sequence(vote, used, context["agenda"]["unanswered"])
+                and not reviewed_sequence(vote, context["agenda"]["unanswered"])
             )
             if incomplete:
                 issue = "A autorização precisa considerar toda a sequência sem resposta."

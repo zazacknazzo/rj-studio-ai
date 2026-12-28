@@ -13,6 +13,7 @@ import pytest
 pytest.importorskip("psycopg")
 from test_agenda_chat import Reception
 from test_agenda_pg import client, post
+from test_luna_review52 import scripted_booking
 from test_pg_pilot import salon as isolated_salon
 
 from rj_studio_ai.livia_pg import agenda52
@@ -134,7 +135,7 @@ def exchange(monkeypatch):
             )
             if "status_question" in wire["text"]["format"]["schema"]["properties"]:
                 answer["status_question"] = "ask_" + data["result"]["options"][0]["action"]
-        return self.response(json.dumps(answer))
+        return self.response(json.dumps(scripted_booking(wire, answer)))
 
     monkeypatch.setattr(Simulator, "exchange", script)
 

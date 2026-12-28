@@ -15,6 +15,7 @@ FIRST = "Pode marcar os dois pra mim."
 ECHO = "Isso, confirmo os dois às 14h."
 BOOKED = "Reservei a coloração e o design para as 14h."
 CHECK = "Vou conferir antes de confirmar."
+CONSISTENT = dict(h2="consistent", customer="consistent")
 APPROVAL = dict(
     original_request="ordered_visit",
     time_scope="whole_visit",
@@ -136,7 +137,7 @@ def attempt(
     *,
     message=ECHO,
     choice=None,
-    sequence=None,
+    sequence=CONSISTENT,
     shown=True,
     reply=APPROVAL,
     assessment=APPROVAL,
@@ -150,8 +151,9 @@ def attempt(
         "agenda",
         claims=[("operation", "conditional")] if shown else [],
         booking_claim="book" if shown else None,
-        sequence_review=sequence or dict(h2="consistent", customer="consistent"),
     )
+    if sequence is not None:
+        review["sequence_review"] = sequence
     if assessment is not None and shown:
         review["visit_review"] = assessment
     job = request("book", services=[], offer="one", consent="customer") | (choice or {})
@@ -203,6 +205,21 @@ def attempt(
 def test_reviewer_cannot_supply_an_absent_author_assessment(monkeypatch):
     visits, row, _ = attempt(monkeypatch, reply=None)
     assert not visits and row["effects_denied"] and not row.get("receipt_reported")
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        dict(reply=None, assessment=None),
+        dict(sequence=None),
+        dict(reply=None, assessment=None, sequence=None),
+    ],
+)
+def test_citations_cannot_replace_required_reviews(monkeypatch, missing):
+    visits, row, _ = attempt(monkeypatch, message="Espera, não marca ainda.", **missing)
+    assert set(row["audit"]["references"]) >= {"h2", "customer"}
+    assert not visits and row["effects_denied"] and not row.get("receipt_reported")
+    assert row["final"] == CHECK
 
 
 def test_grouping_does_not_merge_sources_or_swallow_assistant_turns():

@@ -13,7 +13,7 @@ pytest.importorskip("psycopg")
 from test_agenda52 import SERVICES, event, request, setup, tomorrow, trace
 from test_agenda_chat import Reception
 from test_agenda_pg import client, post
-from test_luna_review52 import reading, vote
+from test_luna_review52 import reading, scripted_booking, vote
 
 from rj_studio_ai.livia_pg.simulation import Simulator
 
@@ -77,7 +77,7 @@ class Pair:
                         for k in decisions["required"]
                     },
                 )
-            return provider.response(json.dumps(response))
+            return provider.response(json.dumps(scripted_booking(w, response)))
 
         monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
         monkeypatch.setattr(Simulator, "exchange", exchange)

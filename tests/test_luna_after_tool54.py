@@ -125,7 +125,12 @@ def test_interrupted_choice_kept_to_the_wire_limit_or_diagnosed_before_any_call(
         board = Interrupted()
         row, calls = run(
             reading(agenda=action(), introduction=dict(value="Ana Dias", value_source="customer")),
-            vote("h0", "customer", "agenda"),
+            vote(
+                "h0",
+                "customer",
+                "agenda",
+                sequence_review=dict(h0="consistent", customer="consistent"),
+            ),
             message="ana dias",
             history=[dict(role="user", content="Pode marcar o primeiro.")],
             timestamps=[stamp.strftime(crm52._STAMP)],

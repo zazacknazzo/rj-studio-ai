@@ -17,8 +17,9 @@ _CARDINAL = (
 )
 _IMPRECISE = re.compile(
     rf"\b{_CARDINAL}\s+horas?\b|\bàs\s+{_CARDINAL}\b"
+    r"|\b\d{1,2}(?:h|:)(?:\d|\d{3,})(?:min)?\b"
     r"|\b(?:às|as|das)\s+\d{1,2}\b(?!\s*[:/h])"
-    rf"|\b(?:h|horas?)\s+e\s+meia\b|\d(?:h|:\d\d)\s+e\s+(?:meia|{_CARDINAL}|\d+(?!:))\b",
+    rf"|\b(?:h|horas?)\s+e\s+meia\b|\d(?:h|:\d\d)\s+e\s+(?:meia|{_CARDINAL}|\d+(?![:/]))\b",
     re.I,
 )
 _DATE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b")
@@ -29,6 +30,7 @@ _WEEKDAY = re.compile(
     re.I,
 )
 _WEEK = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+_DATE_LABEL = re.compile(rf"{_WEEKDAY.pattern}|(?:\bdia\s+)?{_DATE.pattern}|{_DAY.pattern}", re.I)
 _TOKEN = "[[vaga]]"
 _STEPS = "[[etapas]]"
 _TIME_ERROR = (
@@ -63,6 +65,53 @@ def _ambiguous(message, day):
     )
 
 
+def _clock_clauses(message):
+    """Keep a date with its clock, whether the date comes before or after it."""
+    clocks = list(_CLOCK.finditer(message))
+    left = 0
+    for first, second in zip(clocks, clocks[1:], strict=False):
+        gap = message[first.end() : second.start()]
+        boundary = re.search(r"\b(?:e|ou|para|pra)\b|[;.!?\n→]|->", gap, re.I)
+        if boundary:
+            middle = boundary.end()
+        elif re.match(r"\s*(?:do dia|no dia|de |em |na |dia )", gap, re.I):
+            middle = len(gap)
+        else:
+            middle = 0
+        end = first.end() + middle
+        yield message[left:end]
+        left = end
+    if clocks:
+        yield message[left:]
+
+
+def _matches_visits(message, visits):
+    """Bind each reported clock to a distinct visit, independently of display order."""
+    if _ambiguous(message, None):
+        return False
+    choices = []
+    for clause in _clock_clauses(message):
+        choices.append(
+            {
+                index
+                for index, visit in enumerate(visits)
+                if visit.get("stages") and not confirmation_error(clause, visit)
+            }
+        )
+    if not choices:
+        return all(
+            any(not _ambiguous(label[0], visit.get("day")) for visit in visits)
+            for label in _DATE_LABEL.finditer(message)
+        )
+    # Match explicit dates before bare times when several days share an arrival.
+    used = set()
+    for options in sorted(choices, key=len):
+        if not (remaining := options - used):
+            return False
+        used.add(min(remaining))
+    return True
+
+
 def _join(values, word):
     return ", ".join(values[:-1]) + f" {word} " + values[-1] if len(values) > 1 else values[0]
 
@@ -84,28 +133,67 @@ def _interval(message, times, start, finish):
     )
 
 
-def _stage_detail(message, times, stages, start):
-    """Match a complete visit with a distinct service label for every clock."""
-    if len(times) < 2 or times[0] != start or times != [s.get("at") for s in stages]:
-        return False
+def _words(text):
+    return " ".join(re.findall(r"\w+", normalize("NFKC", text).casefold()))
 
-    def words(text):
-        return " ".join(re.findall(r"\w+", normalize("NFKC", text).casefold()))
 
-    labels = [words(stage.get("service") or "") for stage in stages]
+def _labels(stages):
+    labels = [_words(stage.get("service") or "") for stage in stages]
     if not all(labels):
-        return False
+        return [], {}
     # A short catalogue label is sufficient only if it identifies one service.
     heads = Counter(label.split()[0] for label in set(labels))
     aliases = {}
     for label in labels:
         head = label.split()[0]
         aliases[label] = head if len(head) >= 3 and heads[head] == 1 else label
+    return labels, aliases
+
+
+def _arrival_scope(message, stages):
+    """A single arrival may name the visit or the group, but not a later stage alone."""
+    if len(stages) < 2:
+        return True
+    labels, aliases = _labels(stages)
+    if not labels:
+        return True
+    clock = _CLOCK.search(message)
+    if not clock:
+        return True
+    before = re.split(r"[.!?;\n]", message[: clock.start()])[-1]
+    after = re.split(
+        r"[.!?;\n]|\b(?:depois|em seguida|na sequência)\b",
+        message[clock.end() :],
+        maxsplit=1,
+        flags=re.I,
+    )[0]
+    for part in (before, after):
+        text = f" {_words(part)} "
+        if any(f" {aliases[label]} " in text for label in labels):
+            return f" {aliases[labels[0]]} " in text
+    return True
+
+
+def _stage_detail(message, times, stages, start):
+    """Match a complete visit with a distinct service label for every clock."""
+    if len(times) < 2 or times[0] != start or times != [s.get("at") for s in stages]:
+        return False
+    labels, aliases = _labels(stages)
+    if not labels:
+        return False
 
     clocks = list(_CLOCK.finditer(message))
+    suffix = message[clocks[-1].end() :]
+    if re.match(r"\s+com\s+", suffix, re.I):
+        companion = re.split(r"[,.;!?\n]", suffix, maxsplit=1)[0]
+        name = re.sub(r"^com (?:(?:a|o) )?", "", _words(companion))
+        if not name or not (_words(stages[-1].get("professional") or "") + " ").startswith(
+            name + " "
+        ):
+            return False
     bounds = [0, *(m.end() for m in clocks)]
     ends = [*(m.start() for m in clocks), len(message)]
-    fragments = [words(message[a:b]) for a, b in zip(bounds, ends, strict=True)]
+    fragments = [_words(message[a:b]) for a, b in zip(bounds, ends, strict=True)]
     if any("ou" in part.split() for part in fragments[1:-1]):
         return False
 
@@ -122,6 +210,10 @@ def _stage_detail(message, times, stages, start):
             # Only the label boundary in the authored time statement is checked.
             # A qualifier is part of the name, never evidence for the short form.
             tail = after.split()
+            if before_clock and tail[:1] == ["e"]:
+                tail = tail[1:]
+                if len(tail) > 1 and tail[0] in {"a", "as"}:
+                    return None
             # A complete temporal link between the name and its clock is not
             # a catalogue qualifier. Do not accept a bare preposition or any
             # extra words (a different variant, an added service, etc.).
@@ -163,7 +255,7 @@ def _stage_detail(message, times, stages, start):
     alternatives = {"ou", "alternativas", "opções"}
     if len(pair) != 2 or any(alternatives.intersection(part.split()) for part in fragments):
         return False
-    left, right = map(words, pair)
+    left, right = map(_words, pair)
     left = re.sub(r"^(?:(?:começa|começam|fica|ficam|será|serão) )?(?:(?:o|a|os|as) )?", "", left)
     right = re.sub(r"^(?:e )?(?:(?:o|a|os|as) )?", "", right)
     right = re.sub(r" (?:às|as|à|a)$", "", right)
@@ -176,21 +268,25 @@ def _stage_detail(message, times, stages, start):
 def confirmation_error(message, option, result=None):
     """Pre-write confirmation, or post-write report of the same transaction."""
     message = normalize("NFKC", message)
-    if _TOKEN in message or _STEPS in message or _ambiguous(message, option.get("day")):
+    if _TOKEN in message or _STEPS in message:
         return _DATE_ERROR
     times = _times(message)
-    if not times:
-        return None
     stages = option.get("stages", [])
     start = option.get("arrival") or (stages and stages[0].get("at"))
-    if times == [start] or _interval(message, times, start, option.get("finish")):
+    old = (result or {}).get("replaced_slot") or {}
+    if option.get("action") == "reschedule" and times == [old.get("start"), start]:
+        origin, destination = _clock_clauses(message)
+        if _ambiguous(origin, old.get("day")) or _ambiguous(destination, option.get("day")):
+            return _DATE_ERROR
         return None
+    if _ambiguous(message, option.get("day")):
+        return _DATE_ERROR
+    if not times:
+        return None
+    if times == [start] or _interval(message, times, start, option.get("finish")):
+        return None if _arrival_scope(message, stages) else _SCOPE_ERROR
     if _stage_detail(message, times, stages, start):
         return None
-    if option.get("action") == "reschedule" and result:
-        old = (result.get("replaced_slot") or {}).get("start")
-        if times == [old, start]:
-            return None
     return "A hora comunicada não confere com a visita escolhida."
 
 
@@ -291,13 +387,14 @@ def bind(message, shown, data):
             if not all(names) or _TOKEN not in message.splitlines():
                 return message, _SCOPE_ERROR
             literal += " só para " + _join(names, "e")
-        return message.replace(_TOKEN, literal), None
+        expanded = message.replace(_TOKEN, literal)
+        return expanded, None if _arrival_scope(expanded, stages) else _SCOPE_ERROR
     if partial:
         return message, "A cotação e a vaga são diferentes. Use [[vaga]] em linha própria."
     if times == starts or (
         len(slots) == 1 and _interval(normalized, times, starts[0], slots[0].get("finish"))
     ):
-        return message, None
+        return message, None if _arrival_scope(normalized, stages) else _SCOPE_ERROR
     # One complete itinerary can be explained on first display or later.
     # The second stage is never a separate selectable arrival.
     complete_search = fresh and job.get("op") == "slots" and job.get("services") == ids
@@ -326,7 +423,14 @@ def report_error(message, vote, evidence):
             start = _times(slot["stages"][0]["at"])
             if start:
                 return confirmation_error(
-                    message, dict(slot, arrival=start[0], finish=last.get("finish"))
+                    message,
+                    dict(
+                        slot,
+                        arrival=start[0],
+                        finish=last.get("finish"),
+                        action=last.get("completed"),
+                    ),
+                    last,
                 )
     if source is agenda and not any(
         c["category"] in {"visit_status", "operation"} and "agenda" in c["references"]
@@ -336,8 +440,6 @@ def report_error(message, vote, evidence):
     visits = source.get("visits") or []
     if len(visits) == 1:
         return confirmation_error(message, visits[0])
-    if visits:
-        starts = [v["stages"][0]["at"] for v in visits if v.get("stages")]
-        if not Counter(_times(normalize("NFKC", message))) <= Counter(starts):
-            return _TIME_ERROR
+    if visits and not _matches_visits(normalize("NFKC", message), visits):
+        return _TIME_ERROR
     return None
