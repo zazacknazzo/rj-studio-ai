@@ -89,3 +89,77 @@ def test_unlabelled_proof_never_proves_distinct_named_stages():
     assert slot_proof.confirmation_error(QUESTION, proof)
     assert slot_proof.confirmation_error(QUESTION, dict(visit(), arrival="12:00"))
     assert slot_proof.confirmation_error("Cancelo a visita das 14h às 18h30?", proof) is None
+
+
+EXPLANATION = (
+    "As duas não começam juntas: as luzes começam às 14h e o corte fica em seguida, "
+    "às 17h30. Posso reservar nessa sequência?"
+)
+
+
+def delivered():
+    return dict(visit(), action="book", id="offered", arrival="14:00")
+
+
+def test_delivered_choice_can_explain_the_order_without_another_search_or_receipt(monkeypatch):
+    from test_luna_review52 import data, reading, run
+
+    from rj_studio_ai.livia_pg import agenda52
+
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    carried = []
+
+    class Delivered:
+        current = True
+
+        def run(self, method, *args):
+            if method == agenda52.context:
+                return dict(offers=[delivered()])
+            assert method == agenda52.carry
+            carried.extend(args[1])
+            return True
+
+    row, calls = run(
+        reading(EXPLANATION, agenda=None, shown=["offered"]),
+        vote("customer", "agenda", claims=[("appointment_slot", "agenda")]),
+        tools=Delivered(),
+        history=[],
+        timestamps=[],
+        message="Os dois serviços começam juntos?",
+    )
+    assert row["final"] == EXPLANATION and carried == ["offered"]
+    assert list(calls) == ["generation", "audit"] and not row.get("receipt_reported")
+    assert data(calls["audit"])["proposal"] == dict(message=EXPLANATION, shown=["offered"])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Luzes às 14h ou corte às 17h30?",
+        "Luzes às 14h e corte às 17h45.",
+        "Corte às 14h, luzes às 17h30.",
+        "Corte às 17h30, luzes às 14h.",
+        "Luzes às 14h e corte às 17h30 no dia 31.",
+        "Às 14h ou 17h30?",
+        "Luzes às 14h e corte às 18h30.",
+    ],
+)
+def test_followup_cannot_reinterpret_stage_starts(text):
+    context = dict(agenda=dict(offers=[delivered()]), reading=dict(agenda=None))
+    assert slot_proof.bind(text, ["offered"], context)[1]
+
+
+def test_followup_is_bound_to_one_delivered_choice_and_unchanged_scope():
+    option = delivered()
+    other = dict(option, id="other")
+    context = dict(agenda=dict(offers=[option, other]))
+    for invalid in (["unknown"], ["offered", "offered"], ["offered", "other"]):
+        assert slot_proof.bind(EXPLANATION, invalid, context)[1]
+    for extra in (
+        dict(reading=dict(groups=[["alpha"]])),
+        dict(reading=dict(agenda=dict(op="slots", services=["alpha"]))),
+        dict(result=dict(kind="options", options=[option])),
+        dict(result=dict(kind="need_name", options=[option])),
+        dict(agenda=dict(offers=[dict(option, arrival="14:30")])),
+    ):
+        assert slot_proof.bind(EXPLANATION, ["offered"], context | extra)[1]

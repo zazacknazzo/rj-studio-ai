@@ -96,8 +96,11 @@ a ação. Se a opção entregue já foi aceita, conclua sem nova busca."""
 
 OFFER_GUIDE = """
 offers contém opções vigentes. last_shown e prior_display ajudam a identificar
-a escolha, sem provar aceite. O início identifica a sequência toda. Havendo
-autorização inequívoca, execute book, reschedule, cancel ou confirm com offer=id,
+a escolha, sem provar aceite. Cada opção é uma visita. A chegada vale para
+o conjunto. Ao aceitar os serviços e repetir a hora de chegada, a cliente
+pode estar confirmando a sequência já oferecida. Só mude a ordem se ela pedir.
+Se exigir simultaneidade, não use uma sequência incompatível. Havendo autorização
+inequívoca, execute book, reschedule, cancel ou confirm com offer=id,
 services=[], condition=null, consent=customer. O servidor vincula a opção inteira.
 name_required=false dispensa nome novo. Se faltar, use uma apresentação válida.
 pending_name é uma escolha autorizada aguardando identificação. Conclua quando

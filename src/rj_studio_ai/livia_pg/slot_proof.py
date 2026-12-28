@@ -228,6 +228,15 @@ def bind(message, shown, data):
         len(slots) == 1 and _interval(normalized, times, starts[0], slots[0].get("finish"))
     ):
         return message, None
+    # Only a follow-up about one previously delivered choice can describe its
+    # named stages directly. A fresh offer still needs verified arrivals or [[etapas]].
+    if (
+        result is None
+        and not job
+        and len(slots) == 1
+        and _stage_detail(normalized, times, stages, starts[0])
+    ):
+        return message, None
     return message, _TIME_ERROR
 
 

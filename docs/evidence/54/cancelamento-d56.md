@@ -13,3 +13,11 @@ A R08 encontrou a vaga e parou antes da reserva. A R09 preservou a visita, mas r
 No macOS, 1.178 testes de conversa, CRM e Agenda passaram com 346 pulados no modo offline. As quatro verificações adicionais com entradas assinadas, banco local e saídas de modelos gravadas passaram. Uma referência ausente no voto antigo ainda bloqueia a operação. A revisão estruturada autoriza uma reserva após duas confirmações compatíveis. A pergunta com os horários das duas etapas passa, a mesma pergunta com horário incorreto é retida. A visita permanece confirmada antes do aceite em ambos os casos. Os identificadores locais e a estrutura das saídas foram adaptados ao contrato do teste.
 
 O texto continua livre para o autor e para o revisor. Nenhuma alteração de provedor, número de modelos ou política de produção. A validação real posterior fica registrada na central de orquestração.
+
+## Vaga já oferecida
+
+Na R10 o cancelamento passou do pedido ao comprovante em uma visita anterior. Na outra jornada, depois da oferta e de duas confirmações, a Lívia quis esclarecer a ordem das etapas. A conferência de uma escolha entregue ainda rejeitou o início correto do segundo serviço e reteve a explicação. Nenhuma reserva foi feita nessa conversa.
+
+O esclarecimento pode detalhar uma única opção já entregue quando os serviços e os inícios conferem na ordem certa. A exceção não se aplica a uma nova busca ou oferta parcial e não configura consentimento. O modelo continua responsável por identificar um aceite ou uma mudança no pedido.
+
+O caso gravado passou com o horário real e permaneceu em revisão com o início de uma etapa trocado. Na bateria offline da versão seguinte, 1.187 passaram e 346 foram pulados. Não somar baterias sobrepostas.

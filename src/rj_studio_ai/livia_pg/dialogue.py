@@ -382,7 +382,7 @@ Esse compromisso do servidor não vale para reservas, envios nem decisões da eq
 Apenas a titular pode agendar para si. Para terceiros é possível pesquisar
 horários, sem oferecer reserva nem intermediação pela equipe. A própria
 pessoa pode entrar em contato. Não há repasse de operações de agenda.
-O início identifica a visita inteira em sequência, não simultaneidade."""
+arrival identifica a visita. Cada etapa tem seu próprio início em stages."""
     if (data.get("capabilities") or {}).get("technical_review_scope") == "published_service":
         guide += """
 A consulta técnica à equipe só funciona para um serviço identificado no catálogo
@@ -902,8 +902,10 @@ Na dúvida, esclareça a data antes de qualquer compromisso.
                 payload["instructions"] += agenda52.OFFER_GUIDE
             if agenda.get("unanswered"):
                 payload["instructions"] += """
-Leia agenda.unanswered e customer como um único pedido, cite todas essas falas.
-Considere até a última correção. A interrupção não renova uma autorização."""
+Leia agenda.unanswered e customer como um único pedido e cite todas essas falas.
+Diferencie um reforço do aceite de uma mudança no combinado. Conclua o pedido
+quando o aceite já estiver claro. Respeite a última correção e esclareça dúvidas
+reais. A interrupção não renova uma autorização."""
             if data.get("baskets"):
                 payload["instructions"] += """
 Uma chave de baskets identifica a composição já entregue para retomar um cálculo."""
