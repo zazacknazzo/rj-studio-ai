@@ -396,7 +396,9 @@ def _group_visit_reply(payload, data):
     # One inbound turn, with distinct source keys even for identical messages.
     # Only the model's view changes. Keep the original history for all checks.
     pending = data["agenda"].get("unanswered")
-    if not pending:
+    # During identification the latest message can be the name itself.
+    # Preserve the standalone declaration until the identity is established.
+    if not pending or (data["agenda"].get("identity") or {}).get("name_required") is not False:
         return
     parts = [*pending, "customer"]
     history = payload["input"]

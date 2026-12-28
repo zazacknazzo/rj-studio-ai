@@ -206,7 +206,10 @@ def test_reviewer_cannot_supply_an_absent_author_assessment(monkeypatch):
 
 
 def test_grouping_does_not_merge_sources_or_swallow_assistant_turns():
-    context = dict(agenda=dict(unanswered=["h1", "h2"]), timeline=dict.fromkeys(["h0", "h1", "h2"]))
+    context = dict(
+        agenda=dict(unanswered=["h1", "h2"], identity=dict(name_required=False)),
+        timeline=dict.fromkeys(["h0", "h1", "h2"]),
+    )
     repeated = dict(role="user", content="Sim.")
     last = dict(role="user", content="Espera, não marca!")
     body = dict(
@@ -220,6 +223,11 @@ def test_grouping_does_not_merge_sources_or_swallow_assistant_turns():
         ],
     )
     original = copy.deepcopy(body)
+    for identity in (dict(name_required=True), {}):
+        dialogue._group_visit_reply(
+            body, dict(context, agenda=dict(context["agenda"], identity=identity))
+        )
+        assert body == original
     dialogue._group_visit_reply(body, context)
     assert json.loads(body["input"][-1]["content"]) == dict(
         h1="Sim.", h2="Sim.", customer="Espera, não marca!"
