@@ -582,6 +582,46 @@ def alternative(text, shown, data, problem):
         return bound
 
 
+def review_clocks(message):
+    return _times(normalize("NFKC", message))
+
+
+def departure_error(authored, vote):
+    if "[[saida]]" not in authored:
+        return None
+    expected = [
+        "departure" if part == "saida" else "arrival" for part in slot_facts.references(authored)
+    ]
+    if vote.get("clock_roles") != expected:
+        return "Distinga o início do término solicitado no texto final."
+    return None
+
+
+def _verified_report(message, visit, vote):
+    """A single live visit. Let the reviewer interpret the roles, not a phrase list."""
+    roles = vote.get("clock_roles")
+    if roles not in (["departure"], ["departure", "arrival"], ["arrival", "departure"]):
+        return False
+    stages = visit.get("stages") or []
+    start = stages and slot_facts.clock(stages[0].get("at"))
+    end = slot_facts.clock(visit.get("finish"))
+    if not start or not end or start >= end or not visit.get("day"):
+        return False
+    text = normalize("NFKC", message)
+    if _ambiguous(text, visit["day"]) or _ALTERNATIVES.intersection(_words(text).split()):
+        return False
+    if _times(text) != [start if r == "arrival" else end for r in roles]:
+        return False
+    return (
+        all(
+            role != "arrival" or _arrival_scope(clause, stages)
+            for role, clause in zip(roles, _clock_clauses(text), strict=True)
+        )
+        if len(roles) == 2
+        else True
+    )
+
+
 def report_error(message, vote, evidence):
     """Compare read-only reports to current visits, not to previous chat text."""
     if evidence.get("conditional") or evidence["proposal"]["shown"]:
@@ -605,6 +645,17 @@ def report_error(message, vote, evidence):
         return _TIME_ERROR if authored and has_marker(authored) else None
     visits = source.get("visits") or []
     if len(visits) == 1:
+        if (
+            not (authored and has_marker(authored))
+            and not vote.get("booking_claim")
+            and any(
+                c["category"] == "visit_status"
+                and ("agenda" if source is agenda else "result") in c["references"]
+                for c in vote.get("claims", ())
+            )
+            and _verified_report(message, visits[0], vote)
+        ):
+            return None
         return confirmation_error(message, visits[0], authored=authored)
     if authored and has_marker(authored):
         return _TIME_ERROR

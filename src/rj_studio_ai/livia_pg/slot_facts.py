@@ -8,6 +8,10 @@ from unicodedata import normalize
 _REFERENCE = re.compile(r"(?<!\w)\[\[([a-z]+(?::[1-9][0-9]?)?)\]\](?!\w)")
 
 
+def references(message):
+    return _REFERENCE.findall(message)
+
+
 def has_marker(message):
     # Reserve the delimiters, including an incomplete or compatibility-width one.
     return any(c in normalize("NFKC", message) for c in "[]")
@@ -97,6 +101,15 @@ def expand(message, slots, *, original, limits, offer, require_arrival, partial)
         facts["etapas"] = (joined(lines, "e"), at, day)
         for key, line, t in zip(numbered, lines, at, strict=True):
             facts[key] = (line, [t], day)
+    if "saida" in keys:
+        # Unlike named fragments these two individual values get a semantic
+        # position check from the independent reader of the rendered text.
+        if set(keys) - {"inicio", "vaga", "saida"} or {"inicio", "vaga"} <= set(keys):
+            return None
+        finish = clock(option.get("finish"))
+        if not finish or finish <= at[-1]:
+            return None
+        facts["saida"] = (hour(finish), [finish], day)
     if "fim" in keys:
         finish = clock(option.get("finish"))
         if not finish or finish <= at[-1]:

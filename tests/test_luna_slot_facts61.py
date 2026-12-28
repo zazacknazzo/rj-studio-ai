@@ -235,3 +235,41 @@ def test_valid_options_do_not_restrict_the_authors_followup_question():
         "Cabe às 14h, com término às 16h15. Confere ou quer outro dia?",
         None,
     )
+
+
+@pytest.mark.parametrize(
+    "roles,valid",
+    [
+        (["arrival", "departure"], True),
+        (["arrival", "arrival"], False),
+        (["departure", "arrival"], False),
+        (["other", "departure"], False),
+        (None, False),
+    ],
+)
+def test_the_independent_reader_checks_the_endpoints(roles, valid):
+    authored = "Você vem às [[inicio]]. Dá pra sair às [[saida]]."
+    text, error = search(authored, OFFER)
+    assert not error and text == "Você vem às 14h. Dá pra sair às 16h15."
+    assert (slot_proof.departure_error(authored, dict(clock_roles=roles)) is None) == valid
+    assert search("Que tal [[inicio]] ou [[saida]]?", OFFER)[1]
+    assert search("Às [[saida]].", OFFER)[1]
+
+
+@pytest.mark.parametrize(
+    "message,roles,valid",
+    [
+        ("Você chega às 10h e sai às 12h15.", ["arrival", "departure"], True),
+        ("Termina às 12h15, o início é às 10h.", ["departure", "arrival"], True),
+        ("Você sai às 12h15.", ["departure"], True),
+        ("O início é às 12h15.", ["arrival"], False),
+        ("Início às 12h15 e fim às 10h.", ["arrival", "departure"], False),
+        ("Você sai às 12h.", ["departure"], False),
+        ("Você sai às 12h15 dia 10.", ["departure"], False),
+        ("Você chega às 10h ou sai às 12h15?", ["arrival", "departure"], False),
+    ],
+)
+def test_reported_roles_require_matching_times_and_a_live_visit(message, roles, valid):
+    proof = vote("agenda", claims=[("visit_status", "agenda")], clock_roles=roles)
+    evidence = dict(proposal=dict(shown=[]), agenda={"visits": [VISIT]})
+    assert (slot_proof.report_error(message, proof, evidence) is None) == valid

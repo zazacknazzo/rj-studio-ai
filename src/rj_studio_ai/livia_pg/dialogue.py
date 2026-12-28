@@ -145,6 +145,7 @@ class Verdict(Record):
     cancel_scope: dict | None = None
     partial_notice: bool | None = None
     visit_review: dict[str, str | None] | None = None
+    clock_roles: list[Literal["arrival", "departure", "other"]] | None = None
     status_question: Literal["ask_cancel", "ask_confirm", "reported", "other"] | None = None
     decisions: dict[str, Decision] | None = None
     sequence_review: dict[str, Literal["consistent", "conflict", "unclear"]] | None = None
@@ -247,14 +248,12 @@ Se pediu o horário de cada serviço, prefira uma opção e [[etapas]] em vez da
 lista de chegadas. Se cotar serviços diferentes dos que cabem na vaga, deixe
 [[vaga]] numa linha própria. Não repita o horário indisponível."""
 
-VISIT_TIMES = """Você escolhe a frase. A Agenda completa as referências antes da revisão.
-Para uma única opção ou visita, [[inicio]] vira a hora inicial, [[fim]] vira
-“término às …” só se ela perguntou, [[etapas]] insere os serviços com os
-horários na ordem, [[etapa:1]] só a primeira etapa, e assim por diante.
-Em troca, [[anterior]] identifica o horário original com data e hora.
-Na oferta, inclua o início ou a composição completa. Para um prazo em
-search_limits.departure, [[limite]] vira “limite das …”.
-Prefira essas referências a digitar horas. Não misture as duas formas."""
+VISIT_TIMES = """A Agenda insere horas na sua frase. Para uma única opção ou visita,
+[[inicio]] e [[saida]] viram apenas a hora, sem palavras. Só use [[saida]]
+quando ela perguntar o término. Pode usar junto com [[inicio]].
+Para detalhar uma sequência, [[etapas]] já inclui os nomes e os horários.
+Na troca, [[anterior]] já inclui a expressão ‘horário anterior de’ e a data
+com hora. Não misture marcadores com horas digitadas."""
 
 AUTHOR = """Você é Lívia, recepcionista virtual do salão. Interprete o diálogo inteiro,
 inclusive mensagens consecutivas. A cliente decide. Preserve o restante do pedido
@@ -723,6 +722,20 @@ A aplicação verificou a presença literal do nome proposto na fala customer.
 Confira no contexto se é uma apresentação da própria titular, inclusive
 quando apenas responde ao pedido do nome. Não exija que já conste da ficha.
 A coincidência textual não prova titularidade nem intenção de agendar."""
+        clocks = slot_proof.review_clocks((data.get("proposal") or {}).get("message", ""))
+        if clocks and (data.get("agenda") or data.get("result") or data.get("conditional")):
+            schema["properties"]["clock_roles"] = {
+                "type": "array",
+                "items": {"type": "string", "enum": ["arrival", "departure", "other"]},
+                "minItems": len(clocks),
+                "maxItems": len(clocks),
+            }
+            payload["instructions"] += """
+Em clock_roles classifique cada hora escrita na fala pela ordem em que aparece.
+arrival é o início da visita, departure é o término solicitado pela cliente e
+other é outro uso. Vete horários trocados, saída não pedida ou dados sem prova."""
+        else:
+            schema["properties"].pop("clock_roles")
         if _partial_receipt(data) and data.get("phase") == "reply":
             schema["properties"]["partial_notice"] = {"type": "boolean"}
             payload["instructions"] += """
@@ -2913,6 +2926,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                     )
                     if replacement:
                         row["offer_recovery"] = offer_error
+                        authored = alternative
                         answer.message, offer_error = replacement, None
                 if stage == "reaudit":
                     row["correction"] = answer.message
@@ -3056,6 +3070,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 )
                 issue = (
                     offer_error
+                    or slot_proof.departure_error(authored, vote)
                     or slot_proof.report_error(answer.message, vote, checked)
                     or operational_error(vote, checked)
                     or price_error(answer.message, proven, used, vote, checked)
