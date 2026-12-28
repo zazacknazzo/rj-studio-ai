@@ -169,8 +169,26 @@ def _arrival_scope(message, stages):
     )[0]
     for part in (before, after):
         text = f" {_words(part)} "
-        if any(f" {aliases[label]} " in text for label in labels):
-            return f" {aliases[labels[0]]} " in text
+        if f" {aliases[labels[0]]} " in text:
+            return True
+        if any(f" {aliases[label]} " in text for label in labels[1:]):
+            # An explicit enumeration can use nicknames unknown to the catalogue.
+            # Leave its meaning to the two reviewers. A comma alone (e.g. after
+            # a customer's name), or a conjunction across the clock, is no list.
+            terms = re.split(r"\be\b|[+&]", part, flags=re.I)
+            if len(terms) < 2:
+                return False
+            left, right = map(_words, terms[-2:])
+            right = re.sub(r"^(?:a|o|as|os) ", "", right)
+            right = re.sub(r" (?:(?:para|pra) )?(?:às|as|à|a)$", "", right)
+            if not left or not right:
+                return False
+            # The final term must end at the clock or clause boundary. A
+            # conjunction followed by a separate sentence is not evidence.
+            names = {name for label in labels[1:] for name in (label, aliases[label])}
+            return right in names or (
+                right.isalpha() and any(f" {left}".endswith(" " + name) for name in names)
+            )
     return True
 
 

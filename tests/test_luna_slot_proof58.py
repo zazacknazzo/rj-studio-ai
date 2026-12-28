@@ -111,3 +111,36 @@ def test_inserting_arrival_cannot_assign_it_to_the_second_stage():
     ctx = dict(agenda=dict(offers=[FIRST]))
     assert slot_proof.bind("Tenho design às [[vaga]].", ["one"], ctx)[1]
     assert slot_proof.bind("Os dois às [[vaga]].", ["one"], ctx) == ("Os dois às 14h.", None)
+
+
+@pytest.mark.parametrize(
+    "services,text,valid",
+    [
+        (
+            ["Pedicure", "Manicure", "Corte feminino"],
+            "Inês, te espero amanhã às 10h pra fazer pé, mão e corte!",
+            True,
+        ),
+        (["Pedicure", "Corte feminino"], "Reservei pé e corte às 10h.", True),
+        (["Pedicure", "Corte feminino"], "Às 10h fazemos o pé e o corte.", True),
+        (["Pedicure", "Corte feminino"], "Às 10h fazemos o corte e o pé.", True),
+        (["Coloração", "Design de sobrancelhas"], "Cor + design às 10h.", True),
+        (["Coloração", "Design de sobrancelhas"], "Reservei o design às 10h.", False),
+        (["Coloração", "Design de sobrancelhas"], "Reservei o design e te espero às 10h.", False),
+        (["Coloração", "Design de sobrancelhas"], "Cheguei e o design começa às 10h.", False),
+        (["Pedicure", "Corte feminino"], "Inês, corte às 10h.", False),
+        (["Pedicure", "Corte feminino"], "Às 10h começa o corte.", False),
+        (["Pedicure", "Corte feminino"], "Corte às 10h e pé depois.", False),
+        (["Pedicure", "Manicure", "Corte feminino"], "Às 10h, o corte feminino.", False),
+    ],
+)
+def test_visit_arrival_can_name_the_group_with_familiar_short_names(services, text, valid):
+    stages = [
+        dict(id=str(i), service=service, at=f"{10 + i}:00") for i, service in enumerate(services)
+    ]
+    option = dict(FIRST, arrival="10:00", stages=stages)
+    context = dict(agenda=dict(offers=[option]))
+    authored, error = slot_proof.bind(text, ["one"], context)
+    assert authored == text
+    assert (error is None) is valid
+    assert (slot_proof.confirmation_error(text, option) is None) is valid
