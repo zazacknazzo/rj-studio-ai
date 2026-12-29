@@ -220,3 +220,46 @@ def test_both_sides_of_a_transfer_can_include_their_itineraries():
         line.replace(" e ", " ou "),
     ):
         assert not accepted(wrong, vote)
+
+
+def test_a_second_draft_supplies_its_own_words_around_each_start():
+    from rj_studio_ai.livia_pg.dialogue import SlotText
+
+    option = dict(OPT, stages=OPT["stages"] + [dict(V1["stages"][0], at="16:30")], finish="17:30")
+    data = dict(
+        result=dict(kind="options", options=[option]),
+        reading=dict(agenda=dict(op="slots", services=["b", "a"])),
+    )
+    parts = dict(
+        before="Na quinta a tonalização começa às",
+        detail=[" e o penteado às "],
+        after=". Te atende?",
+    )
+    text = SlotText(**parts).phrase(["x"], data)
+    assert text == "Na quinta a tonalização começa às 15h e o penteado às 16h30. Te atende?"
+    _, error = proof.bind("Às 14h.", ["x"], data)
+    assert proof.alternative(text, ["x"], data, error) == text
+    for invalid in (
+        dict(detail=[]),
+        dict(detail=[" ou o penteado às"]),
+        dict(detail=[" e o penteado às 14h e às"]),
+        dict(detail=[" e penteado às", "e às"]),
+        dict(after="[[vaga]]"),
+        dict(after="30 minutos"),
+        dict(before="Penteado às"),
+    ):
+        assert not SlotText(**(parts | invalid)).phrase(["x"], data)
+    assert not SlotText(**parts).phrase(["x", "x"], data)
+    assert not SlotText(**parts).phrase(["x"], dict(agenda=dict(offers=[option])))
+
+
+def test_new_offers_let_the_author_choose_the_words_around_numeric_insertions():
+    from rj_studio_ai.livia_pg import dialogue
+
+    wire = dialogue.wire(
+        "answer52", dialogue.SlotAnswer, "", dict(result=dict(kind="options", options=[OPT]))
+    )
+    fields = wire["text"]["format"]["schema"]["$defs"]["SlotText"]["properties"]
+    enum, gaps = fields["detail"]["anyOf"]
+    assert enum["enum"] == ["arrivals"]
+    assert gaps["type"] == "array" and gaps["items"]["type"] == "string" and gaps["minItems"] == 1

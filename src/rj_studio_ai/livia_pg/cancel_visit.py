@@ -1,9 +1,11 @@
 """An explicit, current order may identify a visit independently of a prior offer."""
 
+import re
 from copy import deepcopy
+from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PrivateAttr
 
 GUIDE = """
 cancel_scope exige ordem atual, explícita e incondicional da titular em customer.
@@ -13,7 +15,8 @@ retira só UMA etapa de visita composta e preserva todas as outras como estão,
 inclusive horários. Diferencie o alvo do que ela quer manter.
 Copie de customer em order a ordem e em locator o trecho que identifica o alvo.
 Se precisar de trechos separados em locator, copie na ordem e separe por ;
-Em day e start use só data local e chegada HH:MM indicadas por ela, senão null.
+Em day converta a data que ela citou, inclusive com o mês por extenso, para
+AAAA-MM-DD. Em start use só a chegada HH:MM indicada por ela. Senão null.
 Em services use só IDs que ela identifica na fala. Para etapa, apenas o ID
 retirado. Para visita inteira, a composição se mencionada por ela, senão [].
 Em service_quotes copie de customer a expressão do serviço de cada ID, em
@@ -52,6 +55,7 @@ def _arrival(value):
 
 class Scope(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
+    _without_year: bool = PrivateAttr(default=False)
     decision: Literal["cancel_my_whole_visit_now", "cancel_my_stage_now", "unclear"]
     order: str
     locator: str
@@ -67,6 +71,8 @@ class Scope(BaseModel):
 
     def target(self, visits):
         # Apply *only* the customer-supplied coordinates before checking the ID.
+        if self._without_year and sum(v["day"][5:] == self.day[5:] for v in visits) != 1:
+            return None  # Also reject a new match in a different year under the write lock.
         cited = set(self.services) if self.service_quotes else set()
         if not (self.day or self.start or cited):
             return None
@@ -140,6 +146,49 @@ class Scope(BaseModel):
                 else [],
             )
         )
+
+
+_MONTHS = [
+    "janeiro",
+    "fevereiro",
+    "março",
+    "abril",
+    "maio",
+    "junho",
+    "julho",
+    "agosto",
+    "setembro",
+    "outubro",
+    "novembro",
+    "dezembro",
+]
+
+
+def _cited_date(first, second, body):
+    """Verify one structured date against the same literal in both locators."""
+    dates = {first.day, second.day} - {None}
+    if len(dates) != 1:
+        return None
+    (day,) = dates
+    try:
+        value = date.fromisoformat(day)
+    except ValueError:
+        return None
+    if day != value.isoformat():
+        return None
+    month = _MONTHS[value.month - 1]
+    match = re.search(
+        rf"(?<![\w/])(?:{value:%d/%m}|{value.day:02d}\s+de\s+{month}|{value.day}\s+de\s+{month})(?![\w/])",
+        body,
+        re.IGNORECASE,
+    )
+    if not match or not all(match[0] in scope.locator for scope in (first, second)):
+        return None
+    # Never choose among numbers, infer a missing year, or accept a partial date.
+    remainder = body[: match.start()] + " " + body[match.end() :]
+    if any(c.isnumeric() for c in remainder):
+        return None
+    return day
 
 
 def available(agenda):
@@ -234,6 +283,27 @@ def authorize(plan, agenda, body, author, vote):
         return False
     visits = agenda["visits"]
     shared = first.common(second)
+    if (
+        job.op == "cancel"
+        and first.decision == second.decision == "cancel_my_whole_visit_now"
+        and first.visit == second.visit == job.visit
+        and first.start is second.start is None
+        and (
+            not (first.grounded(body) and second.grounded(body))
+            or not (shared.day or shared.services)
+        )
+        and (day := _cited_date(first, second, body))
+    ):
+        # The common literal must resolve the visit alone. Descriptive calendar
+        # labels can constrain the operation, never distinguish visits.
+        shared = shared.model_copy(update=dict(day=day, services=[], service_quotes=[]))
+        shared._without_year = True
+        if not (dated := shared.target(visits)):
+            return False
+        first = first.without_calendar_labels(dated).model_copy(update=dict(day=day))
+        second = second.without_calendar_labels(dated).model_copy(update=dict(day=day))
+        if first.service_quotes or second.service_quotes:
+            return False
     if job.op == "check_cancel" or not (first.grounded(body) and second.grounded(body)):
         # A conflicting tool choice or copied labels need two matching time coordinates.
         # They alone must identify a unique visit, including under lock.

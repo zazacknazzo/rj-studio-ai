@@ -798,13 +798,39 @@ def weekdays(options):
     }
 
 
+def itinerary(parts, shown, data):
+    """A fallback with the author's own service labels and verified clocks only."""
+    result = (data or {}).get("result") or {}
+    options = [o for o in result.get("options", ()) if o.get("id") in shown]
+    if result.get("kind") != "options" or len(options) != 1 or len(shown) != 1:
+        return ""
+    stages = options[0].get("stages") or []
+    if len(stages) < 2 or len(parts) != len(stages) + 1:
+        return ""
+    fragments = [part.strip() for part in parts]
+    if any(has_marker(s) or review_clocks(s) for s in fragments):
+        return ""
+    text = fragments[0]
+    for stage, following in zip(stages, fragments[1:], strict=True):
+        time = slot_facts.clock(stage.get("at"))
+        if not time or following[:1].isdigit():
+            return ""
+        text = (text + " " + slot_facts.hour(time)).lstrip()
+        if following:
+            text += ("" if following[0] in ".,?!…" else " ") + following
+    if not _stage_detail(text, _times(text), stages, stages[0]["at"]):
+        return ""
+    return text
+
+
 def alternative(text, shown, data, problem):
     """Before review only, try another wording by the same author for the same slots."""
     if (
         problem not in (_TIME_ERROR, _SCOPE_ERROR)
         or not shown
         or (data.get("result") or {}).get("kind") != "options"
-        or text.count(_TOKEN) + text.count(_STEPS) != 1
+        or (has_marker(text) and text.count(_TOKEN) + text.count(_STEPS) != 1)
+        or (not has_marker(text) and not _times(text))
         or (_TOKEN in text and _times(normalize("NFKC", text)))
     ):
         return None
