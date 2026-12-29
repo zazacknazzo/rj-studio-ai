@@ -102,3 +102,76 @@ def test_list_in_any_order_with_a_separate_binding_per_day(a, b, ok):
         assert text == "11/02 às 15h.\n10/02 às 8h30."
         assert proof.report_error(text, vote, data) is None
         assert proof.report_error(text.replace("15h", "17h"), vote, data)
+
+
+def test_current_stages_and_one_proposed_arrival_need_both_dates_and_proof():
+    old = dict(V1, stages=V1["stages"] + [dict(V2["stages"][0], at="09:30")])
+    move = dict(MOVE, stages=MOVE["stages"] + [dict(V2["stages"][0], at="16:00")])
+    data = dict(agenda=dict(visits=[old]), result=dict(kind="options", options=[move]))
+    text = "Dia 10 tem penteado às 8h30 e tonalização às 9h30. Posso mudar pro dia 11 às 15h."
+    vote = dict(
+        VOTE, clock_roles=["previous", "previous", "arrival"], date_roles=["current", "destination"]
+    )
+
+    def accepted(line, ballot):
+        shown, error = proof.bind(line, ["x"], data)
+        evidence = dict(data, proposal=dict(shown=["x"], message=shown))
+        return proof.review_offer(error, ballot, evidence) is None
+
+    assert accepted(text, vote)
+    assert not accepted(text.replace("9h30", "9h45"), vote)
+    assert not accepted(text, dict(vote, references=["result"]))
+    assert not accepted(text, dict(vote, clock_roles=["previous", "arrival", "arrival"]))
+
+
+def test_calculating_another_service_does_not_expand_a_specific_offer():
+    data = dict(
+        result=dict(kind="options", options=[OPT]),
+        reading=dict(groups=[["a"], ["b"]], agenda=dict(op="slots", services=["b"])),
+        prices=[dict(parts=[dict(service="service:" + s)]) for s in ("a", "b")],
+    )
+    text = "Tonalização fica R$ 90. Tenho quinta às 15h."
+    line, error = proof.bind(text, ["x"], data)
+    assert not error
+    claims = [*VOTE["claims"], dict(category="price", references=["prices"])]
+    vote = dict(VOTE, claims=claims, quoted=[1])
+    evidence = dict(data, proposal=dict(shown=["x"], message=line))
+    assert not proof.review_offer(error, vote, evidence)
+    for change in (dict(quoted=[0]), dict(quoted=[0, 1]), dict(claims=VOTE["claims"])):
+        assert proof.review_offer(error, dict(vote, **change), evidence)
+    for change in (
+        dict(prices=data["prices"][::-1]),
+        dict(prices=[]),
+        dict(reading=dict(data["reading"], agenda=None)),
+    ):
+        assert proof.bind(text, ["x"], dict(data, **change))[1]
+
+
+def test_empty_schedule_requires_an_actual_search_and_a_negative_statement():
+    from rj_studio_ai.livia_pg.dialogue import operational_error
+
+    data = dict(
+        result=dict(kind="list", visits=[]),
+        proposal=dict(shown=[], message="Não encontrei nenhuma visita."),
+    )
+    vote = dict(claims=[dict(category="visit_status", references=["result"])], empty_schedule=True)
+    assert not operational_error(vote, data)
+    assert operational_error(dict(vote, empty_schedule=False), data)
+    assert operational_error(vote, dict(data, result=dict(kind="list")))
+    assert operational_error(vote, dict(data, proposal=dict(shown=[], message="Você tem às 10h.")))
+    assert operational_error(dict(vote, booking_claim="book"), data)
+
+
+def test_deadline_and_repeated_arrival_never_create_a_second_opening():
+    data = dict(result=dict(kind="options", options=[OPT]), customer="Tenho até 17h.")
+    text = "Às 15h dá tempo antes das 17h. Posso reservar às 15h?"
+    line, error = proof.bind(text, ["x"], data)
+    evidence = dict(data, proposal=dict(shown=["x"], message=line))
+    vote = dict(
+        VOTE, clock_roles=["arrival", "limit", "arrival"], references=["result", "customer"]
+    )
+    assert error and not proof.review_offer(error, vote, evidence)
+    assert proof.review_offer(
+        error, dict(vote, clock_roles=["arrival", "departure", "arrival"]), evidence
+    )
+    assert proof.review_offer(error, vote, dict(evidence, customer="Quero de tarde."))

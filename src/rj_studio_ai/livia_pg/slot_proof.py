@@ -530,6 +530,34 @@ def _bind_report(message, shown, result, agenda):
     return message, _TIME_ERROR
 
 
+def _comparison(groups, ids):
+    # Separate explanatory calculations from the actual request. The
+    # reviewer must still identify exactly which amount was communicated.
+    matches = [i for i, g in enumerate(groups) if [x.split(":")[0] for x in g] == ids]
+    if len(groups) > 1 and len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def _scoped_quote(data, slots, groups):
+    ids = [part["id"] for part in slots[0].get("stages", ())]
+    job = (data.get("reading") or {}).get("agenda") or {}
+    if not ids or job.get("op") != "slots" or job.get("services") != ids:
+        return None
+    prices = data.get("calculations", data.get("prices")) or []
+    target = _comparison(groups, ids)
+    if target is None or len(prices) != len(groups):
+        return None
+    parts = [
+        part["service"].removeprefix("service:")
+        for part in prices[target].get("parts", ())
+        for _ in range(part.get("qty", 1))
+    ]
+    if parts != ids:
+        return None
+    return target
+
+
 def bind(message, shown, data, *, structured_stages=False):
     """Return exactly the text to audit and a non-overridable problem, if any."""
     result = data.get("result")
@@ -602,6 +630,14 @@ def bind(message, shown, data, *, structured_stages=False):
     # A price comparison is not an instruction to reserve every quoted item.
     # A narrower offer has its own explicit line, with no authored scope label.
     partial = any(Counter(k.split(":")[0] for k in group) != Counter(ids) for group in groups)
+    if (
+        partial
+        and fresh
+        and reading.get("groups")
+        and _TOKEN not in message.splitlines()
+        and _scoped_quote(data, slots, groups) is not None
+    ):
+        partial = False
     if (
         pending_name
         and len(pool) == 1
@@ -696,6 +732,17 @@ def bind(message, shown, data, *, structured_stages=False):
                 facts["limit"] = next(iter(possible))
             elif len(set(extra).intersection(possible)) == 1:
                 facts["limit"] = next(iter(set(extra).intersection(possible)))
+        if len(slots) == 1:
+            # A single repeated arrival can frame a detailed answer, not
+            # create another opening. Keep all clock positions for review.
+            facts["restatement"] = starts[0]
+            current = _prior_stages(slots[0], data)
+            if (
+                current
+                and _date_bindings(normalized, slots[0]["day"], original)
+                and (times == current + starts or times == starts + current)
+            ):
+                return message, _WINDOW_REVIEW
         if extra <= Counter(facts.values()):
             return message, _WINDOW_REVIEW
     return message, _TIME_ERROR
@@ -765,8 +812,39 @@ def _limits(evidence, slots):
     return sources
 
 
+def _prior_stages(option, data):
+    visits = (data.get("agenda") or {}).get("visits", ())
+    if not _original(option, None, visits):
+        return []
+    visit = next(v for v in visits if v.get("id") == option.get("visit"))
+    return [s.get("at") for s in visit["stages"]]
+
+
+def _offer_scope(vote, evidence):
+    shown = (evidence.get("proposal") or {}).get("shown") or []
+    result = evidence.get("result") or {}
+    groups = (evidence.get("reading") or {}).get("groups") or []
+    if result.get("kind") != "options" or not shown or len(groups) < 2:
+        return None
+    if _TOKEN in (evidence.get("authored") or "").splitlines():
+        return None
+    slots = [s for s in result.get("options", []) if s.get("id") in shown]
+    if not slots:
+        return None
+    idx = _scoped_quote(evidence, slots, groups)
+    if idx is None:
+        return None
+    if vote.get("quoted") != [idx] or not any(
+        c["category"] == "price" and "prices" in c["references"] for c in vote.get("claims", ())
+    ):
+        return _SCOPE_ERROR
+    return None
+
+
 def review_offer(error, vote, evidence):
     """Verify the reviewer's semantic labels against facts from the selected results."""
+    if scope_error := _offer_scope(vote, evidence):
+        return scope_error
     dates = move_labels(evidence)
     if dates and vote.get("date_roles") != [role for _, role in dates]:
         return _DATE_ERROR
@@ -800,20 +878,32 @@ def review_offer(error, vote, evidence):
         if _limits(evidence, slots).get(t, set()) & references:
             endpoints["limit"] = t
     old = _original(slots[0], None, (evidence.get("agenda") or {}).get("visits", ()))
+    previous = []
     if len(slots) == 1 and old and "agenda" in references:
-        endpoints["previous"] = old["start"]
+        previous = _prior_stages(slots[0], evidence)
+    disclosed = []
     arrivals = []
     for t, role, clause in zip(clocks, roles, _clock_clauses(text), strict=True):
         if role == "previous" and (not old or _ambiguous(clause, old["day"])):
             return error
         if dates and role == "arrival" and _ambiguous(clause, slots[0].get("day")):
             return error
-        if role == "arrival":
+        if role == "previous":
+            disclosed.append(t)
+        elif role == "arrival":
             if not _arrival_scope(clause, slots[0]["stages"]):
                 return error
             arrivals.append(t)
         elif t != endpoints.pop(role, None):
             return error
+    if disclosed and (
+        not previous
+        or disclosed not in (previous[:1], previous)
+        or (len(disclosed) > 1 and not dates)
+    ):
+        return error
+    if len(starts) == 1 and arrivals == starts * 2 and len(clocks) > 2:
+        return None
     return None if starts == arrivals else error
 
 

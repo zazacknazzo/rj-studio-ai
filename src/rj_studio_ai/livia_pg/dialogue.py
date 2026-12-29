@@ -144,6 +144,7 @@ Decision = Literal["customer_decision", "end_interest", "selection_only", "unsup
 class Verdict(Record):
     cancel_scope: dict | None = None
     partial_notice: bool | None = None
+    empty_schedule: bool | None = None
     visit_review: dict[str, str | None] | None = None
     clock_roles: (
         list[Literal["arrival", "departure", "limit", "duration", "previous", "other"]] | None
@@ -611,6 +612,14 @@ de remaining_stages, que seguem na mesma visita."""
 O comprovante registra o cancelamento só de removed_stage. A mesma visita
 continua com remaining_stages. Diga qual serviço saiu e qual ficou, sem
 sugerir que cancelou a visita inteira nem que fez uma nova reserva."""
+    if (
+        name == "answer52"
+        and (data.get("result") or {}).get("kind") == "list"
+        and not data["result"].get("visits")
+    ):
+        guide += """
+A consulta está vazia. Conte o que encontrou para esta cliente, sem inferir
+que alguém desmarcou ou repetir como compromisso um horário só consultado."""
     if name == "answer52" and data.get("bind_offers"):
         guide += """
 O texto de draft já foi aprovado quanto aos fatos e à autorização. Faltou o
@@ -650,6 +659,13 @@ confunda limite ou duração com outra vaga. Rejeite marcações não preenchida
 result.options acabou de ser consultado. Só agenda.offers prova uma oferta
 anterior entregue. Sem oferta vigente, pesquisar a vaga pedida é o passo
 necessário mesmo quando a cliente quer fechar. Ainda não cabe gravar."""
+    if name == "answer52" and any(
+        o.get("action") == "reschedule" for o in (data.get("result") or {}).get("options", [])
+    ):
+        guide += """
+Na comparação, responda sobre o que está marcado e sobre a opção consultada.
+Para cada visita dê o dia e a chegada. Detalhe as etapas se ela pediu.
+Evite repetir horários. A cliente deve entender se algo mudou."""
     if name == "answer52" and (data.get("result") or {}).get("kind") == "options":
         if not data["result"].get("options") and (data.get("agenda") or {}).get("offers"):
             guide += """
@@ -780,7 +796,8 @@ Em clock_roles classifique cada item de clock_labels na ordem, inclusive duraç�
 arrival é início, departure o término previsto, duration a duração, limit o prazo
 da cliente, mesmo que coincida com a saída. Ao usar um prazo já dito cite a
 fala da cliente em references. Em troca, previous é o horário original (cite
-agenda) e arrival a chegada proposta. other é outro uso.
+agenda) para CADA etapa da visita vigente e arrival a chegada proposta.
+other é outro uso.
 Vete horários trocados, saída não pedida ou dados sem prova."""
         else:
             schema["properties"].pop("clock_roles")
@@ -792,6 +809,17 @@ Vete horários trocados, saída não pedida ou dados sem prova."""
             if clocks and "clock_roles" in schema["properties"]:
                 labels["clock_labels"] = clocks
             payload["input"][0]["content"] = encode(dict(data, **labels))
+        if (
+            (data.get("result") or {}).get("kind") == "list"
+            and data["result"].get("visits") == []
+            and data.get("phase") == "reply"
+        ):
+            schema["properties"]["empty_schedule"] = {"type": "boolean"}
+            payload["instructions"] += """
+A consulta de visitas da titular voltou vazia. Em empty_schedule confirme se a
+fala informa essa ausência sem afirmar reserva, cancelamento ou outro efeito."""
+        else:
+            schema["properties"].pop("empty_schedule")
         if partial and data.get("phase") == "reply":
             schema["properties"]["partial_notice"] = {"type": "boolean"}
             payload["instructions"] += """
@@ -1248,7 +1276,8 @@ Uma chave de baskets identifica a composição já entregue para retomar um cál
         schema["required"].append("arrival_text")
         payload["instructions"] += """
 message e arrival_text são duas respostas completas e independentes à cliente.
-Cada uma deve responder ao que foi perguntado. Em arrival_text a Agenda insere
+Cada uma preserva as informações solicitadas. Não repita a mesma chegada.
+Em arrival_text a Agenda insere
 as horas entre before e after. Escreva esses dois trechos sem horas ou marcadores.
 Escolha arrivals para os inícios de shown ou stages para os serviços e horários
 de uma única visita se ela pediu os detalhes. Sem oferta use null."""
@@ -1517,7 +1546,20 @@ def operational_error(vote, data):
             # A checked status option identifies the visit in the question
             # above. It cannot certify a write or a completed cancellation.
             or ("result" in refs and result.get("kind") == "check")
-            or ("result" in refs and result.get("kind") == "list" and result.get("visits"))
+            or (
+                "result" in refs
+                and result.get("kind") == "list"
+                and (
+                    result.get("visits")
+                    or (
+                        result.get("visits") == []
+                        and vote.get("empty_schedule") is True
+                        and not vote.get("booking_claim")
+                        and not shown
+                        and not slot_proof.review_clocks(data["proposal"]["message"])
+                    )
+                )
+            )
             or (
                 "result" in refs
                 and result.get("kind") == "receipt"
