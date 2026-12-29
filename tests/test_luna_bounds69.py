@@ -164,6 +164,8 @@ def test_both_lunas_receive_the_same_time_grid_for_a_period():
     from rj_studio_ai.livia_pg import dialogue
 
     facts = dict(result=Desk().find(None, latest="11:45"))
+    assert agenda52.PERIOD_GUIDE in agenda52.GUIDE
     for stage, model in (("answer52", dialogue.Answer), ("audit52", dialogue.Verdict)):
         guide = dialogue.wire(stage, model, "", facts)["instructions"]
-        assert "last_in_window" in guide and "grade de 15 minutos" in guide
+        assert "last_in_window" in guide and agenda52.PERIOD_GUIDE in guide
+        assert "grade de 15 minutos" in guide and "antes do meio-dia" in guide

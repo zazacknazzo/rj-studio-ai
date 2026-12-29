@@ -81,7 +81,13 @@ class Request(BaseModel):
     condition: str | None
 
 
-GUIDE = """
+PERIOD_GUIDE = """Para períodos sem hora explícita use a grade de 15 minutos.
+Por convenção, manhã é antes do meio-dia e a tarde começa ao meio-dia.
+O último ponto da grade antes da virada cobre o período todo. Prevalecem
+os limites dados pela cliente, inclusive fora da grade."""
+
+
+GUIDE = f"""
 Agenda própria. list consulta visitas da titular. slots pesquisa a composição
 inteira, services em ordem, day local AAAA-MM-DD, weekday se citado (segunda 1
 a domingo 7). Em HH:MM, start é o início preferido, earliest/latest limitam
@@ -91,8 +97,8 @@ no limite já for tarde. Sem prazo, use departure=null e strict_departure=false.
 staff traz IDs por serviço ou null por item.
 offsets indica minutos desde o início. [] para equipe livre ou etapas consecutivas.
 A consulta registra os itens no CRM e retorna uma amostra, sem reservar.
-Para buscar o último início, deixe start vazio. Ao interpretar um período
-sem hora explícita, prefira limites na grade de 15 minutos. Preserve horas dadas.
+Para buscar o último início, deixe start vazio.
+{PERIOD_GUIDE}
 Última vaga do dia exige slots sem start e prova last_of_day=true.
 Reservar, remarcar ou confirmar presença exige opção inteira entregue e autorizada.
 Preferência ou consulta não basta. Só recibo comprova execução. IDs são privados."""
