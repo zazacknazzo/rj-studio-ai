@@ -470,6 +470,89 @@ def _attributed_stages(text, stages, vote):
     )
 
 
+def _paired_dates(text, day, source):
+    """One date may have a weekday plus a number. Review the whole expression."""
+    bindings = _date_bindings(text, day, source)
+    if not bindings:
+        return []
+    result = []
+    previous = None
+    start = 0
+    for match, (literal, role) in zip(_DATE_LABEL.finditer(text), bindings, strict=True):
+        if previous and not text[previous.end() : match.start()].strip(" ,()"):
+            if role != result[-1][1]:
+                return []
+            result[-1] = (text[start : match.end()], role)
+        else:
+            start = match.start()
+            result.append((literal, role))
+        previous = match
+    return result
+
+
+def _offer_dates(text, slots, data):
+    """A move, a different booking, or a search that crossed a date boundary."""
+    day = slots[0].get("day")
+    if source := _move_source(slots, data):
+        return _paired_dates(text, day, source)
+    if not all(s.get("action") == "book" and s.get("subject") != "other" for s in slots):
+        return []
+    result = data.get("result") or {}
+    job = (data.get("reading") or {}).get("agenda") or {}
+    searched = result.get("requested_day")
+    if (
+        searched
+        and searched != day
+        and result.get("exact") is False
+        and result.get("team_search_truncated") is False
+        and job.get("op") == "slots"
+        and job.get("day") == searched
+        and job.get("start") == result.get("requested_start")
+        and slot_facts.clock(job.get("start"))
+        and not any(o.get("day") == searched for o in result.get("options", ()))
+    ):
+        labels = _paired_dates(text, day, {"day": searched})
+        return [(label, "requested" if role == "current" else role) for label, role in labels]
+    if searched != day:
+        return []
+    matching = [
+        labels
+        for v in (data.get("agenda") or {}).get("visits", ())
+        if v.get("stages")
+        and v.get("id")
+        and v.get("status") != "cancelled"
+        and (labels := _paired_dates(text, day, v))
+    ]
+    return matching[0] if len(matching) == 1 else []
+
+
+def _dated_offer(text, slots, data):
+    """Check the clocks tied to each date before asking about their meaning."""
+    if has_marker(text) or _ambiguous(text, None):
+        return []
+    dates = _offer_dates(text, slots, data)
+    if len(dates) != 2:
+        return []
+    boundary = text.find(dates[1][0], text.index(dates[0][0]) + len(dates[0][0]))
+    if boundary < 0 or _times(text[: text.index(dates[0][0])]):
+        return []
+    starts = [o.get("arrival") for o in slots]
+    roles = []
+    for part, (_, role) in zip((text[:boundary], text[boundary:]), dates, strict=True):
+        clocks = _times(part)
+        if role == "destination":
+            if clocks != starts or not _arrival_scope(part, slots[0]["stages"]):
+                return []
+            roles += ["arrival"] * len(starts)
+        elif role == "requested":
+            if clocks and clocks != [data["result"]["requested_start"]]:
+                return []
+            roles += ["unmatched"] * len(clocks)
+        elif clocks:
+            return []
+    return roles
+
+
 def move_labels(data):
     result = data.get("result") or {}
     proposal = data.get("proposal") or {}
@@ -482,11 +565,7 @@ def move_labels(data):
     candidates = [o for o in result.get("options", []) if o.get("id") in shown]
     if len(candidates) != len(shown):
         return []
-    return _date_bindings(
-        normalize("NFKC", proposal["message"]),
-        candidates[0].get("day"),
-        _move_source(candidates, data),
-    )
+    return _offer_dates(normalize("NFKC", proposal["message"]), candidates, data)
 
 
 def _render(
@@ -820,9 +899,8 @@ def bind(message, shown, data, *, structured_stages=False):
     if not set(shown) <= pool.keys() or len(set(shown)) != len(shown):
         return message, _TIME_ERROR
     slots = [pool[key] for key in shown]
-    if _ambiguous(normalized, slots[0].get("day")) and not (
-        fresh and _date_bindings(normalized, slots[0].get("day"), _move_source(slots, data))
-    ):
+    mixed = _ambiguous(normalized, slots[0].get("day"))
+    if mixed and not (fresh and _offer_dates(normalized, slots, data)):
         # An imprecise time invalidates this draft. It need not veto a separate
         # clock-free alternative for the same options. Never recover a bad date.
         if fresh and not _date_conflict(normalized, slots[0].get("day")):
@@ -875,6 +953,23 @@ def bind(message, shown, data, *, structured_stages=False):
         and _scoped_quote(data, slots, groups) is not None
     ):
         partial = False
+    if mixed and not _move_source(slots, data):
+        if markers and not partial and slot_facts.references(message) == ["vaga"]:
+            visible = slot_facts.expand(
+                message,
+                slots,
+                original={},
+                limits=limits,
+                offer=True,
+                require_arrival=True,
+                partial=False,
+            )
+            if not visible:
+                return message, _DATE_ERROR
+            message = visible[0]
+        if not partial and _dated_offer(normalize("NFKC", message), slots, data):
+            return message, _DATES_REVIEW
+        return message, _DATE_ERROR
     if (
         pending_name
         and len(pool) == 1
@@ -955,7 +1050,7 @@ def bind(message, shown, data, *, structured_stages=False):
         and len(slots) == 1
         and shown == (data.get("agenda") or {}).get("last_shown")
         and slots[0].get("finish") in times
-        and len(times) <= 2
+        and len(times) <= 3
     ):
         return message, _FINISH_REVIEW
     # One complete itinerary can be explained on first display or later.
@@ -1057,6 +1152,7 @@ def alternative(text, shown, data, problem):
         return bound
 
 
+_DATES_REVIEW = "Confira as duas datas e a função de cada horário na consulta."
 _FINISH_REVIEW = "Confira o término pedido para a única opção apresentada."
 _REQUEST_REVIEW = "Confira a chegada sem encaixe e as alternativas encontradas."
 _WINDOW_REVIEW = "Confira início, duração, término e prazo da cliente."
@@ -1151,7 +1247,11 @@ def review_offer(error, vote, evidence):
         return scope_error
     dates = move_labels(evidence)
     if dates and vote.get("date_roles") != [role for _, role in dates]:
-        return _DATE_ERROR
+        # Existing records can carry one vote per literal rather than per
+        # expression. All of the weekday/date components must still agree.
+        expanded = [role for literal, role in dates for _ in _DATE_LABEL.finditer(literal)]
+        if vote.get("date_roles") != expanded:
+            return _DATE_ERROR
     if vote.get("finish_requested") is False and "departure" in (vote.get("clock_roles") or []):
         return _FINISH_REVIEW
     if error == _FINISH_REVIEW:
@@ -1167,11 +1267,11 @@ def review_offer(error, vote, evidence):
                 c["category"] == "appointment_slot" and "agenda" in c["references"]
                 for c in vote.get("claims", ())
             )
-            and _verified_report(proposal["message"], options[0], vote)
+            and _verified_report(proposal["message"], options[0], vote, evidence)
         ):
             return None
         return error
-    if error not in (_WINDOW_REVIEW, _REQUEST_REVIEW):
+    if error not in (_WINDOW_REVIEW, _REQUEST_REVIEW, _DATES_REVIEW):
         return error
     result = evidence.get("result") or {}
     proposal = evidence["proposal"]
@@ -1194,6 +1294,17 @@ def review_offer(error, vote, evidence):
         return error
     slots = [pool[k] for k in shown]
     starts = [s.get("arrival") or s["stages"][0]["at"] for s in slots]
+    if error == _DATES_REVIEW:
+        if not dates or not roles or _dated_offer(text, slots, evidence) != roles:
+            return error
+        context = "requested" in (r for _, r in dates)
+        categories = {"search_result"} if context else {"continuity", "visit_status"}
+        key = "result" if context else "agenda"
+        if not any(
+            c["category"] in categories and key in c["references"] for c in vote.get("claims", ())
+        ):
+            return error
+        return None
     if error == _REQUEST_REVIEW:
         if (
             roles != _separate_request(text, starts, evidence, slots)
@@ -1275,11 +1386,25 @@ def departure_error(authored, vote):
     return None
 
 
-def _verified_report(message, visit, vote):
+def _verified_report(message, visit, vote, evidence=None):
     """A single live visit. Let the reviewer interpret the roles, not a phrase list."""
     roles = vote.get("clock_roles")
-    if roles not in (["departure"], ["departure", "arrival"], ["arrival", "departure"]):
+    clocks = _times(normalize("NFKC", message))
+    if not roles or len(roles) != len(clocks):
         return False
+    endpoints = [role for role in roles if role != "limit"]
+    if endpoints not in (["departure"], ["departure", "arrival"], ["arrival", "departure"]):
+        return False
+    if "limit" in roles:
+        if not evidence or roles.count("limit") != 1:
+            return False
+        deadline = clocks[roles.index("limit")]
+        if (
+            not _limits(evidence, [visit])
+            .get(deadline, set())
+            .intersection(vote.get("references") or ())
+        ):
+            return False
     stages = visit.get("stages") or []
     start = stages and slot_facts.clock(stages[0].get("at"))
     end = slot_facts.clock(visit.get("finish"))
@@ -1288,15 +1413,13 @@ def _verified_report(message, visit, vote):
     text = normalize("NFKC", message)
     if _ambiguous(text, visit["day"]) or _ALTERNATIVES.intersection(_words(text).split()):
         return False
-    if _times(text) != [start if r == "arrival" else end for r in roles]:
+    if [t for t, r in zip(clocks, roles, strict=True) if r != "limit"] != [
+        start if r == "arrival" else end for r in endpoints
+    ]:
         return False
-    return (
-        all(
-            role != "arrival" or _arrival_scope(clause, stages)
-            for role, clause in zip(roles, _clock_clauses(text), strict=True)
-        )
-        if len(roles) == 2
-        else True
+    return all(
+        role != "arrival" or _arrival_scope(clause, stages)
+        for role, clause in zip(roles, _clock_clauses(text), strict=True)
     )
 
 

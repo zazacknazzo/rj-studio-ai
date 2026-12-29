@@ -979,6 +979,10 @@ class _Calendar(CaptureTurn):
             )
             if not items:
                 return dict(kind="expired")
+            if partial and len(request.staff) == 1:
+                # A single preference follows the service being removed, even
+                # when it is not the first stage. A full team still binds all.
+                items = [item for item in items if item["service"] == partial[1]]
             if not _matches_staff(request, [staff.get(i["staff"]) for i in items]):
                 return dict(kind="scope")
         name = self.declared()

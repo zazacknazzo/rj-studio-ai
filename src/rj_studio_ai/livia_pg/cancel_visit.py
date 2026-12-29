@@ -8,29 +8,26 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PrivateAttr
 
 GUIDE = """
-Em cancel_scope avalie só o cancelamento. Leia customer até o fim. Uma
-pergunta pode ser um pedido cortês de ação imediata ou só de informação.
-Julgue pelo sentido, sem decidir pela pontuação. A titular precisa pedir
-a retirada agora, de forma explícita e incondicional.
-cancel_my_stage_now retira UMA etapa e mantém as demais nos horários atuais.
-Confira se isso atende ao que ela quer preservar. cancel_my_whole_visit_now
-retira UMA visita inteira. Sem pedido de execução use no_order com information
-para dúvida sobre possibilidade ou consequência, unclear para ambiguidade,
-condição ou recuo, other para citação, remarcação ou outro assunto.
-Para executar, copie de customer em order o pedido e em locator apenas o alvo.
-Separe trechos descontínuos por ; na ordem original. Em visit use o ID da
-visita identificada em agenda.visits. Ser a única visita não basta.
-Em day e start use só data local AAAA-MM-DD (inclusive mês por extenso) e
-chegada HH:MM que ela indicou, senão null. Não copie da ficha.
-Em services e service_quotes vincule cada ID à expressão literal em customer.
-No parcial, apenas o serviço a retirar. Na visita inteira, a composição se
-nomeada, senão []. Quantidade não nomeia serviços."""
+Em cancel_scope julgue customer até o fim. A titular pede explicitamente
+retirada imediata e incondicional? Um pedido cortês pode ser uma pergunta.
+Sem ordem use no_order com information para dúvida sobre regra ou consequência,
+unclear para ambiguidade, condição ou recuo, other para outro assunto ou citação.
+cancel_my_whole_visit_now retira uma visita inteira. cancel_my_stage_now retira
+só uma etapa se as demais devem continuar nos horários atuais.
+Copie de customer o pedido em order e só o alvo em locator. Separe trechos
+descontínuos por ; em ordem. visit é o ID em agenda.visits. Ser única não basta.
+Use só coordenadas dadas pela titular, senão null. day é data AAAA-MM-DD,
+start é chegada HH:MM. Se citou só dia da semana, use weekday (segunda 1 a
+domingo 7), day=null. A visita já existe, não projete a próxima semana.
+Em services e service_quotes ligue cada ID à expressão literal em customer.
+Só a etapa a retirar ou a composição inteira se nomeada. Senão use [], inclusive
+se ela só der a quantidade. Nunca copie nomes da ficha."""
 
 AUTHOR = """
-Com pedido autorizado use cancel com visit, offer=null, consent=customer,
-condition=null. Em agenda.services use [] ou só o ID a retirar no parcial.
-Com no_order não use cancel. Reserve check_cancel com consent=null
-para propor cancelar a visita inteira. Nunca o use para retirada parcial."""
+Para executar sem oferta, escolha a agenda curta com consent=customer,
+op=cancel, subject=self e condition=null. O alvo já vem de cancel_scope.
+Deixe message vazia até o recibo. Com no_order não use cancel.
+check_cancel com consent=null só propõe cancelar a visita inteira."""
 
 REVIEW = """
 Identifique por conta própria a visita e a autorização em customer e agenda,
@@ -84,6 +81,7 @@ class Scope(BaseModel):
     locator: str
     visit: str
     day: str | None
+    weekday: int | None = Field(default=None, ge=1, le=7)
     start: Annotated[str | None, AfterValidator(_arrival)]
     services: list[str]
     service_quotes: list[str] = Field(default_factory=list)
@@ -97,13 +95,14 @@ class Scope(BaseModel):
         if self._without_year and sum(v["day"][5:] == self.day[5:] for v in visits) != 1:
             return None  # Also reject a new match in a different year under the write lock.
         cited = set(self.services) if self.service_quotes else set()
-        if not (self.day or self.start or cited):
+        if not (self.day or self.weekday or self.start or cited):
             return None
         matches = [
             v
             for v in visits
             if v.get("stages")
             and self.day in (None, v["day"])
+            and (self.weekday is None or self.weekday == date.fromisoformat(v["day"]).isoweekday())
             and self.start in (None, v["stages"][0]["at"])
             and cited.issubset(s["id"] for s in v["stages"])
         ]
@@ -169,6 +168,7 @@ class Scope(BaseModel):
         return self.model_copy(
             update=dict(
                 day=self.day if self.day == other.day else None,
+                weekday=self.weekday if self.weekday == other.weekday else None,
                 start=self.start if self.start == other.start else None,
                 # A composition copied from the calendar is a constraint only.
                 # It must never resolve an ambiguity without two customer citations.
@@ -240,6 +240,7 @@ def extend(schema, payload, *, auditor=False):
     scope["required"] = list(scope["properties"])
     for field in [scope, *scope["properties"].values()]:
         field.pop("title", None)
+        field.pop("default", None)
     # Ask both readers to separate a request for action from an inquiry.
     # The abstention branch has no executable fields and cannot validate as Scope.
     scope["properties"]["decision"]["enum"].remove("unclear")
@@ -252,6 +253,42 @@ def extend(schema, payload, *, auditor=False):
     field = {"anyOf": [scope, abstain]}
     schema["properties"] = {"cancel_scope": field, **schema["properties"]}
     payload["instructions"] += GUIDE + (REVIEW if auditor else AUTHOR)
+    if not auditor:
+        # Keep the full request for other operations and explicit constraints.
+        short = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                key: {"type": "string", "enum": [value]} if value else {"type": "null"}
+                for key, value in _DIRECT.items()
+            },
+            "required": list(_DIRECT),
+        }
+        schema["properties"]["agenda"]["anyOf"].insert(0, short)
+
+
+_DIRECT = dict(consent="customer", op="cancel", subject="self", condition=None)
+
+
+def expand(proposal, author, agenda):
+    """Only expand the exact explicit short form. Never infer an operation or consent."""
+    if proposal != _DIRECT or not available(agenda):
+        return proposal
+    scope = Scope.model_validate(author)
+    return dict(
+        proposal,
+        visit=scope.visit,
+        services=scope.services,
+        day=scope.day,
+        weekday=scope.weekday,
+        start=scope.start,
+        earliest=None,
+        latest=None,
+        departure=None,
+        offsets=[],
+        staff=[],
+        offer=None,
+    )
 
 
 def lookup(job, author, vote):

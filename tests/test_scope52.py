@@ -49,6 +49,7 @@ def test_contradictory_order_never_reaches_tool(monkeypatch, op):
             services=services,
             staff=[],
             offsets=[],
+            strict_departure=False,
             offer="delivered",
             consent=MESSAGE,
         )

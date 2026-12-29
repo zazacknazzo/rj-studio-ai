@@ -16,8 +16,8 @@ from rj_studio_ai.generation import GenerationFailure, GenerationTimeout
 
 from . import agenda52, cancel_visit, crm52, slot_proof, team_review
 from .luna import Record, _output_exhausted, elapsed, encode, local_clock, meter, request
+from .money import amount_free, source_amounts
 from .money import currency_amounts as amounts
-from .money import source_amounts
 from .quote_proof import _index, _quote_rows
 
 
@@ -155,7 +155,7 @@ class Verdict(Record):
         list[Literal["arrival", "departure", "limit", "duration", "previous", "unmatched", "other"]]
         | None
     ) = None
-    date_roles: list[Literal["current", "destination"]] | None = None
+    date_roles: list[Literal["current", "destination", "requested"]] | None = None
     status_question: Literal["ask_cancel", "ask_confirm", "reported", "other"] | None = None
     decisions: dict[str, Decision] | None = None
     sequence_review: dict[str, Literal["consistent", "conflict", "unclear"]] | None = None
@@ -831,24 +831,40 @@ A coincidência textual não prova titularidade nem intenção de agendar."""
             and len(prior) == 1
             and prior == (data.get("proposal") or {}).get("shown")
         ):
-            schema["properties"]["finish_requested"] = {"type": "boolean"}
+            schema["properties"]["finish_requested"] = {
+                "anyOf": [{"type": "string"}, {"type": "null"}],
+                "description": (
+                    "O que customer quer saber? Se pergunta a que horas acaba, inclusive "
+                    "junto de outra pergunta, copie em finish_requested o trecho literal "
+                    "da pergunta de término. Apenas perguntar se cabe ou a duração é null."
+                ),
+            }
             payload["instructions"] += """
-Em finish_requested confirme se a cliente pediu o término daquela opção.
+Em finish_requested cite só a pergunta atual sobre a hora de terminar ou sair.
+Em qualquer outra situação use null.
 Se responde sobre a oferta anterior, confira finish, use departure para a
 saída e cite appointment_slot com agenda. Não aprove término espontâneo."""
         else:
             schema["properties"].pop("finish_requested")
         dates = slot_proof.move_labels(data)
         if dates:
+            roles = ["current", "destination"]
+            if any(role == "requested" for _, role in dates):
+                roles = ["requested", "destination"]
+                payload["instructions"] += """
+requested identifica o dia pesquisado sem encaixe. Não há troca de reserva.
+Confira a negativa com search_result em result e a nova data em destination."""
             schema["properties"]["date_roles"] = {
                 "type": "array",
-                "items": {"type": "string", "enum": ["current", "destination"]},
+                "items": {"type": "string", "enum": roles},
                 "minItems": len(dates),
                 "maxItems": len(dates),
             }
             payload["instructions"] += """
 Para cada item de date_labels na ordem, indique em date_roles se a frase
-identifica a data de origem (current) ou o destino (destination). Se a troca
+identifica uma visita vigente (current), o dia pesquisado sem encaixe
+(requested) ou a opção oferecida (destination). Um item pode conter
+o dia da semana e a data juntos. Se a troca
 já ocorreu, confira a origem em agenda.last_operation.replaced_slot e o
 destino na visita atual, citando operation com agenda e visit_status com a
 consulta. Para a hora anterior, use previous. Cada início de serviço da
@@ -1349,7 +1365,7 @@ Confira até o fim quem está falando e a quem o pedido se refere."""
             )
             payload["instructions"] += """
 clock.next_weekday dá a ocorrência futura mais próxima de cada dia da semana.
-Copie day e weekday desse par quando a conversa não situa o pedido noutra semana.
+Em slots copie day e weekday desse par se a conversa não indicar outra semana.
 Na dúvida, esclareça a data antes de qualquer compromisso.
 Em list e slots não recupere nomes de pedidos anteriores para consultar.
 Use introduction apenas se a própria titular se apresentar no pedido atual.
@@ -2015,8 +2031,18 @@ def order_for(intake, events, message, facts, today):
     return order
 
 
-def _check(raw, sources, *, social=False, listing=False):
-    vote = Verdict.model_validate_json(raw)
+def _check(raw, sources, *, social=False, listing=False, customer=""):
+    record = json.loads(raw)
+    if isinstance(record, dict) and "finish_requested" in record:
+        quote = record["finish_requested"]
+        if not isinstance(quote, bool):
+            record["finish_requested"] = bool(
+                isinstance(quote, str)
+                and any(t.isalpha() for t in quote)
+                and quote in customer
+                and "customer" in (record.get("references") or [])
+            )
+    vote = Verdict.model_validate(record)
     refs = set(vote.references)
     for claim in vote.claims:
         if not claim.references:
@@ -2040,23 +2066,37 @@ def _check(raw, sources, *, social=False, listing=False):
     return vote.model_dump(), refs
 
 
-def customer_amounts(evidence, key):
+def _customer_message(evidence, key):
     """Keep the selected speaker and turn. Never borrow proof from another turn."""
     source = evidence.get(key)
     if key == "customer" and isinstance(source, str):
-        return source_amounts(source)
+        return source
     if (
         key.startswith("h")
         and key[1:].isdigit()
         and isinstance(source, dict)
         and source.get("role") == "user"
     ):
-        return source_amounts(source["content"])
-    return set()
+        return source["content"]
+    return None
 
 
-def _current_limit(evidence, reference):
-    """Reject competing amounts at the cited turn or in a later user correction."""
+def customer_amounts(evidence, key):
+    text = _customer_message(evidence, key)
+    return source_amounts(text) if text else set()
+
+
+def _current_limit(evidence, reference, citations=()):
+    """Prove a cited user amount and reject competing or superseded limits."""
+    current = _customer_message(evidence, reference)
+    if reference == "customer" and citations and current and amount_free(current):
+        # Only the personal claims can name the origin of a follow-up.
+        origins = set.union(*citations) - {"customer"}
+        if len(origins) != 1:
+            return None
+        (reference,) = origins
+    if any(reference not in cited for cited in citations):
+        return None
     values = customer_amounts(evidence, reference)
     if len(values) != 1:
         return None
@@ -2066,7 +2106,9 @@ def _current_limit(evidence, reference):
             later = key == "customer" or (
                 key.startswith("h") and key[1:].isdigit() and int(key[1:]) > index
             )
-            if later and customer_amounts(evidence, key) - values:
+            if not later or not (text := _customer_message(evidence, key)):
+                continue
+            if not amount_free(text) and source_amounts(text) != values:
                 return None
     return next(iter(values))
 
@@ -2345,7 +2387,7 @@ def price_error(proposal, prices, refs, vote, evidence):
         and not components(prices) <= set(price_sources(vote, evidence))
     ):
         return "Falta prova do cálculo."
-    personal = any(c["category"] == "customer_amount" for c in vote["claims"])
+    personal = [set(c["references"]) for c in vote["claims"] if c["category"] == "customer_amount"]
     if budget := vote.get("budget"):
         # The auditor supplies the roles and the source of the customer's amount.
         # Only server-verified commercial components reach quote storage.
@@ -2360,14 +2402,10 @@ def price_error(proposal, prices, refs, vote, evidence):
             "prices" in sources and (personal or _cited_ceiling(bound, vote, evidence, prices))
         ):
             return "Vincule a comparação ao orçamento da cliente e ao total calculado."
-        for claim in vote["claims"]:
-            if (
-                claim["category"] == "customer_amount"
-                and bound.reference not in claim["references"]
-            ):
-                return "Confira a fala da cliente e a função de cada quantia pessoal."
-            if claim["category"] == "price" and not PRICE_ROLES.intersection(bound.roles):
-                return "O limite e o saldo da cliente não comprovam um preço."
+        if not PRICE_ROLES.intersection(bound.roles) and any(
+            c["category"] == "price" for c in vote["claims"]
+        ):
+            return "O limite e o saldo da cliente não comprovam um preço."
         # A price-only annotation may echo an earlier ceiling even though
         # the reply only quotes a new total. It proves no personal claim.
         if not personal and actual and bound.roles == ["price"] * len(actual):
@@ -2397,7 +2435,10 @@ def price_error(proposal, prices, refs, vote, evidence):
             ):
                 return
             return "Confira os preços com o cálculo ou a publicação de cada serviço."
-        if len(actual) != len(bound.roles) or _current_limit(evidence, bound.reference) != limit:
+        if (
+            len(actual) != len(bound.roles)
+            or _current_limit(evidence, bound.reference, personal) != limit
+        ):
             return "Confira a origem e o valor do limite da cliente."
         # Without a comparison role, require a provable reduction of the
         # customer's own previous basket across the verified ceiling. A lone
@@ -3171,6 +3212,9 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                         raise ValueError("reading_origin")
                     delta["quote"] = message
         if isinstance(envelope, dict) and isinstance(envelope.get("agenda"), dict):
+            envelope["agenda"] = cancel_visit.expand(
+                envelope["agenda"], cancel_scope, context.get("agenda") or {}
+            )
             envelope["agenda"].setdefault("name", None)
         plan = schema.model_validate(envelope)
         echo_name = None
@@ -3473,6 +3517,7 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
             vote, used = _check(
                 ask(stage, "audit52", Verdict, audit_guide, audit_data),
                 evidence_keys(audit_data),
+                customer=message,
                 listing=bool(planning and job and job.op == "list" and not write),
                 social=not (
                     job

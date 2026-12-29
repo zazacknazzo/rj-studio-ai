@@ -317,7 +317,8 @@ _MONTH_NAME = (
     r"(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)"
 )
 _CALENDAR = re.compile(
-    rf"\bdia\s+{_DAY_NUMBER}\b|\b(?:as|das)\s+(?:[01]?\d|2[0-3])\b"
+    rf"\b(?:dia\s+)?{_DAY_NUMBER}/(?:0?[1-9]|1[0-2])(?:/\d{{2}}(?:\d{{2}})?)?\b"
+    rf"|\bdia\s+{_DAY_NUMBER}\b|\b(?:as|das)\s+(?:[01]?\d|2[0-3])\b"
     rf"|\b(?:{_DAY_NUMBER}\s+de\s+)?{_MONTH_NAME}(?:\s+de\s+\d{{4}})?\b"
     rf"|\b{_DAY_NUMBER}-{_MONTH_NUMBER}-\d{{4}}\b|\b\d{{4}}-{_MONTH_NUMBER}-{_DAY_NUMBER}\b"
 )
@@ -333,6 +334,29 @@ def _calendar_numbers(text):
     }
 
 
+def _source_numbers(normalized):
+    """Exclude counts, calendar labels and measurements before checking monetary units."""
+    calendar = _calendar_numbers(normalized)
+    for token in _VALUE.finditer(normalized):
+        before, after = normalized[: token.start()].rstrip(), normalized[token.end() :].lstrip()
+        if (
+            token.span() in calendar
+            or (_ambiguous_word(token, before) and not _other_currency(before, after))
+            or after.startswith(("%", "/", ":", "²", "³"))
+            or _UNIT.match(after)
+            or _RATE.match(after)
+            or _INSTALLMENTS.match(normalized, token.start())
+        ):
+            continue
+        yield token, before, after
+
+
+def amount_free(text):
+    """A malformed or foreign amount cannot be treated as an empty follow-up."""
+    normalized = _plain(text)
+    return currency_amounts(normalized) == [] and not any(_source_numbers(normalized))
+
+
 def source_amounts(text):
     """Numeric evidence at a source selected by the verifier, never a budget detector."""
     normalized = _plain(text)
@@ -341,23 +365,13 @@ def source_amounts(text):
         return set()
     if found:
         return set(found)
-    # No marked currency. Compare an exact number, excluding quantities,
-    # time, fractions and suffixes. The models decide whom it belongs to.
-    calendar = _calendar_numbers(normalized)
     values = set()
-    for token in _VALUE.finditer(normalized):
-        before, after = normalized[: token.start()].rstrip(), normalized[token.end() :].lstrip()
+    for token, before, after in _source_numbers(normalized):
         if (
-            token.span() in calendar
-            or _ambiguous_word(token, before)
-            or re.search(r"(?:\d[.,]|[+−–/:€£$-])$", before)
+            re.search(r"(?:\d[.,]|[+−–/:€£$-])$", before)
             or _other_currency(before, after)
             or _CENTAVOS.match(after)
             or _UNSUPPORTED_SCALE.match(normalized, token.end())
-            or after.startswith(("%", "/", ":", "²", "³"))
-            or _UNIT.match(after)
-            or _RATE.match(after)
-            or _INSTALLMENTS.match(normalized, token.start())
         ):
             continue
         try:
