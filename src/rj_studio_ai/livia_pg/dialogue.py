@@ -148,6 +148,7 @@ class Verdict(Record):
     partial_notice: bool | None = None
     empty_schedule: bool | None = None
     finish_requested: bool | None = None
+    stage_ids: list[str] | None = None
     visit_review: dict[str, str | None] | None = None
     clock_roles: (
         list[Literal["arrival", "departure", "limit", "duration", "previous", "unmatched", "other"]]
@@ -828,6 +829,20 @@ consulta. Para a hora anterior, use previous. Cada início de serviço da
 visita atual, inclusive numa sequência, conta como arrival."""
         else:
             schema["properties"].pop("date_roles")
+        if slots := slot_proof.review_stages(data):
+            schema["properties"]["stage_ids"] = {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": len(slots),
+                "maxItems": len(slots),
+            }
+            payload["instructions"] += """
+Em stage_ids indique para cada hora, na ordem em que aparece na fala,
+o id do serviço que a frase associa a ela. Use ? para ausência ou dúvida.
+Confira os serviços com a visita vigente. Vete associações trocadas,
+ambíguas ou que sugiram alternativas em vez de uma sequência."""
+        else:
+            schema["properties"].pop("stage_ids")
         if clocks and (data.get("agenda") or data.get("result") or data.get("conditional")):
             schema["properties"]["clock_roles"] = {
                 "type": "array",
@@ -1365,17 +1380,19 @@ a ficha. O servidor confere os novos valores antes de qualquer entrega."""
         result = data.get("result")
         if (result and result.get("kind") == "options") or (result is None and choices):
             payload["instructions"] += "\n" + SLOT_STYLE
-        if (
+        if (not result or result.get("kind") == "list") and previous.get("replaced_slot"):
+            payload["instructions"] += """
+Ao contar como ficou uma troca, escreva livremente com as datas em DD/MM e as
+horas em algarismos, sem marcadores. A visita vigente vem da consulta. Se ela
+perguntou da antiga, confira em agenda.last_operation.replaced_slot e separe
+essa explicação da data atual. Basta a data antiga, salvo se ela pedir a hora.
+Dê só a chegada na nova data, ou os inícios de cada serviço se ela pediu."""
+        elif (
             choices
             or (not result and (data.get("agenda") or {}).get("visits"))
             or (result or {}).get("kind") in {"list", "receipt"}
         ):
             payload["instructions"] += "\n" + VISIT_TIMES
-        if (result or {}).get("kind") == "list" and previous.get("replaced_slot"):
-            payload["instructions"] += """
-Para explicar a troca, separe a data substituída da visita atual. Confira
-a anterior em agenda.last_operation.replaced_slot. Dê a nova data e só o
-início, salvo se a cliente pediu detalhes das etapas."""
         if name == "answer52" and (result or {}).get("kind") == "check" and len(choices) == 1:
             # Only an explicitly offered action can be accepted in a subsequent turn.
             fields = schema["properties"]

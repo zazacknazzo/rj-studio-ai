@@ -427,6 +427,45 @@ def _recorded_move(data):
     return original, visit
 
 
+def review_stages(data):
+    """Only ask for service attribution on a report of the moved itinerary."""
+    proposal = data.get("proposal") or {}
+    if proposal.get("shown") or not proposal.get("message"):
+        return None
+    if not (record := _recorded_move(data)):
+        return None
+    stages = record[1]["stages"]
+    if len(stages) > 1 and len(review_clocks(proposal["message"])) == len(stages):
+        return stages
+    return None
+
+
+def _attributed_stages(text, stages, vote):
+    """The reader maps each spoken clock to a service, with full ordered evidence."""
+    ids = [s["id"] for s in stages]
+    if len(set(ids)) != len(ids) or vote.get("stage_ids") != ids:
+        return False
+    if _times(text) != [s["at"] for s in stages] or _ALTERNATIVES.intersection(
+        _words(text).split()
+    ):
+        return False
+    labels = [_words(s.get("service") or "") for s in stages]
+    if not all(labels) or len(set(labels)) != len(labels):
+        return False
+    # Do not use the semantic reading to excuse a swapped literal name.
+    words = f" {_words(text)} "
+    names = [f" {label} " for label in labels]
+    if not all(words.count(token) == 1 for token in names):
+        return False
+    positions = [words.index(token) for token in names]
+    return positions == sorted(positions) and all(
+        _professional_matches(clause.partition(match[0])[2], stage)
+        for clause, match, stage in zip(
+            _clock_clauses(text), _CLOCK.finditer(text), stages, strict=True
+        )
+    )
+
+
 def move_labels(data):
     result = data.get("result") or {}
     proposal = data.get("proposal") or {}
@@ -1228,7 +1267,11 @@ def _move_report(text, vote, evidence):
     stages = current["stages"]
     if len(stages) > 1 and roles == ["arrival"] * len(stages):
         parts = _itinerary_parts(text, old, current, marker=False)
-        return bool(parts and _stage_detail(parts[1], _times(text), stages, stages[0]["at"]))
+        if not parts:
+            return False
+        if vote.get("stage_ids") is not None:
+            return _attributed_stages(parts[1], stages, vote)
+        return _stage_detail(parts[1], _times(text), stages, stages[0]["at"])
     if roles not in ([], ["arrival"], ["previous", "arrival"], ["arrival", "previous"]):
         return False
     clauses = list(_clock_clauses(text))

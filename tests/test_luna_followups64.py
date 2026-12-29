@@ -241,3 +241,36 @@ def test_move_arrival_refers_to_entire_visit_but_does_not_erase_a_stage():
     assert err and proof.review_offer(
         err, check, dict(data, proposal=dict(message=bad, shown=["x"]))
     )
+
+
+def test_both_readers_get_sources_for_literal_reports_in_either_order():
+    text = "Na quinta, dia 11, a Tonalização ficou às 15h e a Escova às 16h. A de 10/02 saiu."
+    data = move(text)
+    current = data["result"]["visits"][0]
+    current["stages"] = current["stages"] + [
+        dict(id="c", service="Escova", professional="Iara", at="16:00")
+    ]
+    data["agenda"]["last_operation"]["slot"]["stages"].append(dict(at="16h00", professional="Iara"))
+    answer = dialogue.wire("answer52", dialogue.Answer, "", data)
+    assert "[[anterior]]" not in answer["instructions"]
+    assert "sem marcadores" in answer["instructions"]
+    assert fields(data)["stage_ids"]["minItems"] == 2
+    vote = dict(
+        MOVED,
+        clock_roles=["arrival", "arrival"],
+        date_roles=["destination", "destination", "current"],
+        stage_ids=["b", "c"],
+    )
+    assert not proof.report_error(text, vote, data)
+    for ids in (["c", "b"], ["b", "?"], ["b", "b"]):
+        assert proof.report_error(text, dict(vote, stage_ids=ids), data)
+    for changed in (
+        text.replace("15h", "15h15"),
+        text.replace("Tonalização", "X").replace("Escova", "Tonalização").replace("X", "Escova"),
+        text.replace(" e a ", " ou a "),
+        text.replace("16h.", "16h com a Vera."),
+        text.replace("10/02", "12/02"),
+    ):
+        assert proof.report_error(
+            changed, vote, dict(data, proposal=dict(shown=[], message=changed))
+        )
