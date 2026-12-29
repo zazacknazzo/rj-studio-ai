@@ -755,8 +755,9 @@ A nova busca veio vazia. Responda à condição nova sem voltar a apresentar
 o horário anterior. A busca não comprovou um novo encaixe."""
         else:
             guide += """
-Apresente o dia e os inícios disponíveis naturalmente. Quando fizer diferença
-para decidir, dê a ordem dos serviços e com quem será o atendimento.
+O resultado é para você escolher. Se ela já deu um critério que resolve a
+escolha, responda com a vaga que atende. Se ainda faz sentido comparar,
+facilite a escolha. Deixe claros dia e início, sem recitar a busca.
 Só informe a saída quando perguntada. Se ela só quer saber se dá tempo,
 diga se cabe ou se fica justo. Não transforme vagas em intervalo livre."""
         guide += """
@@ -1543,8 +1544,12 @@ Uma chave de baskets identifica a composição já entregue para retomar um cál
         fields = schema["properties"]
         schema["properties"] = {k: fields[k] for k in ("shown", "message")}
         schema["required"] = list(schema["properties"])
+        fields["shown"]["description"] = (
+            "Selecione o que oferece à cliente. Uma vaga basta se resolve o pedido."
+        )
         fields["message"]["description"] = (
-            "Resposta completa à cliente, em texto livre. Use os horários das opções escolhidas."
+            "Resposta completa em texto livre. Para inserir as chegadas já escolhidas, "
+            "use [[vaga]] uma vez. Se preferir escrever as horas, cite só as de shown."
         )
     if model is SlotAnswer:
         # Older recordings may contain stages. New alternatives insert

@@ -169,3 +169,33 @@ def test_both_lunas_receive_the_same_time_grid_for_a_period():
         guide = dialogue.wire(stage, model, "", facts)["instructions"]
         assert "last_in_window" in guide and agenda52.PERIOD_GUIDE in guide
         assert "grade de 15 minutos" in guide and "antes do meio-dia" in guide
+
+
+def test_noon_is_a_clock_not_an_invisible_extra_choice():
+    from test_luna_display68 import search
+
+    from rj_studio_ai.livia_pg import slot_proof
+
+    facts = search()
+    line = "Posso te atender ao meio-dia ou às 15h15."
+    assert slot_proof.bind(line, ["y"], facts)[1]
+    assert not slot_proof.display_ids(line, facts)
+    first = facts["result"]["options"][0]
+    first.update(arrival="12:00", finish="13:30", stages=[dict(first["stages"][0], at="12:00")])
+    assert slot_proof.display_ids(line, facts) == ["x", "y"]
+    assert slot_proof.bind(line, ["x", "y"], facts) == (line, None)
+    assert slot_proof.clock_labels(line) == ["meio-dia", "15h15"]
+    for wrong in ("meio-dia e meia", "meio-dia e quinze", "meio dia e 10"):
+        assert slot_proof.bind(line.replace("meio-dia", wrong), ["x", "y"], facts)[1]
+    assert slot_proof.review_clocks("Meio-dia e meia") == ["12:30"]
+
+
+def test_a_regular_window_does_not_rule_out_an_explicit_later_arrival():
+    desk = Desk()
+    skill = dict(desk.worker["skills"][0], minutes=45)
+    desk.worker["skills"] = [skill]
+    desk.add_worker(skills=[skill], breaks=[dict(start=590, end=713)])
+    regular = desk.find(None, latest="11:45")
+    assert regular["options"][-1]["last_in_window"] == "11:45"
+    explicit = desk.find("11:53")
+    assert explicit["exact"] and explicit["options"][0]["arrival"] == "11:53"

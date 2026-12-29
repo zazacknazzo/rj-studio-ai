@@ -9,7 +9,8 @@ from . import slot_facts, visit_summary
 from .slot_facts import has_marker
 
 _CLOCK = re.compile(
-    r"(?<![\d/])(\d{1,2})\s*(?::\s*(\d{2})h?|h(?:oras?|s)?(?:\s*(\d{2})(?:min)?)?)(?!\w)",
+    r"(?<![\d/])(\d{1,2})\s*(?::\s*(\d{2})h?|h(?:oras?|s)?(?:\s*(\d{2})(?:min)?)?)(?!\w)"
+    r"|\bmeio[-\u2010 ]dia\b(\s+e\s+meia\b)?",
     re.I,
 )
 # Other notations are ambiguous in a calendar assertion (12h vs 24h, quantities,
@@ -22,6 +23,7 @@ _IMPRECISE = re.compile(
     rf"\b{_CARDINAL}\s+horas?\b|\bàs\s+{_CARDINAL}\b"
     r"|\b\d{1,2}(?:h|:)(?:\d|\d{3,})(?:min)?\b"
     r"|\b(?:às|as|das)\s+\d{1,2}\b(?!\s*[:/h])"
+    rf"|\bmeio[-\u2010 ]dia\s+e\s+(?:{_CARDINAL}\b|\d+(?![:/\dh]))"
     rf"|\b(?:h|horas?)\s+e\s+meia\b|\d(?:h|:\d\d)\s+e\s+(?:meia|{_CARDINAL}|\d+(?![:/]))\b",
     re.I,
 )
@@ -50,7 +52,10 @@ _DATE_ERROR = "Confira a data e o horário da opção. Use horas em algarismos n
 
 
 def _times(message):
-    return [f"{int(h):02}:{m or other or '00'}" for h, m, other in _CLOCK.findall(message)]
+    return [
+        f"{int(h):02}:{m or other or '00'}" if h else ("12:30" if half else "12:00")
+        for h, m, other, half in _CLOCK.findall(message)
+    ]
 
 
 def _ambiguous(message, day):

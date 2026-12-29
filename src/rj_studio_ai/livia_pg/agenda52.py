@@ -83,8 +83,8 @@ class Request(BaseModel):
 
 PERIOD_GUIDE = """Para períodos sem hora explícita use a grade de 15 minutos.
 Por convenção, manhã é antes do meio-dia e a tarde começa ao meio-dia.
-O último ponto da grade antes da virada cobre o período todo. Prevalecem
-os limites dados pela cliente, inclusive fora da grade."""
+A última chegada regular é o último ponto da grade antes da virada. Isso
+não exclui encaixes fora da grade. Prevalecem as horas dadas pela cliente."""
 
 
 GUIDE = f"""
