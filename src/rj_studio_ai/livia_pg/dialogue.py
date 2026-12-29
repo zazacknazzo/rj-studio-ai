@@ -149,7 +149,8 @@ class Verdict(Record):
     empty_schedule: bool | None = None
     visit_review: dict[str, str | None] | None = None
     clock_roles: (
-        list[Literal["arrival", "departure", "limit", "duration", "previous", "other"]] | None
+        list[Literal["arrival", "departure", "limit", "duration", "previous", "unmatched", "other"]]
+        | None
     ) = None
     date_roles: list[Literal["current", "destination"]] | None = None
     status_question: Literal["ask_cancel", "ask_confirm", "reported", "other"] | None = None
@@ -253,7 +254,7 @@ de chegada uma única vez. [[vaga]] em message insere as chegadas de shown.
 Mesmo ao responder sobre um limite, identifique o início. Detalhe a sequência
 somente se ela quiser saber o horário de cada serviço.
 Se cotar serviços diferentes dos que cabem na vaga, deixe
-[[vaga]] numa linha própria. Não repita o horário indisponível."""
+[[vaga]] numa linha própria. Evite repetir o horário que não encaixou."""
 
 VISIT_TIMES = """A Agenda insere horas na sua frase. Para uma única opção ou visita,
 [[inicio]] e [[saida]] viram apenas a hora, sem palavras. Só use [[saida]]
@@ -797,6 +798,13 @@ fala da visita vigente (current) ou da proposta de troca (destination)."""
                 "minItems": len(clocks),
                 "maxItems": len(clocks),
             }
+            if (data.get("result") or {}).get("exact") is False:
+                schema["properties"]["clock_roles"]["items"]["enum"].append("unmatched")
+                payload["instructions"] += """
+Se a fala menciona o início pesquisado sem encaixe, confira requested_start.
+Registre essa hora como unmatched e cite search_result com result. Verifique
+cada alternativa como arrival com appointment_slot. Vete se a opção sem
+encaixe parecer disponível ou se a negativa estiver além do que foi buscado."""
             payload["instructions"] += """
 Em clock_roles classifique cada item de clock_labels na ordem, inclusive duração.
 arrival é início, departure o término previsto, duration a duração, limit o prazo

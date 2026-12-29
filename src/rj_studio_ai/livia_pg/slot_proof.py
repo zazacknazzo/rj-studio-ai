@@ -606,6 +606,37 @@ def _scoped_quote(data, slots, groups):
     return target
 
 
+def _missed_start(data, slots):
+    """A requested start without a match is distinct from an offered arrival."""
+    result = data.get("result") or {}
+    job = (data.get("reading") or {}).get("agenda") or {}
+    start = slot_facts.clock(result.get("requested_start"))
+    if (
+        result.get("kind") != "options"
+        or result.get("exact") is not False
+        or not start
+        or result.get("team_search_truncated") is not False
+        or job.get("op") != "slots"
+        or job.get("start") != start
+        or not job.get("day")
+        or result.get("requested_day") != job["day"]
+        or not slots
+        or any(s.get("day") != job["day"] for s in slots)
+        or any(o.get("arrival") == start for o in result.get("options", ()))
+    ):
+        return None
+    return start
+
+
+def _separate_request(times, starts, data, slots):
+    if len(times) != len(starts) + 1:
+        return None
+    missed = _missed_start(data, slots)
+    if missed and times.count(missed) == 1 and [t for t in times if t != missed] == starts:
+        return ["unmatched" if t == missed else "arrival" for t in times]
+    return None
+
+
 def bind(message, shown, data, *, structured_stages=False):
     """Return exactly the text to audit and a non-overridable problem, if any."""
     result = data.get("result")
@@ -715,8 +746,14 @@ def bind(message, shown, data, *, structured_stages=False):
         # inserting a valid time nor a matching duration certifies the rest.
         if (
             times
-            and len(slots) == 1
             and not partial
+            and (
+                len(slots) == 1
+                or (
+                    times == [_missed_start(data, slots)]
+                    and slot_facts.references(message) == ["vaga"]
+                )
+            )
             and set(slot_facts.references(message)) <= {"inicio", "vaga", "saida"}
         ):
             rendered = slot_facts.expand(
@@ -756,6 +793,8 @@ def bind(message, shown, data, *, structured_stages=False):
         len(slots) == 1 and _interval(normalized, times, starts[0], slots[0].get("finish"))
     ):
         return message, None if _arrival_scope(normalized, stages) else _SCOPE_ERROR
+    if fresh and _separate_request(times, starts, data, slots):
+        return message, _REQUEST_REVIEW
     # One complete itinerary can be explained on first display or later.
     # The second stage is never a separate selectable arrival.
     complete_search = fresh and job.get("op") == "slots" and job.get("services") == ids
@@ -839,6 +878,7 @@ def alternative(text, shown, data, problem):
         return bound
 
 
+_REQUEST_REVIEW = "Confira a chegada sem encaixe e as alternativas encontradas."
 _WINDOW_REVIEW = "Confira início, duração, término e prazo da cliente."
 
 
@@ -909,7 +949,7 @@ def review_offer(error, vote, evidence):
     dates = move_labels(evidence)
     if dates and vote.get("date_roles") != [role for _, role in dates]:
         return _DATE_ERROR
-    if error != _WINDOW_REVIEW:
+    if error not in (_WINDOW_REVIEW, _REQUEST_REVIEW):
         return error
     result = evidence.get("result") or {}
     proposal = evidence["proposal"]
@@ -923,7 +963,7 @@ def review_offer(error, vote, evidence):
         or not shown
         or not set(shown) <= pool.keys()
         or len(clocks) != len(roles)
-        or _ALTERNATIVES.intersection(_words(text).split())
+        or (error == _WINDOW_REVIEW and _ALTERNATIVES.intersection(_words(text).split()))
         or not any(
             c["category"] in {"availability", "appointment_slot"} and "result" in c["references"]
             for c in vote.get("claims", ())
@@ -932,6 +972,20 @@ def review_offer(error, vote, evidence):
         return error
     slots = [pool[k] for k in shown]
     starts = [s.get("arrival") or s["stages"][0]["at"] for s in slots]
+    if error == _REQUEST_REVIEW:
+        if (
+            roles != _separate_request(clocks, starts, evidence, slots)
+            or not any(
+                c["category"] == "search_result" and "result" in c["references"]
+                for c in vote.get("claims", ())
+            )
+            or any(
+                role == "arrival" and not _arrival_scope(clause, slots[0]["stages"])
+                for role, clause in zip(roles, _clock_clauses(text), strict=True)
+            )
+        ):
+            return error
+        return None
     endpoints = _endpoints(slots, starts, result.get("search_limits") or {})
     references = set(vote.get("references") or [])
     if not endpoints.get("limit") and roles.count("limit") == 1:
