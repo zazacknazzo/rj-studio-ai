@@ -91,3 +91,39 @@ def test_mentioning_one_shared_service_when_comparing_two_dates():
     desk.offer["stages"][0].update(id="verb", service="Coloração")
     facts["reading"]["agenda"]["services"] = ["verb"]
     assert verify(text, facts, ballot, "xy1")
+
+
+def test_offer_can_refer_to_the_customers_own_unique_exact_request():
+    from test_luna_bindings62 import OPT, VOTE
+
+    option = dict(OPT, subject="self")
+    job = dict(op="slots", subject="self", day=OPT["day"], start="15:00", services=["b"])
+    result = dict(
+        kind="options",
+        options=[option],
+        requested_day=job["day"],
+        requested_start=job["start"],
+        exact=True,
+    )
+    customer = "No dia 11/02/2027, tem tonalização às 15h?"
+    facts = dict(customer=customer, reading=dict(agenda=job), result=result)
+    ballot = dict(VOTE, references=["customer", "result"])
+    text = "Consigo sim, fica bom para você?"
+    assert not verify(text, facts, ballot)
+    assert verify(text, facts, VOTE)
+    assert verify(text, facts, dict(ballot, claims=[]))
+    for invalid in [
+        dict(customer="Na quinta tem algum horário?"),
+        dict(customer=customer + " Ou 16h?"),
+        dict(customer=customer.replace("15h", "16h")),
+        dict(customer=customer.replace("11/02", "10/02")),
+        dict(result=dict(result, exact=False)),
+        dict(result=dict(result, options=[option, dict(option, id="y")])),
+        dict(result=dict(result, requested_day="2027-02-12")),
+        dict(result=dict(result, requested_start="16:00")),
+        dict(reading=dict(agenda=dict(job, subject="other"))),
+        dict(reading=dict(agenda=dict(job, services=["a"]))),
+    ]:
+        assert verify(text, dict(facts, **invalid), ballot)
+    assert verify("Sim, às 16h.", facts, ballot)
+    assert verify("No dia 10/02 consigo sim.", facts, ballot)

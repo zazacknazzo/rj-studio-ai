@@ -1307,6 +1307,25 @@ def bind(message, shown, data, *, structured_stages=False):
     ):
         # A follow-up about price or available time need not repeat the arrival.
         return message, None
+    # A direct answer can refer to the customer's one exact request.
+    # Selection, date, scope and all clock checks above still apply.
+    if fresh and not times and len(slots) == len(pool) == 1:
+        customer = data.get("customer") or ""
+        day = slots[0].get("day")
+        if (
+            day
+            and job.get("op") == "slots"
+            and job.get("subject") == "self"
+            and slots[0].get("action") == "book"
+            and slots[0].get("subject") == "self"
+            and job.get("services") == ids
+            and result.get("exact") is True
+            and job.get("day") == day == result.get("requested_day")
+            and job.get("start") == starts[0] == result.get("requested_start")
+            and review_clocks(customer) == starts
+            and not _ambiguous(customer, day)
+        ):
+            return message, _EXACT_REVIEW
     if times == starts or (
         len(slots) == 1 and _interval(normalized, times, starts[0], slots[0].get("finish"))
     ):
@@ -1435,6 +1454,7 @@ def alternative(text, shown, data, problem):
 
 
 _FIRST_REVIEW = "Confira o início pedido e a primeira chegada comprovada depois dele."
+_EXACT_REVIEW = "Confira se a fala oferece a única opção exata pedida pela cliente."
 _DATES_REVIEW = "Confira as duas datas e a função de cada horário na consulta."
 _LIMIT_REVIEW = "Confira a margem da opção entregue em relação ao compromisso citado."
 _UNASKED_END = (
@@ -1682,6 +1702,13 @@ def review_offer(error, vote, evidence):
         return _WINDOW_REVIEW
     if error and _duration_confirmation(error, vote, evidence):
         return None
+    if error == _EXACT_REVIEW:
+        if "customer" in vote.get("references", ()) and any(
+            c["category"] == "appointment_slot" and "result" in c["references"]
+            for c in vote.get("claims", ())
+        ):
+            return None
+        return error
     if error == _FIRST_REVIEW:
         return None if prior_search(vote, evidence, vote.get("references", ())) else error
     if error in (_FINISH_REVIEW, _LIMIT_REVIEW):
