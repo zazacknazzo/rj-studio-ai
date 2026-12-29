@@ -150,9 +150,10 @@ class Verdict(Record):
     empty_schedule: bool | None = None
     finish_requested: bool | None = None
     stage_ids: list[str] | None = None
-    minute_roles: list[Literal["duration", "other"]] | None = None
-    visit_readback: dict | None = None
     visit_review: dict[str, str | None] | None = None
+    visit_readback: dict | None = None
+    minute_roles: list[Literal["duration", "other"]] | None = None
+    reword_only: bool = False
     clock_roles: (
         list[Literal["arrival", "departure", "limit", "duration", "previous", "unmatched", "other"]]
         | None
@@ -520,6 +521,13 @@ def wire(name, model, guide, data, turns=()):
         guide += """
 clock.team_days mostra a escala semanal. Um intervalo de dias inclui os
 intermediários. Confira na publicação, não no feedback. Só slots prova vaga."""
+    if visits and not data.get("result"):
+        offers = (data.get("agenda") or {}).get("offers") or ()
+        if days := slot_proof.weekdays(offers):
+            data = dict(data, clock=dict(data.get("clock") or {}, offer_days=days))
+            guide += """
+Em clock.offer_days constam as datas exatas das opções. Para confirmar,
+use o dia e o ano da opção escolhida. Em choose não é preciso repetir when."""
     if visit_days := slot_proof.weekdays(visits):
         data = dict(data, clock=dict(data.get("clock") or {}, visit_days=visit_days))
         guide += """
@@ -960,6 +968,15 @@ other é outro uso.
 Vete horários trocados, saída não pedida ou dados sem prova."""
         else:
             schema["properties"].pop("clock_roles")
+        if (data.get("conditional") or {}).get("action") == "book":
+            schema["properties"]["reword_only"] = {"type": "boolean"}
+            payload["instructions"] += """
+Use reword_only=true exclusivamente se vetou a frase (approved=false), mas
+conferiu que a titular autorizou exatamente conditional em customer e todos
+os efeitos estão corretos. Cite ambas as fontes. Explique o erro de redação
+em issue. Dúvida no pedido, na escolha ou em qualquer efeito exige false."""
+        else:
+            schema["properties"].pop("reword_only")
         if visit_summary.pair_available(data):
             schema["properties"]["visit_readback"] = visit_summary.readback_schema()
             payload["instructions"] += """
@@ -1711,7 +1728,15 @@ def _rewrite_booking(evidence, vote):
     option = evidence["conditional"]
     job = evidence["reading"]["agenda"]
     return (
-        vote["approved"]
+        (
+            vote["approved"]
+            or (
+                vote.get("reword_only") is True
+                and not vote["coherent"]
+                and vote.get("issue")
+                and {"customer", "conditional"} <= set(vote["references"])
+            )
+        )
         and vote["authorized"]
         and not vote.get("unverified_money")
         and option.get("action") == job.get("op") == "book"
@@ -2205,6 +2230,8 @@ def _check(raw, sources, *, social=False, listing=False, customer=""):
         # A specific objection vetoes the plan even if the summary disagrees.
         # The existing no-effects path still requires a fresh, complete audit.
         vote = vote.model_copy(update=dict(approved=False))
+    if vote.reword_only and vote.approved:
+        raise ValueError("audit_decision")
     if ok != vote.approved or (not ok and not (vote.issue or "").strip()):
         raise ValueError("audit_decision")
     return vote.model_dump(), refs
@@ -3834,19 +3861,23 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                     status="review", effects_denied=True, validation=issue or "summary_scope"
                 )
                 break
+            if selected and vote.get("reword_only") and not vote["approved"]:
+                wording = vote["issue"]
             if (
                 stage == "audit"
                 and selected
-                and vote["approved"]
                 and not (incomplete or blocked_question or blocked_name or disputed or unavailable)
                 and wording
                 and issue == wording
-                and _rewrite_booking(checked, vote)
+                and _rewrite_booking(audit_data, vote)
             ):
                 # Nothing has run. The writer gets no command field, no rejected draft,
                 # and no receipt. The same choice faces the entire independent review again.
                 rewriting = True
-                preserve_summary = visit_summary.needs_pair(vote)
+                preserve_summary = visit_summary.recalls(vote) or any(
+                    c["category"] == "visit_status" and "agenda" in c["references"]
+                    for c in vote["claims"]
+                )
                 job._reminder = None
                 row.update(continuation=True, wording_issue=wording)
                 repair = ask(

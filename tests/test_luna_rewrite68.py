@@ -147,3 +147,42 @@ def test_written_dates_keep_the_day_month_and_year_even_after_normalization(firs
     assert not slot_proof.confirmation_error(text, expected)
     for wrong in ("2027-06-08", "2027-03-02", "2032-06-01"):
         assert slot_proof.confirmation_error(text, {**expected, "day": wrong})
+
+
+def test_reviewer_can_veto_the_phrase_without_vetoing_the_valid_choice():
+    desk = Desk()
+    bad = PAIR.replace("19/03", "19/03/2030")
+    wording = dict(REVIEW, reword_only=True, approved=False, coherent=False, issue="Ano incorreto.")
+    row, calls = run(
+        reading(bad, agenda=action()),
+        wording,
+        tools=desk,
+        message=ACCEPT,
+        repair=answer(PAIR),
+        again=REVIEW,
+    )
+    assert desk.calls == [("book", True)] and row["receipt_reported"] and row["final"] == PAIR
+    assert not row["audit"]["approved"] and row["reaudit"]["approved"]
+    assert data(calls["audit"])["conditional"] == data(calls["reaudit"])["conditional"]
+    assert data(calls["correction"])["feedback"] == wording["issue"]
+    assert bad not in str(data(calls["correction"]))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(authorized=False),
+        dict(reword_only=False),
+        dict(references=["conditional", "agenda"]),
+        dict(booking_claim="cancel"),
+        dict(unverified_money=True),
+    ],
+)
+def test_a_plan_objection_never_gets_a_second_command(change):
+    wording = (
+        dict(REVIEW, reword_only=True, approved=False, coherent=False, issue="Em desacordo.")
+        | change
+    )
+    desk, row, calls = attempt(BAD, review=wording)
+    assert not desk.calls and row["effects_denied"]
+    assert "conditional" not in data(calls["reaudit"])
