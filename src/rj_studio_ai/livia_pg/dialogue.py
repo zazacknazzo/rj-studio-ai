@@ -3364,8 +3364,10 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
 
     def ask(stage, name, model, prompt, data, turns=()):
         payload = wire(name, model, prompt, data, turns)
-        if reply_protocol and stage == "generation":
-            payload = reply_protocol.plan_wire(payload)
+        if reply_protocol:
+            if stage == "generation":
+                payload = reply_protocol.plan_wire(payload)
+            payload = reply_protocol.constrain(payload, context.get("agenda"))
         if len(json.dumps(payload, ensure_ascii=False).encode()) + 1024 > 32768:
             row["status"] = "context"
             raise GenerationFailure("context_limit")
@@ -3992,7 +3994,19 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                 or not vote["authorized"]
                 or (planning and not vote["approved"])
             )
-            if reply_protocol and (denied or issue or not vote["approved"]):
+            # A lost slot cannot authorize anything. A plan veto may still
+            # leave room for an independently reviewed, read-only explanation.
+            lost_only = bool(
+                reply_protocol
+                and denied
+                and (context.get("agenda") or {}).get("unavailable_offers")
+                and vote["authorized"]
+                and not (incomplete or blocked_name or blocked_question or disputed or unavailable)
+                and not (order or question or fields or removals or withdrawal or callback_plan)
+                and not data.get("human_decision")
+                and (not job or job.op in {"book", "slots", "reschedule"})
+            )
+            if reply_protocol and not lost_only and (denied or issue or not vote["approved"]):
                 row.update(status="review", effects_denied=True, validation=issue or "plan_veto")
                 break
             if rewriting and (denied or (preserve_summary and not job._reminder)):
@@ -4159,6 +4173,10 @@ Deixe shown vazio. Não exponha a revisão.""",
             if reply_protocol:
                 # The command has had its own authorization. Only now ask for
                 # customer wording. No text validator, rendering or second draft.
+                if lost_only:
+                    row["plan_veto"] = vote.get("issue")
+                    row["events"] = []
+                    data["prices"] = prices = []
                 outcome = reply_protocol.compose(
                     invoke,
                     row,
@@ -4173,7 +4191,7 @@ Deixe shown vazio. Não exponha a revisão.""",
                 answer, proven = outcome
                 planning = False
                 used = used | {"agenda"}
-            if (
+            if lost_only or (
                 (not planning or (selected and (data.get("result") or {}).get("kind") == "receipt"))
                 and vote["approved"]
                 and not denied
@@ -4192,7 +4210,7 @@ Deixe shown vazio. Não exponha a revisão.""",
                         tools.current,
                         answer.shown,
                         cited,
-                        plan.events,
+                        [] if lost_only else plan.events,
                         (vote["booking_claim"], answer.message)
                         if not reply_protocol and vote.get("booking_claim")
                         else None,

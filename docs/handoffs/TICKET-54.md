@@ -1,5 +1,18 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D74 · Agenda e ficha com redação livre
+
+No rascunho do PR #66, após aa5de68, o protocolo opcional restringe referências a
+vagas, operações atuais e cancelamentos aos dados da Agenda. A ficha distingue
+um preço comunicado de um cálculo disponível. A revisão de uma mensagem após
+a perda de vaga não autoriza outra reserva. A redação continua única e livre.
+
+Conferir a rodada de desenvolvimento e as pendências na central de orquestração
+da #54 antes de retomar. Não repetir rodadas encerradas. Sem ativação no salão.
+Para conferir localmente, em cópia com as dependências instaladas, sem rede
+
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_free*.py
+
 ## D54 · Agenda integrada e segunda auditoria
 
 Candidata no [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66)

@@ -904,6 +904,19 @@ def _accessory_only(events, vote, proof, row):
     )
 
 
+def _needs_quote_query(row, events, key):
+    """An actual quote is independent of the conditions on a future visit."""
+    related = [e for e in events if e.service == key]
+    if not related:
+        return True
+    # Keep the original conditional events. A separate price query cannot
+    # authorize a booking or callback. Delivery still gates the quoted stage.
+    return (row.get("reply_review") or {}).get("approved") is True and all(
+        e.subject == "self" and e.kind in {"query", "interest"} and e.condition is not None
+        for e in related
+    )
+
+
 def _reconcile(store, db, inbound, row, *, require_callback=False):
     """Consume only the latest proposal with the matching independent verdict."""
     from . import crm_leads, crm_turn, memory
@@ -970,7 +983,7 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
             for e in events
         ):
             for key in keys:
-                if key in services and not any(e.service == key for e in events):
+                if key in services and _needs_quote_query(row, events, key):
                     events.append(
                         Event(
                             kind="query",
