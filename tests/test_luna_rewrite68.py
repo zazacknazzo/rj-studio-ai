@@ -134,3 +134,16 @@ def test_a_short_name_can_come_from_the_holder_earlier_in_this_conversation():
     assert short()[0][1]["id"] == "service:penteado"
     facts["service:b"] = {"name": "Penteado curto"}
     assert not short()
+
+
+@pytest.mark.parametrize("first", ["1º", "1°", "1o", "primeiro", "01"])
+@pytest.mark.parametrize("month", ["de junho", "junho"])
+def test_written_dates_keep_the_day_month_and_year_even_after_normalization(first, month):
+    from rj_studio_ai.livia_pg.visit_summary import numeric_dates
+
+    text = f"Na terça, {first} {month} de 2027, às 15h."
+    expected = dict(day="2027-06-01", arrival="15:00")
+    assert "/06/2027" in numeric_dates(text)
+    assert not slot_proof.confirmation_error(text, expected)
+    for wrong in ("2027-06-08", "2027-03-02", "2032-06-01"):
+        assert slot_proof.confirmation_error(text, {**expected, "day": wrong})

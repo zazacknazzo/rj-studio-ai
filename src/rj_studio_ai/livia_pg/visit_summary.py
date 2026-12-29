@@ -10,7 +10,10 @@ from .crm_values import _plain
 from .slot_facts import clock
 
 _WRITTEN = re.compile(
-    r"(?<![\w/])(\d{1,2})\s+de\s+(" + "|".join(_MONTHS) + r")(?:\s+de\s+(\d{4}))?(?![\w/])",
+    # NFKC normalizes the Portuguese ordinal sign to a letter o.
+    r"(?<![\w/])(\d{1,2}|primeiro)(?:[º°o])?\s+(?:de\s+)?("
+    + "|".join(_MONTHS)
+    + r")(?:\s+(?:de\s+)?(\d{4}))?(?![\w/])",
     re.I,
 )
 
@@ -20,6 +23,8 @@ def numeric_dates(text):
 
     def numeric(match):
         day, month, year = match.groups()
+        if day.casefold() == "primeiro":
+            day = "1"
         value = f"{day}/{_MONTHS.index(month.casefold()) + 1:02}"
         return value + ("/" + year if year else "")
 
