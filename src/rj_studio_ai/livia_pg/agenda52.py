@@ -69,6 +69,7 @@ class Request(BaseModel):
     earliest: str | None
     latest: str | None
     departure: str | None
+    strict_departure: bool = False  # Older recorded searches used inclusive bounds.
     staff: list[str | None]
     offsets: list[int]
     visit: str | None
@@ -253,12 +254,23 @@ def _validate_day(request, today):
     return None
 
 
+def _last_finish(request):
+    """The author interprets the boundary. Compute on the agenda's minute grid."""
+    deadline = _minute(request.departure)
+    if request.strict_departure:
+        if deadline is None:
+            raise ValueError("missing_deadline")
+        return deadline - 1
+    return deadline
+
+
 def _matches_time(request, option):
     """An explicit coordinate constrains the whole visit, including a status check."""
     when = option["day"]
     start = _minute(option["stages"][0]["at"])
     weekday = date.fromisoformat(when).isoweekday()
     try:
+        last_finish = _last_finish(request)
         return not (
             request.day not in (None, when)
             or request.weekday not in (None, weekday)
@@ -267,8 +279,8 @@ def _matches_time(request, option):
             and _minute(request.earliest) > start
             or request.latest is not None
             and _minute(request.latest) < start
-            or request.departure is not None
-            and (not option.get("finish") or _minute(option["finish"]) > _minute(request.departure))
+            or last_finish is not None
+            and (not option.get("finish") or _minute(option["finish"]) > last_finish)
             or request.offsets
             and request.offsets != [_minute(stage["at"]) - start for stage in option["stages"]]
         )
@@ -694,7 +706,7 @@ class _Calendar(CaptureTurn):
         start = _minute(request.start)
         earliest = _minute(request.earliest) or 0
         latest = _minute(request.latest)
-        departure = _minute(request.departure)
+        departure = _last_finish(request)
         end = latest if latest is not None else 1439
         if earliest > end or start is not None and not earliest <= start <= end:
             return dict(kind="calendar_conflict")
@@ -754,6 +766,10 @@ class _Calendar(CaptureTurn):
                             for (s, duration), item in zip(team, items, strict=True)
                         ),
                     )
+                    if request.strict_departure:
+                        # A strict bound is not a request to arrive at xx:59.
+                        # Probe the normal grid. Keep any actual off-grid opening.
+                        last -= last % 15
                     first = slots[0]["start"]
                     middle = ((first + last + 15) // 30) * 15
                     for probe in (middle, last):
@@ -820,7 +836,10 @@ class _Calendar(CaptureTurn):
                 public=option,
                 command=choice,
                 verified=self.view["revision"],
-                window={k: getattr(request, k) for k in ("earliest", "latest", "departure")},
+                window={
+                    k: getattr(request, k)
+                    for k in ("earliest", "latest", "departure", "strict_departure")
+                },
             )
         proof = dict(
             kind="options",
@@ -834,8 +853,8 @@ class _Calendar(CaptureTurn):
         )
         limits = {
             k: getattr(request, k)
-            for k in ("earliest", "latest", "departure")
-            if getattr(request, k) is not None
+            for k in ("earliest", "latest", "departure", "strict_departure")
+            if getattr(request, k)
         }
         if limits:
             proof["search_limits"] = limits

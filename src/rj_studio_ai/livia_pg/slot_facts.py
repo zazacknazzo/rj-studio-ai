@@ -45,6 +45,7 @@ def within_window(slot, limits):
         and (not earliest or clock(earliest) and start >= earliest)
         and (not latest or clock(latest) and start <= latest)
         and (not departure or clock(departure) and finish and start < finish <= departure)
+        and (not limits.get("strict_departure") or bool(departure and finish < departure))
     )
 
 

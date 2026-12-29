@@ -1320,6 +1320,20 @@ Confira até o fim quem está falando e a quem o pedido se refere."""
             props["op"]["enum"] = [
                 op for op in props["op"]["enum"] if op not in {"cancel", "confirm"} or op in actions
             ]
+            props["strict_departure"].pop("default")
+            schema["$defs"]["Request"]["required"].append("strict_departure")
+            props["strict_departure"]["description"] = (
+                "Interprete a condição da cliente. true se precisa terminar ANTES de departure. "
+                "false se pode terminar no limite ou não há prazo. Use em departure a hora real."
+            )
+            props["earliest"]["description"] = (
+                "Início do período aceito para chegar, inclusive quando expresso em palavras "
+                "como de tarde. Independente do limite de saída. null se não especificado."
+            )
+            props["latest"]["description"] = (
+                "Última chegada do período pedido, inclusive quando dito por extenso. "
+                "Não confunda com o compromisso depois da visita."
+            )
             props["day"]["description"] = (
                 "Em slots é obrigatório informar a data AAAA-MM-DD. Use clock.dates "
                 "(data, dia da semana). weekday sozinho não consulta."
@@ -1383,16 +1397,22 @@ Uma chave de baskets identifica a composição já entregue para retomar um cál
         detail["anyOf"][1]["minItems"] = 1
         fields = schema["properties"]
         fields["arrival_text"].pop("default", None)
-        schema["required"].append("arrival_text")
+        # Select openings before writing. Ordinary offers need just one piece
+        # of copy. Both paths still pass the same binding and independent audit.
+        schema["properties"] = {k: fields[k] for k in ("shown", "arrival_text", "message")}
+        schema["required"] = list(schema["properties"])
+        fields["shown"]["description"] = (
+            "Escolha primeiro. Filtre pelo dia, período, profissional e compromisso "
+            "da cliente. Selecione só as opções que vale oferecer, na ordem da fala."
+        )
         payload["instructions"] += """
-message e arrival_text são duas respostas completas e independentes à cliente.
-Cada uma preserva as informações solicitadas. Não repita a mesma chegada.
-arrival_text é uma opção breve e independente, sem nenhuma hora em palavras
-ou algarismos. Se houver prazo, diga se dá tempo sem repeti-lo. A Agenda
-insere só números. Em detail use "arrivals" para a chegada entre before e
-after. Só se ela pedir a hora de cada serviço de uma mesma visita, use uma
-lista com o texto entre cada par de horários. Inclua você os serviços.
-Sem oferta use null. Reserve marcadores para message."""
+Escreva uma única resposta. Para oferecer horários, use arrival_text e deixe
+message vazia. Você escreve livremente before e after. Em detail use "arrivals"
+e a Agenda insere entre eles as chegadas escolhidas, unidas por ‘ou’. Não as
+repita. Se o horário pedido não encaixou, pode dizer isso sem repetir a hora.
+Se ela pediu a hora de cada etapa de uma opção, detail pode ser a lista
+dos trechos entre os horários. Inclua você os serviços.
+Se precisar de outro formato ou não houver oferta, use message e arrival_text null."""
     if model is Recalculation:
         schema["properties"]["revised_groups"].pop("default", None)
         schema["required"].append("revised_groups")
@@ -3821,6 +3841,8 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                 data["reading"] = bound
             if isinstance(repaired, SlotAnswer) and repaired.arrival_text:
                 alternative = repaired.arrival_text.phrase(repaired.shown, data)
+                if not repaired.message.strip() and repaired.shown and alternative:
+                    repaired.message, alternative = alternative, ""
             answer = Answer(message=repaired.message, shown=repaired.shown)
             row.update(correction=answer.message, proposed_options=answer.shown)
     except (TimeoutError, GenerationTimeout) as error:
