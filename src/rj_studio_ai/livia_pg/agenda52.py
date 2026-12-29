@@ -14,6 +14,7 @@ from .agenda_chat import CaptureTurn, _bound
 from .cancel_visit import Scope
 
 WRITES = frozenset({"book", "reschedule", "cancel", "confirm"})
+_SEARCH_BOUNDS = frozenset({"first_after", "last_of_day"})
 
 
 def _conflicts(events, op, services, *, previous=False):
@@ -90,6 +91,7 @@ no limite já for tarde. Sem prazo, use departure=null e strict_departure=false.
 staff traz IDs por serviço ou null por item.
 offsets indica minutos desde o início. [] para equipe livre ou etapas consecutivas.
 A consulta registra os itens no CRM e retorna uma amostra, sem reservar.
+Última vaga do dia exige slots sem start e prova last_of_day=true.
 Reservar, remarcar ou confirmar presença exige opção inteira entregue e autorizada.
 Preferência ou consulta não basta. Só recibo comprova execução. IDs são privados."""
 
@@ -125,14 +127,12 @@ escova e depois maquiagem. Foi oferecida uma visita às 9h, com a maquiagem
 Julgue o diálogo real pelo sentido, inclusive ressalvas ou correções."""
 
 OFFER_GUIDE = """
-offers contém opções vigentes. As vagas são uma amostra. A ausência de um horário
-na lista não prova indisponibilidade. Se a cliente perguntar por outro início
-fora da lista, consulte slots de novo com o start pedido, offer=null, consent=null,
-shown=[] e message vazia. Preserve a data, a composição e os limites que continuam
-valendo. Se perguntar também pela saída, só atribua finish a esse início com exact=true.
-last_shown e prior_display ajudam a identificar a escolha, sem provar aceite.
-Cada opção é uma visita. Havendo autorização
-inequívoca, conclua sem pedir novo aceite. Use book, reschedule, cancel ou confirm com offer=id,
+offers é uma amostra vigente. first_after prova a primeira vaga após essa hora.
+Para outro início ou sem essa prova, consulte slots com start, offer=null,
+consent=null, shown=[] e message vazia. Preserve data, composição e limites.
+Cote em groups se pedido. Só associe finish ao início pedido com exact=true.
+last_shown e prior_display identificam opções, não aceite. Com autorização
+clara, conclua sem repetir perguntas. Use book, reschedule, cancel ou confirm com offer=id,
 services=[], condition=null, consent=customer. O servidor vincula a opção inteira.
 name_required=false dispensa nome novo. Se faltar, use uma apresentação válida.
 pending_name é uma escolha autorizada aguardando identificação. Conclua quando
@@ -338,6 +338,39 @@ def unavailable_offers(delivered, offered):
     ]
 
 
+def _search_bounds(request, options, candidates, today, now):
+    """Certify only bounds reached by a verified opening on the requested day."""
+    # The first opening for each professional precedes any sampled later ones.
+    # A late miss can fall back to earlier options or to a different day.
+    first = options[0]
+    lower = request.start or request.earliest
+    if (
+        lower
+        and (request.day, _minute(lower)) > (today, now)
+        and first["day"] == request.day
+        and first["arrival"] > lower
+        and not first.get("move_visits")
+    ):
+        first["first_after"] = lower
+
+    # A free slot reaching this absolute ceiling proves maximality. A gap,
+    # a break or a busy professional can leave the actual last slot unknown.
+    if request.latest or any("days" not in s or "end" not in s for s, _ in candidates):
+        return
+    weekday = date.fromisoformat(request.day).isoweekday()
+    ceiling = max(
+        (s["end"] - duration for s, duration in candidates if weekday in s["days"]),
+        default=None,
+    )
+    for option in options:
+        if (
+            option["day"] == request.day
+            and _minute(option["arrival"]) == ceiling
+            and not option.get("move_visits")
+        ):
+            option["last_of_day"] = True
+
+
 class _Calendar(CaptureTurn):
     """Reuse ownership, delivery, receipt and agenda transactions. Never call consult()."""
 
@@ -467,6 +500,13 @@ class _Calendar(CaptureTurn):
         def current(entry):
             # A changed visit loses its transfer option, not the independent opening.
             option = entry["public"]
+            # A rechecked slot alone cannot prove its order across the team.
+            if (
+                not _SEARCH_BOUNDS.isdisjoint(option)
+                and entry.get("verified") != self.view["revision"]
+            ):
+                option = {k: v for k, v in option.items() if k not in _SEARCH_BOUNDS}
+                entry = dict(entry, public=option)
             if not (moves := option.get("move_visits")):
                 return entry
             live = {_ref(v) for v in self.future}
@@ -525,6 +565,9 @@ class _Calendar(CaptureTurn):
             )
             for s in self.view["staff"]
         ]
+
+    def team_weekdays(self):
+        return sorted({d for s in self.view["staff"] for d in s.get("days", ())})
 
     def last_operation(self):
         """A finished effect survives a handback. Never restore the offer or its consent."""
@@ -604,6 +647,7 @@ class _Calendar(CaptureTurn):
                 source="linked_customer" if self.customer else "declared_contact" if name else None,
             ),
             team=self.team(),
+            team_weekdays=self.team_weekdays(),
             visits=self.visits(),
             offers=[entry["public"] for entry in offered.values()],
             prior_display=([] if self.previous.get("shown") else self.prior_display(offered)),
@@ -738,6 +782,7 @@ class _Calendar(CaptureTurn):
         results = []
         # Bound combinations, not meanings. Every candidate passes the human booking engine.
         truncated = False
+        skipped = False
         for n, team in enumerate(islice(product(*teams), 49)):
             if n == 48:
                 truncated = True
@@ -804,6 +849,7 @@ class _Calendar(CaptureTurn):
             except HTTPException as exc:
                 if not offsets or exc.status_code != 422:
                     raise
+                skipped = True
                 continue
             for slot in slots:
                 at = slot["start"]
@@ -850,6 +896,17 @@ class _Calendar(CaptureTurn):
                     for k in ("earliest", "latest", "departure", "strict_departure")
                 },
             )
+        if (
+            options
+            and not truncated
+            and len(services) == 1
+            and request.subject == "self"
+            and not target
+            and priority == [None]
+            and not skipped
+            and departure is None
+        ):
+            _search_bounds(request, options, teams[0], self.today, self.view["now"])
         proof = dict(
             kind="options",
             requested_day=request.day,
@@ -1253,6 +1310,7 @@ def carry(store, claim, current, shown, cited=None, events=(), recovery=None):
                 cited["visits"] != cal.visits()
                 or cited["today"] != cal.today
                 or cited["team"] != cal.team()
+                or ("team_weekdays" in cited and cited["team_weekdays"] != cal.team_weekdays())
                 or cited.get("last_operation") != cal.last_operation()
             ):
                 return False
@@ -1284,6 +1342,13 @@ def carry(store, claim, current, shown, cited=None, events=(), recovery=None):
                     return True
             available = cal.available(entries)
             if not set(shown).issubset(available):
+                return False
+            if guard and any(
+                not _SEARCH_BOUNDS.isdisjoint(option)
+                and option["id"] in shown
+                and available[option["id"]]["public"] != option
+                for option in cited.get("offers", ())
+            ):
                 return False
             if not state:
                 if available:

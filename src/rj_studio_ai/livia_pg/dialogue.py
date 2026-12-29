@@ -512,6 +512,12 @@ def wire(name, model, guide, data, turns=()):
     # An existing visit can be months away, outside clock.dates. Both readers
     # receive the same calendar facts without any suggested choice or consent.
     visits = (data.get("agenda") or {}).get("visits") or ()
+    if scheduled := (data.get("agenda") or {}).get("team_weekdays"):
+        days = {name: day for day, name in enumerate(slot_proof.WEEKDAYS, 1) if day in scheduled}
+        data = dict(data, clock=dict(data.get("clock") or {}, team_days=days))
+        guide += """
+clock.team_days mostra a escala semanal. Um intervalo de dias inclui os
+intermediários. Confira na publicação, não no feedback. Só slots prova vaga."""
     if visit_days := slot_proof.weekdays(visits):
         data = dict(data, clock=dict(data.get("clock") or {}, visit_days=visit_days))
         guide += """
@@ -699,7 +705,8 @@ específica para que a Lívia possa executá-la. Não anuncie a conclusão."""
         guide += """
 A busca mostra uma amostra. exact informa se encontrou a chegada solicitada
 em requested_start. A primeira alternativa não comprova a primeira vaga
-do dia. Não garanta que seja a última ou a mais próxima entre todas as vagas.
+do dia. Só last_of_day=true prova o último início possível naquele dia.
+Só first_after prova o primeiro início posterior à hora ali indicada.
 Seja direta sobre o que encontrou, sem ressalvas internas à cliente."""
     if (data.get("result") or {}).get("search_limits"):
         guide += """
@@ -927,6 +934,11 @@ ambíguas ou que sugiram alternativas em vez de uma sequência."""
                 "minItems": len(clocks),
                 "maxItems": len(clocks),
             }
+            if any(o.get("first_after") for o in (data.get("agenda") or {}).get("offers", ())):
+                payload["instructions"] += """
+first_after em uma opção comprova uma busca anterior no mesmo dia. Se a
+hora de referência aparecer, marque limit, cite a cliente e a opção em
+agenda com appointment_slot. Nunca ofereça esse limite como vaga."""
             if (data.get("result") or {}).get("exact") is False:
                 schema["properties"]["clock_roles"]["items"]["enum"].append("unmatched")
                 payload["instructions"] += """
@@ -1292,6 +1304,13 @@ A autorização deve ser inequívoca no conjunto até a última mensagem."""
         # Availability in the catalog and availability in a calendar are different facts.
         categories = schema["$defs"]["Claim"]["properties"]["category"]["enum"]
         categories.remove("availability")
+        if data.get("conditional") and literal == []:
+            # A silent internal calculation is never a new price quote.
+            categories.remove("price")
+            payload["instructions"] += """
+Nenhum preço em reais foi detectado na confirmação. Não atribua à fala os
+cálculos internos ou o preço anterior. Se o texto insinuar uma cobrança ou
+desconto não verificado, marque unverified_money e vete a proposta."""
         if data.get("conditional") or (data.get("result") or {}).get("kind") == "receipt":
             categories.remove("appointment_slot")
         if (data.get("result") or {}).get("kind") == "receipt":
@@ -1814,7 +1833,8 @@ def operational_error(vote, data):
         ):
             return "Confira a visita atual na agenda da titular."
         if kind == "search_result" and not (
-            "result" in refs
+            slot_proof.prior_search(vote, data, refs)
+            or "result" in refs
             and result.get("kind") == "options"
             and (
                 (not shown and (result.get("exact") is False or not result.get("options")))
@@ -3530,6 +3550,12 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                     visits=context["agenda"].get("visits", ()) if selected else (),
                 )
             elif not planning:
+                if stage == "reaudit" and not answer.shown:
+                    # Restore only IDs of literal, uniquely identified arrivals.
+                    # Both the text and this projection go to the independent auditor.
+                    answer.shown = slot_proof.display_ids(answer.message, data)
+                    if answer.shown:
+                        row["display_recovered"] = True
                 answer.message, offer_error = slot_proof.bind(
                     answer.message, answer.shown, dict(data, **refs, customer=message)
                 )
@@ -3712,7 +3738,7 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                     or operational_error(vote, checked)
                     or price_error(answer.message, proven, used, vote, checked)
                 )
-                if row.get("offer_recovery") and not any(
+                if (row.get("offer_recovery") or row.get("display_recovered")) and not any(
                     c["category"] in {"availability", "appointment_slot"}
                     and "result" in c["references"]
                     for c in vote["claims"]

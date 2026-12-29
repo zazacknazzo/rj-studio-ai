@@ -1,6 +1,7 @@
 """One current visit and one independent booking. Neither can stand in for the other."""
 
 import re
+from datetime import date
 
 from .agenda52 import _ref
 from .agenda_catalog import mentions
@@ -67,8 +68,33 @@ def cancelled_matches(data, last, vote):
     return True
 
 
+def _unnamed(text, items, visit, today):
+    """A missing team name does not excuse an unverified attribution or clock."""
+    from .visible_visit import DAY, TIME, WEEK, _days
+
+    for hit, _ in reversed(items):
+        text = text[: hit.start()] + " " + text[hit.end() :]
+    # A named professional outside the current team must not count as omitted.
+    if re.search(r"\b(?:com|profissional)\b", text):
+        return False
+    clocks = [f"{int(h):02}:{m or other or '00'}" for h, m, other in TIME.findall(text)]
+    expected = [stage["at"] for stage in visit["stages"]]
+    if clocks not in (expected, expected[:1]):
+        return False
+    day = visit["day"]
+    try:
+        value = date.fromisoformat(day)
+        valid = {day, day[5:], WEEK[value.weekday()], f"dia {value.day}"}
+        if not set(_days(text, date.fromisoformat(today))) <= valid:
+            return False
+    except (ValueError, OverflowError):
+        return False
+    rest = DAY.sub(" ", TIME.sub(" ", text))
+    return not re.search(r"\d|\b(?:meio[- ]dia|meia[- ]noite|horas?)\b", rest)
+
+
 def matches(clauses, data, option):
-    """Each clause has its own explicit date, arrival, service and professional."""
+    """Check the current visit once and every mention of the same new choice."""
     from .visible_visit import TIME, visible
 
     agenda = data["agenda"]
@@ -101,14 +127,19 @@ def matches(clauses, data, option):
             return None
 
     services = _catalog(data, pair)
-    for clause, visit in zip(clauses, pair, strict=True):
+    for index, clause in enumerate(clauses):
+        visit = current if index == 0 else option
         stages = visit["stages"]
         clause = re.sub(r"\bdia\s+(?=\d{1,2}/\d{1,2}\b)", "", clause, flags=re.I)
         text = _plain(clause)
         staff = list(mentions(text, agenda.get("team") or []))
         expected = [(s["staff"], s["professional"]) for s in stages]
         actual = [p and (p["id"], p["name"]) for _, p in staff]
-        if actual != expected and not (len(set(expected)) == 1 and actual == expected[:1]):
+        if (
+            actual
+            and actual != expected
+            and not (len(set(expected)) == 1 and actual == expected[:1])
+        ):
             return None
         items = list(mentions(text, services))
         if [s and s["id"] for _, s in items] != ["service:" + s["id"] for s in stages]:
@@ -116,13 +147,17 @@ def matches(clauses, data, option):
         # A shared arrival or a single common professional spans the block.
         # Otherwise keep each fact next to its own service, in stage order.
         for hits in (list(TIME.finditer(text)), [hit for hit, _ in staff]):
-            if len(hits) == 1:
+            if len(hits) <= 1:
                 continue
             if len(hits) != len(items) or any(
                 hits[i].end() > items[i + 1][0].start() or hits[i + 1].start() < items[i][0].end()
                 for i in range(len(items) - 1)
             ):
                 return None
+        if not staff:
+            if not _unnamed(text, items, visit, agenda["today"]):
+                return None
+            continue
         # Full names have been checked against the whole team. In a leading
         # attribution the next lower-case word can be part of the sentence.
         for hit, _ in reversed(staff):
