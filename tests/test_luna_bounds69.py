@@ -98,6 +98,7 @@ def test_only_a_delivered_option_on_the_same_revision_retains_the_proof(monkeypa
     (rechecked,) = desk.public()["offers"]
     assert rechecked["id"] == last["id"] and "last_in_window" not in rechecked
     assert last["last_in_window"] == "12:00"
+    assert last["last_regular_before"] == "12:15" and "last_regular_before" not in rechecked
     # A change after review also prevents sending an obsolete claim.
     db = SimpleNamespace(execute=lambda *_: SimpleNamespace(fetchone=lambda: None))
     store = SimpleNamespace(
@@ -197,5 +198,10 @@ def test_a_regular_window_does_not_rule_out_an_explicit_later_arrival():
     desk.add_worker(skills=[skill], breaks=[dict(start=590, end=713)])
     regular = desk.find(None, latest="11:45")
     assert regular["options"][-1]["last_in_window"] == "11:45"
+    assert regular["options"][-1]["last_regular_before"] == "12:00"
+    assert all("last_regular_before" not in o for o in regular["options"][:-1])
     explicit = desk.find("11:53")
     assert explicit["exact"] and explicit["options"][0]["arrival"] == "11:53"
+    assert all("last_regular_before" not in o for o in explicit["options"])
+    later = desk.find(None, latest="11:53")
+    assert all("last_regular_before" not in o for o in later["options"])

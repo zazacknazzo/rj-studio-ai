@@ -14,7 +14,7 @@ from .agenda_chat import CaptureTurn, _bound
 from .cancel_visit import Scope
 
 WRITES = frozenset({"book", "reschedule", "cancel", "confirm"})
-_SEARCH_BOUNDS = frozenset({"first_after", "last_of_day", "last_in_window"})
+_SEARCH_BOUNDS = frozenset({"first_after", "last_of_day", "last_in_window", "last_regular_before"})
 
 
 def _conflicts(events, op, services, *, previous=False):
@@ -83,8 +83,7 @@ class Request(BaseModel):
 
 PERIOD_GUIDE = """Para períodos sem hora explícita use a grade de 15 minutos.
 Por convenção, manhã é antes do meio-dia e a tarde começa ao meio-dia.
-A última chegada regular é o último ponto da grade antes da virada. Isso
-não exclui encaixes fora da grade. Prevalecem as horas dadas pela cliente."""
+Prevalecem as horas dadas pela cliente, inclusive fora da grade."""
 
 
 GUIDE = f"""
@@ -402,6 +401,11 @@ def _last_bound(request, options, ceilings):
         ):
             if request.latest:
                 option["last_in_window"] = request.latest
+                # Between an inclusive bound and the next grid point there
+                # is no other regular start. This says nothing about walk-ins.
+                exclusive = (_minute(request.latest) // 15 + 1) * 15
+                if ceiling % 15 == 0 and exclusive < 1440:
+                    option["last_regular_before"] = _clock(exclusive)
             else:
                 option["last_of_day"] = True
 

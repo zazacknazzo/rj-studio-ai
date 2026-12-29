@@ -719,14 +719,15 @@ específica para que a Lívia possa executá-la. Não anuncie a conclusão."""
 A busca mostra uma amostra. exact informa se encontrou a chegada solicitada
 em requested_start. A primeira alternativa não comprova a primeira vaga
 do dia. Só last_of_day=true prova o último início possível naquele dia.
-last_in_window prova o último início até o limite indicado naquela janela.
 {agenda52.PERIOD_GUIDE}
+last_in_window prova o último início até o limite indicado. last_regular_before
+prova a última vaga da grade antes daquela hora, cobrindo o período até ela.
+Use essa prova para perguntas sobre o período, sem extrapolar para encaixes.
 first_after prova o primeiro início posterior à hora ali indicada.
 Seja direta sobre o que encontrou, sem ressalvas internas à cliente."""
     if (data.get("result") or {}).get("search_limits"):
         guide += """
-search_limits restringe o resultado. Uma busca com earliest não verificou
-chegadas anteriores. Só há evidência para o intervalo pesquisado."""
+Respeite search_limits. Uma busca com earliest não verificou chegadas anteriores."""
     if (
         name == "audit52"
         and (data.get("phase") in {"reply", "conditional"})
