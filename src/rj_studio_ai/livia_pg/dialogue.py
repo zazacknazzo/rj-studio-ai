@@ -763,9 +763,10 @@ ambiguidade, esclareça com a titular a quem atribuir a visita. Preserve a escol
         and not data.get("result")
     ):
         guide += """
-Para responder se uma opção cabe antes de um compromisso, veja finish e
-diga se dá tempo. Só informe o término se ela perguntou quando fica pronto.
-Ao retomar uma opção, preserve seu ID em shown."""
+Uma pergunta de sim ou não sobre sair até certo horário pede a margem.
+Compare com finish em privado e diga se dá tempo, se fica justo ou se
+precisa começar antes. Guarde a hora de término para quem pede a previsão
+em si. Ao retomar uma opção, preserve seu ID em shown."""
     if name == "answer52" and data.get("reading_exhausted"):
         guide += """
 Não houve consulta nem ação neste turno. Responda brevemente com fatos públicos
@@ -862,15 +863,15 @@ A coincidência textual não prova titularidade nem intenção de agendar."""
             schema["properties"]["finish_requested"] = {
                 "anyOf": [{"type": "string"}, {"type": "null"}],
                 "description": (
-                    "O que customer quer saber? Se pergunta a que horas acaba, inclusive "
-                    "junto de outra pergunta, copie em finish_requested o trecho literal "
-                    "da pergunta de término. Apenas perguntar se cabe ou a duração é null."
+                    "A cliente quer descobrir uma hora ou testar um prazo que já deu? "
+                    "Se a resposta esperada é sim ou não, use null mesmo se ela mencionar "
+                    "sair ou terminar. Se pedir a hora em si, copie o trecho de customer "
+                    "que pede essa previsão. Nos demais casos use null."
                 ),
             }
             payload["instructions"] += """
-Em finish_requested cite só a pergunta atual sobre a hora de terminar ou sair.
-Em qualquer outra situação use null. Confira o sentido da pergunta mesmo
-sem reserva ou oferta. Não aprove término espontâneo."""
+Em finish_requested, um limite informado pela cliente não é um pedido de
+previsão. Cite apenas o pedido da hora de saída em si. Vete saída espontânea."""
             if follows_offer:
                 payload["instructions"] += """
 Para a opção anterior, confira finish, use departure para a saída e cite

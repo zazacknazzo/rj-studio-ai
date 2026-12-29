@@ -554,7 +554,12 @@ def _two_visits(text, option, data, roles=None):
         ):
             continue
         if roles is not None:
-            allowed = {"arrival", "other"} if len(stages) > 1 else {"arrival"}
+            # An arrival can also be the previous booking. Only the old
+            # block may use this role. Dates, staff and services are checked
+            # separately, irrespective of the order of the two blocks.
+            allowed = {"arrival", "previous"}
+            if len(stages) > 1:
+                allowed.add("other")
             if len(roles) != count or roles[index] != "arrival" or not set(roles) <= allowed:
                 continue
         if visit_summary.matches([old, new], data, option):

@@ -185,7 +185,7 @@ def test_inconsistent_utterance_cannot_write_or_leak_to_repair(wrong):
     [
         dict(booking_claim=None),
         dict(clock_roles=None),
-        dict(clock_roles=["arrival", "previous"]),
+        dict(clock_roles=["previous", "arrival"]),
         dict(references=["customer", "conditional"]),
         dict(claims=REVIEW["claims"][:1]),
         dict(claims=REVIEW["claims"][1:]),
@@ -470,3 +470,23 @@ def test_two_simple_visits_accept_explicit_months_without_weekdays():
     )
     desk, row, _ = attempt(text)
     assert desk.calls == [("book", True)] and row["final"] == text
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_previous_role_belongs_only_to_the_existing_booking(reverse):
+    roles = ["arrival", "previous"]
+    text = PAIR
+    if reverse:
+        roles.reverse()
+        text = FIRST + " " + NEW
+    desk, row, _ = attempt(text, review=REVIEW | dict(clock_roles=roles))
+    assert row["final"] == text and desk.calls == [("book", True)]
+    desk, row, _ = multi(
+        reverse=reverse,
+        roles=["previous", "previous", "arrival"]
+        if reverse
+        else ["arrival", "previous", "previous"],
+    )
+    assert row["receipt_reported"] and desk.calls == [("book", True)]
+    desk, row, _ = attempt(text, review=REVIEW | dict(clock_roles=list(reversed(roles))))
+    assert not desk.calls and row["effects_denied"]
