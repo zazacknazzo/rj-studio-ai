@@ -147,6 +147,10 @@ def _ref(item):
     return sha256(f"{item['id']}:{item['version']}".encode()).hexdigest()[:12]
 
 
+def _charges(visit):
+    return [dict(service=i["service"], cents=i.get("cents")) for i in visit["items"]]
+
+
 def _clock(value):
     return f"{value // 60:02}:{value % 60:02}"
 
@@ -428,9 +432,7 @@ class _Calendar(CaptureTurn):
                 proof["replaced_slot"] = receipt["replaced_slot"]
             # super().proof already required this exact owner and version.
             visit = next(v for v in self.view["visits"] if v["id"] == receipt["id"])
-            proof["charges"] = [
-                dict(service=i["service"], cents=i.get("cents")) for i in visit["items"]
-            ]
+            proof["charges"] = _charges(visit)
         return proof
 
     def valid(self, state):
@@ -625,7 +627,11 @@ class _Calendar(CaptureTurn):
         if request.op == "list":
             if request.subject != "self":
                 return dict(kind="restricted")
-            proof = dict(kind="list", visits=self.visits())
+            proof = dict(
+                kind="list",
+                visits=self.visits(),
+                visit_charges={_ref(v): _charges(v) for v in self.future},
+            )
             # Reading existing visits is not a new availability search.
             available = self.available(self.delivered())
             if available:

@@ -309,6 +309,10 @@ def currency_amounts(text):
 _DIGITS = re.compile(r"\d+")
 _MONTH_NUMBER = r"(?:0[1-9]|1[0-2])"
 _DAY_NUMBER = r"(?:0?[1-9]|[12]\d|3[01])"
+_HOUR_WORDS = "|".join(word for word, value in _VALUES.items() if 1 <= value <= 12)
+_HALF_DAY = re.compile(
+    rf"\b(0?[1-9]|1[0-2]|{_HOUR_WORDS})\s+da\s+(?:manha|tarde|noite|madrugada)\b"
+)
 _MONTH_NAME = (
     r"(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)"
 )
@@ -321,7 +325,7 @@ _CALENDAR = re.compile(
 
 def _calendar_numbers(text):
     """Identify exact numeric spans, never unrelated occurrences of the same value."""
-    return {
+    return {literal.span(1) for literal in _HALF_DAY.finditer(text)} | {
         number.span()
         for pattern in (_CLOCK, _CALENDAR)
         for literal in pattern.finditer(text)

@@ -5,6 +5,7 @@ from collections import Counter
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from itertools import pairwise
 from time import monotonic
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -513,6 +514,14 @@ def wire(name, model, guide, data, turns=()):
         if any("move_visits" in o for o in options):
             visible = [{k: v for k, v in o.items() if k != "move_visits"} for o in options]
             data = dict(data, result=dict(data["result"], options=visible))
+        if margins := slot_proof.deadline_margins(data["result"]):
+            data = dict(data, result=dict(data["result"], minutes_to_deadline=margins))
+            guide += """
+result.minutes_to_deadline mostra quantos minutos sobram em cada opção até
+o limite de saída. Zero termina no limite. Confira pela fala se precisa
+terminar antes ou se pode terminar em cima da hora. Priorize opções que
+atendem ao pedido e apresente só o necessário para escolher. Uma chegada
+inviável pode ser explicada sem repetir a hora. Se citar horas use algarismos."""
         if days := slot_proof.weekdays(options):
             data = dict(data, clock=dict(data.get("clock") or {}, offer_days=days))
             guide += "\nConfira o dia de cada vaga em clock.offer_days, inclusive na fala final."
@@ -568,13 +577,26 @@ Compare com o DESTINO oferecido. Autorizar a transferência da visita atual
 para essa exata opção é accepts, com change_quote null. A data de origem
 identifica a visita. Só há changes se ela mudar a proposta de destino."""
     if (data.get("capabilities") or {}).get("can_ask_reception"):
-        guide += """
-Se falta informação, ofereça uma saída concreta pela recepção quando útil.
-Para pedir à equipe um esclarecimento sem serviço identificado, inclusive
-sobre política ou item fora da lista, use consultation com service null.
-Só abra tarefa a pedido ou aceite atual. Resuma em value, sem dados pessoais, a dúvida
-e restrições de contato. Não confunda preferência pelo chat com recusa de todo
-contato. A tarefa não promete retorno nem autoriza ligação ou reserva."""
+        if name == "reading52":
+            guide += """
+Se falta informação, diferencie pedir uma resposta de pedir encaminhamento.
+Pode oferecer consultar a recepção, sem prometer ou fazer isso por iniciativa
+própria. Só abra tarefa a pedido ou aceite atual. Em dúvidas sobre política
+ou item fora da lista, use consultation com service null. Resuma em value,
+sem dados pessoais, a dúvida e restrições de contato. Preferir este chat não
+implica recusa de todo contato. A tarefa não promete retorno nem autoriza
+ligação ou reserva. Só ofereça contatos que constem das fontes publicadas."""
+        elif not (
+            data.get("consultation")
+            or data.get("pending_consultation")
+            or data.get("human_decision")
+            or data.get("callback")
+        ):
+            guide += """
+Não foi aberta consulta à recepção neste turno. A possibilidade de perguntar
+à equipe não autoriza prometer encaminhamento ou resposta. Se for útil e a
+cliente não recusou, cabe perguntar se quer essa ajuda. Só ofereça contatos
+que constem das fontes publicadas."""
     if (data.get("capabilities") or {}).get("technical_review_scope") == "published_service":
         guide += """
 A consulta técnica à equipe só funciona para um serviço identificado no catálogo
@@ -760,6 +782,10 @@ groups. Não renova a proposta, inclui novos itens nem autoriza operação."""
         guide += """
 unpriced_groups não têm total autorizado. Cada entrada de prices identifica
 as parcelas que puderam ser calculadas de forma independente."""
+    if (data.get("result") or {}).get("kind") == "list":
+        guide += """
+Em prices, visit vincula o total àquela visita de result.visits.
+Só esse cálculo comprova o valor da reserva. O catálogo por si só não o comprova."""
     if data.get("field_unverified"):
         guide += """
 field_unverified é uma recusa do valor desta entrada. O campo continua gravável.
@@ -1248,11 +1274,12 @@ confira como search_result com result. Não é uma oferta de horário."""
     if name == "reading52":
         # One identity on the wire. Only a visible customer utterance may be cited.
         schema["properties"]["introduction"].pop("default", None)
-        if len(turns) > 1 and turns[-2].get("role") == "user":
+        if any(a["role"] == b["role"] == "user" for a, b in pairwise(turns)):
             payload["instructions"] += """
-Nas mensagens consecutivas, customer é apenas a última. Se a titular se
-apresentou em outra mensagem do pedido, indique esse hN em value_source
-e em refs. Confira até o fim quem está falando e a quem o pedido se refere."""
+Só a última mensagem é customer. Cada mensagem anterior ocupa um hN na
+ordem de timeline, mesmo sem resposta entre elas. Se faltar o nome na ficha,
+cite em value_source e refs a fala que contém a apresentação completa da titular.
+Confira até o fim quem está falando e a quem o pedido se refere."""
         sources = [
             key
             for key, turn in zip(data.get("timeline", {}), turns, strict=False)
@@ -1360,7 +1387,8 @@ Uma chave de baskets identifica a composição já entregue para retomar um cál
         payload["instructions"] += """
 message e arrival_text são duas respostas completas e independentes à cliente.
 Cada uma preserva as informações solicitadas. Não repita a mesma chegada.
-No texto alternativo arrival_text escreva tudo, menos as horas. A Agenda
+arrival_text é uma opção breve e independente, sem nenhuma hora em palavras
+ou algarismos. Se houver prazo, diga se dá tempo sem repeti-lo. A Agenda
 insere só números. Em detail use "arrivals" para a chegada entre before e
 after. Só se ela pedir a hora de cada serviço de uma mesma visita, use uma
 lista com o texto entre cada par de horários. Inclua você os serviços.
@@ -1779,14 +1807,22 @@ def calculate(groups, facts):
 
 def transfer_price(proof, facts):
     """A moved appointment retains its own charges, never assume today's tariff."""
-    charges = proof.get("charges")
-    if proof.get("kind") != "receipt" or proof.get("completed") != "reschedule" or not charges:
+    if proof.get("kind") != "receipt" or proof.get("completed") != "reschedule":
+        return []
+    return _charge_price(proof.get("charges"), facts)
+
+
+def _charge_price(charges, facts):
+    """Reconcile each recorded amount with its own published service, before adding."""
+    if not charges:
         return []
     ids = [item["service"] for item in charges]
     for item in charges:
-        rate = facts.get("service:" + item["service"], {}).get("price", {})
+        service = facts.get("service:" + item["service"], {})
+        rate = service.get("price") or {}
         if (
-            rate.get("kind") != "fixed"
+            service.get("personal")
+            or rate.get("kind") != "fixed"
             or type(item.get("cents")) is not int
             or rate.get("cents") != item["cents"]
         ):
@@ -1794,6 +1830,32 @@ def transfer_price(proof, facts):
     with suppress(ValueError):
         return calculate([ids], facts)
     return []
+
+
+def _listed_services(proof):
+    return {
+        "service:" + stage["id"].split(":")[0]
+        for visit in proof.get("visits", [])
+        for stage in visit.get("stages", [])
+        if stage.get("id")
+    }
+
+
+def _list_prices(proof, facts, requested):
+    """Bind full baskets to current, owner-scoped visits, never to past speech."""
+    booked = _listed_services(proof)
+    prices = [g for g in requested if not components([g]) & booked]
+    for visit in proof["visits"]:
+        key = visit.get("id")
+        charges = proof.get("visit_charges", {}).get(key)
+        if (
+            key
+            and charges
+            and visit.get("status") in {"booked", "pending", "confirmed"}
+            and [c["service"] for c in charges] == [s.get("id") for s in visit["stages"]]
+        ):
+            prices.extend(dict(group, visit=key) for group in _charge_price(charges, facts))
+    return prices
 
 
 def visible_estimates(receipts, stamps, history):
@@ -2066,7 +2128,7 @@ def price_proof(vote, context, prices, actual):
         ):
             continue
         # A separately cited unit can be an alternative to the full basket.
-        # Never split a variant, quantity, historical or personal price.
+        # Never split a variant, quantity, booking, historical or personal price.
         if key in primary and not (
             item["price"]["kind"] == "fixed"
             and item.get("status", "active") == "active"
@@ -2074,6 +2136,7 @@ def price_proof(vote, context, prices, actual):
             and any(
                 len(group["parts"]) > 1
                 and "historical_reference" not in group
+                and "visit" not in group
                 and part["service"] == key
                 and part["id"] == item["id"]
                 and part["qty"] == 1
@@ -2197,15 +2260,24 @@ def _single_quoted_total(vote, prices, calculated):
     return None
 
 
-def _cited_ceiling(bound, vote, evidence):
-    """A single comparison already carries a typed, independently cited source.
+def _cited_ceiling(bound, vote, evidence, prices):
+    """A typed comparison can carry its own independently cited source.
 
     Without a separate customer_amount claim, require a literal BRL amount
-    in the customer's own words. Never promote an unmarked number to money.
+    in the customer's own words. A difference must refer to that same total.
     """
     key = bound.reference
-    if key not in vote.get("references", ()) or len(bound.roles) != 1:
+    if key not in vote.get("references", ()):
         return False
+    if len(bound.roles) > 1:
+        calculated = evidence.get("calculations", [])
+        index = _single_quoted_total(vote, prices, calculated)
+        if (
+            index is None
+            or sum(r in {"balance", "shortfall"} for r in bound.roles) != 1
+            or (bound.basis != [index] and not (bound.basis is None and len(calculated) == 1))
+        ):
+            return False
     source = evidence.get(key)
     if key != "customer":
         if not isinstance(source, dict) or source.get("role") != "user":
@@ -2232,6 +2304,12 @@ def price_error(proposal, prices, refs, vote, evidence):
         return "Confira a origem da comparação."
     if actual is None:
         return "Valor monetário não verificável."
+    result = evidence.get("result") or {}
+    if result.get("kind") == "list" and prices:
+        # A direct catalogue citation cannot fill in a missing booking charge.
+        booked = _listed_services(result)
+        if any(not g.get("visit") and components([g]) & booked for g in prices):
+            return "Confira o valor registrado para essa visita."
     if (
         prices
         and "prices" not in refs
@@ -2250,7 +2328,7 @@ def price_error(proposal, prices, refs, vote, evidence):
         }
         comparison = {"price_within", "price_over"}.intersection(bound.roles)
         if comparison and not (
-            "prices" in sources and (personal or _cited_ceiling(bound, vote, evidence))
+            "prices" in sources and (personal or _cited_ceiling(bound, vote, evidence, prices))
         ):
             return "Vincule a comparação ao orçamento da cliente e ao total calculado."
         for claim in vote["claims"]:
@@ -2507,8 +2585,10 @@ def removal_candidates(events, context):
     return proposed
 
 
-def _ignore_name_echo(plan, message, refs, pending, tools, linked):
+def _ignore_name_echo(plan, message, refs, agenda, tools):
     """Discard a redundant name without ever selecting a person by name."""
+    pending = agenda.get("unanswered", ())
+    linked = (agenda.get("identity") or {}).get("full_name_on_file")
     if (plan.agenda and plan.agenda.subject != "self") or any(
         e.subject != "self" or e.kind == "introduction" for e in plan.events
     ):
@@ -2527,6 +2607,14 @@ def _ignore_name_echo(plan, message, refs, pending, tools, linked):
         if origin.get("role") != "user" or not crm52.contains_name(origin["content"], name):
             return False
     elif source != "customer" and (source not in pending or source not in plan.refs):
+        return False
+    if query_only and any(
+        (source == "customer" or (key == source and key in plan.refs))
+        and crm52.contains_name(refs[key]["content"], name)
+        for key in _slot_name_sources(plan, refs, agenda)
+    ):
+        # Before the first delivery there may be no unanswered ledger entry.
+        # The current request still needs the ordinary independent identity vote.
         return False
     if crm52.contains_name(message, name) or any(
         crm52.contains_name(refs[key]["content"], name) for key in pending
@@ -2581,7 +2669,6 @@ def _slot_name_sources(plan, refs, agenda):
         and job.subject == "self"
         and not (job.visit or job.offer or job.name or job.consent)
         and (agenda.get("identity") or {}).get("full_name_on_file") is False
-        and plan.introduction.value_source == "customer"
         and "customer" in plan.refs
         and all(
             e.subject == "self"
@@ -2597,7 +2684,47 @@ def _slot_name_sources(plan, refs, agenda):
         yield key
 
 
-def bind_introduction(plan, message, refs, agenda):
+def _booking_name_sources(plan, refs, context):
+    """Limit index repair to the active request immediately before a shown offer."""
+    job = getattr(plan, "agenda", None)
+    agenda = context.get("agenda") or {}
+    source = plan.introduction.value_source
+    if not (
+        job
+        and job.op == "book"
+        and job.subject == "self"
+        and plan.quote_subject == "self"
+        and job.consent == "customer"
+        and job.condition is None
+        and job.visit is None
+        and job.name is None
+        and job.offer in agenda.get("last_shown", ())
+        and (agenda.get("identity") or {}).get("full_name_on_file") is False
+        and not agenda.get("unanswered")
+        and not context.get("history_incomplete")
+        and {"customer", source} <= set(plan.refs)
+        and all(
+            e.subject == "self" and e.kind in {"choose", "query", "interest"} for e in plan.events
+        )
+    ):
+        return ()
+    offers = [o for o in agenda.get("offers", ()) if o.get("id") == job.offer]
+    if len(offers) != 1 or offers[0].get("subject") != "self" or offers[0].get("action") != "book":
+        return ()
+    previous = iter(reversed(refs))
+    if refs.get(next(previous, None), {}).get("role") != "assistant":
+        return ()
+    group = set()
+    for key in previous:
+        if refs[key]["role"] != "user":
+            break
+        group.add(key)
+    if source not in group or not group.issubset(context["active_refs"]):
+        return ()
+    return group
+
+
+def bind_introduction(plan, message, refs, context):
     """Project the author's single self-declaration to both existing consumers."""
     selected = plan.introduction
     if selected is None:
@@ -2610,11 +2737,13 @@ def bind_introduction(plan, message, refs, agenda):
     ) or (
         source.get("role") == "user" and not crm52.contains_name(source["content"], selected.value)
     ):
-        # Correct a mistaken message index, never the name itself. For an
-        # initial public search only, check consecutive user messages too.
-        # Keep the original timestamp and require both identity reviews.
+        # Correct only a mistaken message index. Preserve the author's name,
+        # original timestamp, independent identity review and current consent.
         candidates = set(plan.refs)
-        candidates.update(_slot_name_sources(plan, refs, agenda))
+        if selected.value_source == "customer":
+            candidates.update(_slot_name_sources(plan, refs, context.get("agenda") or {}))
+        elif not crm52.contains_name(message, selected.value):
+            candidates.update(_booking_name_sources(plan, refs, context))
         origins = [
             key
             for key in candidates
@@ -3019,20 +3148,13 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
         if (
             tools
             and plan.introduction
-            and _ignore_name_echo(
-                plan,
-                message,
-                refs,
-                context["agenda"].get("unanswered", ()),
-                tools,
-                row.get("identity_on_file"),
-            )
+            and _ignore_name_echo(plan, message, refs, context["agenda"], tools)
         ):
             # A redundant echo is not a declaration. Never refresh identity from history.
             echo_name = plan.introduction.value
             plan.introduction = None
             row["identity_echo_ignored"] = True
-        bind_introduction(plan, message, refs, context.get("agenda") or {})
+        bind_introduction(plan, message, refs, context)
         if plan.introduction:
             row["identity_source"] = (
                 "current" if plan.introduction.value_source == "customer" else "history"
@@ -3231,7 +3353,10 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                 raise GenerationFailure("superseded")
             agenda52.bind_identity(proof, plan.events, identity)
             row["evidence"]["agenda_proof"] = proof
-            data["result"] = {k: v for k, v in proof.items() if k != "saved"}
+            data["result"] = {k: v for k, v in proof.items() if k not in {"saved", "visit_charges"}}
+            if job.op == "list" and proof.get("kind") == "list":
+                data["prices"] = prices = _list_prices(proof, context, prices)
+                row["evidence"]["prices"] = prices
             if (
                 not prices
                 and job.op == "slots"
@@ -3497,6 +3622,8 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                     and (data.get("result") or {}).get("kind") == "options"
                 ):
                     data.pop("result", None)
+                    if any("visit" in g for g in prices):
+                        data["prices"] = prices = [g for g in prices if "visit" not in g]
                 data.pop("callback", None)
                 data.pop("intake_change", None)
                 data.pop("identity_reference", None)
@@ -3574,6 +3701,11 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                 and not denied
                 and not issue
             ):
+                cited = context.get("agenda") if "agenda" in used else None
+                if any("visit" in g for g in prices) and ("prices" in used or proven):
+                    # Recheck the owner and versions actually read, even if only
+                    # result and the calculation were cited by the reviewer.
+                    cited = dict(context["agenda"], visits=data["result"]["visits"])
                 if (answer.shown and not tools) or (
                     tools
                     and (data.get("result") or {}).get("kind") != "receipt"
@@ -3581,7 +3713,7 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                         agenda52.carry,
                         tools.current,
                         answer.shown,
-                        context["agenda"] if "agenda" in used else None,
+                        cited,
                         plan.events,
                         (vote["booking_claim"], answer.message)
                         if vote.get("booking_claim")
@@ -3616,7 +3748,9 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                     and not row.get("consultation_only")
                 ):
                     row["evidence"]["prices"] = proven
-                    fresh = [g for g in proven if "historical_reference" not in g]
+                    fresh = [
+                        g for g in proven if "historical_reference" not in g and "visit" not in g
+                    ]
                     if fresh:
                         row["quote"] = _quote_rows(fresh, context)
                         row["quoted_for"] = plan.quote_subject

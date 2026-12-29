@@ -54,6 +54,10 @@ def _ambiguous(message, day):
         not _CLOCK.search(message) and re.search(rf"\bpara as {_CARDINAL}\b", message, re.I)
     ):
         return True
+    return _date_conflict(message, day)
+
+
+def _date_conflict(message, day):
     if not day:
         return False
     expected = date.fromisoformat(day)
@@ -803,6 +807,10 @@ def bind(message, shown, data, *, structured_stages=False):
     if _ambiguous(normalized, slots[0].get("day")) and not (
         fresh and _date_bindings(normalized, slots[0].get("day"), _move_source(slots, data))
     ):
+        # An imprecise time invalidates this draft. It need not veto a separate
+        # clock-free alternative for the same options. Never recover a bad date.
+        if fresh and not _date_conflict(normalized, slots[0].get("day")):
+            return message, _TIME_ERROR
         return message, _DATE_ERROR
     reading = data.get("reading") or {}
     job = reading.get("agenda") or {}
@@ -967,6 +975,22 @@ def bind(message, shown, data, *, structured_stages=False):
         if extra <= Counter(facts.values()):
             return message, _WINDOW_REVIEW
     return message, _TIME_ERROR
+
+
+def deadline_margins(result):
+    """Minutes left at the requested deadline, including zero for an exact finish."""
+    deadline = slot_facts.clock((result.get("search_limits") or {}).get("departure"))
+    if result.get("kind") != "options" or not deadline:
+        return {}
+
+    def minutes(clock):
+        return int(clock[:2]) * 60 + int(clock[3:])
+
+    return {
+        o["id"]: minutes(deadline) - minutes(end)
+        for o in result.get("options", ())
+        if (end := slot_facts.clock(o.get("finish")))
+    }
 
 
 def weekdays(options):
