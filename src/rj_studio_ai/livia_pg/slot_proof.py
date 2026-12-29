@@ -9,7 +9,7 @@ from . import slot_facts
 from .slot_facts import has_marker
 
 _CLOCK = re.compile(
-    r"(?<!\d)(\d{1,2})\s*(?::\s*(\d{2})h?|h(?:oras?|s)?(?:\s*(\d{2})(?:min)?)?)(?!\w)",
+    r"(?<![\d/])(\d{1,2})\s*(?::\s*(\d{2})h?|h(?:oras?|s)?(?:\s*(\d{2})(?:min)?)?)(?!\w)",
     re.I,
 )
 # Other notations are ambiguous in a calendar assertion (12h vs 24h, quantities,
@@ -215,7 +215,7 @@ def _stage_detail(message, times, stages, start):
 
     # A whole label or its unique short form must end at a label boundary.
     # Matching the head anywhere also accepted another variant or added service.
-    def labels_in(part, before_clock):
+    def labels_in(part, before_clock, stage):
         found = set()
         for label, short in aliases.items():
             padded = f" {part} "
@@ -226,6 +226,18 @@ def _stage_detail(message, times, stages, start):
             # Only the label boundary in the authored time statement is checked.
             # A qualifier is part of the name, never evidence for the short form.
             tail = after.split()
+            # Remove only the actual professional attached to this exact
+            # service, not arbitrary words between a label and its time.
+            if before_clock and tail[:1] == ["com"]:
+                if not stage or _words(stage.get("service") or "") != label:
+                    return None
+                staff = _words(stage.get("professional") or "").split()
+                start_name = 2 if tail[1:2] in (["a"], ["o"]) else 1
+                if not staff or tail[start_name : start_name + len(staff)] != staff:
+                    return None
+                tail = tail[start_name + len(staff) :]
+                if tail not in ([], ["às"], ["as"], ["a"], ["à"]):
+                    return None
             if before_clock and tail[:1] == ["e"]:
                 tail = tail[1:]
                 if len(tail) > 1 and tail[0] in {"a", "as"}:
@@ -257,7 +269,10 @@ def _stage_detail(message, times, stages, start):
             found.add(label)
         return found
 
-    mentions = [labels_in(part, i < len(clocks)) for i, part in enumerate(fragments)]
+    mentions = [
+        labels_in(part, i < len(clocks), stages[i] if i < len(stages) else None)
+        for i, part in enumerate(fragments)
+    ]
     expected = [{label} for label in labels]
     if mentions == [*expected, set()] or mentions == [set(), *expected]:
         return True
@@ -451,6 +466,46 @@ def _receipt(last):
     return dict(slot, stages=stages, finish=last.get("finish"), action=last.get("completed"))
 
 
+def _list_times(message, visits):
+    """One explicit arrival per record. Dates can identify records in any order."""
+    markers = list(re.finditer(r"\[\[inicio(?::([1-9]\d?))?\]\]", message))
+    if len(markers) != len(visits) or _times(message) or len(visits) < 2:
+        return message, _TIME_ERROR
+    # Probe with neutral clocks so dates can be checked in their local clauses.
+    pieces = []
+    at = 0
+    for marker in markers:
+        pieces.append(message[at : marker.start()])
+        at = marker.end()
+    pieces.append(message[at:])
+    probe = "00h".join(pieces)
+    if has_marker(probe) or len(_times(probe)) != len(markers):
+        return message, _TIME_ERROR
+    used = set()
+    text = pieces[0]
+    for i, (marker, clause) in enumerate(zip(markers, _clock_clauses(probe), strict=True)):
+        index = marker[1]
+        candidates = [
+            j
+            for j, visit in enumerate(visits)
+            if (not index or int(index) == j + 1)
+            and visit.get("day")
+            and visit.get("stages")
+            and not _ambiguous(clause, visit["day"])
+        ]
+        if len(candidates) != 1 or candidates[0] in used:
+            return message, _TIME_ERROR
+        picked = candidates[0]
+        used.add(picked)
+        at = slot_facts.clock(visits[picked]["stages"][0].get("at"))
+        if not at or confirmation_error(clause.replace("00h", at), visits[picked]):
+            return message, _TIME_ERROR
+        text += slot_facts.hour(at) + pieces[i + 1]
+    if not _matches_visits(normalize("NFKC", text), visits):
+        return message, _TIME_ERROR
+    return text, None
+
+
 def _bind_report(message, shown, result, agenda):
     """An explicit check, a live receipt, or a single visit. Never guess among visits."""
     kind = result.get("kind")
@@ -466,6 +521,8 @@ def _bind_report(message, shown, result, agenda):
             last = None if result else agenda.get("last_operation")
             if last and ("[[anterior]]" in message or last.get("receipt_reported") is False):
                 return bind_confirmation(message, _receipt(last), last)
+            if len(visits) > 1:
+                return _list_times(message, visits)
             if len(visits) == 1:
                 return bind_confirmation(message, visits[0])
             if last and not visits:
@@ -629,7 +686,17 @@ def bind(message, shown, data, *, structured_stages=False):
     # the same notation as an arrival. The auditor must explain every one.
     if fresh and len(times) > len(starts) and all(t in times for t in starts):
         extra = Counter(times) - Counter(starts)
-        if extra <= Counter(_endpoints(slots, starts, limits).values()):
+        facts = _endpoints(slots, starts, limits)
+        if len(slots) == 1:
+            original = _original(slots[0], None, (data.get("agenda") or {}).get("visits", ()))
+            facts["previous"] = original.get("start")
+        if not facts.get("limit"):
+            possible = _limits(data, slots)
+            if len(possible) == 1:
+                facts["limit"] = next(iter(possible))
+            elif len(set(extra).intersection(possible)) == 1:
+                facts["limit"] = next(iter(set(extra).intersection(possible)))
+        if extra <= Counter(facts.values()):
             return message, _WINDOW_REVIEW
     return message, _TIME_ERROR
 
@@ -679,6 +746,25 @@ def _endpoints(slots, starts, limits):
     return endpoints
 
 
+def _limits(evidence, slots):
+    """A user clock is only a candidate. It still needs an independent role and citation."""
+    if not slots or not all(slot_facts.clock(s.get("finish")) for s in slots):
+        return {}
+    latest = max(s["finish"] for s in slots)
+    sources = {}
+    for key, value in evidence.items():
+        if key == "customer" and isinstance(value, str):
+            text = value
+        elif re.fullmatch(r"h\d+", key) and isinstance(value, dict) and value.get("role") == "user":
+            text = value.get("content") or ""
+        else:
+            continue
+        for t in review_clocks(text):
+            if slot_facts.clock(t) and t >= latest:
+                sources.setdefault(t, set()).add(key)
+    return sources
+
+
 def review_offer(error, vote, evidence):
     """Verify the reviewer's semantic labels against facts from the selected results."""
     dates = move_labels(evidence)
@@ -708,8 +794,20 @@ def review_offer(error, vote, evidence):
     slots = [pool[k] for k in shown]
     starts = [s.get("arrival") or s["stages"][0]["at"] for s in slots]
     endpoints = _endpoints(slots, starts, result.get("search_limits") or {})
+    references = set(vote.get("references") or [])
+    if not endpoints.get("limit") and roles.count("limit") == 1:
+        t = clocks[roles.index("limit")]
+        if _limits(evidence, slots).get(t, set()) & references:
+            endpoints["limit"] = t
+    old = _original(slots[0], None, (evidence.get("agenda") or {}).get("visits", ()))
+    if len(slots) == 1 and old and "agenda" in references:
+        endpoints["previous"] = old["start"]
     arrivals = []
     for t, role, clause in zip(clocks, roles, _clock_clauses(text), strict=True):
+        if role == "previous" and (not old or _ambiguous(clause, old["day"])):
+            return error
+        if dates and role == "arrival" and _ambiguous(clause, slots[0].get("day")):
+            return error
         if role == "arrival":
             if not _arrival_scope(clause, slots[0]["stages"]):
                 return error
@@ -822,7 +920,9 @@ def report_error(message, vote, evidence):
             return None
         return confirmation_error(message, visits[0], authored=authored)
     if authored and has_marker(authored):
-        return _TIME_ERROR
+        bound, error = _list_times(authored, visits)
+        if error or bound != message:
+            return _TIME_ERROR
     if visits and not _matches_visits(normalize("NFKC", message), visits):
         return _TIME_ERROR
     return None

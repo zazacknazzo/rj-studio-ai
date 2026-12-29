@@ -145,7 +145,9 @@ class Verdict(Record):
     cancel_scope: dict | None = None
     partial_notice: bool | None = None
     visit_review: dict[str, str | None] | None = None
-    clock_roles: list[Literal["arrival", "departure", "limit", "duration", "other"]] | None = None
+    clock_roles: (
+        list[Literal["arrival", "departure", "limit", "duration", "previous", "other"]] | None
+    ) = None
     date_roles: list[Literal["current", "destination"]] | None = None
     status_question: Literal["ask_cancel", "ask_confirm", "reported", "other"] | None = None
     decisions: dict[str, Decision] | None = None
@@ -525,6 +527,20 @@ Apenas a titular pode agendar para si. Para terceiros é possível pesquisar
 horários, sem oferecer reserva nem intermediação pela equipe. A própria
 pessoa pode entrar em contato. Não há repasse de operações de agenda.
 arrival identifica a visita. Cada etapa tem seu próprio início em stages."""
+    if name == "reading52" and (data.get("capabilities") or {}).get("agenda") == "internal":
+        guide += """
+Consulte visitas por list e vagas por slots sem exigir nome. O nome só é
+necessário para fechar. Quando a cliente pedir que confira, consulte agora.
+Reaplique limites vigentes dos turnos anteriores, inclusive em outra composição.
+Se ela autorizou e a opção segue válida, a confirmação chega depois da gravação.
+Comunique o que ficou marcado, em vez de anunciar que ainda vai marcar."""
+    if name in ("reading52", "answer52"):
+        source = data.get("result") or data.get("agenda") or {}
+        if len(source.get("visits") or []) > 1:
+            guide += """
+Em visitas diferentes identifique o dia de cada uma. Pode usar [[inicio:1]],
+[[inicio:2]] para a chegada da respectiva visita na ordem de visits.
+Os horários digitados diretamente também são aceitos."""
     if name == "reading52" and (data.get("agenda") or {}).get("visits"):
         guide += """
 Para encaixar algo depois da visita, pesquise só o serviço adicional em slots
@@ -614,7 +630,8 @@ específica para que a Lívia possa executá-la. Não anuncie a conclusão."""
         guide += """
 A busca mostra uma amostra. exact informa se encontrou a chegada solicitada
 em requested_start. A primeira alternativa não comprova a primeira vaga
-do dia. Não conclua que não há horários anteriores ou posteriores à amostra."""
+do dia. Não garanta que seja a última ou a mais próxima entre todas as vagas.
+Seja direta sobre o que encontrou, sem ressalvas internas à cliente."""
     if (data.get("result") or {}).get("search_limits"):
         guide += """
 search_limits restringe o resultado. Uma busca com earliest não verificou
@@ -640,8 +657,10 @@ A nova busca veio vazia. Responda à condição nova sem voltar a apresentar
 o horário anterior. A busca não comprovou um novo encaixe."""
         else:
             guide += """
-Apresente o dia e os inícios disponíveis naturalmente, sem transformar
-opções pontuais em intervalo livre."""
+Apresente o dia e os inícios disponíveis naturalmente. Quando fizer diferença
+para decidir, dê a ordem dos serviços e com quem será o atendimento.
+Só informe a saída quando perguntada. Se ela só quer saber se dá tempo,
+diga se cabe ou se fica justo. Não transforme vagas em intervalo livre."""
         guide += """
 A consulta não reserva. Se a vaga que ela quer
 só apareceu agora, proponha esse encaixe para aceite. O resultado de uma
@@ -681,7 +700,9 @@ consultation registra uma pergunta na fila interna. receipt_by_staff informa
 se existe prova de recebimento por alguém.
 O registro sozinho não comprova entrega a uma profissional, execução nem retorno.
 Conte o que fez pela cliente e, se útil, como ela pode acompanhar pelo chat.
-Uma limitação interna é um limite do que afirmar, não um aviso a recitar."""
+Se pediu uma pessoa, explique de modo simples que a dúvida já ficou com a
+recepção e que a equipe pode continuar por aqui. Preserve o contexto para ela
+não ter que recomeçar. Não sugira que repita o contato nem prometa retorno."""
     if name == "answer52" and (data.get("human_decision") or {}).get("status") == "answered":
         guide += """
 human_decision é a resposta da equipe para este pedido.
@@ -749,7 +770,7 @@ fala da visita vigente (current) ou da proposta de troca (destination)."""
                 "type": "array",
                 "items": {
                     "type": "string",
-                    "enum": ["arrival", "departure", "limit", "duration", "other"],
+                    "enum": ["arrival", "departure", "limit", "duration", "previous", "other"],
                 },
                 "minItems": len(clocks),
                 "maxItems": len(clocks),
@@ -757,7 +778,9 @@ fala da visita vigente (current) ou da proposta de troca (destination)."""
             payload["instructions"] += """
 Em clock_roles classifique cada item de clock_labels na ordem, inclusive duração.
 arrival é início, departure o término previsto, duration a duração, limit o prazo
-da cliente, mesmo que coincida com a saída. other é outro uso.
+da cliente, mesmo que coincida com a saída. Ao usar um prazo já dito cite a
+fala da cliente em references. Em troca, previous é o horário original (cite
+agenda) e arrival a chegada proposta. other é outro uso.
 Vete horários trocados, saída não pedida ou dados sem prova."""
         else:
             schema["properties"].pop("clock_roles")
@@ -1175,6 +1198,8 @@ confira como search_result com result. Não é uma oferta de horário."""
 clock.next_weekday dá a ocorrência futura mais próxima de cada dia da semana.
 Copie day e weekday desse par quando a conversa não situa o pedido noutra semana.
 Na dúvida, esclareça a data antes de qualquer compromisso.
+Em list e slots não recupere nome do histórico para consultar. Use introduction
+apenas se a própria titular se apresentar neste turno.
 """
             agenda = data.get("agenda") or {}
             if agenda.get("visits"):
@@ -2059,12 +2084,26 @@ def price_error(proposal, prices, refs, vote, evidence):
                 return "Confira a fala da cliente e a função de cada quantia pessoal."
             if claim["category"] == "price" and not PRICE_ROLES.intersection(bound.roles):
                 return "O limite e o saldo da cliente não comprovam um preço."
-        # A redundant envelope around independently attested commercial prices
-        # is not evidence of a customer's limit. Never use its amount or source.
+        # A price-only annotation may echo an earlier ceiling even though
+        # the reply only quotes a new total. It proves no personal claim.
         if not personal and actual and bound.roles == ["price"] * len(actual):
+            amounts_by_turn = {
+                key: values for key in evidence if (values := customer_amounts(evidence, key))
+            }
+            if amounts_by_turn and "customer" not in amounts_by_turn:
+                latest = max(amounts_by_turn, key=lambda key: int(key[1:]))
+                if (
+                    bound.basis is None
+                    and bound.reference in {"customer", latest}
+                    and amounts_by_turn[latest] == {limit}
+                    and "prices" in sources
+                    and _single_quoted_total(vote, prices, calculated) is not None
+                    and actual == [prices[0]["total_cents"]]
+                ):
+                    return
             if (
                 bound.basis is None
-                and not any(customer_amounts(evidence, key) for key in evidence)
+                and not amounts_by_turn
                 and all(
                     ("prices" in sources and group in calculated)
                     or _published_unit(group, sources, evidence)
@@ -2291,20 +2330,39 @@ def removal_candidates(events, context):
     return proposed
 
 
-def _echo_from_history(plan, message, refs, pending):
-    """An interrupted input belongs to this turn, never to the proof of an echo."""
+def _ignore_name_echo(plan, message, refs, pending, tools, linked):
+    """Discard a redundant name without ever selecting a person by name."""
+    if (plan.agenda and plan.agenda.subject != "self") or any(
+        e.subject != "self" or e.kind == "introduction" for e in plan.events
+    ):
+        return False
+    query_only = (
+        plan.agenda
+        and plan.agenda.op in {"list", "slots"}
+        and all(e.kind == "query" for e in plan.events)
+    )
+    if not query_only and not linked:
+        return False
     name = plan.introduction.value
     source = plan.introduction.value_source
-    if source != "customer" and (source not in pending or source not in plan.refs):
+    if query_only and source != "customer":
+        origin = refs.get(source, {})
+        if origin.get("role") != "user" or not crm52.contains_name(origin["content"], name):
+            return False
+    elif source != "customer" and (source not in pending or source not in plan.refs):
         return False
     if crm52.contains_name(message, name) or any(
         crm52.contains_name(refs[key]["content"], name) for key in pending
     ):
         return False  # A literal declaration still needs its normal origin and vote.
-    return any(
+    if not any(
         key not in pending and turn["role"] == "user" and crm52.contains_name(turn["content"], name)
         for key, turn in refs.items()
-    )
+    ):
+        return False
+    # A pure query uses only the calendar already scoped to this conversation.
+    # All other plans still require private corroboration of the linked name.
+    return query_only or tools.run(agenda52.matches_linked_customer, name)
 
 
 def _verified_echo(name, vote, data):
@@ -2722,11 +2780,14 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         if (
             tools
             and plan.introduction
-            and row.get("identity_on_file")
-            and (not plan.agenda or plan.agenda.subject == "self")
-            and all(e.subject == "self" and e.kind != "introduction" for e in plan.events)
-            and _echo_from_history(plan, message, refs, context["agenda"].get("unanswered", ()))
-            and tools.run(agenda52.matches_linked_customer, plan.introduction.value)
+            and _ignore_name_echo(
+                plan,
+                message,
+                refs,
+                context["agenda"].get("unanswered", ()),
+                tools,
+                row.get("identity_on_file"),
+            )
         ):
             # A redundant echo is not a declaration. Never refresh identity from history.
             echo_name = plan.introduction.value
@@ -2969,7 +3030,9 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                     visits=context["agenda"].get("visits", ()) if selected else (),
                 )
             elif not planning:
-                answer.message, offer_error = slot_proof.bind(answer.message, answer.shown, data)
+                answer.message, offer_error = slot_proof.bind(
+                    answer.message, answer.shown, dict(data, **refs, customer=message)
+                )
                 if alternative and offer_error:
                     replacement = slot_proof.alternative(
                         alternative, answer.shown, data, offer_error
