@@ -46,9 +46,9 @@ def test_only_offers_from_this_query_can_be_selected():
 @pytest.mark.parametrize(
     "quoted,excerpt,attributed",
     [
-        ([0], "sessenta e três", True),
+        (["1xiris=6300"], "sessenta e três", True),
         ([], "sessenta e três", False),
-        ([0], "preço do catálogo", False),
+        (["1xiris=6300"], "preço do catálogo", False),
     ],
 )
 def test_only_independent_price_evidence_feeds_crm(quoted, excerpt, attributed):
@@ -57,11 +57,34 @@ def test_only_independent_price_evidence_feeds_crm(quoted, excerpt, attributed):
         PLAN | dict(groups=[["iris"]], quote_subject="self"),
         vote("customer"),
         repair=answer(text) | dict(quoted=quoted),
-        again=OK | dict(quotes=[dict(index=0, cents=6300, excerpt=excerpt)]),
+        again=OK | dict(quotes=[dict(ref="1xiris=6300", cents=6300, excerpt=excerpt)]),
     )
     assert row["final"] == row["original"] == text
     assert "quoted" not in data(calls["reaudit"])["proposal"]
     assert bool(row.get("quote")) is attributed
+
+
+def test_comparison_keeps_composition_independent_of_word_order():
+    text = "O design sai por 63 reais e a coloração por 137, uma diferença de 74."
+    first, second = "1xiris=6300", "1xverb=13700"
+    row, calls = run(
+        PLAN | dict(groups=[["verb"], ["iris"]], quote_subject="self"),
+        vote("customer"),
+        repair=answer(text) | dict(quoted=[second, first]),
+        again=OK
+        | dict(
+            quotes=[
+                dict(ref=first, cents=6300, excerpt="63 reais"),
+                dict(ref=second, cents=13700, excerpt="137"),
+            ]
+        ),
+    )
+    assert row["final"] == text
+    assert [item["total"] for item in row["quote"]] == [6300, 13700]
+    assert fields(calls["correction"])["quoted"]["items"]["enum"] == [second, first]
+    quote = calls["reaudit"]["text"]["format"]["schema"]["$defs"]["Quotation"]
+    assert quote["properties"]["ref"]["enum"] == [second, first]
+    assert [p["ref"] for p in data(calls["reaudit"])["prices"]] == [second, first]
 
 
 class Lost:

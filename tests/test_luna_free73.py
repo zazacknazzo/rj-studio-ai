@@ -38,7 +38,7 @@ def test_original_is_the_only_reply():
     [
         dict(approved=False, issue="inconsistente"),
         dict(reported="book"),
-        dict(quotes=[dict(index=0, cents=100)]),
+        dict(quotes=[dict(ref="absent", cents=100)]),
     ],
 )
 def test_no_second_chance_or_substitute(changes):
