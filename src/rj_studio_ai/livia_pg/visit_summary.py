@@ -50,6 +50,17 @@ def _catalog(data, pair):
     for visit in pair:
         for stage in visit["stages"]:
             labels.setdefault(_plain(stage["service"]), set()).add("service:" + stage["id"])
+    # The customer can refer to a published service by its short name.
+    # Keep the longest match and never collapse different catalogue entries.
+    customer = _plain(data.get("customer") or "")
+    for name, keys in list(labels.items()):
+        head, sep, _ = name.partition(" ")
+        if sep and len(head) >= 3 and re.search(r"\b" + re.escape(head) + r"\b", customer):
+            matches = set().union(
+                *(ids for label, ids in labels.items() if label.split()[0] == head)
+            )
+            if matches == keys and len(keys) == 1 and next(iter(keys)).count(":") == 1:
+                labels[head] = keys
     return [dict(name=name, id=key) for name, keys in labels.items() for key in keys]
 
 
@@ -169,7 +180,7 @@ def matches(clauses, data, option):
         if not visible(
             clause,
             agenda["today"],
-            " + ".join(s["service"] for s in stages),
+            " + ".join(hit[0] for hit, _ in items),
             [_slot(visit)],
             clarification=visit is current,
         ):

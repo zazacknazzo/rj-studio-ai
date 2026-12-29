@@ -912,6 +912,21 @@ def _missed_start(data, slots):
     return start
 
 
+def _common_duration(message, slots, roles, vote):
+    """Cross-check duration against each offered service and its independent citation."""
+    stage = slots[0]["stages"][0]
+    if not any(
+        c["category"] == "fact" and "service:" + stage["id"] in c["references"]
+        for c in vote.get("claims", ())
+    ):
+        return False
+    # An alternative connector must separate arrivals, never turn the
+    # duration into a selectable time.
+    clock = list(_CLOCK.finditer(message))
+    outside = message[: clock[1].start()] if roles[0] == "duration" else message[clock[-2].end() :]
+    return "ou" not in _words(outside).split()
+
+
 def _separate_request(message, starts, data, slots):
     """Remove only proven context, retaining the exact ordered offer."""
     times = _times(message)
@@ -943,7 +958,27 @@ def _separate_request(message, starts, data, slots):
             if _ambiguous(list(_clock_clauses(message))[i], old["day"]):
                 return None
             roles[i] = "previous"
-    if "unmatched" not in roles and not (len(starts) > 1 and "previous" in roles):
+    # One catalogue duration can be stated once across a list of
+    # alternatives. Each option must independently have that duration.
+    durations = {
+        _elapsed(slot_facts.clock(s.get("arrival")), slot_facts.clock(s.get("finish")))
+        for s in slots
+        if len(s.get("stages", ())) == 1
+    }
+    if (
+        (len(starts) > 1 or "unmatched" in roles)
+        and len(durations) == 1
+        and all(len(s.get("stages", ())) == 1 for s in slots)
+        and (duration := next(iter(durations)))
+        and duration not in starts
+        and times.count(duration) == 1
+        and roles[times.index(duration)] == "arrival"
+        and times.index(duration) in (0, len(times) - 1)
+    ):
+        roles[times.index(duration)] = "duration"
+    if not ({"unmatched", "duration"} & set(roles)) and not (
+        len(starts) > 1 and "previous" in roles
+    ):
         return None
     if [t for t, role in zip(times, roles, strict=True) if role == "arrival"] == starts:
         return roles
@@ -1527,6 +1562,7 @@ def review_offer(error, vote, evidence):
             roles != _separate_request(text, starts, evidence, slots)
             or ("limit" in roles and not _separate_limit(text, roles, shown, result))
             or ("previous" in roles and "agenda" not in vote.get("references", ()))
+            or ("duration" in roles and not _common_duration(text, slots, roles, vote))
             or (
                 "unmatched" in roles
                 and not any(

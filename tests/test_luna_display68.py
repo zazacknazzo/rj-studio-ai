@@ -155,3 +155,43 @@ def test_internal_calculation_is_not_a_claim_in_a_confirmation():
         schema = payload["text"]["format"]["schema"]
         assert "unverified_money" in schema["required"]
         assert ("price" in schema["$defs"]["Claim"]["properties"]["category"]["enum"]) == priced
+
+
+def test_common_duration_and_unavailable_start_each_require_separate_evidence():
+    from test_luna_missed63 import SCOPE, data, evaluate
+
+    text = "Leva 1h30. Não achei às 13h. Consigo às 15h ou 17h30."
+    vote = dict(
+        SCOPE,
+        clock_roles=["duration", *SCOPE["clock_roles"]],
+        claims=[*SCOPE["claims"], dict(category="fact", references=["service:b"])],
+    )
+    assert not evaluate(data(), vote, text)[2]
+    for wrong in (
+        text.replace("1h30", "1h45"),
+        text.replace("13h", "12h"),
+        text.replace("15h ou", "14h ou"),
+        text.replace("1h30.", "1h30 ou"),
+    ):
+        assert evaluate(data(), vote, wrong)[2]
+    assert evaluate(data(), dict(vote, claims=SCOPE["claims"]), text)[2]
+    assert evaluate(data(), dict(vote, clock_roles=["arrival", *SCOPE["clock_roles"]]), text)[2]
+    altered = data()
+    altered["result"]["options"][0]["finish"] = "16:45"
+    assert evaluate(altered, vote, text)[2]
+
+
+def test_customer_short_form_must_identify_a_single_service():
+    from rj_studio_ai.livia_pg import visit_summary
+    from rj_studio_ai.livia_pg.agenda_catalog import mentions
+
+    facts = {"service:a": {"name": "Penteado longo"}, "customer": "Pode agendar o penteado."}
+
+    def identify(text):
+        (hit,) = mentions(text, visit_summary._catalog(facts, []))
+        return hit[1]
+
+    assert identify("penteado")["id"] == "service:a"
+    facts["service:b"] = {"name": "Penteado curto"}
+    assert not list(mentions("penteado", visit_summary._catalog(facts, [])))
+    assert identify("penteado curto")["id"] == "service:b"
