@@ -3223,6 +3223,7 @@ def converse(
     pending_request,
     zone,
     tools,
+    reply_protocol=None,
 ):
     start = monotonic()
     row = dict(
@@ -3363,6 +3364,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
 
     def ask(stage, name, model, prompt, data, turns=()):
         payload = wire(name, model, prompt, data, turns)
+        if reply_protocol and stage == "generation":
+            payload = reply_protocol.plan_wire(payload)
         if len(json.dumps(payload, ensure_ascii=False).encode()) + 1024 > 32768:
             row["status"] = "context"
             raise GenerationFailure("context_limit")
@@ -3450,7 +3453,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         try:
             raw = ask("generation", "reading52", schema, guide, private, turns)
         except GenerationFailure as error:
-            if not _output_exhausted(error):
+            if reply_protocol or not _output_exhausted(error):
                 raise
             # No partial output, tool authority or private proofs survive. Use
             # the existing plan audit, correction and full final audit, in order.
@@ -3480,6 +3483,10 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
             )
         else:
             envelope = json.loads(raw)
+            if reply_protocol:
+                if "message" in envelope or "shown" in envelope:
+                    raise ValueError("unexpected_draft")
+                envelope.update(message="", shown=[])
         cancel_scope = envelope.pop("cancel_scope", None) if isinstance(envelope, dict) else None
         transfer_conflict = False
         if isinstance(envelope, dict) and _visit_reply(private) and "visit_reply" in envelope:
@@ -3985,6 +3992,9 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                 or not vote["authorized"]
                 or (planning and not vote["approved"])
             )
+            if reply_protocol and (denied or issue or not vote["approved"]):
+                row.update(status="review", effects_denied=True, validation=issue or "plan_veto")
+                break
             if rewriting and (denied or (preserve_summary and not job._reminder)):
                 row.update(
                     status="review", effects_denied=True, validation=issue or "summary_scope"
@@ -4084,8 +4094,8 @@ Deixe shown vazio. Não exponha a revisão.""",
                 data.pop("field_removals", None)
                 issue = "Nenhum efeito autorizado. Responda sem agir. " + (issue or "")
             if planning and write:
-                job._selection = selected
-                if not selected:
+                job._selection = selection if reply_protocol else selected
+                if not selected and not reply_protocol:
                     # A reply dependent on the result still needs room for its receipt.
                     next_wire = wire("answer52", Answer, CONTINUE, dict(data, voice=voice), turns)
                     if len(json.dumps(next_wire, ensure_ascii=False).encode()) + 6000 > 32768:
@@ -4109,8 +4119,9 @@ Deixe shown vazio. Não exponha a revisão.""",
                 data.pop("identity_reference", None)
                 data["result"] = {k: v for k, v in proof.items() if k != "saved"}
                 if proof["kind"] == "receipt":
-                    if selected and (
-                        proof.get("offer") != selected["id"]
+                    expected_choice = selection if reply_protocol else selected
+                    if expected_choice and (
+                        proof.get("offer") != expected_choice["id"]
                         or proof.get("completed") != job.op
                         or not (proof.get("saved") or {}).get("id")
                         or not proof["saved"].get("version")
@@ -4145,6 +4156,23 @@ Deixe shown vazio. Não exponha a revisão.""",
                     # would approve a message with no operation claims.
                     row.update(status="review", handoff=True, validation="identity_review")
                     break
+            if reply_protocol:
+                # The command has had its own authorization. Only now ask for
+                # customer wording. No text validator, rendering or second draft.
+                outcome = reply_protocol.compose(
+                    invoke,
+                    row,
+                    project_delivery(data),
+                    turns,
+                    voice,
+                    context.get("agenda"),
+                    current,
+                )
+                if outcome is None:
+                    break
+                answer, proven = outcome
+                planning = False
+                used = used | {"agenda"}
             if (
                 (not planning or (selected and (data.get("result") or {}).get("kind") == "receipt"))
                 and vote["approved"]
@@ -4166,7 +4194,7 @@ Deixe shown vazio. Não exponha a revisão.""",
                         cited,
                         plan.events,
                         (vote["booking_claim"], answer.message)
-                        if vote.get("booking_claim")
+                        if not reply_protocol and vote.get("booking_claim")
                         else None,
                     )
                 ):
@@ -4174,7 +4202,7 @@ Deixe shown vazio. Não exponha a revisão.""",
                     break
                 row.update(status="approved", final=answer.message, shown=answer.shown)
                 if (data.get("result") or {}).get("kind") == "receipt":
-                    row["receipt_reported"] = any(
+                    row["receipt_reported"] = bool(reply_protocol) or any(
                         c["category"] == "operation"
                         and (
                             _choice_source(audit_data, c["references"])
