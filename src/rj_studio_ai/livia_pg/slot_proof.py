@@ -569,13 +569,14 @@ def bind(message, shown, data, *, structured_stages=False):
                 and body.rstrip().endswith((".", "?", "!"))
             ):
                 return bind(body.rstrip(), shown, data)
-        # Re-run the complete literal check after substituting the *one*
-        # selected arrival. A second typed time has no implied authority.
+        # Expand references first, then apply the complete literal check.
+        # The author can mix inserted endpoints and typed facts. Neither
+        # inserting a valid time nor a matching duration certifies the rest.
         if (
             times
             and len(slots) == 1
             and not partial
-            and slot_facts.references(message) in (["inicio"], ["vaga"])
+            and set(slot_facts.references(message)) <= {"inicio", "vaga", "saida"}
         ):
             rendered = slot_facts.expand(
                 message,
@@ -587,7 +588,12 @@ def bind(message, shown, data, *, structured_stages=False):
                 partial=False,
             )
             if rendered and not has_marker(rendered[0]):
-                return bind(rendered[0], shown, data)
+                visible, inserted = rendered
+                if Counter(review_clocks(visible)) != Counter(times) + Counter(
+                    t for t, _ in inserted
+                ):
+                    return visible, _TIME_ERROR
+                return bind(visible, shown, data)
         first = slots[0]
         named = [
             dict(s, service=s.get("service") or (data.get("service:" + s["id"]) or {}).get("name"))
@@ -730,10 +736,19 @@ def departure_error(authored, vote):
         ):
             return _TIME_ERROR
         return None
-    expected = [
-        "departure" if part == "saida" else "arrival" for part in slot_facts.references(authored)
-    ]
-    if vote.get("clock_roles") != expected:
+    # Only endpoint markers may accompany [[saida]]. The literal check
+    # accounts for the typed clocks. Check the positions of inserted ones.
+    roles = vote.get("clock_roles") or []
+    remaining = authored
+    index = 0
+    for part in slot_facts.references(authored):
+        before, _, remaining = remaining.partition(f"[[{part}]]")
+        index += len(review_clocks(before))
+        expected = "departure" if part == "saida" else "arrival"
+        if index >= len(roles) or roles[index] != expected:
+            return _TIME_ERROR
+        index += 1
+    if index + len(review_clocks(remaining)) != len(roles):
         return "Distinga o início do término solicitado no texto final."
     return None
 

@@ -353,3 +353,29 @@ def test_duration_is_neither_an_opening_nor_a_deadline(hours, roles, ok):
     )
     v = vote("result", claims=[("appointment_slot", "result")], clock_roles=roles)
     assert (slot_proof.review_offer(problem, v, evidence) is None) == ok
+
+
+@pytest.mark.parametrize(
+    "arrival,end",
+    [("[[inicio]]", "[[saida]]"), ("[[vaga]]", "[[saida]]"), ("[[inicio]]", "15h")],
+)
+def test_typed_facts_can_accompany_inserted_endpoints(arrival, end):
+    option = dict(OFFER, finish="15:00", stages=OFFER["stages"][:1])
+    limits = dict(departure="15:30")
+    text = f"Tenho às {arrival}. Leva 1 hora. Sai às {end}, antes das 15h30."
+    visible, problem = search(text, option, limits=limits)
+    assert visible == "Tenho às 14h. Leva 1 hora. Sai às 15h, antes das 15h30."
+    evidence = dict(
+        proposal=dict(message=visible, shown=[option["id"]]),
+        result=dict(kind="options", options=[option], search_limits=limits),
+    )
+    roles = ["arrival", "duration", "departure", "limit"]
+    v = vote("result", claims=[("appointment_slot", "result")], clock_roles=roles)
+    assert not slot_proof.review_offer(problem, v, evidence)
+    assert not slot_proof.departure_error(text, v)
+    wrong = dict(v, clock_roles=["arrival", "duration", "limit", "departure"])
+    assert slot_proof.review_offer(problem, wrong, evidence)
+    if "[[saida]]" in text:
+        assert slot_proof.departure_error(text, wrong)
+    _, changed = search(text.replace("1 hora", "2 horas"), option, limits=limits)
+    assert changed and slot_proof.review_offer(changed, v, evidence)
