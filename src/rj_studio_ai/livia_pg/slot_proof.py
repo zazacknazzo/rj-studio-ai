@@ -1106,6 +1106,26 @@ def _offer_scope(vote, evidence):
     return None
 
 
+def _separate_limit(text, roles, shown, result):
+    """An alternative must connect two actual arrivals, never the customer's limit."""
+    words = _ALTERNATIVES.intersection(_words(text).split())
+    if not words:
+        return True
+    arrivals = ["arrival"] * len(shown)
+    margins = deadline_margins(result)
+    if (
+        len(shown) < 2
+        or roles not in ([*arrivals, "limit"], ["limit", *arrivals])
+        or not all(key in margins and margins[key] >= 0 for key in shown)
+    ):
+        return False
+    clocks = list(_CLOCK.finditer(text))
+    first = roles.index("arrival")
+    last = first + len(shown) - 1
+    outside = text[: clocks[first].start()] + " " + text[clocks[last].end() :]
+    return "ou" not in _words(outside).split()
+
+
 def review_offer(error, vote, evidence):
     """Verify the reviewer's semantic labels against facts from the selected results."""
     if scope_error := _offer_scope(vote, evidence):
@@ -1146,7 +1166,7 @@ def review_offer(error, vote, evidence):
         or not shown
         or not set(shown) <= pool.keys()
         or len(clocks) != len(roles)
-        or (error == _WINDOW_REVIEW and _ALTERNATIVES.intersection(_words(text).split()))
+        or (error == _WINDOW_REVIEW and not _separate_limit(text, roles, shown, result))
         or not any(
             c["category"] in {"availability", "appointment_slot"} and "result" in c["references"]
             for c in vote.get("claims", ())

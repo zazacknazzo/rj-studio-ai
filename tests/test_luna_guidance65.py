@@ -47,3 +47,34 @@ def test_only_the_reader_can_request_a_new_consultation():
         proof_data = dict(facts, consultation=dict(service=None, question="Existe estacionamento?"))
         wire = dialogue.wire(key, model, "", proof_data)
         assert "Não foi aberta consulta" not in wire["instructions"]
+
+
+@pytest.mark.parametrize("prefix", [True, False])
+def test_two_choices_before_the_deadline_are_not_three_arrivals(prefix):
+    context = data()
+    context["result"]["search_limits"] = {"departure": "19:30"}
+    context["reading"]["agenda"]["departure"] = "19:30"
+    text = (
+        "Pra sair antes das 19h30, pode vir às 15h ou 17h30."
+        if prefix
+        else "Tem às 15h ou 17h30. Nos dois dá tempo antes das 19h30."
+    )
+    roles = ["limit", "arrival", "arrival"] if prefix else ["arrival", "arrival", "limit"]
+    audit = dict(
+        clock_roles=roles, claims=[dict(category="appointment_slot", references=["result"])]
+    )
+
+    def review(line, vote=audit):
+        visible, issue = proof.bind(line, ["x", "y"], context)
+        assert issue
+        return proof.review_offer(
+            issue, vote, dict(context, proposal=dict(shown=["x", "y"], message=visible))
+        )
+
+    assert not review(text)
+    assert review(text, dict(audit, clock_roles=["arrival"] * 3))
+    assert review(text.replace("19h30", "19h45"))
+    assert review(text.replace("15h", "15h45"))
+    assert review("19h30 ou 15h ou 17h30?" if prefix else "15h ou 17h30 ou 19h30?")
+    context["result"]["options"][-1]["finish"] = "20:00"
+    assert review(text)
