@@ -1525,7 +1525,10 @@ a ficha. O servidor confere os novos valores antes de qualquer entrega."""
         # No external schedule, calculation or receipt can mint a slot.
         choices = option_ids(data)
         result = data.get("result")
-        if (result and result.get("kind") == "options") or (result is None and choices):
+        rewriting = name == "answer52" and bool(data.get("conditional"))
+        if not rewriting and (
+            (result and result.get("kind") == "options") or (result is None and choices)
+        ):
             payload["instructions"] += "\n" + SLOT_STYLE
         if (not result or result.get("kind") == "list") and previous.get("replaced_slot"):
             payload["instructions"] += """
@@ -1540,7 +1543,9 @@ Dê só a chegada na nova data, ou os inícios de cada serviço se ela pediu."""
             or (result or {}).get("kind") in {"list", "receipt"}
         ):
             payload["instructions"] += "\n" + VISIT_TIMES
-        if name == "answer52" and (result or {}).get("kind") == "check" and len(choices) == 1:
+        if rewriting:
+            schema["properties"]["shown"]["maxItems"] = 0
+        elif name == "answer52" and (result or {}).get("kind") == "check" and len(choices) == 1:
             # Only an explicitly offered action can be accepted in a subsequent turn.
             fields = schema["properties"]
             fields["shown"].update(minItems=1, maxItems=1)
@@ -1570,8 +1575,6 @@ Use shown=[]. A fala só será entregue após comprovar a operação exata."""
             schema["properties"]["shown"]["items"]["enum"] = choices
             if name == "reading52":
                 schema["properties"]["shown"]["maxItems"] = len(choices)
-            elif data.get("conditional"):
-                schema["properties"]["shown"]["maxItems"] = 0
         else:
             schema["properties"].pop("shown")
             schema["required"].remove("shown")
@@ -3842,9 +3845,9 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                     "correction",
                     "answer52",
                     Answer,
-                    """Você é Lívia. Reescreva livremente só a mensagem para depois do sucesso
-da reserva em conditional. Ela ainda não foi feita. Só enviaremos após nova
-conferência e recibo exato. Não mude a escolha nem peça outro aceite.
+                    """Você é Lívia. Escreva livremente a confirmação que a cliente lerá
+após a reserva de conditional ser concluída. Nesse momento, essa visita já
+estará marcada. A entrega exige o recibo dessa escolha exata. Preserve o aceite.
 Responda também ao que a cliente perguntou. Confira dia, serviço e início
 de cada visita que mencionar. Deixe shown vazio. Não exponha a revisão.""",
                     dict(data, voice=voice, conditional=selected, feedback=wording),

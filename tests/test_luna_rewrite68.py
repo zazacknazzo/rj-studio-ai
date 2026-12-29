@@ -111,3 +111,26 @@ def test_minute_quantities_have_their_own_evidence_and_do_not_change_clock_order
     assert slot_proof.review_offer(None, review, ctx)
     ctx["proposal"] = answer("Ficou para as 15h. Leva 1h30min.")
     assert not slot_proof.minute_labels(ctx)
+
+
+def test_a_short_name_can_come_from_the_holder_earlier_in_this_conversation():
+    from rj_studio_ai.livia_pg import visit_summary
+    from rj_studio_ai.livia_pg.agenda_catalog import mentions
+
+    facts = {
+        "service:a": {"name": "Penteado longo"},
+        "customer": "E a outra visita?",
+        "timeline": {"h0": "2031-03-01 12:15"},
+        "h0": {"role": "user", "content": "Quero o penteado."},
+    }
+
+    def short():
+        return list(mentions("penteado", visit_summary._catalog(facts, [])))
+
+    assert short()[0][1]["id"] == "service:a"
+    facts["h0"]["role"] = "assistant"
+    assert not short()
+    facts["service:penteado"] = facts.pop("service:a")
+    assert short()[0][1]["id"] == "service:penteado"
+    facts["service:b"] = {"name": "Penteado curto"}
+    assert not short()

@@ -52,10 +52,30 @@ def _catalog(data, pair):
             labels.setdefault(_plain(stage["service"]), set()).add("service:" + stage["id"])
     # The customer can refer to a published service by its short name.
     # Keep the longest match and never collapse different catalogue entries.
-    customer = _plain(data.get("customer") or "")
+    history = [data.get(key) for key in data.get("timeline") or {}]
+    customer = _plain(
+        " ".join(
+            [
+                data.get("customer") or "",
+                *(
+                    turn["content"]
+                    for turn in history
+                    if isinstance(turn, dict)
+                    and turn.get("role") == "user"
+                    and isinstance(turn.get("content"), str)
+                ),
+            ]
+        )
+    )
     for name, keys in list(labels.items()):
         head, sep, _ = name.partition(" ")
-        if sep and len(head) >= 3 and re.search(r"\b" + re.escape(head) + r"\b", customer):
+        if (
+            sep
+            and len(head) >= 3
+            and (
+                keys == {"service:" + head} or re.search(r"\b" + re.escape(head) + r"\b", customer)
+            )
+        ):
             matches = set().union(
                 *(ids for label, ids in labels.items() if label.split()[0] == head)
             )
