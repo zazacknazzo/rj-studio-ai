@@ -927,6 +927,78 @@ def _missed_start(data, slots):
     return start
 
 
+def _withdrawn_mentions(data, times):
+    job = (data.get("reading") or {}).get("agenda") or {}
+    return [
+        start
+        for old in (data.get("agenda") or {}).get("unavailable_offers") or ()
+        if old.get("day") == job.get("day")
+        and old.get("services") == job.get("services")
+        and (start := slot_facts.clock(old.get("arrival"))) in times
+    ]
+
+
+def withdrawn_start(data, message=None, slots=None):
+    """A previously delivered option can disappear before a fresh, untimed search.
+
+    Only the rechecked agenda proves the loss. Absence from a shortlist proves nothing.
+    """
+    agenda = data.get("agenda") or {}
+    if (
+        not agenda.get("unavailable_offers")
+        or data.get("effects_denied")
+        or data.get("conditional")
+    ):
+        return None
+    result = data.get("result") or {}
+    job = (data.get("reading") or {}).get("agenda") or {}
+    day, services = job.get("day"), job.get("services")
+    if (
+        job.get("op") != "slots"
+        or job.get("subject") != "self"
+        or not day
+        or not services
+        or job.get("start") is not None
+        or result.get("kind") != "options"
+        or result.get("requested_day") != day
+        or result.get("requested_start") is not None
+        or result.get("exact") is not None
+        or result.get("team_search_truncated") is not False
+    ):
+        return None
+    options = result.get("options") or []
+    if slots is None:
+        proposal = data.get("proposal") or {}
+        shown = proposal.get("shown") or []
+        message = proposal.get("message") or ""
+        slots = [s for s in options if s.get("id") in shown]
+        if len(slots) != len(shown):
+            return None
+    text = normalize("NFKC", message)
+    if (
+        not slots
+        or _ambiguous(text, day)
+        or any(
+            s.get("day") != day
+            or s.get("subject") != "self"
+            or s.get("action") not in {"book", "reschedule"}
+            or [stage.get("id") for stage in s.get("stages", ())] != services
+            for s in slots
+        )
+    ):
+        return None
+    times = _times(text)
+    matches = _withdrawn_mentions(data, times)
+    if len(matches) != 1 or times.count(matches[0]) != 1:
+        return None
+    if any(
+        s.get("day") == day and s.get("arrival") == matches[0]
+        for s in [*options, *agenda.get("offers", ())]
+    ):
+        return None
+    return matches[0]
+
+
 def _common_duration(message, slots, roles, vote):
     """Cross-check duration against each offered service and its independent citation."""
     stage = slots[0]["stages"][0]
@@ -945,7 +1017,7 @@ def _common_duration(message, slots, roles, vote):
 def _separate_request(message, starts, data, slots):
     """Remove only proven context, retaining the exact ordered offer."""
     times = _times(message)
-    missed = _missed_start(data, slots)
+    missed = _missed_start(data, slots) or withdrawn_start(data, message, slots)
     roles = ["arrival"] * len(times)
     if missed and times.count(missed) == 1:
         roles[times.index(missed)] = "unmatched"
@@ -1020,8 +1092,18 @@ def display_ids(message, data):
     offered = {s.get("arrival"): s["id"] for s in slots}
     if len(offered) != len(slots) or None in offered:
         return []
-    missed = result.get("requested_start") if result.get("exact") is False else None
-    if missed in offered:
+    missed = (
+        result.get("requested_start")
+        if result.get("exact") is False
+        else withdrawn_start(data, message, slots)
+    )
+    # A fresh result at the same clock as a withdrawn choice is ambiguous.
+    # The author must choose the live ID explicitly in that case.
+    if missed in offered or (
+        result.get("exact") is None
+        and slots[0].get("day") == result.get("requested_day")
+        and offered.keys() & set(_withdrawn_mentions(data, times))
+    ):
         return []
     ids = [offered[t] for t in times if t in offered]
     if not ids or len(set(ids)) != len(ids):
@@ -1446,10 +1528,28 @@ def _first_pair(text, slot):
     )
 
 
+def _withdrawal_cited(vote):
+    claims = vote.get("claims", ())
+    return (
+        not vote.get("booking_claim")
+        and any(c["category"] == "search_result" and "agenda" in c["references"] for c in claims)
+        and any(c["category"] == "appointment_slot" and "result" in c["references"] for c in claims)
+    )
+
+
 def prior_search(vote, data, refs):
-    """An earlier search is evidence only for the proven earliest arrival it retained."""
-    if "agenda" not in refs or data.get("result") or data.get("effects_denied"):
+    """An agenda citation can prove a withdrawn option or an earlier search bound."""
+    if "agenda" not in refs or data.get("effects_denied"):
         return False
+    if data.get("result"):
+        # A withdrawal may cite agenda alone. The alternatives still need their
+        # own proof from result, and every clock must pass the ordinary review.
+        start = withdrawn_start(data)
+        if not start or not _withdrawal_cited(vote):
+            return False
+        roles = vote.get("clock_roles") or []
+        times = review_clocks(data["proposal"]["message"])
+        return len(roles) == len(times) and roles[times.index(start)] == "unmatched"
     proposal = data["proposal"]
     agenda = data.get("agenda") or {}
     choices = [o for o in agenda.get("offers", ()) if [o["id"]] == proposal["shown"]]
@@ -1616,18 +1716,20 @@ def review_offer(error, vote, evidence):
             return error
         return None
     if error == _REQUEST_REVIEW:
+        if "unmatched" in roles:
+            if result.get("exact") is None:
+                if not _withdrawal_cited(vote):
+                    return error
+            elif not any(
+                c["category"] == "search_result" and "result" in c["references"]
+                for c in vote.get("claims", ())
+            ):
+                return error
         if (
             roles != _separate_request(text, starts, evidence, slots)
             or ("limit" in roles and not _separate_limit(text, roles, shown, result))
             or ("previous" in roles and "agenda" not in vote.get("references", ()))
             or ("duration" in roles and not _common_duration(text, slots, roles, vote))
-            or (
-                "unmatched" in roles
-                and not any(
-                    c["category"] == "search_result" and "result" in c["references"]
-                    for c in vote.get("claims", ())
-                )
-            )
             or any(
                 role == "arrival" and not _arrival_scope(clause, slots[0]["stages"])
                 for role, clause in zip(roles, _clock_clauses(text), strict=True)

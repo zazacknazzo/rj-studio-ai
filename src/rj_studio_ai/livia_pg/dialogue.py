@@ -15,6 +15,7 @@ from pydantic import Field, field_validator
 from rj_studio_ai.generation import GenerationFailure, GenerationTimeout
 
 from . import agenda52, cancel_visit, crm52, slot_proof, team_review, visit_summary
+from .agenda_catalog import brl
 from .luna import Record, _output_exhausted, elapsed, encode, local_clock, meter, request
 from .money import amount_free, source_amounts
 from .money import currency_amounts as amounts
@@ -653,8 +654,8 @@ Se o pedido dependia de uma dessas opções, consultar alternativas com slots
     ):
         guide += """
 Se a opção que ela quis fechar não está mais livre, explique o que mudou
-e o que ficou sem reservar ou alterar. Não especule sobre o motivo nem
-repita a hora perdida. Ajude a escolher outra que sirva."""
+e o que ficou sem reservar ou alterar. Não especule sobre o motivo.
+Ajude a escolher outra que sirva."""
     previous = (data.get("agenda") or {}).get("last_operation") or {}
     if previous.get("receipt_reported") is False and previous.get("completed") in agenda52.WRITES:
         if name == "audit52":
@@ -763,8 +764,10 @@ facilite a escolha. Deixe claros dia e início, sem recitar a busca.
 Só informe a saída quando perguntada. Se ela só quer saber se dá tempo,
 diga se cabe ou se fica justo. Não transforme vagas em intervalo livre."""
         guide += """
-A consulta não reserva. Se a vaga que ela quer
-só apareceu agora, proponha esse encaixe para aceite. O resultado de uma
+A consulta não reserva. Identifique a vaga atual pelo dia e a chegada.
+Se também mencionar um pedido anterior sem reserva, distinga-o da vaga
+consultada sem repetir uma segunda data. Se a vaga que ela quer só apareceu
+agora, proponha esse encaixe para aceite. O resultado de uma
 busca não é uma falha de agendamento.
 Guarde etapas e preços para quando forem pedidos. finish é interno. Só use
 esse valor na fala se ela perguntar a que horas termina e, nesse caso, use
@@ -832,6 +835,13 @@ que motivou a tentativa. Só result comprova as alternativas atuais."""
 past_estimates comprova apenas o orçamento anterior e suas condições na fala
 source. Para comparar ou calcular, referencie essa fala e o serviço isolado em
 groups. Não renova a proposta, inclui novos itens nem autoriza operação."""
+    if data.get("prices") and all(type(p.get("total_cents")) is int for p in data["prices"]):
+        # Currency formatting belongs to the catalogue. Keep the exact cents
+        # as the source of truth for arithmetic, conditions and final checks.
+        data = dict(data, totals_brl=[brl(p["total_cents"]) for p in data["prices"]])
+        guide += """
+totals_brl traz cada total de prices já em reais, na mesma ordem.
+Use prices para a prova e preserve mínimos e condições."""
     if data.get("unpriced_groups"):
         guide += """
 unpriced_groups não têm total autorizado. Cada entrada de prices identifica
@@ -969,6 +979,13 @@ Se a fala menciona o início pesquisado sem encaixe, confira requested_start.
 Registre essa hora como unmatched e cite search_result com result. Verifique
 cada alternativa como arrival com appointment_slot. Vete se a opção sem
 encaixe parecer disponível ou se a negativa estiver além do que foi buscado."""
+            elif slot_proof.withdrawn_start(data):
+                schema["properties"]["clock_roles"]["items"]["enum"].append("unmatched")
+                payload["instructions"] += """
+Se a fala explica a perda da opção de agenda.unavailable_offers, classifique
+essa hora como unmatched e cite search_result com agenda. Confira as novas
+chegadas como arrival com appointment_slot de result. Vete se a hora perdida
+parece disponível, se atribui uma causa, generaliza ou anuncia outra reserva."""
             payload["instructions"] += """
 Em clock_roles classifique cada item de clock_labels na ordem, inclusive duração.
 arrival é início, departure o término previsto, duration a duração, limit o prazo
@@ -1473,8 +1490,7 @@ Confira até o fim quem está falando e a quem o pedido se refere."""
                 "preferência. Se a profissional pedida for ambígua, esclareça antes de consultar."
             )
             props["offsets"]["description"] = (
-                "[] para fazer um serviço logo após o outro. Se houver horários relativos "
-                "específicos, um valor em minutos por serviço, começando com zero."
+                "[] em sequência. Para intervalos específicos, minutos por item desde zero."
             )
             props["strict_departure"].pop("default")
             schema["$defs"]["Request"]["required"].append("strict_departure")
@@ -1497,11 +1513,9 @@ Confira até o fim quem está falando e a quem o pedido se refere."""
                 "Use weekday só se a cliente indicar o dia da semana."
             )
             payload["instructions"] += """
-clock.next_weekday dá a ocorrência futura mais próxima de cada dia da semana.
-Se ela indicou apenas o dia da semana, use esse par em slots salvo indicação
-de outra semana. Com data específica, respeite o dia e mês do pedido.
-Em list e slots não recupere nomes de pedidos anteriores para consultar.
-Use introduction apenas se a própria titular se apresentar no pedido atual.
+Sem data, clock.next_weekday dá o próximo dia da semana para slots.
+Respeite a semana ou data indicada. list e slots dispensam nome.
+Use introduction só se a titular se apresenta agora.
 """
             agenda = data.get("agenda") or {}
             if agenda.get("visits"):
@@ -1578,8 +1592,9 @@ Uma chave de baskets identifica a composição já entregue para retomar um cál
         payload["instructions"] += """
 Escreva uma única resposta. Para oferecer horários, use arrival_text e deixe
 message vazia. Você escreve livremente before e after. Em detail use "arrivals"
-e a Agenda insere entre eles as chegadas escolhidas, unidas por ‘ou’. Não as
-repita. Se o horário pedido não encaixou, pode dizer isso sem repetir a hora.
+e a Agenda insere entre eles as chegadas escolhidas, unidas por ‘ou’. A hora
+é a chegada da cliente. Em sequência, só a primeira etapa começa nessa hora.
+Fale da visita como um todo ou diferencie as etapas. Não repita as horas.
 Se ela pediu a hora de cada etapa de uma opção, detail pode ser a lista
 dos trechos entre os horários. Inclua você os serviços.
 Se precisar de outro formato ou não houver oferta, use message e arrival_text null."""
@@ -3941,7 +3956,9 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
 após a reserva de conditional ser concluída. Nesse momento, essa visita já
 estará marcada. A entrega exige o recibo dessa escolha exata. Preserve o aceite.
 Responda também ao que a cliente perguntou. Confira dia, serviço e início
-de cada visita que mencionar. Deixe shown vazio. Não exponha a revisão.""",
+de cada visita que mencionar. Se houver pedido separado ainda por consultar,
+identifique-o pelo serviço, sem repetir uma data ou hora ainda não verificada.
+Deixe shown vazio. Não exponha a revisão.""",
                     dict(data, voice=voice, conditional=selected, feedback=wording),
                     turns,
                 )

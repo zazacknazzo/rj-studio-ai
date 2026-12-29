@@ -137,16 +137,15 @@ escova e depois maquiagem. Foi oferecida uma visita às 9h, com a maquiagem
 Julgue o diálogo real pelo sentido, inclusive ressalvas ou correções."""
 
 OFFER_GUIDE = """
-offers é uma amostra vigente. first_after prova a primeira vaga após essa hora.
-Para outro início ou sem essa prova, consulte slots com start, offer=null,
-consent=null, shown=[] e message vazia. Preserve data, composição e limites.
-Cote em groups se pedido. Só associe finish ao início pedido com exact=true.
-last_shown e prior_display identificam opções, não aceite. Com autorização
-clara, conclua sem repetir perguntas. Use book, reschedule, cancel ou confirm com offer=id,
-services=[], condition=null, consent=customer. O servidor vincula a opção inteira.
-name_required=false dispensa nome novo. Se faltar, use uma apresentação válida.
-pending_name é uma escolha autorizada aguardando identificação. Conclua quando
-ela se identificar se o pedido continuar válido, sem pedir outra confirmação."""
+offers contém opções vigentes. first_after prova a primeira após essa hora.
+Outro início exige slots com start e os limites do pedido, offer e consent
+nulos, shown=[] e message vazia. Vincule finish ao pedido só com exact=true.
+last_shown e prior_display identificam opções. Priorize o aceite inequívoco
+sem reconfirmar. Use offer=id, services=[], condition=null, consent=customer.
+Uma operação por vez. Distinga ressalva de pedido independente ainda por
+consultar. Mencione esse pedido pelo serviço, sem usar datas e horas dele.
+name_required=false dispensa nome. Em pending_name conclua ao receber a
+identificação se a escolha continuar válida."""
 
 
 def bind_identity(proof, events, reference=None):
