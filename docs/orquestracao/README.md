@@ -4,7 +4,7 @@
 
 **Comece pelo [estado atual](estado.md) e pelos [próximos passos](proximos-passos.md).** Confira as pontas remotas antes de dar um parecer. Se estiver numa branch antiga, leia a [versão desta pasta em main](https://github.com/zazacknazzo/rj-studio-ai/tree/main/docs/orquestracao).
 
-A Lívia é a recepcionista de IA da empresa. Conversa pelo WhatsApp, conduz o atendimento até onde tem autorização, organiza o relacionamento e chama a equipe quando precisa de uma decisão. O RJ Studio é a primeira operação a validar. O resultado importa mais que a quantidade de telas ou de testes.
+[**Tribel**](decisoes.md#nome-da-empresa-e-da-plataforma) é o nome da empresa e da plataforma. **Lívia** é a recepcionista de IA da Tribel. Conversa pelo WhatsApp, conduz o atendimento até onde tem autorização, organiza o relacionamento e chama a equipe quando precisa de uma decisão. O RJ Studio é a primeira operação a validar. O resultado importa mais que a quantidade de telas ou de testes.
 
 ## O que cabe ao orquestrador
 

@@ -8,7 +8,7 @@
 
 [Início](README.md) · [Situação comprovada](estado.md) · [Pendências de decisão](proximos-passos.md) · [Modelo para registrar mudanças](protocolo.md)
 
-Atualizado em 27/12/2026. O responsável pelo produto define a direção. As escolhas técnicas atribuídas a ADRs descrevem o alcance desses registros. Os identificadores abaixo dão uma referência estável a cada decisão. A ordem segue a evolução do produto. Uma escolha vigente pode ainda estar em homologação.
+Atualizado em 29/12/2026. O responsável pelo produto define a direção. As escolhas técnicas atribuídas a ADRs descrevem o alcance desses registros. Os identificadores abaixo dão uma referência estável a cada decisão. A ordem segue a evolução do produto. Uma escolha vigente pode ainda estar em homologação.
 
 ## Origem e infraestrutura
 
@@ -58,6 +58,12 @@ Atualizado em 27/12/2026. O responsável pelo produto define a direção. As esc
 | D32 · 26/12 | O proprietário informou ter concedido ao executor uma extensão única e limitada dos ensaios sintéticos da #53 para repetir as falhas e avaliar conversas inéditas. | [Escopo e limites](operacao.md#ensaios-da-53) · [resultado anterior à extensão](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085031283). A autorização fica restrita à conta de teste da missão. Não se transfere à prova pessoal, a outra missão ou à produção. |
 | D33 · 26/12 | O proprietário reforçou que a interpretação da conversa cabe integralmente ao Luna 1. Remover decisões linguísticas determinísticas antes e depois da inferência, inclusive em ficha, fila, cotação e agenda. Luna 2 confere fatos e autorização. O servidor mantém as garantias objetivas. | [Direção ao executor no PR #50](https://github.com/zazacknazzo/rj-studio-ai/pull/50#issuecomment-8085108131) · [Critérios da #53](missao-recepcao-agenda.md#prova-de-interpretação-contextual). Reforça D12 e D28. Exigir generalização sem regras por frase e comprovação de que as operações continuam corretas. Não altera D30 nem os limites de D32. |
 | D34 · 26/12 | O proprietário pediu [missão #54](https://github.com/zazacknazzo/rj-studio-ai/issues/54) para colocar a Agenda online em produção interna para os funcionários do RJ enquanto ele testa os dois Lunas pelo WhatsApp real. As duas entregas avançam em paralelo. O teste pessoal tem CRM e agenda fictícios isolados. | Pedido direto ao orquestrador. [Especificação](producao-agenda-whatsapp.md) · [Limites](operacao.md#missão-54). Aplica D30 e D33 e amplia o objetivo de homologação da D31. Preservar a autoridade do Salon Soft até a virada conferida. A D32 está encerrada. Sem autorização geral para compras, mudança ampla de host, automação com clientes ou uso da agenda real para testes. |
+
+## Nome da empresa e da plataforma
+
+**D22.1 · 28/12/2026 · Aprovada.** O responsável pelo produto escolheu **Tribel** como nome da empresa e da plataforma. **Lívia** continua sendo o nome da recepcionista de IA. A escolha complementa a D22 ao distinguir a plataforma da assistente que atende em nome de cada negócio. O RJ Studio continua como operação piloto.
+
+O responsável pelo produto pediu o registro em 29/12/2026. A decisão se limita aos nomes.
 
 ## Como ler o histórico
 
