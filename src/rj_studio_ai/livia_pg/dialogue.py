@@ -4175,7 +4175,8 @@ Deixe shown vazio. Não exponha a revisão.""",
                 # customer wording. No text validator, rendering or second draft.
                 if lost_only:
                     row["plan_veto"] = vote.get("issue")
-                    row["events"] = []
+                    # Keep protective restrictions in the journal. effects_denied
+                    # prevents positive writes, even when the explanation is sent.
                     data["prices"] = prices = []
                 outcome = reply_protocol.compose(
                     invoke,

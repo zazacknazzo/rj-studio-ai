@@ -121,6 +121,22 @@ def test_lost_choice_can_be_explained_after_plan_veto(approved):
     assert row["final"] == (text if approved else None)
 
 
+def test_lost_choice_does_not_discard_a_contact_refusal():
+    from test_luna_decisions54 import event
+
+    row, calls = run(
+        PLAN | dict(agenda=None, events=[event("refuse", None)]),
+        vote("customer", "agenda", issue="vaga perdida", decisions={"e0": "customer_decision"}),
+        message="Pode marcar. E por favor não quero receber mais ofertas.",
+        tools=Lost(),
+        repair=answer("Esse horário acabou de ficar indisponível."),
+        again=OK,
+    )
+    assert row["status"] == "approved" and row["effects_denied"]
+    assert data(calls["correction"])["reading"]["events"] == []
+    assert row["events"][0]["kind"] == "refuse"
+
+
 def test_contact_or_authorization_veto_is_still_final():
     row, calls = run(
         PLAN | dict(agenda=None),
