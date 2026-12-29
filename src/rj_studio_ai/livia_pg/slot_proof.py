@@ -384,17 +384,29 @@ def _date_bindings(text, day, original):
     return result if len({role for _, role in result}) == 2 else []
 
 
+def _move_source(slots, data):
+    """Every destination has to describe the same change to the same visit."""
+    if not slots or len({(s.get("visit"), s.get("day")) for s in slots}) != 1:
+        return {}
+    visits = (data.get("agenda") or {}).get("visits", ())
+    originals = [_original(s, None, visits) for s in slots]
+    return originals[0] if all(originals) else {}
+
+
 def move_labels(data):
     result = data.get("result") or {}
     proposal = data.get("proposal") or {}
-    if result.get("kind") != "options" or len(proposal.get("shown") or []) != 1:
+    shown = proposal.get("shown") or []
+    if result.get("kind") != "options" or not shown:
         return []
-    candidates = [o for o in result.get("options", []) if o.get("id") in proposal["shown"]]
-    if len(candidates) != 1:
+    candidates = [o for o in result.get("options", []) if o.get("id") in shown]
+    if len(candidates) != len(shown):
         return []
-    selected = candidates[0]
-    old = _original(selected, None, (data.get("agenda") or {}).get("visits", ()))
-    return _date_bindings(normalize("NFKC", proposal["message"]), selected.get("day"), old)
+    return _date_bindings(
+        normalize("NFKC", proposal["message"]),
+        candidates[0].get("day"),
+        _move_source(candidates, data),
+    )
 
 
 def _render(
@@ -628,12 +640,25 @@ def _missed_start(data, slots):
     return start
 
 
-def _separate_request(times, starts, data, slots):
-    if len(times) != len(starts) + 1:
-        return None
+def _separate_request(message, starts, data, slots):
+    """Remove only proven context, retaining the exact ordered offer."""
+    times = _times(message)
     missed = _missed_start(data, slots)
-    if missed and times.count(missed) == 1 and [t for t in times if t != missed] == starts:
-        return ["unmatched" if t == missed else "arrival" for t in times]
+    roles = ["arrival"] * len(times)
+    if missed and times.count(missed) == 1:
+        roles[times.index(missed)] = "unmatched"
+    old = _move_source(slots, data)
+    if old and _date_bindings(message, slots[0]["day"], old):
+        previous = old["start"]
+        if previous != missed and previous not in starts and times.count(previous) == 1:
+            i = times.index(previous)
+            if _ambiguous(list(_clock_clauses(message))[i], old["day"]):
+                return None
+            roles[i] = "previous"
+    if "unmatched" not in roles and not (len(starts) > 1 and "previous" in roles):
+        return None
+    if [t for t, role in zip(times, roles, strict=True) if role == "arrival"] == starts:
+        return roles
     return None
 
 
@@ -661,13 +686,7 @@ def bind(message, shown, data, *, structured_stages=False):
         return message, _TIME_ERROR
     slots = [pool[key] for key in shown]
     if _ambiguous(normalized, slots[0].get("day")) and not (
-        fresh
-        and len(slots) == 1
-        and _date_bindings(
-            normalized,
-            slots[0].get("day"),
-            _original(slots[0], None, (data.get("agenda") or {}).get("visits", ())),
-        )
+        fresh and _date_bindings(normalized, slots[0].get("day"), _move_source(slots, data))
     ):
         return message, _DATE_ERROR
     reading = data.get("reading") or {}
@@ -747,13 +766,7 @@ def bind(message, shown, data, *, structured_stages=False):
         if (
             times
             and not partial
-            and (
-                len(slots) == 1
-                or (
-                    times == [_missed_start(data, slots)]
-                    and slot_facts.references(message) == ["vaga"]
-                )
-            )
+            and (len(slots) == 1 or slot_facts.references(message) == ["vaga"])
             and set(slot_facts.references(message)) <= {"inicio", "vaga", "saida"}
         ):
             rendered = slot_facts.expand(
@@ -793,7 +806,7 @@ def bind(message, shown, data, *, structured_stages=False):
         len(slots) == 1 and _interval(normalized, times, starts[0], slots[0].get("finish"))
     ):
         return message, None if _arrival_scope(normalized, stages) else _SCOPE_ERROR
-    if fresh and _separate_request(times, starts, data, slots):
+    if fresh and _separate_request(normalized, starts, data, slots):
         return message, _REQUEST_REVIEW
     # One complete itinerary can be explained on first display or later.
     # The second stage is never a separate selectable arrival.
@@ -974,10 +987,14 @@ def review_offer(error, vote, evidence):
     starts = [s.get("arrival") or s["stages"][0]["at"] for s in slots]
     if error == _REQUEST_REVIEW:
         if (
-            roles != _separate_request(clocks, starts, evidence, slots)
-            or not any(
-                c["category"] == "search_result" and "result" in c["references"]
-                for c in vote.get("claims", ())
+            roles != _separate_request(text, starts, evidence, slots)
+            or ("previous" in roles and "agenda" not in vote.get("references", ()))
+            or (
+                "unmatched" in roles
+                and not any(
+                    c["category"] == "search_result" and "result" in c["references"]
+                    for c in vote.get("claims", ())
+                )
             )
             or any(
                 role == "arrival" and not _arrival_scope(clause, slots[0]["stages"])

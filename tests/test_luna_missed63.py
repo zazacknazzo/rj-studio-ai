@@ -106,3 +106,24 @@ def test_no_crossing_or_inventing_times():
         ctx = deepcopy(data())
         ctx["reading"]["agenda"][field] = value
         assert evaluate(ctx, SCOPE)[2]
+
+
+@pytest.mark.parametrize(
+    "origin", ["Dia 10 sua visita continua marcada.", "Dia 10 sua visita continua às 8h30."]
+)
+def test_one_visit_can_have_multiple_transfer_options(origin):
+    from test_luna_bindings62 import V1
+
+    context = data()
+    context["agenda"] = dict(visits=[dict(V1, stages=[dict(OPT["stages"][0], at="08:30")])])
+    for o in context["result"]["options"]:
+        o.update(action="reschedule", visit=V1["id"])
+    line = origin + " Dia 11 não achei às 13h. Tenho às [[vaga]]."
+    roles = (["previous"] if "8h30" in origin else []) + SCOPE["clock_roles"]
+    ballot = dict(SCOPE, clock_roles=roles, date_roles=["current", "destination"])
+    text, issue, error = evaluate(context, ballot, line)
+    assert issue and not error and "[[" not in text
+    assert evaluate(context, dict(ballot, date_roles=["destination", "current"]), line)[2]
+    assert evaluate(context, ballot, line.replace("Dia 10", "Dia 12"))[2]
+    context["result"]["options"][1]["visit"] = "other"
+    assert evaluate(context, ballot, line)[2]
