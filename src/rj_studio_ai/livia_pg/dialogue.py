@@ -145,7 +145,8 @@ class Verdict(Record):
     cancel_scope: dict | None = None
     partial_notice: bool | None = None
     visit_review: dict[str, str | None] | None = None
-    clock_roles: list[Literal["arrival", "departure", "limit", "other"]] | None = None
+    clock_roles: list[Literal["arrival", "departure", "limit", "duration", "other"]] | None = None
+    date_roles: list[Literal["current", "destination"]] | None = None
     status_question: Literal["ask_cancel", "ask_confirm", "reported", "other"] | None = None
     decisions: dict[str, Decision] | None = None
     sequence_review: dict[str, Literal["consistent", "conflict", "unclear"]] | None = None
@@ -729,21 +730,45 @@ A aplicação verificou a presença literal do nome proposto na fala customer.
 Confira no contexto se é uma apresentação da própria titular, inclusive
 quando apenas responde ao pedido do nome. Não exija que já conste da ficha.
 A coincidência textual não prova titularidade nem intenção de agendar."""
-        clocks = slot_proof.review_clocks((data.get("proposal") or {}).get("message", ""))
+        clocks = slot_proof.clock_labels((data.get("proposal") or {}).get("message", ""))
+        dates = slot_proof.move_labels(data)
+        if dates:
+            schema["properties"]["date_roles"] = {
+                "type": "array",
+                "items": {"type": "string", "enum": ["current", "destination"]},
+                "minItems": len(dates),
+                "maxItems": len(dates),
+            }
+            payload["instructions"] += """
+Para cada item de date_labels na ordem, indique em date_roles se a frase
+fala da visita vigente (current) ou da proposta de troca (destination)."""
+        else:
+            schema["properties"].pop("date_roles")
         if clocks and (data.get("agenda") or data.get("result") or data.get("conditional")):
             schema["properties"]["clock_roles"] = {
                 "type": "array",
-                "items": {"type": "string", "enum": ["arrival", "departure", "limit", "other"]},
+                "items": {
+                    "type": "string",
+                    "enum": ["arrival", "departure", "limit", "duration", "other"],
+                },
                 "minItems": len(clocks),
                 "maxItems": len(clocks),
             }
             payload["instructions"] += """
-Em clock_roles classifique cada hora escrita na fala pela ordem em que aparece.
-arrival é início, departure é o término previsto, limit é o prazo da cliente,
-mesmo que coincida com a saída. other é outro uso.
+Em clock_roles classifique cada item de clock_labels na ordem, inclusive duração.
+arrival é início, departure o término previsto, duration a duração, limit o prazo
+da cliente, mesmo que coincida com a saída. other é outro uso.
 Vete horários trocados, saída não pedida ou dados sem prova."""
         else:
             schema["properties"].pop("clock_roles")
+        if dates or (clocks and "clock_roles" in schema["properties"]):
+            # Extracted customer-visible fragments go only into untrusted data.
+            labels = {}
+            if dates:
+                labels["date_labels"] = [label for label, _ in dates]
+            if clocks and "clock_roles" in schema["properties"]:
+                labels["clock_labels"] = clocks
+            payload["input"][0]["content"] = encode(dict(data, **labels))
         if partial and data.get("phase") == "reply":
             schema["properties"]["partial_notice"] = {"type": "boolean"}
             payload["instructions"] += """

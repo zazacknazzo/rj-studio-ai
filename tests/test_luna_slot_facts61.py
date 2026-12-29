@@ -293,15 +293,16 @@ def test_limit_is_bound_to_the_request_and_the_independent_reader():
     line = "Tenho às [[vaga]]. Cabe no limite das 17h."
     text, err = search(line, OFFER, limits=limits)
     data = dict(
-        proposal=dict(message=text),
-        result=dict(kind="options", search_limits=limits),
+        proposal=dict(message=text, shown=[OFFER["id"]]),
+        result=dict(kind="options", search_limits=limits, options=[OFFER]),
     )
     assert err and text == line.replace("[[vaga]]", "14h")
     for roles in (None, ["arrival", "arrival"], ["limit", "arrival"], ["arrival", "limit"]):
         v = vote("result", claims=[("appointment_slot", "result")], clock_roles=roles)
         assert (slot_proof.review_offer(err, v, data) is None) == (roles == ["arrival", "limit"])
     for bad in (line.replace("17h", "18h"), "Tenho às [[vaga]] ou às 17h."):
-        _, problem = search(bad, OFFER, limits=limits)
+        rendered, problem = search(bad, OFFER, limits=limits)
+        data["proposal"]["message"] = rendered
         assert problem and slot_proof.review_offer(problem, v, data)
 
 
@@ -311,3 +312,44 @@ def test_an_arrival_does_not_prove_a_departure(authored):
     e = dict(proposal=dict(shown=[]), agenda=dict(visits=[VISIT]), authored=authored)
     assert slot_proof.report_error("Você sai às 10h.", v, e)
     assert slot_proof.departure_error("Você sai às [[inicio]].", v)
+
+
+def test_both_dates_of_a_proposed_move_must_be_assigned_to_the_right_visits():
+    line = "Na quinta, dia 7, dá pra fazer [[etapas]]. O dia 6 segue reservado."
+    text, error = search(line, OFFER)
+    assert not error and "[[" not in text
+    evidence = dict(
+        proposal=dict(message=text, shown=[OFFER["id"]]),
+        result=dict(kind="options", options=[OFFER]),
+        agenda=dict(visits=[VISIT]),
+    )
+    right = ["destination", "destination", "current"]
+    for roles in (None, right, right[::-1], ["destination"]):
+        vote = dict(date_roles=roles)
+        assert (slot_proof.review_offer(error, vote, evidence) is None) == (roles == right)
+    assert search(line.replace("dia 6", "dia 9"), OFFER)[1]
+    assert search(line, dict(OFFER, visit="other"))[1]
+
+
+@pytest.mark.parametrize(
+    "hours,roles,ok",
+    [
+        ("1 hora", ["arrival", "duration", "departure", "limit"], True),
+        ("2 horas", ["arrival", "duration", "departure", "limit"], False),
+        ("1 hora", ["arrival", "duration", "limit", "departure"], False),
+        ("1 hora", ["arrival", "arrival", "departure", "limit"], False),
+        ("1 hora", ["arrival", "duration", "departure"], False),
+    ],
+)
+def test_duration_is_neither_an_opening_nor_a_deadline(hours, roles, ok):
+    option = dict(OFFER, finish="15:00", stages=OFFER["stages"][:1])
+    limits = dict(departure="15:30")
+    text = f"Tenho às 14h. Com {hours} de duração, termina às 15h, antes das 15h30."
+    visible, problem = search(text, option, limits=limits)
+    assert problem and slot_proof.clock_labels(visible) == ["14h", hours, "15h", "15h30"]
+    evidence = dict(
+        proposal=dict(message=visible, shown=[option["id"]]),
+        result=dict(kind="options", options=[option], search_limits=limits),
+    )
+    v = vote("result", claims=[("appointment_slot", "result")], clock_roles=roles)
+    assert (slot_proof.review_offer(problem, v, evidence) is None) == ok
