@@ -266,7 +266,14 @@ def recalls(vote):
 
 def readback(vote, data):
     """Compare the auditor's interpretation with facts. Never parse the customer's intent."""
-    from .slot_proof import _DATE, _date_conflict, _date_expressions, has_marker, review_clocks
+    from .slot_proof import (
+        _DATE,
+        _date_conflict,
+        _date_expressions,
+        _two_visits,
+        has_marker,
+        review_clocks,
+    )
 
     if not (recalls(vote) and pair_available(data) and reviewed(vote, data)):
         return None
@@ -301,14 +308,24 @@ def readback(vote, data):
         sources.add(item["source"])
         days.append(visit["day"])
         starts.extend(item["starts"])
-    if sources != pair.keys():
-        return None
-    # Check explicit literals in order without splitting sentences, prescribing
-    # connectors or requiring a particular spelling of a service.
     text = numeric_dates(data["proposal"]["message"])
-    if has_marker(text) or has_marker(data.get("authored") or "") or review_clocks(text) != starts:
+    if has_marker(text) or has_marker(data.get("authored") or ""):
         return None
     roles = vote.get("clock_roles") or []
+    if sources == {"agenda"} and len(mentions) == 1:
+        # The reviewer may account for the new visit only in the operation
+        # claim. Require distinct roles and a full literal proof of both visits.
+        previous = ["previous"] * len(starts)
+        if roles not in (["arrival", *previous], [*previous, "arrival"]):
+            return None
+        starts.insert(roles.index("arrival"), pair["conditional"].get("arrival"))
+        if review_clocks(text) != starts:
+            return None
+        return _two_visits(text, pair["conditional"], data, roles)
+    # Check explicit literals in order without splitting sentences, prescribing
+    # connectors or requiring a particular spelling of a service.
+    if sources != pair.keys() or review_clocks(text) != starts:
+        return None
     if len(roles) != len(starts) or not set(roles) <= {"arrival", "previous", "other"}:
         return None
     expressions = list(_date_expressions(text))

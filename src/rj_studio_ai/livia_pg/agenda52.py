@@ -81,10 +81,11 @@ class Request(BaseModel):
     condition: str | None
 
 
-PERIOD_GUIDE = """Para períodos sem hora explícita use a grade de 15 minutos.
-Os limites de chegada incluem a hora indicada. A manhã, antes do meio-dia,
-vai até 11:45 (latest). A tarde começa às 12:00 (earliest). Prevalecem as
-horas dadas pela cliente, inclusive fora da grade."""
+PERIOD_GUIDE = """Considere primeiro os limites da cliente, mesmo fora da grade.
+Para referências ao expediente, use os horários publicados. Depois do almoço
+considere a retomada após o intervalo. Só para períodos genéricos use a
+grade de 15 minutos. Manhã é antes do meio-dia, até 11:45 (latest), e
+a tarde começa às 12:00 (earliest). Ambos os limites são inclusivos."""
 
 
 GUIDE = f"""
@@ -95,7 +96,8 @@ o início e departure limita o fim. Sair até a hora indicada pela cliente
 permite terminar nessa hora (strict_departure=false). Só use true se terminar
 no limite já for tarde. Sem prazo, use departure=null e strict_departure=false.
 staff traz IDs por serviço ou null por item.
-offsets indica minutos desde o início. [] para equipe livre ou etapas consecutivas.
+Para serviços em sequência, offsets=[] deixa a Agenda calcular os inícios
+pela duração real. Para sobrepor ou espaçar, indique os minutos desde o início.
 A consulta registra os itens no CRM e retorna uma amostra, sem reservar.
 Para buscar o último início, deixe start vazio.
 {PERIOD_GUIDE}
@@ -785,6 +787,10 @@ class _Calendar(CaptureTurn):
             return dict(kind="unbound_catalog")
         priority = request.staff or [None] * len(services)
         offsets = request.offsets
+        # A pair has one relative start. Accept that interval alone when
+        # consulting availability. Never adjust a move or a booked itinerary.
+        if not target and len(services) == 2 and len(offsets) == 1 and offsets[0] > 0:
+            offsets = [0, offsets[0]]
         if len(priority) != len(services) or (
             offsets
             and (len(offsets) != len(services) or offsets[0] != 0 or sorted(offsets) != offsets)

@@ -724,7 +724,8 @@ last_in_window prova o último início até o limite indicado. last_regular_befo
 prova a última vaga da grade antes daquela hora, cobrindo o período até ela.
 Use essa prova para perguntas sobre o período, sem extrapolar para encaixes.
 first_after prova o primeiro início posterior à hora ali indicada.
-Seja direta sobre o que encontrou, sem ressalvas internas à cliente."""
+Uma vaga exatamente em earliest já é a primeira do período consultado.
+Ao indicar a primeira ou a última, deixe claro qual vaga responde ao pedido."""
     if (data.get("result") or {}).get("search_limits"):
         guide += """
 Respeite search_limits. Uma busca com earliest não verificou chegadas anteriores."""
@@ -996,9 +997,10 @@ Em visit_readback interprete a fala pelo sentido, sem impor formato. Se só
 confirma a opção nova, use new_only e mentions vazio. book_and_recall atesta
 que customer autorizou a nova reserva e a fala também descreve a visita
 existente. Confira operation com conditional e visit_status com agenda.
-Registre em ordem cada menção com horário, inclusive repetições. Identifique
-a fonte, a data ISO, os IDs dos serviços em stages, os inícios citados em HH:MM
-e os nomes das profissionais citadas ([] se omitidas). Descreva o que a fala diz.
+Em book_and_recall registre as duas visitas na ordem da fala, a nova
+(conditional) e a existente (agenda), inclusive repetições. Em cada uma,
+indique data ISO, IDs dos serviços em stages e inícios citados em HH:MM.
+Só inclua nomes das profissionais se aparecerem na mensagem ([] se omitidos).
 Se houver incerteza, troca ou informação errada, use unclear e vete."""
         else:
             schema["properties"].pop("visit_readback")
@@ -1470,6 +1472,10 @@ Confira até o fim quem está falando e a quem o pedido se refere."""
                 "Um ID de agenda.team por serviço na mesma ordem. null por item sem "
                 "preferência. Se a profissional pedida for ambígua, esclareça antes de consultar."
             )
+            props["offsets"]["description"] = (
+                "[] para fazer um serviço logo após o outro. Se houver horários relativos "
+                "específicos, um valor em minutos por serviço, começando com zero."
+            )
             props["strict_departure"].pop("default")
             schema["$defs"]["Request"]["required"].append("strict_departure")
             props["strict_departure"]["description"] = (
@@ -1478,8 +1484,8 @@ Confira até o fim quem está falando e a quem o pedido se refere."""
                 "instante já seria tarde. Mantenha a hora citada em departure."
             )
             props["earliest"]["description"] = (
-                "Início do período aceito para chegar, inclusive quando expresso em palavras "
-                "como de tarde. Independente do limite de saída. null se não especificado."
+                "Início do período aceito para chegar. Respeite a referência mais específica "
+                "da cliente e o expediente publicado. null se não especificado."
             )
             props["latest"]["description"] = (
                 "Último início aceito (HH:MM), que pode ser oferecido. Use o fim da "
