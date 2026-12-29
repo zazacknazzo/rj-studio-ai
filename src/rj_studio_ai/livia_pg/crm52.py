@@ -123,14 +123,14 @@ Consultar não autoriza alterar. O servidor grava junto com a resposta."""
 @contextmanager
 def agenda_write(db, inbound):
     """Advance the lead fence only across our own atomic visit mutation."""
-    from . import crm_turn
-
     record = db.execute(
         "SELECT customer FROM crm_turns WHERE inbound=? AND result IS NULL", (inbound,)
     ).fetchone()
     if not record:
         yield
         return
+    from . import crm_turn
+
     customer = record[0]
     before = crm_turn._version(db, customer)
     yield

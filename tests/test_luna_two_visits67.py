@@ -7,7 +7,8 @@ import pytest
 from test_luna_identity54 import action
 from test_luna_review52 import FACTS, answer, data, reading, run, service, vote
 
-from rj_studio_ai.livia_pg import agenda52, agenda_chat, crm, slot_proof
+from rj_studio_ai import livia_pg
+from rj_studio_ai.livia_pg import agenda52, agenda_chat, slot_proof
 
 ACCEPT = "Pode marcar essa outra também. Me relembra os dois dias, as horas e quem atende?"
 FIRST = "O design continua na sexta, 14/03, às 9h30, com a Nara."
@@ -253,7 +254,10 @@ def test_delivery_rechecks_both_appointments_and_staff(monkeypatch):
     desk, row, _ = attempt()
     records = deepcopy(desk.view["visits"])
     team = {p["id"]: p["name"] for p in desk.view["staff"]}
-    monkeypatch.setattr(crm, "person", lambda *_: desk.person)
+    # This test supplies an in-memory database, including its customer lookup.
+    monkeypatch.setattr(
+        livia_pg, "crm", SimpleNamespace(person=lambda *_: desk.person), raising=False
+    )
 
     def execute(sql, args=()):
         if "private_turns" in sql:

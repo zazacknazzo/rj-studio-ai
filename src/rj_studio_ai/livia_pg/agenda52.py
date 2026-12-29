@@ -383,10 +383,10 @@ class _Calendar(CaptureTurn):
         return dict(kind="conflict", alternatives=[])
 
     def declared(self):
-        from . import crm, crm52
-
         if self.customer:
             return self.customer["name"]
+        from . import crm, crm52
+
         value = crm.declared_name(self.db, self.opaque)
         return value if crm52.valid_name(value) else None
 
