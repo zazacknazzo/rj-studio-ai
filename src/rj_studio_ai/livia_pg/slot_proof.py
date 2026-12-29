@@ -583,6 +583,8 @@ def _two_visits(text, option, data, roles=None):
 
 def booking_reminder(error, vote, data):
     """The single-date check can only be replaced by a fully checked pair."""
+    if vote.get("visit_readback") is not None:
+        return visit_summary.readback(vote, data)
     if not visit_summary.reviewed(vote, data) or not vote.get("clock_roles"):
         return None
     original = normalize("NFKC", data["proposal"]["message"])

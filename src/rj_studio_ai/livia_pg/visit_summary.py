@@ -28,6 +28,7 @@ def numeric_dates(text):
         value = f"{day}/{_MONTHS.index(month.casefold()) + 1:02}"
         return value + ("/" + year if year else "")
 
+    text = re.sub(r"(?<![\w/])(\d{1,2})[º°o](?=/\d{1,2}\b)", r"\1", text, flags=re.I)
     return _WRITTEN.sub(numeric, text)
 
 
@@ -213,6 +214,114 @@ def matches(clauses, data, option):
     return current
 
 
+def pair_available(data):
+    option = data.get("conditional") or {}
+    agenda = data.get("agenda") or {}
+    visits = agenda.get("visits") or []
+    return (
+        option.get("action") == "book"
+        and option.get("subject") == "self"
+        and not option.get("visit")
+        and len(visits) == 1
+        and visits[0].get("status") == "confirmed"
+        and (agenda.get("identity") or {}).get("source") == "linked_customer"
+    )
+
+
+def readback_schema():
+    """An independent account of the message. No fields can select an operation."""
+
+    def record(**properties):
+        return dict(
+            type="object",
+            additionalProperties=False,
+            properties=properties,
+            required=list(properties),
+        )
+
+    strings = dict(type="array", items=dict(type="string"))
+    item = record(
+        source=dict(type="string", enum=["conditional", "agenda"]),
+        day=dict(type="string"),
+        services=strings,
+        starts=strings,
+        professionals=strings,
+    )
+    return record(
+        scope=dict(type="string", enum=["new_only", "book_and_recall", "unclear"]),
+        mentions=dict(type="array", items=item),
+    )
+
+
+def needs_pair(vote):
+    attested = vote.get("visit_readback")
+    return (attested is not None and attested != {"scope": "new_only", "mentions": []}) or any(
+        c["category"] == "visit_status" and "agenda" in c["references"] for c in vote["claims"]
+    )
+
+
+def recalls(vote):
+    return (vote.get("visit_readback") or {}).get("scope") == "book_and_recall"
+
+
+def readback(vote, data):
+    """Compare the auditor's interpretation with facts. Never parse the customer's intent."""
+    from .slot_proof import _DATE, _date_conflict, _date_expressions, has_marker, review_clocks
+
+    if not (recalls(vote) and pair_available(data) and reviewed(vote, data)):
+        return None
+    current = data["agenda"]["visits"][0]
+    pair = {"agenda": current, "conditional": data["conditional"]}
+    mentions = vote["visit_readback"].get("mentions")
+    if not isinstance(mentions, list) or not mentions:
+        return None
+    sources, starts, days = set(), [], []
+    for item in mentions:
+        if not isinstance(item, dict) or not isinstance(item.get("source"), str):
+            return None
+        visit = pair.get(item["source"])
+        if not visit or not visit.get("id") or item.get("day") != visit.get("day"):
+            return None
+        stages = visit.get("stages") or []
+        if not stages or not all(
+            s.get("id") and s.get("staff") and clock(s.get("at")) for s in stages
+        ):
+            return None
+        times = [s["at"] for s in stages]
+        if visit.get("arrival", times[0]) != times[0] or item.get("starts") not in (
+            times,
+            times[:1],
+        ):
+            return None
+        if item.get("services") != [s["id"] for s in stages]:
+            return None
+        names = [s["professional"] for s in stages]
+        if item.get("professionals") not in ([], names, list(dict.fromkeys(names))):
+            return None
+        sources.add(item["source"])
+        days.append(visit["day"])
+        starts.extend(item["starts"])
+    if sources != pair.keys():
+        return None
+    # Check explicit literals in order without splitting sentences, prescribing
+    # connectors or requiring a particular spelling of a service.
+    text = numeric_dates(data["proposal"]["message"])
+    if has_marker(text) or has_marker(data.get("authored") or "") or review_clocks(text) != starts:
+        return None
+    roles = vote.get("clock_roles") or []
+    if len(roles) != len(starts) or not set(roles) <= {"arrival", "previous", "other"}:
+        return None
+    expressions = list(_date_expressions(text))
+    if len(expressions) == len(days):
+        if any(_date_conflict(label, day) for label, day in zip(expressions, days, strict=True)):
+            return None
+    elif any(all(_date_conflict(label, day) for day in days) for label in expressions):
+        return None
+    if len(_DATE.findall(text)) > len(days):
+        return None
+    return current
+
+
 def reviewed(vote, data):
     """A visit_status claim about the owner's agenda cannot authorize the new write."""
     job = data["reading"]["agenda"]
@@ -221,7 +330,7 @@ def reviewed(vote, data):
         vote.get("approved") is True
         and vote.get("authorized") is True
         and vote.get("booking_claim") == "book"
-        and {"customer", "conditional", "agenda"} <= set(vote["references"])
+        and (recalls(vote) or {"customer", "conditional", "agenda"} <= set(vote["references"]))
         and any(
             c["category"] == "operation" and "conditional" in c["references"]
             for c in vote["claims"]

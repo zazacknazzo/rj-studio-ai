@@ -151,6 +151,7 @@ class Verdict(Record):
     finish_requested: bool | None = None
     stage_ids: list[str] | None = None
     minute_roles: list[Literal["duration", "other"]] | None = None
+    visit_readback: dict | None = None
     visit_review: dict[str, str | None] | None = None
     clock_roles: (
         list[Literal["arrival", "departure", "limit", "duration", "previous", "unmatched", "other"]]
@@ -959,6 +960,19 @@ other é outro uso.
 Vete horários trocados, saída não pedida ou dados sem prova."""
         else:
             schema["properties"].pop("clock_roles")
+        if visit_summary.pair_available(data):
+            schema["properties"]["visit_readback"] = visit_summary.readback_schema()
+            payload["instructions"] += """
+Em visit_readback interprete a fala pelo sentido, sem impor formato. Se só
+confirma a opção nova, use new_only e mentions vazio. book_and_recall atesta
+que customer autorizou a nova reserva e a fala também descreve a visita
+existente. Confira operation com conditional e visit_status com agenda.
+Registre em ordem cada menção com horário, inclusive repetições. Identifique
+a fonte, a data ISO, os IDs dos serviços em stages, os inícios citados em HH:MM
+e os nomes das profissionais citadas ([] se omitidas). Descreva o que a fala diz.
+Se houver incerteza, troca ou informação errada, use unclear e vete."""
+        else:
+            schema["properties"].pop("visit_readback")
         minutes = slot_proof.minute_labels(data)
         if minutes:
             schema["properties"]["minute_roles"] = {
@@ -1707,7 +1721,7 @@ def _rewrite_booking(evidence, vote):
         and not job.get("visit")
         and job.get("offer") == option["id"]
         and option["id"] in evidence["agenda"].get("last_shown", ())
-        and {"customer", "conditional"} <= set(vote["references"])
+        and (visit_summary.recalls(vote) or {"customer", "conditional"} <= set(vote["references"]))
         and not operational_error(vote, evidence)
         and not amounts(evidence["proposal"]["message"])
         and not any(c["category"] == "price" for c in vote["claims"])
@@ -3773,10 +3787,7 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                     selected
                     and job.op == "book"
                     and (checked.get("agenda") or {}).get("visits")
-                    and any(
-                        c["category"] == "visit_status" and "agenda" in c["references"]
-                        for c in vote["claims"]
-                    )
+                    and visit_summary.needs_pair(vote)
                 ):
                     # A separate visit asserted in the reply needs its own
                     # evidence even when the author repeated the new date.
@@ -3835,10 +3846,7 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                 # Nothing has run. The writer gets no command field, no rejected draft,
                 # and no receipt. The same choice faces the entire independent review again.
                 rewriting = True
-                preserve_summary = any(
-                    c["category"] == "visit_status" and "agenda" in c["references"]
-                    for c in vote["claims"]
-                )
+                preserve_summary = visit_summary.needs_pair(vote)
                 job._reminder = None
                 row.update(continuation=True, wording_issue=wording)
                 repair = ask(
