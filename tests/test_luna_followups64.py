@@ -125,3 +125,44 @@ def test_no_reuse_of_receipt_for_other_visits(changes):
     data["result"]["visits"][0].update(changes)
     assert not proof.move_labels(data)
     assert proof.report_error(TEXT, MOVED, data)
+
+
+def test_moved_itinerary_must_be_bound_before_audit_and_verified_afterwards():
+    source = "A de 10/02 foi substituída. Ficou assim, [[etapas]]."
+    data = move(source)
+    current = data["result"]["visits"][0]
+    current["stages"] = current["stages"] + [
+        dict(id="c", service="Escova", professional="Iara", at="16:00")
+    ]
+    data["agenda"]["last_operation"]["slot"]["stages"].append(dict(at="16h00", professional="Iara"))
+    visible, error = proof.bind(source, [], data)
+    assert (
+        not error
+        and visible
+        == "A de 10/02 foi substituída. Ficou assim, "
+        "11/02/2027, Tonalização às 15h e Escova às 16h."
+    )
+    data.update(authored=source, proposal=dict(message=visible, shown=[]))
+    vote = dict(MOVED, clock_roles=["arrival", "arrival"])
+    assert not proof.report_error(visible, vote, data)
+    for changed in (
+        visible.replace("16h", "17h"),
+        visible.replace("11/02", "10/02"),
+        visible.replace("Escova", "Corte"),
+    ):
+        assert proof.report_error(changed, vote, data)
+    assert proof.bind(source.replace("10/02", "09/02"), [], data)[1]
+    assert proof.report_error(visible, MOVED, data)
+    data["agenda"]["last_operation"]["slot"]["stages"].pop()
+    assert proof.bind(source, [], data)[1]
+
+
+def test_missing_visit_never_promises_to_expand_times():
+    data = dict(
+        agenda=dict(visits=[V2]),
+        result=dict(kind="missing_visit"),
+        reading=dict(agenda=dict(op="cancel")),
+    )
+    answer = dialogue.wire("answer52", dialogue.Answer, "", data)
+    assert dialogue.VISIT_TIMES not in answer["instructions"]
+    assert "sem marcadores" in answer["instructions"]

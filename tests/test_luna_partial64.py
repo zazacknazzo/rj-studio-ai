@@ -137,3 +137,53 @@ def test_a_non_executing_whole_visit_check_remains_available():
         agenda52.Request.model_validate(job), dict(no_order="information"), {}
     )
     assert check.op == "check_cancel" and check.visit == "booking" and check.consent is None
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_discontinuous_order_is_bound_to_the_unchanged_inbound(monkeypatch, swap):
+    desk = treatment(monkeypatch)
+    body = "Retire, por gentileza, o banho de argila da reserva."
+    whole = dict(desk.scope, order=body)
+    split = dict(desk.scope, order="Retire; o banho de argila", locator="banho; argila")
+    first, second = (whole, split) if swap else (split, whole)
+    row, _ = exchange(desk, first, second, message=body)
+    assert row["reading"]["agenda"]["consent"] == body
+    assert row["receipt_reported"] and row["final"] == REPLY
+    assert desk.writes == [dict(op="cancel_stage", service="clay", id="visit", version=3)]
+
+
+@pytest.mark.parametrize(
+    "order,locator,extra",
+    [
+        ("Retire; o banho de argila", "o banho de argila", " Retire."),
+        ("Retire; da reserva", "o banho de argila", " o banho de argila"),
+        ("Retire; o banho de argila", "outra coisa", ""),
+        ("Retire; o banho de argila", "argila; banho", ""),
+        ("Retire; o banho de argila", "banho; ; argila", ""),
+        ("o banho; de argila", "o banho de argila", ""),
+        ("o banho; de argila", "o banho; de argila", ""),
+        ("Retire; o banho", "Retire, por gentileza, o banho de argila", ""),
+        ("Retire; perfume", "o banho de argila", ""),
+        ("o banho; Retire", "o banho de argila", ""),
+        ("Retire; Retire", "o banho de argila", ""),
+        ("Retire, por; por gentileza", "o banho de argila", ""),
+        ("Retire;; o banho", "o banho de argila", ""),
+        ("Retire; ", "o banho de argila", ""),
+        (";Retire", "o banho de argila", ""),
+        ("Retire; .", "o banho de argila", ""),
+        ("tire; argila", "o banho de argila", ""),
+        ("Reti; argila", "o banho de argila", ""),
+    ],
+)
+def test_ambiguous_or_unproved_split_order_cannot_remove_any_stage(
+    monkeypatch, order, locator, extra
+):
+    desk = treatment(monkeypatch)
+    body = "Retire, por gentileza, o banho de argila da reserva." + extra
+    first = dict(desk.scope, order=body)
+    second = dict(desk.scope, order=order, locator=locator)
+    row, _ = exchange(
+        desk, first, second, message=body, reply="Qual é o ajuste?", check=vote("customer")
+    )
+    assert not desk.writes and not row.get("receipt_reported") and not desk.shown
+    assert desk.checked == [("check_cancel", False)]

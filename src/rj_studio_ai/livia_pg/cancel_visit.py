@@ -54,6 +54,28 @@ def _arrival(value):
     return value[:2] + ":" + value[3:]
 
 
+def _positions(body, citation):
+    """Bind discontinuous evidence to unique, non-overlapping literal spans."""
+    covered = set()
+    cursor = 0
+    for raw in citation.split(";"):
+        part = raw.strip()
+        if not any(c.isalnum() for c in part):
+            return set()
+        start = body.find(part)
+        end = start + len(part)
+        if (
+            start < cursor
+            or start != body.rfind(part)
+            or (start and body[start - 1].isalnum() and part[0].isalnum())
+            or (end < len(body) and body[end].isalnum() and part[-1].isalnum())
+        ):
+            return set()
+        covered.update(range(start, end))
+        cursor = end
+    return covered
+
+
 class Scope(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     _without_year: bool = PrivateAttr(default=False)
@@ -109,7 +131,15 @@ class Scope(BaseModel):
             return False
         # A quote of the full instruction may contain the visit locator.
         # That locator alone, even with punctuation, cannot evidence an order.
-        if self.decision == "unclear" or not locator or order not in body:
+        if self.decision == "unclear" or not locator:
+            return False
+        if ";" in order:
+            # A locator can span multiple fragments of the order, or vice
+            # versa. Compare positions, never join fragments into new text.
+            requested = _positions(body, order)
+            located = _positions(body, locator)
+            return bool(located) and any(body[i].isalpha() for i in requested - located)
+        if order not in body:
             return False
         parts = [locator] if locator in body else [part.strip() for part in locator.split(";")]
         remaining = order

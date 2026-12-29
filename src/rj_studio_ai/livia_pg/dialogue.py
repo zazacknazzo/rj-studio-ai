@@ -632,7 +632,8 @@ que alguém desmarcou. A busca é por contato. Pedir o nome não amplia a busca.
         guide += """
 Não houve cancelamento. Falta identificar com segurança a visita ou a etapa.
 É possível retirar uma etapa e manter as demais. Esclareça apenas a dúvida.
-Não proponha retirar a visita toda nem atribua a incerteza ao sistema."""
+Não proponha retirar a visita toda nem atribua a incerteza ao sistema.
+Escreva em texto livre, sem marcadores de horário."""
     if name == "answer52" and data.get("bind_offers"):
         guide += """
 O texto de draft já foi aprovado quanto aos fatos e à autorização. Faltou o
@@ -813,7 +814,8 @@ Para cada item de date_labels na ordem, indique em date_roles se a frase
 identifica a data de origem (current) ou o destino (destination). Se a troca
 já ocorreu, confira a origem em agenda.last_operation.replaced_slot e o
 destino na visita atual, citando operation com agenda e visit_status com a
-consulta. Para a hora anterior, use previous."""
+consulta. Para a hora anterior, use previous. Cada início de serviço da
+visita atual, inclusive numa sequência, conta como arrival."""
         else:
             schema["properties"].pop("date_roles")
         if clocks and (data.get("agenda") or data.get("result") or data.get("conditional")):
@@ -1355,10 +1357,15 @@ a ficha. O servidor confere os novos valores antes de qualquer entrega."""
             payload["instructions"] += "\n" + SLOT_STYLE
         if (
             choices
-            or (data.get("agenda") or {}).get("visits")
+            or (not result and (data.get("agenda") or {}).get("visits"))
             or (result or {}).get("kind") in {"list", "receipt"}
         ):
             payload["instructions"] += "\n" + VISIT_TIMES
+        if (result or {}).get("kind") == "list" and previous.get("replaced_slot"):
+            payload["instructions"] += """
+Para explicar a troca, separe a data substituída da visita atual. Confira
+a anterior em agenda.last_operation.replaced_slot. Dê a nova data e só o
+início, salvo se a cliente pediu detalhes das etapas."""
         if name == "answer52" and (result or {}).get("kind") == "check" and len(choices) == 1:
             # Only an explicitly offered action can be accepted in a subsequent turn.
             fields = schema["properties"]

@@ -603,6 +603,28 @@ def _list_times(message, visits):
     return text, None
 
 
+def _move_details(message, result, agenda):
+    """Bind a separate explanation of the old date to the current itinerary."""
+    if slot_facts.references(message) != ["etapas"] or _times(message):
+        return None
+    record = _recorded_move(dict(result=result, agenda=agenda))
+    if not record:
+        return None
+    old, visit = record
+    head, _, tail = message.partition(_STEPS)
+    split = max(head.rfind(mark) for mark in ".!?;\n") + 1
+    before, lead = head[:split], head[split:]
+    if not _DATE_LABEL.search(before) or _ambiguous(before, old["day"]):
+        return None
+    if not _DATE_LABEL.search(lead):
+        label = date.fromisoformat(visit["day"]).strftime("%d/%m/%Y")
+        lead += label + ", "
+    current, error = bind_confirmation(lead + _STEPS + tail, visit)
+    if error or not _date_bindings(before + current, visit["day"], old):
+        return None
+    return before + current
+
+
 def _bind_report(message, shown, result, agenda):
     """An explicit check, a live receipt, or a single visit. Never guess among visits."""
     kind = result.get("kind")
@@ -621,6 +643,8 @@ def _bind_report(message, shown, result, agenda):
             if len(visits) > 1:
                 return _list_times(message, visits)
             if len(visits) == 1:
+                if expanded := _move_details(message, result, agenda):
+                    return expanded, None
                 return bind_confirmation(message, visits[0])
             if last and not visits:
                 return bind_confirmation(message, _receipt(last), last)
@@ -1179,6 +1203,31 @@ def _move_report(text, vote, evidence):
     # Assign each time to its own dated sentence. The earlier date is
     # allowed to appear alone when the customer asks if it was replaced.
     roles = vote.get("clock_roles") or []
+    authored = evidence.get("authored")
+    if (
+        authored
+        and has_marker(authored)
+        and _move_details(authored, evidence.get("result") or {}, evidence["agenda"]) != text
+    ):
+        return False
+    stages = current["stages"]
+    if len(stages) > 1 and roles == ["arrival"] * len(stages):
+        boundary = next(
+            (
+                m.end()
+                for m in re.finditer(r"[.!?;\n]", text)
+                if _DATE_LABEL.search(text[: m.end()])
+                and not _ambiguous(text[: m.end()], old["day"])
+                and _DATE_LABEL.search(text[m.end() :])
+                and not _ambiguous(text[m.end() :], current["day"])
+            ),
+            None,
+        )
+        return bool(
+            boundary
+            and not _times(text[:boundary])
+            and _stage_detail(text[boundary:], _times(text), stages, stages[0]["at"])
+        )
     if roles not in ([], ["arrival"], ["previous", "arrival"], ["arrival", "previous"]):
         return False
     clauses = list(_clock_clauses(text))
@@ -1216,10 +1265,8 @@ def report_error(message, vote, evidence):
         visits = source.get("visits") or []
         if len(visits) != 1 or not _verified_report(message, visits[0], vote):
             return _TIME_ERROR
-    if (
-        vote.get("booking_claim") in (None, "reschedule")
-        and not (authored and has_marker(authored))
-        and _move_report(normalize("NFKC", message), vote, evidence)
+    if vote.get("booking_claim") in (None, "reschedule") and _move_report(
+        normalize("NFKC", message), vote, evidence
     ):
         return None
     if vote.get("booking_claim") and (last := agenda.get("last_operation")):
