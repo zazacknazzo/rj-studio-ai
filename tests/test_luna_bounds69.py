@@ -206,3 +206,17 @@ def test_a_regular_window_does_not_rule_out_an_explicit_later_arrival():
     assert all("last_regular_before" not in o for o in explicit["options"])
     later = desk.find(None, latest="11:53")
     assert all("last_regular_before" not in o for o in later["options"])
+
+
+def test_public_search_proves_the_ceiling_without_assuming_who_will_attend():
+    desk = Desk()
+    result = desk.find(None, subject="unknown", staff=[agenda52._ref(desk.worker)], latest="11:45")
+    last = result["options"][-1]
+    assert last["last_regular_before"] == "12:00"
+    assert last["subject"] == "unknown" and "move_visits" not in last
+    entry = desk.previous["options52"][last["id"]]
+    assert "customer" not in entry["command"]
+    desk.previous["shown"] = [last["id"]]
+    assert desk.public()["offers"] == [last]
+    desk.view["revision"] += 1
+    assert "last_regular_before" not in desk.public()["offers"][0]

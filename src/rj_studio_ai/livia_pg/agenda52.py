@@ -836,7 +836,9 @@ class _Calendar(CaptureTurn):
             and request.latest
             and not request.start
             and len(services) == 1
-            and request.subject == "self"
+            # Public availability does not require identifying the visitor.
+            # Preserve the original subject for the separate write check.
+            and request.subject in {"self", "unknown"}
             and not target
         ):
             eligible = [
