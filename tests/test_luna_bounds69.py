@@ -57,8 +57,7 @@ def test_busy_ceiling_does_not_promote_the_last_sample():
     [
         dict(start="09:30"),
         dict(subject="other"),
-        dict(departure="13:00"),
-        dict(staff=[agenda52._ref(Desk().worker)]),
+        dict(departure="12:45"),
         dict(day="2032-04-11", weekday=7),
     ],
 )
@@ -135,3 +134,27 @@ def test_time_question_is_a_customer_excerpt_not_an_inferred_deadline(answer, ex
     raw = json.dumps(vote("result", finish_requested=answer))
     checked, _ = dialogue._check(raw, {"customer", "result"}, customer=body)
     assert not checked["finish_requested"]
+
+
+def test_a_restricted_offer_must_still_reach_the_entire_teams_ceiling():
+    desk = Desk()
+    filters = dict(
+        latest="12:45", earliest="09:00", departure="13:00", staff=[agenda52._ref(desk.worker)]
+    )
+    proof = desk.find(None, **filters)
+    last = proof["options"][-1]
+    assert last["last_in_window"] == "12:45" and last["arrival"] == "09:30"
+    assert "first_after" not in last
+    desk.add_worker(skills=[dict(desk.worker["skills"][0], minutes=90)])
+    scoped = desk.find(None, **filters)
+    assert scoped["options"] and all("last_in_window" not in o for o in scoped["options"])
+
+
+def test_single_service_offer_has_one_complete_free_message():
+    from rj_studio_ai.livia_pg import dialogue
+
+    facts = dict(result=Desk().find(None, latest="12:00"))
+    wire = dialogue.wire("answer52", dialogue.Answer, "", facts)
+    schema = wire["text"]["format"]["schema"]
+    assert list(schema["properties"]) == schema["required"] == ["shown", "message"]
+    assert "arrival_text" not in wire["instructions"]

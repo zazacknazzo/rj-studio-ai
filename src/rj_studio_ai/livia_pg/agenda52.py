@@ -381,6 +381,10 @@ def _search_bounds(request, options, ceilings, today, now):
     ):
         first["first_after"] = lower
 
+    _last_bound(request, options, ceilings)
+
+
+def _last_bound(request, options, ceilings):
     # Only a verified opening reaching the ceiling across the whole team
     # proves maximality. A busy ceiling leaves the actual last slot unknown.
     ceiling = max(ceilings.values(), default=None)
@@ -812,6 +816,25 @@ class _Calendar(CaptureTurn):
             and departure is None
         )
         ceilings = _arrival_ceilings(request, teams[0]) if check_order else {}
+        # A filtered search still proves maximality when it attains the
+        # absolute upper bound across *all* qualified staff, ignoring the
+        # narrower filter. It cannot establish the first available start.
+        absolute = {}
+        if (
+            not check_order
+            and request.latest
+            and not request.start
+            and len(services) == 1
+            and request.subject == "self"
+            and not target
+        ):
+            eligible = [
+                (s, k["minutes"])
+                for s in self.view["staff"]
+                for k in s["skills"]
+                if k["service"] == services[0]
+            ]
+            absolute = _arrival_ceilings(request, eligible)
         results = []
         # Bound combinations, not meanings. Every candidate passes the human booking engine.
         truncated = False
@@ -931,8 +954,11 @@ class _Calendar(CaptureTurn):
                     for k in ("earliest", "latest", "departure", "strict_departure")
                 },
             )
-        if options and check_order and not truncated and not skipped:
-            _search_bounds(request, options, ceilings, self.today, self.view["now"])
+        if options and not truncated and not skipped:
+            if check_order:
+                _search_bounds(request, options, ceilings, self.today, self.view["now"])
+            elif absolute:
+                _last_bound(request, options, absolute)
         proof = dict(
             kind="options",
             requested_day=request.day,

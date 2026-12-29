@@ -1537,6 +1537,14 @@ Uma chave de baskets identifica a composição já entregue para retomar um cál
         schema["required"] = list(schema["properties"])
         for key in ["refs", "focus"]:
             schema["properties"][key]["items"]["enum"] = ["customer", *data["timeline"]]
+    if model is Answer and (data.get("result") or {}).get("kind") == "options":
+        # A simple offer needs one utterance. Never ask for a second draft.
+        fields = schema["properties"]
+        schema["properties"] = {k: fields[k] for k in ("shown", "message")}
+        schema["required"] = list(schema["properties"])
+        fields["message"]["description"] = (
+            "Resposta completa à cliente, em texto livre. Use os horários das opções escolhidas."
+        )
     if model is SlotAnswer:
         # Older recordings may contain stages. New alternatives insert
         # clocks only. The author supplies every word around them.
@@ -4128,7 +4136,11 @@ de cada visita que mencionar. Deixe shown vazio. Não exponha a revisão.""",
             )
             repair_type = Recalculation if recalculate else Answer
             if (data.get("result") or {}).get("kind") == "options" and option_ids(data):
-                repair_type = SlotAnswer
+                repair_type = (
+                    SlotAnswer
+                    if any(len(o.get("stages", ())) > 1 for o in data["result"]["options"])
+                    else Answer
+                )
             binding = (
                 not planning
                 and vote["approved"]
