@@ -2108,6 +2108,23 @@ def _single_quoted_total(vote, prices, calculated):
     return None
 
 
+def _cited_ceiling(bound, vote, evidence):
+    """A single comparison already carries a typed, independently cited source.
+
+    Without a separate customer_amount claim, require a literal BRL amount
+    in the customer's own words. Never promote an unmarked number to money.
+    """
+    key = bound.reference
+    if key not in vote.get("references", ()) or len(bound.roles) != 1:
+        return False
+    source = evidence.get(key)
+    if key != "customer":
+        if not isinstance(source, dict) or source.get("role") != "user":
+            return False
+        source = source.get("content")
+    return isinstance(source, str) and amounts(source) == [bound.limit_cents]
+
+
 def price_error(proposal, prices, refs, vote, evidence):
     compared = {
         index for diff in vote.get("differences") or [] for index in (diff["first"], diff["second"])
@@ -2143,7 +2160,9 @@ def price_error(proposal, prices, refs, vote, evidence):
             key for c in vote["claims"] if c["category"] == "price" for key in c["references"]
         }
         comparison = {"price_within", "price_over"}.intersection(bound.roles)
-        if comparison and not ("prices" in sources and personal):
+        if comparison and not (
+            "prices" in sources and (personal or _cited_ceiling(bound, vote, evidence))
+        ):
             return "Vincule a comparação ao orçamento da cliente e ao total calculado."
         for claim in vote["claims"]:
             if (

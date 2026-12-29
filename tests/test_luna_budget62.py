@@ -87,3 +87,47 @@ def test_prior_ceiling_cannot_substitute_for_quote_or_comparison_evidence(change
         change.get("ballot", price_vote()),
         evidence,
     )
+
+
+@pytest.mark.parametrize(
+    "limit,role", [(218, "price_within"), (200, "price_within"), (188, "price_over")]
+)
+def test_a_typed_comparison_can_itself_identify_the_customer_ceiling(limit, role):
+    prices = dialogue.calculate([["iris", "verb"]], FACTS)
+    msg = "Os dois ficam R$ 200."
+    review = vote(
+        "customer",
+        "h0",
+        "prices",
+        claims=[("price", "prices")],
+        budget=dict(reference="h0", limit_cents=limit * 100, roles=[role]),
+    )
+    history = dict(
+        h0=dict(role="user", content=f"Separei {limit} reais."),
+        customer="Tem para dia 7?",
+        calculations=prices,
+    )
+
+    def valid(proposal=msg, ballot=review, **context):
+        return (
+            dialogue.price_error(
+                proposal, prices, {"customer", "h0", "prices"}, ballot, dict(history, **context)
+            )
+            is None
+        )
+
+    assert valid()
+    assert not valid(proposal="Dois por R$ 199.")
+    assert not valid(ballot=dict(review, references=["customer", "prices"]))
+    assert not valid(
+        ballot=dict(
+            review,
+            budget=dict(
+                review["budget"], roles=["price_over" if role == "price_within" else "price_within"]
+            ),
+        )
+    )
+    assert not valid(h0=dict(role="assistant", content=f"R$ {limit}"))
+    assert not valid(h0=dict(role="user", content=f"{limit}"))
+    assert not valid(h0=dict(role="user", content=f"R$ {limit} ou R$ 260?"))
+    assert not valid(customer="Na verdade só tenho 130 reais.")
