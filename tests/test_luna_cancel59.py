@@ -494,3 +494,36 @@ def test_partial_scope_mislabeled_lookup_cannot_offer_a_whole_visit(monkeypatch,
     )
     assert not desk.writes and not desk.shown
     assert row["evidence"]["agenda_proof"]["kind"] == "missing_visit"
+
+
+@pytest.mark.parametrize(
+    "locator,allowed",
+    [
+        ("amanhã; os dois serviços das 13h", True),
+        ("sexta; os dois serviços das 13h", False),
+        ("amanhã; os dois serviços das 17h", False),
+        ("os dois serviços das 13h; amanhã", False),
+        ("amanhã; amanhã", False),
+        ("amanhã; ", False),
+        ("amanhã; Desmarca", False),
+    ],
+)
+def test_separate_locator_quotes_need_the_original_order(monkeypatch, locator, allowed):
+    desk = Calendar(monkeypatch)
+    first = dict(
+        desk.scope,
+        start="13:00",
+        locator="os dois serviços das 13h",
+        services=["f-23", "f-82"],
+        service_quotes=["pedicure", "manicure"],
+    )
+    second = dict(desk.scope, start="13:00", locator=locator)
+    row, _ = desk.turn(
+        message="Não consigo ir amanhã. Desmarca os dois serviços das 13h, por favor.",
+        author=first,
+        review=vote("customer", "agenda", cancel_scope=second),
+        repair=answer(SENT),
+        again=RECEIPT,
+    )
+    assert bool(desk.writes) is allowed
+    assert bool(row.get("receipt_reported")) is allowed

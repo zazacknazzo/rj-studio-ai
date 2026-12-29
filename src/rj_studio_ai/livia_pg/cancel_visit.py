@@ -12,6 +12,7 @@ cancel_my_whole_visit_now cancela UMA visita inteira. cancel_my_stage_now
 retira só UMA etapa de visita composta e preserva todas as outras como estão,
 inclusive horários. Diferencie o alvo do que ela quer manter.
 Copie de customer em order a ordem e em locator o trecho que identifica o alvo.
+Se precisar de trechos separados em locator, copie na ordem e separe por ;
 Em day e start use só data local e chegada HH:MM indicadas por ela, senão null.
 Em services use só IDs que ela identifica na fala. Para etapa, apenas o ID
 retirado. Para visita inteira, a composição se mencionada por ela, senão [].
@@ -101,21 +102,29 @@ class Scope(BaseModel):
             return False
         # A quote of the full instruction may contain the visit locator.
         # That locator alone, even with punctuation, cannot evidence an order.
-        return (
-            self.decision != "unclear"
-            and bool(locator)
-            and order in body
-            and locator in body
-            and order not in locator
-            and any(c.isalpha() for c in order.replace(locator, ""))
-        )
+        if self.decision == "unclear" or not locator or order not in body:
+            return False
+        parts = [locator] if locator in body else [part.strip() for part in locator.split(";")]
+        remaining = order
+        tail = body
+        for quote in parts:
+            if not any(c.isalnum() for c in quote) or order in quote:
+                return False
+            _, matched, tail = tail.partition(quote)
+            if not matched:
+                return False
+            remaining = remaining.replace(quote, " ")
+        return any(c.isalpha() for c in remaining)
 
     def without_calendar_labels(self, target):
         # These labels are metadata, never customer evidence. Keep every ID
         # as a constraint and require the actual order and locator separately.
-        if self.services == [s["id"] for s in target["stages"]] and self.service_quotes == [
-            s.get("service") for s in target["stages"]
-        ]:
+        names = [(s.get("service") or "").casefold() for s in target["stages"]]
+        if (
+            all(names)
+            and self.services == [s["id"] for s in target["stages"]]
+            and [q.strip().casefold() for q in self.service_quotes] == names
+        ):
             return self.model_copy(update=dict(service_quotes=[]))
         return self
 

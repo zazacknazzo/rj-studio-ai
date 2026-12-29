@@ -122,3 +122,15 @@ def test_check_does_not_reuse_an_earlier_receipt_or_silent_approval(
     row, _, desk = ask(monkeypatch, "cancel", message, shown, review)
     assert row["status"] == "review" and not row["final"] and not desk.shown
     assert not row.get("receipt_reported")
+
+
+def test_current_status_lookup_supports_the_question_only(monkeypatch):
+    row, _, desk = ask(
+        monkeypatch,
+        "cancel",
+        "Você quer cancelar o horário de quinta às 10h?",
+        ["pending"],
+        vote("result", status_question="ask_cancel", claims=[("visit_status", "result")]),
+    )
+    assert row["final"] and desk.shown == ["pending"]
+    assert not row.get("receipt_reported")

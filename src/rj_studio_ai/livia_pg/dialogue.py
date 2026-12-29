@@ -1197,7 +1197,8 @@ Uma chave de baskets identifica a composição já entregue para retomar um cál
         fields["arrival_text"].pop("default", None)
         schema["required"].append("arrival_text")
         payload["instructions"] += """
-Em arrival_text componha uma alternativa breve à mesma fala. A Agenda insere
+message e arrival_text são duas respostas completas e independentes à cliente.
+Cada uma deve responder ao que foi perguntado. Em arrival_text a Agenda insere
 as horas entre before e after. Escreva esses dois trechos sem horas ou marcadores.
 Escolha arrivals para os inícios de shown ou stages para os serviços e horários
 de uma única visita se ela pediu os detalhes. Sem oferta use null."""
@@ -1463,6 +1464,9 @@ def operational_error(vote, data):
             return "Não há recibo de operação nem pedido aceito para essa afirmação."
         if kind == "visit_status" and not (
             (selected and "conditional" in refs)
+            # A checked status option identifies the visit in the question
+            # above. It cannot certify a write or a completed cancellation.
+            or ("result" in refs and result.get("kind") == "check")
             or ("result" in refs and result.get("kind") == "list" and result.get("visits"))
             or (
                 "result" in refs
