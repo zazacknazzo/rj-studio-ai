@@ -29,11 +29,15 @@ _DATE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b")
 _DAY = re.compile(r"\bdia\s+(\d{1,2})\b", re.I)
 _WEEKDAY = re.compile(
     r"\b(segunda|terça|quarta|quinta|sexta|sábado|domingo)\b"
-    r"(?:-feira\b|(?=\s*(?:às\b|dia\b|,?\s*\d|[,.!?]|$)))",
+    r"(?:-feira\b|(?=\s*(?:às\b|dia\b|\d|\(\s*(?:dia\s+)?\d|[,.!?)]|$)))",
     re.I,
 )
 WEEKDAYS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
-_DATE_LABEL = re.compile(rf"{_WEEKDAY.pattern}|(?:\bdia\s+)?{_DATE.pattern}|{_DAY.pattern}", re.I)
+_DATE_LABEL = re.compile(
+    rf"{_WEEKDAY.pattern}|(?:\bdia\s+)?(?:{_DATE.pattern}|{visit_summary._WRITTEN.pattern})"
+    rf"|{_DAY.pattern}",
+    re.I,
+)
 _ALTERNATIVES = {"ou", "alternativas", "opções"}
 _TOKEN = "[[vaga]]"
 _STEPS = "[[etapas]]"
@@ -61,6 +65,7 @@ def _date_conflict(message, day):
     if not day:
         return False
     expected = date.fromisoformat(day)
+    message = visit_summary.numeric_dates(message)
     return (
         any(int(d) != expected.day for d in _DAY.findall(message))
         or any(d.casefold() != WEEKDAYS[expected.weekday()] for d in _WEEKDAY.findall(message))
@@ -372,22 +377,12 @@ def _original(option, result, visits):
 
 
 def _date_bindings(text, day, original):
-    """Two different, identifiable dates in one move. Do not infer their roles."""
-    before = original.get("day")
-    if not before or not day or day == before or _ambiguous(text, None):
-        return []
-    result = []
-    for match in _DATE_LABEL.finditer(text):
-        label = match[0]
-        possible = [
-            role
-            for role, date_ in (("current", before), ("destination", day))
-            if not _ambiguous(label, date_)
-        ]
-        if len(possible) != 1:
-            return []
-        result.append((label, possible[0]))
-    return result if len({role for _, role in result}) == 2 else []
+    """Keep one label per literal in a report, after validating the entire date."""
+    return [
+        (match[0], role)
+        for label, role in _paired_dates(text, day, original)
+        for match in _DATE_LABEL.finditer(label)
+    ]
 
 
 def _move_source(slots, data):
@@ -472,24 +467,37 @@ def _attributed_stages(text, stages, vote):
     )
 
 
+def _date_expressions(text):
+    """Keep adjacent date components together, preserving the author's spelling."""
+    start = end = None
+    for match in _DATE_LABEL.finditer(text):
+        if end is None or text[end : match.start()].strip(" ,()"):
+            if end is not None:
+                yield text[start:end]
+            start = match.start()
+        end = match.end()
+        if text.startswith(")", end) and "(" in text[start:end]:
+            end += 1
+    if end is not None:
+        yield text[start:end]
+
+
 def _paired_dates(text, day, source):
-    """One date may have a weekday plus a number. Review the whole expression."""
-    bindings = _date_bindings(text, day, source)
-    if not bindings:
+    """A weekday shared by two dates needs its adjoining number to identify either."""
+    before = source.get("day")
+    if not before or not day or day == before or _ambiguous(text, None):
         return []
     result = []
-    previous = None
-    start = 0
-    for match, (literal, role) in zip(_DATE_LABEL.finditer(text), bindings, strict=True):
-        if previous and not text[previous.end() : match.start()].strip(" ,()"):
-            if role != result[-1][1]:
-                return []
-            result[-1] = (text[start : match.end()], role)
-        else:
-            start = match.start()
-            result.append((literal, role))
-        previous = match
-    return result
+    for label in _date_expressions(text):
+        possible = [
+            role
+            for role, date_ in (("current", before), ("destination", day))
+            if not _ambiguous(label, date_)
+        ]
+        if len(possible) != 1:
+            return []
+        result.append((label, possible[0]))
+    return result if len({role for _, role in result}) == 2 else []
 
 
 def _offer_dates(text, slots, data):
@@ -561,9 +569,9 @@ def _two_visits(text, option, data, roles=None):
             ):
                 continue
             if roles is not None:
-                allowed = {"arrival", "previous"}
-                if len(stages) > 1:
-                    allowed.add("other")
+                # The reviewer may label an existing visit outside a transfer
+                # as context. Only its fully matched block can have that role.
+                allowed = {"arrival", "previous", "other"}
                 if roles[:first] + roles[end:] != ["arrival"] * copies:
                     continue
                 if not set(roles[first:end]) <= allowed:
@@ -600,9 +608,9 @@ def _dated_offer(text, slots, data):
         len(slots) == 1
         and any(role == "current" for _, role in dates)
         and ((data.get("reading") or {}).get("agenda") or {}).get("subject") == "self"
-        and _two_visits(text, slots[0], data)
+        and _two_visits(visit_summary.numeric_dates(text), slots[0], data)
     ):
-        return ["arrival", "arrival"]
+        return ["arrival"] * len(_times(text))
     boundary = text.find(dates[1][0], text.index(dates[0][0]) + len(dates[0][0]))
     leading = _times(text[: text.index(dates[0][0])])
     if boundary < 0 or (
@@ -1006,11 +1014,18 @@ def display_ids(message, data):
     if len(offered) != len(slots) or None in offered:
         return []
     missed = result.get("requested_start") if result.get("exact") is False else None
-    if missed in offered or any(t != missed and t not in offered for t in times):
+    if missed in offered:
         return []
     ids = [offered[t] for t in times if t in offered]
     if not ids or len(set(ids)) != len(ids):
         return []
+    # Unknown literals are never ignored. Require the same separate proof
+    # for a duration or an unavailable start as with explicit IDs.
+    if any(t != missed and t not in offered for t in times):
+        subset = [s for s in slots if s["id"] in ids]
+        roles = _separate_request(message, [t for t in times if t in offered], data, subset)
+        if not roles or "duration" not in roles:
+            return []
     # Reuse the ordinary display check, including the stricter mixed-date review.
     _, error = bind(message, ids, data)
     if error not in (None, _DATES_REVIEW, _REQUEST_REVIEW):
@@ -1454,6 +1469,40 @@ def prior_search(vote, data, refs):
     )
 
 
+_MINUTES = re.compile(r"(?<![\d:h])\b(\d{1,4})\s*min(?:uto)?s?\b", re.I)
+
+
+def minute_labels(data):
+    """Index standalone minute quantities for one proposed visit, not parts of 1h30."""
+    option = data.get("conditional") or {}
+    if option.get("action") != "book" or len(option.get("stages", [])) != 1:
+        return []
+    text = normalize("NFKC", (data.get("proposal") or {}).get("message") or "")
+    return [m[0] for m in _MINUTES.finditer(_CLOCK.sub(" ", text))]
+
+
+def _check_minutes(data, vote):
+    labels = minute_labels(data)
+    if not labels:
+        return True
+    roles = vote.get("minute_roles") or []
+    if len(labels) != len(roles):
+        return False
+    option = data["conditional"]
+    elapsed = _elapsed(
+        slot_facts.clock(option.get("arrival")), slot_facts.clock(option.get("finish"))
+    )
+    for label, role in zip(labels, roles, strict=True):
+        if role == "other":
+            continue
+        if role != "duration" or not elapsed:
+            return False
+        hours, minutes = divmod(int(_MINUTES.fullmatch(label)[1]), 60)
+        if elapsed != f"{hours:02}:{minutes:02}":
+            return False
+    return True
+
+
 def _duration_confirmation(error, vote, evidence):
     selected = evidence.get("conditional") or {}
     if not selected or selected.get("action") != "book" or len(selected.get("stages", ())) != 1:
@@ -1501,6 +1550,8 @@ def review_offer(error, vote, evidence):
             return _DATE_ERROR
     if vote.get("finish_requested") is False and "departure" in (vote.get("clock_roles") or []):
         return _UNASKED_END
+    if not _check_minutes(evidence, vote):
+        return _WINDOW_REVIEW
     if error and _duration_confirmation(error, vote, evidence):
         return None
     if error == _FIRST_REVIEW:

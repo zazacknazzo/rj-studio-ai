@@ -150,6 +150,7 @@ class Verdict(Record):
     empty_schedule: bool | None = None
     finish_requested: bool | None = None
     stage_ids: list[str] | None = None
+    minute_roles: list[Literal["duration", "other"]] | None = None
     visit_review: dict[str, str | None] | None = None
     clock_roles: (
         list[Literal["arrival", "departure", "limit", "duration", "previous", "unmatched", "other"]]
@@ -952,13 +953,31 @@ arrival é início, departure o término previsto, duration a duração, limit o
 da cliente, mesmo que coincida com a saída. Ao usar um prazo já dito cite a
 fala da cliente em references. Em troca, previous é o horário original (cite
 agenda) para cada início da visita vigente. arrival inclui cada início da proposta.
+Em reservas separadas, previous identifica os inícios da visita já marcada
+e arrival os da nova. Confira cada data e serviço na respectiva fonte.
 other é outro uso.
 Vete horários trocados, saída não pedida ou dados sem prova."""
         else:
             schema["properties"].pop("clock_roles")
-        if dates or (clocks and "clock_roles" in schema["properties"]):
+        minutes = slot_proof.minute_labels(data)
+        if minutes:
+            schema["properties"]["minute_roles"] = {
+                "type": "array",
+                "items": {"type": "string", "enum": ["duration", "other"]},
+                "minItems": len(minutes),
+                "maxItems": len(minutes),
+                "description": (
+                    "Para cada item de minute_labels, duration é a duração do serviço agendado. "
+                    "Verifique os demais usos no contexto e indique other."
+                ),
+            }
+        else:
+            schema["properties"].pop("minute_roles")
+        if minutes or dates or (clocks and "clock_roles" in schema["properties"]):
             # Extracted customer-visible fragments go only into untrusted data.
             labels = {}
+            if minutes:
+                labels["minute_labels"] = minutes
             if dates:
                 labels["date_labels"] = [label for label, _ in dates]
             if clocks and "clock_roles" in schema["properties"]:
@@ -1551,6 +1570,8 @@ Use shown=[]. A fala só será entregue após comprovar a operação exata."""
             schema["properties"]["shown"]["items"]["enum"] = choices
             if name == "reading52":
                 schema["properties"]["shown"]["maxItems"] = len(choices)
+            elif data.get("conditional"):
+                schema["properties"]["shown"]["maxItems"] = 0
         else:
             schema["properties"].pop("shown")
             schema["required"].remove("shown")
@@ -1665,6 +1686,33 @@ def _prior_cancellation(vote, data):
             c["category"] == "operation" and "agenda" in c["references"] for c in vote["claims"]
         )
         and not slot_proof.report_error(data["proposal"]["message"], vote, data)
+    )
+
+
+def _rewrite_booking(evidence, vote):
+    """The text can change once. Neither an authorization nor a choice can be repaired."""
+    option = evidence["conditional"]
+    job = evidence["reading"]["agenda"]
+    return (
+        vote["approved"]
+        and vote["authorized"]
+        and not vote.get("unverified_money")
+        and option.get("action") == job.get("op") == "book"
+        and job.get("subject") == option.get("subject") == "self"
+        and job.get("consent") == evidence["customer"]
+        and not job.get("condition")
+        and not job.get("visit")
+        and job.get("offer") == option["id"]
+        and option["id"] in evidence["agenda"].get("last_shown", ())
+        and {"customer", "conditional"} <= set(vote["references"])
+        and not operational_error(vote, evidence)
+        and not amounts(evidence["proposal"]["message"])
+        and not any(c["category"] == "price" for c in vote["claims"])
+        and "before_send" not in project_delivery(evidence)
+        and all(
+            e["kind"] in {"choose", "interest", "introduction", "query"}
+            for e in evidence["reading"]["events"]
+        )
     )
 
 
@@ -3528,8 +3576,10 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
         continuation = bool(job or deferred or unavailable or not plan.message.strip())
         answer = Answer(message=plan.message, shown=plan.shown)
         alternative = ""
+        rewriting = False
+        preserve_summary = False
         for stage in ("audit", "reaudit"):
-            planning = stage == "audit" and continuation
+            planning = (stage == "audit" and continuation) or rewriting
             selected = (
                 selection
                 if planning
@@ -3539,7 +3589,7 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                 and not unavailable
                 else None
             )
-            offer_error = None
+            offer_error = wording = None
             authored = answer.message
             outcome = data.get("result") or {}
             if selected or (selection and outcome.get("kind") == "receipt"):
@@ -3569,6 +3619,8 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                         answer.message, offer_error = replacement, None
                 if stage == "reaudit":
                     row["correction"] = answer.message
+            if rewriting:
+                row["correction"] = answer.message
             if slot_proof.has_marker(answer.message) and (not planning or selected):
                 # A malformed, unrendered reference never becomes an approved utterance.
                 offer_error = (
@@ -3731,10 +3783,13 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                         if job._reminder
                         else "Confira data, serviço, profissional e hora de cada visita."
                     )
-                issue = (
+                wording = (
                     slot_proof.review_offer(offer_error, vote, checked)
                     or slot_proof.departure_error(authored, vote)
                     or slot_proof.report_error(answer.message, vote, checked)
+                )
+                issue = (
+                    wording
                     or operational_error(vote, checked)
                     or price_error(answer.message, proven, used, vote, checked)
                 )
@@ -3760,6 +3815,47 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                 or not vote["authorized"]
                 or (planning and not vote["approved"])
             )
+            if rewriting and (denied or (preserve_summary and not job._reminder)):
+                row.update(
+                    status="review", effects_denied=True, validation=issue or "summary_scope"
+                )
+                break
+            if (
+                stage == "audit"
+                and selected
+                and vote["approved"]
+                and not (incomplete or blocked_question or blocked_name or disputed or unavailable)
+                and wording
+                and issue == wording
+                and _rewrite_booking(checked, vote)
+            ):
+                # Nothing has run. The writer gets no command field, no rejected draft,
+                # and no receipt. The same choice faces the entire independent review again.
+                rewriting = True
+                preserve_summary = any(
+                    c["category"] == "visit_status" and "agenda" in c["references"]
+                    for c in vote["claims"]
+                )
+                job._reminder = None
+                row.update(continuation=True, wording_issue=wording)
+                repair = ask(
+                    "correction",
+                    "answer52",
+                    Answer,
+                    """Você é Lívia. Reescreva livremente só a mensagem para depois do sucesso
+da reserva em conditional. Ela ainda não foi feita. Só enviaremos após nova
+conferência e recibo exato. Não mude a escolha nem peça outro aceite.
+Responda também ao que a cliente perguntou. Confira dia, serviço e início
+de cada visita que mencionar. Deixe shown vazio. Não exponha a revisão.""",
+                    dict(data, voice=voice, conditional=selected, feedback=wording),
+                    turns,
+                )
+                answer = Answer.model_validate_json(repair)
+                row.update(correction=answer.message, proposed_options=answer.shown)
+                if answer.shown or not answer.message.strip():
+                    row.update(status="review", effects_denied=True, validation="rewrite_scope")
+                    break
+                continue
             if (
                 stage == "audit"
                 and denied
