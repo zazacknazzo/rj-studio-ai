@@ -1123,6 +1123,20 @@ def display_ids(message, data):
     return ids
 
 
+def one_displayed(agenda, shown, message):
+    """A follow-up can explicitly select one of several delivered arrivals."""
+    previous = agenda.get("last_shown") or []
+    if not shown or len(shown) != 1 or shown[0] not in previous:
+        return False
+    if previous == shown:
+        return True
+    offered = [o for o in agenda.get("offers", ()) if o.get("id") in previous]
+    if len(offered) != len(previous):
+        return False
+    clocks = review_clocks(message)
+    return [o["id"] for o in offered if o.get("arrival") in clocks] == shown
+
+
 def bind(message, shown, data, *, structured_stages=False):
     """Return exactly the text to audit and a non-overridable problem, if any."""
     result = data.get("result")
@@ -1313,7 +1327,7 @@ def bind(message, shown, data, *, structured_stages=False):
         result is None
         and not job
         and len(slots) == 1
-        and shown == (data.get("agenda") or {}).get("last_shown")
+        and one_displayed(data.get("agenda") or {}, shown, normalized)
         and times
         and len(times) <= 3
     ):
@@ -1495,8 +1509,15 @@ def _offer_scope(vote, evidence):
 
 def _separate_limit(text, roles, shown, result):
     """An alternative must connect two actual arrivals, never the customer's limit."""
-    words = _ALTERNATIVES.intersection(_words(text).split())
-    if not words:
+    # A question in a separate sentence without any time cannot
+    # turn a departure or a deadline into an alternative arrival.
+    clocks = list(_CLOCK.finditer(text))
+    if not clocks:
+        return False
+    end = re.search(r"[.!?;\n]", text[clocks[-1].end() :])
+    if end:
+        text = text[: clocks[-1].end() + end.start()]
+    if not _ALTERNATIVES.intersection(_words(text).split()):
         return True
     arrivals = ["arrival"] * len(shown)
     margins = deadline_margins(result)
@@ -1507,7 +1528,6 @@ def _separate_limit(text, roles, shown, result):
         or not all(key in margins and margins[key] >= 0 for key in shown)
     ):
         return False
-    clocks = list(_CLOCK.finditer(text))
     first = roles.index("arrival")
     last = first + len(shown) - 1
     if roles[first : last + 1] != arrivals:
@@ -1671,7 +1691,7 @@ def review_offer(error, vote, evidence):
         if (
             not evidence.get("result")
             and len(options) == 1
-            and proposal["shown"] == agenda.get("last_shown")
+            and one_displayed(agenda, proposal["shown"], proposal["message"])
             and any(
                 c["category"] == "appointment_slot" and "agenda" in c["references"]
                 for c in vote.get("claims", ())
@@ -1780,7 +1800,7 @@ def review_offer(error, vote, evidence):
             arrivals.append(t)
         elif t != endpoints.pop(role, None):
             return error
-    if len(starts) == 1 and arrivals == starts * 2 and len(clocks) > 2:
+    if len(starts) == 1 and arrivals == starts * 2:
         return None
     return None if starts == arrivals else error
 

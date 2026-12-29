@@ -65,9 +65,9 @@ def offer(
     assert list(calls) == ["generation", "audit", "correction", "reaudit"]
     assert board.carried == bool(row["final"])
     schema = calls["correction"]["text"]["format"]["schema"]
-    assert "arrival_text" in schema["required"]
-    assert "default" not in schema["properties"]["arrival_text"]
-    assert schema["$defs"]["SlotText"]["required"] == ["before", "detail", "after"]
+    # Old transcripts are readable, but no new author has to assemble fragments.
+    assert list(schema["properties"]) == schema["required"] == ["shown", "message"]
+    assert "arrival_text" not in calls["correction"]["instructions"]
     return row, data(calls["reaudit"])["proposal"]
 
 

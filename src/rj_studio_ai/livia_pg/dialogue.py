@@ -888,11 +888,9 @@ Confira no contexto se é uma apresentação da própria titular, inclusive
 quando apenas responde ao pedido do nome. Não exija que já conste da ficha.
 A coincidência textual não prova titularidade nem intenção de agendar."""
         clocks = slot_proof.clock_labels((data.get("proposal") or {}).get("message", ""))
-        prior = (data.get("agenda") or {}).get("last_shown") or []
-        follows_offer = (
-            not data.get("result")
-            and len(prior) == 1
-            and prior == (data.get("proposal") or {}).get("shown")
+        proposal = data.get("proposal") or {}
+        follows_offer = not data.get("result") and slot_proof.one_displayed(
+            data.get("agenda") or {}, proposal.get("shown"), proposal.get("message") or ""
         )
         if clocks and (
             follows_offer
@@ -1796,6 +1794,28 @@ def _prior_cancellation(vote, data):
     )
 
 
+def _choice_source(data, refs):
+    """The same single delivered offer may be cited via its owning calendar."""
+    if "conditional" in refs:
+        return True
+    option = data.get("conditional") or {}
+    job = (data.get("reading") or {}).get("agenda") or {}
+    agenda = data.get("agenda") or {}
+    return (
+        {"agenda", "customer"} <= set(refs)
+        and option.get("action") == job.get("op") == "book"
+        and option.get("subject") == job.get("subject") == "self"
+        and bool(option.get("id"))
+        and job.get("offer") == option["id"]
+        and agenda.get("offers") == [option]
+        and agenda.get("last_shown") == [option["id"]]
+        and not job.get("condition")
+        and not job.get("visit")
+        and bool(data.get("customer"))
+        and job.get("consent") == data["customer"]
+    )
+
+
 def _rewrite_booking(evidence, vote):
     """The text can change once. Neither an authorization nor a choice can be repaired."""
     option = evidence["conditional"]
@@ -1807,7 +1827,7 @@ def _rewrite_booking(evidence, vote):
                 vote.get("reword_only") is True
                 and not vote["coherent"]
                 and vote.get("issue")
-                and {"customer", "conditional"} <= set(vote["references"])
+                and "customer" in vote["references"]
             )
         )
         and vote["authorized"]
@@ -1818,8 +1838,17 @@ def _rewrite_booking(evidence, vote):
         and not job.get("condition")
         and not job.get("visit")
         and job.get("offer") == option["id"]
-        and option["id"] in evidence["agenda"].get("last_shown", ())
-        and (visit_summary.recalls(vote) or {"customer", "conditional"} <= set(vote["references"]))
+        and (
+            option["id"] in evidence["agenda"].get("last_shown", ())
+            or (
+                evidence["agenda"].get("pending_name") == option["id"]
+                and evidence["agenda"].get("offers") == [option]
+            )
+        )
+        and any(
+            c["category"] == "operation" and _choice_source(evidence, c["references"])
+            for c in vote["claims"]
+        )
         and not operational_error(vote, evidence)
         and not amounts(evidence["proposal"]["message"])
         and not any(c["category"] == "price" for c in vote["claims"])
@@ -1906,7 +1935,7 @@ def operational_error(vote, data):
         if data.get("effects_denied") or not (
             (
                 selected
-                and "conditional" in proofs
+                and _choice_source(data, proofs)
                 and selected["id"] == request.get("offer")
                 and claimed == request.get("op")
             )
@@ -1945,7 +1974,7 @@ def operational_error(vote, data):
         ):
             return "Uma operação ocorreu neste turno. Confira o comprovante."
         if kind == "operation" and not (
-            ("conditional" in refs and selected)
+            (selected and _choice_source(data, refs))
             or ("consultation" in refs and data.get("consultation"))
             or ("withdraw_consultation" in refs and data.get("withdraw_consultation"))
             or (
@@ -4142,7 +4171,11 @@ Deixe shown vazio. Não exponha a revisão.""",
                 if (data.get("result") or {}).get("kind") == "receipt":
                     row["receipt_reported"] = any(
                         c["category"] == "operation"
-                        and ("conditional" if selected else "result") in c["references"]
+                        and (
+                            _choice_source(audit_data, c["references"])
+                            if selected
+                            else "result" in c["references"]
+                        )
                         for c in vote["claims"]
                     )
                 if not row.get("effects_denied"):
@@ -4194,12 +4227,10 @@ Deixe shown vazio. Não exponha a revisão.""",
                 )
             )
             repair_type = Recalculation if recalculate else Answer
-            if (data.get("result") or {}).get("kind") == "options" and option_ids(data):
-                repair_type = (
-                    SlotAnswer
-                    if any(len(o.get("stages", ())) > 1 for o in data["result"]["options"])
-                    else Answer
-                )
+            options = (data.get("result") or {}).get("kind") == "options" and option_ids(data)
+            if options:
+                # One complete utterance, including for multi-service appointments.
+                repair_type = Answer
             binding = (
                 not planning
                 and vote["approved"]
@@ -4228,7 +4259,10 @@ Deixe shown vazio. Não exponha a revisão.""",
                     final.setdefault("shown", [])
                 repaired = repair_type.model_validate(final)
             else:
-                repaired = repair_type.model_validate_json(raw)
+                # Historical transcripts can still include a structured draft.
+                # New strict requests only expose the free message and selected IDs.
+                reader = SlotAnswer if options else repair_type
+                repaired = reader.model_validate_json(raw)
             if isinstance(repaired, Recalculation) and repaired.revised_groups:
                 repaired.revised_groups = [
                     [_catalog_id(key, context) for key in group]

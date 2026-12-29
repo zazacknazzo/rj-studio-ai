@@ -171,6 +171,15 @@ def matches(clauses, data, option):
         return None
     current, agenda = pair[0], data["agenda"]
     services = _catalog(data, pair)
+    # A read-only comparison can name a shared service once. This cannot
+    # identify a booking, authorize a move or cover two different services.
+    shared = (
+        ((data.get("reading") or {}).get("agenda") or {}).get("op") == "slots"
+        and len(current["stages"]) == 1
+        and current["stages"][0]["id"] == option["stages"][0]["id"]
+        and len(clauses) == 2
+    )
+    named = False
     for index, clause in enumerate(clauses):
         visit = current if index == 0 else option
         stages = visit["stages"]
@@ -186,8 +195,13 @@ def matches(clauses, data, option):
         ):
             return None
         items = list(mentions(text, services))
+        if not items and shared:
+            if staff or not _unnamed(text, items, visit, agenda["today"]):
+                return None
+            continue
         if [s and s["id"] for _, s in items] != ["service:" + s["id"] for s in stages]:
             return None
+        named = True
         # A shared arrival or a single common professional spans the block.
         # Otherwise keep each fact next to its own service, in stage order.
         for hits in (list(TIME.finditer(text)), [hit for hit, _ in staff]):
@@ -218,7 +232,7 @@ def matches(clauses, data, option):
             clarification=visit is current,
         ):
             return None
-    return current
+    return current if named else None
 
 
 def pair_available(data):
