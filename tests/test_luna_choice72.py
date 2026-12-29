@@ -43,7 +43,7 @@ def test_rewrite_rechecks_consent_and_same_choice_only(monkeypatch, reword):
     desk = Desk()
     initial = vote(
         "customer" if reword else "conditional",
-        claims=[("operation", "conditional")],
+        claims=[("operation", "conditional"), ("search_result", "conditional")],
         booking_claim="book",
         clock_roles=["arrival", "limit"],
         reword_only=reword,
@@ -75,3 +75,34 @@ def test_rewrite_rechecks_consent_and_same_choice_only(monkeypatch, reword):
     agenda["pending_name"] = desk.offer["id"]
     assert not dialogue._rewrite_booking(ctx, dict(initial, authorized=False))
     assert not dialogue._rewrite_booking(ctx, dict(initial, claims=[]))
+    for kind in ("operation", "no_booking", "no_effect"):
+        claims = [*initial["claims"], dict(category=kind, references=["agenda"])]
+        assert not dialogue._rewrite_booking(ctx, dict(initial, claims=claims))
+    assert not dialogue._rewrite_booking(ctx, dict(initial, booking_claim="cancel"))
+    assert not dialogue._rewrite_booking(dict(ctx, effects_denied=True), initial)
+
+
+def test_search_claim_without_a_query_cannot_survive_the_second_audit(monkeypatch):
+    from test_luna_identity54 import action
+    from test_luna_review52 import answer, reading, run, vote
+    from test_luna_two_visits67 import ACCEPT, NEW, Desk
+
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    desk = Desk()
+    ballot = vote(
+        "conditional",
+        "customer",
+        claims=[("operation", "conditional"), ("search_result", "conditional")],
+        booking_claim="book",
+        clock_roles=["arrival"],
+    )
+    row, calls = run(
+        reading(NEW.replace("15h", "15h45"), agenda=action()),
+        ballot,
+        tools=desk,
+        message=ACCEPT,
+        repair=answer(NEW),
+        again=ballot,
+    )
+    assert len(calls) == 4
+    assert not desk.calls and not row["final"] and row["effects_denied"]

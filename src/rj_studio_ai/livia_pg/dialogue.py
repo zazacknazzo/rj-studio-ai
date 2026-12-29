@@ -1820,6 +1820,10 @@ def _rewrite_booking(evidence, vote):
     """The text can change once. Neither an authorization nor a choice can be repaired."""
     option = evidence["conditional"]
     job = evidence["reading"]["agenda"]
+    # Only the choice survives. A failed description of it (e.g. the finish
+    # or a search claim) must not preclude an independent reading of new text.
+    # Contradictory actions or a missing proof of consent remain final.
+    operations = [c for c in vote["claims"] if c["category"] == "operation"]
     return (
         (
             vote["approved"]
@@ -1845,11 +1849,11 @@ def _rewrite_booking(evidence, vote):
                 and evidence["agenda"].get("offers") == [option]
             )
         )
-        and any(
-            c["category"] == "operation" and _choice_source(evidence, c["references"])
-            for c in vote["claims"]
-        )
-        and not operational_error(vote, evidence)
+        and vote.get("booking_claim") == "book"
+        and not evidence.get("effects_denied")
+        and bool(operations)
+        and all(_choice_source(evidence, c["references"]) for c in operations)
+        and not any(c["category"] in {"no_booking", "no_effect"} for c in vote["claims"])
         and not amounts(evidence["proposal"]["message"])
         and not any(c["category"] == "price" for c in vote["claims"])
         and "before_send" not in project_delivery(evidence)
@@ -4012,8 +4016,9 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                     """Você é Lívia. Escreva livremente a confirmação que a cliente lerá
 após a reserva de conditional ser concluída. Nesse momento, essa visita já
 estará marcada. A entrega exige o recibo dessa escolha exata. Preserve o aceite.
-Responda também ao que a cliente perguntou. Confira dia, serviço e início
-de cada visita que mencionar. Se houver pedido separado ainda por consultar,
+Responda ao que a cliente perguntou agora. Um prazo já esclarecido não
+precisa ser repetido. Confira dia, serviço e início de cada visita que mencionar.
+Se houver pedido separado ainda por consultar,
 identifique-o pelo serviço, sem repetir uma data ou hora ainda não verificada.
 Deixe shown vazio. Não exponha a revisão.""",
                     dict(data, voice=voice, conditional=selected, feedback=wording),
