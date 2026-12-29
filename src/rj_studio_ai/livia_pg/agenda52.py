@@ -142,8 +142,8 @@ Outro início exige slots com start e os limites do pedido, offer e consent
 nulos, shown=[] e message vazia. Vincule finish ao pedido só com exact=true.
 last_shown e prior_display identificam opções. Priorize o aceite inequívoco
 sem reconfirmar. Use offer=id, services=[], condition=null, consent=customer.
-Uma operação por vez. Distinga ressalva de pedido independente ainda por
-consultar. Mencione esse pedido pelo serviço, sem usar datas e horas dele.
+Uma operação por vez. Identifique outro pedido pendente pelo serviço,
+sem citar datas ou horas dele. Não prometa consultas ou retornos automáticos.
 name_required=false dispensa nome. Em pending_name conclua ao receber a
 identificação se a escolha continuar válida."""
 

@@ -894,7 +894,12 @@ A coincidência textual não prova titularidade nem intenção de agendar."""
             and len(prior) == 1
             and prior == (data.get("proposal") or {}).get("shown")
         )
-        if clocks and (follows_offer or data.get("phase") == "reply" and data.get("agenda")):
+        if clocks and (
+            follows_offer
+            or visit_summary.pair_available(data)
+            or data.get("phase") == "reply"
+            and data.get("agenda")
+        ):
             schema["properties"]["finish_requested"] = {
                 "anyOf": [
                     {
@@ -1010,14 +1015,14 @@ em issue. Dúvida no pedido, na escolha ou em qualquer efeito exige false."""
         if visit_summary.pair_available(data):
             schema["properties"]["visit_readback"] = visit_summary.readback_schema()
             payload["instructions"] += """
-Em visit_readback interprete a fala pelo sentido, sem impor formato. Se só
-confirma a opção nova, use new_only e mentions vazio. book_and_recall atesta
-que customer autorizou a nova reserva e a fala também descreve a visita
-existente. Confira operation com conditional e visit_status com agenda.
-Em book_and_recall registre as duas visitas na ordem da fala, a nova
-(conditional) e a existente (agenda), inclusive repetições. Em cada uma,
-indique data ISO, IDs dos serviços em stages e inícios citados em HH:MM.
-Só inclua nomes das profissionais se aparecerem na mensagem ([] se omitidos).
+Em visit_readback, se confirma só a reserva nova, use new_only. Se também
+diz que a visita anterior permanece como estava sem detalhar dia, horário
+ou profissional dela, use unchanged. Nos dois casos deixe mentions vazio.
+Se detalha as duas, use book_and_recall. Para qualquer lembrança confira
+operation com conditional e visit_status com agenda. Cite também customer.
+Em book_and_recall registre ambas na ordem da fala, nova (conditional)
+e existente (agenda), inclusive repetições. Informe data ISO, IDs dos
+serviços em stages, inícios HH:MM e apenas profissionais citadas ([] se omitidas).
 Se houver incerteza, troca ou informação errada, use unclear e vete."""
         else:
             schema["properties"].pop("visit_readback")
@@ -1253,13 +1258,13 @@ saldo ou falta, use null, mesmo com quoted. O índice vem da composição
 descrita, nunca da coincidência de valores. Se não puder identificar, vete."""
             else:
                 budget_schema["properties"].pop("basis")
-            if customer_amounts(data, "customer"):
+            if any(customer_amounts(data, k) for k in ("customer", *data.get("timeline", {}))):
                 budget_schema["properties"]["ceiling"].pop("default", None)
                 budget_schema["required"].append("ceiling")
                 payload["instructions"] += """
-Para uma comparação com o limite da própria cliente na mensagem atual,
-ceiling indica se ela exclui a igualdade (strict) ou permite (inclusive).
-Use null sem esse limite. Confira no contexto se o valor é dinheiro."""
+Se comparar com o limite vigente da cliente em reference, indique em
+ceiling se ela exclui a igualdade (strict) ou permite (inclusive).
+Sem comparação use null. Confira no contexto se o valor é dinheiro."""
             else:
                 budget_schema["properties"].pop("ceiling")
             budget_schema["properties"]["reference"]["enum"] = [
@@ -1616,7 +1621,11 @@ a ficha. O servidor confere os novos valores antes de qualquer entrega."""
             (result and result.get("kind") == "options") or (result is None and choices)
         ):
             payload["instructions"] += "\n" + SLOT_STYLE
-        if (not result or result.get("kind") == "list") and previous.get("replaced_slot"):
+        if rewriting and (data.get("agenda") or {}).get("visits"):
+            payload["instructions"] += """
+Ao falar de visitas separadas, escreva os horários em algarismos sem marcadores.
+Se apenas tranquilizar sobre a visita anterior, basta dizer que foi mantida."""
+        elif (not result or result.get("kind") == "list") and previous.get("replaced_slot"):
             payload["instructions"] += """
 Ao contar como ficou uma troca, escreva livremente com as datas em DD/MM e as
 horas em algarismos, sem marcadores. A visita vigente vem da consulta. Se ela
@@ -1694,7 +1703,16 @@ def evidence_keys(data):
         key
         for key, value in data.items()
         if key
-        not in {"reading", "phase", "proposal", "company", "version", "timeline", "before_send"}
+        not in {
+            "reading",
+            "phase",
+            "proposal",
+            "company",
+            "version",
+            "timeline",
+            "before_send",
+            "totals_brl",
+        }
         and value is not None
         and value != []
         and value != {}
@@ -1828,7 +1846,13 @@ def operational_error(vote, data):
             or shown != [option["id"]]
             or vote.get("status_question") != "ask_" + option["action"]
             or vote.get("booking_claim")
-            or "result" not in vote.get("references", [])
+            or not (
+                "result" in vote.get("references", [])
+                or any(
+                    c["category"] == "visit_status" and "result" in c["references"]
+                    for c in vote["claims"]
+                )
+            )
             or any(
                 c["category"] == "operation" and {"result", "agenda"}.intersection(c["references"])
                 for c in vote["claims"]
@@ -2564,15 +2588,14 @@ def _single_quoted_total(vote, prices, calculated):
 def _cited_ceiling(bound, vote, evidence, prices):
     """A typed comparison can carry its own independently cited source.
 
-    A direct comparison can cite the current customer and their specific
-    boundary without a duplicate claim. Differences still need the same total.
+    The source may be an earlier user turn. _current_limit independently
+    rejects ambiguous and superseded values before a comparison is accepted.
     """
     key = bound.reference
     if key not in vote.get("references", ()):
         return False
     if (
         bound.ceiling
-        and key == "customer"
         and len(bound.roles) == 1
         and _single_quoted_total(vote, prices, evidence.get("calculations", [])) is not None
         and customer_amounts(evidence, key) == {bound.limit_cents}
@@ -2650,11 +2673,16 @@ def price_error(proposal, prices, refs, vote, evidence):
             amounts_by_turn = {
                 key: values for key in evidence if (values := customer_amounts(evidence, key))
             }
-            if amounts_by_turn and "customer" not in amounts_by_turn:
-                latest = max(amounts_by_turn, key=lambda key: int(key[1:]))
+            if amounts_by_turn:
+                latest = (
+                    "customer"
+                    if "customer" in amounts_by_turn
+                    else max(amounts_by_turn, key=lambda key: int(key[1:]))
+                )
                 if (
                     bound.basis is None
                     and bound.reference in {"customer", latest}
+                    and (latest != "customer" or ("customer" in refs and bound.ceiling is None))
                     and amounts_by_turn[latest] == {limit}
                     and "prices" in sources
                     and _single_quoted_total(vote, prices, calculated) is not None

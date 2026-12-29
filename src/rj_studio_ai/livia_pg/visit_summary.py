@@ -1,6 +1,7 @@
 """One current visit and one independent booking. Neither can stand in for the other."""
 
 import re
+from collections import Counter
 from datetime import date
 
 from .agenda52 import _ref
@@ -130,10 +131,7 @@ def _unnamed(text, items, visit, today):
     return not re.search(r"\d|\b(?:meio[- ]dia|meia[- ]noite|horas?)\b", rest)
 
 
-def matches(clauses, data, option):
-    """Check the current visit once and every mention of the same new choice."""
-    from .visible_visit import TIME, visible
-
+def _pair(data, option):
     agenda = data["agenda"]
     visits = agenda.get("visits") or []
     if (
@@ -162,7 +160,16 @@ def matches(clauses, data, option):
                 return None
         if visit.get("arrival", stages[0]["at"]) != stages[0]["at"]:
             return None
+    return pair
 
+
+def matches(clauses, data, option):
+    """Check the current visit once and every mention of the same new choice."""
+    from .visible_visit import TIME, visible
+
+    if not (pair := _pair(data, option)):
+        return None
+    current, agenda = pair[0], data["agenda"]
     services = _catalog(data, pair)
     for index, clause in enumerate(clauses):
         visit = current if index == 0 else option
@@ -248,7 +255,7 @@ def readback_schema():
         professionals=strings,
     )
     return record(
-        scope=dict(type="string", enum=["new_only", "book_and_recall", "unclear"]),
+        scope=dict(type="string", enum=["new_only", "unchanged", "book_and_recall", "unclear"]),
         mentions=dict(type="array", items=item),
     )
 
@@ -264,6 +271,26 @@ def recalls(vote):
     return (vote.get("visit_readback") or {}).get("scope") == "book_and_recall"
 
 
+def _unchanged(message, data):
+    """The auditor attests continuity. Check only facts actually named."""
+    from .slot_proof import _arrival_scope
+
+    option = data["conditional"]
+    if not (pair := _pair(data, option)):
+        return None
+    text = _plain(message)
+    stage = option["stages"][0]
+    for _, person in mentions(text, data["agenda"].get("team") or []):
+        if not person or (person["id"], person["name"]) != (stage["staff"], stage["professional"]):
+            return None
+    stages = [stage, *pair[0]["stages"]]
+    allowed = Counter("service:" + s["id"] for s in stages)
+    named = Counter(s and s["id"] for _, s in mentions(text, _catalog(data, pair)))
+    if named == allowed and not _arrival_scope(message, stages):
+        return None
+    return pair[0] if named <= allowed else None
+
+
 def readback(vote, data):
     """Compare the auditor's interpretation with facts. Never parse the customer's intent."""
     from .slot_proof import (
@@ -271,16 +298,45 @@ def readback(vote, data):
         _date_conflict,
         _date_expressions,
         _two_visits,
+        confirmation_error,
         has_marker,
         review_clocks,
     )
 
-    if not (recalls(vote) and pair_available(data) and reviewed(vote, data)):
+    if not (pair_available(data) and reviewed(vote, data)):
         return None
     current = data["agenda"]["visits"][0]
     pair = {"agenda": current, "conditional": data["conditional"]}
-    mentions = vote["visit_readback"].get("mentions")
-    if not isinstance(mentions, list) or not mentions:
+    message = data["proposal"]["message"]
+    text = numeric_dates(message)
+    if has_marker(text):
+        return None
+    roles = vote.get("clock_roles") or []
+    attested = vote.get("visit_readback") or {}
+    if attested == {"scope": "unchanged", "mentions": []}:
+        # No timetable is asserted for the existing visit. All explicit
+        # schedule details must belong to the independently authorized offer.
+        option = pair["conditional"]
+        clocks = review_clocks(text)
+        expected = {"arrival": option.get("arrival")}
+        if vote.get("finish_requested") is True:
+            expected["departure"] = option.get("finish")
+        if (
+            roles not in ([], ["arrival"], ["arrival", "departure"])
+            or clocks != [expected.get(role) for role in roles]
+            or len(_DATE.findall(text)) > 1
+            or len(list(_date_expressions(text))) > 1
+            or confirmation_error(message, option, authored=data.get("authored"))
+        ):
+            return None
+        return _unchanged(text, data)
+    mentions = attested.get("mentions")
+    if (
+        not recalls(vote)
+        or has_marker(data.get("authored") or "")
+        or not isinstance(mentions, list)
+        or not mentions
+    ):
         return None
     sources, starts, days = set(), [], []
     for item in mentions:
@@ -308,10 +364,6 @@ def readback(vote, data):
         sources.add(item["source"])
         days.append(visit["day"])
         starts.extend(item["starts"])
-    text = numeric_dates(data["proposal"]["message"])
-    if has_marker(text) or has_marker(data.get("authored") or ""):
-        return None
-    roles = vote.get("clock_roles") or []
     if sources == {"agenda"} and len(mentions) == 1:
         # The reviewer may account for the new visit only in the operation
         # claim. Require distinct roles and a full literal proof of both visits.

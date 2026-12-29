@@ -617,7 +617,8 @@ def _dated_offer(text, slots, data):
         and ((data.get("reading") or {}).get("agenda") or {}).get("subject") == "self"
         and _two_visits(visit_summary.numeric_dates(text), slots[0], data)
     ):
-        return ["arrival"] * len(_times(text))
+        prior = ["previous"] * (len(_times(text)) - 1)
+        return prior + ["arrival"] if dates[0][1] == "current" else ["arrival", *prior]
     boundary = text.find(dates[1][0], text.index(dates[0][0]) + len(dates[0][0]))
     leading = _times(text[: text.index(dates[0][0])])
     if boundary < 0 or (
@@ -1703,7 +1704,11 @@ def review_offer(error, vote, evidence):
     slots = [pool[k] for k in shown]
     starts = [s.get("arrival") or s["stages"][0]["at"] for s in slots]
     if error == _DATES_REVIEW:
-        if not dates or not roles or _dated_offer(text, slots, evidence) != roles:
+        expected = _dated_offer(text, slots, evidence)
+        # Prior recordings label the start of either visit as an arrival.
+        # _dated_offer has already paired each clock with its verified visit.
+        legacy = ["arrival" if role == "previous" else role for role in expected]
+        if not dates or not roles or roles not in (expected, legacy):
             return error
         context = "requested" in (r for _, r in dates)
         categories = {"search_result"} if context else {"continuity", "visit_status"}
