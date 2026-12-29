@@ -158,3 +158,12 @@ def test_single_service_offer_has_one_complete_free_message():
     schema = wire["text"]["format"]["schema"]
     assert list(schema["properties"]) == schema["required"] == ["shown", "message"]
     assert "arrival_text" not in wire["instructions"]
+
+
+def test_both_lunas_receive_the_same_time_grid_for_a_period():
+    from rj_studio_ai.livia_pg import dialogue
+
+    facts = dict(result=Desk().find(None, latest="11:45"))
+    for stage, model in (("answer52", dialogue.Answer), ("audit52", dialogue.Verdict)):
+        guide = dialogue.wire(stage, model, "", facts)["instructions"]
+        assert "last_in_window" in guide and "grade de 15 minutos" in guide

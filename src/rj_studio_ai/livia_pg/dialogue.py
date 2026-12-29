@@ -719,8 +719,11 @@ específica para que a Lívia possa executá-la. Não anuncie a conclusão."""
 A busca mostra uma amostra. exact informa se encontrou a chegada solicitada
 em requested_start. A primeira alternativa não comprova a primeira vaga
 do dia. Só last_of_day=true prova o último início possível naquele dia.
-last_in_window prova o último início até o limite indicado, só naquela janela.
-Só first_after prova o primeiro início posterior à hora ali indicada.
+last_in_window prova o último início até o limite indicado naquela janela.
+Para períodos sem hora explícita, a referência é a grade de 15 minutos.
+O último ponto da grade antes de um limite cobre esse período. Respeite
+horas específicas e opções fora da grade. first_after prova o primeiro
+início posterior à hora ali indicada.
 Seja direta sobre o que encontrou, sem ressalvas internas à cliente."""
     if (data.get("result") or {}).get("search_limits"):
         guide += """
