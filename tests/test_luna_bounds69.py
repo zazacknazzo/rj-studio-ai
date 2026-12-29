@@ -110,3 +110,28 @@ def test_only_a_delivered_option_on_the_same_revision_retains_the_proof(monkeypa
     )
     desk.worker["version"] += 1
     assert not desk.public()["offers"]
+
+
+@pytest.mark.parametrize(
+    "answer,expected",
+    [
+        (dict(question="a que horas estaria pronta?"), True),
+        (dict(question="quando saio?"), False),
+        ("deadline_only", False),
+        ("not_requested", False),
+    ],
+)
+def test_time_question_is_a_customer_excerpt_not_an_inferred_deadline(answer, expected):
+    import json
+
+    from test_luna_review52 import vote
+
+    from rj_studio_ai.livia_pg import dialogue
+
+    body = "Se eu optar pelo primeiro, a que horas estaria pronta?"
+    raw = json.dumps(vote("customer", "result", finish_requested=answer))
+    checked, _ = dialogue._check(raw, {"customer", "result"}, customer=body)
+    assert checked["finish_requested"] is expected
+    raw = json.dumps(vote("result", finish_requested=answer))
+    checked, _ = dialogue._check(raw, {"customer", "result"}, customer=body)
+    assert not checked["finish_requested"]

@@ -91,6 +91,8 @@ no limite já for tarde. Sem prazo, use departure=null e strict_departure=false.
 staff traz IDs por serviço ou null por item.
 offsets indica minutos desde o início. [] para equipe livre ou etapas consecutivas.
 A consulta registra os itens no CRM e retorna uma amostra, sem reservar.
+Para buscar o último início, deixe start vazio. Ao interpretar um período
+sem hora explícita, prefira limites na grade de 15 minutos. Preserve horas dadas.
 Última vaga do dia exige slots sem start e prova last_of_day=true.
 Reservar, remarcar ou confirmar presença exige opção inteira entregue e autorizada.
 Preferência ou consulta não basta. Só recibo comprova execução. IDs são privados."""

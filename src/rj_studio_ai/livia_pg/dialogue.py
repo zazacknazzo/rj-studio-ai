@@ -882,17 +882,22 @@ A coincidência textual não prova titularidade nem intenção de agendar."""
         )
         if clocks and (follows_offer or data.get("phase") == "reply" and data.get("agenda")):
             schema["properties"]["finish_requested"] = {
-                "anyOf": [{"type": "string"}, {"type": "null"}],
-                "description": (
-                    "A cliente quer descobrir uma hora ou testar um prazo que já deu? "
-                    "Se a resposta esperada é sim ou não, use null mesmo se ela mencionar "
-                    "sair ou terminar. Se pedir a hora em si, copie o trecho de customer "
-                    "que pede essa previsão. Nos demais casos use null."
-                ),
+                "anyOf": [
+                    {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {"question": {"type": "string"}},
+                        "required": ["question"],
+                    },
+                    {"type": "string", "enum": ["deadline_only", "not_requested"]},
+                ],
+                "description": "Que informação sobre o término a cliente pede em customer?",
             }
             payload["instructions"] += """
-Em finish_requested, um limite informado pela cliente não é um pedido de
-previsão. Cite apenas o pedido da hora de saída em si. Vete saída espontânea."""
+Em finish_requested, se a cliente quer saber a hora de saída, mesmo numa
+hipótese ou junto de outra pergunta, copie esse trecho de customer em question.
+Se só testa um prazo, use deadline_only. Sem pedido, use not_requested.
+Confira a previsão em finish e vete saída espontânea."""
             if follows_offer:
                 payload["instructions"] += """
 Para a opção anterior, confira finish, use departure para a saída e cite
@@ -2217,6 +2222,10 @@ def _check(raw, sources, *, social=False, listing=False, customer=""):
     record = json.loads(raw)
     if isinstance(record, dict) and "finish_requested" in record:
         quote = record["finish_requested"]
+        if isinstance(quote, dict):
+            quote = quote.get("question") if set(quote) == {"question"} else None
+        elif quote in ("deadline_only", "not_requested"):
+            quote = None
         if not isinstance(quote, bool):
             record["finish_requested"] = bool(
                 isinstance(quote, str)
