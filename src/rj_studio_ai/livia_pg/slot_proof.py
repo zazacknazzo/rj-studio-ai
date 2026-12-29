@@ -766,10 +766,26 @@ def _separate_request(message, starts, data, slots):
     roles = ["arrival"] * len(times)
     if missed and times.count(missed) == 1:
         roles[times.index(missed)] = "unmatched"
+        limits = data["result"].get("search_limits") or {}
+        deadline = slot_facts.clock(limits.get("departure"))
+        if (
+            deadline
+            and deadline != missed
+            and deadline not in starts
+            and times.count(deadline) == 1
+            and data["reading"]["agenda"].get("departure") == deadline
+            and all(slot_facts.within_window(slot, limits) for slot in slots)
+        ):
+            roles[times.index(deadline)] = "limit"
     old = _move_source(slots, data)
     if old and _date_bindings(message, slots[0]["day"], old):
         previous = old["start"]
-        if previous != missed and previous not in starts and times.count(previous) == 1:
+        if (
+            previous != missed
+            and previous not in starts
+            and times.count(previous) == 1
+            and roles[times.index(previous)] == "arrival"
+        ):
             i = times.index(previous)
             if _ambiguous(list(_clock_clauses(message))[i], old["day"]):
                 return None
@@ -1113,15 +1129,18 @@ def _separate_limit(text, roles, shown, result):
         return True
     arrivals = ["arrival"] * len(shown)
     margins = deadline_margins(result)
+    contextual = [role for role in roles if role != "unmatched"]
     if (
         len(shown) < 2
-        or roles not in ([*arrivals, "limit"], ["limit", *arrivals])
+        or contextual not in ([*arrivals, "limit"], ["limit", *arrivals])
         or not all(key in margins and margins[key] >= 0 for key in shown)
     ):
         return False
     clocks = list(_CLOCK.finditer(text))
     first = roles.index("arrival")
     last = first + len(shown) - 1
+    if roles[first : last + 1] != arrivals:
+        return False
     outside = text[: clocks[first].start()] + " " + text[clocks[last].end() :]
     return "ou" not in _words(outside).split()
 
@@ -1178,6 +1197,7 @@ def review_offer(error, vote, evidence):
     if error == _REQUEST_REVIEW:
         if (
             roles != _separate_request(text, starts, evidence, slots)
+            or ("limit" in roles and not _separate_limit(text, roles, shown, result))
             or ("previous" in roles and "agenda" not in vote.get("references", ()))
             or (
                 "unmatched" in roles

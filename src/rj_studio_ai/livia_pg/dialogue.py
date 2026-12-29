@@ -1320,6 +1320,15 @@ Confira até o fim quem está falando e a quem o pedido se refere."""
             props["op"]["enum"] = [
                 op for op in props["op"]["enum"] if op not in {"cancel", "confirm"} or op in actions
             ]
+            # The model selects a professional. Display names are never keys,
+            # even when there happens to be only one person with that name.
+            team = [m["id"] for m in (data.get("agenda") or {}).get("team", ()) if m.get("id")]
+            if team and len(team) <= 100 and len(encode(team).encode()) <= 2048:
+                props["staff"]["items"]["anyOf"][0]["enum"] = team
+            props["staff"]["description"] = (
+                "Um ID de agenda.team por serviço na mesma ordem. null por item sem "
+                "preferência. Se a profissional pedida for ambígua, esclareça antes de consultar."
+            )
             props["strict_departure"].pop("default")
             schema["$defs"]["Request"]["required"].append("strict_departure")
             props["strict_departure"]["description"] = (
