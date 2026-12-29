@@ -603,6 +603,32 @@ def _list_times(message, visits):
     return text, None
 
 
+def _itinerary_parts(message, old, visit, *, marker):
+    """Only a separately dated sentence can describe the replaced visit."""
+    for boundary in re.finditer(r"[.!?;\n]", message):
+        left, right = message[: boundary.end()], message[boundary.end() :]
+        for previous, current, first in ((left, right, False), (right, left, True)):
+            if (
+                _times(previous)
+                or has_marker(previous)
+                or not _DATE_LABEL.search(previous)
+                or _ambiguous(previous, old["day"])
+                or _ambiguous(current, visit["day"])
+            ):
+                continue
+            if marker:
+                if not _DATE_LABEL.search(current):
+                    label = date.fromisoformat(visit["day"]).strftime("%d/%m/%Y")
+                    current = current.replace(_STEPS, label + ", " + _STEPS)
+                current, error = bind_confirmation(current, visit)
+                if error:
+                    continue
+            if not _date_bindings(previous + " " + current, visit["day"], old):
+                continue
+            return (current + previous if first else previous + current), current
+    return None
+
+
 def _move_details(message, result, agenda):
     """Bind a separate explanation of the old date to the current itinerary."""
     if slot_facts.references(message) != ["etapas"] or _times(message):
@@ -610,19 +636,8 @@ def _move_details(message, result, agenda):
     record = _recorded_move(dict(result=result, agenda=agenda))
     if not record:
         return None
-    old, visit = record
-    head, _, tail = message.partition(_STEPS)
-    split = max(head.rfind(mark) for mark in ".!?;\n") + 1
-    before, lead = head[:split], head[split:]
-    if not _DATE_LABEL.search(before) or _ambiguous(before, old["day"]):
-        return None
-    if not _DATE_LABEL.search(lead):
-        label = date.fromisoformat(visit["day"]).strftime("%d/%m/%Y")
-        lead += label + ", "
-    current, error = bind_confirmation(lead + _STEPS + tail, visit)
-    if error or not _date_bindings(before + current, visit["day"], old):
-        return None
-    return before + current
+    parts = _itinerary_parts(message, *record, marker=True)
+    return parts[0] if parts else None
 
 
 def _bind_report(message, shown, result, agenda):
@@ -1212,22 +1227,8 @@ def _move_report(text, vote, evidence):
         return False
     stages = current["stages"]
     if len(stages) > 1 and roles == ["arrival"] * len(stages):
-        boundary = next(
-            (
-                m.end()
-                for m in re.finditer(r"[.!?;\n]", text)
-                if _DATE_LABEL.search(text[: m.end()])
-                and not _ambiguous(text[: m.end()], old["day"])
-                and _DATE_LABEL.search(text[m.end() :])
-                and not _ambiguous(text[m.end() :], current["day"])
-            ),
-            None,
-        )
-        return bool(
-            boundary
-            and not _times(text[:boundary])
-            and _stage_detail(text[boundary:], _times(text), stages, stages[0]["at"])
-        )
+        parts = _itinerary_parts(text, old, current, marker=False)
+        return bool(parts and _stage_detail(parts[1], _times(text), stages, stages[0]["at"]))
     if roles not in ([], ["arrival"], ["previous", "arrival"], ["arrival", "previous"]):
         return False
     clauses = list(_clock_clauses(text))

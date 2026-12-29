@@ -773,6 +773,12 @@ Isto não requer encaminhamento nem impede responder a uma pergunta independente
         for field in definition.get("properties", {}).values():
             field.pop("title", None)
     payload["text"] = dict(format=dict(type="json_schema", name=name, strict=True, schema=schema))
+    if ((data.get("reading") or {}).get("agenda") or {}).get("op") == "list":
+        payload["instructions"] += """
+list consulta as visitas da própria titular de uma vez. Não recebe filtro
+por dia ou serviço. A ausência de filtro no pedido à ferramenta é normal.
+Na resposta confira e selecione apenas o que ela perguntou. A referência
+é result.visits, incluindo horários e serviços que continuam ativos."""
     if name == "audit52":
         payload["instructions"] += """
 customer é a última mensagem recebida e vem DEPOIS de todo o histórico hN.
@@ -1897,7 +1903,7 @@ def order_for(intake, events, message, facts, today):
     return order
 
 
-def _check(raw, sources, *, social=False):
+def _check(raw, sources, *, social=False, listing=False):
     vote = Verdict.model_validate_json(raw)
     refs = set(vote.references)
     for claim in vote.claims:
@@ -1913,6 +1919,10 @@ def _check(raw, sources, *, social=False):
         and vote.contact
         and vote.issue is None
     )
+    if listing and vote.approved and not ok and (vote.issue or "").strip():
+        # A specific objection vetoes the plan even if the summary disagrees.
+        # The existing no-effects path still requires a fresh, complete audit.
+        vote = vote.model_copy(update=dict(approved=False))
     if ok != vote.approved or (not ok and not (vote.issue or "").strip()):
         raise ValueError("audit_decision")
     return vote.model_dump(), refs
@@ -3288,6 +3298,7 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
             vote, used = _check(
                 ask(stage, "audit52", Verdict, audit_guide, audit_data),
                 evidence_keys(audit_data),
+                listing=bool(planning and job and job.op == "list" and not write),
                 social=not (
                     job
                     or order

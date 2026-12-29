@@ -1,5 +1,7 @@
 """Let the reviewer read a follow-up, and prove its dates against live data."""
 
+import json
+
 import pytest
 from test_luna_bindings62 import OPT, V1, V2
 
@@ -153,6 +155,15 @@ def test_moved_itinerary_must_be_bound_before_audit_and_verified_afterwards():
         assert proof.report_error(changed, vote, data)
     assert proof.bind(source.replace("10/02", "09/02"), [], data)[1]
     assert proof.report_error(visible, MOVED, data)
+    reverse = "Dia 11, [[etapas]] com a Iara. O horário de 10/02 foi substituído."
+    line, issue = proof.bind(reverse, [], data)
+    assert not issue and "[[" not in line
+    reversed_vote = dict(vote, date_roles=["destination", "current"])
+    proof_data = dict(data, authored=reverse, proposal=dict(message=line, shown=[]))
+    assert not proof.report_error(line, reversed_vote, proof_data)
+    assert proof.report_error(line, vote, proof_data)
+    assert proof.report_error(line.replace("15h", "14h"), reversed_vote, proof_data)
+    assert proof.bind(reverse.replace("Dia 11", "Dia 10"), [], data)[1]
     data["agenda"]["last_operation"]["slot"]["stages"].pop()
     assert proof.bind(source, [], data)[1]
 
@@ -166,3 +177,30 @@ def test_missing_visit_never_promises_to_expand_times():
     answer = dialogue.wire("answer52", dialogue.Answer, "", data)
     assert dialogue.VISIT_TIMES not in answer["instructions"]
     assert "sem marcadores" in answer["instructions"]
+
+
+def test_conflicting_read_only_review_is_a_veto_never_an_approval():
+    conflict = dict(
+        coherent=False,
+        authorized=True,
+        contact=True,
+        suspend=False,
+        claims=[],
+        references=["customer"],
+        issue="Falta conferir.",
+        approved=True,
+    )
+    result, _ = dialogue._check(json.dumps(conflict), {"customer"}, listing=True)
+    assert result["approved"] is False
+    assert result["issue"] == conflict["issue"]
+    with pytest.raises(ValueError, match="audit_decision"):
+        dialogue._check(json.dumps(conflict), {"customer"})
+    with pytest.raises(ValueError, match="audit_decision"):
+        dialogue._check(json.dumps(dict(conflict, issue=None)), {"customer"}, listing=True)
+    wire = dialogue.wire(
+        "audit52",
+        dialogue.Verdict,
+        "",
+        dict(reading=dict(agenda=dict(op="list")), agenda=dict(visits=[V2])),
+    )
+    assert "Não recebe filtro" in wire["instructions"]

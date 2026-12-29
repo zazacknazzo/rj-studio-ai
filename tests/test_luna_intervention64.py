@@ -7,7 +7,7 @@ from test_luna_review52 import answer, reading, run, vote
 
 from rj_studio_ai.handoff import HandoffReason
 from rj_studio_ai.livia_local.state import REASONS
-from rj_studio_ai.livia_pg import tasks, turn
+from rj_studio_ai.livia_pg import turn
 
 
 @pytest.fixture(autouse=True)
@@ -40,6 +40,13 @@ def test_explicit_takeover_without_risk_is_silent_and_visible_to_reception():
     assert reason == HandoffReason.IMMEDIATE_INTERVENTION
     assert REASONS[reason] == "Atendimento humano prioritário"
 
+
+def test_queue_prioritizes_the_intervention_without_overriding_contact_policy():
+    pytest.importorskip("psycopg")
+    from rj_studio_ai.livia_pg import tasks
+
+    reason = HandoffReason.IMMEDIATE_INTERVENTION
+    message = "Quero falar com uma pessoa da equipe, por favor."
     now = datetime.now(UTC)
     person = dict(id="customer", leads=[])
     chat = dict(
