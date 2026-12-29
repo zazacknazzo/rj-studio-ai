@@ -147,6 +147,7 @@ class Verdict(Record):
     cancel_scope: dict | None = None
     partial_notice: bool | None = None
     empty_schedule: bool | None = None
+    finish_requested: bool | None = None
     visit_review: dict[str, str | None] | None = None
     clock_roles: (
         list[Literal["arrival", "departure", "limit", "duration", "previous", "unmatched", "other"]]
@@ -622,6 +623,16 @@ sugerir que cancelou a visita inteira nem que fez uma nova reserva."""
         guide += """
 A consulta está vazia. Conte o que encontrou para esta cliente, sem inferir
 que alguém desmarcou. A busca é por contato. Pedir o nome não amplia a busca."""
+    if (
+        name in ("answer52", "audit52")
+        and ((data.get("reading") or {}).get("agenda") or {}).get("op")
+        in {"cancel", "check_cancel"}
+        and (data.get("result") or {}).get("kind") in {"scope", "missing_visit"}
+    ):
+        guide += """
+Não houve cancelamento. Falta identificar com segurança a visita ou a etapa.
+É possível retirar uma etapa e manter as demais. Esclareça apenas a dúvida.
+Não proponha retirar a visita toda nem atribua a incerteza ao sistema."""
     if name == "answer52" and data.get("bind_offers"):
         guide += """
 O texto de draft já foi aprovado quanto aos fatos e à autorização. Faltou o
@@ -775,6 +786,20 @@ Confira no contexto se é uma apresentação da própria titular, inclusive
 quando apenas responde ao pedido do nome. Não exija que já conste da ficha.
 A coincidência textual não prova titularidade nem intenção de agendar."""
         clocks = slot_proof.clock_labels((data.get("proposal") or {}).get("message", ""))
+        prior = (data.get("agenda") or {}).get("last_shown") or []
+        if (
+            clocks
+            and not data.get("result")
+            and len(prior) == 1
+            and prior == (data.get("proposal") or {}).get("shown")
+        ):
+            schema["properties"]["finish_requested"] = {"type": "boolean"}
+            payload["instructions"] += """
+Em finish_requested confirme se a cliente pediu o término daquela opção.
+Se responde sobre a oferta anterior, confira finish, use departure para a
+saída e cite appointment_slot com agenda. Não aprove término espontâneo."""
+        else:
+            schema["properties"].pop("finish_requested")
         dates = slot_proof.move_labels(data)
         if dates:
             schema["properties"]["date_roles"] = {
@@ -785,7 +810,10 @@ A coincidência textual não prova titularidade nem intenção de agendar."""
             }
             payload["instructions"] += """
 Para cada item de date_labels na ordem, indique em date_roles se a frase
-fala da visita vigente (current) ou da proposta de troca (destination)."""
+identifica a data de origem (current) ou o destino (destination). Se a troca
+já ocorreu, confira a origem em agenda.last_operation.replaced_slot e o
+destino na visita atual, citando operation com agenda e visit_status com a
+consulta. Para a hora anterior, use previous."""
         else:
             schema["properties"].pop("date_roles")
         if clocks and (data.get("agenda") or data.get("result") or data.get("conditional")):
@@ -909,8 +937,9 @@ implícitas. O valor anterior continua válido. Vete em caso de contradição.""
             payload["instructions"] += """
 identity_confirmed exige que a própria titular tenha declarado esse nome
 na fonte de identity_reference e a identificação continue válida.
-Cite a fonte ou identity_reference no parecer. Confira
-terceiros e retificações. O nome não prova consentimento para a operação."""
+Confira até customer se houve troca de pessoa ou retificação. Uma citação
+ou o nome de terceiro não identifica a titular. Na dúvida, use false.
+Cite a fonte ou identity_reference no parecer. O nome não prova consentimento."""
         else:
             schema["properties"].pop("identity_confirmed")
         if parts := data.get("identity_echo"):
@@ -1192,6 +1221,11 @@ confira como search_result com result. Não é uma oferta de horário."""
     if name == "reading52":
         # One identity on the wire. Only a visible customer utterance may be cited.
         schema["properties"]["introduction"].pop("default", None)
+        if len(turns) > 1 and turns[-2].get("role") == "user":
+            payload["instructions"] += """
+Nas mensagens consecutivas, customer é apenas a última. Se a titular se
+apresentou em outra mensagem do pedido, indique esse hN em value_source
+e em refs. Confira até o fim quem está falando e a quem o pedido se refere."""
         sources = [
             key
             for key, turn in zip(data.get("timeline", {}), turns, strict=False)
@@ -1240,8 +1274,8 @@ confira como search_result com result. Não é uma oferta de horário."""
 clock.next_weekday dá a ocorrência futura mais próxima de cada dia da semana.
 Copie day e weekday desse par quando a conversa não situa o pedido noutra semana.
 Na dúvida, esclareça a data antes de qualquer compromisso.
-Em list e slots não recupere nome do histórico para consultar. Use introduction
-apenas se a própria titular se apresentar neste turno.
+Em list e slots não recupere nomes de pedidos anteriores para consultar.
+Use introduction apenas se a própria titular se apresentar no pedido atual.
 """
             agenda = data.get("agenda") or {}
             if agenda.get("visits"):
@@ -2496,7 +2530,36 @@ def _verified_echo(name, vote, data):
     )
 
 
-def bind_introduction(plan, message, refs):
+def _slot_name_sources(plan, refs, agenda):
+    """A first availability query may span consecutive messages before any offer.
+
+    No prior delivery is needed for a public search. Without a delivered offer,
+    the calendar does not attest a sequence that could authorize a write.
+    """
+    job = getattr(plan, "agenda", None)
+    if not (
+        job
+        and job.op == "slots"
+        and job.subject == "self"
+        and not (job.visit or job.offer or job.name or job.consent)
+        and (agenda.get("identity") or {}).get("full_name_on_file") is False
+        and plan.introduction.value_source == "customer"
+        and "customer" in plan.refs
+        and all(
+            e.subject == "self"
+            and e.kind in {"interest", "query", "choose", "replace", "withdraw", "objection"}
+            for e in plan.events
+        )
+    ):
+        return
+    pending = agenda.get("unanswered")
+    for key in reversed(refs):
+        if refs[key]["role"] != "user" or (pending and key not in pending):
+            break
+        yield key
+
+
+def bind_introduction(plan, message, refs, agenda):
     """Project the author's single self-declaration to both existing consumers."""
     selected = plan.introduction
     if selected is None:
@@ -2509,12 +2572,14 @@ def bind_introduction(plan, message, refs):
     ) or (
         source.get("role") == "user" and not crm52.contains_name(source["content"], selected.value)
     ):
-        # The author selected both the value and its evidence but attributed
-        # it to the wrong message. Rebind only a unique user source. The
-        # historical timestamp and the independent identity vote still apply.
+        # Correct a mistaken message index, never the name itself. For an
+        # initial public search only, check consecutive user messages too.
+        # Keep the original timestamp and require both identity reviews.
+        candidates = set(plan.refs)
+        candidates.update(_slot_name_sources(plan, refs, agenda))
         origins = [
             key
-            for key in set(plan.refs)
+            for key in candidates
             if refs.get(key, {}).get("role") == "user"
             and crm52.contains_name(refs[key]["content"], selected.value)
         ]
@@ -2929,7 +2994,7 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
             echo_name = plan.introduction.value
             plan.introduction = None
             row["identity_echo_ignored"] = True
-        bind_introduction(plan, message, refs)
+        bind_introduction(plan, message, refs, context.get("agenda") or {})
         if plan.introduction:
             row["identity_source"] = (
                 "current" if plan.introduction.value_source == "customer" else "history"

@@ -156,6 +156,16 @@ def required(body):
     return LiviaPersona().required_handoff_reason(body)
 
 
+def review_reason(row):
+    """Label an already blocked turn without inferring why intervention was requested."""
+    if row["status"] == "review" and (
+        (row.get("handoff") and any(e["kind"] == "handoff" for e in row.get("events", ())))
+        or any((row.get(stage) or {}).get("suspend") is True for stage in ("audit", "reaudit"))
+    ):
+        return HandoffReason.IMMEDIATE_INTERVENTION
+    return HandoffReason.HUMAN_REVIEW_REQUIRED
+
+
 def hold(db, claim, reason):
     now = datetime.now(UTC).isoformat()
     changed = db.execute(
@@ -358,10 +368,7 @@ class StudioResponder(MessageResponder):
                     claim, row["final"], deadline, **booking(row, context)
                 )
             else:
-                if row["status"] != "superseded":
-                    reason = reason or HandoffReason.HUMAN_REVIEW_REQUIRED
-                else:
-                    reason = None
+                reason = reason or review_reason(row) if row["status"] != "superseded" else None
                 if not hold(db, claim, reason):
                     return None
             if source == "real":

@@ -12,6 +12,7 @@ from fastapi import HTTPException, Request
 from pydantic import Field
 
 from rj_studio_ai.knowledge_versions import canonical
+from rj_studio_ai.livia_local.state import INTERVENTION_LABEL
 from rj_studio_ai.providers.waha import is_waha_opt_out
 
 from . import agenda, crm, crm_leads, crm_turn
@@ -268,14 +269,16 @@ def _signals(person, chat, now, policy=None):
                 await_contact(task)
             yield task
     if pending:
-        reason = issue.get("reason", "")
-        if not reason or "·" in reason or "Falha" in reason:
+        reason = issue.get("reason") or ""
+        intervention = reason.startswith(INTERVENTION_LABEL)
+        if not intervention and (not reason or "·" in reason or "Falha" in reason):
             reason = "Dúvida sem resposta"
         if photo:
             reason = "Foto para avaliação"
         if (
             not (requested or callback)
             or photo
+            or intervention
             or reason in ("Reclamação", "Problema com pagamento")
         ):
             check_contact = policy and (
@@ -290,6 +293,8 @@ def _signals(person, chat, now, policy=None):
                 if photo
                 else "Conferir se cabe resposta"
                 if check_contact
+                else "Conferir conversa agora"
+                if intervention
                 else "Responder à cliente",
                 due.isoformat(),
                 urgent=True,

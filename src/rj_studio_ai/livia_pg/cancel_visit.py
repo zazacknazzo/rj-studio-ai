@@ -8,33 +8,34 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PrivateAttr
 
 GUIDE = """
-cancel_scope exige ordem atual, explícita e incondicional da titular em customer.
-Julgue até o fim. Pergunta, hipótese, citação, troca, recuo ou dúvida pedem null.
-cancel_my_whole_visit_now cancela UMA visita inteira. cancel_my_stage_now
-retira só UMA etapa de visita composta e preserva todas as outras como estão,
-inclusive horários. Diferencie o alvo do que ela quer manter.
-Copie de customer em order a ordem e em locator o trecho que identifica o alvo.
-Se precisar de trechos separados em locator, copie na ordem e separe por ;
-Em day converta a data que ela citou, inclusive com o mês por extenso, para
-AAAA-MM-DD. Em start use só a chegada HH:MM indicada por ela. Senão null.
-Em services use só IDs que ela identifica na fala. Para etapa, apenas o ID
-retirado. Para visita inteira, a composição se mencionada por ela, senão [].
-Em service_quotes copie de customer a expressão do serviço de cada ID, em
-ordem, ou [] sem IDs. Uma quantidade não nomeia serviços. Sem nomes, deixe
-services e service_quotes vazios. Não complete coordenadas ou serviços pela ficha.
-Em visit use o id correspondente em agenda.visits. Uma visita única não
-basta para identificar o alvo. Se houver ambiguidade, esclareça."""
+Em cancel_scope avalie só o cancelamento. Leia customer até o fim. Uma
+pergunta pode ser um pedido cortês de ação imediata ou só de informação.
+Julgue pelo sentido, sem decidir pela pontuação. A titular precisa pedir
+a retirada agora, de forma explícita e incondicional.
+cancel_my_stage_now retira UMA etapa e mantém as demais nos horários atuais.
+Confira se isso atende ao que ela quer preservar. cancel_my_whole_visit_now
+retira UMA visita inteira. Sem pedido de execução use no_order com information
+para dúvida sobre possibilidade ou consequência, unclear para ambiguidade,
+condição ou recuo, other para citação, remarcação ou outro assunto.
+Para executar, copie de customer em order o pedido e em locator apenas o alvo.
+Separe trechos descontínuos por ; na ordem original. Em visit use o ID da
+visita identificada em agenda.visits. Ser a única visita não basta.
+Em day e start use só data local AAAA-MM-DD (inclusive mês por extenso) e
+chegada HH:MM que ela indicou, senão null. Não copie da ficha.
+Em services e service_quotes vincule cada ID à expressão literal em customer.
+No parcial, apenas o serviço a retirar. Na visita inteira, a composição se
+nomeada, senão []. Quantidade não nomeia serviços."""
 
 AUTHOR = """
-Nesse caso use cancel com visit, offer=null, consent=customer, condition=null.
-Em agenda.services use [] ou só o ID a retirar no parcial. Reserve check_cancel
-para propor cancelar a visita inteira quando ainda falta autorização. Nesse
-caso, cancel_scope e consent são null. Nunca o use para uma retirada parcial."""
+Com pedido autorizado use cancel com visit, offer=null, consent=customer,
+condition=null. Em agenda.services use [] ou só o ID a retirar no parcial.
+Com no_order não use cancel. Reserve check_cancel com consent=null
+para propor cancelar a visita inteira. Nunca o use para retirada parcial."""
 
 REVIEW = """
 Identifique por conta própria a visita e a autorização em customer e agenda,
 citando ambas. O alvo proposto está oculto. Só a coincidência das leituras
-permite cancelar sem oferta. Com cancel_scope null só cabe esclarecer."""
+permite cancelar sem oferta. Com no_order não autorize o cancelamento."""
 
 
 def _arrival(value):
@@ -209,7 +210,16 @@ def extend(schema, payload, *, auditor=False):
     scope["required"] = list(scope["properties"])
     for field in [scope, *scope["properties"].values()]:
         field.pop("title", None)
-    field = {"anyOf": [scope, {"type": "null"}]}
+    # Ask both readers to separate a request for action from an inquiry.
+    # The abstention branch has no executable fields and cannot validate as Scope.
+    scope["properties"]["decision"]["enum"].remove("unclear")
+    abstain = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"no_order": {"type": "string", "enum": ["information", "unclear", "other"]}},
+        "required": ["no_order"],
+    }
+    field = {"anyOf": [scope, abstain]}
     schema["properties"] = {"cancel_scope": field, **schema["properties"]}
     payload["instructions"] += GUIDE + (REVIEW if auditor else AUTHOR)
 
@@ -217,11 +227,17 @@ def extend(schema, payload, *, auditor=False):
 def lookup(job, author, vote):
     """A failed partial order cannot mint consent for cancelling the entire visit."""
     scopes = (author, vote.get("cancel_scope"))
-    partial = any(
-        isinstance(s, dict) and s.get("decision") == "cancel_my_stage_now" for s in scopes
+    # A disputed execution is not a request for a whole-visit proposal.
+    disputed = any(
+        isinstance(s, dict)
+        and (
+            s.get("decision") == "cancel_my_stage_now"
+            or ("no_order" in s and (job.op == "cancel" or job.consent is not None))
+        )
+        for s in scopes
     )
     return job.model_copy(
-        update=dict(op="check_cancel", consent=None, visit=None if partial else job.visit)
+        update=dict(op="check_cancel", consent=None, visit=None if disputed else job.visit)
     )
 
 

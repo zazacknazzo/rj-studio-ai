@@ -393,10 +393,47 @@ def _move_source(slots, data):
     return originals[0] if all(originals) else {}
 
 
+def _recorded_move(data):
+    """An old date can explain a change only for the still-current receipt."""
+    agenda = data.get("agenda") or {}
+    last = agenda.get("last_operation") or {}
+    original = last.get("replaced_slot") or {}
+    result = data.get("result") or {}
+    if (
+        last.get("completed") != "reschedule"
+        or last.get("status") != "confirmed"
+        or not original.get("day")
+        or last.get("cancelled")
+        or (result and result.get("kind") != "list")
+        or data.get("conditional")
+    ):
+        return None
+    visits = (result or agenda).get("visits") or []
+    slot = _receipt(last)
+    if len(visits) != 1 or not slot["stages"] or not slot.get("day") or not slot.get("finish"):
+        return None
+    visit = visits[0]
+    if not (
+        visit.get("day") == slot.get("day")
+        and visit.get("status") == "confirmed"
+        and visit.get("finish") == slot.get("finish")
+        and [p.get("at") for p in visit["stages"]] == [p["at"] for p in slot["stages"]]
+        and all(
+            not p.get("professional") or p["professional"] == v.get("professional")
+            for p, v in zip(slot["stages"], visit["stages"], strict=True)
+        )
+    ):
+        return None
+    return original, visit
+
+
 def move_labels(data):
     result = data.get("result") or {}
     proposal = data.get("proposal") or {}
     shown = proposal.get("shown") or []
+    if not shown and proposal.get("message") and (record := _recorded_move(data)):
+        original, visit = record
+        return _date_bindings(normalize("NFKC", proposal["message"]), visit["day"], original)
     if result.get("kind") != "options" or not shown:
         return []
     candidates = [o for o in result.get("options", []) if o.get("id") in shown]
@@ -808,6 +845,17 @@ def bind(message, shown, data, *, structured_stages=False):
         return message, None if _arrival_scope(normalized, stages) else _SCOPE_ERROR
     if fresh and _separate_request(normalized, starts, data, slots):
         return message, _REQUEST_REVIEW
+    # Reporting a previously offered finish is not a new search. Approval
+    # depends on the auditor independently confirming the customer's request.
+    if (
+        result is None
+        and not job
+        and len(slots) == 1
+        and shown == (data.get("agenda") or {}).get("last_shown")
+        and slots[0].get("finish") in times
+        and len(times) <= 2
+    ):
+        return message, _FINISH_REVIEW
     # One complete itinerary can be explained on first display or later.
     # The second stage is never a separate selectable arrival.
     complete_search = fresh and job.get("op") == "slots" and job.get("services") == ids
@@ -891,6 +939,7 @@ def alternative(text, shown, data, problem):
         return bound
 
 
+_FINISH_REVIEW = "Confira o término pedido para a única opção apresentada."
 _REQUEST_REVIEW = "Confira a chegada sem encaixe e as alternativas encontradas."
 _WINDOW_REVIEW = "Confira início, duração, término e prazo da cliente."
 
@@ -962,6 +1011,25 @@ def review_offer(error, vote, evidence):
     dates = move_labels(evidence)
     if dates and vote.get("date_roles") != [role for _, role in dates]:
         return _DATE_ERROR
+    if vote.get("finish_requested") is False and "departure" in (vote.get("clock_roles") or []):
+        return _FINISH_REVIEW
+    if error == _FINISH_REVIEW:
+        agenda = evidence.get("agenda") or {}
+        proposal = evidence["proposal"]
+        options = [o for o in agenda.get("offers", ()) if o.get("id") in proposal["shown"]]
+        if (
+            vote.get("finish_requested") is True
+            and not evidence.get("result")
+            and len(options) == 1
+            and proposal["shown"] == agenda.get("last_shown")
+            and any(
+                c["category"] == "appointment_slot" and "agenda" in c["references"]
+                for c in vote.get("claims", ())
+            )
+            and _verified_report(proposal["message"], options[0], vote)
+        ):
+            return None
+        return error
     if error not in (_WINDOW_REVIEW, _REQUEST_REVIEW):
         return error
     result = evidence.get("result") or {}
@@ -1090,6 +1158,44 @@ def _verified_report(message, visit, vote):
     )
 
 
+def _move_report(text, vote, evidence):
+    record = _recorded_move(evidence)
+    if not record or has_marker(text):
+        return False
+    old, current = record
+    dates = _date_bindings(text, current["day"], old)
+    if not dates or vote.get("date_roles") != [role for _, role in dates]:
+        return False
+    claims = vote.get("claims", ())
+    if not (
+        any(c["category"] == "operation" and "agenda" in c["references"] for c in claims)
+        and any(
+            c["category"] == "visit_status"
+            and ("result" if evidence.get("result") else "agenda") in c["references"]
+            for c in claims
+        )
+    ):
+        return False
+    # Assign each time to its own dated sentence. The earlier date is
+    # allowed to appear alone when the customer asks if it was replaced.
+    roles = vote.get("clock_roles") or []
+    if roles not in ([], ["arrival"], ["previous", "arrival"], ["arrival", "previous"]):
+        return False
+    clauses = list(_clock_clauses(text))
+    if len(clauses) != len(roles):
+        return False
+    for part, role in zip(clauses, roles, strict=True):
+        before = role == "previous"
+        day = old["day"] if before else current["day"]
+        clock = old.get("start") if before else current["stages"][0]["at"]
+        if _times(part) != [clock] or not _arrival_scope(part, current["stages"]):
+            return False
+        local = next(t for t in re.split(r"[.!?;\n]", part) if _times(t))
+        if _ambiguous(local, day) or not _DATE_LABEL.search(local):
+            return False
+    return True
+
+
 def report_error(message, vote, evidence):
     """Compare read-only reports to current visits, not to previous chat text."""
     if evidence.get("conditional") or evidence["proposal"]["shown"]:
@@ -1110,6 +1216,12 @@ def report_error(message, vote, evidence):
         visits = source.get("visits") or []
         if len(visits) != 1 or not _verified_report(message, visits[0], vote):
             return _TIME_ERROR
+    if (
+        vote.get("booking_claim") in (None, "reschedule")
+        and not (authored and has_marker(authored))
+        and _move_report(normalize("NFKC", message), vote, evidence)
+    ):
+        return None
     if vote.get("booking_claim") and (last := agenda.get("last_operation")):
         slot = _receipt(last)
         if slot["stages"]:

@@ -558,7 +558,7 @@ class ChannelResponder(MessageResponder):
                 return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
             return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
 
-        from .turn import booking, required
+        from .turn import booking, required, review_reason
 
         def eligible(reserved):
             return current_turn(
@@ -672,7 +672,7 @@ class ChannelResponder(MessageResponder):
                 ),
             )
             if result["status"] == "review":
-                return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
+                return self._hold(claim, review_reason(result))
             if not text or result["status"] != "approved" or deadline.work_budget() <= 0:
                 return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
             return super()._complete_owned_reply(claim, text, deadline, **booking(result, context))
