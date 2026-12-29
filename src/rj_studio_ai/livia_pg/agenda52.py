@@ -14,7 +14,7 @@ from .agenda_chat import CaptureTurn, _bound
 from .cancel_visit import Scope
 
 WRITES = frozenset({"book", "reschedule", "cancel", "confirm"})
-_SEARCH_BOUNDS = frozenset({"first_after", "last_of_day"})
+_SEARCH_BOUNDS = frozenset({"first_after", "last_of_day", "last_in_window"})
 
 
 def _conflicts(events, op, services, *, previous=False):
@@ -338,7 +338,33 @@ def unavailable_offers(delivered, offered):
     ]
 
 
-def _search_bounds(request, options, candidates, today, now):
+def _arrival_ceilings(request, candidates):
+    """An upper bound per worker, before checking bookings and blocks."""
+    if request.latest and request.start:
+        return {}
+    weekday = date.fromisoformat(request.day).isoweekday()
+    latest = _minute(request.latest)
+    ceilings = {}
+    for staff, duration in candidates:
+        if "days" not in staff or "end" not in staff:
+            return {}
+        if weekday not in staff["days"]:
+            continue
+        at = staff["end"] - duration
+        if latest is not None:
+            at = min(at, latest)
+            # If starting after a break is impossible, the whole service must
+            # finish before it. Work backwards through any shorter gaps.
+            for pause in sorted(staff.get("breaks", ()), key=lambda b: b["start"], reverse=True):
+                if at >= pause["end"]:
+                    break
+                at = min(at, pause["start"] - duration)
+        if at >= staff.get("start", 0):
+            ceilings[staff["id"]] = at
+    return ceilings
+
+
+def _search_bounds(request, options, ceilings, today, now):
     """Certify only bounds reached by a verified opening on the requested day."""
     # The first opening for each professional precedes any sampled later ones.
     # A late miss can fall back to earlier options or to a different day.
@@ -353,22 +379,19 @@ def _search_bounds(request, options, candidates, today, now):
     ):
         first["first_after"] = lower
 
-    # A free slot reaching this absolute ceiling proves maximality. A gap,
-    # a break or a busy professional can leave the actual last slot unknown.
-    if request.latest or any("days" not in s or "end" not in s for s, _ in candidates):
-        return
-    weekday = date.fromisoformat(request.day).isoweekday()
-    ceiling = max(
-        (s["end"] - duration for s, duration in candidates if weekday in s["days"]),
-        default=None,
-    )
+    # Only a verified opening reaching the ceiling across the whole team
+    # proves maximality. A busy ceiling leaves the actual last slot unknown.
+    ceiling = max(ceilings.values(), default=None)
     for option in options:
         if (
             option["day"] == request.day
             and _minute(option["arrival"]) == ceiling
             and not option.get("move_visits")
         ):
-            option["last_of_day"] = True
+            if request.latest:
+                option["last_in_window"] = request.latest
+            else:
+                option["last_of_day"] = True
 
 
 class _Calendar(CaptureTurn):
@@ -779,6 +802,14 @@ class _Calendar(CaptureTurn):
             if not candidates:
                 return dict(kind="unbound_staff", service=service)
             teams.append(candidates)
+        check_order = (
+            len(services) == 1
+            and request.subject == "self"
+            and not target
+            and priority == [None]
+            and departure is None
+        )
+        ceilings = _arrival_ceilings(request, teams[0]) if check_order else {}
         results = []
         # Bound combinations, not meanings. Every candidate passes the human booking engine.
         truncated = False
@@ -820,6 +851,8 @@ class _Calendar(CaptureTurn):
                             for (s, duration), item in zip(team, items, strict=True)
                         ),
                     )
+                    if latest is not None and ceilings:
+                        last = ceilings.get(items[0]["staff"], last)
                     if request.strict_departure:
                         # A strict bound is not a request to arrive at xx:59.
                         # Probe the normal grid. Keep any actual off-grid opening.
@@ -896,17 +929,8 @@ class _Calendar(CaptureTurn):
                     for k in ("earliest", "latest", "departure", "strict_departure")
                 },
             )
-        if (
-            options
-            and not truncated
-            and len(services) == 1
-            and request.subject == "self"
-            and not target
-            and priority == [None]
-            and not skipped
-            and departure is None
-        ):
-            _search_bounds(request, options, teams[0], self.today, self.view["now"])
+        if options and check_order and not truncated and not skipped:
+            _search_bounds(request, options, ceilings, self.today, self.view["now"])
         proof = dict(
             kind="options",
             requested_day=request.day,

@@ -10,7 +10,7 @@ from time import monotonic
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 
 from rj_studio_ai.generation import GenerationFailure, GenerationTimeout
 
@@ -116,6 +116,9 @@ PRICE_ROLES = frozenset({"price", "price_within", "price_over"})
 
 class Budget(Record):
     basis: list[int] | None = None
+    ceiling: Literal["strict", "inclusive"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     reference: str
     limit_cents: int
     roles: list[Literal["price", "price_within", "price_over", "limit", "balance", "shortfall"]]
@@ -716,6 +719,7 @@ específica para que a Lívia possa executá-la. Não anuncie a conclusão."""
 A busca mostra uma amostra. exact informa se encontrou a chegada solicitada
 em requested_start. A primeira alternativa não comprova a primeira vaga
 do dia. Só last_of_day=true prova o último início possível naquele dia.
+last_in_window prova o último início até o limite indicado, só naquela janela.
 Só first_after prova o primeiro início posterior à hora ali indicada.
 Seja direta sobre o que encontrou, sem ressalvas internas à cliente."""
     if (data.get("result") or {}).get("search_limits"):
@@ -1222,6 +1226,15 @@ saldo ou falta, use null, mesmo com quoted. O índice vem da composição
 descrita, nunca da coincidência de valores. Se não puder identificar, vete."""
             else:
                 budget_schema["properties"].pop("basis")
+            if customer_amounts(data, "customer"):
+                budget_schema["properties"]["ceiling"].pop("default", None)
+                budget_schema["required"].append("ceiling")
+                payload["instructions"] += """
+Para uma comparação com o limite da própria cliente na mensagem atual,
+ceiling indica se ela exclui a igualdade (strict) ou permite (inclusive).
+Use null sem esse limite. Confira no contexto se o valor é dinheiro."""
+            else:
+                budget_schema["properties"].pop("ceiling")
             budget_schema["properties"]["reference"]["enum"] = [
                 "customer",
                 *[k for k in data.get("timeline", {}) if data[k]["role"] == "user"],
@@ -2505,12 +2518,20 @@ def _single_quoted_total(vote, prices, calculated):
 def _cited_ceiling(bound, vote, evidence, prices):
     """A typed comparison can carry its own independently cited source.
 
-    Without a separate customer_amount claim, require a literal BRL amount
-    in the customer's own words. A difference must refer to that same total.
+    A direct comparison can cite the current customer and their specific
+    boundary without a duplicate claim. Differences still need the same total.
     """
     key = bound.reference
     if key not in vote.get("references", ()):
         return False
+    if (
+        bound.ceiling
+        and key == "customer"
+        and len(bound.roles) == 1
+        and _single_quoted_total(vote, prices, evidence.get("calculations", [])) is not None
+        and customer_amounts(evidence, key) == {bound.limit_cents}
+    ):
+        return True
     if len(bound.roles) > 1:
         calculated = evidence.get("calculations", [])
         index = _single_quoted_total(vote, prices, calculated)
@@ -2650,7 +2671,8 @@ def price_error(proposal, prices, refs, vote, evidence):
         for value, role in zip(actual, bound.roles, strict=True):
             if role in PRICE_ROLES:
                 if role != "price":
-                    if (role == "price_within") != (value <= limit):
+                    within = value < limit if bound.ceiling == "strict" else value <= limit
+                    if (role == "price_within") != within:
                         return "Confira se o total cabe no limite comprovado da cliente."
                     compared_totals.add(len(commercial))
                 commercial.append(value)

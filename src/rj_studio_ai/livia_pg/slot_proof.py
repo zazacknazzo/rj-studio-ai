@@ -1465,7 +1465,7 @@ def prior_search(vote, data, refs):
             and "customer" in vote.get("references", ())
         )
     return (
-        bool(slot.get("first_after") or slot.get("last_of_day"))
+        bool(slot.get("first_after") or slot.get("last_of_day") or slot.get("last_in_window"))
         and _times(text) == [slot.get("arrival")]
         and vote.get("clock_roles") == ["arrival"]
     )
