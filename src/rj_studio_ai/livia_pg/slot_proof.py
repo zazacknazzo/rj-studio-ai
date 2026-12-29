@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import date
 from unicodedata import normalize
 
-from . import slot_facts
+from . import slot_facts, visit_summary
 from .slot_facts import has_marker
 
 _CLOCK = re.compile(
@@ -82,6 +82,8 @@ def _clock_clauses(message):
         boundary = re.search(r"\b(?:e|ou|para|pra)\b|[;.!?\n→]|->", gap, re.I)
         if boundary:
             middle = boundary.end()
+        elif split := re.search(r",\s*(?=(?:em |no dia |dia )?\d{1,2}/\d{1,2}\b)", gap, re.I):
+            middle = split.end()
         elif re.match(r"\s*(?:do dia|no dia|de |em |na |dia )", gap, re.I):
             middle = len(gap)
         else:
@@ -526,6 +528,32 @@ def _offer_dates(text, slots, data):
     return matching[0] if len(matching) == 1 else []
 
 
+def _two_visits(text, option, data):
+    agenda = data.get("agenda") or {}
+    visits = agenda.get("visits") or []
+    if (
+        len(visits) != 1
+        or has_marker(text)
+        or _ALTERNATIVES.intersection(_words(text).split())
+        or len(_times(text)) != 2
+    ):
+        return None
+    order = _dated_visits(text, [visits[0], option])
+    if order not in ([0, 1], [1, 0]):
+        return None
+    clauses = list(_clock_clauses(text))
+    if any(len(_DATE.findall(c)) != 1 for c in clauses):
+        return None
+    return visit_summary.matches(clauses if order[0] == 0 else clauses[::-1], data, option)
+
+
+def booking_reminder(error, vote, data):
+    """The single-date check can only be replaced by a fully checked pair."""
+    if error != _DATE_ERROR or not visit_summary.reviewed(vote, data):
+        return None
+    return _two_visits(normalize("NFKC", data["proposal"]["message"]), data["conditional"], data)
+
+
 def _dated_offer(text, slots, data):
     """Check the clocks tied to each date before asking about their meaning."""
     if has_marker(text) or _ambiguous(text, None):
@@ -533,6 +561,13 @@ def _dated_offer(text, slots, data):
     dates = _offer_dates(text, slots, data)
     if len(dates) != 2:
         return []
+    if (
+        len(slots) == 1
+        and any(role == "current" for _, role in dates)
+        and ((data.get("reading") or {}).get("agenda") or {}).get("subject") == "self"
+        and _two_visits(text, slots[0], data)
+    ):
+        return ["arrival", "arrival"]
     boundary = text.find(dates[1][0], text.index(dates[0][0]) + len(dates[0][0]))
     if boundary < 0 or _times(text[: text.index(dates[0][0])]):
         return []
@@ -1036,6 +1071,16 @@ def bind(message, shown, data, *, structured_stages=False):
         )
     if partial:
         return message, "A cotação e a vaga são diferentes. Use [[vaga]] em linha própria."
+    if (
+        not fresh
+        and not times
+        and not markers
+        and len(slots) == 1
+        and not job
+        and shown == (data.get("agenda") or {}).get("last_shown")
+    ):
+        # A follow-up about price or available time need not repeat the arrival.
+        return message, None
     if times == starts or (
         len(slots) == 1 and _interval(normalized, times, starts[0], slots[0].get("finish"))
     ):
@@ -1049,10 +1094,13 @@ def bind(message, shown, data, *, structured_stages=False):
         and not job
         and len(slots) == 1
         and shown == (data.get("agenda") or {}).get("last_shown")
-        and slots[0].get("finish") in times
+        and times
         and len(times) <= 3
     ):
-        return message, _FINISH_REVIEW
+        if slots[0].get("finish") in times:
+            return message, _FINISH_REVIEW
+        if len(times) <= 2 and set(times).intersection(_limits(data, slots)):
+            return message, _LIMIT_REVIEW
     # One complete itinerary can be explained on first display or later.
     # The second stage is never a separate selectable arrival.
     complete_search = fresh and job.get("op") == "slots" and job.get("services") == ids
@@ -1153,6 +1201,12 @@ def alternative(text, shown, data, problem):
 
 
 _DATES_REVIEW = "Confira as duas datas e a função de cada horário na consulta."
+_LIMIT_REVIEW = "Confira a margem da opção entregue em relação ao compromisso citado."
+_UNASKED_END = (
+    "A cliente não pediu o horário de término. Se quer saber se dá tempo, "
+    "compare o fim com o compromisso e responda diretamente sem informar a hora "
+    "exata da saída. Ao retomar a oferta use seu ID em shown."
+)
 _FINISH_REVIEW = "Confira o término pedido para a única opção apresentada."
 _REQUEST_REVIEW = "Confira a chegada sem encaixe e as alternativas encontradas."
 _WINDOW_REVIEW = "Confira início, duração, término e prazo da cliente."
@@ -1253,14 +1307,13 @@ def review_offer(error, vote, evidence):
         if vote.get("date_roles") != expanded:
             return _DATE_ERROR
     if vote.get("finish_requested") is False and "departure" in (vote.get("clock_roles") or []):
-        return _FINISH_REVIEW
-    if error == _FINISH_REVIEW:
+        return _UNASKED_END
+    if error in (_FINISH_REVIEW, _LIMIT_REVIEW):
         agenda = evidence.get("agenda") or {}
         proposal = evidence["proposal"]
         options = [o for o in agenda.get("offers", ()) if o.get("id") in proposal["shown"]]
         if (
-            vote.get("finish_requested") is True
-            and not evidence.get("result")
+            not evidence.get("result")
             and len(options) == 1
             and proposal["shown"] == agenda.get("last_shown")
             and any(
@@ -1300,6 +1353,8 @@ def review_offer(error, vote, evidence):
         context = "requested" in (r for _, r in dates)
         categories = {"search_result"} if context else {"continuity", "visit_status"}
         key = "result" if context else "agenda"
+        if not context and len(roles) > len(slots):
+            categories = {"visit_status"}
         if not any(
             c["category"] in categories and key in c["references"] for c in vote.get("claims", ())
         ):
@@ -1332,8 +1387,23 @@ def review_offer(error, vote, evidence):
             endpoints["limit"] = t
     old = _original(slots[0], None, (evidence.get("agenda") or {}).get("visits", ()))
     if len(slots) == 1 and old and "agenda" in references:
-        if dates and roles == _move_clocks(text, slots[0], evidence) and roles:
-            return None
+        if dates and roles:
+            bound = _move_clocks(text, slots[0], evidence)
+            if roles == bound:
+                return None
+            # A move that keeps the same arrival has two true arrivals. Both
+            # dates and the old/new clock positions must be independently proven.
+            if (
+                roles == ["arrival", "arrival"]
+                and sorted(bound) == ["arrival", "previous"]
+                and starts[0] == old["start"]
+                and clocks == starts * 2
+                and any(
+                    c["category"] == "visit_status" and "agenda" in c["references"]
+                    for c in vote.get("claims", ())
+                )
+            ):
+                return None
         endpoints["previous"] = old["start"]
     arrivals = []
     for t, role, clause in zip(clocks, roles, _clock_clauses(text), strict=True):
@@ -1393,7 +1463,16 @@ def _verified_report(message, visit, vote, evidence=None):
     if not roles or len(roles) != len(clocks):
         return False
     endpoints = [role for role in roles if role != "limit"]
-    if endpoints not in (["departure"], ["departure", "arrival"], ["arrival", "departure"]):
+    if evidence and "departure" not in roles:
+        # A deadline may coincide with the finish. Its meaning comes from
+        # the reviewer, its value from the customer's own cited words.
+        if "limit" not in roles or endpoints not in ([], ["arrival"]):
+            return False
+    elif (
+        endpoints not in (["departure"], ["departure", "arrival"], ["arrival", "departure"])
+        or evidence
+        and vote.get("finish_requested") is not True
+    ):
         return False
     if "limit" in roles:
         if not evidence or roles.count("limit") != 1:

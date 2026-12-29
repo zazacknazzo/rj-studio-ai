@@ -70,6 +70,15 @@ def current_delivery(db, inbound):
             )
         return True
     receipt = proof.get("saved") or {}
+    # A two-visit reply additionally depends on the unmodified first appointment.
+    if "reminder" in receipt:
+        prior = receipt["reminder"]
+        if not _current_visit(db, inbound, opaque, prior, prior.get("visit")):
+            return False
+    return _current_visit(db, inbound, opaque, receipt, proof.get("visit"))
+
+
+def _current_visit(db, inbound, opaque, receipt, label):
     current = db.execute(
         """SELECT v.body FROM agenda_records v JOIN agenda_records c
         ON c.kind='customers' AND c.id=coalesce(v.body->>'sender',v.body->>'customer')
@@ -84,7 +93,7 @@ def current_delivery(db, inbound):
     # A team member may have been renamed while the models were running.
     team = dict(db.execute("SELECT id,body->>'name' FROM agenda_records WHERE kind='staff'"))
     return all(i["staff"] in team for i in current[0]["items"]) and (
-        proof["visit"] == visit_label(current[0], team)
+        label == visit_label(current[0], team)
     )
 
 

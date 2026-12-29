@@ -14,7 +14,7 @@ from pydantic import field_validator
 
 from rj_studio_ai.generation import GenerationFailure, GenerationTimeout
 
-from . import agenda52, cancel_visit, crm52, slot_proof, team_review
+from . import agenda52, cancel_visit, crm52, slot_proof, team_review, visit_summary
 from .luna import Record, _output_exhausted, elapsed, encode, local_clock, meter, request
 from .money import amount_free, source_amounts
 from .money import currency_amounts as amounts
@@ -350,6 +350,8 @@ cancelamento ou confirmação de presença não é vaga.
 oferece alternativas, registre appointment_slot com a sua própria prova.
 Uma busca vazia ou parcial não prova indisponibilidade geral.
 Uma conclusão sobre a duração de uma opção anterior pode ser apenas fact.
+Ao conferir se uma opção atende ao prazo, cite appointment_slot com a opção
+verificada e a fala que contém o prazo. Distinguir o prazo da hora de saída.
 - visit_status para relatar o estado de uma visita em agenda.visits ou result.visits.
 Essas consultas não comprovam que uma operação acabou de ser feita.
 - operation para efeito com prova de agenda, de solicitação ou atualização na ficha.
@@ -624,9 +626,9 @@ Se o pedido dependia de uma dessas opções, consultar alternativas com slots
         or (data.get("result") or {}).get("conflict")
     ):
         guide += """
-Se ela tentou fechar uma vaga que deixou de estar disponível, esclareça logo
-o que ficou sem reservar ou alterar. Preserve essa informação nas duas versões,
-sem repetir a hora que se perdeu. Ajude a escolher outra que sirva."""
+Se a opção que ela quis fechar não está mais livre, explique o que mudou
+e o que ficou sem reservar ou alterar. Não especule sobre o motivo nem
+repita a hora perdida. Ajude a escolher outra que sirva."""
     previous = (data.get("agenda") or {}).get("last_operation") or {}
     if previous.get("receipt_reported") is False and previous.get("completed") in agenda52.WRITES:
         if name == "audit52":
@@ -748,6 +750,15 @@ natural. Não ofereça de novo a vaga ocupada nem peça outra confirmação."""
 need_name indica que a opção escolhida aguarda identificação. Ainda não há reserva.
 Se falta o nome completo, peça somente o que falta. Se já foi informado mas houve
 ambiguidade, esclareça com a titular a quem atribuir a visita. Preserve a escolha."""
+    if (
+        name in ("reading52", "answer52")
+        and (data.get("agenda") or {}).get("last_shown")
+        and not data.get("result")
+    ):
+        guide += """
+Para responder se uma opção cabe antes de um compromisso, veja finish e
+diga se dá tempo. Não informe a hora do fim se a cliente não perguntou
+quando termina. Preserve em shown as opções às quais está respondendo."""
     if name == "answer52" and data.get("reading_exhausted"):
         guide += """
 Não houve consulta nem ação neste turno. Responda brevemente com fatos públicos
@@ -938,7 +949,9 @@ Vete horários trocados, saída não pedida ou dados sem prova."""
             schema["properties"]["empty_schedule"] = {"type": "boolean"}
             payload["instructions"] += """
 A consulta de visitas da titular voltou vazia. Em empty_schedule confirme se a
-fala informa essa ausência sem afirmar reserva, cancelamento ou outro efeito."""
+fala informa essa ausência. Uma lista vazia não prova a causa. Pode mencionar
+um cancelamento anterior somente com recibo integral em agenda.last_operation,
+operation com agenda e booking_claim cancel. A consulta atual não cancela nada."""
         else:
             schema["properties"].pop("empty_schedule")
         if partial and data.get("phase") == "reply":
@@ -1111,7 +1124,8 @@ recibo exato dessa operação. Para este efeito, em vez de exigir result antecip
 use operation com referência conditional e booking_claim igual à ação comunicada.
 O estado e o horário que resultam dessa ação também se apoiam em conditional.
 Confira todos os fatos da proposta. Vete se o compromisso divergir do pedido
-ou da opção, ou se a fala não comunicar a operação. O estilo cabe à recepcionista."""
+ou da opção, ou se ela só prometer agir depois. A cliente precisa saber
+que a ação foi concluída. O estilo cabe à recepcionista."""
         else:
             schema["properties"].pop("booking_claim")
             schema["properties"].pop("unverified_money")
@@ -1358,8 +1372,9 @@ Confira até o fim quem está falando e a quem o pedido se refere."""
             props["strict_departure"].pop("default")
             schema["$defs"]["Request"]["required"].append("strict_departure")
             props["strict_departure"]["description"] = (
-                "Interprete a condição da cliente. true se precisa terminar ANTES de departure. "
-                "false se pode terminar no limite ou não há prazo. Use em departure a hora real."
+                "A cliente pode sair exatamente em departure? Se sim (até o horário "
+                "inclusive) ou sem prazo, false. Só marque true se terminar nesse "
+                "instante já seria tarde. Mantenha a hora citada em departure."
             )
             props["earliest"]["description"] = (
                 "Início do período aceito para chegar, inclusive quando expresso em palavras "
@@ -1500,8 +1515,9 @@ dela sobre remarcar ou deixar para depois. IDs são privados."""
             if name == "reading52" and data.get("agenda", {}).get("offers"):
                 payload["instructions"] += """
 Para book, reschedule, cancel ou confirm com a titular identificada, inclusive
-nesta entrada, escreva em message a confirmação como ela deve chegar após o
-sucesso. Use shown=[]. A fala será descartada se a operação exata não for gravada."""
+nesta entrada, escreva em message do ponto de vista de quem já concluiu
+a ação. A cliente precisa saber o que ficou resolvido, sem promessa futura.
+Use shown=[]. A fala só será entregue após comprovar a operação exata."""
             schema["properties"]["shown"]["items"]["enum"] = choices
             if name == "reading52":
                 schema["properties"]["shown"]["maxItems"] = len(choices)
@@ -1601,6 +1617,25 @@ def _partial_receipt(data):
     if previous.get("removed_stage"):
         return "agenda"
     return None
+
+
+def _prior_cancellation(vote, data):
+    """An empty schedule proves absence. Only the bound receipt proves the reason."""
+    last = (data.get("agenda") or {}).get("last_operation") or {}
+    return (
+        vote.get("booking_claim") == "cancel"
+        and last.get("completed") == "cancel"
+        and last.get("cancelled") is True
+        and last.get("status") == "cancelled"
+        and not last.get("removed_stage")
+        and (last.get("slot") or {}).get("day")
+        and last["slot"].get("stages")
+        and visit_summary.cancelled_matches(data, last, vote)
+        and any(
+            c["category"] == "operation" and "agenda" in c["references"] for c in vote["claims"]
+        )
+        and not slot_proof.report_error(data["proposal"]["message"], vote, data)
+    )
 
 
 def operational_error(vote, data):
@@ -1749,9 +1784,12 @@ def operational_error(vote, data):
                     or (
                         result.get("visits") == []
                         and vote.get("empty_schedule") is True
-                        and not vote.get("booking_claim")
                         and not shown
-                        and not slot_proof.review_clocks(data["proposal"]["message"])
+                        and (
+                            _prior_cancellation(vote, data)
+                            if vote.get("booking_claim")
+                            else not slot_proof.review_clocks(data["proposal"]["message"])
+                        )
                     )
                 )
             )
@@ -3639,6 +3677,23 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                     calculations=prices,
                     authored=authored,
                 )
+                if (
+                    selected
+                    and job.op == "book"
+                    and (checked.get("agenda") or {}).get("visits")
+                    and any(
+                        c["category"] == "visit_status" and "agenda" in c["references"]
+                        for c in vote["claims"]
+                    )
+                ):
+                    # A separate visit asserted in the reply needs its own
+                    # evidence even when the author repeated the new date.
+                    job._reminder = slot_proof.booking_reminder(offer_error, vote, checked)
+                    offer_error = (
+                        None
+                        if job._reminder
+                        else "Confira data, serviço, profissional e hora de cada visita."
+                    )
                 issue = (
                     slot_proof.review_offer(offer_error, vote, checked)
                     or slot_proof.departure_error(authored, vote)
@@ -3752,6 +3807,10 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                         or proof.get("completed") != job.op
                         or not (proof.get("saved") or {}).get("id")
                         or not proof["saved"].get("version")
+                        or (
+                            job._reminder is not None
+                            and not visit_summary.receipted(proof, selected, job._reminder)
+                        )
                     ):
                         row.update(status="review", validation="receipt_scope")
                         break

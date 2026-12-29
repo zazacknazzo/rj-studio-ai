@@ -55,6 +55,7 @@ class Request(BaseModel):
     # Only the reviewed server plan can carry this binding. Never part of the wire.
     _identity: tuple[str, str | None, str, datetime] | None = PrivateAttr(default=None)
     _selection: dict | None = PrivateAttr(default=None)
+    _reminder: dict | None = PrivateAttr(default=None)
     _cancel: tuple[str, str, dict, Scope] | None = PrivateAttr(default=None)
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -83,7 +84,10 @@ GUIDE = """
 Agenda própria. list consulta visitas da titular. slots pesquisa a composição
 inteira, services em ordem, day local AAAA-MM-DD, weekday se citado (segunda 1
 a domingo 7). Em HH:MM, start é o início preferido, earliest/latest limitam
-o início e departure limita o fim. staff traz IDs por serviço ou null por item.
+o início e departure limita o fim. Sair até a hora indicada pela cliente
+permite terminar nessa hora (strict_departure=false). Só use true se terminar
+no limite já for tarde. Sem prazo, use departure=null e strict_departure=false.
+staff traz IDs por serviço ou null por item.
 offsets indica minutos desde o início. [] para equipe livre ou etapas consecutivas.
 A consulta registra os itens no CRM e retorna uma amostra, sem reservar.
 Reservar, remarcar ou confirmar presença exige opção inteira entregue e autorizada.
@@ -121,8 +125,13 @@ escova e depois maquiagem. Foi oferecida uma visita às 9h, com a maquiagem
 Julgue o diálogo real pelo sentido, inclusive ressalvas ou correções."""
 
 OFFER_GUIDE = """
-offers contém opções vigentes. last_shown e prior_display ajudam a identificar
-a escolha, sem provar aceite. Cada opção é uma visita. Havendo autorização
+offers contém opções vigentes. As vagas são uma amostra. A ausência de um horário
+na lista não prova indisponibilidade. Se a cliente perguntar por outro início
+fora da lista, consulte slots de novo com o start pedido, offer=null, consent=null,
+shown=[] e message vazia. Preserve a data, a composição e os limites que continuam
+valendo. Se perguntar também pela saída, só atribua finish a esse início com exact=true.
+last_shown e prior_display ajudam a identificar a escolha, sem provar aceite.
+Cada opção é uma visita. Havendo autorização
 inequívoca, conclua sem pedir novo aceite. Use book, reschedule, cancel ou confirm com offer=id,
 services=[], condition=null, consent=customer. O servidor vincula a opção inteira.
 name_required=false dispensa nome novo. Se faltar, use uma apresentação válida.
@@ -941,6 +950,15 @@ class _Calendar(CaptureTurn):
         option = move or entry["public"]
         if request._selection is not None and request._selection != option:
             return dict(kind="expired")
+        if request._reminder is not None and (
+            request.op != "book"
+            or not request._selection
+            or not self.customer
+            or self.person != self.customer["id"]
+            or self.visits() != [request._reminder]
+            or not _bound(self.future[0], self.customer)
+        ):
+            return dict(kind="expired")
         services = [partial[1]] if partial else [i["id"] for i in option["stages"]]
         if (
             request.subject != "self"
@@ -1042,6 +1060,16 @@ class _Calendar(CaptureTurn):
                 or self._stages(visit["items"]) != option["stages"]
             ):
                 raise ValueError("receipt_scope")
+            if request._reminder is not None:
+                # Private delivery dependency, never a second command or receipt.
+                prior = self.future[0]
+                if prior["id"] == visit["id"]:
+                    raise ValueError("receipt_scope")
+                result["saved"]["reminder"] = dict(
+                    id=prior["id"],
+                    version=prior["version"],
+                    visit=self.visit_label(prior),
+                )
             if option["id"]:
                 result["offer"] = option["id"]
         if result["kind"] != "conflict" or cmd["op"] != "visit":

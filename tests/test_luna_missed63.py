@@ -20,7 +20,7 @@ def data():
             requested_start="13:00",
             team_search_truncated=False,
             options=[
-                OPT,
+                deepcopy(OPT),
                 dict(
                     OPT,
                     id="y",
