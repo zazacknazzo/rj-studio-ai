@@ -5,6 +5,7 @@ import unicodedata
 from typing import NamedTuple
 
 from .crm_values import _plain
+from .slot_proof import _CLOCK
 
 
 class Amount(NamedTuple):
@@ -305,6 +306,29 @@ def currency_amounts(text):
     return None if found is None else [value.cents for value in found]
 
 
+_DIGITS = re.compile(r"\d+")
+_MONTH_NUMBER = r"(?:0[1-9]|1[0-2])"
+_DAY_NUMBER = r"(?:0?[1-9]|[12]\d|3[01])"
+_MONTH_NAME = (
+    r"(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)"
+)
+_CALENDAR = re.compile(
+    rf"\bdia\s+{_DAY_NUMBER}\b|\b(?:as|das)\s+(?:[01]?\d|2[0-3])\b"
+    rf"|\b(?:{_DAY_NUMBER}\s+de\s+)?{_MONTH_NAME}(?:\s+de\s+\d{{4}})?\b"
+    rf"|\b{_DAY_NUMBER}-{_MONTH_NUMBER}-\d{{4}}\b|\b\d{{4}}-{_MONTH_NUMBER}-{_DAY_NUMBER}\b"
+)
+
+
+def _calendar_numbers(text):
+    """Identify exact numeric spans, never unrelated occurrences of the same value."""
+    return {
+        number.span()
+        for pattern in (_CLOCK, _CALENDAR)
+        for literal in pattern.finditer(text)
+        for number in _DIGITS.finditer(text, *literal.span())
+    }
+
+
 def source_amounts(text):
     """Numeric evidence at a source selected by the verifier, never a budget detector."""
     normalized = _plain(text)
@@ -315,11 +339,13 @@ def source_amounts(text):
         return set(found)
     # No marked currency. Compare an exact number, excluding quantities,
     # time, fractions and suffixes. The models decide whom it belongs to.
+    calendar = _calendar_numbers(normalized)
     values = set()
     for token in _VALUE.finditer(normalized):
         before, after = normalized[: token.start()].rstrip(), normalized[token.end() :].lstrip()
         if (
-            _ambiguous_word(token, before)
+            token.span() in calendar
+            or _ambiguous_word(token, before)
             or re.search(r"(?:\d[.,]|[+−–/:€£$-])$", before)
             or _other_currency(before, after)
             or _CENTAVOS.match(after)

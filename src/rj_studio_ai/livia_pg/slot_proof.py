@@ -89,10 +89,58 @@ def _clock_clauses(message):
         yield message[left:]
 
 
+def _dated_visits(message, visits):
+    """Group consecutive clocks by their explicit date, in the author's order.
+
+    Each visit can show its arrival or its entire verified itinerary. An
+    ambiguous day or a later service by itself cannot establish a match.
+    """
+    blocks = {}
+    current = None
+    order = []
+    for clause in _clock_clauses(message):
+        if _DATE_LABEL.search(clause):
+            candidates = [
+                i
+                for i, v in enumerate(visits)
+                if v.get("day") and v.get("stages") and not _ambiguous(clause, v["day"])
+            ]
+            if len(candidates) != 1:
+                return []
+            current = candidates[0]
+        if current is None or (current in blocks and order[-1] != current):
+            return []
+        blocks[current] = blocks.get(current, "") + clause
+        order.append(current)
+    for i, part in blocks.items():
+        stages = visits[i]["stages"]
+        times = _times(part)
+        if len(times) == 1:
+            if confirmation_error(part, visits[i]):
+                return []
+        elif not _stage_detail(part, times, stages, stages[0].get("at")):
+            return []
+    return order
+
+
+def _move_clocks(message, option, data):
+    visits = (data.get("agenda") or {}).get("visits", ())
+    old = _original(option, None, visits)
+    if not old or not _date_bindings(message, option["day"], old):
+        return []
+    source = next(v for v in visits if v.get("id") == option["visit"])
+    order = _dated_visits(message, [source, option])
+    if set(order) != {0, 1}:
+        return []
+    return ["previous" if i == 0 else "arrival" for i in order]
+
+
 def _matches_visits(message, visits):
     """Bind each reported clock to a distinct visit, independently of display order."""
     if _ambiguous(message, None):
         return False
+    if len(visits) > 1 and _dated_visits(message, visits):
+        return True
     choices = []
     for clause in _clock_clauses(message):
         choices.append(
@@ -736,12 +784,7 @@ def bind(message, shown, data, *, structured_stages=False):
             # A single repeated arrival can frame a detailed answer, not
             # create another opening. Keep all clock positions for review.
             facts["restatement"] = starts[0]
-            current = _prior_stages(slots[0], data)
-            if (
-                current
-                and _date_bindings(normalized, slots[0]["day"], original)
-                and (times == current + starts or times == starts + current)
-            ):
+            if _move_clocks(normalized, slots[0], data):
                 return message, _WINDOW_REVIEW
         if extra <= Counter(facts.values()):
             return message, _WINDOW_REVIEW
@@ -812,14 +855,6 @@ def _limits(evidence, slots):
     return sources
 
 
-def _prior_stages(option, data):
-    visits = (data.get("agenda") or {}).get("visits", ())
-    if not _original(option, None, visits):
-        return []
-    visit = next(v for v in visits if v.get("id") == option.get("visit"))
-    return [s.get("at") for s in visit["stages"]]
-
-
 def _offer_scope(vote, evidence):
     shown = (evidence.get("proposal") or {}).get("shown") or []
     result = evidence.get("result") or {}
@@ -878,30 +913,22 @@ def review_offer(error, vote, evidence):
         if _limits(evidence, slots).get(t, set()) & references:
             endpoints["limit"] = t
     old = _original(slots[0], None, (evidence.get("agenda") or {}).get("visits", ()))
-    previous = []
     if len(slots) == 1 and old and "agenda" in references:
-        previous = _prior_stages(slots[0], evidence)
-    disclosed = []
+        if dates and roles == _move_clocks(text, slots[0], evidence) and roles:
+            return None
+        endpoints["previous"] = old["start"]
     arrivals = []
     for t, role, clause in zip(clocks, roles, _clock_clauses(text), strict=True):
         if role == "previous" and (not old or _ambiguous(clause, old["day"])):
             return error
         if dates and role == "arrival" and _ambiguous(clause, slots[0].get("day")):
             return error
-        if role == "previous":
-            disclosed.append(t)
-        elif role == "arrival":
+        if role == "arrival":
             if not _arrival_scope(clause, slots[0]["stages"]):
                 return error
             arrivals.append(t)
         elif t != endpoints.pop(role, None):
             return error
-    if disclosed and (
-        not previous
-        or disclosed not in (previous[:1], previous)
-        or (len(disclosed) > 1 and not dates)
-    ):
-        return error
     if len(starts) == 1 and arrivals == starts * 2 and len(clocks) > 2:
         return None
     return None if starts == arrivals else error

@@ -175,3 +175,48 @@ def test_deadline_and_repeated_arrival_never_create_a_second_opening():
         error, dict(vote, clock_roles=["arrival", "departure", "arrival"]), evidence
     )
     assert proof.review_offer(error, vote, dict(evidence, customer="Quero de tarde."))
+
+
+def test_report_may_give_each_stage_of_one_visit_and_the_arrival_of_another():
+    first = dict(V1, stages=V1["stages"] + [dict(V2["stages"][0], at="09:30")])
+    line = "Dia 10, penteado às 8h30 e tonalização às 9h30. Dia 11, tonalização às 15h."
+    data = dict(result=dict(kind="list", visits=[V2, first]), proposal=dict(shown=[]))
+    vote = dict(claims=[dict(category="visit_status", references=["result"])])
+    assert proof.report_error(line, vote, data) is None
+    for wrong in (
+        line.replace("9h30", "9h15"),
+        line.replace("Dia 10", "Dia 11"),
+        line.replace("tonalização", "penteado"),
+        line.replace(" e ", " ou "),
+    ):
+        assert proof.report_error(wrong, vote, data)
+
+
+def test_both_sides_of_a_transfer_can_include_their_itineraries():
+    old = dict(V1, stages=V1["stages"] + [dict(V2["stages"][0], at="09:30")])
+    move = dict(MOVE, stages=MOVE["stages"] + [dict(V2["stages"][0], at="16:00")])
+    line = (
+        "Dia 10, penteado às 8h30 e tonalização às 9h30. "
+        "Dia 11, penteado às 15h e tonalização às 16h."
+    )
+    data = dict(agenda=dict(visits=[old]), result=dict(kind="options", options=[move]))
+    roles = ["previous", "previous", "arrival", "arrival"]
+    vote = dict(VOTE, clock_roles=roles, date_roles=["current", "destination"])
+
+    def accepted(text, ballot):
+        msg, issue = proof.bind(text, ["x"], data)
+        return (
+            proof.review_offer(issue, ballot, dict(data, proposal=dict(shown=["x"], message=msg)))
+            is None
+        )
+
+    assert accepted(line, vote)
+    assert not accepted(line, dict(vote, clock_roles=roles[::-1]))
+    assert not accepted(line, dict(vote, references=["result"]))
+    for wrong in (
+        line.replace("16h", "16h05"),
+        line.replace("9h30", "16h"),
+        line.replace("tonalização", "penteado"),
+        line.replace(" e ", " ou "),
+    ):
+        assert not accepted(wrong, vote)
