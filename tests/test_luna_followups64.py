@@ -204,3 +204,40 @@ def test_conflicting_read_only_review_is_a_veto_never_an_approval():
         dict(reading=dict(agenda=dict(op="list")), agenda=dict(visits=[V2])),
     )
     assert "Não recebe filtro" in wire["instructions"]
+
+
+def test_move_arrival_refers_to_entire_visit_but_does_not_erase_a_stage():
+    first = dict(V1["stages"][0])
+    second = dict(V2["stages"][0], at="09:00")
+    visit = dict(V1, stages=[first, second], finish="10:30")
+    target = dict(
+        OPT,
+        action="reschedule",
+        visit=visit["id"],
+        finish="17:00",
+        stages=[dict(first, at="15:00"), dict(second, at="15:30")],
+    )
+    data = dict(
+        agenda=dict(visits=[visit]),
+        capabilities=dict(agenda="internal"),
+        result=dict(kind="options", options=[target]),
+    )
+    text = "Segue dia 10 às 8h30. Posso passar para o dia 11 às 15h."
+    visible, issue = proof.bind(text, ["x"], data)
+    assert visible == text and issue
+    data["proposal"] = dict(message=visible, shown=["x"])
+    check = dict(
+        MOVED,
+        clock_roles=["previous", "arrival"],
+        references=["result", "agenda"],
+        claims=[dict(category="appointment_slot", references=["result"])],
+    )
+    assert not proof.review_offer(issue, check, data)
+    wire = dialogue.wire("audit52", dialogue.Verdict, "", data)
+    assert "só pela chegada" in wire["instructions"]
+    assert "se foi pedido" in wire["instructions"]
+    bad = text.replace("15h", "15h30")
+    _, err = proof.bind(bad, ["x"], data)
+    assert err and proof.review_offer(
+        err, check, dict(data, proposal=dict(message=bad, shown=["x"]))
+    )

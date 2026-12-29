@@ -530,7 +530,11 @@ Esse compromisso do servidor não vale para reservas, envios nem decisões da eq
 Apenas a titular pode agendar para si. Para terceiros é possível pesquisar
 horários, sem oferecer reserva nem intermediação pela equipe. A própria
 pessoa pode entrar em contato. Não há repasse de operações de agenda.
-arrival identifica a visita. Cada etapa tem seu próprio início em stages."""
+arrival identifica a visita. Cada etapa tem seu próprio início em stages.
+Uma visita com vários serviços pode ser identificada só pela chegada.
+Confira se o conjunto atende ao pedido, inclusive na remarcação. Com o
+conjunto preservado, omitir a lista e os horários intermediários é natural.
+Exija detalhe se foi pedido ou se a omissão mudar o sentido da proposta."""
     if name == "reading52" and (data.get("capabilities") or {}).get("agenda") == "internal":
         guide += """
 Consulte agora visitas por list e vagas por slots, sem exigir nome. Deixe
