@@ -117,3 +117,19 @@ def test_finish_can_coincide_with_a_cited_deadline_but_neither_is_an_arrival():
     assert evaluate(facts, line, dict(ballot, references=["agenda"]))[1]
     assert evaluate(facts, line.replace("termina às 16h30", "termina às 16h"), ballot)[1]
     assert evaluate(facts, line.replace("limite das 16h30", "limite das 16h45"), ballot)[1]
+
+
+def test_visit_calendar_is_projected_to_both_readers_without_picking_a_target():
+    days = {"2029-01-01": "segunda", "2029-01-08": "segunda", "2029-01-09": "terça"}
+    visits = [dict(V1, day=day, id=str(i)) for i, day in enumerate(days)]
+    ctx = dict(timeline={}, agenda=dict(visits=visits), clock=dict(dates=[["2028-04-01", 6]]))
+    for stage, model in [
+        ("reading52", dialogue.Internal),
+        ("audit52", dialogue.Verdict),
+        ("answer52", dialogue.Answer),
+    ]:
+        wire = dialogue.wire(stage, model, "", ctx)
+        facts = json.loads(wire["input"][0]["content"])
+        assert facts["agenda"]["visits"] == visits
+        assert facts["clock"] == dict(ctx["clock"], visit_days=days)
+    assert "visit_days" not in ctx["clock"]

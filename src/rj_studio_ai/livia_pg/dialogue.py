@@ -507,6 +507,16 @@ def _review_visit(data):
 
 
 def wire(name, model, guide, data, turns=()):
+    # An existing visit can be months away, outside clock.dates. Both readers
+    # receive the same calendar facts without any suggested choice or consent.
+    visits = (data.get("agenda") or {}).get("visits") or ()
+    if visit_days := slot_proof.weekdays(visits):
+        data = dict(data, clock=dict(data.get("clock") or {}, visit_days=visit_days))
+        guide += """
+clock.visit_days informa os dias da semana de visitas já marcadas. Use para
+conferir referências a elas, inclusive distantes. Uma retirada parcial mantém
+as demais etapas no lugar. Basta identificar a etapa retirada em cancel_scope.
+Não recalcule o calendário. A Agenda confere a unicidade e o estado atual."""
     if (data.get("result") or {}).get("kind") == "options":
         # Transfer eligibility is a future choice, never a condition of availability.
         # Preserve it in the journal for reading and reviewing a later selection.
