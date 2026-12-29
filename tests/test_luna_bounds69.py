@@ -170,6 +170,7 @@ def test_both_lunas_receive_the_same_time_grid_for_a_period():
         guide = dialogue.wire(stage, model, "", facts)["instructions"]
         assert "last_in_window" in guide and agenda52.PERIOD_GUIDE in guide
         assert "grade de 15 minutos" in guide and "antes do meio-dia" in guide
+        assert "11:45 (latest)" in guide and "12:00 (earliest)" in guide
 
 
 def test_noon_is_a_clock_not_an_invisible_extra_choice():

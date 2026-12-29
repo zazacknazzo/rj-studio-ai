@@ -1482,8 +1482,9 @@ Confira até o fim quem está falando e a quem o pedido se refere."""
                 "como de tarde. Independente do limite de saída. null se não especificado."
             )
             props["latest"]["description"] = (
-                "Última chegada do período pedido, inclusive quando dito por extenso. "
-                "Não confunda com o compromisso depois da visita."
+                "Último início aceito (HH:MM), que pode ser oferecido. Use o fim da "
+                "grade do período se a cliente não precisar a hora. null se não há limite. "
+                "Independente do prazo para terminar."
             )
             props["day"]["description"] = (
                 "Em slots informe a data AAAA-MM-DD, mesmo além de clock.dates. "
