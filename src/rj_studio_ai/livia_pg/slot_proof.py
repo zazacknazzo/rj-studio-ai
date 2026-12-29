@@ -528,30 +528,54 @@ def _offer_dates(text, slots, data):
     return matching[0] if len(matching) == 1 else []
 
 
-def _two_visits(text, option, data):
-    agenda = data.get("agenda") or {}
-    visits = agenda.get("visits") or []
+def _two_visits(text, option, data, roles=None):
+    visits = (data.get("agenda") or {}).get("visits") or []
     if (
         len(visits) != 1
         or has_marker(text)
         or _ALTERNATIVES.intersection(_words(text).split())
-        or len(_times(text)) != 2
+        or _ambiguous(text, None)
     ):
         return None
-    order = _dated_visits(text, [visits[0], option])
-    if order not in ([0, 1], [1, 0]):
+    previous = visits[0]
+    stages = previous.get("stages") or []
+    count = len(_times(text))
+    if not stages or count not in (2, len(stages) + 1):
         return None
     clauses = list(_clock_clauses(text))
-    if any(len(_DATE.findall(c)) != 1 for c in clauses):
-        return None
-    return visit_summary.matches(clauses if order[0] == 0 else clauses[::-1], data, option)
+    # Only the old visit can span several clocks. Its date can come last.
+    for new_first in (False, True):
+        index = 0 if new_first else -1
+        new = clauses[index]
+        old = "".join(clauses[1:] if new_first else clauses[:-1])
+        if any(
+            len(_DATE.findall(part)) != 1 or _ambiguous(part, record.get("day"))
+            for part, record in ((old, previous), (new, option))
+        ):
+            continue
+        if roles is not None:
+            allowed = {"arrival", "other"} if len(stages) > 1 else {"arrival"}
+            if len(roles) != count or roles[index] != "arrival" or not set(roles) <= allowed:
+                continue
+        if visit_summary.matches([old, new], data, option):
+            return previous
+    return None
 
 
 def booking_reminder(error, vote, data):
     """The single-date check can only be replaced by a fully checked pair."""
-    if error != _DATE_ERROR or not visit_summary.reviewed(vote, data):
+    if not visit_summary.reviewed(vote, data) or not vote.get("clock_roles"):
         return None
-    return _two_visits(normalize("NFKC", data["proposal"]["message"]), data["conditional"], data)
+    original = normalize("NFKC", data["proposal"]["message"])
+    text = visit_summary.numeric_dates(original)
+    if error != _DATE_ERROR and (
+        not error
+        or text == original
+        or error != confirmation_error(original, data["conditional"])
+        or confirmation_error(text, data["conditional"]) != _DATE_ERROR
+    ):
+        return None
+    return _two_visits(text, data["conditional"], data, vote["clock_roles"])
 
 
 def _dated_offer(text, slots, data):

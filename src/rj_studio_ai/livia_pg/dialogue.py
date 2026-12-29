@@ -519,6 +519,13 @@ clock.visit_days informa os dias da semana de visitas já marcadas. Use para
 conferir referências a elas, inclusive distantes. Uma retirada parcial mantém
 as demais etapas no lugar. Basta identificar a etapa retirada em cancel_scope.
 Não recalcule o calendário. A Agenda confere a unicidade e o estado atual."""
+    if name in ("reading52", "audit52") and (data.get("clock") or {}).get("next_weekday"):
+        guide += """
+clock.dates é uma referência curta, não um limite para consultar a Agenda.
+Dia e mês sem ano normalmente indicam a próxima ocorrência a partir de
+clock.local, inclusive na virada do ano. Consulte e deixe a data clara na
+oferta. Esclareça antes se o contexto realmente admitir datas diferentes.
+Uma consulta de disponibilidade não autoriza uma reserva."""
     if (data.get("result") or {}).get("kind") == "options":
         # Transfer eligibility is a future choice, never a condition of availability.
         # Preserve it in the journal for reading and reviewing a later selection.
@@ -757,8 +764,8 @@ ambiguidade, esclareça com a titular a quem atribuir a visita. Preserve a escol
     ):
         guide += """
 Para responder se uma opção cabe antes de um compromisso, veja finish e
-diga se dá tempo. Não informe a hora do fim se a cliente não perguntou
-quando termina. Preserve em shown as opções às quais está respondendo."""
+diga se dá tempo. Só informe o término se ela perguntou quando fica pronto.
+Ao retomar uma opção, preserve seu ID em shown."""
     if name == "answer52" and data.get("reading_exhausted"):
         guide += """
 Não houve consulta nem ação neste turno. Responda brevemente com fatos públicos
@@ -846,12 +853,12 @@ quando apenas responde ao pedido do nome. Não exija que já conste da ficha.
 A coincidência textual não prova titularidade nem intenção de agendar."""
         clocks = slot_proof.clock_labels((data.get("proposal") or {}).get("message", ""))
         prior = (data.get("agenda") or {}).get("last_shown") or []
-        if (
-            clocks
-            and not data.get("result")
+        follows_offer = (
+            not data.get("result")
             and len(prior) == 1
             and prior == (data.get("proposal") or {}).get("shown")
-        ):
+        )
+        if clocks and (follows_offer or data.get("phase") == "reply" and data.get("agenda")):
             schema["properties"]["finish_requested"] = {
                 "anyOf": [{"type": "string"}, {"type": "null"}],
                 "description": (
@@ -862,9 +869,12 @@ A coincidência textual não prova titularidade nem intenção de agendar."""
             }
             payload["instructions"] += """
 Em finish_requested cite só a pergunta atual sobre a hora de terminar ou sair.
-Em qualquer outra situação use null.
-Se responde sobre a oferta anterior, confira finish, use departure para a
-saída e cite appointment_slot com agenda. Não aprove término espontâneo."""
+Em qualquer outra situação use null. Confira o sentido da pergunta mesmo
+sem reserva ou oferta. Não aprove término espontâneo."""
+            if follows_offer:
+                payload["instructions"] += """
+Para a opção anterior, confira finish, use departure para a saída e cite
+appointment_slot com agenda."""
         else:
             schema["properties"].pop("finish_requested")
         dates = slot_proof.move_labels(data)
@@ -1385,13 +1395,13 @@ Confira até o fim quem está falando e a quem o pedido se refere."""
                 "Não confunda com o compromisso depois da visita."
             )
             props["day"]["description"] = (
-                "Em slots é obrigatório informar a data AAAA-MM-DD. Use clock.dates "
-                "(data, dia da semana). weekday sozinho não consulta."
+                "Em slots informe a data AAAA-MM-DD, mesmo além de clock.dates. "
+                "Use weekday só se a cliente indicar o dia da semana."
             )
             payload["instructions"] += """
 clock.next_weekday dá a ocorrência futura mais próxima de cada dia da semana.
-Em slots copie day e weekday desse par se a conversa não indicar outra semana.
-Na dúvida, esclareça a data antes de qualquer compromisso.
+Se ela indicou apenas o dia da semana, use esse par em slots salvo indicação
+de outra semana. Com data específica, respeite o dia e mês do pedido.
 Em list e slots não recupere nomes de pedidos anteriores para consultar.
 Use introduction apenas se a própria titular se apresentar no pedido atual.
 """

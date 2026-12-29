@@ -393,3 +393,80 @@ def test_repeating_the_new_date_without_the_existing_time_does_not_prove_both_vi
     desk, row, calls = attempt(text, review=dict(REVIEW, clock_roles=["arrival"]))
     assert not desk.calls and row["effects_denied"]
     assert text not in str(data(calls["correction"]))
+
+
+WRITTEN_NEW = "Coloração com a Sol ficou marcada para quarta, 19 de março, às 15h."
+ITINERARY = "Você também tem design às 9h30 e escova às 10h30 com a Nara na sexta, 14 de março."
+
+
+def multi(old=ITINERARY, new=WRITTEN_NEW, *, reverse=False, split=False, roles=None):
+    desk = Desk()
+    desk.first["end"] = 690
+    desk.first["items"].append(
+        dict(service="dry", name="Escova", staff="b" if split else "a", start=630)
+    )
+    facts = FACTS | {"service:dry": service("dry", "Escova", 7700)}
+    text = old + " " + new if reverse else new + " " + old
+    if roles is None:
+        roles = ["arrival"] + ["other"] * len(slot_proof.review_clocks(old))
+        if reverse:
+            roles.reverse()
+    return attempt(text, review=dict(REVIEW, clock_roles=roles), desk=desk, facts=facts)
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+@pytest.mark.parametrize(
+    "old,split",
+    [
+        (ITINERARY, False),
+        (ITINERARY.replace("14 de março", "14/03/2031"), False),
+        ("Sexta, 14 de março de 2031, design e escova com a Nara às 9h30.", False),
+        ("Dia 14/03, design às 9h30 com a Nara e escova às 10h30 com a Sol.", True),
+        ("Design com a Nara e escova com a Sol, chegada às 9h30 em 14 de março.", True),
+    ],
+)
+def test_previous_itinerary_has_its_own_date_team_and_clocks(old, split, reverse):
+    desk, row, calls = multi(old, reverse=reverse, split=split)
+    assert desk.calls == [("book", True)] and len(calls) == 2
+    assert row["receipt_reported"] and old in row["final"] and WRITTEN_NEW in row["final"]
+    assert len(desk.view["visits"]) == 2
+    assert len(desk.first["items"]) == 2
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        dict(old=ITINERARY.replace("14 de março", "14 de junho")),
+        dict(old=ITINERARY.replace("março", "marçozinho")),
+        dict(old=ITINERARY.replace("14 de março", "14 de março de 2032")),
+        dict(old=ITINERARY.replace("14 de março", "31 de fevereiro")),
+        dict(old=ITINERARY.replace("sexta", "sábado")),
+        dict(old=ITINERARY.replace("10h30", "10h15")),
+        dict(old=ITINERARY.replace("9h30", "10h30")),
+        dict(old=ITINERARY.replace("design", "escova")),
+        dict(old=ITINERARY.replace("com a Nara", "")),
+        dict(old=ITINERARY.replace("Nara", "Sol")),
+        dict(split=True),
+        dict(split=True, old="14/03, design e escova às 9h30 e 10h30 com a Nara e Sol."),
+        dict(split=True, old="14/03, design às 9h30 e escova às 10h30 com a Nara e Sol."),
+        dict(split=True, old="14/03, design às 9h30 com a Sol e escova às 10h30 com a Nara."),
+        dict(new=WRITTEN_NEW.replace("março", "maio")),
+        dict(new=WRITTEN_NEW.replace("15h", "9h30")),
+        dict(new=WRITTEN_NEW.replace("Sol", "Nara")),
+        dict(roles=["other", "arrival", "arrival"]),
+        dict(roles=["arrival", "arrival", "departure"]),
+        dict(roles=["arrival", "other"]),
+    ],
+)
+def test_previous_itinerary_cannot_substitute_a_date_name_or_stage(bad):
+    desk, row, _ = multi(**bad)
+    assert not desk.calls and row["effects_denied"]
+
+
+def test_two_simple_visits_accept_explicit_months_without_weekdays():
+    text = (
+        "Design com a Nara em 14 de março às 9h30. "
+        "Coloração com a Sol em 19 de março de 2031 às 15h."
+    )
+    desk, row, _ = attempt(text)
+    assert desk.calls == [("book", True)] and row["final"] == text

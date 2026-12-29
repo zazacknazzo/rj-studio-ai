@@ -6,7 +6,7 @@ import pytest
 from test_luna_bindings62 import MOVE, V1, VOTE
 from test_luna_followups64 import FINISH, offer
 
-from rj_studio_ai.livia_pg import dialogue
+from rj_studio_ai.livia_pg import agenda52, dialogue
 from rj_studio_ai.livia_pg import slot_proof as proof
 
 
@@ -177,3 +177,45 @@ def test_cancellation_details_belong_to_the_receipt(service, hour, ok):
         references=["agenda", "customer", "result"],
     )
     assert (dialogue.operational_error(vote, data) is None) == ok
+
+
+def test_fresh_search_and_estimate_distinguish_a_limit_from_a_request_for_finish():
+    for result in (None, dict(kind="options", options=[])):
+        payload = dialogue.wire(
+            "audit52",
+            dialogue.Verdict,
+            "",
+            dict(
+                phase="reply",
+                agenda=dict(visits=[]),
+                result=result,
+                customer="Cabe antes das 16h?",
+                proposal=dict(message="Você sai às 15h.", shown=[]),
+            ),
+        )
+        schema = payload["text"]["format"]["schema"]
+        assert "finish_requested" in schema["required"]
+        assert "15h" not in payload["instructions"]
+
+
+def test_calendar_pairs_are_context_not_a_search_horizon():
+    from test_luna_new_time67 import Saturday, search
+
+    request = search("09:30")
+    for stage, model in [("reading52", dialogue.Internal), ("audit52", dialogue.Verdict)]:
+        ctx = dict(
+            clock=dict(
+                local="2031-12-29",
+                dates=[["2031-12-29", 1]],
+                next_weekday={"sábado": {"day": "2032-01-03", "weekday": 6}},
+            ),
+            agenda=dict(visits=[]),
+            timeline={},
+            customer="Tem dia 10 de abril?",
+        )
+        info = dialogue.wire(stage, model, "", ctx)
+        assert "próxima ocorrência" in info["instructions"]
+        assert "10 de abril" not in info["instructions"]
+    board = Saturday()
+    board.today = ctx["clock"]["local"]
+    assert board.read(agenda52.Request(**request))["exact"] is True

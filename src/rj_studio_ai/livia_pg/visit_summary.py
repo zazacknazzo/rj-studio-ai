@@ -4,15 +4,34 @@ import re
 
 from .agenda52 import _ref
 from .agenda_catalog import mentions
+from .cancel_visit import _MONTHS
 from .crm_values import _plain
 from .slot_facts import clock
 
+_WRITTEN = re.compile(
+    r"(?<![\w/])(\d{1,2})\s+de\s+(" + "|".join(_MONTHS) + r")(?:\s+de\s+(\d{4}))?(?![\w/])",
+    re.I,
+)
+
+
+def numeric_dates(text):
+    """Normalize explicit month names only in the evidence, never in the reply."""
+
+    def numeric(match):
+        day, month, year = match.groups()
+        value = f"{day}/{_MONTHS.index(month.casefold()) + 1:02}"
+        return value + ("/" + year if year else "")
+
+    return _WRITTEN.sub(numeric, text)
+
 
 def _slot(visit):
-    stage = visit["stages"][0]
     return dict(
         day=visit["day"],
-        stages=[dict(at=stage["at"].replace(":", "h"), professional=stage["professional"])],
+        stages=[
+            dict(at=stage["at"].replace(":", "h"), professional=stage["professional"])
+            for stage in visit["stages"]
+        ],
     )
 
 
@@ -28,8 +47,8 @@ def _catalog(data, pair):
                 title = name + separator + _plain(variant["name"])
                 labels.setdefault(title, set()).add(key + ":" + variant["id"])
     for visit in pair:
-        stage = visit["stages"][0]
-        labels.setdefault(_plain(stage["service"]), set()).add("service:" + stage["id"])
+        for stage in visit["stages"]:
+            labels.setdefault(_plain(stage["service"]), set()).add("service:" + stage["id"])
     return [dict(name=name, id=key) for name, keys in labels.items() for key in keys]
 
 
@@ -50,7 +69,7 @@ def cancelled_matches(data, last, vote):
 
 def matches(clauses, data, option):
     """Each clause has its own explicit date, arrival, service and professional."""
-    from .visible_visit import visible
+    from .visible_visit import TIME, visible
 
     agenda = data["agenda"]
     visits = agenda.get("visits") or []
@@ -67,30 +86,57 @@ def matches(clauses, data, option):
         return None
     current = visits[0]
     pair = [current, option]
+    if len(option.get("stages") or []) != 1:
+        return None
     for visit in pair:
         stages = visit.get("stages") or []
-        if not visit.get("id") or not visit.get("day") or len(stages) != 1:
+        if not visit.get("id") or not visit.get("day") or not stages:
             return None
-        stage = stages[0]
-        if not all(stage.get(k) for k in ("id", "service", "professional", "staff")):
-            return None
-        if not clock(stage.get("at")) or visit.get("arrival", stage["at"]) != stage["at"]:
+        for stage in stages:
+            if not all(stage.get(k) for k in ("id", "service", "professional", "staff")):
+                return None
+            if not clock(stage.get("at")):
+                return None
+        if visit.get("arrival", stages[0]["at"]) != stages[0]["at"]:
             return None
 
     services = _catalog(data, pair)
     for clause, visit in zip(clauses, pair, strict=True):
-        stage = visit["stages"][0]
-        # The legacy display parser recognizes "dia D" and "D/M" separately.
+        stages = visit["stages"]
         clause = re.sub(r"\bdia\s+(?=\d{1,2}/\d{1,2}\b)", "", clause, flags=re.I)
         text = _plain(clause)
-        staff = [p for _, p in mentions(text, agenda.get("team") or [])]
-        if (
-            len(staff) != 1
-            or not staff[0]
-            or staff[0]["id"] != stage["staff"]
-            or staff[0]["name"] != stage["professional"]
-            or [s and s["id"] for _, s in mentions(text, services)] != ["service:" + stage["id"]]
-            or not visible(clause, agenda["today"], stage["service"], [_slot(visit)])
+        staff = list(mentions(text, agenda.get("team") or []))
+        expected = [(s["staff"], s["professional"]) for s in stages]
+        actual = [p and (p["id"], p["name"]) for _, p in staff]
+        if actual != expected and not (len(set(expected)) == 1 and actual == expected[:1]):
+            return None
+        items = list(mentions(text, services))
+        if [s and s["id"] for _, s in items] != ["service:" + s["id"] for s in stages]:
+            return None
+        # A shared arrival or a single common professional spans the block.
+        # Otherwise keep each fact next to its own service, in stage order.
+        for hits in (list(TIME.finditer(text)), [hit for hit, _ in staff]):
+            if len(hits) == 1:
+                continue
+            if len(hits) != len(items) or any(
+                hits[i].end() > items[i + 1][0].start() or hits[i + 1].start() < items[i][0].end()
+                for i in range(len(items) - 1)
+            ):
+                return None
+        # Full names have been checked against the whole team. In a leading
+        # attribution the next lower-case word can be part of the sentence.
+        for hit, _ in reversed(staff):
+            if not any(c.isdigit() for c in clause[: hit.start()]):
+                clause = (
+                    re.sub(r"\bcom\s+(?:[ao]\s+)?$", "", clause[: hit.start()], flags=re.I)
+                    + clause[hit.start() :]
+                )
+        if not visible(
+            clause,
+            agenda["today"],
+            " + ".join(s["service"] for s in stages),
+            [_slot(visit)],
+            clarification=visit is current,
         ):
             return None
     return current
@@ -104,7 +150,6 @@ def reviewed(vote, data):
         vote.get("approved") is True
         and vote.get("authorized") is True
         and vote.get("booking_claim") == "book"
-        and vote.get("clock_roles") == ["arrival", "arrival"]
         and {"customer", "conditional", "agenda"} <= set(vote["references"])
         and any(
             c["category"] == "operation" and "conditional" in c["references"]
