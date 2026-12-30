@@ -194,3 +194,31 @@ def test_a_factual_note_is_never_authority_to_ignore_a_veto():
         )
     )
     assert not vote.approved and not vote.retry
+
+
+def test_full_first_turn_calendar_includes_the_requested_day_across_new_year(monkeypatch):
+    from datetime import datetime
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 30, 12, tzinfo=tz)
+
+    monkeypatch.setattr(dialogue, "datetime", Frozen)
+    desk = pending(monkeypatch)
+    desk.context.update(visits=[], today="2026-12-30")
+    row, calls = run(
+        dict(PLAN, agenda=None),
+        vote("customer"),
+        message="Na quinta, dia 28?",
+        history=[],
+        timestamps=[],
+        tools=desk,
+        repair=answer("Qual serviço?"),
+        again=OK,
+    )
+    for stage in ("generation", "audit", "correction", "reaudit"):
+        clock = data(calls[stage])["clock"]
+        assert ["2027-01-28", 4] in clock["dates"]
+        assert clock["next_weekday"]["quinta-feira"]["day"] == "2026-12-31"
+    assert row["final"] == "Qual serviço?"

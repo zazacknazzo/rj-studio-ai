@@ -1,5 +1,14 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D85f · Datas já na abertura e preço após a escolha
+
+A abertura recebia só 15 dias, o restante da conversa 36. A mesma referência
+de 36 dias chega agora aos dois Lunas desde o início. Quando a cotação própria
+foi conferida, os itens já estão ativos e a escolha foi mostrada, um interesse
+automático ainda sem preço pode receber a referência de entrega. Não inventar
+consulta comercial nem sobrescrever valor anterior. A gravação continua sujeita
+a recibo, versão e preço. Conferir os testes test_luna85* e a central D85.
+
 ## D85e · O que a cliente pediu e o que o orçamento permite
 
 Uma cotação para a própria titular já não cria uma oportunidade sem

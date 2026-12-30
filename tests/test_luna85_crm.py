@@ -283,3 +283,56 @@ def test_real_card_only_creates_the_requested_interest_from_a_comparison(box, in
     expected = ["cut"] if inquiry else []
     assert row["quote_subjects"] == expected and sorted(box.active()) == expected
     assert not box.callbacks()
+
+
+def test_quote_only_fills_missing_amount_on_existing_owner_demand():
+    row = dict(
+        free_crm=True,
+        quoted_for="self",
+        shown=["option"],
+        quote=[dict(items=[dict(service="cut"), dict(service="hair")])],
+        reply_review=dict(approved=True, quote_subject="self", quotes=[dict(ref="price")]),
+    )
+    current = dict(cut=lead("interest", cents=None), hair=lead("quoted", cents=5000))
+    test = crm52._existing_quote_targets
+    assert test(row, [], current) == {"cut"}
+    for incompatible in (
+        dict(shown=[]),
+        dict(free_crm=False),
+        dict(quoted_for="unknown"),
+        dict(reply_review=dict(approved=False)),
+    ):
+        assert not test(row | incompatible, [], current)
+    assert not test(row, [event("withdraw", "cut")], current)
+    assert not test(row, [], dict(cut=current["cut"]))
+    for override in (
+        dict(automatic=False),
+        dict(visit="prev"),
+        dict(cents=0),
+        dict(action="call"),
+        dict(due="tomorrow"),
+    ):
+        assert not test(row, [], dict(current, cut=current["cut"] | override))
+
+
+@PG
+def test_no_event_price_binding_waits_for_delivery_and_does_not_reopen_leads(box):
+    box.turn("Quero corte.", change("interest", "cut"))
+    before = box.active()["cut"]
+    row = box.receive("Quanto vai custar?")
+    row.update(
+        free_crm=True,
+        quoted_for="self",
+        shown=["choice"],
+        final="Preço conferido",
+        quote=[dict(items=[dict(service="cut", kind="fixed", unit=9500, qty=1)])],
+        reply_review=dict(approved=True, quote_subject="self", quotes=[dict(ref="price")]),
+        version=str(box.store.profile.version),
+    )
+    box.apply()
+    assert row["quote_subjects"] == ["cut"] and not row["events"]
+    with box.store._connect() as db:
+        assert crm_leads.bind_quote(db, box.inbound, row)["leads"] == {
+            "cut": [before["id"], before["version"]]
+        }
+    assert box.active() == {"cut": before} and not box.callbacks()

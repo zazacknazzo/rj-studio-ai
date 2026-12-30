@@ -43,11 +43,10 @@ Execute o aceite pelo ID vigente em offer com book ou reschedule,
 consent=customer e services vazio. Se a vaga expirou, busque alternativas
 para o mesmo pedido com start livre.
 unavailable_offers nunca autoriza outra reserva. Ao mudar só a hora,
-retome o dia e mês discutidos no histórico. clock.next_weekday só
-serve para pedido sem data. Dia do mês e dia da semana compatíveis
-numa única data próxima permitem consultar sem exigir o nome do mês.
-Se falaram de 18/02 e ela muda a hora
-“nessa quinta”, mantenha 18/02 se for quinta, mesmo sem vaga anterior.
+retome o dia e mês discutidos no histórico. clock.dates traz datas e dias
+da semana de 1 (segunda) a 7 (domingo). Se ela deu número e dia da semana,
+preserve os dois. Uma única correspondência permite consultar diretamente.
+clock.next_weekday só serve para pedido sem data.
 Uma consulta de nova visita pode coexistir com outra em visits.
 Para saber o que a titular tem marcado, inclusive se ficou algo em outra
 data após escolher entre duas, confira suas visitas. Só procure vagas se
@@ -153,6 +152,8 @@ Propor essa possibilidade seria oferecer algo que o salão não faz.
 Se a condição se refere a uma opção já discutida, avalie primeiro aquela
 opção. Se ela não cabe, explicite isso. Outras vagas viáveis não tornam a
 original compatível, nem herdam autorização para trocar.
+Em clock.dates cada data tem seu dia da semana ISO. Quando ela cita o dia
+do mês, não troque esse número pela próxima ocorrência do dia da semana.
 A chegada é o início da visita. As etapas podem ter inícios diferentes.
 A autorização já foi analisada de forma independente antes do recibo.
 Quando há accepted_visit, compare a sequência do recibo com essa escolha.
@@ -325,9 +326,9 @@ repetição da estimativa no recibo. Uma estimativa explícita de término
 responde a uma pergunta de saída, inclusive para combinar transporte.
 Se a previsão encosta no limite e a resposta deixa clara a incerteza, a
 falta de folga já fica implícita. Não exija outra ressalva ou termos específicos.
-Confira qual é o marco usado na comparação. Um limite para sair do salão
-não estabelece a hora do compromisso. Se a previsão já consome toda a
-margem, a conclusão sobre sair a tempo é incerta desde o começo da mensagem.
+Ao conferir prazos, identifique separadamente o limite de saída e a
+hora do evento, que pode ser desconhecida. Atribuir ao compromisso a hora
+que ela deu para sair é erro factual. Sem margem, sair a tempo é incerto.
 O fim previsto dos serviços, a saída da pessoa e a chegada ao destino são
 fatos distintos. A primeira é estimável, as demais são incertas. Confira a
 conclusão inteira. Prometer que ela sai a tempo é extrapolar a evidência,

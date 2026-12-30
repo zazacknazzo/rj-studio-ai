@@ -1677,6 +1677,32 @@ def _reviewed_owner_price(row, events, batch):
     )
 
 
+def _existing_quote_targets(row, events, current):
+    """Allow delivery to price existing demand without generating a CRM event."""
+    review = row.get("reply_review") or {}
+    if (
+        row.get("free_crm") is not True
+        or events
+        or row.get("quoted_for") != "self"
+        or review.get("quote_subject") != "self"
+        or review.get("approved") is not True
+        or not review.get("quotes")
+        or not row.get("shown")
+    ):
+        return set()
+    keys = {p["service"] for g in row.get("quote") or () for p in g["items"]}
+    if not keys <= current.keys():
+        return set()
+    return {
+        key
+        for key in keys
+        if (lead := current[key]).get("automatic") is True
+        and lead["stage"] == "interest"
+        and lead.get("cents") is None
+        and not (lead.get("visit") or lead.get("action") or lead.get("due"))
+    }
+
+
 def _needs_quote_query(row, events, key):
     """An actual quote is independent of the conditions on a future visit."""
     related = [e for e in events if e.service == key]
@@ -1919,6 +1945,8 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
             and e.service in services
             and e.condition is None
         }
+        if complete:
+            subjects.update(_existing_quote_targets(row, events, batch.current))
         subjects.difference_update(e.service for e in events if e.subject != "self")
         if (
             row.get("quoted_for") == "other"

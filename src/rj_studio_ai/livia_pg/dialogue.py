@@ -3250,9 +3250,9 @@ def converse(
     invoke = meter(row, call, current)
     now = datetime.now(ZoneInfo(zone))
     clock = local_clock(now, zone)
-    # A weekday can refer back to a date several weeks into the conversation.
+    # A weekday plus a date can refer several weeks ahead, even on the first turn.
     # Extend the reference in both roles without selecting a day for either Luna.
-    horizon = 36 if reply_protocol and history and tools else 15
+    horizon = 36 if reply_protocol and tools else 15
     clock["dates"] = [
         [
             (now.date() + timedelta(days=i)).isoformat(),
