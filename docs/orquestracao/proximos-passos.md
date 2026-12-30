@@ -1,5 +1,7 @@
 # Próximos passos · Produção no RJ Studio
 
+> **[D89 · Nuvits e vários salões](nuvits-saloes-d89.md).** 30/12/2026. Escolhida Nuvits 8 GB SP, até R$ 115 por mês com backup e R$ 40 por ano em domínio se necessário. Compra e instalação condicionadas à compatibilidade. Domínio existente identificado. Consulta técnica enviada ao suporte com autorização. Isaac chama quando responderem, sem acompanhamento automático. Testes locais com dois salões passaram, capacidade e operação compartilhada no Linux pendentes. Nenhuma compra, publicação ou migração. Salon Soft oficial.
+
 > **[D88 · Integração e infraestrutura do RJ](integracao-infra-d88.md).** 30/12/2026. [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em rascunho, revisão `0e94887`. Atendimento, Agenda e CRM integrados em ambiente isolado. Pacote Linux e restauração testados. Conferir a CI geral. Proposta mensal de R$ 105,90 com cópia externa e domínio existente. Aguardar escolha do fornecedor e teto antes de contratar. Sem migração, ativação ou nova despesa. Salon Soft segue oficial.
 
 > **[D87 · Produção no RJ Studio](producao-rj-d87.md).** 30/12/2026. Isaac aprovou a entrada em produção no RJ. Retomada a implantação suspensa pela D37. Próximo passo proposto é conectar a conversa livre da D86 ao percurso real do canal e validar a operação integrada em ambiente isolado. Salon Soft segue oficial até a virada. Sem ativação, migração ou novo gasto nesta consulta.
