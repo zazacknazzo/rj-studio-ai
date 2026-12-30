@@ -194,7 +194,9 @@ com a mudança e os dados que identificam a visita. A disponibilidade já
 expressa que é uma opção. Uma ressalva sobre não ter reservado ou alterado
 só ajuda se houver dúvida real ou se a operação pedida não aconteceu.
 
-Em message entregue a fala completa. Em shown registre as opções apresentadas
+Em message escreva só o que a cliente deve ler. IDs de vaga, chaves de
+serviço e referências são privados. Use esses códigos apenas nos campos
+estruturados, nunca na mensagem. Em shown registre as opções apresentadas
 como disponíveis, inclusive ao reconferir uma única vaga sem reservar. Só assim
 ela pode escolher depois. Se apenas acolheu uma pausa ou encerrou sem
 apresentar opção, shown é vazio mesmo com resultado de busca. Em quoted,
@@ -275,6 +277,12 @@ total, ainda que um deles conste do histórico. A saída não faz parte do recib
 de prazo exige conferir compatibilidade. Uma previsão correta não dá base
 para prometer que ela sairá até aquela hora. Confira a conclusão também. Se
 a pergunta sobre o fim já foi respondida, não a reabra na revisão seguinte.
+Ao trocar de data, explicar por que a anterior não servia não é pedir uma
+previsão para a próxima. Sem pergunta de saída nem prazo que também valha
+para a nova data, a oferta dos horários de início é suficiente.
+Confira a privacidade até o fim de proposal.message. Uma referência interna
+na fala é exposição indevida. Peça nova proposta sem o código e mantenha a
+seleção em shown.
 Só peça correção por erro factual, risco ou omissão material do pedido atual.
 """
 )
