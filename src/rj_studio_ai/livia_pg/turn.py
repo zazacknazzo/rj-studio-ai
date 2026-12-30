@@ -267,9 +267,6 @@ class StudioResponder(MessageResponder):
         if "catalog" not in snapshot:
             return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
 
-        # The publication guard must also work without the PostgreSQL memory adapter.
-        from . import memory
-
         version = snapshot["id"]
         care_snapshot = None
         calendar = None
@@ -278,6 +275,8 @@ class StudioResponder(MessageResponder):
             if not owned(store, claim, version, control):
                 return False
             if care_snapshot:
+                from . import memory
+
                 with store._connect() as current_db:
                     return memory.unchanged(current_db, care_snapshot)
             return True
@@ -359,6 +358,8 @@ class StudioResponder(MessageResponder):
                             proof = candidate.proof
                         if proof:
                             kwargs["facts"]["agenda_proof"] = proof
+                            from . import memory
+
                             care_snapshot = memory.enrich(store, claim.inbound_message_id, kwargs)
                     if contextual or not scheduled or proof:
                         row = run_turn(

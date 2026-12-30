@@ -159,10 +159,19 @@ def constrain(payload, agenda):
     """Narrow only the executable branch. Authorization still runs under lock."""
     spec = payload["text"]["format"]
     scope = spec["schema"]["properties"].get("cancel_scope")
-    if not scope or not cancel_visit.available(agenda or {}):
+    if not scope or not cancel_visit.available(agenda or {}, free=True):
         return payload
 
-    visits = agenda["visits"]
+    # Both readers still see every visit. Uniqueness is checked against all
+    # of them, including the target of any unanswered cancellation question.
+    visits = cancel_visit.direct_targets(agenda)
+    if len(visits) != len(agenda["visits"]):
+        payload["instructions"] += """
+Se há proposta de cancelamento pendente, ela só serve para aquela visita.
+Uma ordem explícita para OUTRA visita tem alvo e consentimento próprios.
+Use cancel_scope e a forma curta para essa nova ordem. A proposta antiga
+não autoriza mudar nenhuma visita. Para aceitar a proposta antiga use
+o ID dela em offer e deixe cancel_scope sem nova ordem."""
     fields = scope["anyOf"][0]["properties"]
     fields["locator"] = dict(
         type="array",
@@ -206,7 +215,12 @@ hora da etapa que sai. Se não souber qual retirar, use no_order."""
     if spec["name"] == "reading52":
         payload["instructions"] += cancel_visit.GUIDE + DIRECT
         if pending:
-            short = spec["schema"]["properties"]["agenda"]["anyOf"][0]["properties"]
+            branches = spec["schema"]["properties"]["agenda"]["anyOf"]
+            short = next(
+                b["properties"]
+                for b in branches
+                if set(b.get("properties", {})) == {"consent", "op", "subject", "condition"}
+            )
             short["op"]["enum"].append("confirm")
     if spec["name"] == "audit52":
         payload["instructions"] += """

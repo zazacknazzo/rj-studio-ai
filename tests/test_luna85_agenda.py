@@ -1,0 +1,70 @@
+"""Separate pending decisions, tool intake and conversation, without proposing text."""
+
+import pytest
+from test_luna_cancel81 import BODY, pending
+from test_luna_free73 import OK, PLAN
+from test_luna_free73 import protocol as free_protocol
+from test_luna_review52 import answer, data, run, vote
+from test_luna_status76 import turn
+
+from rj_studio_ai.livia_pg import dialogue
+
+protocol = free_protocol
+pytestmark = pytest.mark.usefixtures("protocol")
+
+
+def two_visits(monkeypatch, *, same_date=False):
+    desk = pending(monkeypatch)
+    second = dict(desk.visit, id="another")
+    if not same_date:
+        second.update(day="2032-04-08")
+    desk.cal.future.append(second)
+    visits = desk.cal.visits()
+    other = next(v["id"] for v in visits if v["id"] != desk.scope["visit"])
+    desk.context.update(visits=visits, offers=[dict(id="question", action="cancel", visit=other)])
+    return desk, other
+
+
+def test_new_order_for_another_target_has_two_independent_scope_checks(monkeypatch):
+    desk, other = two_visits(monkeypatch)
+    row, calls = turn(desk, BODY)
+    for stage in ("generation", "audit"):
+        spec = calls[stage]["text"]["format"]["schema"]["properties"]
+        direct = spec["cancel_scope"]["anyOf"][0]["properties"]
+        assert direct["visit"]["enum"] == [desk.scope["visit"]]
+        assert len(data(calls[stage])["agenda"]["visits"]) == 2
+    offered = calls["generation"]["text"]["format"]["schema"]["properties"]["agenda"]["anyOf"][0]
+    assert offered["properties"]["offer"]["enum"] == ["question"]
+    assert offered["properties"]["visit"]["enum"] == [other]
+    assert data(calls["audit"])["reading"]["agenda"] == {"op": "cancel"}
+    assert desk.writes == [dict(op="status", id="visit", version=3, status="cancelled")], row
+
+
+@pytest.mark.parametrize("case", ["old_target", "ambiguous", "disagree", "stale", "changed"])
+def test_pending_target_never_supplies_consent_or_disambiguates(monkeypatch, case):
+    desk, other = two_visits(monkeypatch, same_date=case == "ambiguous")
+    if case == "old_target":
+        desk.context["offers"][0]["visit"] = desk.scope["visit"]
+    if case == "stale":
+        desk.context["offers"][0]["visit"] = "absent"
+    if case == "changed":
+        desk.visit["version"] += 1
+    audit = dict(desk.scope, visit=other) if case == "disagree" else desk.scope
+    turn(desk, BODY, other=audit, reported=None)
+    assert not desk.writes
+
+
+def test_examples_are_never_evidence_of_customer_requests():
+    phrase = "Pode deixar, já te respondo por aqui!"
+    row, calls = run(PLAN, vote("customer"), repair=answer(phrase), again=OK)
+    assert "voice" not in data(calls["generation"])
+    assert "voice" in data(calls["correction"])
+    assert row["final"] == row["original"] == phrase
+    assert row["free_crm"] is True
+
+
+@pytest.mark.parametrize("free", [True, False])
+def test_only_the_free_plan_may_propose_the_new_commercial_events(free):
+    payload = dialogue.wire("reading52", dialogue.Internal, "", dict(timeline={}), free=free)
+    kinds = payload["text"]["format"]["schema"]["$defs"]["Event"]["properties"]["kind"]["enum"]
+    assert ({"defer", "supersede"} & set(kinds)) == ({"defer", "supersede"} if free else set())

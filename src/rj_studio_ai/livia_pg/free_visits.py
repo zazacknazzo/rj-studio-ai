@@ -1,15 +1,27 @@
 """Calendar facts for the two readers. No offer IDs or new consent are created here."""
 
 
-def _summary(visits):
+def _summary(visits, *, owner_schedule=False):
     info = {"visit_count": len(visits)}
+    if owner_schedule and all(v.get("day") for v in visits):
+        # This is a closed set of *the owner's* dates. It says nothing about
+        # appointment availability, including dates previously offered.
+        info["owner_schedule"] = dict(
+            scope="all_upcoming_for_owner",
+            days_with_visits=sorted({v["day"] for v in visits}),
+            other_days="no_upcoming_visit_for_owner",
+            salon_availability="not_evaluated_by_this_list",
+        )
     pending = [v["id"] for v in visits if v.get("status") == "pending" and v.get("id")]
     if pending:
         info["awaiting_attendance_confirmation"] = pending
-    if any(len(v.get("stages") or ()) > 1 for v in visits):
-        info["visits"] = [
-            dict(v, service_count=len(v["stages"])) if v.get("stages") else v for v in visits
-        ]
+    if pending or any(len(v.get("stages") or ()) > 1 for v in visits):
+        info["visits"] = [dict(v) for v in visits]
+        for visit in info["visits"]:
+            if visit.get("stages"):
+                visit["service_count"] = len(visit["stages"])
+            if visit.get("status") == "pending":
+                visit.update(scheduled=True, attendance_confirmation="awaiting_customer")
     if not visits or not all(
         v.get("id") and v.get("day") and v.get("stages") and v["stages"][0].get("at")
         for v in visits
@@ -119,7 +131,9 @@ def project(data):
     if agenda:
         agenda = dict(agenda)
         if agenda.get("visits_scope") == "all_upcoming_for_owner":
-            agenda.update(_summary(agenda["visits"]))
+            # The list read is authoritative when present. In particular do
+            # not label an old image as current across a write.
+            agenda.update(_summary(agenda["visits"], owner_schedule=not result))
             # On a write, only the receipt and the verified remainder are current.
             if kind != "receipt":
                 agenda["owner_visit_state_now"] = (
@@ -143,7 +157,12 @@ def project(data):
     if kind == "receipt":
         result = _receipt(result)
     elif kind == "list" and "visits" in result:
-        result = dict(result, lookup_now="owner_visits", **_summary(result["visits"]))
+        verified = agenda.get("visits_scope") == "all_upcoming_for_owner"
+        result = dict(
+            result,
+            lookup_now="owner_visits",
+            **_summary(result["visits"], owner_schedule=verified),
+        )
     elif kind == "options":
         command = (data.get("reading") or {}).get("agenda") or {}
         result = dict(result, **_options(result, agenda, command))

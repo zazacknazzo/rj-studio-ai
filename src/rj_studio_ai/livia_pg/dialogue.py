@@ -141,7 +141,8 @@ def decision_scopes(data):
     return {
         f"e{i}": "end_interest" if e["kind"] == "withdraw" else "customer_decision"
         for i, e in enumerate((data.get("reading") or {}).get("events", []))
-        if e.get("subject") == "self" and e.get("kind") in {"withdraw", "refuse", "objection"}
+        if e.get("subject") == "self"
+        and e.get("kind") in {"withdraw", "refuse", "objection", "defer", "supersede"}
     }
 
 
@@ -518,7 +519,7 @@ def _review_visit(data):
     )
 
 
-def wire(name, model, guide, data, turns=()):
+def wire(name, model, guide, data, turns=(), *, free=False):
     # An existing visit can be months away, outside clock.dates. Both readers
     # receive the same calendar facts without any suggested choice or consent.
     visits = (data.get("agenda") or {}).get("visits") or ()
@@ -1078,7 +1079,7 @@ Em perguntas e relatos só do estado atual, partial_notice pode ser false."""
             data.get("phase") == "plan"
             and (data.get("reading", {}).get("agenda") or {})
             in ({"op": "cancel"}, {"op": "confirm"})
-            and cancel_visit.available(data.get("agenda") or {})
+            and cancel_visit.available(data.get("agenda") or {}, free=free)
         ):
             cancel_visit.extend(schema, payload, auditor=True)
         elif (
@@ -1481,7 +1482,7 @@ Confira até o fim quem está falando e a quem o pedido se refere."""
             # Identity is already on file or provided once by an introduction.
             props = schema["$defs"]["Request"]["properties"]
             actions = {o.get("action") for o in data.get("agenda", {}).get("offers", [])}
-            if cancel_visit.available(data.get("agenda") or {}):
+            if cancel_visit.available(data.get("agenda") or {}, free=free):
                 actions.add("cancel")
                 cancel_visit.extend(schema, payload)
             props["op"]["enum"] = [
@@ -1551,6 +1552,9 @@ Uma chave de baskets identifica a composição já entregue para retomar um cál
         # A request has one scope. Its CRM projections are derived from it below.
         event["properties"]["kind"]["enum"].remove("check_request")
         event["properties"]["kind"]["enum"].remove("introduction")
+        if not free:
+            kinds = event["properties"]["kind"]["enum"]
+            kinds[:] = [k for k in kinds if k not in {"defer", "supersede"}]
         # An approval from a staff member is a capability, not a client decision.
         if not data.get("human_decision"):
             event["properties"]["kind"]["enum"].remove("use_decision")
@@ -3383,12 +3387,16 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
     # Protect their exchanges without changing the author's focus.
     keep = focus.union(stamp for stamp, _ in baskets)
 
-    def ask(stage, name, model, prompt, data, turns=()):
-        payload = wire(name, model, prompt, data, turns)
+    def prepare(stage, name, model, prompt, data, turns=()):
+        payload = wire(name, model, prompt, data, turns, free=bool(reply_protocol))
         if reply_protocol:
             if stage == "generation":
                 payload = reply_protocol.plan_wire(payload)
             payload = reply_protocol.constrain(payload, context.get("agenda"))
+        return payload
+
+    def ask(stage, name, model, prompt, data, turns=()):
+        payload = prepare(stage, name, model, prompt, data, turns)
         if len(json.dumps(payload, ensure_ascii=False).encode()) + 1024 > 32768:
             row["status"] = "context"
             raise GenerationFailure("context_limit")
@@ -3429,12 +3437,11 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             }
             if available:
                 context["baskets"] = available
-            private = dict(context, voice=voice)
-            size = len(
-                json.dumps(
-                    wire("reading52", schema, guide, private, turns), ensure_ascii=False
-                ).encode()
-            )
+            # The free planner never writes a reply. Keep example conversations
+            # out of its evidence and size the actual request before pruning history.
+            private = dict(context) if reply_protocol else dict(context, voice=voice)
+            initial = prepare("generation", "reading52", schema, guide, private, turns)
+            size = len(json.dumps(initial, ensure_ascii=False).encode())
             if size <= 26800 or not history:
                 break
             # Keep entire exchanges, preserving the author's open references and the
@@ -3453,32 +3460,29 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             # Keep the two latest exchanges when they fit, even above the
             # soft target. Only the hard limit may separate them.
             protected = 1 + bool(unanswered)
-            if size + 1024 <= 32768:
+            if size + 1024 <= 32768 or (reply_protocol and len(groups) > protected + 1):
                 protected += 1
             candidates = groups[:-protected]
             # Prefer removing an unpinned middle exchange before losing
             # the original request. Focus, estimates and recent turns win.
-            if opening is history[0] and len(candidates) > 1 and size + 1024 <= 32768:
-                candidates = [*candidates[1:], candidates[0]]
+            if opening is history[0] and len(candidates) > 1:
+                # Even above the hard cap, a short opening can fit alongside
+                # the recent decisions after large middle turns are removed.
+                middle = history[candidates[0][1] : candidates[-1][1]]
+                if size - len(encode(middle).encode()) + 1024 <= 32768:
+                    candidates = [*candidates[1:], candidates[0]]
             removable = next(
                 ((a, b) for a, b in candidates if not keep.intersection(stamps[a:b])), None
             )
             # The history target leaves headroom for tools. Do not erase a
             # still-open exchange just to meet it. Each request is bounded
             # independently and the pre-write check still reserves receipt space.
-            if removable is None and size + 1024 <= 32768:
+            if size + 1024 <= 32768 and (
+                removable is None or (opening is history[0] and removable[0] == 0)
+            ):
                 break
             if unanswered and not candidates:
                 raise ValueError("interrupted_history")
-            if opening is history[0] and removable and removable[0] == 0 and size + 1024 <= 32768:
-                # The free schema replaces legacy instructions. Before dropping
-                # the opening, check the actual wire against the same soft limit.
-                payload = wire("reading52", schema, guide, private, turns)
-                payload = reply_protocol.constrain(
-                    reply_protocol.plan_wire(payload), context.get("agenda")
-                )
-                if len(json.dumps(payload, ensure_ascii=False).encode()) <= 26800:
-                    break
             left, right = removable or groups[0]
             del history[left:right]
             del stamps[left:right]
@@ -3509,10 +3513,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 # still needs its own source checks, plan audit and authorizations.
                 conflict = free_plan.inconsistent_acceptance(raw)
                 row["inconsistent_plan" if conflict else "misplaced_introduction"] = True
-                second = wire("reading52", schema, guide, private, turns)
-                second = reply_protocol.constrain(
-                    reply_protocol.plan_wire(second), context.get("agenda")
-                )
+                second = prepare("generation", "reading52", schema, guide, private, turns)
                 second["instructions"] += (
                     """
 A primeira leitura marcou a resposta à oferta como other e ao mesmo tempo pediu
@@ -3531,10 +3532,7 @@ exata dela em value_source e refs. Se não for seguro, não solicite reserva."""
                 raw, goal = free_coordination.unpack(raw)
 
                 def fresh_plan():
-                    initial = wire("reading52", schema, guide, private, turns)
-                    return reply_protocol.constrain(
-                        reply_protocol.plan_wire(initial), context.get("agenda")
-                    )
+                    return prepare("generation", "reading52", schema, guide, private, turns)
 
                 raw = free_coordination.reconcile(
                     raw, goal, context, turns, row, invoke, fresh_plan
@@ -3642,7 +3640,7 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
         # service added solely by the slot search has no such interpretation.
         authored_count = len(plan.events)
         review_check = getattr(plan, "agenda", None) and cancel_visit.review_check(
-            plan.agenda, context["agenda"], cancel_scope
+            plan.agenda, context["agenda"], cancel_scope, free=bool(reply_protocol)
         )
         selection = bind_selection(plan, context, message)
         if len(plan.events) > authored_count:
@@ -3694,6 +3692,7 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                     plan.events, job, context.get("care_context") or {}
                 )
                 row["events"] = [e.model_dump() for e in plan.events]
+            row["free_crm"] = True
             crm52.bind_move_context(row, context.get("agenda") or {})
         write = job and (job.op in agenda52.WRITES or review_check)
         if any(e.kind == "handoff" for e in plan.events):
@@ -3836,6 +3835,8 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
         if job and not write:
             if job.op == "check_cancel":
                 job = cancel_visit.lookup(job, cancel_scope, {}, free=bool(reply_protocol))
+            if reply_protocol and job.op == "slots":
+                job._nearby = True
             proof = tools.execute(job, False)
             if not proof:
                 raise GenerationFailure("superseded")

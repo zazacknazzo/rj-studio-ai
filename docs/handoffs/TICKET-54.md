@@ -1,5 +1,22 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D85 · Escopo da consulta, do contato e da visita
+
+Após f3bb41b no rascunho do PR #66. O planejamento livre mede o pedido real
+antes de cortar o histórico e separa os exemplos de voz. A ficha da titular
+explicita visitas e presença. O horário de término é uma estimativa. Uma
+proposta pendente de cancelamento continua vinculada apenas àquela visita.
+Outro alvo exige ordem atual, análise independente e unicidade na Agenda
+inteira. O CRM separa substituição de demanda e adiamento de desistência e
+recusa de contato. Não há análise de estilo ou reescrita em código.
+
+A execução offline anterior falhou porque os testes sem banco carregavam
+a memória do PostgreSQL. A importação agora depende de uso do adaptador.
+Conferir a validação na central da #54 e #60. Versão experimental, sem
+homologação ou canal ativo. Para reproduzir as verificações locais focadas
+
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna*85*.py tests/test_luna_deadline84.py tests/test_luna_history_after79.py
+
 ## D84 · Continuidade do aceite e prazo compartilhado
 
 Rascunho do [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66),

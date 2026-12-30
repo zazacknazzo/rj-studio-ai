@@ -33,7 +33,7 @@ def _conflicts(events, op, services, *, previous=False):
             item == key or item.partition(":")[0] == key or key.partition(":")[0] == item
             for item in services
         )
-        if event.kind == "withdraw" and overlaps:
+        if event.kind in {"withdraw", "supersede"} and overlaps:
             return True
         if previous and event.kind == "replace" and not overlaps:
             return True
@@ -59,6 +59,7 @@ class Request(BaseModel):
     _reminder: dict | None = PrivateAttr(default=None)
     _cancel: tuple[str, str, dict, Scope] | None = PrivateAttr(default=None)
     _disputed_status: bool = PrivateAttr(default=False)
+    _nearby: bool = PrivateAttr(default=False)
     model_config = ConfigDict(strict=True, extra="forbid")
 
     op: Literal[
@@ -361,6 +362,22 @@ def unavailable_offers(delivered, offered):
         and (slot := entry["public"]).get("subject") == "self"
         and slot.get("action") in {"book", "reschedule"}
     ]
+
+
+def _nearby_probe(ceiling, team, items):
+    """Sample up to three regular starts near a deadline. Only slots proves availability."""
+    breaks = []
+    for (staff, duration), item in zip(team, items, strict=True):
+        offset = item["start"]
+        ceiling = min(ceiling, staff["end"] - duration - offset)
+        # Translate each stage's pause back to the arrival of the whole visit.
+        breaks.extend(
+            (b["end"] - offset, b["start"] - duration - offset) for b in staff.get("breaks", ())
+        )
+    for after, before in sorted(breaks, reverse=True):
+        if ceiling < after:
+            ceiling = min(ceiling, before)
+    return ceiling // 15 * 15 - 30
 
 
 def _arrival_ceilings(request, candidates):
@@ -824,6 +841,7 @@ class _Calendar(CaptureTurn):
         earliest = _minute(request.earliest) or 0
         latest = _minute(request.latest)
         departure = _last_finish(request)
+        nearby = request._nearby and start is not None and departure is not None
         end = latest if latest is not None else 1439
         if earliest > end or start is not None and not earliest <= start <= end:
             return dict(kind="calendar_conflict")
@@ -937,10 +955,28 @@ class _Calendar(CaptureTurn):
                 ):
                     # A late exact request can have earlier alternatives within the
                     # requested window. Search there before offering another date.
-                    earlier = dict(
-                        command, items=[dict(i, start=i["start"] + earliest) for i in items]
-                    )
-                    slots.extend(s for s in self.slots(earlier) if s["day"] == request.day)
+                    probes = [earliest]
+                    if nearby:
+                        # The engine returns only five openings from each probe.
+                        # Sample the grid near the requested time before falling
+                        # back to the first openings of the day.
+                        probe = _nearby_probe(min(initial - 1, departure - elapsed), team, items)
+                        if probe > earliest:
+                            probes.insert(0, probe)
+                    for probe in probes:
+                        earlier = dict(
+                            command, items=[dict(i, start=i["start"] + probe) for i in items]
+                        )
+                        options = [
+                            s
+                            for s in self.slots(earlier)
+                            if s["day"] == request.day
+                            and s["start"] <= end
+                            and (departure is None or s["start"] + elapsed <= departure)
+                        ]
+                        if options:
+                            slots.extend(options)
+                            break
             except HTTPException as exc:
                 if not offsets or exc.status_code != 422:
                     raise
@@ -959,9 +995,13 @@ class _Calendar(CaptureTurn):
                 )
                 results.append((slot["day"], at, choice, elapsed))
         exact = [r for r in results if r[:2] == (request.day, start)]
-        chosen = (
-            _spread(results) if start is None else sorted(exact or results, key=lambda r: r[:2])[:3]
-        )
+        if start is None:
+            chosen = _spread(results)
+        elif nearby and not exact:
+            ranked = sorted(results, key=lambda r: (r[0], abs(r[1] - start), r[1]))
+            chosen = [next(group) for _, group in groupby(ranked, key=lambda r: r[:2])][:3]
+        else:
+            chosen = sorted(exact or results, key=lambda r: r[:2])[:3]
         options, entries = [], {}
         for day, at, choice, minutes in chosen:
             option = dict(

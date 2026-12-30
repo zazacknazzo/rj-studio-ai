@@ -349,7 +349,17 @@ def _calendar_scope(first, second, visits, body):
     return first, second, shared
 
 
-def available(agenda):
+def direct_targets(agenda):
+    """A pending question reserves its own target for explicit offer acceptance."""
+    pending = [o for o in agenda.get("offers", ()) if o.get("action") == "cancel"]
+    visits = agenda.get("visits") or []
+    keys = {v["id"] for v in visits}
+    if any(o.get("visit") not in keys or not o.get("id") for o in pending):
+        return []
+    return [v for v in visits if all(o["visit"] != v["id"] for o in pending)]
+
+
+def available(agenda, *, free=False):
     identity = agenda.get("identity") or {}
     return (
         agenda.get("identified") is True
@@ -358,7 +368,10 @@ def available(agenda):
         and identity.get("name_required") is False
         and bool(agenda.get("today"))
         and bool(agenda.get("visits"))
-        and not any(o.get("action") == "cancel" for o in agenda.get("offers", []))
+        and (
+            not any(o.get("action") == "cancel" for o in agenda.get("offers", []))
+            or (free and bool(direct_targets(agenda)))
+        )
     )
 
 
@@ -435,7 +448,7 @@ def _scope(record, free):
 
 def expand(proposal, author, agenda, *, free=False):
     """Only expand the exact explicit short form. Never infer an operation or consent."""
-    if not available(agenda) or not (
+    if not available(agenda, free=free) or not (
         proposal == _DIRECT or free and proposal == dict(_DIRECT, op="confirm")
     ):
         return proposal
@@ -494,7 +507,7 @@ def lookup(job, author, vote, *, free=False):
     )
 
 
-def review_check(job, agenda, author):
+def review_check(job, agenda, author, *, free=False):
     """Route a conflicting tool choice to blind review before doing any lookup."""
     return (
         job.op == "check_cancel"
@@ -504,7 +517,7 @@ def review_check(job, agenda, author):
         and job.condition is None
         and isinstance(author, dict)
         and author.get("decision") == "cancel_my_whole_visit_now"
-        and available(agenda)
+        and available(agenda, free=free)
     )
 
 
@@ -540,7 +553,8 @@ def authorize(plan, agenda, body, author, vote, *, free=False):
         )
     )
     if (
-        not available(agenda)
+        not available(agenda, free=free)
+        or (free and not any(v["id"] == job.visit for v in direct_targets(agenda)))
         or not (job.op in {"cancel", "check_cancel"} or (free and job.op == "confirm"))
         or job.offer is not None
         or job.subject != "self"

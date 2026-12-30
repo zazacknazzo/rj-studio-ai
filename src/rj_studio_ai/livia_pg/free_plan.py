@@ -8,7 +8,8 @@ from . import crm52
 def optional_commercial_effects(disputed, visible, events):
     """A disputed quote selection never authorizes CRM writes or outreach."""
     return bool(disputed) and all(
-        i in visible and events[i]["kind"] in {"withdraw", "objection"} for i in disputed
+        i in visible and events[i]["kind"] in {"withdraw", "objection", "supersede", "defer"}
+        for i in disputed
     )
 
 

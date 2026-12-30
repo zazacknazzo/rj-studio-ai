@@ -158,6 +158,9 @@ def _search(result, agenda, command):
             ]
             if len(matches) == 1:
                 offer = matches[0]
+                info["prior_offer_minutes_to_deadline"] = _minute(limits["departure"]) - _end(
+                    offer["finish"]
+                )
                 info["prior_offer_deadline"] = dict(
                     id=offer["id"],
                     finish=offer["finish"],
@@ -183,23 +186,32 @@ def _shared(data):
     if care.get("blocked") or care.get("hold"):
         data = dict(data, care_context=dict(care, blocked_scope="unsolicited_outreach"))
     result = data.get("result") or {}
-    if margins := deadline_margins(result):
-        # The plan audit already sees this calculation. Preserve it through delivery.
-        data = dict(data, result=dict(result, minutes_to_deadline=margins))
+    # A service-end estimate is all the scheduler knows. This distinction also
+    # matters on follow-up questions answered from an offer without a new search.
+    timing = dict(
+        finish_scope="estimated_service_end", actual_departure="unknown", departure_guaranteed=False
+    )
+    if result.get("options") or result.get("visits") or result.get("slot") or result.get("finish"):
+        result = dict(result, **timing)
+        if margins := deadline_margins(result):
+            result.update(minutes_to_deadline=margins, margin_from="estimated_service_end")
+        data = dict(data, result=result)
     if result.get("kind") in ("unbound_catalog", "unbound_staff"):
         # These lookups stop before a single availability probe is made.
         data = dict(data, result=dict(result, availability_checked=False))
     agenda = data.get("agenda") or {}
-    if "visits" in agenda:
+    if "visits" in agenda or agenda.get("offers"):
         agenda = dict(agenda)
-        if agenda.get("offers") or agenda["visits"] or (data.get("result") or {}).get("options"):
-            agenda["finish_scope"] = "estimated_service_end"
+        if agenda.get("offers") or agenda.get("visits") or result.get("options"):
+            agenda.update(timing)
         if any(
             o.get("action") in ("book", "reschedule") and o.get("finish")
             for o in agenda.get("offers", ())
         ):
             agenda["current_offer_times"] = True
-        if agenda["visits"] or (agenda.get("identity") or {}).get("source") == "linked_customer":
+        if "visits" in agenda and (
+            agenda["visits"] or (agenda.get("identity") or {}).get("source") == "linked_customer"
+        ):
             agenda["visits_scope"] = "all_upcoming_for_owner"
         events = (data.get("reading") or {}).get("events") or []
         if any(

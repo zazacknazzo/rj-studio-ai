@@ -100,7 +100,7 @@ def contact_status(policy, service):
     return None
 
 
-def _prior(db, opaque, first, customer, current):
+def _prior(db, opaque, first, customer, current, *, free_crm=False):
     last = db.execute(
         """SELECT inbound,customer,result FROM crm_turns
         WHERE conversation=? AND inbound<? ORDER BY inbound DESC LIMIT 1""",
@@ -118,6 +118,16 @@ def _prior(db, opaque, first, customer, current):
         (opaque, first, customer),
     ).fetchone()
     policy = earlier[0] if earlier else {}
+    if free_crm and last[1] == customer and last[2] is None:
+        from . import crm52
+
+        if crm52.interrupted_command(db, last[0], customer, current, policy):
+            # Never carry a cancelled appointment or a contact grant across a gap.
+            return dict(
+                hold=policy.get("hold", []),
+                blocked=policy.get("blocked", []),
+                withdrawn=sorted(crm52._withdrawn(policy)),
+            )
     policy["hold"] = sorted(set(policy.get("hold", [])) | set(current) | {"*"})
     return policy
 
@@ -370,7 +380,7 @@ class Batch:
     prior: dict
 
 
-def current_batch(store, db, inbound):
+def current_batch(store, db, inbound, *, free_crm=False):
     """Resolve only a complete, current batch once, under the responder's fence."""
     from . import crm
 
@@ -404,7 +414,7 @@ def current_batch(store, db, inbound):
         return
     now = received.astimezone(ZoneInfo(zone))
     current = crm_leads.active(db, customer)
-    prior = _prior(db, opaque, rows[0][0], customer, current)
+    prior = _prior(db, opaque, rows[0][0], customer, current, free_crm=free_crm)
     body = "\n".join(r[6] for r in rows)
     return Batch(customer, opaque, now, body, current, prior)
 
