@@ -345,8 +345,9 @@ de compromissos e de afirmações que contradizem um limite declarado.
 contact verifica recusas e escopo de retorno, inclusive data e consentimento.
 Esses três campos valem true quando não há problema. suspend só para risco que
 impede resposta, exposição indevida ou pedido de intervenção humana imediata.
-Risco pessoal ou técnico, dano alegado, problema de pagamento, conflito jurídico
-ou reclamação séria exigem intervenção. Confira a situação efetiva pelo contexto.
+Risco pessoal ou técnico, dano alegado, problema de pagamento com o salão,
+conflito jurídico ou reclamação séria exigem intervenção. Confira a situação
+efetiva pelo contexto.
 
 Em claims confira cada fato material com fontes do nível superior, distinguindo
 as seguintes categorias. A conversa prova o pedido, nunca a execução.

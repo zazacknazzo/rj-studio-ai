@@ -137,3 +137,41 @@ def current_events(events, job, care):
         or e.service.partition(":")[0] in protected
         or e.when
     ]
+
+
+def reviewed_inputs(row):
+    """Project only reviewed input decisions, not a receipt or a new permission."""
+    vote = row.get("audit") or {}
+    if (
+        row.get("effects_denied")
+        or row.get("plan_veto")
+        or not all(vote.get(k) is True for k in ("approved", "authorized", "coherent", "contact"))
+        or vote.get("suspend") is not False
+    ):
+        return {}
+    events = row.get("events") or []
+    decisions = vote.get("decisions") or {}
+    result = {}
+    if any(
+        e.get("kind") == "introduction"
+        and e.get("subject") == "self"
+        and e.get("condition") is None
+        and e.get("value_source") in (None, "customer")
+        and e.get("value")
+        and crm52.valid_name(e["value"])
+        and crm52.contains_name(e.get("quote", ""), e["value"])
+        for e in events
+    ):
+        result["name_received_in_chat"] = True
+    if not any(e.get("kind") == "field" for e in events):
+        refused = [
+            e.get("service") or "*"
+            for i, e in enumerate(events)
+            if e.get("kind") == "refuse"
+            and e.get("subject") == "self"
+            and e.get("condition") is None
+            and decisions.get(f"e{i}") == "customer_decision"
+        ]
+        if refused:
+            result["unsolicited_outreach_declined"] = refused
+    return result

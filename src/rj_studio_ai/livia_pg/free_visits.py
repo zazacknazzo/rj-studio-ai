@@ -1,0 +1,150 @@
+"""Calendar facts for the two readers. No offer IDs or new consent are created here."""
+
+
+def _summary(visits):
+    info = {"visit_count": len(visits)}
+    if any(len(v.get("stages") or ()) > 1 for v in visits):
+        info["visits"] = [
+            dict(v, service_count=len(v["stages"])) if v.get("stages") else v for v in visits
+        ]
+    if not visits or not all(
+        v.get("id") and v.get("day") and v.get("stages") and v["stages"][0].get("at")
+        for v in visits
+    ):
+        return info
+    ordered = sorted(visits, key=lambda v: (v["day"], v["stages"][0]["at"]))
+    info["chronological_ids"] = [v["id"] for v in ordered]
+    if len(ordered) > 1:
+        # Tied starts are valid. Do not imply that one is the unique target.
+        for name, v in (("first_visit", ordered[0]), ("last_visit", ordered[-1])):
+            info[name] = dict(day=v["day"], start=v["stages"][0]["at"])
+    return info
+
+
+def _receipt(proof):
+    """A status or time transition concerns one visit, even with many stages."""
+    stages = (proof.get("slot") or {}).get("stages")
+    action = proof.get("completed")
+    if not stages or action not in {"book", "reschedule", "confirm", "cancel"}:
+        return proof
+    info = dict(affected_visit_count=1, service_count=len(stages))
+    if action == "cancel":
+        if proof.get("cancelled") is True and not proof.get("removed_stage"):
+            info.update(
+                cancel_scope="whole_visit",
+                cancelled_visit_count=1,
+                cancelled_service_count=len(stages),
+            )
+        elif (
+            proof.get("cancelled") is False
+            and proof.get("removed_stage")
+            and len(proof.get("remaining_stages") or ()) == len(stages)
+        ):
+            info.update(
+                cancel_scope="single_stage",
+                cancelled_visit_count=0,
+                cancelled_service_count=1,
+                remaining_service_count=len(stages),
+            )
+    return dict(proof, **info)
+
+
+def _options(result, agenda):
+    """Keep evidence about a lost offer separate from a new availability search."""
+    data = {}
+    options = result.get("options") or []
+    lost = [
+        entry["arrival"]
+        for entry in agenda.get("unavailable_offers", ())
+        if entry.get("day")
+        and entry["day"] == result.get("requested_day")
+        and entry.get("arrival")
+        and entry.get("services")
+        and options
+        and all(
+            o.get("subject") == "self"
+            and o.get("day") == entry["day"]
+            and o.get("arrival") != entry["arrival"]
+            and [s.get("id") for s in o.get("stages", ())] == entry["services"]
+            for o in options
+        )
+    ]
+    if lost:
+        data["lost_offers_on_requested_day"] = list(dict.fromkeys(lost))
+    if not options or not all(o.get("action") in {"book", "reschedule"} for o in options):
+        return data
+    data["offer_only"] = True
+    if "visit_count" not in agenda:
+        return data
+    data["unchanged_visit_count"] = count = agenda["visit_count"]
+    if not all(o.get("subject") == "self" for o in options):
+        return data
+    if all(o["action"] == "book" and not o.get("visit") for o in options):
+        data["preserved_if_accepted_count"] = count
+    elif all(o["action"] == "reschedule" and o.get("visit") for o in options):
+        target = options[0]["visit"]
+        if (
+            all(o["visit"] == target for o in options)
+            and sum(v.get("id") == target for v in agenda["visits"]) == 1
+        ):
+            data["preserved_if_accepted_count"] = count - 1
+    return data
+
+
+def project(data):
+    """Copy the public facts. Never mutate the snapshot later checked under lock."""
+    agenda = data.get("agenda") or {}
+    if agenda:
+        agenda = dict(agenda)
+        if agenda.get("visits_scope") == "all_upcoming_for_owner":
+            agenda.update(_summary(agenda["visits"]))
+        if agenda.get("last_operation"):
+            agenda["last_operation"] = _receipt(agenda["last_operation"])
+        if agenda.get("unavailable_offers"):
+            agenda["unavailable_offers"] = [
+                dict(o, previously_offered=True, still_available=False)
+                for o in agenda["unavailable_offers"]
+            ]
+        data = dict(data, agenda=agenda)
+    result = data.get("result") or {}
+    kind = result.get("kind")
+    if kind == "receipt":
+        result = _receipt(result)
+    elif kind == "list" and "visits" in result:
+        result = dict(result, **_summary(result["visits"]))
+    elif kind == "options":
+        result = dict(result, **_options(result, agenda))
+    elif kind == "check" and len(result.get("options", ())) == 1:
+        option = result["options"][0]
+        if (
+            option.get("action") == "confirm"
+            and option.get("subject") in (None, "self")
+            and option.get("visit")
+            and any(
+                v.get("id") == option["visit"] and v.get("status") == "confirmed"
+                for v in agenda.get("visits", ())
+            )
+        ):
+            result = dict(result, already_confirmed=True)
+    return dict(data, result=result) if result else data
+
+
+def remaining_ends(proof, source, previous):
+    """Use the immutable before-image only after matching the exact subtraction."""
+    if not source or proof.get("cancel_scope") != "single_stage":
+        return
+    original = [v for v in previous.get("visits", ()) if v.get("id") == source]
+    if (
+        len(original) != 1
+        or not original[0].get("day")
+        or original[0]["day"] != proof["slot"].get("day")
+    ):
+        return
+    stages = original[0]["stages"]
+    ends = (previous.get("visit_stage_ends") or {}).get(source) or []
+    removed = proof["removed_stage"]
+    if len(ends) != len(stages) or stages.count(removed) != 1:
+        return
+    if [s for s in stages if s != removed] != proof["remaining_stages"]:
+        return
+    return [end for s, end in zip(stages, ends, strict=True) if s != removed]

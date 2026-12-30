@@ -1,5 +1,6 @@
 """Shared calendar and commercial evidence, independent of message wording."""
 
+from . import free_visits
 from .agenda52 import _clock, _minute, _ref
 from .agenda_catalog import brl
 from .luna import encode
@@ -54,27 +55,49 @@ def _deadline(finish, limits):
     return end < limit if limits.get("strict_departure") else end <= limit
 
 
-def _requested_fit(start, command, agenda, limits):
-    """Only compute unambiguous single-service durations. This never offers a slot."""
-    services = command.get("services") or []
-    if len(services) != 1:
-        return None
-    staff = (command.get("staff") or [None])[0]
+def _duration(agenda, service, staff):
     durations = {
-        s["minutes"][services[0]]
+        s["minutes"][service]
         for s in agenda.get("team", ())
-        if (not staff or staff == s.get("id")) and services[0] in s.get("minutes", {})
+        if (not staff or staff == s.get("id")) and service in s.get("minutes", {})
     }
-    if len(durations) != 1:
+    return durations.pop() if len(durations) == 1 else None
+
+
+def _requested_fit(start, command, agenda, limits):
+    """Check known stage intervals, never the empty space between them or availability."""
+    services = command.get("services") or []
+    staff = command.get("staff") or [None] * len(services)
+    offsets = command.get("offsets") or []
+    if not services or len(staff) != len(services):
+        return None
+    # Moves preserve saved offsets and team even when omitted from the command.
+    if command.get("visit") and len(services) > 1 and not offsets:
+        return None
+    if len(services) == 2 and len(offsets) == 1 and offsets[0] > 0:
+        offsets = [0, offsets[0]]
+    if offsets and len(offsets) != len(services):
         return None
     begin = _minute(start)
-    end = begin + durations.pop()
+    end = begin
+    intervals = []
+    for index, (service, worker) in enumerate(zip(services, staff, strict=True)):
+        duration = _duration(agenda, service, worker)
+        if not duration:
+            return None
+        at = begin + offsets[index] if offsets else end
+        intervals.append((at, at + duration))
+        end = max(end, at + duration)
     hours = agenda.get("common_hours") or {}
     if hours and begin < _minute(hours["start"]):
         impediment = "before_opening"
     elif hours and end > _end(hours["end"]):
         impediment = "closing"
-    elif any(begin < _end(b) and end > _minute(a) for a, b in hours.get("breaks", ())):
+    elif any(
+        left < _end(b) and right > _minute(a)
+        for a, b in hours.get("breaks", ())
+        for left, right in intervals
+    ):
         impediment = "break"
     elif end <= 1440 and limits.get("departure") and not _deadline(_clock(end), limits):
         impediment = "deadline"
@@ -84,7 +107,7 @@ def _requested_fit(start, command, agenda, limits):
 
 
 def _search(result, agenda, command):
-    info = {}
+    info = {} if result.get("exhaustive_day") else dict(options_scope="sample")
     day = result.get("requested_day")
     if day:
         info["requested_weekday"] = weekdays([dict(day=day)])[day]
@@ -95,7 +118,19 @@ def _search(result, agenda, command):
     limits = result.get("search_limits") or {}
     if limits.get("departure"):
         info["deadline_inclusive"] = not limits.get("strict_departure")
+        info["applied_finish_limit"] = dict(
+            required=True,
+            operator="<=" if info["deadline_inclusive"] else "<",
+            time=limits["departure"],
+        )
+    # A lower bound is not evidence of an exact request. Independently show
+    # whether that boundary would cross a break, deadline or closing time.
+    boundary = limits.get("earliest")
+    if not start and boundary and (fit := _requested_fit(boundary, command, agenda, limits)):
+        info["boundary_fit"] = dict(at=boundary, **fit)
     if start and result.get("exact") is False:
+        if result.get("options"):
+            info["alternatives_only"] = True
         if fit := _requested_fit(start, command, agenda, limits):
             info["requested_fit"] = fit
         if limits.get("departure"):
@@ -120,14 +155,36 @@ def _search(result, agenda, command):
     return info
 
 
+def _review_command(command):
+    """Express a requested bound directly. The original command is never modified."""
+    if not command.get("departure"):
+        return command
+    projected = dict(command)
+    strict = projected.pop("strict_departure", False)
+    field = "required_finish_before" if strict else "required_finish_by"
+    projected[field] = projected.pop("departure")
+    return projected
+
+
 def _shared(data):
     """Use existing evidence keys so a projection cannot mint a new authority."""
     care = data.get("care_context") or {}
     if care.get("blocked") or care.get("hold"):
         data = dict(data, care_context=dict(care, blocked_scope="unsolicited_outreach"))
+    result = data.get("result") or {}
+    if result.get("kind") in ("unbound_catalog", "unbound_staff"):
+        # These lookups stop before a single availability probe is made.
+        data = dict(data, result=dict(result, availability_checked=False))
     agenda = data.get("agenda") or {}
     if "visits" in agenda:
         agenda = dict(agenda)
+        if agenda.get("offers") or agenda["visits"] or (data.get("result") or {}).get("options"):
+            agenda["finish_scope"] = "estimated_service_end"
+        if any(
+            o.get("action") in ("book", "reschedule") and o.get("finish")
+            for o in agenda.get("offers", ())
+        ):
+            agenda["current_offer_times"] = True
         if agenda["visits"] or (agenda.get("identity") or {}).get("source") == "linked_customer":
             agenda["visits_scope"] = "all_upcoming_for_owner"
         events = (data.get("reading") or {}).get("events") or []
@@ -148,7 +205,7 @@ def _shared(data):
                 else ("requires_approved_pair_and_distinct_staff" if pairs else "disabled")
             )
             data["capabilities"] = dict(data["capabilities"], parallel_stages=mode)
-    return data
+    return free_visits.project(data)
 
 
 def planning(data):
@@ -156,9 +213,27 @@ def planning(data):
     data = _shared(data)
     result = data.get("result") or {}
     if result.get("kind") == "options":
-        command = (data.get("reading") or {}).get("agenda") or {}
-        data = dict(data, result=dict(result, **_search(result, data.get("agenda") or {}, command)))
+        reading = data.get("reading") or {}
+        command = reading.get("agenda") or {}
+        agenda = data.get("agenda") or {}
+        result = dict(result, **_search(result, agenda, command))
+        if command.get("op") == "slots":
+            data = dict(data, reading=dict(reading, agenda=_review_command(command)))
+        if result.get("options"):
+            result["options"] = [_timed_copy(o, agenda) for o in result["options"]]
+        data = dict(data, result=result)
+    if (agenda := data.get("agenda") or {}).get("offers"):
+        offers = [_timed_copy(o, agenda) for o in agenda["offers"]]
+        data = dict(data, agenda=dict(agenda, offers=offers))
     return data
+
+
+def _timed_copy(slot, agenda):
+    if len(slot.get("stages") or []) < 2:
+        return slot
+    copy = dict(slot, stages=[dict(stage) for stage in slot["stages"]])
+    _itinerary(copy, agenda)
+    return copy
 
 
 def _itinerary(slot, agenda):
@@ -173,6 +248,8 @@ def _itinerary(slot, agenda):
             ends = [_clock(_minute(s["at"]) + n) for s, n in zip(stages, lengths, strict=True)]
     if len(ends) != len(stages) or max(ends) != slot.get("finish"):
         return
+    if all(s.get("at") == ends[i] for i, s in enumerate(stages[1:])):
+        slot["contiguous_stages"] = True
     last = 0
     for i, (stage, finish) in enumerate(zip(stages, ends, strict=True)):
         stage["finish"] = finish
@@ -216,6 +293,14 @@ def present(facts, previous):
             )
             for v in data["other_visits"]:
                 _itinerary(v, previous)
+            source = command.get("visit")
+            if visits and (not source or len(data["other_visits"]) == len(visits) - 1):
+                result["unchanged_visit_count"] = len(data["other_visits"])
+            if ends := free_visits.remaining_ends(result, source, previous or {}):
+                kept = dict(
+                    id=source, stages=result["remaining_stages"], finish=result.get("finish")
+                )
+                _itinerary(kept, dict(visit_stage_ends={source: ends}))
     elif "visits" in agenda:
         data["agenda_change_pending"] = False
     # Events are proposals, never evidence of successful execution.
@@ -224,16 +309,6 @@ def present(facts, previous):
         data["reading"]["events"] = [
             {k: v for k, v in event.items() if v is not None} for event in reading["events"]
         ]
-    if result.get("kind") == "list" and "visits" in result:
-        visits = result["visits"]
-        result["visit_count"] = len(visits)
-        if visits and all(
-            v.get("day") and v.get("stages") and v["stages"][0].get("at") and v.get("id")
-            for v in visits
-        ):
-            result["chronological_ids"] = [
-                v["id"] for v in sorted(visits, key=lambda v: (v["day"], v["stages"][0]["at"]))
-            ]
     if result.get("kind") == "options":
         data["search"] = dict(
             exact_start=result.get("requested_start"),

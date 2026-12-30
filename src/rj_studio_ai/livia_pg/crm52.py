@@ -278,6 +278,47 @@ def _commercial_events(db, batch, row, events):
     job = (row.get("reading") or {}).get("agenda") or {}
     proof = (row.get("evidence") or {}).get("agenda_proof") or {}
     prior = getattr(batch, "prior", {})
+    if proof.get("completed") == "book" and proof.get("saved") and job.get("subject") == "self":
+        # A repeated, already effective replacement is not a second sale or
+        # withdrawal. Never discard a decision over an active sibling or return.
+        closed = _withdrawn(prior).intersection(prior.get("blocked", ()))
+        active = {key.partition(":")[0] for key in getattr(batch, "current", {})}
+        repeated = {
+            e.service
+            for e in events
+            if e.kind == "withdraw"
+            and e.subject == "self"
+            and e.condition is None
+            and e.service in closed
+            and e.service.partition(":")[0] not in active
+        }
+        selected = {
+            e.service
+            for e in events
+            if e.kind == "choose"
+            and e.subject == "self"
+            and e.condition is None
+            and e.service in job.get("services", ())
+        }
+        if (
+            repeated
+            and selected
+            and all(
+                e.kind in {"withdraw", "replace", "choose", "introduction"}
+                and (e.kind != "withdraw" or e.service in repeated)
+                and e.subject == "self"
+                and e.condition is None
+                for e in events
+            )
+        ):
+            events = [
+                e
+                for e in events
+                if not (
+                    (e.kind == "withdraw" and e.service in repeated)
+                    or (e.kind == "replace" and e.service in selected)
+                )
+            ]
     quoted = {
         item["service"]
         for group in row.get("quote") or ()
@@ -398,6 +439,22 @@ def _commercial_events(db, batch, row, events):
     ]
 
 
+def _search_event(e, batch, services, job):
+    if e.subject != "self" or e.quote != batch.body:
+        return False
+    if e.kind == "introduction":
+        return e.condition is None and e.value_source == "customer" and e.service is None
+    if e.service not in services:
+        return False
+    if e.kind == "query":
+        return e.condition is None
+    if e.kind not in {"choose", "interest"}:
+        return False
+    if not job:
+        return e.condition is None and e.kind == "interest"
+    return job.get("op") == "slots" and e.service in job.get("services", ())
+
+
 def _search_only_veto(db, batch, row, events, vote, proof, services):
     """An operational disagreement about a search grants no contact decision."""
     reading = row.get("reading") or {}
@@ -413,17 +470,21 @@ def _search_only_veto(db, batch, row, events, vote, proof, services):
         and vote.get("contact") is True
         and vote.get("suspend") is False
         and not vote.get("decisions")
-        and {"customer", "agenda"} <= set(vote.get("references") or ())
-        and not vote.get("claims")
+        and "customer" in (vote.get("references") or ())
+        and {"agenda", "clock", "result"}.intersection(vote.get("references") or ())
+        and all(
+            c.get("category") in {"continuity", "operation", "visit_status", "search_result"}
+            and (c.get("category") != "operation" or c.get("references") == ["agenda"])
+            for c in vote.get("claims") or ()
+        )
         and vote.get("identity_confirmed") is not False
         and not (proof.get("saved") or proof.get("completed"))
         and (
             (job is None and proof.get("kind") == "conversation")
             or (
                 job
-                and job.get("op") == "slots"
                 and job.get("subject") == "self"
-                and proof.get("kind") == "options"
+                and (job.get("op"), proof.get("kind")) in {("slots", "options"), ("list", "list")}
             )
         )
         and reading.get("events") == row["events"]
@@ -431,16 +492,13 @@ def _search_only_veto(db, batch, row, events, vote, proof, services):
             row.get(k)
             for k in ("field_updates", "callback_plan", "cancel_return_review", "handoff")
         )
-        and all(
-            e.kind == "query"
-            and e.subject == "self"
-            and e.service in services
-            and e.condition is None
-            and e.quote == batch.body
-            for e in events
-        )
+        and all(_search_event(e, batch, services, job) for e in events)
     ):
         return False
+    return _no_pending_contact(db, batch)
+
+
+def _no_pending_contact(db, batch):
     # A pending or scheduled return still goes through the protective hold.
     if any(batch.prior.get(k) for k in ("pending", "generic", "callback_record")) or any(
         item.get("stage") not in {"interest", "quoted"} or item.get("action") or item.get("due")
@@ -452,6 +510,26 @@ def _search_only_veto(db, batch, row, events, vote, proof, services):
         AND body->>'status'='open' LIMIT 1""",
         (batch.customer,),
     ).fetchone()
+
+
+def _move_condition_only(db, batch, row, events, proof, services):
+    """Only a dated condition on the actual displayed move, never a callback."""
+    if len(events) != 1 or proof.get("kind") != "conversation":
+        return False
+    event = events[0]
+    return (
+        event.kind == "uncertain"
+        and event.subject == "self"
+        and event.service in services
+        and event.quote == batch.body
+        and event.field is None
+        and event.value is None
+        and bool(event.condition and event.when)
+        and row.get("move_condition") == [event.service, event.when]
+        and (row.get("reply_review") or {}).get("approved") is True
+        and not (row.get("callback_plan") or row.get("cancel_return_review"))
+        and _no_pending_contact(db, batch)
+    )
 
 
 def _protective_withdrawal(row, batch, events, vote, services):
@@ -854,7 +932,7 @@ def _fact(db, batch, event, definitions, services, *, sourced=False):
 def bind_move_context(row, calendar):
     """Bind service references to the owner's last displayed, still applicable move."""
     if (row.get("reading") or {}).get("agenda") or not any(
-        e.get("kind") == "revoke" and e.get("field") is None for e in row["events"]
+        e.get("kind") in {"revoke", "uncertain"} and e.get("field") is None for e in row["events"]
     ):
         return
     visits = {
@@ -863,7 +941,7 @@ def bind_move_context(row, calendar):
         if v.get("status") in {"confirmed", "booked", "pending"}
     }
     offered = {
-        stage["id"]
+        (stage["id"], option.get("day"))
         for option in calendar.get("offers", ())
         if option.get("action") == "reschedule"
         and option.get("subject") == "self"
@@ -871,8 +949,17 @@ def bind_move_context(row, calendar):
         for stage in option["stages"]
         if stage["id"] in visits.get(option.get("visit"), ())
     }
-    if offered:
-        row["move_services"] = sorted(offered)
+    if offered and any(e["kind"] == "revoke" for e in row["events"]):
+        row["move_services"] = sorted({key for key, _ in offered})
+    if len(row["events"]) == 1:
+        event = row["events"][0]
+        if (
+            event.get("kind") == "uncertain"
+            and event.get("when")
+            and event.get("condition")
+            and (event.get("service"), event["when"]) in offered
+        ):
+            row["move_condition"] = [event["service"], event["when"]]
 
 
 def _revocations(db, batch, events, row, vote, services):
@@ -1177,6 +1264,40 @@ def _accessory_only(events, vote, proof, row):
     )
 
 
+def _reviewed_owner_price(row, events, batch):
+    """Bind a missed subject only to the owner's existing request and shown offers."""
+    review = row.get("reply_review") or {}
+    job = (row.get("reading") or {}).get("agenda") or {}
+    proof = (row.get("evidence") or {}).get("agenda_proof") or {}
+    keys = {item["service"] for group in row.get("quote") or () for item in group["items"]}
+    chosen = {
+        e.service
+        for e in events
+        if e.kind in {"choose", "interest", "query"} and e.quote == batch.body
+    }
+    options = [o for o in proof.get("options", ()) if o["id"] in row.get("shown", ())]
+    return (
+        row.get("quoted_for") == "unknown"
+        and review.get("approved") is True
+        and review.get("quote_subject") == "self"
+        and bool(review.get("quotes"))
+        and job.get("op") == "slots"
+        and job.get("subject") == "self"
+        and all(e.subject == "self" for e in events)
+        and bool(keys)
+        and keys <= chosen
+        and keys <= batch.current.keys()
+        and keys <= set(job.get("services", ()))
+        and bool(options)
+        and all(
+            o.get("subject") == "self"
+            and o.get("action") == "book"
+            and keys <= {s["id"] for s in o["stages"]}
+            for o in options
+        )
+    )
+
+
 def _needs_quote_query(row, events, key):
     """An actual quote is independent of the conditions on a future visit."""
     related = [e for e in events if e.service == key]
@@ -1257,7 +1378,12 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         writable = {f["id"] for f in _context(db, batch).get("fields", []) if f["fill"]}
         if not updates <= writable:
             raise _MissingField
-    if approved and complete and row.get("quoted_for") == "self" and row.get("quote"):
+    if (
+        approved
+        and complete
+        and row.get("quote")
+        and (row.get("quoted_for") == "self" or _reviewed_owner_price(row, events, batch))
+    ):
         # The author scopes the comparison once. Do not require another list of
         # the same items in CRM events. Only actually communicated groups count.
         keys = dict.fromkeys(p["service"] for g in row["quote"] for p in g["items"])
@@ -1348,7 +1474,13 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
             events=[],
         )
     else:
-        commercial = _commercial_events(db, batch, row, events)
+        commercial = (
+            []
+            if contact
+            and vote.get("suspend") is False
+            and _move_condition_only(db, batch, row, events, proof, services)
+            else _commercial_events(db, batch, row, events)
+        )
         outcome = _commercial(
             db,
             batch,
@@ -1401,6 +1533,11 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
             and e.condition is None
         }
         subjects.difference_update(e.service for e in events if e.subject != "self")
+        if (
+            row.get("quoted_for") == "other"
+            or (row.get("reply_review") or {}).get("quote_subject") == "other"
+        ):
+            subjects.clear()
         row["quote_subjects"] = sorted(subjects)
         start = perf_counter()
         sourced = [
