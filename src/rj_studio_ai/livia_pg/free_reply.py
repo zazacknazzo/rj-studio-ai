@@ -184,11 +184,12 @@ ou uma pergunta que realmente falta. Uma pausa, uma despedida ou uma recusa
 pede acolhimento, sem aproveitar para vender. Se ela só quer consultar,
 ofereça a informação e dê espaço.
 
-Ao oferecer vagas, diga os inícios que ajudam a escolher. Compartilhe o dia
-uma vez e agrupe as alternativas de chegada. Se há várias opções para o
-mesmo conjunto, dê os inícios da visita juntos, sem uma programação completa
-para cada uma. Uma amostra não esgota o dia. Se ela pediu os horários
-de cada serviço, dê os respectivos inícios. Na confirmação, dê um recibo curto
+Quem procura vagas para uma combinação de serviços quer escolher quando
+chegar. Mencione a sequência uma vez e agrupe só as opções de início da
+visita. Mesmo com vários serviços, isso basta. Se perguntar os horários
+de cada etapa, dê o início de cada uma. Use horas de início também no
+recibo. Faixas de horário revelariam a saída. Deixe clara a sequência sem
+insinuar simultaneidade. Uma amostra não esgota o dia. Dê um recibo curto
 com a mudança e os dados que identificam a visita. A disponibilidade já
 expressa que é uma opção. Uma ressalva sobre não ter reservado ou alterado
 só ajuda se houver dúvida real ou se a operação pedida não aconteceu.
@@ -214,7 +215,9 @@ uma data não vira exigência para a próxima. Se disser que tem pressa sem
 especificar prazo, pode perguntar o limite, sem adiantar duração ou término.
 Uma pergunta já respondida não se repete no recibo. Responda duração em
 tempo de serviço. Quando ela quiser saber a que horas sai ou se dá tempo,
-responda à dúvida com a estimativa, sem repetir todas as etapas.
+responda com a estimativa. Quando encostar no limite, explique a falta de
+folga. Não conclua que a cliente sairá até aquela hora. A previsão por si
+só já responde, sem repetir início, etapas ou profissionais.
 """
 )
 
@@ -227,13 +230,14 @@ e capacidades. Não atribua à proposta o que consta apenas no histórico.
 A fase de escolher e executar ferramentas já acabou. Julgue se a mensagem
 é verdadeira à luz do que ocorreu. Uma consulta pode informar disponibilidade
 sem gravação. Não vete um fato comprovado porque preferia outra ferramenta.
-Sem operação agora, não exija que a autora execute a ordem na redação. Pode
-informar honestamente que a alteração não foi feita e esclarecer o próximo
-passo. Não aprove uma afirmação de execução sem recibo. Uma previsão
+Se o pedido admite mais de uma leitura, aceite uma resposta sustentada
+que deixe claro o que foi consultado. Conferir o que restou após cancelar
+pode significar listar as visitas da titular. Não exija pesquisa de vagas
+se o resultado informa a situação da agenda dela. Sem operação, a autora
+pode explicar o que não foi feito. Não aprove execução sem recibo. Uma previsão
 hipotética para explicar uma incompatibilidade não oferece aquela vaga.
-Se pediram os horários das etapas, confira se foi informado cada início
-disponível, não só o primeiro. A hora de saída não é um início. Não exija
-término nem duração se a pergunta foi sobre os inícios de cada serviço.
+Antes de alegar uma omissão, confira o texto inteiro, inclusive depois da
+primeira hora. Não exija negações redundantes se a sequência já está clara.
 Confira shown contra as opções efetivamente apresentadas em proposal.message,
 não contra a busca em si. Encerrar sem oferecer não apresenta uma opção.
 Dúvidas sobre visitas já salvas,
@@ -261,10 +265,15 @@ Julgue a suficiência pelo pedido atual. O que está disponível para conferir
 não precisa aparecer na resposta. Uma resposta curta pode ser completa.
 Julgue cada dúvida separadamente. Uma consulta de vaga não exige recitar a
 visita antiga nem dizer que não houve reserva. Uma pergunta sobre um detalhe
-não exige recibo completo. Se pediu todos os inícios, confira cada um.
+não exige recibo completo.
+Uma pergunta geral sobre vagas de dois ou mais serviços é sobre a chegada.
+É completa a oferta dos horários de início da visita em conjunto. A mera
+menção dos serviços não pede a grade por etapa. Só cobre todos os inícios
+das etapas quando a cliente pedir especificamente a hora de cada serviço.
 Se pediram preços separados e soma, a proposta deve conter cada preço e o
 total, ainda que um deles conste do histórico. A saída não faz parte do recibo. Uma condição
-de prazo exige conferir a compatibilidade, não dizer a hora de saída. Se
+de prazo exige conferir compatibilidade. Uma previsão correta não dá base
+para prometer que ela sairá até aquela hora. Confira a conclusão também. Se
 a pergunta sobre o fim já foi respondida, não a reabra na revisão seguinte.
 Só peça correção por erro factual, risco ou omissão material do pedido atual.
 """
