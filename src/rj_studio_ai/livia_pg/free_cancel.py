@@ -10,12 +10,12 @@ subject=self e condition=null. A visita e os serviços vêm de cancel_scope.
 Sem ordem, não execute. check_cancel com consent=null só propõe cancelar
 a visita inteira. Inclua customer nas referências da ordem."""
 CITATIONS = """
-order aponta para a mensagem atual inteira. Em locator cite as pistas
-que identificam o alvo. A decisão já indica se é a visita inteira.
-Se só a data distingue a visita, basta a data literal. Se há nome de
-serviço, dia e hora, copie os trechos como aparecem em customer, da
-esquerda para a direita. Prefira um trecho contínuo único que contenha
-a data completa como foi escrita, sem incluir o que vai ficar.
+order aponta para a mensagem atual inteira. Em locator identifique o alvo
+diretamente no trecho do pedido. Prefira copiar UMA expressão literal
+contínua, com os dados juntos na ordem da cliente, sem justificativas nem
+o que deve ficar. Uma data completa sozinha pode distinguir a visita.
+Se a data aparece duas vezes, escolha a menção mais específica do pedido.
+Se as pistas estiverem separadas, conserve a ordem dos trechos, sem editar.
 Para uma etapa indicada por posição basta a expressão que indica essa
 etapa. Se duas visitas correspondem às pistas, não escolha uma por
 conta própria. Esclareça com a cliente antes de executar.
@@ -31,8 +31,7 @@ ATTENDANCE = """
 cancel_scope também identifica presença. Quando a titular afirma agora que
 vai comparecer a uma visita pendente ou agendada e a identifica, a decisão
 é confirm_my_presence_now. O alvo vem da mensagem atual.
-Para registrar a presença use a agenda curta, op=confirm, consent=customer,
-subject=self e condition=null. Não procure uma nova vaga. A visita toda
+A operação correspondente é confirm sem nova busca ou oferta. A visita toda
 precisa ser inequívoca. Não é confirmação de presença se ela só pergunta
 o que está marcado ou cita outra pessoa. Para saber a situação, use list."""
 SEARCH = """
@@ -201,9 +200,11 @@ hora da etapa que sai. Se não souber qual retirar, use no_order."""
             short["op"]["enum"].append("confirm")
     if spec["name"] == "audit52":
         payload["instructions"] += """
-O sistema mostra só a operação. A visita e a etapa escolhidas pelo outro
-leitor são ocultadas de propósito. Identifique você mesma o alvo da titular.
-Não recuse pelo fato de o alvo estar oculto. Uma ordem clara não exige novo
+Na revisão cega da ordem de presença ou cancelamento, apenas op fica
+visível. Visita, etapa, consent, subject e condition ficam ocultos de
+propósito. Não deduza que faltaram no plano. Leia a mensagem completa
+e determine o alvo e a autorização de forma independente.
+Uma ordem clara não exige novo
 aceite. Dúvida, recuo, condição ou incerteza sobre o alvo impedem a ação."""
     if pending:
         choices.append("confirm_my_presence_now")
