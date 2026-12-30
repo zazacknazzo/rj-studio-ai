@@ -49,6 +49,8 @@ def test_plan_and_blind_audit_use_only_owner_keys(agenda, auditor):
     assert cancel_visit.GUIDE in payload["instructions"]
     branch, abstain = payload["text"]["format"]["schema"]["properties"]["cancel_scope"]["anyOf"]
     fields = branch["properties"]
+    assert list(fields) == branch["required"]
+    assert list(fields)[-2:] == ["service_quotes", "services"]
     assert fields["visit"]["enum"] == ["v1", "v2"]
     assert fields["services"]["items"]["enum"] == ["a", "b"]
     assert "minItems" not in fields["services"]

@@ -8,7 +8,7 @@ Neither the reviewer nor this module has a replacement-message field.
 import json
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from rj_studio_ai.generation import GenerationFailure
 
@@ -128,8 +128,10 @@ Se a pergunta retoma uma lista,
 a primeira e a última se referem a ela. Em all_upcoming_for_owner pode
 confirmar presença ou ausência de uma data nos registros da própria titular
 inclusive com effects_denied. Informar o que consta não confirma uma operação.
-Uma ordem direta pode bastar para aceitar a oferta vigente sem outro passo.
-Explique essa diferença se perguntarem como uma autorização funcionaria.
+A titular pode aceitar diretamente uma opção já apresentada. Uma vaga
+encontrada pela primeira vez neste turno ainda não foi apresentada.
+Com offer_only, oferecer essa opção agora é correto mesmo se ela já disse
+que queria marcar. Não há autorização retroativa para uma nova opção.
 
 Horários. Diferencie a visita anterior, uma oferta e o destino de uma troca.
 Uma oferta perdida já tinha sido consultada. Ela deixou de estar disponível.
@@ -263,10 +265,10 @@ Dúvidas sobre visitas já salvas,
 apresentação da titular e recusa de retorno não exigem nova gravação.
 
 Registre primeiro os fatos que encontrou na proposta. Só então vote.
-issue é um erro material ou risco que permanece após a conferência.
-Sem erro, issue=null, retry=false e approved=true. Em caso de erro, cite
-em issue o trecho ou omissão e a evidência que o contradiz, com approved=false.
-Use retry=true se a autora puder corrigir com os dados disponíveis.
+Em verdict tome uma única decisão. Se a proposta estiver correta, use
+"approve" sem justificativa. Se houver erro material ou risco, descreva
+em issue o trecho ou omissão e a evidência que o contradiz. Use retry=true
+se a autora puder corrigir com os dados disponíveis, false caso contrário.
 Quando houver reported, indique a operação atual comunicada ou null.
 Em quotes indique somente preços de proposal.message com correspondência em
 prices por valor e composição. Escolha a ref de cada preço e copie em
@@ -307,7 +309,7 @@ anotações do formulário interno expostos à cliente são erro corrigível.
 
 Confira mentalmente a conta, a fonte e a conclusão ANTES de votar. Se
 os fatos sustentam a resposta e não há risco ou omissão material, aprove
-com issue=null. Uma preferência de redação não é motivo de veto. Se houver
+com verdict igual a "approve". Uma preferência de redação não é motivo de veto. Se houver
 um erro real corrigível com os dados disponíveis, indique-o e use retry=true.
 """
 )
@@ -325,6 +327,11 @@ class Quotation(Record):
     excerpt: str = ""
 
 
+class Objection(Record):
+    issue: str
+    retry: bool
+
+
 class Review(Record):
     # The wire preserves this order. Collect the proposal's references before voting.
     reported: Literal["book", "confirm", "reschedule", "cancel"] | None = None
@@ -335,6 +342,21 @@ class Review(Record):
     issue: str | None
     retry: bool = False
     approved: bool
+
+    @model_validator(mode="before")
+    @classmethod
+    def from_verdict(cls, value):
+        """Keep the journal format stable. Never interpret an objection as approval."""
+        if not isinstance(value, dict) or "verdict" not in value:
+            return value
+        if {"approved", "issue", "retry"}.intersection(value):
+            raise ValueError("mixed_verdict")
+        fields = dict(value)
+        verdict = fields.pop("verdict")
+        if verdict == "approve":
+            return dict(fields, approved=True, issue=None, retry=False)
+        objection = Objection.model_validate(verdict)
+        return dict(fields, approved=False, **objection.model_dump())
 
 
 def plan_wire(payload):
@@ -543,8 +565,13 @@ ou duvidosa, use null. Julgue por conta própria, inclusive se shown ficou vazio
             fields["quote_subject"].pop("default", None)
         else:
             del fields["quote_subject"]
+        # One terminal decision. An approval has no channel for a simultaneous veto.
+        for field in ("approved", "issue", "retry"):
+            del fields[field]
+        fields["verdict"] = {
+            "anyOf": [{"type": "string", "enum": ["approve"]}, Objection.model_json_schema()]
+        }
         schema["required"] = list(fields)
-        fields["retry"].pop("default", None)
         quotation = schema["$defs"]["Quotation"]
         del quotation["properties"]["cents"]
         quotation["required"] = list(quotation["properties"])
@@ -559,6 +586,12 @@ ou duvidosa, use null. Julgue por conta própria, inclusive se shown ficou vazio
     frame = dict(facts)
     proposal = frame.pop("proposal", None)
     frame["dialogue"] = dict(history=turns[:-1], customer=turns[-1]["content"])
+    if (frame.get("result") or {}).get("minutes_to_deadline"):
+        instructions += """
+minutes_to_deadline mede a folga prevista entre o fim de cada opção e
+o limite de saída usado na busca. Se o trajeto já foi descontado, não o
+desconte outra vez. Zero significa que a conta fecha exatamente, sem
+folga, quando o limite é inclusivo. Não é garantia de chegar a tempo."""
     if (frame.get("reviewed_inputs") or {}).get("accepted_visit"):
         # Keep the independent conclusions adjacent to the original dialogue.
         # Both roles still get the complete conversation and the actual receipt.

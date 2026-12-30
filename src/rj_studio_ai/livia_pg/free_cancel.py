@@ -167,8 +167,16 @@ def constrain(payload, agenda):
         items=dict(type="string"),
         minItems=1,
         maxItems=16,
-        description="Uma citação exata por item, na ordem original. Sem juntar trechos separados.",
+        description="Citação contínua do alvo em customer. Se separar, mantenha ordem e grafia.",
     )
+    # Ground the labels in the current message before mapping them to the calendar.
+    fields["service_quotes"]["description"] = (
+        "Nomes de serviços literalmente presentes em customer. "
+        "Se só há data, quantidade ou referência ao conjunto, use []."
+    )
+    fields["services"] = fields.pop("services")
+    fields["services"]["description"] = "IDs das citações acima, na mesma ordem. Sem citações, []."
+    scope["anyOf"][0]["required"] = list(fields)
     fields["visit"]["enum"] = list(dict.fromkeys(v["id"] for v in visits))
     services = dict.fromkeys(s["id"] for v in visits for s in v["stages"])
     if services:

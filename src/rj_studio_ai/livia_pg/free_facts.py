@@ -4,7 +4,7 @@ from . import free_visits
 from .agenda52 import _clock, _minute, _ref
 from .agenda_catalog import brl
 from .luna import encode
-from .slot_proof import weekdays
+from .slot_proof import deadline_margins, weekdays
 
 
 def schedule(view, future=()):
@@ -183,6 +183,9 @@ def _shared(data):
     if care.get("blocked") or care.get("hold"):
         data = dict(data, care_context=dict(care, blocked_scope="unsolicited_outreach"))
     result = data.get("result") or {}
+    if margins := deadline_margins(result):
+        # The plan audit already sees this calculation. Preserve it through delivery.
+        data = dict(data, result=dict(result, minutes_to_deadline=margins))
     if result.get("kind") in ("unbound_catalog", "unbound_staff"):
         # These lookups stop before a single availability probe is made.
         data = dict(data, result=dict(result, availability_checked=False))
