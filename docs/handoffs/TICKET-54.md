@@ -1,5 +1,16 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D86d · Uma etapa identificada por serviço e data
+
+Depois da primeira bateria completa, a repetição começou pelos casos
+críticos. A D86c cobriu 99 roteiros. Em D095, os dois Lunas concordaram
+no serviço, visita e dia. Um citou só o serviço e o outro repetiu a data
+e o serviço em ordem inversa. A prova do serviço, literal e independente,
+continua válida quando a data comum está explícita, é única e não há
+outros números. Uma visita concorrente invalida a decisão na gravação.
+A D86d prioriza essa jornada e continua a fila dentro do mesmo teto.
+Verificar test_luna86_coordinates, testes de integração e resultado na central.
+
 ## D86c · Retomar a oferta sem confundir consulta e execução
 
 A D86b percorreu os 115 roteiros, com 112 até o fim e 103 alterações

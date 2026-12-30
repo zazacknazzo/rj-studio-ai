@@ -109,3 +109,59 @@ def test_stage_requires_an_unambiguous_independent_service_anchor(monkeypatch, m
         assert desk.writes == [dict(op="cancel_stage", id="visit", version=3, service="f-23")], row
     else:
         assert not desk.writes
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "valid",
+        "swap",
+        "overlap",
+        "other_day",
+        "wrong_date",
+        "other_service",
+        "no_consent",
+        "extra_number",
+        "duplicates",
+        "absent_day",
+        "changed",
+        "late",
+        "extra",
+    ],
+)
+def test_stage_and_date_are_independent_only_with_exact_shared_evidence(monkeypatch, mode):
+    desk = StageCalendar(monkeypatch)
+    desk.scope.update(order="customer", locator=["pé"])
+    other = dict(desk.scope, locator=["06/04", "pé"])
+    body = "Tira só o pé de 06/04 e mantém a mão."
+    if mode == "swap":
+        desk.scope, other = other, desk.scope
+    if mode == "overlap":
+        other["locator"] = ["pé de 06/04", "pé"]
+    if mode == "other_day":
+        other["day"] = "2032-04-07"
+    if mode == "wrong_date":
+        body = body.replace("06/04", "07/04")
+    if mode == "other_service":
+        other["service_quotes"] = ["mão"]
+    if mode == "no_consent":
+        body = "pé 06/04"
+    if mode == "extra_number":
+        body += " Às 13h."
+    if mode == "duplicates":
+        body += " No dia 06/04."
+    if mode == "absent_day":
+        body = "Tira só o pé."
+    if mode == "changed":
+        desk.visit["version"] += 1
+    if mode == "late":
+        desk.cal.future.append(dict(desk.visit, id="other", day="2033-04-06"))
+    if mode == "extra":
+        other["locator"].append("mão")
+    ok = mode in {"valid", "swap"}
+    row, _ = turn(desk, body, other=other, reported="cancel" if ok else None)
+    if ok:
+        assert desk.writes == [dict(op="cancel_stage", id="visit", version=3, service="f-23")], row
+        assert row["receipt_reported"]
+    else:
+        assert not desk.writes

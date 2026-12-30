@@ -392,25 +392,44 @@ def _independent_coordinates(first, second, left, right, body, label):
 
 
 def _stage_anchor(first, second, left, right, body):
-    """A redundant calendar label is never evidence for a stage removal."""
-    if not first.partial or not second.partial or any(c.isnumeric() for c in body):
+    """Keep the exact shared service anchor independent of the calendar label."""
+    if not first.partial or not second.partial:
+        return
+    if first.start or second.start or first.weekday or second.weekday:
         return
     for dated, other, parts in ((first, second, left), (second, first, right)):
-        if (
-            dated.day
-            and not other.day
-            and not (dated.start or other.start or dated.weekday or other.weekday)
-            and other.grounded(body)
-        ):
-            try:
-                label = date.fromisoformat(dated.day).strftime("%d/%m")
-            except ValueError:
+        if not dated.day or not other.grounded(body) or dated.grounded(body):
+            continue
+        try:
+            label = date.fromisoformat(dated.day).strftime("%d/%m")
+        except ValueError:
+            return
+        service = dated.service_quotes[0]
+        if parts not in ([label, service], [service, label]):
+            continue
+        if other.day:
+            # One reader cited only the service. Both independently specified
+            # the same day. Require that exact DD/MM once, with no other numbers.
+            when = _positions(body, label)
+            what = _positions(body, service)
+            if not (
+                dated.day == other.day
+                and other.locator == service
+                and when
+                and what.isdisjoint(when)
+                and _DAY_MONTH.findall(body) == [label]
+                and not any(c.isnumeric() and i not in when for i, c in enumerate(body))
+                and any(c.isalpha() and i not in (when | what) for i, c in enumerate(body))
+            ):
                 return
-            service = dated.service_quotes[0]
-            # Keep the date as a constraint. The shared scope must still
-            # resolve this service alone, both now and under the write lock.
-            if parts in ([label, service], [service, label]):
-                dated.locator = service
+            # A competing visit with the same month/day invalidates this
+            # evidence, including on the final version check.
+            first._without_year = second._without_year = True
+        elif any(c.isnumeric() for c in body):
+            return
+        # If only one reader supplied a calendar day, keep it as a constraint
+        # but require the shared service alone to resolve under lock.
+        dated.locator = service
 
 
 def _separate_service(first, second, author, review, body):
