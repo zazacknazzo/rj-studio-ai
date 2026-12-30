@@ -7,6 +7,8 @@ StudioResponder's store transaction. No reply words are available to this layer.
 from copy import deepcopy
 from dataclasses import dataclass
 
+from rj_studio_ai.generation import GenerationFailure
+
 from . import agenda52
 
 
@@ -92,5 +94,13 @@ def reconcile(calendar, db, row, apply):
         except _Discard:
             calendar.token[:] = token
             row["preparation_failure"] = candidate.get("validation") or "changed_before_commit"
+        except GenerationFailure as error:
+            # A guard can still refuse the write after the last review. The
+            # savepoint has rolled back. Discard this preview and keep the pump alive.
+            if error.error_code not in {"deadline_before_call", "superseded", "budget"}:
+                raise
+            calendar.token[:] = token
+            status = "timeout" if error.error_code == "deadline_before_call" else error.error_code
+            row.update(status=status, failure=error.error_code)
     _discard(row, pending.preview, row.get("preparation_failure") or "no_approved_reply")
     apply(calendar.store, db, inbound, row)

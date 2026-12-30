@@ -1,5 +1,20 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D84 · Continuidade do aceite e prazo compartilhado
+
+Rascunho do [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66),
+após 7cd6e1b. O protocolo de redação livre continua opcional. A leitura de horário
+só chega à redação e à revisão quando os dois pareceres concordam e o recibo da
+prévia pertence à opção aceita. Entrega e gravação continuam condicionadas à
+revalidação. A simulação contextual usa até 50 s no turno, com posse de 55 s.
+Uma recusa de prazo, saldo ou posse no fechamento descarta a prévia.
+
+Conferir resultados, falhas e custos na central de orquestração da #54 e #60.
+Não reabrir rodadas encerradas. Sem canal externo ou produção. Para retomar
+a verificação de prazo e escopo localmente, sem chamadas ao provedor
+
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna*84.py
+
 ## D74 · Agenda e ficha com redação livre
 
 No rascunho do PR #66, após aa5de68, o protocolo opcional restringe referências a

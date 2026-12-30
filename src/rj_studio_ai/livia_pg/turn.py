@@ -2,7 +2,8 @@
 
 import json
 from copy import copy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -210,6 +211,19 @@ def owned(store, claim, version, control):
                 ).fetchone()
             )
         )
+
+
+def simulation_responder(store):
+    """Configure the local pump before it can claim its first message."""
+    if interpret.mode() == "contextual":
+        # One shared deadline for both Lunas and the Agenda. Keep the five-second
+        # ownership margin without changing delivery leases or other channels.
+        total_seconds = 50
+        store._generation_lease = timedelta(seconds=total_seconds + 5)
+        return partial(StudioResponder, processing_total_seconds=total_seconds)
+    if store.interactive:
+        return partial(StudioResponder, processing_total_seconds=25)
+    return StudioResponder
 
 
 class StudioResponder(MessageResponder):

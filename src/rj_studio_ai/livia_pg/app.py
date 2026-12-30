@@ -5,7 +5,6 @@ import logging
 import sqlite3
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import UTC, datetime
-from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,7 +24,6 @@ from rj_studio_ai.persistence import PersistenceUnavailable
 from . import agenda, desk, identity, manual, readiness, suggestions
 from . import inbox as inbox_api
 from .cluster import credentials, dsn_for, provision_db
-from .interpret import mode as interpretation_mode
 from .operation import intervene, overview, reviewed_intervention, serve_gateway
 from .simulation import Simulator
 from .store import PgStore
@@ -37,7 +35,13 @@ from .studio import (
     budget,
     integrations,
 )
-from .turn import StudioCommand, StudioResponder, choose_draft, install_diagnostics, migrate_private
+from .turn import (
+    StudioCommand,
+    choose_draft,
+    install_diagnostics,
+    migrate_private,
+    simulation_responder,
+)
 
 ORIGIN = "http://127.0.0.1:4185"
 FAILURES = (psycopg.Error, PersistenceUnavailable, OSError, sqlite3.Error)
@@ -191,10 +195,7 @@ def create_app(
                     else Pump(
                         store,
                         model=Simulator(store),
-                        # Allow up to four serial calls inside the 30 s generation lease.
-                        responder_type=partial(StudioResponder, processing_total_seconds=25)
-                        if store.interactive or interpretation_mode() == "contextual"
-                        else StudioResponder,
+                        responder_type=simulation_responder(store),
                         sender=CompanyCapture(store),
                         generator=store.interactive.generator(store) if store.interactive else None,
                     )

@@ -135,13 +135,14 @@ simultânea por haver profissionais distintos. Respeite parallel_stages.
 Se a condição se refere a uma opção já discutida, avalie primeiro aquela
 opção. Se ela não cabe, explicite isso. Outras vagas viáveis não tornam a
 original compatível, nem herdam autorização para trocar.
-A hora de uma visita é a chegada. As etapas podem começar em horas diferentes.
-Compare com a última opção escolhida, mesmo depois de inverter a ordem.
-Exemplo de sentido, sem modelo de resposta. Após uma oferta de maquiagem
-às 9h e penteado às 10h, “fecha os dois pras nove, maquiagem primeiro”
-aceita a sequência 9h e 10h. A palavra “primeiro” confirma a ordem.
-Já “só se começarem ao mesmo tempo” exige sobreposição. Respeite a
-condição. A cliente que nomeia o conjunto pela chegada não impôs isso.
+A chegada é o início da visita. As etapas podem ter inícios diferentes.
+reviewed_inputs.accepted_visit traz a leitura comum das duas análises
+independentes sobre a opção aceita neste turno. Em whole_visit, a hora
+citada vale para o conjunto. Em specific_stage, vale para uma etapa.
+Em not_mentioned, a cliente não especificou hora no aceite. Compare a
+mensagem com a sequência do recibo. Outra interpretação possível não
+desfaz a análise. Uma condição explícita incompatível, mudança de ordem
+ou erro no recibo continua sendo motivo para veto.
 Dê a cada hora o seu sentido. A Agenda estima o término. A cliente pode
 informar o limite para sair, a hora de outro compromisso ou o trajeto.
 Se ela só informou até quando deve sair do salão, a hora do evento é

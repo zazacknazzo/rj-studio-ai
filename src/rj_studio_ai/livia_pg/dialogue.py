@@ -3583,6 +3583,9 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
             ):
                 raise ValueError("visit_reply")
             row["visit_reply"] = reply["decision"]
+            # Keep the scope private until the other Luna has voted independently.
+            if reply_protocol and supports_visit(reply):
+                row["visit_time_scope"] = reply["time_scope"]
             proposed = envelope.get("agenda")
             if (
                 isinstance(proposed, dict)

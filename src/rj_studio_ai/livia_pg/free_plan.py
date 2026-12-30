@@ -189,6 +189,40 @@ def current_events(events, job, care):
     ]
 
 
+def _accepted_visit(row, vote):
+    """Carry shared timing semantics only for the same prepared visit. No authority."""
+    from .dialogue import supports_visit
+
+    command = (row.get("reading") or {}).get("agenda") or {}
+    proof = (row.get("evidence") or {}).get("agenda_proof") or {}
+    saved = proof.get("saved") or {}
+    stages = (proof.get("slot") or {}).get("stages") or []
+    review = vote.get("visit_review")
+    if (
+        row.get("visit_reply") == "accepts"
+        and supports_visit(review)
+        and row.get("visit_time_scope") == review["time_scope"]
+        and not vote.get("issue")
+        and command.get("subject") == "self"
+        and command.get("condition") is None
+        and command.get("op") in ("book", "reschedule")
+        and command["op"] == row.get("action_allowed") == proof.get("completed")
+        and command.get("offer")
+        and command["offer"] == proof.get("offer")
+        and proof.get("kind") == "receipt"
+        and saved.get("id")
+        and saved.get("version")
+        and len(stages) > 1
+        and all(stage.get("at") for stage in stages)
+    ):
+        return dict(
+            time_scope=review["time_scope"],
+            start_for_entire_visit=stages[0]["at"],
+            stage_starts=[stage["at"] for stage in stages],
+        )
+    return None
+
+
 def reviewed_inputs(row):
     """Project only reviewed input decisions, not a receipt or a new permission."""
     vote = row.get("audit") or {}
@@ -202,6 +236,8 @@ def reviewed_inputs(row):
     events = row.get("events") or []
     decisions = vote.get("decisions") or {}
     result = {}
+    if visit := _accepted_visit(row, vote):
+        result["accepted_visit"] = visit
     if any(
         e.get("kind") == "introduction"
         and e.get("subject") == "self"
