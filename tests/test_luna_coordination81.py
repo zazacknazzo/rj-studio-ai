@@ -159,3 +159,10 @@ def test_matching_search_goes_straight_to_the_required_audit():
         json.dumps(dict(LOOK, agenda={"op": "slots", "subject": "self"}))
     )
     assert free_coordination.check_wire(raw, goal, {"visits": [{}]}, []) is None
+
+
+@pytest.mark.parametrize("limit", [dict(departure="11:30"), dict(condition="se couber")])
+def test_constrained_search_keeps_the_operation_vote_but_skips_optional_rereading(limit):
+    job = dict(op="slots", subject="self", visit="v", **limit)
+    raw, goal = free_coordination.unpack(json.dumps(dict(LOOK, goal="reschedule", agenda=job)))
+    assert free_coordination.check_wire(raw, goal, {"visits": [{}]}, []) is None

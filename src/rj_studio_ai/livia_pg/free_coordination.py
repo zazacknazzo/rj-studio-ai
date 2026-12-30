@@ -105,9 +105,13 @@ def check_wire(raw, goal, agenda, turns):
         return None
     # Checking the details of a current, delivered choice needs no new
     # round of planning. The actual plan and answer still get audited.
+    if action == "slots" and (
+        goal == "availability" or job.get("departure") or job.get("condition")
+    ):
+        # A constrained search tests feasibility, never executes the move.
+        # Leave the actual consent decision to the mandatory operation audit.
+        return None
     if goal == "availability":
-        if action == "slots":
-            return None
         if (
             not job
             and not agenda.get("visits")
