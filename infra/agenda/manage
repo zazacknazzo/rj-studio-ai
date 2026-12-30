@@ -332,8 +332,13 @@ case "${1:-}" in
     if [[ $1 == status ]]; then
       echo 'Serviço, acesso anônimo, disco, certificado e cópia recente conferidos.'
       if [[ -e "$freeze" ]]; then echo 'Agenda congelada.'; fi
-      exit 0
     fi
+    if [[ $data == linked ]]; then
+      # A healthy dashboard is not proof of a working chat after restart.
+      # Never restart or activate the channel on the basis of this signal.
+      dc exec -T agenda python -m rj_studio_ai.livia_pg.linked_online --channel-status
+    fi
+    if [[ $1 == status ]]; then exit 0; fi
     [[ ${PING:?} =~ ^https://hc-ping.com/[A-Za-z0-9_-]+$ ]]
     code=$(printf 'url = "%s"\n' "$PING" | curl -qfs --max-time 8 -K - -o /dev/null -w '%{http_code}')
     [[ $code == 200 ]]

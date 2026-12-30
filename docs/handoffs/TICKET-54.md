@@ -1,5 +1,19 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D88c · Sinalização do canal e retomada segura
+
+Sobre 6d64ce9. O estado privado considera a entrada geral do piloto.
+O monitor da instalação vinculada separa a saúde do painel da autorização
+local e retém o sinal de sucesso durante uma pausa. Após reiniciar, conferir
+e pausar a autoridade antes da retomada. A simulação com autoridade ainda
+ativa recusou a retomada direta, aceitou pausa e retomada autenticadas e
+não reenviou a mensagem. Passaram esse teste e dez casos de migração de
+público e compatibilidade. Para reproduzir no ambiente descartável da D88
+trocar os caminhos do comando por `tests/test_pg_pilot.py::test_migrate_in_place
+tests/test_ycloud_commercial.py tests/test_luna87_online.py`. Conferir a CI
+e seguir o [procedimento](../operations/infra87.md). Sem tráfego comercial,
+nova compra ou alteração em produção. Aguardando escolha de hospedagem.
+
 ## D88b · Operação local da instalação integrada
 
 Sobre 347d8f9. A revisão anterior passou no ensaio Linux com cofre S3

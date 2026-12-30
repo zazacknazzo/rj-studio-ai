@@ -114,6 +114,8 @@ def test_online_reception_operates_on_the_exact_signed_channel(
 def test_combined_server_boots_paused_and_serves_only_the_signed_ingress(
     salon, sessions, offer, fresh, tmp_path, monkeypatch
 ):
+    from types import SimpleNamespace
+
     from rj_studio_ai.livia_pg import gateway
 
     key = salon.state.store.pg.desk.company_key
@@ -123,7 +125,9 @@ def test_combined_server_boots_paused_and_serves_only_the_signed_ingress(
         installation_id=salon.state.store.settings.installation_id,
     )
     operator = {"Authorization": salon.ops.headers["authorization"]}
-    assert salon.ops.post("/ops/pause").status_code == 200
+    # Local shutdown cannot assume that the independent authority paused too.
+    assert salon.state.store.witness.command("status")["active"]
+    salon.state.journal.change("pause")
     for obj in (salon.state.store, salon.state.journal, salon.state.lease):
         obj.close()
     pump = salon.ui.state.pumps[key]
@@ -147,13 +151,34 @@ def test_combined_server_boots_paused_and_serves_only_the_signed_ingress(
             "GET", "/ready", headers=operator
         ) as denied:
             assert denied.status_code == 404
+
+        class Local:
+            def __init__(self, host, port, timeout):
+                assert (host, port, timeout) == ("127.0.0.1", 4186, 6)
+
+            def request(self, method, path, *, headers):
+                assert (method, path, headers) == ("GET", "/ready", operator)
+                self.response = private.get(path, headers=headers)
+
+            def getresponse(self):
+                return SimpleNamespace(status=self.response.status_code, read=self.response.read)
+
+            def close(self):
+                self.response.close()
+
+        monkeypatch.setattr("http.client.HTTPConnection", Local)
         assert private.get("/ready").status_code == 401
         assert private.get("/ready", headers=operator).json()["paused"]
         assert (
             private.post("/ops/activate", headers=dict(operator, Origin=ORIGIN)).status_code == 404
         )
+        with pytest.raises(SystemExit, match="pausado"):
+            linked_online.check_channel(tmp_path, config)
+        assert private.post("/ops/activate", headers=operator).status_code == 409
+        assert private.post("/ops/pause", headers=operator).status_code == 200
         assert private.post("/ops/activate", headers=operator).status_code == 200
         assert not private.get("/ready", headers=operator).json()["paused"]
+        linked_online.check_channel(tmp_path, config)
         assert private.post("/ops/pause", headers=operator).status_code == 200
         hook = "/webhooks/ycloud"
         assert c.post(hook, json={}, headers={"Host": "wrong.test"}).status_code == 403

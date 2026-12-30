@@ -182,6 +182,18 @@ O e-mail da administração deve ser diferente do da gerência do canal.
   novamente. O congelamento impede ativação. A inicialização exige canal em
   pausa sem continuidade habilitada. Se o estado impedir o reinício, mantenha
   a instalação isolada e siga a recuperação do canal. Não edite o diário.
+- Em um reinício, a pausa local pode coexistir com a autorização externa
+  ainda ativa. Primeiro assegure que o emissor antigo esteja isolado. Com o
+  operador autorizado, use `POST /ops/pause` mesmo que a pausa local já
+  conste. Confira se a autoridade está inativa, o público no `/ready` (lista
+  ou entrada geral), os recibos e os saldos. Se houver divergência, reconcilie
+  antes de ativar. Uma recusa 409 exige conferência. Nunca tente ativar em laço.
+- Na instalação integrada, `./manage status` separa a saúde HTTPS do painel
+  do estado do canal local. O monitor retém o sinal de sucesso se o canal
+  estiver pausado, bloqueado ou com entrega incerta. Mesmo uma pausa planejada
+  interrompe esse sinal. Avise os responsáveis na manutenção. A sonda não
+  testa a entrega externa nem consome uma geração. Confirme separadamente
+  a rota do provedor, a autoridade e uma jornada no destino aprovado.
 - O ensaio Linux da revisão 347d8f9 confirmou restauração dos três bancos e
   do diário em pausa com cofre S3 simulado. No servidor escolhido, repetir
   com armazenamento externo e medir o tempo até a conferência da equipe.

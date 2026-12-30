@@ -166,6 +166,42 @@ def runtime(profile_root, channels, access, config, *, initialize=False):
     return application
 
 
+def check_channel(root, config):
+    """Report local dispatch separately. No provider calls, redirects or proxy."""
+    import json
+    from http.client import HTTPConnection
+
+    from . import pilot
+
+    settings = gateway._settings(root / "channels" / config.company_key)
+    if not gateway._valid(settings) or settings.installation_id != config.installation_id:
+        raise ValueError("Canal divergente.")
+    connection = HTTPConnection("127.0.0.1", 4186, timeout=6)
+    try:
+        auth = {"Authorization": "Bearer " + settings.waha_operator_token}
+        connection.request("GET", "/ready", headers=auth)
+        response = connection.getresponse()
+        if response.status != 200:
+            raise ValueError("Estado indisponível.")
+        report = json.loads(response.read())
+    finally:
+        connection.close()
+    general = pilot.general(settings)
+    if report["audience"] != ("customer_initiated" if general else "allowlist"):
+        raise ValueError("Público divergente.")
+    print("Público configurado para entrada geral." if general else "Público limitado à lista.")
+    if (
+        report["paused"] is not False
+        or report["egress"] is not True
+        or report["operational_failure"]
+        or report["uncertain_deliveries"]
+        or not report["openai_configured"]
+        or not report["continuous_policy_ready"]
+    ):
+        raise SystemExit("Atendimento pausado ou bloqueado. Confira o canal antes de retomar.")
+    print("Atendimento habilitado localmente. A entrega externa exige verificação própria.")
+
+
 def main(argv=None):
     import argparse
     import os
@@ -180,6 +216,7 @@ def main(argv=None):
     actions.add_argument("--init-access", action="store_true")
     actions.add_argument("--serve", action="store_true")
     actions.add_argument("--recover-factor", action="store_true")
+    actions.add_argument("--channel-status", action="store_true")
     args = parser.parse_args(argv)
     os.umask(0o077)
     root = ROOT / "linked"
@@ -188,6 +225,11 @@ def main(argv=None):
     config = LinkedConfig.read(Path(os.environ["LIVIA_ONLINE_CONFIG"]))
     if config.origin != "https://" + os.environ["AGENDA_DOMAIN"]:
         raise ValueError("Origem da equipe divergente.")
+    if args.channel_status:
+        try:
+            return check_channel(root, config)
+        except Exception:
+            raise SystemExit("Não foi possível conferir o canal local.") from None
     application = runtime(
         root / "profile", root / "channels", root / "access", config, initialize=args.init_access
     )
