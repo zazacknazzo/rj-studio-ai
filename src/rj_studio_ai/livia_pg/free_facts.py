@@ -224,6 +224,16 @@ def present(facts, previous):
         data["reading"]["events"] = [
             {k: v for k, v in event.items() if v is not None} for event in reading["events"]
         ]
+    if result.get("kind") == "list" and "visits" in result:
+        visits = result["visits"]
+        result["visit_count"] = len(visits)
+        if visits and all(
+            v.get("day") and v.get("stages") and v["stages"][0].get("at") and v.get("id")
+            for v in visits
+        ):
+            result["chronological_ids"] = [
+                v["id"] for v in sorted(visits, key=lambda v: (v["day"], v["stages"][0]["at"]))
+            ]
     if result.get("kind") == "options":
         data["search"] = dict(
             exact_start=result.get("requested_start"),

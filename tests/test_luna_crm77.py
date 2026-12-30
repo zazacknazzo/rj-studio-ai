@@ -254,3 +254,128 @@ def test_condition_on_the_visit_does_not_block_the_reviewed_quote(box):
         assert set(crm_leads.bind_quote(db, box.inbound, row)["leads"]) == {"cut", "nail"}
     assert all(v["stage"] == "interest" and v["cents"] is None for v in box.active().values())
     assert not box.callbacks()
+
+
+def search_veto(row, *, slots):
+    row["audit"].update(
+        approved=False, coherent=False, suspend=False, references=["customer", "agenda"]
+    )
+    job = dict(op="slots", subject="self") if slots else None
+    row.update(
+        decision("options" if slots else "conversation", job),
+        plan_veto="Divergência na consulta",
+        effects_denied=True,
+        can_answer_without_action=True,
+        reply_review=dict(approved=True),
+    )
+    row["reading"]["events"] = row["events"]
+    return row
+
+
+def test_veto_must_still_protect_contact_and_privacy():
+    db = SimpleNamespace(execute=lambda *_: SimpleNamespace(fetchone=lambda: None))
+
+    def neutral(*events, prior=None, vote=None, **changes):
+        row = search_veto(
+            dict(
+                status="approved",
+                events=[e.model_dump() for e in events],
+                audit=dict(authorized=True, contact=True),
+            ),
+            slots=True,
+        )
+        row.update(changes)
+        return crm52._search_only_veto(
+            db,
+            prior or batch(),
+            row,
+            events,
+            row["audit"] | (vote or {}),
+            row["evidence"]["agenda_proof"],
+            SERVICES,
+        )
+
+    query = event("query", "hair")
+    assert neutral(query)
+    for kind in (
+        "callback",
+        "refuse",
+        "withdraw",
+        "revoke",
+        "uncertain",
+        "decline",
+        "field",
+        "interest",
+    ):
+        assert not neutral(query, event(kind, "cut"))
+    for changes in (dict(subject="other"), dict(subject="unknown"), dict(condition="se puder")):
+        assert not neutral(query.model_copy(update=changes))
+    for denial in (
+        dict(contact=False),
+        dict(suspend=True),
+        dict(authorized=False),
+        dict(claims=[dict(category="privacy")]),
+    ):
+        assert not neutral(query, vote=denial)
+    assert not neutral(query, status="review")
+    assert not neutral(query, reply_review=dict(approved=False))
+    assert not neutral(query, prior=batch(generic=dict(due="2031-03-06")))
+    callback = batch()
+    callback.current["hair"] = dict(stage="requested")
+    assert not neutral(query, prior=callback)
+    db.execute = lambda *_: SimpleNamespace(fetchone=lambda: (1,))
+    assert not neutral(query)
+
+
+@PG
+def test_denied_search_does_not_change_an_idle_card_and_never_unblocks_a_return(box):
+    box.turn("Quero saber mais", change("interest", "cut"), change("interest", "hair"))
+    before = box.active()
+    for events in ([], [change("query", "cut")]):
+        row = search_veto(box.receive("Dá pra chegar nesse horário?", *events), slots=bool(events))
+        box.apply()
+        assert not row["crm"]["hold"] and not row["crm"]["blocked"]
+        assert box.active() == before and not box.callbacks()
+    box.turn("Não me chame sobre o corte", change("refuse", "cut"))
+    row = search_veto(box.receive("E às 11h?", change("query", "hair")), slots=True)
+    box.apply()
+    assert row["crm"]["blocked"] == ["cut"] and not row["crm"]["hold"]
+    due = (date.today() + timedelta(days=3)).isoformat()
+    box.turn("Pode me chamar sobre o outro", change("callback", "hair", when=due))
+    assert box.callbacks() == [due]
+    row = search_veto(box.receive("E o horário?", change("query", "cut")), slots=True)
+    box.apply()
+    assert "hair" in row["crm"]["hold"] and not box.callbacks()
+    assert box.active()["hair"]["stage"] == "requested"
+
+
+@PG
+def test_held_correction_does_not_write_a_new_service(box):
+    box.turn("Tem pedicure?", change("query", "nail"))
+    before = box.active()
+    row = box.receive(
+        "Mudei de ideia, quero corte", change("withdraw", "nail"), change("replace", "cut")
+    )
+    row.update(status="review", reply_review=dict(approved=False))
+    assert box.apply()["status"] == "review"
+    assert box.active() == before
+
+
+def test_closed_interests_respect_an_active_sibling_outside_the_projection(monkeypatch):
+    from rj_studio_ai.livia_pg import crm
+
+    monkeypatch.setattr(crm, "context", lambda *_: {"fields": []})
+    monkeypatch.setattr(crm, "fields", lambda *_: [])
+    monkeypatch.setattr(crm, "overrides", lambda *_: set())
+    db = SimpleNamespace(execute=lambda *_: [])
+    withdrawn = ["hair", "hair:short", "nail"]
+    customer = batch(blocked=[*withdrawn, "cut"], withdrawn=withdrawn)
+    customer.current = {
+        f"item{i}": dict(stage="interest", at=i, automatic=True) for i in range(1, 25)
+    }
+    customer.current["hair:long"] = dict(stage="quoted", at=0, automatic=False)
+    facts = crm52._context(db, customer)
+    assert len(facts["interests"]) == 24
+    assert not any(v["service"] == "hair:long" for v in facts["interests"])
+    assert facts["closed_interests"] == ["nail"]
+    assert facts["blocked"] == [*withdrawn, "cut"]

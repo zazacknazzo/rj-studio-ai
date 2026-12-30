@@ -398,6 +398,62 @@ def _commercial_events(db, batch, row, events):
     ]
 
 
+def _search_only_veto(db, batch, row, events, vote, proof, services):
+    """An operational disagreement about a search grants no contact decision."""
+    reading = row.get("reading") or {}
+    job = reading.get("agenda")
+    if not (
+        row["status"] == "approved"
+        and row.get("effects_denied") is True
+        and row.get("plan_veto")
+        and row.get("can_answer_without_action") is True
+        and (row.get("reply_review") or {}).get("approved") is True
+        and vote.get("approved") is False
+        and vote.get("authorized") is True
+        and vote.get("contact") is True
+        and vote.get("suspend") is False
+        and not vote.get("decisions")
+        and {"customer", "agenda"} <= set(vote.get("references") or ())
+        and not vote.get("claims")
+        and vote.get("identity_confirmed") is not False
+        and not (proof.get("saved") or proof.get("completed"))
+        and (
+            (job is None and proof.get("kind") == "conversation")
+            or (
+                job
+                and job.get("op") == "slots"
+                and job.get("subject") == "self"
+                and proof.get("kind") == "options"
+            )
+        )
+        and reading.get("events") == row["events"]
+        and not any(
+            row.get(k)
+            for k in ("field_updates", "callback_plan", "cancel_return_review", "handoff")
+        )
+        and all(
+            e.kind == "query"
+            and e.subject == "self"
+            and e.service in services
+            and e.condition is None
+            and e.quote == batch.body
+            for e in events
+        )
+    ):
+        return False
+    # A pending or scheduled return still goes through the protective hold.
+    if any(batch.prior.get(k) for k in ("pending", "generic", "callback_record")) or any(
+        item.get("stage") not in {"interest", "quoted"} or item.get("action") or item.get("due")
+        for item in batch.current.values()
+    ):
+        return False
+    return not db.execute(
+        """SELECT 1 FROM care_tasks WHERE body->>'customer'=? AND body->>'kind'='return'
+        AND body->>'status'='open' LIMIT 1""",
+        (batch.customer,),
+    ).fetchone()
+
+
 def _protective_withdrawal(row, batch, events, vote, services):
     """A held reply may not defeat a separately verified stop and withdrawal."""
     if (
@@ -1277,19 +1333,34 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
                 (proof["saved"]["id"], batch.customer),
             )
         }
-    commercial = _commercial_events(db, batch, row, events)
-    outcome = _commercial(
-        db,
-        batch,
-        services,
-        commercial,
-        approved=approved,
-        contact=contact,
-        booked=booked,
-        review_returns=review_returns,
-        protective_withdrawal=complete
-        and _protective_withdrawal(row, batch, events, vote, services),
-    )
+    if (
+        not approved
+        and complete
+        and _search_only_veto(db, batch, row, events, vote, proof, services)
+    ):
+        # Preserve restrictions exactly. Never make a denied plan eligible to
+        # change the card, revive an opportunity or approve a callback.
+        outcome = dict(
+            hold=batch.prior.get("hold", []),
+            blocked=batch.prior.get("blocked", []),
+            withdrawn=sorted(_withdrawn(batch.prior)),
+            generic=None,
+            events=[],
+        )
+    else:
+        commercial = _commercial_events(db, batch, row, events)
+        outcome = _commercial(
+            db,
+            batch,
+            services,
+            commercial,
+            approved=approved,
+            contact=contact,
+            booked=booked,
+            review_returns=review_returns,
+            protective_withdrawal=complete
+            and _protective_withdrawal(row, batch, events, vote, services),
+        )
     if proof.get("completed") == "cancel" and proof.get("cancelled") and proof.get("saved"):
         outcome["cancelled_visit"] = proof["saved"]["id"]
     if complete and row["status"] == "review" and row.get("internal_question"):
@@ -1425,6 +1496,16 @@ def _context(db, batch):
     for key in ("blocked", "hold"):
         if batch.prior.get(key):
             context[key] = batch.prior[key]
+    # A contact restriction alone is not a withdrawal. Check every active
+    # variant, even if it falls outside the 24 most recent visible leads.
+    active_families = {k.partition(":")[0] for k in batch.current}
+    closed = {
+        k
+        for k in _withdrawn(batch.prior).intersection(context.get("blocked", ()))
+        if k.partition(":")[0] not in active_families
+    }
+    if closed:
+        context["closed_interests"] = sorted(closed)
     if generic := batch.prior.get("generic"):
         context["generic"] = dict(at=generic["at"], due=generic["due"])
         if not (context.get("hold") or context.get("blocked")) and (

@@ -109,3 +109,31 @@ def inconsistent_acceptance(raw):
             for e in (plan.get("events") or [])
         )
     )
+
+
+def current_events(events, job, care):
+    """Ignore only a redundant closure outside the booking. Retain the full journal."""
+    if job.op != "book" or job.subject != "self" or not job.offer or not job.services:
+        return events
+    if not all(
+        e.subject == "self"
+        and e.kind in {"withdraw", "choose", "query", "interest"}
+        and e.service
+        and e.condition is None
+        and not e.field
+        and not e.value
+        for e in events
+    ):
+        return events
+    closed = set(care.get("closed_interests", ())) & set(care.get("blocked", ()))
+    active = {x["service"] for x in care.get("interests", ())}
+    keep = {*job.services, *active, *(e.service for e in events if e.kind != "withdraw")}
+    protected = {s.partition(":")[0] for s in keep}
+    return [
+        e
+        for e in events
+        if e.kind != "withdraw"
+        or e.service not in closed
+        or e.service.partition(":")[0] in protected
+        or e.when
+    ]

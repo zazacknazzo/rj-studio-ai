@@ -3458,8 +3458,21 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         row["timeline"] = context["timeline"]
         row["truncated"] = context.get("history_incomplete", False)
         try:
-            raw = ask("generation", "reading52", schema, guide, private, turns)
-            if reply_protocol and _visit_reply(private) and free_plan.inconsistent_acceptance(raw):
+            try:
+                raw = ask("generation", "reading52", schema, guide, private, turns)
+            except GenerationFailure as initial:
+                # Retry only a metered, definitively truncated first reading.
+                # No draft, vote or effect exists yet. Admission and cost apply again.
+                if not reply_protocol or not _output_exhausted(initial):
+                    raise
+                row["plan_truncated"] = True
+                raw = ask("generation", "reading52", schema, guide, private, turns)
+            if (
+                reply_protocol
+                and not row.get("plan_truncated")
+                and _visit_reply(private)
+                and free_plan.inconsistent_acceptance(raw)
+            ):
                 # A request to write paired with "other" cannot establish authority.
                 # Let the first Luna resolve its own incomplete classification once,
                 # before any tool or authorization. Never turn a refusal into a retry.
@@ -3622,6 +3635,11 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                 row["cancel_return_review"] = review
             row["events"] = [e.model_dump() for e in plan.events]
         if reply_protocol:
+            if job and job.op == "book":
+                plan.events = free_plan.current_events(
+                    plan.events, job, context.get("care_context") or {}
+                )
+                row["events"] = [e.model_dump() for e in plan.events]
             crm52.bind_move_context(row, context.get("agenda") or {})
         write = job and (job.op in agenda52.WRITES or review_check)
         if any(e.kind == "handoff" for e in plan.events):

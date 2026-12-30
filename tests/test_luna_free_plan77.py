@@ -142,3 +142,132 @@ def test_only_the_reviewed_question_can_carry_status(proposed):
     schema = wires[1]["text"]["format"]["schema"]
     assert "status_option" in schema["required"]
     assert data(wires[1])["proposal"] == draft
+
+
+@pytest.mark.parametrize("closed,allowed", [(True, True), (False, True), (True, False)])
+def test_already_closed_service_does_not_own_an_independent_booking(closed, allowed):
+    from test_luna_identity54 import action
+    from test_luna_review52 import FACTS
+    from test_luna_two_visits67 import ACCEPT, Desk
+
+    desk = Desk()
+    care = dict(blocked=["iris"], closed_interests=["iris"] if closed else [])
+    plan = PLAN | dict(agenda=action(), events=[event("withdraw", "iris"), event("choose", "verb")])
+    decision = vote(
+        "customer",
+        "agenda",
+        action_allowed="book" if allowed else "only_consult",
+        can_answer_without_action=False,
+        decisions={} if closed else {"e0": "selection_only"},
+    )
+    row, calls = run(
+        plan,
+        decision,
+        tools=desk,
+        message=ACCEPT,
+        facts=dict(FACTS, care_context=care),
+        repair=answer("Tudo certo!"),
+        again=OK | dict(reported="book"),
+    )
+    assert row["reading"]["events"][0]["kind"] == "withdraw"
+    assert [x["kind"] for x in data(calls["audit"])["reading"]["events"]] == (
+        ["choose"] if closed else ["withdraw", "choose"]
+    )
+    assert desk.calls == ([("book", True)] if allowed and closed else []), row
+    assert care["blocked"] == ["iris"]
+
+
+@pytest.mark.parametrize(
+    "protected", ["variant", "active", "refuse", "different", "condition", "same"]
+)
+def test_current_or_conflicting_restrictions_remain_in_review(protected):
+    job = SimpleNamespace(
+        op="book",
+        subject="self",
+        offer="existing",
+        services=[
+            "iris:1" if protected == "variant" else "iris" if protected == "same" else "verb"
+        ],
+    )
+    change = event("refuse" if protected == "refuse" else "withdraw", "iris")
+    if protected == "different":
+        change["subject"] = "other"
+    if protected == "condition":
+        change["condition"] = "x"
+    care = dict(
+        blocked=["iris"],
+        closed_interests=["iris"],
+        interests=[dict(service="iris")] if protected == "active" else [],
+    )
+    events = [SimpleNamespace(**change)]
+    assert free_plan.current_events(events, job, care) == events
+
+
+def test_upcoming_list_keeps_source_ids_and_sort_order_separate_from_vacancies():
+    from rj_studio_ai.livia_pg import free_facts
+
+    visits = [
+        dict(id=k, day=d, stages=[dict(at=h)])
+        for k, d, h in [
+            ("last", "2031-03-13", "09:15"),
+            ("later", "2031-03-12", "15:00"),
+            ("first", "2031-03-12", "10:00"),
+        ]
+    ]
+    data = free_facts.present(dict(result=dict(kind="list", visits=visits)), None)
+    assert data["result"]["chronological_ids"] == ["first", "later", "last"]
+    assert data["result"]["visit_count"] == 3
+    assert visits[0]["id"] == "last" and "weekday_name" not in visits[0]
+    empty = free_facts.present(dict(result=dict(kind="list", visits=[])), None)
+    assert empty["result"]["visit_count"] == 0 and "search" not in empty
+    unknown = free_facts.present(dict(result=dict(kind="list")), None)
+    assert "visit_count" not in unknown["result"]
+
+
+@pytest.mark.parametrize("case", ["complete", "twice", "unknown", "changed", "veto"])
+def test_settled_plan_length_limit_happens_before_any_effect(case):
+    from test_luna_exhaustion62 import stopped
+    from test_luna_review52 import FACTS
+
+    from rj_studio_ai.generation import GenerationFailure
+    from rj_studio_ai.livia_pg import luna
+
+    attempts = []
+
+    def call(stage, wire):
+        attempts.append(stage)
+        if len(attempts) == 1:
+            if case == "unknown":
+                raise GenerationFailure("provider_incomplete")
+            raise stopped()
+        if stage == "generation" and case == "twice":
+            raise stopped()
+        if stage == "audit" and case == "veto":
+            raise stopped()
+        outputs = dict(
+            generation=PLAN, audit=vote("customer"), correction=answer("Oi!"), reaudit=OK
+        )
+        return json.dumps(outputs[stage]), None
+
+    row = luna.run_turn(
+        company="ficticia",
+        version="5",
+        facts=FACTS,
+        message="Oi!",
+        history=[],
+        timestamps=[],
+        voice={},
+        call=call,
+        current=lambda: case != "changed" or not attempts,
+    )
+    assert attempts == ["generation"] * (1 if case in ("unknown", "changed") else 2) + (
+        ["audit", "correction", "reaudit"]
+        if case == "complete"
+        else ["audit"]
+        if case == "veto"
+        else []
+    )
+    assert bool(row.get("final")) == (case == "complete")
+    assert not row.get("appointment")
+    if case == "complete":
+        assert row["plan_truncated"] and row["final"] == "Oi!" and len(row["stages"]) == 5
