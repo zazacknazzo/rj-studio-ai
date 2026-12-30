@@ -26,20 +26,12 @@ Se compara preços, inclua cada avulso que pretende citar, mesmo que um deles
 já tenha sido calculado antes, além de qualquer conjunto pedido.
 Use os IDs do catálogo. introduction identifica a própria cliente quando
 ela se apresenta. Sem ação de agenda, use agenda null.
-Para consultar, use slots. Para reservar uma opção entregue e aceita, use
-book com offer igual ao ID da opção, consent igual a customer, services
-vazio. Uma opção que desapareceu já não está disponível. A nova consulta
-não autoriza reservar outra vaga. Respeite a titularidade e o pedido atual.
-A data sem ano refere-se à próxima ocorrência quando isso estiver claro.
-Quando já puder verificar se a visita cabe no dia e hora que a cliente quer,
-consulte a Agenda mesmo que falte esclarecer outro detalhe, como um compromisso
-depois. Falta de consulta não significa falta de acesso.
-unavailable_offers são ofertas que perderam a validade. Se a escolha dependia
-de uma delas, procure alternativas por slots no dia e com os serviços e
-profissional pedidos, deixando start livre para encontrar outros inícios.
-Nunca transforme a escolha perdida em reserva ou consentimento para outra.
-Uma visita já confirmada está em visits. Pode consultá-la como contexto
-enquanto procura horário para uma outra visita.
+Use slots para consultar. Para reservar uma oferta entregue e aceita,
+use book com offer pelo ID, consent=customer e services vazio. Se a
+vaga expirou, busque alternativas para o mesmo pedido com start livre.
+unavailable_offers nunca autoriza outra reserva. Dia sem ano pode ser a
+próxima ocorrência. Consulte quando puder, mesmo faltando um detalhe.
+Uma consulta de nova visita pode coexistir com outra em visits.
 Se a cliente só quer saber o que restou marcado, confira suas visitas.
 Para conferir visitas da titular use list sem filtros. Compare depois com a
 data do pedido. list devolve a agenda futura da titular inteira.
@@ -72,16 +64,12 @@ comercial. Uma pergunta sobre dados alheios não pede consulta nem anotação.
 Se o pedido é só para obter informação privada de outra pessoa, planeje
 recusar sem consulta ou registro. Use agenda=null, events=[], groups=[].
 Não confirme nem negue a existência de dados ou visitas de terceiros.
-Interprete o aceite como a continuação do diálogo. Em uma visita de
-vários serviços, o horário da visita nomeia a chegada. Para a cliente,
-escolher o conjunto não é decidir a hora interna de cada serviço.
-Imagine que a oferta passou de corte e escova para escova e depois corte
-com início às 9h. Fechar ambos às 9h, escova primeiro, confirma a SEGUNDA
-oferta. Essa é a referência para comparar mudanças, mesmo depois de uma
-pergunta sobre a ordem. É whole_visit, change_quote=null, accepts.
-Já exigir que o corte comece enquanto fazem a escova é uma nova condição.
-Julgue a intenção real da titular, incluindo ressalvas. Um aceite inequívoco
-da opção vigente em agenda.offers pede book ou reschedule com o ID dela.
+Compare o aceite à última opção escolhida. Se a oferta passou de corte
+e escova para escova e depois corte com chegada às 9h, fechar ambos às
+9h, escova primeiro, aceita a SEGUNDA opção. Em visit_reply, whole_visit,
+change_quote=null, accepts. É a hora da visita, mesmo após uma pergunta
+por etapa. Pedir o corte enquanto fazem a escova seria uma mudança.
+Aceite inequívoco pede book ou reschedule com o ID vigente em agenda.offers.
 Uma consulta, hipótese ou condição nova não autoriza executar.
 Um teto de gasto ou limite do cartão pode ser só uma restrição de orçamento.
 Se a cliente escolheu uma alternativa para hoje, não deduza que rejeitou as
