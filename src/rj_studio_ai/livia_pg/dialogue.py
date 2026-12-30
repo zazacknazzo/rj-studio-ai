@@ -3851,7 +3851,11 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
             review_raw = ask(stage, "audit52", Verdict, audit_guide, audit_data)
             if reply_protocol:
                 review_raw = reply_protocol.decision(
-                    review_raw, row, job, required=isinstance(tools, Calendar) and bool(write)
+                    review_raw,
+                    row,
+                    job,
+                    message=message,
+                    required=isinstance(tools, Calendar) and bool(write),
                 )
             vote, used = _check(
                 review_raw,

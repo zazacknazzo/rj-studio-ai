@@ -55,7 +55,9 @@ def test_read_only_explanation_never_executes_an_action():
 @pytest.mark.parametrize("action_allowed", [None, "reschedule", "unclear", "only_consult"])
 def test_missing_or_inconsistent_authority_denies_write(action_allowed):
     raw = json.dumps(vote("customer", action_allowed=action_allowed))
-    checked = free_reply.decision(raw, {}, SimpleNamespace(op="book"), required=True)
+    checked = free_reply.decision(
+        raw, {}, SimpleNamespace(op="book"), message=ACCEPT, required=True
+    )
     assert json.loads(checked)["authorized"] is False
 
 
@@ -99,12 +101,35 @@ def test_prepared_receipt_matches_only_the_same_visit():
 
 @pytest.mark.parametrize(
     "change",
-    [dict(offer=None), dict(consent=None), dict(condition="if"), dict(subject="other"), {}],
+    [
+        dict(offer=None),
+        dict(consent=None),
+        dict(consent="customer"),
+        dict(consent="outra"),
+        dict(condition="if"),
+        dict(subject="other"),
+        {},
+    ],
 )
 def test_operation_selector_does_not_supply_authority(change):
     job = SimpleNamespace(
-        **(dict(op="book", offer="id", consent="customer", subject="self", condition=None) | change)
+        **(dict(op="book", offer="id", consent=ACCEPT, subject="self", condition=None) | change)
     )
     raw = json.dumps(vote("customer", action_allowed="book"))
-    checked = free_reply.decision(raw, {}, job, required=True)
+    checked = free_reply.decision(raw, {}, job, message=ACCEPT, required=True)
     assert json.loads(checked)["authorized"] is (not change)
+
+
+def test_second_luna_checks_authority_after_the_message_reference_is_bound():
+    desk = Desk()
+    row, _ = run(
+        PLAN | dict(agenda=action()),
+        vote("customer", "agenda", action_allowed="book", can_answer_without_action=False),
+        tools=desk,
+        message=ACCEPT,
+        repair=answer("Tudo certo!"),
+        again=OK | dict(reported="book"),
+    )
+    assert desk.calls == [("book", True)], row
+    assert row["final"] == "Tudo certo!"
+    assert row["audit"]["authorized"]

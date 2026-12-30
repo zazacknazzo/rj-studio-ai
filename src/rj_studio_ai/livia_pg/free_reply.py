@@ -207,7 +207,7 @@ e issue null. Justifique cada veto em issue mesmo quando a ação é ambígua.""
     return payload
 
 
-def decision(raw, row, job, *, required=False):
+def decision(raw, row, job, *, message, required=False):
     """An authorization for a different operation never enables the proposed one."""
     record = json.loads(raw)
     if "can_answer_without_action" in record:
@@ -219,7 +219,10 @@ def decision(raw, row, job, *, required=False):
             not job
             or action != job.op
             or not job.offer
-            or job.consent != "customer"
+            # The reference to the current speaker has already been resolved
+            # by the same expansion used by Agenda. Check the complete inbound.
+            or not message
+            or job.consent != message
             or job.subject != "self"
             or job.condition is not None
         ):
