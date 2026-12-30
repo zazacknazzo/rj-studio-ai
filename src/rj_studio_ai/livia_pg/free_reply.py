@@ -42,8 +42,9 @@ se pedir algo diferente, como atendimento simultâneo. Respeite ressalvas.
 Execute o aceite pelo ID vigente em offer com book ou reschedule,
 consent=customer e services vazio. Se a vaga expirou, busque alternativas
 para o mesmo pedido com start livre.
-unavailable_offers nunca autoriza outra reserva. Dia sem ano pode ser a
-próxima ocorrência. Consulte quando puder, mesmo faltando um detalhe.
+unavailable_offers nunca autoriza outra reserva. Ao mudar só a hora,
+mantenha a data em discussão, mesmo se a cliente usar o dia da semana
+para retomá-la. Consulte quando puder, mesmo faltando um detalhe.
 Uma consulta de nova visita pode coexistir com outra em visits.
 Para saber o que a titular tem marcado, inclusive se ficou algo em outra
 data após escolher entre duas, confira suas visitas. Só procure vagas se
@@ -112,8 +113,10 @@ O resultado da leitura é evidência atual mesmo que outro efeito tenha sido
 negado. owner_visit_state_now diz o que há na ficha da própria titular.
 Uma oferta rechecked_now=exact_composition foi verificada de novo. Se
 still_available=false, aquela composição não pode mais ser escolhida.
-Em uma busca, result.options são as vagas consultadas AGORA. A lista
-anterior não restringe as novas ofertas. Pode apresentar a vaga que
+Em uma busca, result.options são as vagas consultadas AGORA.
+Somente IDs de selectable_now cabem em shown. Se a lista está vazia,
+shown=[] mesmo quando a mensagem compara uma oferta anterior.
+A lista anterior não restringe as novas ofertas. Pode apresentar a vaga que
 acabou de consultar. Isso não significa que a visita já foi alterada.
 Se a operação não aconteceu, seja transparente sobre o que falta, sem
 inventar uma confirmação ou atribuir à cliente uma decisão que ela já tomou.
@@ -293,10 +296,11 @@ alegar que são as únicas. Para o conjunto, basta a hora da visita.
 • A saída é informação interna. Uma dúvida anterior sobre o fim não pede
 repetição da estimativa no recibo. Uma estimativa explícita de término
 responde a uma pergunta de saída, inclusive para combinar transporte.
-Confira se a conclusão e o início da resposta concordam. Prever o
-término na hora limite não prova que a cliente sairá a tempo. O início
-de um compromisso externo exige evidência própria, diferente do prazo
-para sair. Corrija garantias e inferências sem essa base.
+A previsão de término no limite permite concluir que não sobra folga.
+Essa estimativa responde à pergunta de saída. Ela não constitui garantia
+nem exige repetir as etapas ou descobrir a hora de um compromisso.
+Só atribua garantia se a mensagem de fato prometer pontualidade.
+O início de um compromisso externo exige evidência própria.
 • Ao conferir o recibo de uma sequência, alinhe a chegada com o PRIMEIRO
 início. Confira os seguintes contra a ordem e os horários da oferta aceita,
 não contra o horário de chegada. A palavra que expressa ordem não pede
@@ -519,10 +523,10 @@ def packet(name, model, instructions, facts, turns):
 
     schema = model.model_json_schema()
     fields = schema["properties"]
+    options = list(dict.fromkeys(option_ids(facts)))
     refs = [item["ref"] for item in facts.get("prices") or []]
     if "shown" in fields:
         schema["required"] = list(fields)
-        options = list(dict.fromkeys(option_ids(facts)))
         fields["shown"]["maxItems"] = len(options)
         if options:
             fields["shown"]["items"]["enum"] = options
@@ -584,6 +588,9 @@ ou duvidosa, use null. Julgue por conta própria, inclusive se shown ficou vazio
     # Neither earlier assistant messages nor the last customer message can be
     # mistaken for the candidate. The candidate always ends the evidence packet.
     frame = dict(facts)
+    if (facts.get("result") or {}).get("kind") == "options":
+        # Both roles see precisely the references the draft can carry, even none.
+        frame["selectable_now"] = options
     proposal = frame.pop("proposal", None)
     frame["dialogue"] = dict(history=turns[:-1], customer=turns[-1]["content"])
     if (frame.get("result") or {}).get("minutes_to_deadline"):

@@ -183,3 +183,25 @@ def test_both_reviews_and_author_keep_zero_minutes_and_the_actual_other_margins(
             "early": 20,
         }
     assert facts == before
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_reference_space_is_identical_even_after_an_empty_lookup(found):
+    from rj_studio_ai.livia_pg import dialogue
+
+    available = [dict(id="new")] if found else []
+    facts = dict(
+        agenda=dict(offers=[dict(id="old")]),
+        result=dict(kind="options", options=available),
+        operation_now=None,
+    )
+    turns = [dict(role="user", content="E se for de outro jeito?")]
+    author = free_reply.packet("answer52", dialogue.Answer, "", facts, turns)
+    review = free_reply.packet(
+        "audit52", free_reply.Review, "", dict(facts, proposal=answer("Vou conferir.")), turns
+    )
+    ids = ["new"] if found else []
+    assert data(author)["selectable_now"] == data(review)["selectable_now"] == ids
+    spec = author["text"]["format"]["schema"]["properties"]["shown"]
+    assert spec["items"].get("enum", []) == ids and spec["maxItems"] == len(ids)
+    assert facts["agenda"]["offers"] == [dict(id="old")]

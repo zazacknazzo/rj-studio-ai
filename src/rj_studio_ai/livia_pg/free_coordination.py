@@ -164,6 +164,12 @@ O outro Luna percebeu uma possível divergência de tarefa e considerou
 {result.goal}. Releia as mensagens originais. Essa hipótese pode estar errada
 e não autoriza nada. Planeje de novo sem supor execução anterior. Mantenha
 a titularidade, o escopo, todas as condições e eventuais recusas."""
+    if result.goal in ("book", "reschedule"):
+        wire["instructions"] += """
+Na comparação com a visita inteira, retome a chegada da opção oferecida.
+Citar o conjunto pelo horário inicial não muda a ordem nem exige que
+todas as etapas comecem juntas. Identifique se a titular realmente
+acrescentou uma exigência de simultaneidade ou só aceitou a visita."""
     if len(json.dumps(wire, ensure_ascii=False).encode()) + 1024 > 32768:
         return raw
     revised, updated = unpack(invoke("generation", wire))

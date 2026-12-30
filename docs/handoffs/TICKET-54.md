@@ -8,6 +8,9 @@ só chega à redação e à revisão quando os dois pareceres concordam e o reci
 prévia pertence à opção aceita. Entrega e gravação continuam condicionadas à
 revalidação. A simulação contextual usa até 50 s no turno, com posse de 55 s.
 Uma recusa de prazo, saldo ou posse no fechamento descarta a prévia.
+O parecer final no protocolo livre tem uma única decisão, aprovação ou objeção.
+Margens da busca e referências aceitas em shown chegam às duas etapas da
+redação. A verificação da agenda e a redação continuam separadas.
 
 Conferir resultados, falhas e custos na central de orquestração da #54 e #60.
 Não reabrir rodadas encerradas. Sem canal externo ou produção. Para retomar
