@@ -6,6 +6,7 @@ from contextvars import ContextVar
 from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
+from uuid import uuid4
 
 import psycopg
 from psycopg import sql
@@ -271,6 +272,7 @@ def current_turn(
             or journal.paused
             or journal.manual_only
             or journal.policy_revoked
+            or not store.pg.permitted()
             or journal.unresolved != reserved
             or not journal.policy_current()
             or not installation_matches(store)
@@ -344,8 +346,11 @@ def channel_turn(
 
     last = None
     desk = getattr(store.pg, "desk", None)
+    free = getattr(store.settings, "v2_reply", "legacy") == "free"
+    if free and (not desk or not desk.own_agenda or interpret.mode() != "contextual"):
+        return None, None, None
     args = inputs(snapshot, context, message, store.pg.gate.binding[0], desk=desk)
-    token = None
+    token = calendar = None
     if desk:
         with store._connect() as db:
             (mid,) = db.execute(
@@ -359,7 +364,7 @@ def channel_turn(
                 "SELECT member_id FROM waha_message_batches WHERE leader_id=?", (mid,)
             ).fetchall()
             if not all(occurrence(db, key) for (key,) in [(mid,), *batch]):
-                return None, None
+                return None, None, None
         contextual = interpret.mode() == "contextual"
         if contextual:
             from . import crm52
@@ -368,15 +373,24 @@ def channel_turn(
             token = crm52.enrich(desk, mid, args, read_only=claim is None)
             intake = bool(claim and not desk.own_agenda)
             if claim and desk.own_agenda and token:
-                args["tools"] = Calendar(
-                    desk, claim, message, lambda: eligible(False), deadline, token, store.pg.fence
+                args["tools"] = calendar = Calendar(
+                    desk,
+                    claim,
+                    message,
+                    lambda: eligible(False),
+                    deadline,
+                    token,
+                    store.pg.fence,
+                    atomic_delivery=free,
                 )
+            elif free and claim:
+                return None, None, None
         elif claim and desk.own_agenda:
             # A suggestion never receives a claim. Only a current inbound can write.
             with store.journal.lock, store.pg.fence():
                 proof = prepare(desk, claim, message, lambda: eligible(False))
             if not proof:
-                return None, None
+                return None, None, None
             if isinstance(proof, Candidate):
                 candidate = proof
 
@@ -434,13 +448,57 @@ def channel_turn(
         source="real",
         current=lambda: eligible(False),
         intake=intake,
+        free_channel=free,
     )
     if token:
         result["care_snapshot"] = token
-    return result, last
+    # The private operation is never serialized into a trace or a suggestion.
+    return result, last, calendar if calendar and calendar.pending else None
 
 
-def audited_submission(store, db, provider_id, body):
+def _cancel_stale_reply(db, inbound, delivery_id, owner):
+    """Close only this owned, unsent attempt. Keep the booking and refer it to reception."""
+    now = datetime.now(UTC).isoformat()
+    # The attempt trigger requires the claim to still be live. Both transitions
+    # and the handoff share the sealed writer transaction with the proof check.
+    row = db.execute(
+        """UPDATE delivery_attempts a SET outcome='failed', completed_at=?,
+               safe_error_code='superseded_before_submission'
+           FROM outbound_deliveries d JOIN messages m ON m.id=d.outbound_message_id
+           JOIN private_turns t ON t.inbound=m.in_reply_to_message_id
+           WHERE t.inbound=? AND t.details::jsonb->>'status'='approved'
+             AND t.details::jsonb->'evidence'->'agenda_proof'->>'kind' IS NOT NULL
+             AND d.id=? AND d.provider='ycloud' AND d.state='sending' AND d.owner_token=?
+             AND d.lease_expires_at>? AND d.attempt_count=1 AND d.status_conflict=0
+             AND d.first_submission_at IS NULL AND d.submission_started_at IS NULL
+             AND d.payload_fingerprint IS NULL AND d.provider_message_id IS NULL
+             AND d.accepted_at IS NULL AND a.outbound_delivery_id=d.id
+             AND a.owner_token=d.owner_token AND a.attempt_number=d.attempt_count
+             AND a.outcome='started' AND a.submission_started_at IS NULL
+           RETURNING m.conversation_id""",
+        (now, inbound, delivery_id, owner, now),
+    ).fetchone()
+    if not row:
+        return
+    db.execute(
+        """UPDATE outbound_deliveries SET state='cancelled', owner_token=NULL,
+           lease_expires_at=NULL, next_attempt_at=NULL, updated_at=?,
+           safe_error_code='superseded_before_submission' WHERE id=? AND owner_token=?""",
+        (now, delivery_id, owner),
+    )
+    db.execute(
+        """INSERT INTO conversation_handoffs
+           (conversation_id,active,owner_token,reason_code,activated_at,released_at)
+           VALUES (?,1,?,?,?,NULL)
+           ON CONFLICT(conversation_id) DO UPDATE SET active=1,
+           owner_token=excluded.owner_token,reason_code=excluded.reason_code,
+           activated_at=excluded.activated_at,released_at=NULL
+           WHERE conversation_handoffs.active=0""",
+        (row[0], uuid4().hex, str(HandoffReason.HUMAN_REVIEW_REQUIRED), now),
+    )
+
+
+def audited_submission(store, db, provider_id, body, *, unsent=None):
     """Fence publication and new inbound messages again after the one-shot witness I/O."""
     journal = store.journal
     if not owner_session.in_window(store, db, provider_id):
@@ -464,6 +522,13 @@ def audited_submission(store, db, provider_id, body):
     ).fetchone()
     if not row:
         return False
+    trace = json.loads(row[0])
+    if (
+        trace.get("knowledge_version") != store.pg.profile.version
+        or trace.get("status") != "approved"
+        or trace.get("digest") != sha256(body.encode()).hexdigest()
+    ):
+        return False
     desk = getattr(store.pg, "desk", None)
     if desk:
         from . import memory
@@ -471,6 +536,8 @@ def audited_submission(store, db, provider_id, body):
 
         if desk.own_agenda:
             if not current_delivery(db, row[1]):
+                if unsent is not None:
+                    _cancel_stale_reply(db, row[1], *unsent)
                 return False
         else:
             check = db.execute(
@@ -479,12 +546,7 @@ def audited_submission(store, db, provider_id, body):
             ).fetchone()
             if not check or not memory.unchanged(db, check[0]):
                 return False
-    trace = json.loads(row[0])
-    return (
-        trace.get("knowledge_version") == store.pg.profile.version
-        and trace.get("status") == "approved"
-        and trace.get("digest") == sha256(body.encode()).hexdigest()
-    )
+    return True
 
 
 class ChannelResponder(MessageResponder):
@@ -511,7 +573,7 @@ class ChannelResponder(MessageResponder):
                 return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
             return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
 
-        from .turn import booking, required
+        from .turn import booking, required, review_reason
 
         def eligible(reserved):
             return current_turn(
@@ -586,7 +648,7 @@ class ChannelResponder(MessageResponder):
         ):
             return self._hold(claim)
 
-        result, metric = channel_turn(
+        result, metric, prepared = channel_turn(
             store,
             self._generator,
             snapshot,
@@ -600,16 +662,19 @@ class ChannelResponder(MessageResponder):
         if result is None:
             return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
         self._record_metric(claim, metric, deadline)
-        with store.journal.lock, store.pg.fence():
+        # No provider I/O in this transaction. Revalidate the visit, reconcile
+        # CRM, store the receipt and enqueue the exact audited reply together.
+        with store.journal.lock, store.pg.fence(), store._connect() as db:
             if not eligible(False):
                 return supersede(result)
             if deadline.work_budget() <= 0:
                 result.update(status="timeout", final=None)
-            if desk and "events" in result:
-                from .interpret import reconcile
+            if prepared:
+                from . import agenda_delivery
 
-                with store._connect() as db:
-                    reconcile(desk, db, claim.inbound_message_id, result)
+                agenda_delivery.reconcile(prepared, db, result, interpret.reconcile)
+            elif desk and "events" in result:
+                interpret.reconcile(desk, db, claim.inbound_message_id, result)
             text = result["final"]
             if desk and text and result["status"] == "approved":
                 desk.remember(claim.inbound_message_id, result)
@@ -625,9 +690,12 @@ class ChannelResponder(MessageResponder):
                 ),
             )
             if result["status"] == "review":
-                return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
-            if not text or result["status"] != "approved" or deadline.work_budget() <= 0:
+                return self._hold(claim, review_reason(result))
+            if not text or result["status"] != "approved":
                 return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
+            if deadline.work_budget() <= 0:
+                # Rolling back the enclosing transaction also removes the receipt.
+                raise RetryableWebhookError("Deadline before channel completion")
             return super()._complete_owned_reply(claim, text, deadline, **booking(result, context))
 
     def _review_rejection(self, message, claim, context, deadline, generated, finalized):

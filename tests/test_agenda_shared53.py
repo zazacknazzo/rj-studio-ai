@@ -78,7 +78,7 @@ def test_shared_book_with_staff_and_programmed_pair(fresh, monkeypatch, until, m
         pair.plan = reading(
             agenda=request("slots", day=day, start="14:00", earliest="14:00"),
         )
-        pair.reply = f"Às 14h não consigo. Pode ser às {clock(until)} com a Oriana?"
+        pair.reply = f"Nesse horário não consigo. Pode ser às {clock(until)} com a Oriana?"
         pair.override[4] = vote("result", claims=[("availability", "result")])
         ref, delivered = d.send(text)
         assert delivered == pair.reply

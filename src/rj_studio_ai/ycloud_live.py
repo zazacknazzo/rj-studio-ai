@@ -578,7 +578,8 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
         if current and self.pg is not None:
             from .livia_pg.ycloud import audited_submission
 
-            if not audited_submission(self, c, current[0], message.body):
+            unsent = None if started else (delivery_id, owner_token)
+            if not audited_submission(self, c, current[0], message.body, unsent=unsent):
                 return None
         return current
 
@@ -1055,6 +1056,7 @@ def create_ycloud_app(
             if journal.policy_revoked
             else (monthly or {}).get("block_reason") or "continuous_policy_not_current"
         )
+        customer_initiated = bool(journal.audience_authorization or pilot.general(s))
         return {
             "provider": "YCloud",
             "ingress": True,
@@ -1090,7 +1092,7 @@ def create_ycloud_app(
                 if continuous
                 else s.ycloud_authorized_until.isoformat()
             ),
-            "audience": "customer_initiated" if journal.audience_authorization else "allowlist",
+            "audience": "customer_initiated" if customer_initiated else "allowlist",
             "audience_authorization": journal.audience_authorization,
             "inbound_audio": {
                 "enabled": bool(journal.audio_authorization),
@@ -1099,18 +1101,14 @@ def create_ycloud_app(
                 "authorization": journal.audio_authorization,
             },
             "commercial_ready": bool(
-                journal.audience_authorization
+                customer_initiated
                 and policy_ready
                 and not observed["operational_failure"]
                 and not observed["uncertain_deliveries"]
             ),
             "commercial_blockers": (
                 ([] if policy_ready else [policy_blocker])
-                + (
-                    []
-                    if journal.audience_authorization
-                    else ["audience_limited_to_authorized_contacts"]
-                )
+                + ([] if customer_initiated else ["audience_limited_to_authorized_contacts"])
                 + (["operational_failure"] if observed["operational_failure"] else [])
                 + (
                     ["unknown_delivery_requires_reconciliation"]

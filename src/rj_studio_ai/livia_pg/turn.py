@@ -2,7 +2,8 @@
 
 import json
 from copy import copy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -156,6 +157,16 @@ def required(body):
     return LiviaPersona().required_handoff_reason(body)
 
 
+def review_reason(row):
+    """Label an already blocked turn without inferring why intervention was requested."""
+    if row["status"] == "review" and (
+        (row.get("handoff") and any(e["kind"] == "handoff" for e in row.get("events", ())))
+        or any((row.get(stage) or {}).get("suspend") is True for stage in ("audit", "reaudit"))
+    ):
+        return HandoffReason.IMMEDIATE_INTERVENTION
+    return HandoffReason.HUMAN_REVIEW_REQUIRED
+
+
 def hold(db, claim, reason):
     now = datetime.now(UTC).isoformat()
     changed = db.execute(
@@ -202,6 +213,19 @@ def owned(store, claim, version, control):
         )
 
 
+def simulation_responder(store):
+    """Configure the local pump before it can claim its first message."""
+    if interpret.mode() == "contextual":
+        # One shared deadline for both Lunas and the Agenda. Keep the five-second
+        # ownership margin without changing delivery leases or other channels.
+        total_seconds = 50
+        store._generation_lease = timedelta(seconds=total_seconds + 5)
+        return partial(StudioResponder, processing_total_seconds=total_seconds)
+    if store.interactive:
+        return partial(StudioResponder, processing_total_seconds=25)
+    return StudioResponder
+
+
 class StudioResponder(MessageResponder):
     def _complete_failure(self, claim, message, deadline, *, transient=False):
         if interpret.mode() != "contextual":
@@ -243,16 +267,16 @@ class StudioResponder(MessageResponder):
         if "catalog" not in snapshot:
             return super()._generate_and_complete(message, claim, deadline, safe_permanent_failure)
 
-        # The publication guard must also work without the PostgreSQL memory adapter.
-        from . import memory
-
         version = snapshot["id"]
         care_snapshot = None
+        calendar = None
 
         def current():
             if not owned(store, claim, version, control):
                 return False
             if care_snapshot:
+                from . import memory
+
                 with store._connect() as current_db:
                     return memory.unchanged(current_db, care_snapshot)
             return True
@@ -309,8 +333,14 @@ class StudioResponder(MessageResponder):
                         care_snapshot = crm52.enrich(store, claim.inbound_message_id, kwargs)
                         external = external_demo or getattr(store, "own_agenda", True) is False
                         if not external and care_snapshot:
-                            kwargs["tools"] = Calendar(
-                                store, claim, message, current, deadline, care_snapshot
+                            kwargs["tools"] = calendar = Calendar(
+                                store,
+                                claim,
+                                message,
+                                current,
+                                deadline,
+                                care_snapshot,
+                                atomic_delivery=True,
                             )
                     elif scheduled:
                         from .agenda_chat import Candidate, prepare, resolve
@@ -328,6 +358,8 @@ class StudioResponder(MessageResponder):
                             proof = candidate.proof
                         if proof:
                             kwargs["facts"]["agenda_proof"] = proof
+                            from . import memory
+
                             care_snapshot = memory.enrich(store, claim.inbound_message_id, kwargs)
                     if contextual or not scheduled or proof:
                         row = run_turn(
@@ -351,17 +383,19 @@ class StudioResponder(MessageResponder):
             if scheduled:
                 from .interpret import reconcile
 
-                reconcile(store, db, claim.inbound_message_id, row)
+                if calendar and calendar.pending is not None:
+                    from . import agenda_delivery
+
+                    agenda_delivery.reconcile(calendar, db, row, reconcile)
+                else:
+                    reconcile(store, db, claim.inbound_message_id, row)
             result = None
             if row["final"] is not None:
                 result = self._complete_owned_reply(
                     claim, row["final"], deadline, **booking(row, context)
                 )
             else:
-                if row["status"] != "superseded":
-                    reason = reason or HandoffReason.HUMAN_REVIEW_REQUIRED
-                else:
-                    reason = None
+                reason = reason or review_reason(row) if row["status"] != "superseded" else None
                 if not hold(db, claim, reason):
                     return None
             if source == "real":

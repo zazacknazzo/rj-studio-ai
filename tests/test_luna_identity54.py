@@ -168,7 +168,9 @@ def test_interrupted_selection_must_be_read_and_audited_as_one_turn(case):
     last = "Sou Lara Lima."
     if case == "withdrawn":
         last += " Espera, vou conferir antes."
-    check = vote("customer", "agenda", "h0")
+    check = vote(
+        "customer", "agenda", "h0", sequence_review=dict(h0="consistent", customer="consistent")
+    )
     if case == "unchecked":
         check = vote("customer", "agenda")
     if case == "withdrawn":

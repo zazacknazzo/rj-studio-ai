@@ -5,6 +5,7 @@ import unicodedata
 from typing import NamedTuple
 
 from .crm_values import _plain
+from .slot_proof import _CLOCK
 
 
 class Amount(NamedTuple):
@@ -47,7 +48,7 @@ _PRICE = re.compile(
 _UNIT = re.compile(
     r"\s*(?:min(?:utos?)?|h|horas?|horarios?|dias?|semanas?|meses|pessoas?|gramas?|g|cm|ml|vezes|anos?)\b"
 )
-_RATE = re.compile(r"\s*(?:%|por cento\b(?! e ))")
+_RATE = re.compile(r"\s*(?:%|por\s+cento\b(?! e ))")
 _INSTALLMENTS = re.compile(r"\b(\d+)\s*x\b")
 
 
@@ -73,6 +74,13 @@ def _other_currency(before, after):
 
 def installments(text):
     return set(_INSTALLMENTS.findall(_plain(text)))
+
+
+def _ambiguous_word(token, before):
+    """Keep bare counts and the second half of a percentage out of monetary proof."""
+    return token[0] in {"um", "dois", "duas", "tres"} or (
+        token[0] == "cento" and re.search(r"\bpor\s*$", before)
+    )
 
 
 def unassigned_numbers(text, values, labels):
@@ -104,6 +112,8 @@ def unassigned_numbers(text, values, labels):
 
 
 def _cents(match):
+    if not match[1]:
+        return 100 * _cardinal(match[0])
     return 100 * int(match[1].replace(".", "")) + int(match[2] or 0)
 
 
@@ -232,10 +242,9 @@ def money(text, *, explicit=False):
                 )
                 or _UNIT.match(text, end)
                 or _RATE.match(text, end)
-                or (value[0] == "cento" and before.endswith("por "))
+                or _ambiguous_word(value, before)
                 or text[end:].startswith(("/", ":", "%"))
                 or re.search(r"\d[:/]$", before)
-                or value[0] in {"um", "dois", "duas", "tres"}
                 or (before.endswith(" e ") and (value[0] in _VALUES and _VALUES[value[0]] < 20))
             ):
                 continue
@@ -261,7 +270,7 @@ def money(text, *, explicit=False):
                 )
                 through = end
                 continue
-            cents = _cents(value) if value[1] else _cardinal(value[0]) * 100
+            cents = _cents(value)
             if change := _CHANGE.match(text, end):
                 fraction = _cardinal(change[1])
                 if fraction >= 100 or value[2]:
@@ -297,6 +306,57 @@ def currency_amounts(text):
     return None if found is None else [value.cents for value in found]
 
 
+_DIGITS = re.compile(r"\d+")
+_MONTH_NUMBER = r"(?:0[1-9]|1[0-2])"
+_DAY_NUMBER = r"(?:0?[1-9]|[12]\d|3[01])"
+_HOUR_WORDS = "|".join(word for word, value in _VALUES.items() if 1 <= value <= 12)
+_HALF_DAY = re.compile(
+    rf"\b(0?[1-9]|1[0-2]|{_HOUR_WORDS})\s+da\s+(?:manha|tarde|noite|madrugada)\b"
+)
+_MONTH_NAME = (
+    r"(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)"
+)
+_CALENDAR = re.compile(
+    rf"\b(?:dia\s+)?{_DAY_NUMBER}/(?:0?[1-9]|1[0-2])(?:/\d{{2}}(?:\d{{2}})?)?\b"
+    rf"|\bdia\s+{_DAY_NUMBER}\b|\b(?:as|das)\s+(?:[01]?\d|2[0-3])\b"
+    rf"|\b(?:{_DAY_NUMBER}\s+de\s+)?{_MONTH_NAME}(?:\s+de\s+\d{{4}})?\b"
+    rf"|\b{_DAY_NUMBER}-{_MONTH_NUMBER}-\d{{4}}\b|\b\d{{4}}-{_MONTH_NUMBER}-{_DAY_NUMBER}\b"
+)
+
+
+def _calendar_numbers(text):
+    """Identify exact numeric spans, never unrelated occurrences of the same value."""
+    return {literal.span(1) for literal in _HALF_DAY.finditer(text)} | {
+        number.span()
+        for pattern in (_CLOCK, _CALENDAR)
+        for literal in pattern.finditer(text)
+        for number in _DIGITS.finditer(text, *literal.span())
+    }
+
+
+def _source_numbers(normalized):
+    """Exclude counts, calendar labels and measurements before checking monetary units."""
+    calendar = _calendar_numbers(normalized)
+    for token in _VALUE.finditer(normalized):
+        before, after = normalized[: token.start()].rstrip(), normalized[token.end() :].lstrip()
+        if (
+            token.span() in calendar
+            or (_ambiguous_word(token, before) and not _other_currency(before, after))
+            or after.startswith(("%", "/", ":", "²", "³"))
+            or _UNIT.match(after)
+            or _RATE.match(after)
+            or _INSTALLMENTS.match(normalized, token.start())
+        ):
+            continue
+        yield token, before, after
+
+
+def amount_free(text):
+    """A malformed or foreign amount cannot be treated as an empty follow-up."""
+    normalized = _plain(text)
+    return currency_amounts(normalized) == [] and not any(_source_numbers(normalized))
+
+
 def source_amounts(text):
     """Numeric evidence at a source selected by the verifier, never a budget detector."""
     normalized = _plain(text)
@@ -305,21 +365,17 @@ def source_amounts(text):
         return set()
     if found:
         return set(found)
-    # No marked currency. Compare an exact number, excluding quantities,
-    # time, fractions and suffixes. The models decide whom it belongs to.
     values = set()
-    for token in _NUMBER.finditer(normalized):
-        before, after = normalized[: token.start()].rstrip(), normalized[token.end() :].lstrip()
+    for token, before, after in _source_numbers(normalized):
         if (
             re.search(r"(?:\d[.,]|[+−–/:€£$-])$", before)
             or _other_currency(before, after)
             or _CENTAVOS.match(after)
             or _UNSUPPORTED_SCALE.match(normalized, token.end())
-            or after.startswith(("%", "/", ":", "²", "³"))
-            or _UNIT.match(after)
-            or _RATE.match(after)
-            or _INSTALLMENTS.match(normalized, token.start())
         ):
             continue
-        values.add(_cents(token))
+        try:
+            values.add(_cents(token))
+        except ValueError:
+            continue  # Never certify individual pieces of a malformed cardinal.
     return values

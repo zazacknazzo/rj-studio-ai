@@ -5,7 +5,6 @@ import logging
 import sqlite3
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import UTC, datetime
-from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,7 +24,6 @@ from rj_studio_ai.persistence import PersistenceUnavailable
 from . import agenda, desk, identity, manual, readiness, suggestions
 from . import inbox as inbox_api
 from .cluster import credentials, dsn_for, provision_db
-from .interpret import mode as interpretation_mode
 from .operation import intervene, overview, reviewed_intervention, serve_gateway
 from .simulation import Simulator
 from .store import PgStore
@@ -37,10 +35,24 @@ from .studio import (
     budget,
     integrations,
 )
-from .turn import StudioCommand, StudioResponder, choose_draft, install_diagnostics, migrate_private
+from .turn import (
+    StudioCommand,
+    choose_draft,
+    install_diagnostics,
+    migrate_private,
+    simulation_responder,
+)
 
 ORIGIN = "http://127.0.0.1:4185"
 FAILURES = (psycopg.Error, PersistenceUnavailable, OSError, sqlite3.Error)
+STAFF_INBOX = frozenset(
+    {
+        "/api/real/inbox/action",
+        "/api/real/inbox/reply",
+        "/api/real/inbox/receipt",
+        "/api/real/inbox/suggest",
+    }
+)
 
 
 def create_app(
@@ -57,8 +69,16 @@ def create_app(
     inbox=None,
     online=None,
     initialize=False,
+    linked=None,
 ):
-    """Team owns the internal book. Only the optional capture adapter can talk to it."""
+    """An isolated team book or the explicitly bound live desk. Never serve both."""
+    if linked is not None:
+        from .linked_online import binding
+
+        if online is None or not team or capture or interactive or channels is not None:
+            raise ValueError("A mesa integrada exige uma instalação online exclusiva.")
+        seal = binding(online, linked)
+    connected = channels is not None or linked is not None
     if team and (agenda_demo or channels is not None or rehearsal or (interactive and not capture)):
         raise ValueError("Use somente a agenda interna e a captura isolada.")
     if not team and (capture or smtp_port is not None or inbox is not None):
@@ -81,7 +101,7 @@ def create_app(
     if inbox:
         identity.validate_origin(inbox)
     manual_only = team and not capture
-    local_agenda = team or agenda_demo
+    local_agenda = (team and linked is None) or agenda_demo
     captured_agenda = capture or agenda_demo
     if agenda_demo and (channels is not None or rehearsal):
         raise ValueError("Agenda exige captura isolada")
@@ -191,10 +211,7 @@ def create_app(
                     else Pump(
                         store,
                         model=Simulator(store),
-                        # Allow up to four serial calls inside the 30 s generation lease.
-                        responder_type=partial(StudioResponder, processing_total_seconds=25)
-                        if store.interactive or interpretation_mode() == "contextual"
-                        else StudioResponder,
+                        responder_type=simulation_responder(store),
                         sender=CompanyCapture(store),
                         generator=store.interactive.generator(store) if store.interactive else None,
                     )
@@ -236,6 +253,8 @@ def create_app(
                     raise
 
     def manager(key):
+        if linked is not None:
+            return linked.store.settings.v2_manager if key == linked.company_key else None
         if key in pumps:
             with pumps[key].store._connect() as db:
                 row = db.execute("SELECT manager FROM agenda_control").fetchone()
@@ -252,6 +271,7 @@ def create_app(
             manager=manager,
             config=online,
             first=first,
+            desk_binding=seal if linked is not None else None,
         )
     else:
         accounts = identity.Identity(
@@ -265,7 +285,7 @@ def create_app(
     accounts.bootstrap()
     companies = accounts.companies()
     if first:
-        accounts.provision_site()
+        accounts.provision_site(channel_key=linked.company_key if linked is not None else None)
     elif online is not None and (
         len(companies) != 1
         or companies[0]["name"] != online.company
@@ -273,6 +293,17 @@ def create_app(
         or companies[0]["summary"]
     ):
         raise ValueError("Confirme a empresa e a instalação da Agenda.")
+    if linked is not None:
+        if not first and companies[0]["key"] != linked.company_key:
+            raise ValueError("Empresa do canal divergente.")
+        with linked.company.journal.lock:
+            gate = linked.store.pg.gate
+            freeze = root / "FREEZE"
+            if gate.team_freeze is not None and gate.team_freeze != freeze:
+                raise ValueError("Use uma única instalação de equipe por canal.")
+            gate.team_freeze = freeze
+        pumps[linked.company_key] = SimpleNamespace(store=linked.company)
+        companies = []
     for business in companies:
         try:
             with provision(business, boot=True):
@@ -298,10 +329,13 @@ def create_app(
                 for pump in pumps.values():
                     if not manual_only:
                         pump.thread.join()
-                    pump.store.close()
+                    if linked is None:
+                        pump.store.close()
 
     app = FastAPI(lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
     app.state.pumps = pumps
+    if linked is not None:
+        app.state.close_access = lease.close
     app.include_router(accounts.router)
     if online is not None:
         app.state.accounts = accounts
@@ -312,8 +346,14 @@ def create_app(
             # No saved change, user data, diagnostic fields or new writer.
             (key,) = pumps
             store = pumps[key].store
+            if linked is not None:
+                if desk.workspace(store) is not linked:
+                    return Response(status_code=503)
+                with linked._connect() as db:
+                    if not db.execute("SELECT 1 FROM agenda_control").fetchone():
+                        return Response(status_code=503)
             if (
-                not store.manual_only
+                (linked is None and not store.manual_only)
                 or store.local_capture
                 or not online_file.is_file()
                 or any(root.glob("pending-*"))
@@ -340,6 +380,8 @@ def create_app(
         def appoint(request: Request, form: identity.Manager):
             with accounts._connect() as db:
                 accounts._admin(request, db)
+                if linked is not None:
+                    raise HTTPException(403, "A gerência está vinculada ao canal.")
                 if frozen():
                     raise HTTPException(423, "Alterações em pausa.")
                 if (
@@ -403,7 +445,11 @@ def create_app(
             if (
                 "//" in path
                 or "/." in path
-                or path.startswith(("/laboratorio", "/inbox", "/api/real/", "/api/diagnosis"))
+                or path.startswith(("/laboratorio", "/inbox", "/api/diagnosis"))
+                or (
+                    path.startswith("/api/real/")
+                    and not (linked is not None and path in STAFF_INBOX)
+                )
             ):
                 return Response(status_code=404)
         if (
@@ -467,7 +513,9 @@ def create_app(
             or pump.store.channel != "simulation-" + key
         ):
             raise HTTPException(503)
-        live = desk.workspace(pump.store) if channels is not None else None
+        live = desk.workspace(pump.store) if connected else None
+        if linked is not None and live is not linked:
+            raise HTTPException(503, "Mesa operacional indisponível.")
         required = pump.store.pause_file.with_name("v2-required")
         if not live and (
             getattr(pump.store, "requires_desk", False)
@@ -494,7 +542,7 @@ def create_app(
             ).fetchone()
             if pinned != member:
                 raise HTTPException(401)
-            if write and (rehearsal or channels is not None):
+            if write and (rehearsal or connected):
 
                 def expired():
                     return not db.execute(
@@ -505,7 +553,21 @@ def create_app(
                 request.state.inbox_expired = expired
             target = live or pump.store
             path = request.url.path
-            if manual_only:
+            if linked is not None:
+                agenda.allowed(
+                    path in STAFF_INBOX
+                    or path
+                    in {
+                        "/api/state",
+                        "/api/agenda",
+                        "/api/crm",
+                        "/api/tasks",
+                        "/api/tasks/transfer",
+                        "/api/memory",
+                    }
+                    or path.startswith("/api/memory/")
+                )
+            elif manual_only:
                 agenda.allowed(
                     path
                     in {
@@ -557,7 +619,7 @@ def create_app(
                         member = dict(member, operators=operators, reception=reception)
             # GETs also reconcile queue assignments and purge expired memory.
             # In a frozen book show that projection without committing these effects.
-            with pump.store._connect() if read_only else nullcontext() as view:
+            with target._connect() if read_only else nullcontext() as view:
                 yield (
                     pump.store,
                     dict(member, session=identity._token(request))
@@ -567,7 +629,7 @@ def create_app(
                 if read_only:
                     view.rollback()
 
-    if local_agenda or channels is not None:
+    if local_agenda or connected:
         from . import assist, crm, memory, tasks
 
         @contextmanager
@@ -828,16 +890,33 @@ def create_app(
         with access(request) as (store, member):
             if online is not None and not manager(member["company"]):
                 return {"pendingAccess": True}
-            live = desk.workspace(store) if channels is not None else None
+            live = desk.workspace(store) if connected else None
+            if linked is not None and live is not linked:
+                raise HTTPException(503)
             if (local_agenda or live) and agenda.restricted(live or store, member):
                 return dict(
                     agenda=True,
                     restricted=True,
-                    **team_scope(store, member),
+                    **({"frozen": frozen()} if linked is not None else {}),
+                    **team_scope(live or store, member),
                     company=store.profile.name,
                     counts=dict(pending=0),
                     chats=[],
                     observedAt=datetime.now(UTC),
+                )
+            if linked is not None:
+                return linked.present(
+                    member,
+                    dict(
+                        **team_scope(linked, member),
+                        operational=True,
+                        company=store.profile.name,
+                        observedAt=datetime.now(UTC),
+                        writable=member["role"] == "operator",
+                        restricted=False,
+                        paused=linked.paused,
+                        frozen=frozen(),
+                    ),
                 )
             if live and member.get("reception"):
                 return live.present(
@@ -870,7 +949,7 @@ def create_app(
                 return result
             return inbox_api.read(store, member, form, live=channels is not None)
 
-    if channels is not None:
+    if connected:
 
         @app.post("/api/real/inbox/check")
         def pilot_check(request: Request):

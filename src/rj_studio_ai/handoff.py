@@ -9,6 +9,7 @@ from rj_studio_ai.llm_decision import LLMDecision, PlainReply, ReplyPhrase
 class HandoffReason(StrEnum):
     EXPLICIT_HUMAN_REQUEST = "explicit_human_request"
     HUMAN_REVIEW_REQUIRED = "human_review_required"
+    IMMEDIATE_INTERVENTION = "immediate_intervention"
     TECHNICAL_RISK = "personalized_technical_risk"
     ALLEGED_DAMAGE = "alleged_damage"
     PAYMENT_PROBLEM = "payment_problem"

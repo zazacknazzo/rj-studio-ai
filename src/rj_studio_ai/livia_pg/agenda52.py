@@ -10,9 +10,11 @@ from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, PrivateAttr
 
-from .agenda_chat import CaptureTurn
+from .agenda_chat import CaptureTurn, _bound
+from .cancel_visit import Scope
 
 WRITES = frozenset({"book", "reschedule", "cancel", "confirm"})
+_SEARCH_BOUNDS = frozenset({"first_after", "last_of_day", "last_in_window", "last_regular_before"})
 
 
 def _conflicts(events, op, services, *, previous=False):
@@ -31,7 +33,7 @@ def _conflicts(events, op, services, *, previous=False):
             item == key or item.partition(":")[0] == key or key.partition(":")[0] == item
             for item in services
         )
-        if event.kind == "withdraw" and overlaps:
+        if event.kind in {"withdraw", "supersede"} and overlaps:
             return True
         if previous and event.kind == "replace" and not overlaps:
             return True
@@ -54,6 +56,10 @@ class Request(BaseModel):
     # Only the reviewed server plan can carry this binding. Never part of the wire.
     _identity: tuple[str, str | None, str, datetime] | None = PrivateAttr(default=None)
     _selection: dict | None = PrivateAttr(default=None)
+    _reminder: dict | None = PrivateAttr(default=None)
+    _cancel: tuple[str, str, dict, Scope] | None = PrivateAttr(default=None)
+    _disputed_status: bool = PrivateAttr(default=False)
+    _nearby: bool = PrivateAttr(default=False)
     model_config = ConfigDict(strict=True, extra="forbid")
 
     op: Literal[
@@ -67,6 +73,7 @@ class Request(BaseModel):
     earliest: str | None
     latest: str | None
     departure: str | None
+    strict_departure: bool = False  # Older recorded searches used inclusive bounds.
     staff: list[str | None]
     offsets: list[int]
     visit: str | None
@@ -76,29 +83,86 @@ class Request(BaseModel):
     condition: str | None
 
 
-GUIDE = """
+PERIOD_GUIDE = """Considere primeiro os limites da cliente, mesmo fora da grade.
+Para referências ao expediente, use os horários publicados. Depois do almoço
+considere a retomada após o intervalo. Só para períodos genéricos use a
+grade de 15 minutos. Manhã é antes do meio-dia, até 11:45 (latest), e
+a tarde começa às 12:00 (earliest). Ambos os limites são inclusivos."""
+
+
+_SEARCH_GUIDE = f"""
 Agenda própria. list consulta visitas da titular. slots pesquisa a composição
 inteira, services em ordem, day local AAAA-MM-DD, weekday se citado (segunda 1
 a domingo 7). Em HH:MM, start é o início preferido, earliest/latest limitam
-o início e departure limita o fim. staff traz IDs por serviço ou null por item.
-offsets indica minutos desde o início. [] para equipe livre ou etapas consecutivas.
+o início e departure limita o fim. Sair até a hora indicada pela cliente
+permite terminar nessa hora (strict_departure=false). Só use true se terminar
+no limite já for tarde. Sem prazo, use departure=null e strict_departure=false.
+staff traz IDs por serviço ou null por item.
+Para serviços em sequência, offsets=[] deixa a Agenda calcular os inícios
+pela duração real. Para sobrepor ou espaçar, indique os minutos desde o início.
 A consulta registra os itens no CRM e retorna uma amostra, sem reservar.
-Só execute uma operação sobre opção inteira entregue e autorizada pela titular.
+Para buscar o último início, deixe start vazio.
+{PERIOD_GUIDE}
+Última vaga do dia exige slots sem start e prova last_of_day=true."""
+
+_RECEIPT_GUIDE = """
 Preferência ou consulta não basta. Só recibo comprova execução. IDs são privados."""
+
+GUIDE = (
+    _SEARCH_GUIDE
+    + """
+Reservar, remarcar ou confirmar presença exige opção inteira entregue e autorizada."""
+    + _RECEIPT_GUIDE
+)
+
+FREE_GUIDE = (
+    _SEARCH_GUIDE
+    + """
+Reservar ou remarcar exige opção inteira entregue e autorizada."""
+    + _RECEIPT_GUIDE
+)
 
 VISIT_GUIDE = """
 visits mostra o estado atual, sem provar autoria. Para remarcar, slots com visit=id.
-Para cancelar ou registrar presença use check_cancel ou check_confirm com visit.
-A consulta preserva a visita. Uma opção já entregue e autorizada dispensa nova busca."""
+Uma oferta book pode trazer move_visits, as visitas compatíveis com esse horário.
+Decida pela conversa. Se a titular autorizou a troca, use reschedule com offer
+e o visit escolhido entre elas. Se quer outra reserva, use book sem visit.
+Para propor cancelamento ou presença use check_cancel ou check_confirm com visit.
+Cancelar a visita, mesmo sem remarcar, não implica desistir do serviço
+(withdraw). Registre separadamente qualquer recusa de contato (refuse).
+A consulta preserva a visita. Se a opção entregue já foi aceita, conclua sem nova busca."""
+
+VISIT_SCOPE = """
+Compare o pedido original, a oferta entregue e o turno atual inteiro.
+A cliente reserva UMA visita com vários serviços. A hora que acompanha
+o conjunto identifica a visita (arrival), mesmo repetida no aceite.
+Os inícios de stages são a organização interna desse mesmo compromisso.
+Preserve a sequência combinada. Só atribua uma mudança à cliente se
+ela trouxer informação que difere da proposta. Respeite essa mudança.
+Uma preferência sem autorização não basta. Esclareça dúvidas reais."""
+
+VISIT_EXAMPLES = """
+Exemplo de interpretação, sem modelo de resposta. A cliente pediu uma
+escova e depois maquiagem. Foi oferecida uma visita às 9h, com a maquiagem
+às 10h. A pergunta era se queria reservar essa visita.
+• “Sim” seguido de “reserva as duas às 9h” aceita exatamente essa proposta.
+  ordered_visit, whole_visit, change_quote null, accepts. A cliente nomeia
+  o conjunto pela chegada, como em “fecho as duas pras nove”. Continua
+  valendo a maquiagem às 10h. Não há ressalva ou motivo para reconfirmar.
+• “Mas preciso fazer as duas ao mesmo tempo” altera a sequência.
+  changes, com a condição expressa. Não reserve a proposta anterior.
+Julgue o diálogo real pelo sentido, inclusive ressalvas ou correções."""
 
 OFFER_GUIDE = """
-offers contém opções vigentes. last_shown e prior_display ajudam a identificar
-a escolha, sem provar aceite. O início identifica a sequência toda. Havendo
-autorização inequívoca, execute book, reschedule, cancel ou confirm com offer=id,
-services=[], condition=null, consent=customer. O servidor vincula a opção inteira.
-name_required=false dispensa nome novo. Se faltar, use uma apresentação válida.
-pending_name é uma escolha autorizada aguardando identificação. Conclua quando
-ela se identificar se o pedido continuar válido, sem pedir outra confirmação."""
+offers contém opções vigentes. first_after prova a primeira após essa hora.
+Outro início exige slots com start e os limites do pedido, offer e consent
+nulos, shown=[] e message vazia. Vincule finish ao pedido só com exact=true.
+last_shown e prior_display identificam opções. Priorize o aceite inequívoco
+sem reconfirmar. Use offer=id, services=[], condition=null, consent=customer.
+Uma operação por vez. Identifique outro pedido pendente pelo serviço,
+sem citar datas ou horas dele. Não prometa consultas ou retornos automáticos.
+name_required=false dispensa nome. Em pending_name conclua ao receber a
+identificação se a escolha continuar válida."""
 
 
 def bind_identity(proof, events, reference=None):
@@ -119,6 +183,10 @@ def _ref(item):
     return sha256(f"{item['id']}:{item['version']}".encode()).hexdigest()[:12]
 
 
+def _charges(visit):
+    return [dict(service=i["service"], cents=i.get("cents")) for i in visit["items"]]
+
+
 def _clock(value):
     return f"{value // 60:02}:{value % 60:02}"
 
@@ -133,6 +201,34 @@ def _minute(value):
     return minute
 
 
+def _can_move(visit, command):
+    """Preserve the same owner, ordered stages, team and relative times as slots(visit)."""
+
+    def composition(items):
+        start = items[0]["start"]
+        return [(i["service"], i["staff"], i["start"] - start) for i in items]
+
+    return (
+        command["op"] == "visit"
+        and not command.get("id")
+        and command.get("customer") == visit["customer"]
+        and (command["day"], command["items"][0]["start"]) != (visit["day"], visit["start"])
+        and composition(command["items"]) == composition(visit["items"])
+    )
+
+
+def _move_option(request, offer):
+    """Project only a move explicitly selected from the delivered versioned choices."""
+    if (
+        request.op == "reschedule"
+        and request.subject == offer.get("subject") == "self"
+        and offer.get("action") == "book"
+        and request.visit
+        and request.visit in offer.get("move_visits", ())
+    ):
+        return dict(offer, action=request.op, visit=request.visit)
+
+
 def bind_offer(request, calendar):
     """Expand only omitted coordinates of a delivered choice before plan review.
 
@@ -145,6 +241,10 @@ def bind_offer(request, calendar):
     if len(matches) != 1:
         return
     offer = matches[0]
+    if move := _move_option(request, offer):
+        if not any(v["id"] == request.visit for v in calendar.get("visits", ())):
+            return
+        offer = move
     if offer.get("action") != request.op or offer.get("subject") == "other":
         return
     stages = offer.get("stages") or []
@@ -189,12 +289,23 @@ def _validate_day(request, today):
     return None
 
 
+def _last_finish(request):
+    """The author interprets the boundary. Compute on the agenda's minute grid."""
+    deadline = _minute(request.departure)
+    if request.strict_departure:
+        if deadline is None:
+            raise ValueError("missing_deadline")
+        return deadline - 1
+    return deadline
+
+
 def _matches_time(request, option):
     """An explicit coordinate constrains the whole visit, including a status check."""
     when = option["day"]
     start = _minute(option["stages"][0]["at"])
     weekday = date.fromisoformat(when).isoweekday()
     try:
+        last_finish = _last_finish(request)
         return not (
             request.day not in (None, when)
             or request.weekday not in (None, weekday)
@@ -203,8 +314,8 @@ def _matches_time(request, option):
             and _minute(request.earliest) > start
             or request.latest is not None
             and _minute(request.latest) < start
-            or request.departure is not None
-            and (not option.get("finish") or _minute(option["finish"]) > _minute(request.departure))
+            or last_finish is not None
+            and (not option.get("finish") or _minute(option["finish"]) > last_finish)
             or request.offsets
             and request.offsets != [_minute(stage["at"]) - start for stage in option["stages"]]
         )
@@ -253,6 +364,87 @@ def unavailable_offers(delivered, offered):
     ]
 
 
+def _nearby_probe(ceiling, team, items):
+    """Sample up to three regular starts near a deadline. Only slots proves availability."""
+    breaks = []
+    for (staff, duration), item in zip(team, items, strict=True):
+        offset = item["start"]
+        ceiling = min(ceiling, staff["end"] - duration - offset)
+        # Translate each stage's pause back to the arrival of the whole visit.
+        breaks.extend(
+            (b["end"] - offset, b["start"] - duration - offset) for b in staff.get("breaks", ())
+        )
+    for after, before in sorted(breaks, reverse=True):
+        if ceiling < after:
+            ceiling = min(ceiling, before)
+    return ceiling // 15 * 15 - 30
+
+
+def _arrival_ceilings(request, candidates):
+    """An upper bound per worker, before checking bookings and blocks."""
+    if request.latest and request.start:
+        return {}
+    weekday = date.fromisoformat(request.day).isoweekday()
+    latest = _minute(request.latest)
+    ceilings = {}
+    for staff, duration in candidates:
+        if "days" not in staff or "end" not in staff:
+            return {}
+        if weekday not in staff["days"]:
+            continue
+        at = staff["end"] - duration
+        if latest is not None:
+            at = min(at, latest)
+            # If starting after a break is impossible, the whole service must
+            # finish before it. Work backwards through any shorter gaps.
+            for pause in sorted(staff.get("breaks", ()), key=lambda b: b["start"], reverse=True):
+                if at >= pause["end"]:
+                    break
+                at = min(at, pause["start"] - duration)
+        if at >= staff.get("start", 0):
+            ceilings[staff["id"]] = at
+    return ceilings
+
+
+def _search_bounds(request, options, ceilings, today, now):
+    """Certify only bounds reached by a verified opening on the requested day."""
+    # The first opening for each professional precedes any sampled later ones.
+    # A late miss can fall back to earlier options or to a different day.
+    first = options[0]
+    lower = request.start or request.earliest
+    if (
+        lower
+        and (request.day, _minute(lower)) > (today, now)
+        and first["day"] == request.day
+        and first["arrival"] > lower
+        and not first.get("move_visits")
+    ):
+        first["first_after"] = lower
+
+    _last_bound(request, options, ceilings)
+
+
+def _last_bound(request, options, ceilings):
+    # Only a verified opening reaching the ceiling across the whole team
+    # proves maximality. A busy ceiling leaves the actual last slot unknown.
+    ceiling = max(ceilings.values(), default=None)
+    for option in options:
+        if (
+            option["day"] == request.day
+            and _minute(option["arrival"]) == ceiling
+            and not option.get("move_visits")
+        ):
+            if request.latest:
+                option["last_in_window"] = request.latest
+                # Between an inclusive bound and the next grid point there
+                # is no other regular start. This says nothing about walk-ins.
+                exclusive = (_minute(request.latest) // 15 + 1) * 15
+                if ceiling % 15 == 0 and exclusive < 1440:
+                    option["last_regular_before"] = _clock(exclusive)
+            else:
+                option["last_of_day"] = True
+
+
 class _Calendar(CaptureTurn):
     """Reuse ownership, delivery, receipt and agenda transactions. Never call consult()."""
 
@@ -298,10 +490,10 @@ class _Calendar(CaptureTurn):
         return dict(kind="conflict", alternatives=[])
 
     def declared(self):
-        from . import crm, crm52
-
         if self.customer:
             return self.customer["name"]
+        from . import crm, crm52
+
         value = crm.declared_name(self.db, self.opaque)
         return value if crm52.valid_name(value) else None
 
@@ -357,14 +549,18 @@ class _Calendar(CaptureTurn):
 
     def proof(self, receipt):
         proof = super().proof(receipt)
+        if proof.get("completed") == "cancel" and "removed_stage" in receipt:
+            visit = next(v for v in self.view["visits"] if v["id"] == receipt["id"])
+            stages = self._stages(visit["items"])
+            if proof["cancelled"] or stages != receipt["remaining_stages"]:
+                return dict(kind="expired")
+            proof.update(removed_stage=receipt["removed_stage"], remaining_stages=stages)
         if proof.get("completed") == "reschedule":
             if "replaced_slot" in receipt:
                 proof["replaced_slot"] = receipt["replaced_slot"]
             # super().proof already required this exact owner and version.
             visit = next(v for v in self.view["visits"] if v["id"] == receipt["id"])
-            proof["charges"] = [
-                dict(service=i["service"], cents=i.get("cents")) for i in visit["items"]
-            ]
+            proof["charges"] = _charges(visit)
         return proof
 
     def valid(self, state):
@@ -374,8 +570,24 @@ class _Calendar(CaptureTurn):
         commands = [entry["command"] for entry in entries.values()]
         if not commands or state.get("versions") != self.versions(commands):
             return {}
+
+        def current(entry):
+            # A changed visit loses its transfer option, not the independent opening.
+            option = entry["public"]
+            # A rechecked slot alone cannot prove its order across the team.
+            if (
+                not _SEARCH_BOUNDS.isdisjoint(option)
+                and entry.get("verified") != self.view["revision"]
+            ):
+                option = {k: v for k, v in option.items() if k not in _SEARCH_BOUNDS}
+                entry = dict(entry, public=option)
+            if not (moves := option.get("move_visits")):
+                return entry
+            live = {_ref(v) for v in self.future}
+            return dict(entry, public=dict(option, move_visits=[m for m in moves if m in live]))
+
         return {
-            key: entry
+            key: current(entry)
             for key, entry in entries.items()
             if (
                 not entry["command"].get("id")
@@ -428,6 +640,9 @@ class _Calendar(CaptureTurn):
             for s in self.view["staff"]
         ]
 
+    def team_weekdays(self):
+        return sorted({d for s in self.view["staff"] for d in s.get("days", ())})
+
     def last_operation(self):
         """A finished effect survives a handback. Never restore the offer or its consent."""
         if not self.customer or self.person != self.customer["id"]:
@@ -460,7 +675,17 @@ class _Calendar(CaptureTurn):
         if not reported:
             recovered = recovery_deliveries(self.db, self.receipt_origin, self.inbound)
             reported = recovered.get(self.receipt_origin) == "reported"
-        keys = ("completed", "visit", "cancelled", "status", "finish", "replaced_slot")
+        keys = (
+            "completed",
+            "visit",
+            "slot",
+            "cancelled",
+            "status",
+            "finish",
+            "replaced_slot",
+            "removed_stage",
+            "remaining_stages",
+        )
         return dict(
             **{key: proof[key] for key in keys if key in proof},
             delivery_confirmed=row[2] or reported,
@@ -473,7 +698,7 @@ class _Calendar(CaptureTurn):
         return prior if all(key in offered for key in prior) else []
 
     def public(self):
-        from . import crm52
+        from . import crm52, free_facts
 
         delivered = self.delivered()
         offered = self.available(delivered)
@@ -481,11 +706,14 @@ class _Calendar(CaptureTurn):
         recovery = {}
         if changed := unavailable_offers(delivered, offered):
             recovery["unavailable_offers"] = changed
+        if margins := free_facts.offer_margins(offered):
+            recovery["original_offer_limits"] = margins
         shown = self.previous.get("shown") or []
         if receipt := self.last_operation():
             recovery["last_operation"] = receipt
         return dict(
             **recovery,
+            **free_facts.schedule(self.view, self.future),
             today=self.today,
             weekday=date.fromisoformat(self.today).isoweekday(),
             now=_clock(self.view["now"]),
@@ -496,6 +724,7 @@ class _Calendar(CaptureTurn):
                 source="linked_customer" if self.customer else "declared_contact" if name else None,
             ),
             team=self.team(),
+            team_weekdays=self.team_weekdays(),
             visits=self.visits(),
             offers=[entry["public"] for entry in offered.values()],
             prior_display=([] if self.previous.get("shown") else self.prior_display(offered)),
@@ -519,11 +748,32 @@ class _Calendar(CaptureTurn):
             versions=self.versions([entry["command"] for entry in entries.values()]),
         )
 
+    def _status_entry(self, target, action, key):
+        cmd = dict(
+            op="status",
+            id=target["id"],
+            version=target["version"],
+            status="cancelled" if action == "cancel" else "confirmed",
+        )
+        option = dict(
+            id=key,
+            action=action,
+            visit=_ref(target),
+            day=target["day"],
+            finish=_clock(target["end"]),
+            stages=self._stages(target["items"]),
+        )
+        return dict(public=option, command=cmd)
+
     def read(self, request):
         if request.op == "list":
             if request.subject != "self":
                 return dict(kind="restricted")
-            proof = dict(kind="list", visits=self.visits())
+            proof = dict(
+                kind="list",
+                visits=self.visits(),
+                visit_charges={_ref(v): _charges(v) for v in self.future},
+            )
             # Reading existing visits is not a new availability search.
             available = self.available(self.delivered())
             if available:
@@ -535,6 +785,8 @@ class _Calendar(CaptureTurn):
             # A failed status lookup must not silently retain an older choice.
             return self.remember(proof) if checking else proof
 
+        if checking and request._disputed_status:
+            return reject(dict(kind="scope", requires_clarification=True))
         target = None
         if request.visit is not None:
             if request.subject != "self":
@@ -549,25 +801,13 @@ class _Calendar(CaptureTurn):
             if not target:
                 return reject(dict(kind="missing_visit"))
             action = "cancel" if request.op == "check_cancel" else "confirm"
-            cmd = dict(
-                op="status",
-                id=target["id"],
-                version=target["version"],
-                status="cancelled" if action == "cancel" else "confirmed",
-            )
-            option = dict(
-                id=uuid4().hex[:12],
-                action=action,
-                visit=_ref(target),
-                day=target["day"],
-                finish=_clock(target["end"]),
-                stages=self._stages(target["items"]),
-            )
+            entry = self._status_entry(target, action, uuid4().hex[:12])
+            option = entry["public"]
             if not _matches_time(request, option) or not _matches_staff(
                 request, [stage["staff"] for stage in option["stages"]]
             ):
                 return reject(dict(kind="scope"))
-            entries = {option["id"]: dict(public=option, command=cmd)}
+            entries = {option["id"]: entry}
             return self.keep(
                 dict(kind="check", options=[option], requires_acceptance=True), entries, renew=True
             )
@@ -584,6 +824,10 @@ class _Calendar(CaptureTurn):
             return dict(kind="unbound_catalog")
         priority = request.staff or [None] * len(services)
         offsets = request.offsets
+        # A pair has one relative start. Accept that interval alone when
+        # consulting availability. Never adjust a move or a booked itinerary.
+        if not target and len(services) == 2 and len(offsets) == 1 and offsets[0] > 0:
+            offsets = [0, offsets[0]]
         if len(priority) != len(services) or (
             offsets
             and (len(offsets) != len(services) or offsets[0] != 0 or sorted(offsets) != offsets)
@@ -598,7 +842,8 @@ class _Calendar(CaptureTurn):
         start = _minute(request.start)
         earliest = _minute(request.earliest) or 0
         latest = _minute(request.latest)
-        departure = _minute(request.departure)
+        departure = _last_finish(request)
+        nearby = request._nearby and start is not None and departure is not None
         end = latest if latest is not None else 1439
         if earliest > end or start is not None and not earliest <= start <= end:
             return dict(kind="calendar_conflict")
@@ -618,9 +863,39 @@ class _Calendar(CaptureTurn):
             if not candidates:
                 return dict(kind="unbound_staff", service=service)
             teams.append(candidates)
+        check_order = (
+            len(services) == 1
+            and request.subject == "self"
+            and not target
+            and priority == [None]
+            and departure is None
+        )
+        ceilings = _arrival_ceilings(request, teams[0]) if check_order else {}
+        # A filtered search still proves maximality when it attains the
+        # absolute upper bound across *all* qualified staff, ignoring the
+        # narrower filter. It cannot establish the first available start.
+        absolute = {}
+        if (
+            not check_order
+            and request.latest
+            and not request.start
+            and len(services) == 1
+            # Public availability does not require identifying the visitor.
+            # Preserve the original subject for the separate write check.
+            and request.subject in {"self", "unknown"}
+            and not target
+        ):
+            eligible = [
+                (s, k["minutes"])
+                for s in self.view["staff"]
+                for k in s["skills"]
+                if k["service"] == services[0]
+            ]
+            absolute = _arrival_ceilings(request, eligible)
         results = []
         # Bound combinations, not meanings. Every candidate passes the human booking engine.
         truncated = False
+        skipped = False
         for n, team in enumerate(islice(product(*teams), 49)):
             if n == 48:
                 truncated = True
@@ -658,6 +933,12 @@ class _Calendar(CaptureTurn):
                             for (s, duration), item in zip(team, items, strict=True)
                         ),
                     )
+                    if latest is not None and ceilings:
+                        last = ceilings.get(items[0]["staff"], last)
+                    if request.strict_departure:
+                        # A strict bound is not a request to arrive at xx:59.
+                        # Probe the normal grid. Keep any actual off-grid opening.
+                        last -= last % 15
                     first = slots[0]["start"]
                     middle = ((first + last + 15) // 30) * 15
                     for probe in (middle, last):
@@ -676,13 +957,32 @@ class _Calendar(CaptureTurn):
                 ):
                     # A late exact request can have earlier alternatives within the
                     # requested window. Search there before offering another date.
-                    earlier = dict(
-                        command, items=[dict(i, start=i["start"] + earliest) for i in items]
-                    )
-                    slots.extend(s for s in self.slots(earlier) if s["day"] == request.day)
+                    probes = [earliest]
+                    if nearby:
+                        # The engine returns only five openings from each probe.
+                        # Sample the grid near the requested time before falling
+                        # back to the first openings of the day.
+                        probe = _nearby_probe(min(initial - 1, departure - elapsed), team, items)
+                        if probe > earliest:
+                            probes.insert(0, probe)
+                    for probe in probes:
+                        earlier = dict(
+                            command, items=[dict(i, start=i["start"] + probe) for i in items]
+                        )
+                        options = [
+                            s
+                            for s in self.slots(earlier)
+                            if s["day"] == request.day
+                            and s["start"] <= end
+                            and (departure is None or s["start"] + elapsed <= departure)
+                        ]
+                        if options:
+                            slots.extend(options)
+                            break
             except HTTPException as exc:
                 if not offsets or exc.status_code != 422:
                     raise
+                skipped = True
                 continue
             for slot in slots:
                 at = slot["start"]
@@ -697,9 +997,13 @@ class _Calendar(CaptureTurn):
                 )
                 results.append((slot["day"], at, choice, elapsed))
         exact = [r for r in results if r[:2] == (request.day, start)]
-        chosen = (
-            _spread(results) if start is None else sorted(exact or results, key=lambda r: r[:2])[:3]
-        )
+        if start is None:
+            chosen = _spread(results)
+        elif nearby and not exact:
+            ranked = sorted(results, key=lambda r: (r[0], abs(r[1] - start), r[1]))
+            chosen = [next(group) for _, group in groupby(ranked, key=lambda r: r[:2])][:3]
+        else:
+            chosen = sorted(exact or results, key=lambda r: r[:2])[:3]
         options, entries = [], {}
         for day, at, choice, minutes in chosen:
             option = dict(
@@ -713,13 +1017,27 @@ class _Calendar(CaptureTurn):
             )
             if target:
                 option.update(visit=_ref(target))
+            elif request.subject == "self":
+                # A general search can still support a later explicit choice to move.
+                # Freeze eligibility at delivery. Never pick a visit for the customer.
+                matches = [_ref(v) for v in self.future if _can_move(v, choice)]
+                if matches:
+                    option["move_visits"] = matches
             options.append(option)
             entries[option["id"]] = dict(
                 public=option,
                 command=choice,
                 verified=self.view["revision"],
-                window={k: getattr(request, k) for k in ("earliest", "latest", "departure")},
+                window={
+                    k: getattr(request, k)
+                    for k in ("earliest", "latest", "departure", "strict_departure")
+                },
             )
+        if options and not truncated and not skipped:
+            if check_order:
+                _search_bounds(request, options, ceilings, self.today, self.view["now"])
+            elif absolute:
+                _last_bound(request, options, absolute)
         proof = dict(
             kind="options",
             requested_day=request.day,
@@ -732,33 +1050,116 @@ class _Calendar(CaptureTurn):
         )
         limits = {
             k: getattr(request, k)
-            for k in ("earliest", "latest", "departure")
-            if getattr(request, k) is not None
+            for k in ("earliest", "latest", "departure", "strict_departure")
+            if getattr(request, k)
         }
         if limits:
             proof["search_limits"] = limits
         return self.keep(proof, entries, renew=True)
 
+    def _cancel_stage(self, target, service):
+        """Persist an exact subtraction and its two-sided receipt in this transaction."""
+        from .agenda_rules import window
+
+        removed = [i for i in target["items"] if i["service"] == service]
+        kept = [i for i in target["items"] if i["service"] != service]
+        if len(removed) != 1 or not kept:
+            return dict(kind="scope")
+        expected = dict(target, items=kept, version=target["version"] + 1, **window(kept))
+        (removed_stage,) = self._stages(removed)
+        remaining_stages = self._stages(kept)
+        saved = self.run(
+            op="cancel_stage", id=target["id"], version=target["version"], service=service
+        )
+        current = next((v for v in saved["visits"] if v["id"] == saved["result"]["id"]), None)
+        # The AI projection excludes staff history and notes on both sides.
+        # Comparing whole items also protects prices, durations and waiting periods.
+        if current != expected:
+            raise ValueError("receipt_scope")
+        self.view = saved
+        receipt = dict(
+            self.make_receipt(current, "cancel"),
+            removed_stage=removed_stage,
+            remaining_stages=remaining_stages,
+        )
+        proof = self.proof(receipt)
+        if proof.get("kind") != "receipt":
+            raise ValueError("receipt_scope")
+        return self.remember(proof, receipt=receipt)
+
     def commit(self, request, body):
         from . import crm52
 
-        if (
+        partial = None
+        if request._cancel:
+            # Re-evaluate uniqueness under the write lock, including any new visits.
+            today, authorized, reviewed, scope = request._cancel
+            targets = [v for v in self.future if _ref(v) == request.visit]
+            if (
+                request.op != ("confirm" if scope.attendance else "cancel")
+                or request.offer is not None
+                or not self.customer
+                or self.person != self.customer["id"]
+                or not crm52.valid_name(self.declared())
+                or (
+                    request.name is not None
+                    and (
+                        (not request._identity and scope._current_name != request.name)
+                        or crm52.name_key(request.name) != crm52.name_key(self.declared())
+                    )
+                )
+                or self.today != today
+                or body != authorized
+                or request.visit != scope.visit
+                or len(targets) != 1
+                or not _bound(targets[0], self.customer)
+                or scope.target(self.visits()) != reviewed
+            ):
+                return dict(kind="expired")
+            entry = self._status_entry(targets[0], request.op, None)
+            request._selection = entry["public"]
+            if scope.partial:
+                partial = (targets[0], scope.services[0])
+        elif (
             request.op in {"cancel", "confirm"}
             and request.offer is None
             and request.visit
             and request.condition is None
         ):
-            # An appointment reference permits a lookup only. A missing offer
-            # never substitutes for delivery and a separate acceptance.
+            # An appointment reference alone permits a lookup only.
             return self.read(
                 request.model_copy(update=dict(op="check_" + request.op, consent=None))
             )
-        entry = self.delivered().get(request.offer)
+        else:
+            entry = self.delivered().get(request.offer)
         if not entry:
             return dict(kind="expired")
-        option = entry["public"]
-        if request._selection is not None and request._selection != option:
+        move = _move_option(request, entry["public"])
+        option = move or entry["public"]
+        lost_order = request._selection is not None and request._selection != option
+        if lost_order:
+            # valid() removes search-order evidence on a revision change. Only
+            # the exact delivered booking can still identify a lost slot. This
+            # exception permits a conflict lookup, never a write.
+            selected = request._selection
+            if not (
+                request.op == "book"
+                and not _SEARCH_BOUNDS.isdisjoint(selected)
+                and entry.get("verified") != self.view["revision"]
+                and selected == self.previous["options52"][request.offer]["public"]
+                and {k: v for k, v in selected.items() if k not in _SEARCH_BOUNDS} == option
+            ):
+                return dict(kind="expired")
+        if request._reminder is not None and (
+            request.op != "book"
+            or not request._selection
+            or not self.customer
+            or self.person != self.customer["id"]
+            or self.visits() != [request._reminder]
+            or not _bound(self.future[0], self.customer)
+        ):
             return dict(kind="expired")
+        services = [partial[1]] if partial else [i["id"] for i in option["stages"]]
         if (
             request.subject != "self"
             or option.get("subject") == "other"
@@ -766,12 +1167,20 @@ class _Calendar(CaptureTurn):
             or request.consent != body
             or request.condition is not None
             or request.op != option["action"]
-            or request.services != [i["id"] for i in option["stages"]]
+            or request.services != services
             or request.visit is not None
             and request.visit != option.get("visit")
         ):
             return dict(kind="not_authorized")
         cmd = entry["command"]
+        if move:
+            # Re-resolve the exact owner-scoped version under the write lock. Keep
+            # the delivered command untouched, including every new slot coordinate.
+            targets = [v for v in self.future if _ref(v) == request.visit]
+            if len(targets) != 1 or not _can_move(targets[0], cmd):
+                return dict(kind="expired")
+            target = targets[0]
+            cmd = dict(cmd, id=target["id"], version=target["version"], sender=target["sender"])
         if not _matches_time(request, option):
             return dict(kind="scope")
         if request.staff:
@@ -788,6 +1197,10 @@ class _Calendar(CaptureTurn):
             )
             if not items:
                 return dict(kind="expired")
+            if partial and len(request.staff) == 1:
+                # A single preference follows the service being removed, even
+                # when it is not the first stage. A full team still binds all.
+                items = [item for item in items if item["service"] == partial[1]]
             if not _matches_staff(request, [staff.get(i["staff"]) for i in items]):
                 return dict(kind="scope")
         name = self.declared()
@@ -815,7 +1228,9 @@ class _Calendar(CaptureTurn):
             ):
                 return dict(kind="identity_review")
             name = value
-        if not name and self.available({request.offer: entry}):
+        if (lost_order or not name) and self.available({request.offer: entry}):
+            if lost_order:
+                return dict(kind="expired")
             # The customer can complete identification for this precise option. Do not
             # prolong expiry, enroll another choice or create a contact in the meantime.
             return self.keep(
@@ -823,27 +1238,42 @@ class _Calendar(CaptureTurn):
                 {request.offer: dict(entry, pending_name=True)},
                 retained=[request.offer],
             )
-        if not name:
+        if lost_order or not name:
             result = dict(kind="conflict")
         else:
             with crm52.agenda_write(self.db, self.inbound):
+                if partial:
+                    return self._cancel_stage(*partial)
                 result = self.accept(dict(cmd), None if self.customer else name)
         if not result:
             return dict(kind="identity_review")
-        if request._selection and result["kind"] == "receipt":
+        if (request._selection or move) and result["kind"] == "receipt":
             # proof() already matched the saved ID, owner and version. Bind what the
             # receptionist saw to what actually landed, inside the same transaction.
             visit = next(v for v in self.view["visits"] if v["id"] == result["saved"]["id"])
             if (
                 result["completed"] != option["action"]
                 or (cmd.get("id") and (cmd["id"] != visit["id"] or _ref(cmd) != option["visit"]))
+                or (request._cancel and visit["version"] != cmd["version"] + 1)
+                or (move and not result.get("replaced_slot"))
                 or visit["status"] != ("cancelled" if request.op == "cancel" else "confirmed")
                 or visit["day"] != option["day"]
                 or result["finish"] != option["finish"]
                 or self._stages(visit["items"]) != option["stages"]
             ):
                 raise ValueError("receipt_scope")
-            result["offer"] = option["id"]
+            if request._reminder is not None:
+                # Private delivery dependency, never a second command or receipt.
+                prior = self.future[0]
+                if prior["id"] == visit["id"]:
+                    raise ValueError("receipt_scope")
+                result["saved"]["reminder"] = dict(
+                    id=prior["id"],
+                    version=prior["version"],
+                    visit=self.visit_label(prior),
+                )
+            if option["id"]:
+                result["offer"] = option["id"]
         if result["kind"] != "conflict" or cmd["op"] != "visit":
             return result
         # A competing write won. Requery only this composition and its original
@@ -959,7 +1389,9 @@ def interrupted(store, db, inbound):
         )
 
 
-def execute(store, claim, message, current, request, *, approved=False, token=None):
+def execute(
+    store, claim, message, current, request, *, approved=False, token=None, reviewed_delivery=False
+):
     """Perform one consultation or a single pre-audited effect under the delivery fence."""
     from . import crm_turn, interpret, memory
 
@@ -981,7 +1413,11 @@ def execute(store, claim, message, current, request, *, approved=False, token=No
             if not approved:
                 return dict(kind="not_authorized")
             if (
-                not store.can_schedule()
+                not (
+                    store.can_schedule(reviewed_message=message)
+                    if reviewed_delivery
+                    else store.can_schedule()
+                )
                 if hasattr(store, "can_schedule")
                 else store.settings.limit - store.used < 2
             ):
@@ -1011,6 +1447,8 @@ def execute(store, claim, message, current, request, *, approved=False, token=No
 
 def carry(store, claim, current, shown, cited=None, events=(), recovery=None):
     """Seal the audited subset. The next inbound must still prove actual delivery."""
+    from . import free_facts
+
     if not getattr(store, "own_agenda", True) or len(set(shown)) != len(shown):
         return False
     try:
@@ -1025,6 +1463,8 @@ def carry(store, claim, current, shown, cited=None, events=(), recovery=None):
                 cited["visits"] != cal.visits()
                 or cited["today"] != cal.today
                 or cited["team"] != cal.team()
+                or ("team_weekdays" in cited and cited["team_weekdays"] != cal.team_weekdays())
+                or not free_facts.same_schedule(cited, cal.view, cal.future)
                 or cited.get("last_operation") != cal.last_operation()
             ):
                 return False
@@ -1056,6 +1496,13 @@ def carry(store, claim, current, shown, cited=None, events=(), recovery=None):
                     return True
             available = cal.available(entries)
             if not set(shown).issubset(available):
+                return False
+            if guard and any(
+                not _SEARCH_BOUNDS.isdisjoint(option)
+                and option["id"] in shown
+                and available[option["id"]]["public"] != option
+                for option in cited.get("offers", ())
+            ):
                 return False
             if not state:
                 if available:

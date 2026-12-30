@@ -1,0 +1,24 @@
+import /etc/caddy/Caddyfile
+
+hooks.{$DOMAIN} {
+    @signed {
+        method POST
+        path /webhooks/ycloud
+    }
+    handle @signed {
+        request_body {
+            max_size 262144
+        }
+        reverse_proxy agenda:4186 {
+            header_up -Forwarded
+            header_up X-Forwarded-Proto https
+            transport http {
+                dial_timeout 3s
+                response_header_timeout 15s
+            }
+        }
+    }
+    handle {
+        respond 404
+    }
+}

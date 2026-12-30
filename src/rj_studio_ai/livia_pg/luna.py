@@ -578,11 +578,20 @@ def run_turn(
     zone="America/Sao_Paulo",
     resolve_agenda=None,
     tools=None,
+    free_channel=False,
 ):
+    if free_channel and interpret.mode() != "contextual":
+        raise GenerationFailure("contextual_required")
     if interpret.mode() == "contextual":
         from .dialogue import converse
 
+        options = {}
+        if free_channel:
+            from . import free_reply
+
+            options.update(reply_protocol=free_reply, single_pass=True)
         return converse(
+            **options,
             company=company,
             version=version,
             facts=facts,

@@ -51,3 +51,4 @@ Add an ADR only for a hard-to-reverse choice that would be surprising without it
 - [0050 · Agenda autônoma e sessão pessoal](0050-agenda-e-sessao.md)
 - [0051 · Prova de compromissos na conversa](0051-auditoria-de-compromissos.md)
 - [0052 · Uma identificação por leitura e uma visita por autorização](0052-reserva-e-identificacao.md)
+- [0054 · Uma visita da conversa ao balcão](0054-agenda-compartilhada.md)

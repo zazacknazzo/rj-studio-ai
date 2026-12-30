@@ -78,6 +78,10 @@ def test_two_calls_per_write_from_booking_through_cancellation(fresh, monkeypatc
                 agenda=request(action, services=SERVICES, visit=agenda52._ref(visit), **coordinates)
             )
             pair.reply = reply
+            if action in ("check_cancel", "check_confirm"):
+                pair.override[4] = vote(
+                    "customer", "result", status_question=action.replace("check_", "ask_")
+                )
             assert d.send(text, ref)[1] == reply
             assert d.agenda()["visits"] == [visit]
             (choice,) = trace(d)[-1][1]["shown"]
@@ -118,6 +122,7 @@ def test_approved_wording_cannot_replace_a_receipt(fresh, monkeypatch, failure):
             pair.reply = "Vou aguardar sua confirmação."
         else:
             pair.reply = "Esse horário acabou de ficar ocupado. Quer ver outro?"
+            pair.override[3] = dict(message=pair.reply, shown=[])
         pair.stop = 2
         try:
             inject(d, BOOK, ref)

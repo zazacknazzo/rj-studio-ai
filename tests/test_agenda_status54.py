@@ -56,7 +56,7 @@ def test_replaced_time_survives_replay_and_last_operation_but_not_new_version(fr
         initial = exchange(
             desk,
             intro,
-            reply="Tem às dez com a Oriana.",
+            reply="Tem às 10h com a Oriana.",
             job=request("slots", day=day, start="10:00"),
             events=[event("introduction", intro, value="Dália Lima")],
         )
@@ -151,7 +151,7 @@ def test_later_alternatives_do_not_prove_the_first_available_time(fresh, exchang
         options = exchange(
             desk,
             "Pé e mão às duas?",
-            reply="Pode ser às três?",
+            reply="Pode ser às 15h?",
             job=request("slots", day=day, start="14:00"),
         )
         assert options.proof["requested_start"] == "14:00"
@@ -161,7 +161,7 @@ def test_later_alternatives_do_not_prove_the_first_available_time(fresh, exchang
             desk,
             "E às dez?",
             options.ref,
-            reply="Às dez também dá.",
+            reply="Às 10h também dá.",
             job=request("slots", day=day, start="10:00"),
         )
         assert earlier.proof["exact"] and not earlier.proof["exhaustive_day"]

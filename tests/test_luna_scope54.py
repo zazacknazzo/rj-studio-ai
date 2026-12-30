@@ -18,7 +18,17 @@ class Availability:
 
     def execute(self, job, approved):
         assert job.op == "slots" and not approved
-        return dict(kind="options", options=[dict(id=self.offered[0], action="book")])
+        return dict(
+            kind="options",
+            options=[
+                dict(
+                    id=self.offered[0],
+                    action="book",
+                    arrival="09:00",
+                    stages=[dict(id="iris", at="09:00")],
+                )
+            ],
+        )
 
 
 def test_quote_with_a_day_can_offer_a_checked_combination_without_booking(monkeypatch):
@@ -72,7 +82,7 @@ def test_wide_search_can_support_a_narrower_audited_reply(monkeypatch, authorize
         vote("result", issue="Pesquisa mais ampla que o pedido.", authorized=authorized),
         message="Quinta de manhã.",
         tools=board,
-        repair=dict(message="Tenho às nove.", shown=board.offered),
+        repair=dict(message="Tenho às 9h.", shown=board.offered),
         again=vote(
             "result",
             claims=[("appointment_slot", "result")],
@@ -169,7 +179,13 @@ def test_author_can_curate_nearby_times_without_losing_other_choices(
                 kind="options",
                 exhaustive_day=False,
                 options=[
-                    dict(id=key, action="book", day=job.day, arrival=at)
+                    dict(
+                        id=key,
+                        action="book",
+                        day=job.day,
+                        arrival=at,
+                        stages=[dict(id="iris", at=at)],
+                    )
                     for key, at in zip("abc", ["15:00", "15:15", "15:30"], strict=True)
                 ],
             )

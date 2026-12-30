@@ -26,6 +26,23 @@ HISTORY = [
     dict(role="assistant", content="Você prefere de manhã ou mais tarde?"),
 ]
 CURRENT = "No fim da tarde."
+ACCEPTED_VISIT = dict(
+    original_request="ordered_visit",
+    time_scope="whole_visit",
+    change_quote=None,
+    decision="accepts",
+)
+
+
+def scripted_booking(wire, response):
+    """Supply the current structured fields in older scripted integration scenarios."""
+    fields = wire["text"]["format"]["schema"]["properties"]
+    reviews = {key: ACCEPTED_VISIT for key in ("visit_reply", "visit_review") if key in fields}
+    if "sequence_review" in fields:
+        reviews["sequence_review"] = dict.fromkeys(
+            fields["sequence_review"]["required"], "consistent"
+        )
+    return reviews | response
 
 
 def answer(text):

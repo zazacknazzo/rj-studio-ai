@@ -13,6 +13,7 @@ import {
 } from "./ui.js";
 import { editProfile, editField, editLead, linkProfile } from "./crm-forms.js";
 import { customerDetail, memoryAction } from "./care-profile.js";
+import { status as visitStatus, time as visitTime } from "./agenda-grid.js";
 import { contactPhone as phone } from "./agenda-review.js";
 
 const small = matchMedia("(max-width:759px)");
@@ -400,7 +401,7 @@ export function desk(refresh) {
       : `${search}<select aria-label="Filtrar ${titles[type]}" id="care-filter">${choices.map(([k, v]) => opt(k, v, st.filter)).join("")}</select>`;
   }
   function channelOff() {
-    return data.team && !data.capture;
+    return data.team && !data.capture && !data.connectedCare;
   }
   function emptyList(type) {
     if (type === "conversas")
@@ -460,7 +461,9 @@ export function desk(refresh) {
          .map((x) => row(x, type))
          .join("") || emptyList(type)
      }</div></section>`;
-    const status = data.team
+    const status = data.connectedCare && data.team
+      ? data.paused ? "WhatsApp · Lívia pausada" : "WhatsApp · agenda integrada"
+      : data.team
       ? data.capture
         ? "Agenda da equipe · conversas de teste, sem envio externo"
         : "Agenda da equipe · WhatsApp e IA desligados"
@@ -486,7 +489,7 @@ export function desk(refresh) {
     </div>`;
   }
   function controls(chat) {
-    if (!chat.action || (data.team && !data.capture)) return "";
+    if (data.frozen || !chat.action || channelOff()) return "";
     if (chat.recover)
       return act("recover", "Recuperar conversa", "", 'class="care-outline"');
     if (chat.action === "take")
@@ -530,7 +533,11 @@ export function desk(refresh) {
     return data.connectedCare ? "Resposta pelo WhatsApp" : "Somente nesta demonstração.";
   }
   function composer(chat) {
-    if (data.team && !data.capture)
+    if (data.frozen) {
+      const text = drafts.get(chat.id)?.text;
+      return `<div class="care-compose"><p>Envios da equipe em pausa.</p>${text ? `<label>Seu rascunho<textarea readonly>${s(text)}</textarea></label>` : ""}</div>`;
+    }
+    if (channelOff())
       return '<div class="care-compose"><p>Histórico para consulta. O canal de atendimento está desligado.</p></div>';
     if (personal(chat)) return personalControls(chat);
     const d = draft(chat),
@@ -545,6 +552,10 @@ export function desk(refresh) {
     if (blocked)
       return `<div class="care-compose">${check || `<p class="care-warning">${s(blocked)}</p>`}${d.text ? `<label>Seu rascunho<textarea readonly>${s(d.text)}</textarea></label>` : ""}</div>`;
     const stale = !d.uncertain && d.own && d.text && d.base !== chat.review;
+    const cancelled = !data.externalAgenda && person(chat)?.cancelledVisit;
+    const change = cancelled
+      ? `A visita de ${s(day(cancelled.day))} às ${visitTime(cancelled.start)} foi cancelada.`
+      : "A conversa mudou.";
     const task = preparingDrafts.get(chat.id);
     const preparing = !d.own && !chat.suggestion &&
       (chat.preparing_suggestion || (task && task.source === chat.messages.at(-1)?.id));
@@ -552,7 +563,7 @@ export function desk(refresh) {
       !d.own && chat.suggestion && d.dismiss !== chat.suggestion.revision;
     const content = suggest ? chat.suggestion.text : d.text;
     return `<div class="care-compose">
-    ${stale ? `<div class="care-warning" role="alert">A conversa mudou. Seu rascunho foi mantido. ${act("review", "Revisei a conversa")}</div>` : ""}
+    ${stale ? `<div class="care-warning" role="alert">${change} Seu rascunho foi mantido. ${act("review", "Revisei a conversa")}</div>` : ""}
     ${check}
     <div class="care-editor ${suggest ? "suggested" : ""}">
     ${preparing ? `<div class="care-caption" role="status"><b>${i("time")}Lívia está preparando uma sugestão…</b></div>` : ""}
@@ -564,7 +575,16 @@ export function desk(refresh) {
   }
   function thread(p, c, tasks) {
     const story = c?.messages || [];
-    const links = `${p?.id ? link(launch("clientes", p.id), "Ficha", "clientes") : ""}${link(p?.id && !p.provisional && data.canBook !== false && !data.externalAgenda ? launch("agenda/marcar", p.id) : "#agenda", "Agenda", "agenda")}`;
+    const visit = !data.externalAgenda && p?.conversation === c?.id && p?.nextVisit;
+    const canBook = !data.frozen && p?.id && !p.provisional && data.canBook !== false &&
+      q.crm.canBook !== false && !data.externalAgenda;
+    const calendar = visit
+      ? `<a class="care-link care-booked" href="${launch("agenda/visita", visit.id)}"
+          aria-label="Ver visita de ${s(name(p))}, ${s(day(visit.day))} às ${visitTime(visit.start)}">
+          ${i("agenda")}<span><b>${s(day(visit.day))} · ${visitTime(visit.start)}</b>
+          <small>${visit.partial ? "Etapa visível" : s(visitStatus[visit.status])}</small></span>${i("right")}</a>`
+      : link(canBook ? launch("agenda/marcar", p.id) : "#agenda", canBook ? "Agendar" : "Agenda", "agenda");
+    const links = (p?.id ? link(launch("clientes", p.id), "Ficha", "clientes") : "") + calendar;
     const title = `<div class="care-id">${badge(p, "big")}<div><h2>${s(name(p))}</h2><small>${c ? ownerLabel(c) : s(phone(p.phone))}</small></div></div>`;
     return `<div class="care-person care-chat">${title}<div class="care-tools">${links}${c && !personal(c) ? controls(c) : ""}</div></div>
     ${tasks.length ? `<div class="care-tasks">${tasks.map(taskPill).join("")}</div>` : ""}
@@ -632,7 +652,7 @@ export function desk(refresh) {
   }
   const requested = new Map(), preparingDrafts = new Map();
   async function suggest(chat) {
-    if (!data.connectedCare || !chat?.suggestible || chat.preparing_suggestion || offline || busy ||
+    if (data.frozen || !data.connectedCare || !chat?.suggestible || chat.preparing_suggestion || offline || busy ||
         draft(chat).own) return;
     const key = chat.suggestible;
     // A stale, rejected request may be retried only with a new server cursor.
@@ -715,6 +735,8 @@ export function desk(refresh) {
     main.classList.add("care");
     const alert = offline
       ? `<div class="care-warning" role="alert">Sem conexão. Dados da última consulta. ${act("retry", "Tentar novamente")}</div>`
+      : data.frozen
+        ? '<div class="care-warning" role="status">Somente consulta. Alterações e envios pela equipe estão em pausa.</div>'
       : notice
         ? `<div class="care-warning" role="alert">${s(notice)}${act("closeNotice", "Entendi")}</div>`
         : "";
@@ -767,7 +789,7 @@ export function desk(refresh) {
       </section>
       <section class="care-detail" aria-label="${p ? s(name(p)) : "Seleção"}">
         ${detail ? `<div class="care-mobile">${returnLink?.to === location.hash ? link(returnLink.href, returnLink.title, "back") : link("#" + page, titles[page], "back")}</div>` : ""}
-        ${detail && p ? (clients ? customerDetail({ p, badge, q, tab: profileTab, act, link, chat: c, owner: c && ownerLabel(c), tasks: ts, canBook: data.canBook !== false && !data.externalAgenda, version, current: () => version === epoch && active,
+        ${detail && p ? (clients ? customerDetail({ p, badge, q, tab: profileTab, act, link, chat: c, owner: c && ownerLabel(c), tasks: ts, canBook: !data.frozen && data.canBook !== false && !data.externalAgenda, version, current: () => version === epoch && active,
           restore: (el, initial) => {
             const pos = positions.get(el.dataset.scroll);
             if (pos && el.scrollTop === initial) el.scrollTop = pos.top;
@@ -780,6 +802,10 @@ export function desk(refresh) {
       main
         .querySelectorAll('button:not([data-care="retry"]),textarea')
         .forEach((b) => (b.disabled = true));
+    if (data.frozen)
+      for (const b of main.querySelectorAll("button[data-care]"))
+        if (!["filter", "tab", "more", "clear", "retry"].includes(b.dataset.care))
+          b.disabled = true;
     autosize();
     for (const node of main.querySelectorAll("[data-scroll],.care-history")) {
       const id = node.dataset.scroll || "thread:" + selected,
@@ -821,7 +847,7 @@ export function desk(refresh) {
     taskGroups = groupTasks();
     if (dialog.open) {
       for (const button of dialog.querySelectorAll('#care-task-form button:not([data-action="close"])'))
-        button.disabled = offline;
+        button.disabled = offline || Boolean(data.frozen);
     }
     // A transport failure is not a change in the original decision. Preserve
     // the edit until a fresh snapshot can verify the grant and the source.
@@ -1145,7 +1171,7 @@ export function desk(refresh) {
     };
   }
   async function sendAction(action, chat, extra = {}) {
-    if (busy || offline) return;
+    if (busy || offline || data.frozen) return;
     const previous = location.hash,
       revision = chat?.review;
     const d = chat && draft(chat);

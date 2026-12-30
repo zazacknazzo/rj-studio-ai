@@ -14,8 +14,10 @@ from rj_studio_ai.knowledge_versions import KnowledgeDocument, canonical
 from rj_studio_ai.operational_intelligence import MessageBatchingMixin
 from rj_studio_ai.persistence import SqliteConversationStore
 
+INTERVENTION_LABEL = "Atendimento humano prioritário"
 REASONS = {
     "explicit_human_request": "Pediu atendimento humano",
+    "immediate_intervention": INTERVENTION_LABEL,
     "relevant_complaint": "Reclamação",
     "payment_problem": "Problema com pagamento",
     "generation_unavailable": "Falha ao gerar resposta",

@@ -13,7 +13,7 @@ pytest.importorskip("psycopg")
 from test_agenda52 import SERVICES, event, request, setup, tomorrow, trace
 from test_agenda_chat import Reception
 from test_agenda_pg import client, post
-from test_luna_review52 import reading, vote
+from test_luna_review52 import reading, scripted_booking, vote
 
 from rj_studio_ai.livia_pg.simulation import Simulator
 
@@ -77,7 +77,7 @@ class Pair:
                         for k in decisions["required"]
                     },
                 )
-            return provider.response(json.dumps(response))
+            return provider.response(json.dumps(scripted_booking(w, response)))
 
         monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
         monkeypatch.setattr(Simulator, "exchange", exchange)
@@ -265,6 +265,7 @@ def test_staff_blocks_during_audit(tmp_path, monkeypatch):
             staff = next(t["id"] for t in d.agenda()["staff"] if t["name"] == "Oriana Melo")
             post(c, "block", staff=staff, day=tomorrow(d), start=840, end=900, reason="Reunião")
             pair.reply = "Esse horário ficou indisponível. Quer outra opção?"
+            pair.override[3] = dict(message=pair.reply, shown=[])
         finally:
             pair.release.set()
         wait_for(lambda: len(accepted(d)) == 2)

@@ -13,9 +13,21 @@ REVISION=$(cat REVISION)
 export REVISION
 project=${SITE:-agenda}
 [[ $project =~ ^[a-z][a-z0-9_-]+$ ]]
+export SITE="$project"
 exec 8>"/run/lock/livia-$project.lock"
 flock -w 15 8
-dc() { docker compose --env-file /dev/null -p "$project" -f compose.yaml "$@"; }
+stack=compose.yaml
+data=online
+freeze="$STATE/online/FREEZE"
+if [[ -d "$STATE/linked" || ${1:-} == *-linked ]]; then
+  [[ ! -L "$STATE/linked" && ! -e "$STATE/online" ]]
+  stack=connected.yaml
+  data=linked
+  freeze="$STATE/linked/access/FREEZE"
+  # Restoring a backup never automatically resumes the previous sender.
+  [[ ! -e "$STATE/RESTORED" ]]
+fi
+dc() { docker compose --env-file /dev/null -p "$project" -f "$stack" "$@"; }
 pg() { dc exec -T -u postgres postgres "$@"; }
 sql() { pg psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d "$1" -c "$2"; }
 mounted() {
@@ -30,20 +42,38 @@ current() {
   [[ $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "livia-agenda:$REVISION") == "$REVISION" ]]
 }
 recent() {
-  local age
-  age=$(($(date +%s)-$(cat "$STATE/last-copy")))
-  [[ $age -ge 0 && $age -lt 900 ]]
+  python3 -I verify.py recent "$STATE"
 }
 load_image() {
   sha256sum -c SHA256SUMS
   docker load <agenda.tar.gz
   [[ $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "livia-agenda:$REVISION") == "$REVISION" ]]
 }
+credentials() {
+  python3 -I verify.py config "$1"
+  # Use the actual release schema, with no network, host mounts, account or SMTP traffic.
+  docker run --rm --pull never --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges:true --tmpfs /tmp:nosuid,noexec,nodev,size=64m --user 10001:10001 -i \
+    --env "LAYOUT=$data" --entrypoint python "livia-agenda:$REVISION" -c '
+import os,sys
+from rj_studio_ai.livia_pg.online_access import Config
+if os.environ["LAYOUT"] == "linked":
+    from rj_studio_ai.livia_pg.linked_online import LinkedConfig as Config
+try:
+    Config.model_validate_json(sys.stdin.buffer.read())
+except ValueError:
+    sys.exit("Revise a configuração da Agenda, do e-mail e do autenticador.")
+' <"$1"
+}
 layout() {
   [[ ! -e $STATE && ! -L $STATE && -z $(dc ps -aq) ]]
   mkdir -m 700 "$STATE"
-  mkdir -m 700 "$STATE"/{db,online,caddy,tls}
-  chown 10001:10001 "$STATE/online"
+  mkdir -m 700 "$STATE"/{db,caddy,tls}
+  if [[ $data == online ]]; then
+    install -d -m 700 -o 10001 -g 10001 "$STATE/online"
+  else
+    install -d -m 700 -o 10001 -g 10001 "$STATE/approvals"
+  fi
 }
 files() {
   chown 10001:10001 "$STATE"/{pg-owner,agenda.json}
@@ -67,17 +97,29 @@ PY
 }
 witness() {
   local marker key nonce
-  marker=("$STATE"/online/witness-*)
+  local profile="$STATE/online" access="$STATE/online"
+  if [[ $data == linked ]]; then
+    profile="$STATE/linked/profile"
+    access="$STATE/linked/access"
+  fi
+  marker=("$profile"/witness-*)
   [[ ${#marker[@]} == 1 && -f ${marker[0]} ]]
   key=${marker[0]##*/witness-}
   [[ $key =~ ^[a-f0-9]{32}$ ]]
-  company=$(head -1 "$STATE/online/db-$key")
-  control=$(head -1 "$STATE/online/db-control")
+  company=$(head -1 "$profile/db-$key")
+  control=$(head -1 "$access/db-control")
   [[ $company =~ ^lv_[a-f0-9]{24}$ && $control =~ ^lv_[a-f0-9]{24}$ && $company != "$control" ]]
   [[ $(sql "$control" 'SELECT key FROM companies') == "$key" ]]
   nonce=$(sql "$company" 'SELECT nonce FROM local_company')
   [[ -n $nonce && $nonce == "$(cat "${marker[0]}")" ]]
   printf '%s' "$nonce" | sha256sum
+  if [[ $data == linked ]]; then
+    channel=$(head -1 "$STATE/linked/channels/$key/db-channel")
+    [[ $channel =~ ^lv_[a-f0-9]{24}$ && $channel != "$company" && $channel != "$control" ]]
+    [[ $(sql "$channel" 'SELECT count(*) FROM livia_channel') == 1 ]]
+    [[ $(sql postgres "SELECT count(*) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres'") == 3 ]]
+    python3 -I verify.py seal "$STATE/linked"
+  fi
 }
 external() {
   [[ ${RESTIC_REPOSITORY:?} == s3:https://* || ( ${DRILL:-} == 1 && $DOMAIN == *.test && $RESTIC_REPOSITORY == /* ) ]]
@@ -97,13 +139,33 @@ backup() {
   for attempt in 1 2 3; do
     date +%s >"$stage/taken"
     witness >"$stage/seal"
-    rm -rf -- "$stage/online"
-    cp -a "$STATE"/{online,pg-owner,agenda.json,REVISION} "$stage/"
-    pg pg_dumpall -U postgres --roles-only |
-      grep -E '^(CREATE|ALTER) ROLE lv_[0-9a-f]{24}[ ;]' >"$stage/roles.sql"
-    [[ $(grep -c '^CREATE ROLE ' "$stage/roles.sql") == 2 ]]
-    pg pg_dump -U postgres -Fc -C "$control" >"$stage/control.dump"
-    pg pg_dump -U postgres -Fc -C "$company" >"$stage/company.dump"
+    rm -rf -- "$stage/$data"
+    cp -a "$STATE/$data" "$STATE"/{pg-owner,agenda.json,REVISION} "$stage/"
+    if [[ $data == linked ]]; then
+      # A logical restore can rewrite CHECK expressions. The sealed database
+      # needs the exact original schema, including its internal representation.
+      pg sh -eu -c '
+        umask 077
+        copy=$(mktemp -d)
+        trap "rm -rf -- $copy" EXIT
+        pg_basebackup -U postgres --no-password --checkpoint=fast --wal-method=stream \
+          --manifest-checksums=SHA256 --pgdata="$copy"
+        pg_verifybackup --quiet "$copy"
+        tar -C "$copy" -cf - .
+      ' >"$stage/cluster.tar"
+      python3 -I verify.py seal "$stage/linked" >"$stage/copied"
+      tail -1 "$stage/seal" >"$stage/source"
+      if ! cmp -s "$stage/copied" "$stage/source"; then
+        [[ $attempt -lt 3 ]] || exit 1
+        continue
+      fi
+    else
+      pg pg_dumpall -U postgres --roles-only |
+        grep -E '^(CREATE|ALTER) ROLE lv_[0-9a-f]{24}[ ;]' >"$stage/roles.sql"
+      [[ $(grep -c '^CREATE ROLE ' "$stage/roles.sql") == 2 ]]
+      pg pg_dump -U postgres -Fc -C "$control" >"$stage/control.dump"
+      pg pg_dump -U postgres -Fc -C "$company" >"$stage/company.dump"
+    fi
     witness >"$stage/after"
     if cmp -s "$stage/seal" "$stage/after"; then break; fi
     [[ $attempt -lt 3 ]]
@@ -114,6 +176,10 @@ backup() {
 entry, = (x for x in map(json.loads,sys.stdin) if x.get("message_type")=="summary")
 key=entry["snapshot_id"]
 if not re.fullmatch("[a-f0-9]{8,64}",key): sys.exit(1)
+for field in ("total_bytes_processed","data_added","data_added_packed"):
+    value=entry.get(field)
+    if type(value) is int and value >= 0:
+        print("agenda_backup",field,value,file=sys.stderr)
 print(key)' >"$stage/result"
   restic snapshots --json "$(cat "$stage/result")" |
     python3 -c 'import json,re,sys
@@ -124,22 +190,50 @@ print(entry["id"])' >"$STATE/snapshot.next"
   cp "$stage/taken" "$STATE/last-copy"
 }
 case "${1:-}" in
-  init)
-    [[ -s ${2:?private config} ]]
-    python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["origin"] != "https://"+sys.argv[2])' "$2" "$DOMAIN"
+  preflight|preflight-linked)
+    [[ $(uname -sm) == 'Linux x86_64' && ! -e $STATE && ! -L $STATE ]]
+    [[ -d $(dirname "$STATE") && $(realpath -m "$STATE") == "$STATE" ]]
+    for tool in docker restic openssl curl sha256sum timeout python3; do command -v "$tool" >/dev/null; done
+    [[ $(timedatectl show --property=NTPSynchronized --value) == yes ]]
+    python3 -I verify.py services /etc/livia
+    dc config -q
+    [[ -z $(dc ps -aq) ]]
     load_image
+    credentials "${2:?private config}"
+    echo 'Preparação local conferida. Sem envio ou publicação. Falta ensaiar os serviços externos.'
+    ;;
+  # The channel profile, authority and database must already be prepared
+  # for this particular company. Never pull an installation from another site.
+  init-linked)
+    [[ -d "$STATE/linked/profile" && -d "$STATE/linked/channels" && ! -e "$STATE/linked/access" ]]
+    [[ -d "$STATE/db" && ! -e "$STATE/REVISION" && -z $(dc ps -aq) ]]
+    load_image
+    credentials "${2:?private config}"
+    install -d -m 700 -o 10001 -g 10001 "$STATE/approvals"
+    install -m 600 "$2" "$STATE/agenda.json"
+    files
+    boot
+    dc run --rm --no-deps provision
+    touch "$freeze"
+    start
+    cp REVISION "$STATE/REVISION"
+    ;;
+  init)
+    [[ $data == online ]]
+    load_image
+    credentials "${2:?private config}"
     layout
     openssl rand -hex 32 >"$STATE/pg-owner"
     install -m 600 "$2" "$STATE/agenda.json"
     files
     boot
     dc run --rm --no-deps provision
-    touch "$STATE/online/FREEZE"
+    touch "$freeze"
     start
     cp REVISION "$STATE/REVISION"
     ;;
   backup) backup ;;
-  restore)
+  restore|restore-linked)
     external
     [[ ${2:?snapshot id} =~ ^[a-f0-9]{64}$ ]]
     load_image
@@ -150,43 +244,62 @@ case "${1:-}" in
     cmp -s REVISION "$stage/REVISION"
     python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["origin"] != "https://"+sys.argv[2])' "$stage/agenda.json" "$DOMAIN"
     cp REVISION "$STATE/REVISION"
-    cp -a "$stage"/{online,pg-owner,agenda.json} "$STATE/"
-    touch "$STATE/online/FREEZE"
+    cp -a "$stage/$data" "$stage"/{pg-owner,agenda.json} "$STATE/"
+    if [[ $data == linked ]]; then touch "$STATE/RESTORED"; else touch "$freeze"; fi
     files
-    boot
-    pg psql -Xq -U postgres -d postgres -v ON_ERROR_STOP=1 <"$stage/roles.sql"
-    for part in control company; do
-      pg pg_restore --exit-on-error -C -U postgres -d postgres <"$stage/$part.dump"
-    done
+    if [[ $data == linked ]]; then
+      chown 999:999 "$STATE/db"
+      dc run --rm -T --no-deps --user postgres --entrypoint sh postgres -eu -c '
+        cd /var/lib/postgresql/data
+        tar -xf -
+        pg_verifybackup --quiet .
+      ' <"$stage/cluster.tar"
+      boot
+    else
+      boot
+      pg psql -Xq -U postgres -d postgres -v ON_ERROR_STOP=1 <"$stage/roles.sql"
+      for part in control company; do
+        pg pg_restore --exit-on-error -C -U postgres -d postgres <"$stage/$part.dump"
+      done
+    fi
     witness >"$stage/restored"
     cmp -s "$stage/seal" "$stage/restored"
+    if [[ $data == linked ]]; then
+      touch "$freeze"
+      dc stop postgres
+      echo "Restauração isolada. Concilie o diário com a autoridade antes de qualquer retorno."
+      exit 0
+    fi
     start
     ;;
   update)
+    [[ $data == online ]]
     mounted
-    [[ -f "$STATE/online/FREEZE" ]]
+    [[ -f "$freeze" ]]
     load_image
     dc stop edge agenda
     backup
     rm -f "$STATE/last-copy"
     dc run --rm --no-deps provision
-    touch "$STATE/online/FREEZE"
+    touch "$freeze"
     start
     cp REVISION "$STATE/REVISION"
     ;;
-  freeze) mounted; touch "$STATE/online/FREEZE"; dc stop edge ;;
+  freeze) mounted; touch "$freeze"; dc stop edge ;;
   recover-factor)
     current
     dc stop edge agenda
-    dc run --rm --no-deps --entrypoint python agenda -m rj_studio_ai.livia_pg.online --recover-factor
+    module=online
+    if [[ $data == linked ]]; then module=linked_online; fi
+    dc run --rm --no-deps --entrypoint python agenda -m "rj_studio_ai.livia_pg.$module" --recover-factor
     start
     ;;
   unfreeze)
     current
-    [[ ${2:-} == "$REVISION" && ${3:-} == "$DOMAIN" && -f "$STATE/online/FREEZE" ]]
+    [[ ${2:-} == "$REVISION" && ${3:-} == "$DOMAIN" && -f "$freeze" ]]
     recent
     witness >/dev/null
-    rm "$STATE/online/FREEZE"
+    rm "$freeze"
     ;;
   publish)
     current
@@ -194,12 +307,12 @@ case "${1:-}" in
     start
     dc up -d edge
     ;;
-  monitor)
+  monitor|status)
     current
     id=$(dc ps -q agenda)
     if [[ -n $id && $(docker inspect -f '{{.State.Health.Status}}' "$id") == unhealthy ]]; then
       # One recovery attempt per incident. Never force a restart through a quarantine.
-      [[ ! -f "$STATE/restarted" ]]
+      [[ $1 == monitor && ! -f "$STATE/restarted" ]]
       touch "$STATE/restarted"
       dc restart agenda
       exit 1
@@ -212,12 +325,24 @@ case "${1:-}" in
       /agenda_(write_failed|read_failed|mail_failed|mail_quota)|ERROR:/ { n++ }
       END {print n+0}')
     [[ $alerts == 0 ]]
-    [[ $(curl -fsS --max-time 8 "https://$DOMAIN/health" -o /dev/null -w '%{http_code}') == 200 ]]
+    [[ -n $(dc ps -q edge) ]]
+    python3 -I verify.py public "$DOMAIN"
     timeout 10 openssl s_client -connect "$DOMAIN:443" -servername "$DOMAIN" </dev/null 2>/dev/null |
       openssl x509 -checkend 1209600 -noout
+    if [[ $1 == status ]]; then
+      echo 'Serviço, acesso anônimo, disco, certificado e cópia recente conferidos.'
+      if [[ -e "$freeze" ]]; then echo 'Agenda congelada.'; fi
+    fi
+    if [[ $data == linked ]]; then
+      # A healthy dashboard is not proof of a working chat after restart.
+      # Never restart or activate the channel on the basis of this signal.
+      dc exec -T agenda python -m rj_studio_ai.livia_pg.linked_online --channel-status
+    fi
+    if [[ $1 == status ]]; then exit 0; fi
     [[ ${PING:?} =~ ^https://hc-ping.com/[A-Za-z0-9_-]+$ ]]
-    printf 'url = "%s"\n' "$PING" | curl -fsS --max-time 8 -K - -o /dev/null
+    code=$(printf 'url = "%s"\n' "$PING" | curl -qfs --max-time 8 -K - -o /dev/null -w '%{http_code}')
+    [[ $code == 200 ]]
     rm -f "$STATE/restarted"
     ;;
-  *) echo 'init CONFIG | backup | restore ID | update | freeze | unfreeze SHA DOMAIN | recover-factor | publish | monitor' >&2; exit 2;;
+  *) echo 'preflight[-linked] CONFIG | init[-linked] CONFIG | backup | restore[-linked] ID | update | freeze | unfreeze SHA DOMAIN | recover-factor | publish | status | monitor' >&2; exit 2;;
 esac

@@ -27,14 +27,21 @@ def scope(events, context):
     if not technical:
         return None
     item = technical[0]
+    desk = (
+        item.kind == "consultation"
+        and item.service is None
+        and context.get("capabilities", {}).get("can_ask_reception") is True
+    )
     if (
         len(technical) != 1
         or item.subject != "self"
         or item.condition is not None
-        or not item.service
-        or f"service:{item.service}" not in context
+        or (not desk and (not item.service or f"service:{item.service}" not in context))
         or any(
-            e.kind in ("decline", "revoke", "withdraw", "refuse", "handoff") or e.subject != "self"
+            e.kind in ("decline", "revoke", "withdraw", "handoff")
+            or (e.kind == "refuse" and not desk)
+            or (desk and e.kind == "callback")
+            or e.subject != "self"
             for e in events
         )
     ):
@@ -47,9 +54,15 @@ def scope(events, context):
             not item.value
             or not 3 <= len(item.value.strip()) <= 240
             or SENSITIVE.search(_plain(item.value))
+            or (desk and ("@" in item.value or sum(c.isdigit() for c in item.value) >= 8))
         ):
             # Never copy an unsafe generated summary into the task. The responsible
             # employee can review the live conversation through the existing grant.
+            if desk:
+                return dict(
+                    service=None,
+                    question="Conferir a dúvida e as restrições de contato na conversa.",
+                )
             service = context[f"service:{item.service}"]["name"]
             return dict(
                 service=item.service,
@@ -121,6 +134,25 @@ def ask(db, batch, inbound, question, version):
     from . import tasks
 
     owner = db.execute("SELECT manager FROM agenda_control FOR UPDATE").fetchone()[0]
+    if question["service"] is None:
+        # An internal desk question grants neither a technical decision
+        # nor permission to contact the customer. Keep their queues separate.
+        source = f"desk:{batch.customer}:{inbound}"
+        saved = db.execute(
+            "SELECT body FROM care_tasks WHERE source=? FOR UPDATE", (source,)
+        ).fetchone()
+        if saved:
+            return saved[0]["id"]
+        row = tasks._new(
+            source,
+            batch.customer,
+            "Dúvida para a recepção",
+            question["question"],
+            batch.now.date().isoformat(),
+            owner=owner,
+        )
+        tasks._save(db, row, "Conferir na conversa antes de responder", batch.now)
+        return row["id"]
     source = f"technical:{batch.customer}"
     saved = db.execute(
         "SELECT body FROM care_tasks WHERE source=? FOR UPDATE", (source,)
@@ -350,7 +382,12 @@ def pending_receipts(db, people, now):
     for inbound, receipt, cid, visit, delivery, conflict, status, reported in rows:
         if cid not in people:
             continue
-        title = kinds.get(receipt.get("completed"), "Alteração")
+        title = (
+            "Retirada de uma etapa"
+            if receipt.get("removed_stage")
+            else kinds.get(receipt.get("completed"), "Alteração")
+        )
+        recorded = "registrado" if title == "Cancelamento" else "registrada"
         uncertain = conflict or delivery in {"unknown", "sending"}
         recovery = recovered.get(inbound)
         if uncertain or recovery == "unknown":
@@ -370,7 +407,7 @@ def pending_receipts(db, people, now):
         task = tasks._new(
             f"receipt:{inbound}",
             cid,
-            f"{title} registrada · comunicação pendente",
+            f"{title} {recorded} · comunicação pendente",
             action,
             now.date().isoformat(),
             urgent=True,

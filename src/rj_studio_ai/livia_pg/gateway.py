@@ -29,7 +29,7 @@ from rj_studio_ai.providers.ycloud import YCloudAdapter
 from rj_studio_ai.ycloud_live import YCloudSettings, create_ycloud_app
 
 from . import owner_session, pilot
-from .cluster import provision_db
+from .cluster import dsn_for, provision_db
 from .store import PgStore
 from .studio import Published, budget, integrations
 from .ycloud import migrate_channel
@@ -44,6 +44,7 @@ class ChannelSettings(YCloudSettings):
     v2_manager: str | None = Field(default=None, pattern=r"^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$")
     v2_zone: str = "America/Sao_Paulo"
     v2_schedule: Literal["external", "internal"] = "external"
+    v2_reply: Literal["legacy", "free"] = "legacy"
     openai_reasoning_effort: Literal["low"] = "low"
     # An upgraded audience uses a new revision over the original financial ledger.
     ledger_owner: str | None = Field(default=None, repr=False, exclude=True)
@@ -70,6 +71,7 @@ class CompanyGate:
     """A pause or plan change invalidates the entire private authorization window."""
 
     def __init__(self, store, key, *, private_test=False, restricted=False, maintenance=False):
+        self.team_freeze = None
         self.maintenance = maintenance
         self.private_test = private_test
         self.restricted = restricted
@@ -95,6 +97,10 @@ class CompanyGate:
         with self.lock:
             return bool(
                 not self.stopped
+                and not (
+                    self.team_freeze
+                    and (self.team_freeze.exists() or self.team_freeze.is_symlink())
+                )
                 and (self.store.running or self.maintenance)
                 and self.store.profile is self.profile
                 and not self.store.paused
@@ -124,10 +130,13 @@ class CompanyGate:
                     if owner_session.personal(settings):
                         if channel is None or not owner_session.current(channel):
                             raise GenerationFailure("channel_disabled")
-                    elif pilot.draft_authority.get() is None:
+                    elif (
+                        pilot.draft_authority.get() is None
+                        and getattr(settings, "v2_reply", None) != "free"
+                    ):
                         return generator.infer(wire, remaining_budget)
-                # In a personal window a new text or PARE must reach Postgres while
-                # the provider is answering. Recheck the turn after model I/O.
+                # Accept a correction or opt-out while waiting for inference.
+                # Recheck ownership, revision and eligibility after every call.
                 return generator.infer(wire, remaining_budget)
 
             def generate(inner, *args, **kwargs):
@@ -192,6 +201,18 @@ def _settings(folder):
 
 
 def _valid(s):
+    from . import interpret
+
+    if getattr(s, "v2_reply", "legacy") == "free" and (
+        not s.v2_manager
+        or s.v2_schedule != "internal"
+        or s.owner_persona
+        or not pilot.supervised(s)
+        or s.llm_input_token_budget < 32768
+        or s.openai_max_output_tokens < 1024
+        or interpret.mode() != "contextual"
+    ):
+        return False
     if owner_session.personal(s) and not owner_session.configured(s):
         return False
     if getattr(s, "v2_manager", None) and (
@@ -254,6 +275,22 @@ def admitted(state, sent, customer=None):
         if customer and state.journal.unresolved and pilot.supervised(s):
             item = state.journal.model_reservations.get(state.journal._last_model_identity, {})
             drafting = getattr(state.store, "drafting", {}).get(item.get("identity")) == customer
+            if not drafting and getattr(s, "v2_reply", None) == "free":
+                from rj_studio_ai.ycloud_policy import logical_identity
+
+                # Only the owner of the outstanding turn can interrupt it.
+                # Admission persists the new input, never a second paid request.
+                with state.store._connect() as db:
+                    turns = db.execute(
+                        "SELECT m.provider_message_id FROM messages m "
+                        "JOIN conversations c ON c.id=m.conversation_id "
+                        "JOIN message_processing p ON p.inbound_message_id=m.id "
+                        "WHERE m.provider='ycloud' AND m.direction='inbound' "
+                        "AND c.customer_address=? AND m.recipient_address=? "
+                        "AND p.state='processing' AND p.lease_expires_at>?",
+                        (customer, s.ycloud_phone, now.isoformat()),
+                    ).fetchall()
+                drafting = any(logical_identity(mid) == item.get("identity") for (mid,) in turns)
         if s.installation_id and (
             drafting
             or state.journal.paused
@@ -270,7 +307,7 @@ def admitted(state, sent, customer=None):
         )
 
 
-def create_gateway(root: Path, stores: dict, *, maintenance=False):
+def create_gateway(root: Path, stores: dict, *, maintenance=False, provision=True):
     """Build after the local stores start. Only provision explicitly configured channels."""
     if root.is_symlink() or root.stat().st_mode & 0o077 or root.stat().st_uid != os.getuid():
         raise PermissionError("private_gateway_directory_required")
@@ -325,7 +362,7 @@ def create_gateway(root: Path, stores: dict, *, maintenance=False):
             if any(identities[item] != 1 for item in scope):
                 status[key] = "ambiguous"
                 continue
-            if not _valid(settings):
+            if not _valid(settings) or (not provision and settings.v2_reply != "free"):
                 status[key] = "invalid"
                 continue
             try:
@@ -357,16 +394,18 @@ def create_gateway(root: Path, stores: dict, *, maintenance=False):
                 )
                 migrate = migrate_channel
                 if settings.v2_manager:
-                    from .desk import provision
+                    from .desk import provision as provision_desk
 
-                    migrate = provision
+                    migrate = provision_desk
                 child = create_ycloud_app(
                     settings,
                     pg_dsn=provision_db(
                         root / key,
                         "owner-" + settings.owner_persona if settings.owner_persona else "channel",
                         migrate,
-                    ),
+                    )
+                    if provision
+                    else dsn_for(root / key, "channel"),
                     profile=store.profile,
                     gate=gate,
                 )

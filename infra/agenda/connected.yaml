@@ -1,0 +1,40 @@
+# Separate project and private state, never an overlay on the manual Agenda.
+x-application: &application
+  extends: {file: compose.yaml, service: agenda}
+  entrypoint: ["python", "-m", "rj_studio_ai.livia_pg.linked_online"]
+  environment:
+    LIVIA_INTERPRETATION: contextual
+    AGENDA_DOMAIN: ${DOMAIN:?}
+  volumes:
+    - {type: tmpfs, target: /app/.local/online}
+    - ${STATE:?}/linked:/app/.local/linked
+    - ${STATE:?}/approvals:/run/livia-approvals:ro
+    - ${STATE:?}/agenda.json:/run/secrets/agenda.json:ro
+
+services:
+  postgres:
+    extends: {file: compose.yaml, service: postgres}
+  agenda:
+    <<: *application
+    command: ["--serve"]
+  provision:
+    <<: *application
+    profiles: [maintenance]
+    command: ["--init-access"]
+    restart: "no"
+    healthcheck: {disable: true}
+    volumes:
+      - {type: tmpfs, target: /app/.local/online}
+      - ${STATE:?}/linked:/app/.local/linked
+      - ${STATE:?}/approvals:/run/livia-approvals:ro
+      - ${STATE:?}/agenda.json:/run/secrets/agenda.json:ro
+      - ${STATE:?}/pg-owner:/app/.local/pg-owner:ro
+  edge:
+    extends: {file: compose.yaml, service: edge}
+    command: ["caddy", "run", "--config", "/etc/caddy/connected.caddy", "--adapter", "caddyfile"]
+    volumes:
+      - ./connected.caddy:/etc/caddy/connected.caddy:ro
+
+networks:
+  data: {internal: true}
+  web: {}

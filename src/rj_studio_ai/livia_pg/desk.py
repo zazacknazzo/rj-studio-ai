@@ -72,7 +72,14 @@ def workspace(company):
     if external:
         channel = external.state.store
         desk = getattr(getattr(channel, "pg", None), "desk", None)
-        if desk and desk.company is company and desk.profile is company.profile:
+        if (
+            desk
+            and desk.store is channel
+            and desk.company is company
+            and desk.profile is company.profile
+            and company.channel == "simulation-" + desk.company_key
+            and desk.own_agenda == (channel.settings.v2_schedule == "internal")
+        ):
             return desk
     return None
 
@@ -130,16 +137,32 @@ class ChannelDesk:
     def paused(self):
         return self.journal.paused or self.journal.manual_only
 
-    def can_schedule(self):
+    def can_schedule(self, *, reviewed_message=None):
         from . import owner_session
 
         budget = self.journal.monthly_budget_status()
+        if not (self.own_agenda and not self.paused and self.store.active() and budget):
+            return False
+        settings = self.store.settings
+        if reviewed_message is not None and getattr(settings, "v2_reply", "legacy") == "free":
+            from rj_studio_ai.ycloud_policy import call_key, logical_identity
+
+            # The preview must allow for both remaining calls. At commit, require
+            # their settled review for this inbound instead of two more calls.
+            key = call_key(logical_identity(reviewed_message.provider_message_id), "reaudit")
+            return (
+                pilot.supervised(settings)
+                and not owner_session.personal(settings)
+                and key in self.journal.credits
+                and self.journal.model_reservations.get(key, {}).get("revision") == self.revision
+                and (
+                    budget["available"]
+                    or budget["block_reason"]
+                    in {"monthly_model_cap_reached", "monthly_budget_exhausted"}
+                )
+            )
         return (
-            self.own_agenda
-            and not self.paused
-            and self.store.active()
-            and budget
-            and budget["available"]
+            budget["available"]
             and budget["monthly_model_cap"] - budget["models_reserved"] >= 2
             # A purchase is still authorized separately for each call. Never
             # commit knowing the window cannot cover narration and its audit.
@@ -295,6 +318,7 @@ class ChannelDesk:
             queue=queue,
             chats=chats,
             connectedCare=True,
+            canBook=queue["crm"]["canBook"],
             externalAgenda=not self.own_agenda,
             counts=dict(
                 active=len(chats), paused=sum(c["manual"] for c in chats), pending=queue["count"]

@@ -1183,6 +1183,23 @@ body:has(main.care) #notice:not(:empty) {
 .care-chat .care-tools .care-link {
   border: 1px solid var(--rule);
 }
+.care-chat .care-tools .care-booked {
+  background: var(--mint);
+  border-color: transparent;
+  color: var(--pine);
+  gap: 6px;
+  padding: 6px 10px;
+  min-height: 44px;
+  font-variant-numeric: tabular-nums;
+}
+.care-booked span {
+  display: grid;
+  line-height: 1.25;
+  text-align: left;
+}
+.care-booked b { font-size: 13px; white-space: nowrap; }
+.care-booked small { font-size: 12px; }
+.care-chat .care-tools .care-booked:hover { border-color: var(--pine); }
 .care-inbox .care-history {
   background-color: #f4f7f3;
   background-image: radial-gradient(#dae6de 0.75px, transparent 0.9px);

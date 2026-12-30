@@ -279,7 +279,7 @@ export function admin() {
   let busy = false;
   let seq = 0;
   function render() {
-    setGuideContext({ admin: true, online: data.online });
+    setGuideContext({ admin: true, online: data.online, linked: data.linked });
     if (data.online) {
       delete tabs.empresas;
       document.querySelector(".brand").href = "#usuarios";
@@ -292,7 +292,22 @@ export function admin() {
     const suspended = (company) => data.online && data.users.some(
       (user) => user.email === managers.get(company) && !user.active,
     );
-    const setup = data.online && data.companies.some((c) => !c.manager || suspended(c.key));
+    const fixed = data.linked && data.companies[0]?.manager;
+    const manager = fixed && data.users.find((u) => u.email === fixed);
+    const setup = data.linked
+      ? !manager?.active || manager.role !== "operator" || !manager.verified
+      : data.online && data.companies.some((c) => !c.manager || suspended(c.key));
+    function guidance() {
+      if (!data.linked) return setup
+        ? "Convide quem vai gerenciar a agenda com a permissão de Operação. Após o primeiro acesso, atualize a lista e defina a gerência."
+        : "Convide cada pessoa pelo e-mail individual. A gerência libera o acesso às agendas.";
+      const name = `<strong>${safe(fixed)}</strong>`;
+      if (!manager) return `Convide ${name} para gerenciar a agenda. Confira o e-mail antes de enviar.`;
+      if (!manager.active) return `A gerência de ${name} está suspensa. Para trocar a pessoa responsável, fale com o suporte.`;
+      if (manager.role !== "operator") return `Para liberar a gerência de ${name}, edite a conta e selecione Operação.`;
+      if (!manager.verified) return `Aguardando o primeiro acesso de ${name}. Depois da confirmação do autenticador, atualize a lista.`;
+      return `${name} gerencia a agenda e libera as permissões da equipe.`;
+    }
     document.title = tabs[key] + " · Administração · Lívia";
     nav.innerHTML = Object.entries(tabs)
       .map(
@@ -308,14 +323,13 @@ export function admin() {
       <p class="intro">${
         people
           ? data.online
-            ? (setup
-                ? "Convide quem vai gerenciar a agenda com a permissão de Operação. Após o primeiro acesso, atualize a lista e defina a gerência."
-                : "Convide cada pessoa pelo e-mail individual. A gerência libera o acesso às agendas.") + " Editar uma conta encerra suas sessões."
+            ? guidance() + " Editar uma conta encerra suas sessões."
             : names.size
             ? "Cada pessoa acessa uma empresa. Ao editar uma conta, você encerra as sessões dessa pessoa."
             : 'Antes de criar usuários, <a href="#empresas">cadastre uma empresa</a>.'
           : "A pausa e o limite desta tela valem apenas para as simulações. O atendimento pelo WhatsApp é gerenciado em Conexões."
       }</p>
+      ${fixed && !manager ? '<button type="button" class="ag-link" data-invite-manager>Preparar convite da gerência</button>' : ""}
       ${setup ? guideButton() : ""}
       <div class="section-title"><h2>${rows.length} ${rows.length === 1 ? (people ? "conta" : "empresa") : people ? "contas" : "empresas"}</h2>
         <button data-action="refresh">Atualizar</button></div>
@@ -342,14 +356,14 @@ export function admin() {
               const detail = people
                 ? item.role === "admin"
                   ? "Administrador da plataforma"
-                  : `${managers.get(item.company) === item.email ? "Gerência da agenda" : item.role === "reader" ? "Somente leitura" : "Operação"} · ${safe(names.get(item.company))}`
+                  : `${item.role === "reader" ? "Somente leitura" : managers.get(item.company) === item.email ? "Gerência da agenda" : "Operação"} · ${safe(names.get(item.company))}`
                 : unavailable
                   ? "Atualize a lista para consultar o uso."
                   : `${item.used} de ${item.limit} ${item.limit === 1 ? "tentativa" : "tentativas"}${item.summary ? " · Com resumo" : ""}`;
               return `<div class="admin-row">
               <div><strong>${safe(label)}</strong>
               <p>${detail}</p>
-              ${people && item.role === "operator" && item.active && (!data.online || item.verified) && (managers.get(item.company) === null || suspended(item.company)) ? `<button class="ag-link" data-manager="${i}">${suspended(item.company) ? "Substituir gerência suspensa" : "Definir como gerente da agenda"}</button>` : ""}
+              ${people && !data.linked && item.role === "operator" && item.active && (!data.online || item.verified) && (managers.get(item.company) === null || suspended(item.company)) ? `<button class="ag-link" data-manager="${i}">${suspended(item.company) ? "Substituir gerência suspensa" : "Definir como gerente da agenda"}</button>` : ""}
               ${!people && item.used != null ? `<progress max="${item.limit}" value="${item.used}" aria-label="Uso de ${safe(label)}"></progress>` : ""}</div>
               <span class="tag ${inactive || limited || unavailable ? "caution" : ""}">${badge}</span>
               ${!unavailable && item.role !== "admin" ? `<button data-edit="${i}" aria-label="Editar ${safe(label)}">Editar</button>` : ""}
@@ -362,6 +376,7 @@ export function admin() {
       </div><p role="alert" class="error"></p>`;
     main.querySelector('[data-action="refresh"]').onclick = () => refresh(true);
     main.querySelector('[data-action$="-new"]').onclick = () => edit(people);
+    main.querySelector("[data-invite-manager]")?.addEventListener("click", () => edit(true, null, fixed));
     main.querySelectorAll("[data-manager]").forEach((button) => {
       button.onclick = () => {
         const { email, company } = rows[button.dataset.manager];
@@ -400,7 +415,7 @@ export function admin() {
     });
   }
 
-  function edit(people, item) {
+  function edit(people, item, fixed) {
     if (busy) return;
     const type = people ? "user" : "company";
     const title = people
@@ -416,15 +431,17 @@ export function admin() {
       ${
         people
           ? `
-        <label>E-mail<input type="email" name="email" value="${safe(item?.email)}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" required ${item ? "readonly" : ""}></label>
+        <label>E-mail<input type="email" name="email" value="${safe(item?.email || fixed)}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" required ${item || fixed ? "readonly" : ""}></label>
         <label>Empresa<select name="company" required>
             <option value="">Selecione a empresa</option>
             ${data.companies.map((c) => `<option value="${safe(c.key)}" ${data.online || item?.company === c.key ? "selected" : ""}>${safe(c.name)}</option>`).join("")}
         </select></label>
         <label>Permissão<select name="role" aria-describedby="role-help">
-          <option value="reader">Somente leitura</option>
-          <option value="operator" ${item?.role === "operator" ? "selected" : ""}>Operação</option>
-        </select><small id="role-help">${data.online
+          <option value="reader" ${fixed ? "disabled" : ""}>Somente leitura</option>
+          <option value="operator" ${fixed || item?.role === "operator" ? "selected" : ""}>Operação</option>
+        </select><small id="role-help">${fixed
+          ? "Após configurar o autenticador, esta pessoa poderá gerenciar a equipe, as conversas, as fichas e todas as agendas."
+          : data.online
           ? "A operação permite alterar horários nas colunas concedidas. O acesso às fichas exige permissão de recepção ou gerência."
           : "Quem tem acesso de operação pode responder a clientes, editar e publicar conteúdo."}</small></label>
         ${data.online

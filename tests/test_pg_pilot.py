@@ -763,6 +763,12 @@ def test_migrate_in_place(salon):
         proof.write_text(lab.proof.read_text())
         proof.chmod(0o600)
         assert lab.ops.post("/ops/activate").status_code == 200
+        report = lab.ops.get("/ready").json()
+        assert report["audience"] == ("customer_initiated" if general else "allowlist")
+        assert (
+            "audience_limited_to_authorized_contacts" in report["commercial_blockers"]
+        ) != general
+        assert report["commercial_ready"] == (general and not report["commercial_blockers"])
         after = w.command("status")
         for k in ("policy", "models", "submissions", "service", "monthly_ai_budget"):
             assert before[k] == after[k]

@@ -13,6 +13,16 @@ from .identity import Mail
 from .online_access import Config
 
 
+def recover_factor(accounts):
+    try:
+        email = Mail(email=getpass("E-mail confirmado em canal independente: ")).email
+    except ValueError:
+        raise ValueError("E-mail inválido.") from None
+    if input("Revogar senha, fator e sessões? Digite REVOGAR: ") == "REVOGAR":
+        accounts.revoke_factor(email)
+        print("Acesso revogado. Solicite um código no próximo acesso.")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Agenda da equipe", allow_abbrev=False)
     group = parser.add_mutually_exclusive_group()
@@ -36,13 +46,7 @@ def main(argv=None):
     if args.init or args.recover_factor:
         try:
             if args.recover_factor:
-                try:
-                    email = Mail(email=getpass("E-mail confirmado em canal independente: ")).email
-                except ValueError:
-                    raise ValueError("E-mail inválido.") from None
-                if input("Revogar senha, fator e sessões? Digite REVOGAR: ") == "REVOGAR":
-                    app.state.accounts.revoke_factor(email)
-                    print("Acesso revogado. Solicite um código no próximo acesso.")
+                recover_factor(app.state.accounts)
         finally:
             for pump in app.state.pumps.values():
                 pump.store.close()

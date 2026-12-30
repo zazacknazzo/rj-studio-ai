@@ -1,5 +1,227 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D88c · Sinalização do canal e retomada segura
+
+Sobre 6d64ce9. O estado privado considera a entrada geral do piloto.
+O monitor da instalação vinculada separa a saúde do painel da autorização
+local e retém o sinal de sucesso durante uma pausa. Após reiniciar, conferir
+e pausar a autoridade antes da retomada. A simulação com autoridade ainda
+ativa recusou a retomada direta, aceitou pausa e retomada autenticadas e
+não reenviou a mensagem. Passaram esse teste e dez casos de migração de
+público e compatibilidade. Para reproduzir no ambiente descartável da D88
+trocar os caminhos do comando por `tests/test_pg_pilot.py::test_migrate_in_place
+tests/test_ycloud_commercial.py tests/test_luna87_online.py`. Conferir a CI
+e seguir o [procedimento](../operations/infra87.md). Sem tráfego comercial,
+nova compra ou alteração em produção. Aguardando escolha de hospedagem.
+
+## D88b · Operação local da instalação integrada
+
+Sobre 347d8f9. A revisão anterior passou no ensaio Linux com cofre S3
+simulado e restauração dos três bancos e do diário em pausa. A nova
+revisão limita o uso dos controles autenticados ao próprio contêiner.
+O reinício exige pausa sem continuidade habilitada. O teste de partida
+com PostgreSQL 17 descartável e provedores simulados passou, incluindo
+recusa de acesso remoto e congelamento. A seleção da CI de Agenda agora
+inclui os arquivos test_luna87. Conferir os resultados da revisão no PR
+e repetir o comando da D88 abaixo em instância descartável. Sem abertura,
+nova contratação ou tráfego real. Aguardar a escolha de hospedagem.
+
+## D88 · Integração e preparação de hospedagem do RJ
+
+Sobre 940dde2, sem alterar a produção ou contratar serviços. O canal interno
+supervisionado pode selecionar a fala livre. Visita, CRM e saída aprovados
+são gravados juntos. Pausa e mensagem concorrente invalidam a prévia. A
+instalação vinculada usa o controle individual da equipe e a mesma Agenda
+do canal. Ver [decisão](../decisions/0055-atendimento-integrado.md) e
+[operações](../operations/infra87.md). O protocolo financeiro vigente não
+autoriza as releituras adicionais do laboratório.
+
+Passaram 348 testes no conjunto de integração com PostgreSQL 17 descartável,
+incluindo os fluxos da equipe e as interrupções. Testes adicionais passaram
+na disputa pela vaga em ambas as ordens, na inicialização vinculada e no
+bloqueio de acesso sem autenticação. Ensaios com API e entregas simuladas.
+No navegador, Chromium 1366 e 390 e WebKit 320, com dados sintéticos.
+A cópia lógica recriou uma restrição com representação diferente. Para a
+instalação integrada usar cópia física com diário, manifesto e conferência
+independente. O retorno fica isolado até conciliar a autoridade de envio.
+
+Repetir na raiz com a preparação de teste local da equipe, PostgreSQL e
+Worker descartáveis. Nunca apontar para o salão.
+
+```sh
+LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_COMPOSE=0 LIVIA_PG_PORT="${LIVIA_PG_PORT:?}" \
+  .venv/bin/python -m pytest -ra tests/test_luna87*.py tests/test_agenda_deploy87.py
+```
+
+Conferir CI da revisão e central D88. Aguardar escolha de infraestrutura.
+Faltam ensaio no destino, confirmação de domínio e e-mail, validação dos
+limites do canal, migração e abertura supervisionada. Salon Soft oficial.
+
+## D86d · Uma etapa identificada por serviço e data
+
+Depois da primeira bateria completa, a repetição começou pelos casos
+críticos. A D86c cobriu 99 roteiros. Em D095, os dois Lunas concordaram
+no serviço, visita e dia. Um citou só o serviço e o outro repetiu a data
+e o serviço em ordem inversa. A prova do serviço, literal e independente,
+continua válida quando a data comum está explícita, é única e não há
+outros números. Uma visita concorrente invalida a decisão na gravação.
+A D86d prioriza essa jornada e continua a fila dentro do mesmo teto.
+Verificar test_luna86_coordinates, testes de integração e resultado na central.
+
+## D86c · Retomar a oferta sem confundir consulta e execução
+
+A D86b percorreu os 115 roteiros, com 112 até o fim e 103 alterações
+verificadas. Restaram três interrupções e quatro operações ausentes.
+A reconsulta agora pode preservar a origem das oportunidades e preencher
+o preço aprovado de uma opção vigente sem reapresentar a vaga. Uma busca
+com sequência divergente pode voltar para o outro Luna antes de substituir
+a opção. Uma recusa geral confirmada não depende de concordância sobre
+o encerramento de cada serviço. Os dois leitores continuam obrigados a
+identificar a mesma visita e a mesma operação. Âncoras de serviço, data
+e hora independentes conservam a prova do pedido e a trava de versão.
+Uma leitura interrompida da oferta simples ganha orientação na única
+repetição já prevista. Sem processamento da fala. Validar com test_luna86*,
+suíte de Agenda e CRM e rodadas isoladas dentro do saldo global da D86.
+
+## D86b · Conferência da oferta e da pergunta atual
+
+Na prévia os 69 turnos terminaram. N842 recebeu uma espera comercial por
+referência incompleta na conferência de uma oferta já revalidada. Pedir a
+fonte atual aos dois Lunas e distinguir referência redundante de prova ausente.
+Manter as travas de contato. A autora diferencia pedido de início, consulta
+de prazo e recibo. A confirmação de leitura já tem o recibo logo acima.
+Sem bloqueio por estilo ou transformação do texto. Reexecutar os 115 casos
+com o saldo da D86. As medidas da prévia ficam separadas na central.
+
+## D86 · Conjunto escolhido, prazos e conversa
+
+Atribuir os horários a saída, evento ou transporte é tarefa independente
+dos dois Lunas. As referências ficam privadas e não são usadas para controlar
+a mensagem. Na composição, só a necessidade nova orienta o campo pedido_agora.
+A ficha separa o fechamento de um subconjunto de uma recusa de contato.
+Só arquivar a parte substituída com duas decisões independentes e prova
+na mesma oferta e visita. Discordância comercial não autoriza nem impede
+a gravação. Sem filtro de fala. A D85 deixou imprecisões de prazo, repetições
+e um interesse solto. Verificar com `pytest -q tests/test_luna86*.py`,
+suíte PG descartável e a bateria completa na ordem D86 de US$ 3 no total.
+Sem WhatsApp, amostra independente, merge ou produção. Registro na central.
+
+## D85f · Datas já na abertura e preço após a escolha
+
+A abertura recebia só 15 dias, o restante da conversa 36. A mesma referência
+de 36 dias chega agora aos dois Lunas desde o início. Quando a cotação própria
+foi conferida, os itens já estão ativos e a escolha foi mostrada, um interesse
+automático ainda sem preço pode receber a referência de entrega. Não inventar
+consulta comercial nem sobrescrever valor anterior. A gravação continua sujeita
+a recibo, versão e preço. Conferir os testes test_luna85* e a central D85.
+
+## D85e · O que a cliente pediu e o que o orçamento permite
+
+Uma cotação para a própria titular já não cria uma oportunidade sem
+decisão comercial na leitura livre. Uma substituição sem par fora dos
+serviços escolhidos não pode executar e sai do plano antes da revisão
+da reserva. A leitura original fica no diário. Recusas e condições continuam
+visíveis, sem contornar o voto. A oferta que a Agenda manteve disponível
+ganha evidência de reconferência também no caso positivo. Os dois Lunas
+continuam responsáveis pelo texto. Usar test_luna85*, testes de integração e
+o saldo da ordem D85 em jornadas fictícias. Sem WhatsApp nem produção.
+
+## D85d · Conferência antes do voto
+
+Em D85c, houve 489 respostas em 507 turnos e 94 alterações com recibo.
+Os dois leitores podem citar a mesma etapa por trechos complementares.
+A abstenção impede a ação curta. Só uma leitura truncada e medida pode
+recomeçar uma vez, antes das ferramentas. A verificação compara fatos
+antes do voto, que continua vinculante. Nenhum trecho da justificativa
+é interpretado. A recusa validada protege o contato mesmo se houver dúvida
+sobre a venda. Uma comparação pode calcular preços sem abrir interesse.
+Validar com test_luna85*, suítes de Agenda e CRM e jornadas completas
+no saldo da D85. Canal e produção fechados.
+
+## D85c · Verificação do conjunto
+
+D85b perdeu conexão durante a validação. As interrupções e falhas funcionais
+estão separadas na central. Agora as citações independentes de serviço e de
+data preservam o alvo e os dois consentimentos. O filtro por prazo explicita
+a diferença entre duração incompatível e ocupação. Ao revisar, só a autora
+recebe seu rascunho anterior com a objeção. A revisão final permanece cega
+ao primeiro voto. Uma consulta sem evento ou comando com plano aprovado
+e sem retorno pendente não inventa uma suspensão comercial.
+Usar os testes da D85 e a suíte da Agenda. Sem liberar WhatsApp ou produção.
+
+## D85b · Continuidade de horário e orçamento
+
+A primeira etapa de D85 teve 116 respostas, mas perdeu uma reserva e incluiu
+previsões não pedidas. A nova versão leva o limite da busca na oferta válida,
+separa o pedido atual da mensagem, reconhece o preço combinado de serviços
+de interesse e mantém as decisões e a redação com os dois Lunas. A verificação
+segue no mesmo limite financeiro. Resultados na central da #54 e #60.
+Repetir o comando da D85 para os testes locais, sem chamadas externas.
+
+## D85 · Escopo da consulta, do contato e da visita
+
+Após f3bb41b no rascunho do PR #66. O planejamento livre mede o pedido real
+antes de cortar o histórico e separa os exemplos de voz. A ficha da titular
+explicita visitas e presença. O horário de término é uma estimativa. Uma
+proposta pendente de cancelamento continua vinculada apenas àquela visita.
+Outro alvo exige ordem atual, análise independente e unicidade na Agenda
+inteira. O CRM separa substituição de demanda e adiamento de desistência e
+recusa de contato. Não há análise de estilo ou reescrita em código.
+
+A execução offline anterior falhou porque os testes sem banco carregavam
+a memória do PostgreSQL. A importação agora depende de uso do adaptador.
+Conferir a validação na central da #54 e #60. Versão experimental, sem
+homologação ou canal ativo. Para reproduzir as verificações locais focadas
+
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna*85*.py tests/test_luna_deadline84.py tests/test_luna_history_after79.py
+
+## D84 · Continuidade do aceite e prazo compartilhado
+
+Rascunho do [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66),
+após 7cd6e1b. O protocolo de redação livre continua opcional. A leitura de horário
+só chega à redação e à revisão quando os dois pareceres concordam e o recibo da
+prévia pertence à opção aceita. Entrega e gravação continuam condicionadas à
+revalidação. A simulação contextual usa até 50 s no turno, com posse de 55 s.
+Uma recusa de prazo, saldo ou posse no fechamento descarta a prévia.
+O parecer final no protocolo livre tem uma única decisão, aprovação ou objeção.
+Margens da busca e referências aceitas em shown chegam às duas etapas da
+redação. A verificação da agenda e a redação continuam separadas.
+
+Conferir resultados, falhas e custos na central de orquestração da #54 e #60.
+Não reabrir rodadas encerradas. Sem canal externo ou produção. Para retomar
+a verificação de prazo e escopo localmente, sem chamadas ao provedor
+
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna*84.py
+
+## D74 · Agenda e ficha com redação livre
+
+No rascunho do PR #66, após aa5de68, o protocolo opcional restringe referências a
+vagas, operações atuais e cancelamentos aos dados da Agenda. A ficha distingue
+um preço comunicado de um cálculo disponível. A revisão de uma mensagem após
+a perda de vaga não autoriza outra reserva. A redação continua única e livre.
+
+Conferir a rodada de desenvolvimento e as pendências na central de orquestração
+da #54 antes de retomar. Não repetir rodadas encerradas. Sem ativação no salão.
+Para conferir localmente, em cópia com as dependências instaladas, sem rede
+
+    PYTHONPATH=src:tests:checks/livia .venv/bin/python -m pytest -q tests/test_luna_free*.py
+
+## D54 · Agenda integrada e segunda auditoria
+
+Candidata no [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66)
+sobre o #65. Consultar [resultados, falhas e pendências](../evidence/54/integrada-d54.md).
+A prova do canal em conjunto com a recepção vale no ambiente interno de
+ensaio. O Mac pessoal continua na D53. Não importar reservas, trocar a
+agenda oficial ou reabrir o WhatsApp nesta revisão. A R06 parou. A R07 terminou com
+três silêncios. Não repetir essas rodadas ou usar chamadas independentes.
+As correções posteriores à R07 ainda precisam de prova real.
+
+Para reproduzir sem IA externa, em PostgreSQL local **descartável** com
+pgvector, dependências do piloto e Worker instalados, definir LIVIA_PG_PORT
+e configurar o proprietário do banco de ensaio conforme scripts/ci_agenda.sh.
+
+    LIVIA_COMPOSE=0 LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia python -m pytest -q tests/test_luna_{catalog_ref,check_status,name,preco,slot_proof,team,last_slot,stale}54.py
+
 ## D52 · Interface da recepção
 
 27/12/2026. A pedido do titular, a revisão de interface parte do PR #64 em

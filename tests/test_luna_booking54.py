@@ -13,7 +13,7 @@ pytest.importorskip("psycopg")
 from inbox_lab import login
 from test_agenda52 import request
 from test_luna_owner54 import setup, window
-from test_luna_review52 import reading, vote
+from test_luna_review52 import reading, scripted_booking, vote
 from test_pg_pilot import A, drain, post
 from test_pg_pilot import salon as disposable
 
@@ -47,7 +47,7 @@ def test_signed_choice_then_lowercase_name(salon, tmp_path, monkeypatch, interru
     today = date.fromisoformat(api("agenda")["today"])
     day = (today + timedelta(days=(1 - today.weekday()) % 7 or 7)).isoformat()
     inquiry = "tem como fazer pé e mão na próxima terça às 10h?"
-    offered = "Tenho às 10h, termina às 11h15. Quer marcar?"
+    offered = "Tenho às 10h. Quer marcar?"
     choice = "marca as duas às 10h então"
     name = "meu nome é inês da luz"
     burst = choice + "\n" + name
@@ -122,7 +122,7 @@ def test_signed_choice_then_lowercase_name(salon, tmp_path, monkeypatch, interru
             else:
                 assert proof["kind"] == "receipt" and proof["completed"] == "book"
                 result = dict(message=confirmed, shown=[])
-        response = Simulator.response(json.dumps(result)).json()
+        response = Simulator.response(json.dumps(scripted_booking(wire, result))).json()
         response["usage"].update(input_tokens=500, output_tokens=90, total_tokens=590)
         return httpx.Response(200, json=response)
 
@@ -297,6 +297,11 @@ def conditional_booking(salon, tmp_path, monkeypatch, withdraw, known, *, return
         claims=[("operation", "conditional")],
         booking_claim="book",
     )
+    if known:
+        approval["references"].append("h0")
+        approval["identity_echo_review"] = dict(
+            source="h0", name="laís reis", customer="same_holder"
+        )
     lab.answers = [("reading52", proposal), ("audit52", approval)]
     assert post(lab, A, "choice", choice) == 204
     with ThreadPoolExecutor(2) as pool:

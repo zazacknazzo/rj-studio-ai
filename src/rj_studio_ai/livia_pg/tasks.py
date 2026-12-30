@@ -12,6 +12,7 @@ from fastapi import HTTPException, Request
 from pydantic import Field
 
 from rj_studio_ai.knowledge_versions import canonical
+from rj_studio_ai.livia_local.state import INTERVENTION_LABEL
 from rj_studio_ai.providers.waha import is_waha_opt_out
 
 from . import agenda, crm, crm_leads, crm_turn
@@ -268,14 +269,16 @@ def _signals(person, chat, now, policy=None):
                 await_contact(task)
             yield task
     if pending:
-        reason = issue.get("reason", "")
-        if not reason or "·" in reason or "Falha" in reason:
+        reason = issue.get("reason") or ""
+        intervention = reason.startswith(INTERVENTION_LABEL)
+        if not intervention and (not reason or "·" in reason or "Falha" in reason):
             reason = "Dúvida sem resposta"
         if photo:
             reason = "Foto para avaliação"
         if (
             not (requested or callback)
             or photo
+            or intervention
             or reason in ("Reclamação", "Problema com pagamento")
         ):
             check_contact = policy and (
@@ -290,6 +293,8 @@ def _signals(person, chat, now, policy=None):
                 if photo
                 else "Conferir se cabe resposta"
                 if check_contact
+                else "Conferir conversa agora"
+                if intervention
                 else "Responder à cliente",
                 due.isoformat(),
                 urgent=True,
@@ -354,6 +359,37 @@ def _capture_intakes(db, people, now):
         # replacement. The private episode token never goes to the browser.
         task["requestRevision"] = sha256(episode.encode()).hexdigest()
         yield task
+
+
+def _answered_intervention(db, row, chat):
+    """The live desk removes the issue after resolution. Retain its actual disposition."""
+    if (
+        not chat
+        or chat.get("pending")
+        or row.get("kind") != "chat"
+        or not (row.get("reason") or "").startswith(INTERVENTION_LABEL)
+    ):
+        return False
+    episode = db.execute(
+        """SELECT h.activated_at, h.released_at FROM conversation_handoffs h
+           JOIN conversation_operation_ids i USING (conversation_id)
+           WHERE i.opaque_id=? AND h.active=0 AND h.released_at IS NOT NULL
+             AND h.reason_code='immediate_intervention'""",
+        (chat["id"],),
+    ).fetchone()
+    if not episode:
+        return False
+    start, end = (int(datetime.fromisoformat(value).timestamp() * 1000) for value in episode)
+    if row["source"] != f"chat:{chat['id']}:{start}":
+        return False
+    # These messages are already scoped to the operator's participant and channel.
+    return any(
+        m["author"] == "Equipe"
+        and start <= m["at"] <= end
+        and m.get("delivery") in {"accepted", "sent", "delivered", "read"}
+        and not m.get("incident")
+        for m in chat["messages"]
+    )
 
 
 def _sync(db, people, chats, now, *, capture=False):
@@ -446,6 +482,8 @@ def _sync(db, people, chats, now, *, capture=False):
                 continue
         # Resolution ends an episode. A new request gets a new source.
         resolved = chat and (chat.get("issue") or {}).get("resolved") and source.startswith("chat:")
+        if not resolved and source.startswith("chat:"):
+            resolved = _answered_intervention(db, row, chat)
         row["status"] = "done" if resolved else "cancelled"
         if not resolved and p and (p["kind"] != "customer" or p.get("identityReview")):
             row["awaitingIdentity"] = True

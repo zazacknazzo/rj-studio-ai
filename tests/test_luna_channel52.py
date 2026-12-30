@@ -12,6 +12,7 @@ import pytest
 pytest.importorskip("psycopg")
 from test_crm52 import change
 from test_luna_desk49 import api
+from test_luna_review52 import scripted_booking
 from test_pg_catalog import VOICE
 from test_pg_pilot import A, drain, post
 from test_pg_pilot import salon as base
@@ -63,7 +64,7 @@ def configure(lab, *, publish=True):
         schema, answer = lab.answers.pop(0)
         assert schema == wire["text"]["format"]["name"]
         assert wire["store"] is False
-        response = Simulator.response(json.dumps(answer)).json()
+        response = Simulator.response(json.dumps(scripted_booking(wire, answer))).json()
         response["usage"].update(input_tokens=500, output_tokens=90, total_tokens=590)
         return httpx.Response(200, json=response)
 
