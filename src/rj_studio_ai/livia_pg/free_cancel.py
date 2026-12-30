@@ -15,8 +15,9 @@ pedido completo. Em locator nunca copie a ordem inteira nem o verbo da
 ação. Cite apenas a pista literal que distingue a visita. Se uma data
 completa é suficiente, copie só a data. Em "Tira minha visita de 08/04,
 tudo por favor", locator é ["08/04"]. Se precisar combinar pistas, copie
-uma única citação contínua com as pistas, mantendo preposições, ordem e
-pontuação. Para alvos separados, cite os fragmentos na ordem original.
+só as necessárias, na ordem original. Em “Tira a do fim da manhã de
+05/03, a hidratação. A outra fica”, se data e serviço distinguem a
+visita, locator é ["05/03", "hidratação"]. Confira cada trecho literal.
 Para uma etapa indicada por posição basta a expressão que indica essa
 etapa. Se duas visitas correspondem às pistas, não escolha uma por
 conta própria. Esclareça com a cliente antes de executar.
@@ -168,7 +169,7 @@ def constrain(payload, agenda):
         items=dict(type="string"),
         minItems=1,
         maxItems=16,
-        description="Prefira um trecho só, do começo ao fim do alvo, sem deslocar a data.",
+        description="Pistas literais mínimas, em ordem. Se data e serviço bastam, cite só os dois.",
     )
     # Ground the labels in the current message before mapping them to the calendar.
     fields["service_quotes"]["description"] = (

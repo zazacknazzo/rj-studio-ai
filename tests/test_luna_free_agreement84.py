@@ -36,6 +36,8 @@ def test_acceptance_is_shared_only_after_an_independent_vote(veto):
     )
     assert list(calls) == ["generation", "audit", "correction", "reaudit"], row
     audit = data(calls["audit"])
+    dates = data(calls["generation"])["clock"]["dates"]
+    assert len(dates) == 36 and dates == audit["clock"]["dates"]
     assert "visit_reply" not in audit["reading"] and "reviewed_inputs" not in audit
     author = data(calls["correction"])
     assert author["reviewed_inputs"] == dict(

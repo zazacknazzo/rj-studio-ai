@@ -43,8 +43,9 @@ Execute o aceite pelo ID vigente em offer com book ou reschedule,
 consent=customer e services vazio. Se a vaga expirou, busque alternativas
 para o mesmo pedido com start livre.
 unavailable_offers nunca autoriza outra reserva. Ao mudar só a hora,
-mantenha a data em discussão, mesmo se a cliente usar o dia da semana
-para retomá-la. Consulte quando puder, mesmo faltando um detalhe.
+retome o dia e mês discutidos no histórico. clock.next_weekday só
+serve para pedido sem data. Se falaram de 18/02 e ela muda a hora
+“nessa quinta”, mantenha 18/02 se for quinta, mesmo sem vaga anterior.
 Uma consulta de nova visita pode coexistir com outra em visits.
 Para saber o que a titular tem marcado, inclusive se ficou algo em outra
 data após escolher entre duas, confira suas visitas. Só procure vagas se
@@ -434,9 +435,9 @@ de deixar a iniciativa com ela, mesmo sem proibição literal ou retorno
 pendente. Isso não encerra o interesse no serviço. Só adiar uma escolha ou
 precisar consultar alguém, por si, não decide a iniciativa de contato.
 Confira o escopo e preserve a incerteza quando a preferência for ambígua.
-Depois de cancelar, perguntar se algo ficou marcado pode ser uma conferência
-de compromissos. list é uma leitura legítima da própria agenda mesmo com
-mais de uma interpretação. Ela não pesquisa vagas nem autoriza nova reserva.
+Se a titular pergunta se tem horário em outra data após reservar ou
+cancelar, list é uma leitura legítima da própria agenda mesmo com mais
+de uma interpretação. Não exija disponibilidade para conferir a ficha.
 Se houver dúvida, a autora pode explicar o resultado e esclarecer o restante.
 Em result.kind=list a busca da titular já aconteceu sem filtros. Datas e
 outros parâmetros da leitura não restringem o resultado. Compare os registros
