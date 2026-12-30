@@ -111,17 +111,17 @@ def check_wire(raw, goal, agenda, turns):
         # A constrained search tests feasibility, never executes the move.
         # Leave the actual consent decision to the mandatory operation audit.
         return None
-    if goal == "availability":
-        if (
-            not job
-            and not agenda.get("visits")
-            and not agenda.get("unavailable_offers")
-            and any(
-                offer.get("id") in (agenda.get("last_shown") or ())
-                for offer in agenda.get("offers") or ()
-            )
-        ):
-            return None
+    if (
+        goal == "availability"
+        and not job
+        and not agenda.get("visits")
+        and not agenda.get("unavailable_offers")
+        and any(
+            offer.get("id") in (agenda.get("last_shown") or ())
+            for offer in agenda.get("offers") or ()
+        )
+    ):
+        return None
     if action == "list" and goal == "existing":
         return None
     if goal == "other" and not job:
