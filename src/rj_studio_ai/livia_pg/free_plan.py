@@ -58,6 +58,21 @@ def add_unit_prices(plan, prices, context):
             continue
         if unit not in expanded:
             expanded.append(unit)
+    # Two or more newly requested services may be priced together even
+    # before a search. Offer a calculation, never a recorded quote. The
+    # author and the independent witness must both identify the actual price.
+    if (
+        not prices
+        and 1 < len(keys) == len(expanded) < 12
+        and len(keys) == len(plan.events)
+        and all(e.kind == "interest" for e in plan.events)
+    ):
+        try:
+            (basket,) = calculate([list(keys)], context)
+        except ValueError:
+            return expanded
+        if basket["total_cents"] == sum(unit["total_cents"] for unit in expanded):
+            expanded.append(basket)
     return expanded
 
 

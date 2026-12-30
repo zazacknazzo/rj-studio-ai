@@ -18,7 +18,9 @@ existing confere os compromissos da titular, inclusive a ausência de reserva
 numa data antes discutida e o estado da presença. availability pesquisa o
 que o salão ainda pode oferecer. A mesma data pode ser objeto de qualquer
 uma dessas perguntas. book cria uma visita. reschedule troca uma visita.
-other cobre o restante.
+other cobre o restante, inclusive recordar o conteúdo de uma visita
+cancelada usando o recibo ou histórico. Listar visitas futuras não recupera
+as canceladas.
 """
 
 PLAN = (
@@ -46,7 +48,8 @@ Uma data diferente de uma visita existente não exige sempre uma transferência.
 Uma opção nova precisa primeiro ser oferecida. Escolher uma opção entregue
 para marcar ou trocar, sem novas condições, é uma ordem para executá-la agora,
 mesmo se o plano só repete a consulta. Uma hipótese, pergunta ou recuo não é
-aceite. Se houve perda de vaga, compare a nova busca com a alternativa desejada.
+aceite. Uma vaga em unavailable_offers já foi conferida e perdida.
+Procurar alternativas para esse mesmo pedido é uma consulta apropriada.
 Conferir se a sequência cabe antes de um compromisso também é availability.
 Uma pesquisa que preserva essa condição é adequada mesmo com opção anterior.
 Uma oferta vigente já comprova os horários e duração. Não é obrigatório

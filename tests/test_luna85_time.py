@@ -23,7 +23,7 @@ def test_a_follow_up_has_a_service_end_estimate_but_no_departure_evidence():
         agenda = view["agenda"]
         assert agenda["offers"][0]["finish"] == "12:15"
         assert agenda["finish_scope"] == "estimated_service_end"
-        assert agenda["actual_departure"] == "unknown" and not agenda["departure_guaranteed"]
+        assert "original_offer_limits" not in agenda
         assert "result" not in view and "minutes_to_deadline" not in agenda
 
 
@@ -33,7 +33,80 @@ def test_zero_margin_is_a_scheduling_fact_not_a_guarantee_of_departure():
         assert result["exact"]
         assert result["minutes_to_deadline"] == {result["options"][0]["id"]: 0}
         assert result["margin_from"] == "estimated_service_end"
-        assert result["actual_departure"] == "unknown" and not result["departure_guaranteed"]
+        assert "departure_guaranteed" not in result
+
+
+def _delivered():
+    desk = calendar()
+    desk.worker["skills"][0]["minutes"] = 60
+    request = agenda52.Request(**dict(search("17:45"), departure="18:30"))
+    request._nearby = True
+    options = desk.read(request)["options"]
+    desk.previous["shown"] = [o["id"] for o in options]
+    return desk
+
+
+def test_each_delivered_offer_recovers_its_own_margin_without_a_new_search():
+    desk = _delivered()
+    prior = deepcopy(desk.previous)
+    facts = dict(agenda=desk.public(), reading=dict(agenda=None), result=dict(kind="conversation"))
+    for view in _views(facts):
+        evidence = view["agenda"]["original_offer_limits"]
+        assert {v["arrival"]: v["minutes_to_deadline"] for v in evidence.values()} == {
+            "17:30": 0,
+            "17:15": 15,
+            "17:00": 30,
+        }
+        for offer in view["agenda"]["offers"]:
+            proof = evidence[offer["id"]]
+            assert proof["original_departure_limit"] == "18:30"
+            assert proof["day"] == offer["day"] and proof["estimated_finish"] == offer["finish"]
+            assert "original_departure_limit" not in offer
+        assert not view["result"].get("search_limits") and "search" not in view
+    assert desk.previous == prior
+
+
+def test_hidden_and_no_longer_available_options_have_no_margin(monkeypatch):
+    desk = _delivered()
+    desk.previous["shown"].pop()
+    active = desk.previous["shown"][0]
+    monkeypatch.setattr(desk, "available", lambda entries: {active: entries[active]})
+    assert set(desk.public()["original_offer_limits"]) == {active}
+
+
+@pytest.mark.parametrize("kind", ["options", "list", "receipt"])
+def test_a_new_result_does_not_inherit_an_earlier_filter_or_exit_warning(kind):
+    facts = dict(agenda=_delivered().public(), result=dict(kind=kind))
+    if kind == "options":
+        facts["result"] = lookup("16:00")["result"]
+    for view in _views(facts):
+        assert "original_offer_limits" not in view["agenda"]
+        for part in (view["agenda"], view["result"]):
+            assert {"departure_guaranteed", "actual_departure", "minutes_to_deadline"}.isdisjoint(
+                part
+            )
+
+
+def test_changing_a_day_does_not_move_the_previous_deadline():
+    facts = dict(
+        agenda=_delivered().public(), reading=dict(agenda=dict(op="slots", day="2032-04-17"))
+    )
+    for view in _views(facts):
+        assert "original_offer_limits" not in view["agenda"]
+        assert not view["reading"].get("agenda", {}).get("departure")
+
+
+def test_a_strict_margin_is_measured_to_the_actual_limit_not_the_last_permitted_minute():
+    desk = calendar()
+    request = agenda52.Request(**dict(search("17:45", strict=True), departure="18:30"))
+    request._nearby = True
+    options = desk.read(request)["options"]
+    desk.previous["shown"] = [options[0]["id"]]
+    agenda = desk.public()
+    (evidence,) = agenda["original_offer_limits"].values()
+    assert evidence["operator"] == "<" and evidence["minutes_to_deadline"] == 15
+    for view in _views(dict(agenda=dict(agenda, offers=[]))):
+        assert "original_offer_limits" not in view["agenda"]
 
 
 def test_rejected_offer_has_its_own_signed_margin_separate_from_alternatives():

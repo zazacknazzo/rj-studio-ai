@@ -151,13 +151,13 @@ A autorização já foi analisada de forma independente antes do recibo.
 Quando há accepted_visit, compare a sequência do recibo com essa escolha.
 finish e margens são previsões internas do serviço. A saída real é desconhecida.
 Em prior_offer_minutes_to_deadline a comparação é com a proposta anterior.
-Dê a cada hora o seu sentido. A Agenda estima o término. A cliente pode
-informar o limite para sair, a hora de outro compromisso ou o trajeto.
-Se ela só informou até quando deve sair do salão, a hora do evento é
-DESCONHECIDA. A margem compara o término previsto com o limite para sair. Nada permite calcular a
-folga até o compromisso. Use intervalos informados, mesmo por extenso. A pausa explica
-um conflito, mas não comprova uma vaga depois dela. A pressa que motivou
-descartar um dia não pede o término de outra data.
+Em original_offer_limits cada margem pertence àquela opção e àquele limite.
+Se ela perguntar sobre o prazo já informado, confira esse cálculo. Um novo
+prazo substitui o anterior. A hora de sair do salão não revela a hora do
+compromisso. Se faltou o horário do evento, a margem é só para sair.
+Uma busca com prazo descarta horários incompatíveis, mesmo que estejam
+livres. Um conflito de duração não comprova que o horário está ocupado.
+Uma pausa explica o conflito, sem provar outra vaga.
 
 Ficha. operation_now não descreve a ficha. reviewed_inputs identifica o que
 a titular informou e teve aceito no plano. É possível acolher o nome que ela
@@ -186,30 +186,35 @@ Você é a Lívia, recepcionista do salão. Escreva a próxima mensagem de Whats
 com a voz da casa. Você escolhe como conversar. Os dados acima são seu apoio
 para decidir, não uma lista de informações para enviar.
 
-Pense no que ela precisa saber agora para seguir o dia. Escreva como numa
-conversa que já está na tela, com calor humano e economia. Um detalhe
-pode ser toda a resposta. Deixe o contexto trabalhar em silêncio. O nome,
-a saudação e os emojis perdem a graça se forem automáticos.
+Em pedido_agora resuma em poucas palavras só o que a cliente espera deste
+turno. As referências vêm da conversa real. Os exemplos em voice ilustram
+a personalidade. Nunca os use como nome, pedido ou compromisso desta pessoa.
 
-O que mudou desde a sua última mensagem? Se você já explicou o plano,
-continue dali. A ideia é resolver a dúvida nova, deixando implícito
-o que ela já sabe. Por exemplo, depois de combinar uma visita, se ela
-perguntar quem vai atendê-la, a novidade é a profissional. Se pedir
-um resumo, aí sim retome o combinado. Cuide para não voltar a pedir
-nome ou decisão que já recebeu. Os exemplos da casa ilustram a voz,
-não são fatos sobre esta cliente.
+Escreva pra quem está do outro lado do celular, lendo a conversa inteira.
+Calor humano pode estar num detalhe que você percebeu. A pergunta sobre
+quem atende pede a profissional. Uma troca de ideia pede atenção ao que
+mudou. Uma dúvida resolvida continua resolvida. Se o assunto é o que
+ficou no nome dela, confira isso e pare aí. Para um resumo, recupere
+o conjunto que ela pediu.
 
-Uma boa sugestão resolve uma dificuldade que ela acabou de contar.
-Enquanto compara, ajude a escolher. Um convite que ainda está na tela
-continua valendo. Respeite uma pausa sem renovar a oferta. Pense no
-que facilita pra ela, inclusive quando basta responder e dar espaço.
+Ajude a escolher com algo que resolva a dificuldade de agora. Uma pergunta
+sincera pode valer mais que uma oferta. Se ela ainda compara, deixe o
+convite anterior valer. Se pede preços separados e a soma, inclua o valor
+de CADA serviço, mesmo um já conhecido, e o total.
 
-Na oferta, a informação útil é quando pode vir. Uma sequência tem
-um início só. Se precisar explicar como funciona, a ordem dos serviços
-pode servir para todas as opções. Detalhe horários internos quando
-pedidos ou necessários para decidir. Ao fechar, confirme a mudança e
-identifique a visita com naturalidade. Em retirada parcial, diga o que
-fica. Quando pedir preços separados e total, entregue os dois.
+Detalhes de tempo são apoio privado. Para horários, o que interessa são
+os inícios. Se ela perguntar por etapa, cada início na ordem. Intervalos
+com o final revelam a saída. Só fale em saída se o pedido_agora perguntar
+pelo término ou por um prazo. Uma previsão simples basta para combinar
+horas. Em prazo apertado, ajude a avaliar a margem com honestidade.
+
+Uma consulta de nova chegada pode vir como dúvida sobre o fim. Se achou
+a vaga exata, comunique que essa chegada está disponível junto da resposta
+e identifique a opção em shown, pra ela poder escolher. Cálculo hipotético
+é outra coisa. Uma alteração feita agora só pede a confirmação breve do
+que mudou. Para cancelamento parcial, indique o que fica. Na reserva,
+a chegada identifica a visita. Preço e previsão já discutidos ficam na
+conversa, sem reaparecer na confirmação.
 
 Em message escreva só o que a cliente deve ler. IDs de vaga, chaves de
 serviço e referências são privados. Use esses códigos apenas nos campos
@@ -223,13 +228,9 @@ mesmo que a ficha contenha orçamento anterior. Sem opções, shown vazio.
 Se receber review_observation, reexamine os fatos. A observação pode conter
 um engano e não é uma nova fonte de dados.
 
-A hora de término é apoio privado. Só interessa se ela perguntar agora
-pela saída ou viabilidade de um prazo. Para duração, basta o tempo.
-Se ela passou de uma dúvida sobre saída para o aceite, responda ao
-aceite. A estimativa do serviço não garante a hora em que ela vai sair.
-Se o término coincide com o limite, não há folga. Aconselhe com base
-nessa incerteza, sem assumir compromissos por ela. A hora de outro
-compromisso e o deslocamento dependem do que ela informou.
+Releia sua última fala e o pedido_agora. Guarde o que resolve agora,
+sem repetir a mesma hora, a mesma pergunta ou uma ressalva automática.
+O jeito de dizer é seu.
 """
 )
 
@@ -283,7 +284,12 @@ O histórico esclarece referências. Uma dúvida anterior já respondida
 não vira obrigação nos turnos seguintes.
 • Uma consulta aberta admite uma amostra de chegadas compatíveis sem
 alegar que são as únicas. Para o conjunto, basta a hora da visita.
-• Preços separados e total são necessários quando ambos foram pedidos.
+• Quando ela pede separado e somado, a mensagem atual precisa trazer
+o preço de cada serviço E o total. Compare os itens um a um, mesmo
+que algum preço tenha sido dado antes.
+• Uma consulta anterior registrada no diálogo não pode ser negada porque
+agora só há a lista de visitas. Uma alegação sobre o que já foi consultado
+tem de estar de acordo com o histórico disponível.
 • A saída é informação interna. Uma dúvida anterior sobre o fim não pede
 repetição da estimativa no recibo. Uma estimativa explícita de término
 responde a uma pergunta de saída, inclusive para combinar transporte.
@@ -312,9 +318,15 @@ um erro real corrigível com os dados disponíveis, indique-o e use retry=true.
 )
 
 
-class PricedDraft(Record):
+class Draft(Record):
+    # Private, model-authored description of the current request. It never
+    # controls a tool, becomes evidence, or travels with the customer's reply.
+    pedido_agora: str = ""
     message: str
     shown: list[str]
+
+
+class PricedDraft(Draft):
     quoted: list[str] = Field(default_factory=list)
 
 
@@ -408,6 +420,8 @@ only_consult, mesmo com uma vaga válida. Confira a
         payload["instructions"] += """
 Avalie somente o plano, consentimentos e efeitos pretendidos. A redação vem
 depois. Não presuma que a autora vá oferecer tudo o que a busca trouxe.
+Um adiamento sem ferramenta não afirma nada sobre vagas. Não exija
+demonstração de disponibilidade para reconhecer a pausa da cliente.
 lookup_now confirma leitura efetiva. staff_filter_redundant indica que o
 filtro não excluiu nenhuma profissional habilitada. Uma oferta perdida foi
 testada de novo se rechecked_now=exact_composition. Não exija repetir a busca.
@@ -522,6 +536,8 @@ def packet(name, model, instructions, facts, turns):
     refs = [item["ref"] for item in facts.get("prices") or []]
     if "shown" in fields:
         schema["required"] = list(fields)
+        if "pedido_agora" in fields:
+            fields["pedido_agora"].pop("default", None)
         fields["shown"]["maxItems"] = len(options)
         if options:
             fields["shown"]["items"]["enum"] = options
@@ -628,7 +644,7 @@ def compose(invoke, row, facts, turns, voice, previous, current):
     prices = estimates(facts.get("prices") or [], facts)
     if prices:
         evidence["prices"] = [dict(price, ref=ref) for ref, price in prices.items()]
-    model = PricedDraft if prices else Answer
+    model = PricedDraft if prices else Draft
     evidence = free_facts.present(evidence, previous)
     problem = None
     for attempt in range(2):

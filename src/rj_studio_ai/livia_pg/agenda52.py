@@ -706,6 +706,8 @@ class _Calendar(CaptureTurn):
         recovery = {}
         if changed := unavailable_offers(delivered, offered):
             recovery["unavailable_offers"] = changed
+        if margins := free_facts.offer_margins(offered):
+            recovery["original_offer_limits"] = margins
         shown = self.previous.get("shown") or []
         if receipt := self.last_operation():
             recovery["last_operation"] = receipt

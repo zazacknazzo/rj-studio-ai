@@ -2,6 +2,7 @@
 
 import pytest
 from test_luna_cancel81 import BODY, pending
+from test_luna_decisions54 import event
 from test_luna_free73 import OK, PLAN
 from test_luna_free73 import protocol as free_protocol
 from test_luna_review52 import answer, data, run, vote
@@ -68,3 +69,25 @@ def test_only_the_free_plan_may_propose_the_new_commercial_events(free):
     payload = dialogue.wire("reading52", dialogue.Internal, "", dict(timeline={}), free=free)
     kinds = payload["text"]["format"]["schema"]["$defs"]["Event"]["properties"]["kind"]["enum"]
     assert ({"defer", "supersede"} & set(kinds)) == ({"defer", "supersede"} if free else set())
+
+
+def test_private_request_summary_cannot_assign_an_effect_or_change_the_message():
+    proposal = answer("  A Eva!  ") | dict(pedido_agora="book", shown=[])
+    row, calls = run(PLAN, vote("customer"), repair=proposal, again=OK)
+    spec = calls["correction"]["text"]["format"]["schema"]
+    assert spec["required"][0] == "pedido_agora"
+    assert "default" not in spec["properties"]["pedido_agora"]
+    assert row["final"] == row["original"] == "  A Eva!  "
+    assert data(calls["reaudit"])["proposal"] == answer(row["final"])
+    assert not row["events"]
+
+
+def test_additive_interest_has_a_computable_total_without_inventing_a_quote():
+    row, calls = run(
+        PLAN | dict(events=[event("interest"), event("interest", "verb")], quote_subject="self"),
+        vote("customer"),
+        repair=answer("Quando seria?") | dict(quoted=[]),
+        again=OK,
+    )
+    assert [p["total_cents"] for p in data(calls["correction"])["prices"]] == [6300, 13700, 20000]
+    assert not row.get("quote")

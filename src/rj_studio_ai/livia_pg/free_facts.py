@@ -55,6 +55,31 @@ def _deadline(finish, limits):
     return end < limit if limits.get("strict_departure") else end <= limit
 
 
+def offer_margins(offered):
+    """Recover the historical calculation only for delivered, revalidated offers."""
+    margins = {}
+    for key, entry in offered.items():
+        offer = entry["public"]
+        window = entry.get("window") or {}
+        limit = window.get("departure")
+        if (
+            limit
+            and offer.get("id") == key
+            and offer.get("action") in ("book", "reschedule")
+            and offer.get("arrival")
+            and offer.get("finish")
+        ):
+            margins[key] = dict(
+                day=offer["day"],
+                arrival=offer["arrival"],
+                estimated_finish=offer["finish"],
+                operator="<" if window.get("strict_departure") else "<=",
+                original_departure_limit=limit,
+                minutes_to_deadline=_minute(limit) - _end(offer["finish"]),
+            )
+    return margins
+
+
 def _duration(agenda, service, staff):
     durations = {
         s["minutes"][service]
@@ -186,24 +211,24 @@ def _shared(data):
     if care.get("blocked") or care.get("hold"):
         data = dict(data, care_context=dict(care, blocked_scope="unsolicited_outreach"))
     result = data.get("result") or {}
-    # A service-end estimate is all the scheduler knows. This distinction also
-    # matters on follow-up questions answered from an offer without a new search.
-    timing = dict(
-        finish_scope="estimated_service_end", actual_departure="unknown", departure_guaranteed=False
-    )
-    if result.get("options") or result.get("visits") or result.get("slot") or result.get("finish"):
-        result = dict(result, **timing)
-        if margins := deadline_margins(result):
-            result.update(minutes_to_deadline=margins, margin_from="estimated_service_end")
-        data = dict(data, result=result)
+    if margins := deadline_margins(result):
+        data = dict(
+            data,
+            result=dict(result, minutes_to_deadline=margins, margin_from="estimated_service_end"),
+        )
     if result.get("kind") in ("unbound_catalog", "unbound_staff"):
         # These lookups stop before a single availability probe is made.
         data = dict(data, result=dict(result, availability_checked=False))
     agenda = data.get("agenda") or {}
-    if "visits" in agenda or agenda.get("offers"):
+    if "visits" in agenda or agenda.get("offers") or "original_offer_limits" in agenda:
         agenda = dict(agenda)
+        # Prior filters are evidence for a follow-up about an existing option.
+        # A new lookup or operation has its own scope, dates and constraints.
+        command = (data.get("reading") or {}).get("agenda")
+        if command or not agenda.get("offers") or result.get("kind") not in (None, "conversation"):
+            agenda.pop("original_offer_limits", None)
         if agenda.get("offers") or agenda.get("visits") or result.get("options"):
-            agenda.update(timing)
+            agenda["finish_scope"] = "estimated_service_end"
         if any(
             o.get("action") in ("book", "reschedule") and o.get("finish")
             for o in agenda.get("offers", ())

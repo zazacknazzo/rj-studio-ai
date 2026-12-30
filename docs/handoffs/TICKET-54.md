@@ -1,5 +1,14 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D85b · Continuidade de horário e orçamento
+
+A primeira etapa de D85 teve 116 respostas, mas perdeu uma reserva e incluiu
+previsões não pedidas. A nova versão leva o limite da busca na oferta válida,
+separa o pedido atual da mensagem, reconhece o preço combinado de serviços
+de interesse e mantém as decisões e a redação com os dois Lunas. A verificação
+segue no mesmo limite financeiro. Resultados na central da #54 e #60.
+Repetir o comando da D85 para os testes locais, sem chamadas externas.
+
 ## D85 · Escopo da consulta, do contato e da visita
 
 Após f3bb41b no rascunho do PR #66. O planejamento livre mede o pedido real
