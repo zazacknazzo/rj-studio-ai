@@ -16,22 +16,30 @@ def optional_commercial_effects(disputed, visible, events):
 def protected_refusal(events, visible, disputed, decisions, vote):
     """A verified opt-out stays binding even if a lost sale is disputed."""
     if (
-        len(events) != 2
-        or list(visible) != [0, 1]
+        len(events) < 2
+        or list(visible) != list(range(len(events)))
         or not all(vote.get(k) is True for k in ("approved", "authorized", "coherent", "contact"))
         or "customer" not in vote.get("references", [])
         or any(e.subject != "self" or e.condition is not None for e in events)
     ):
         return False
-    return any(
-        e.kind == "refuse"
-        and e.service is None
+    # Exactly one uncontested global refusal. Every other event must
+    # concern a distinct disputed withdrawal. None authorizes a sale change.
+    accepted = set(range(len(events))) - disputed
+    if len(accepted) != 1:
+        return False
+    (i,) = accepted
+    return (
+        events[i].kind == "refuse"
+        and events[i].service is None
         and decisions.get(f"e{i}") == "customer_decision"
-        and disputed == {1 - i}
-        and events[1 - i].kind == "withdraw"
-        and events[1 - i].service is not None
-        and decisions.get(f"e{1 - i}") == "selection_only"
-        for i, e in enumerate(events)
+        and len({events[j].service for j in disputed}) == len(events) - 1
+        and all(
+            events[j].kind == "withdraw"
+            and events[j].service is not None
+            and decisions.get(f"e{j}") == "selection_only"
+            for j in disputed
+        )
     )
 
 

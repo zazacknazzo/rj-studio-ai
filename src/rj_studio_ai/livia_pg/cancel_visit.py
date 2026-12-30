@@ -349,6 +349,70 @@ def _calendar_scope(first, second, visits, body):
     return first, second, shared
 
 
+def _independent_coordinates(first, second, left, right, body, label):
+    """One intact locator plus matching individual anchors on a single service.
+
+    A date and time may be listed as separate fields in calendar order by
+    one reader. Never reorder text or accept a composite made from fragments.
+    Bind both decisions to the same independent service quote instead.
+    """
+    if not (
+        first.decision == "cancel_my_whole_visit_now"
+        and first.day == second.day
+        and first.start
+        and first.start == second.start
+        and first.grounded(body) != second.grounded(body)
+    ):
+        return
+    # One complete ordered witness, two independent non-overlapping
+    # coordinates in each reading, and remaining evidence of an order.
+    covered = set(label)
+    anchors = []
+    for parts in (left, right):
+        coords = [part for part in parts if part != first.service_quotes[0]]
+        if len(coords) != 2 or parts.count(first.service_quotes[0]) > 1:
+            return
+        a, b = (_positions(body, part) for part in coords)
+        if not a or not b or a & b or (a | b) & label:
+            return
+        if not all(any(body[i].isnumeric() for i in span) for span in (a, b)):
+            return
+        anchors.append((a, b))
+        covered.update(a | b)
+    if not any(c.isalpha() and i not in covered for i, c in enumerate(body)):
+        return
+    # No partial overlaps, extra coordinates, or missing anchors.
+    if not all(any(a <= b or b <= a for b in anchors[1]) for a in anchors[0]):
+        return
+    if not all(any(a <= b or b <= a for a in anchors[0]) for b in anchors[1]):
+        return
+    for scope in (first, second):
+        if not scope.grounded(body):
+            scope.locator = scope.service_quotes[0]
+
+
+def _stage_anchor(first, second, left, right, body):
+    """A redundant calendar label is never evidence for a stage removal."""
+    if not first.partial or not second.partial or any(c.isnumeric() for c in body):
+        return
+    for dated, other, parts in ((first, second, left), (second, first, right)):
+        if (
+            dated.day
+            and not other.day
+            and not (dated.start or other.start or dated.weekday or other.weekday)
+            and other.grounded(body)
+        ):
+            try:
+                label = date.fromisoformat(dated.day).strftime("%d/%m")
+            except ValueError:
+                return
+            service = dated.service_quotes[0]
+            # Keep the date as a constraint. The shared scope must still
+            # resolve this service alone, both now and under the write lock.
+            if parts in ([label, service], [service, label]):
+                dated.locator = service
+
+
 def _separate_service(first, second, author, review, body):
     """A service already cited independently is not part of a composite locator."""
     if not (
@@ -372,6 +436,8 @@ def _separate_service(first, second, author, review, body):
     label = _positions(body, service)
     if not label:
         return
+    _stage_anchor(first, second, left, right, body)
+    _independent_coordinates(first, second, left, right, body, label)
     coordinates = []
     for parts in (left, right):
         if parts.count(service) > 1:

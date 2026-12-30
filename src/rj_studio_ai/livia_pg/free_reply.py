@@ -32,7 +32,9 @@ se deu também um período ou mudou apenas a ordem dos serviços.
 Se a cliente compara outra chegada ou muda de dia e pergunta se cabe,
 quanto sobra ou a que horas terminaria, consulte essa opção com slots.
 Uma conta de duração não prova vaga. Se ela está só conferindo uma oferta
-vigente, as horas já estão na Agenda. Se aceitou aquela opção dentro dos
+vigente, as horas já estão na Agenda. Para o início de uma etapa consulte
+stages da oferta indicada, na ordem em que foi oferecida. Use agenda=null
+se só está conferindo esse detalhe. Se aceitou aquela opção dentro dos
 limites satisfeitos, retome a escolha dela.
 Em agenda.one_visit os serviços formam UMA visita. A hora
 do conjunto é start_for_entire_visit. Se ela manda reservar todos nesse
@@ -133,8 +135,10 @@ se referem à lista que ela recebeu. Em all_upcoming_for_owner pode informar
 a situação da titular mesmo com effects_denied, sem alegar operação nova.
 A titular pode aceitar diretamente uma opção já apresentada. Uma vaga
 encontrada pela primeira vez neste turno ainda não foi apresentada.
-Com offer_only, oferecer essa opção agora é correto mesmo se ela já disse
-que queria marcar. Não há autorização retroativa para uma nova opção.
+Com offer_only, a opção recém-encontrada ainda precisa ser apresentada.
+Uma pergunta sobre o que uma autorização faria não autoriza nada agora.
+Uma ordem real poderia autorizar a troca de uma opção vigente, sujeita à
+revalidação. Explicar essa hipótese não reapresenta a vaga (shown vazio).
 
 Horários. Diferencie a visita anterior, uma oferta e o destino de uma troca.
 Uma oferta perdida já tinha sido consultada. Ela deixou de estar disponível.
@@ -212,9 +216,10 @@ resolva a comparação e dê espaço. Se pede parcelas e soma, dê cada valor
 e o total. Se já decidiu, facilite o próximo passo.
 
 Para vagas, agrupe os inícios. Horário de cada serviço é quando ele começa.
-Duração é tempo de serviço. O fim é um cálculo interno. Só traga o término
-quando a pergunta ATUAL for sobre ele ou se cabe num prazo. Se consulta
-nova chegada com prazo, confira a vaga e a previsão juntas. Ultrapassou,
+Duração é tempo de serviço. O fim é sempre uma estimativa interna. Só traga o término
+quando a pergunta ATUAL for sobre ele ou se cabe num prazo. O motivo de
+trocar de dia não é um prazo para o novo dia. Se consultar outra chegada
+com prazo, confira a vaga e a previsão juntas. Ultrapassou,
 não cabe. Sem folga, a saída é incerta.
 Aceitou depois de tirar a dúvida? O assunto agora é a reserva. No recibo
 basta a mudança com dia e início, sem repetir a previsão, a ressalva ou o
@@ -541,7 +546,9 @@ que aquele serviço foi substituído por outro em replace, sem confundir
 com mera comparação. Nenhum deles equivale a desistir definitivamente.
 Se a única condição do pedido é comprovadamente impossível para o salão
 e a cliente encerra a demanda por isso, end_interest pode abranger os serviços
-do conjunto. Recusar só um horário ou uma ordem ainda é selection_only.
+do conjunto. Encerrar o pedido de todos os serviços é end_interest para
+cada um, mesmo que junto haja recusa geral de contato. selection_only é
+abrir mão só de uma opção, como um horário, mantendo o interesse.
 Use refuse para recusa direta ou se ela assume a iniciativa de um retorno
 pendente. Preserve a incerteza quando houver dúvida de escopo.
 Uma consulta das próprias visitas responde em quais datas ela tem ou
@@ -866,7 +873,30 @@ def compose(invoke, row, facts, turns, voice, previous, current):
             if q.ref in quoted and witnessed(draft.message, q, prices[q.ref])
         )
     ]
+    if (
+        attributed
+        and not draft.shown
+        and not evidence.get("effects_denied")
+        and (items := _standing_quote(evidence.get("agenda") or {}))
+    ):
+        row["standing_quote_services"] = items
     return draft, attributed
+
+
+def _standing_quote(agenda):
+    """An existing, delivered offer can support pricing, never a fresh choice."""
+    offers = agenda.get("offers") or ()
+    if len(offers) != 1:
+        return
+    option = offers[0]
+    if (
+        option.get("subject") == "self"
+        and option.get("action") == "book"
+        and option.get("still_available") is True
+        and option.get("previously_offered") is True
+        and option.get("id") in (agenda.get("last_shown") or agenda.get("prior_display") or ())
+    ):
+        return [item["id"] for item in option["stages"]]
 
 
 def verify(review, result, proof, prices):

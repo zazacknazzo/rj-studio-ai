@@ -3409,6 +3409,25 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             ):
                 raise
             row["plan_truncated"] = True
+            # On a single-service offer, avoid sending the identical failed
+            # task twice. Keep the original evidence, schema and single retry.
+            offers = (context.get("agenda") or {}).get("offers") or ()
+            if (
+                not row.get("coordination")
+                and len(offers) == 1
+                and len(offers[0].get("stages") or ()) == 1
+            ):
+                compact = dict(
+                    payload,
+                    instructions=payload["instructions"]
+                    + """
+A leitura anterior ficou incompleta. Resolva diretamente a tarefa atual.
+Confira a única opção entregue e o pedido atual, preservando condições,
+recuos e recusas. Não deduza autorização da tentativa interrompida.
+Use somente os campos necessários e deixe as listas sem fatos novos vazias.""",
+                )
+                if len(json.dumps(compact, ensure_ascii=False).encode()) + 1024 <= 32768:
+                    payload = compact
             return invoke(stage, payload)
 
     def ask(stage, name, model, prompt, data, turns=()):

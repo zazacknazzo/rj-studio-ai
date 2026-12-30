@@ -12,7 +12,7 @@ from test_crm52 import crm_company as company
 from test_luna_crm77 import PG, SERVICES, batch, event
 
 from rj_studio_ai.knowledge_versions import canonical
-from rj_studio_ai.livia_pg import crm52, crm_leads, memory
+from rj_studio_ai.livia_pg import crm52, crm_leads, free_reply, memory
 
 box = inbox
 crm_company = company
@@ -138,8 +138,30 @@ def test_only_a_reviewed_replacement_with_the_matching_visit_can_archive(monkeyp
     assert not outcome["blocked"] and not outcome["hold"] and not outcome["withdrawn"]
 
 
+def test_recheck_requires_the_same_leads_day_and_visible_options():
+    client = group()
+    active = dict(client.current)
+    single = offer("cut", token="later")
+    pair = offer("cut", "nail", token="recheck")
+
+    def project(row, after=active):
+        return crm52._offered_group(client, row, [], row["evidence"]["agenda_proof"], after)
+
+    assert not project(offer("nail"))
+    assert not project(dict(single, shown=[]))
+    assert not project(pair, dict(active, nail=dict(id="other")))
+    assert project(single)["offers"] == ["later"]
+    assert project(pair) == dict(day=DAY, leads={"cut": "cut", "nail": "nail"})
+    client.current["nail"] = dict(id="different")
+    assert not project(pair)
+    client.current.update(active)
+    client.prior["offered_group"]["day"] = "2033-01-06"
+    assert not project(pair)
+
+
 @PG
-def test_only_a_completed_subset_archives_its_sibling_on_the_real_card(box):
+@pytest.mark.parametrize("recheck", [False, True])
+def test_only_a_completed_subset_archives_its_sibling_on_the_real_card(box, recheck):
     def receive(data, *events):
         row = box.receive("Teste", *events, suspend=False)
         row.update(data)
@@ -151,6 +173,13 @@ def test_only_a_completed_subset_archives_its_sibling_on_the_real_card(box):
     assert set(before) == {"cut", "nail"}
     receive(dict(free_crm=True, evidence=dict(agenda_proof=dict(kind="conversation"))))
     box.apply()
+    if recheck:
+        receive(
+            offer("cut", "nail", token="again"), change("query", "cut"), change("query", "nail")
+        )
+        box.apply()
+        receive(offer("cut", token="first"), change("query", "cut"))
+        box.apply()
     receive(offer("cut", token="single"), change("query", "cut"))
     box.apply()
     assert box.active() == before
@@ -189,3 +218,40 @@ def test_only_a_completed_subset_archives_its_sibling_on_the_real_card(box):
     assert leads["cut"]["visit"] == saved["id"]
     assert leads["nail"]["superseded"] and not leads["nail"].get("withdrawn")
     assert not box.callbacks()
+
+
+def test_price_for_the_same_rechecked_package_cannot_create_an_interest():
+    option = dict(
+        id="current",
+        subject="self",
+        action="book",
+        still_available=True,
+        previously_offered=True,
+        stages=[dict(id="cut"), dict(id="nail")],
+    )
+    agenda = dict(offers=[option], last_shown=["current"])
+    assert not free_reply._standing_quote(dict(agenda, last_shown=[]))
+    assert not free_reply._standing_quote(dict(agenda, offers=[option, option]))
+    for update in [
+        dict(subject="other"),
+        dict(action="reschedule"),
+        dict(still_available=False),
+        dict(previously_offered=False),
+        dict(id="older"),
+    ]:
+        assert not free_reply._standing_quote(dict(agenda, offers=[option | update]))
+    row = dict(
+        free_crm=True,
+        quoted_for="self",
+        shown=[],
+        standing_quote_services=free_reply._standing_quote(agenda),
+        quote=[dict(items=[dict(service=k) for k in ("cut", "nail")])],
+        reply_review=dict(approved=True, quote_subject="self", quotes=[dict(ref="price")]),
+    )
+    current = {k: dict(automatic=True, stage="interest") for k in ("cut", "nail")}
+    targets = crm52._existing_quote_targets
+    assert targets(row, [], current) == {"cut", "nail"}
+    assert not targets(row, [], dict(cut=current["cut"]))
+    assert not targets(dict(row, standing_quote_services=["cut"]), [], current)
+    assert not targets(dict(row, quoted_for="other"), [], current)
+    assert targets(row, [], dict(current, cut=dict(current["cut"], cents=1200))) == {"nail"}

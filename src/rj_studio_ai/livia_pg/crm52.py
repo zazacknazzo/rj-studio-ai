@@ -130,8 +130,10 @@ de serviço já marcado, usa interest ou choose.
 Na substituição explícita da demanda atual, supersede no ID anterior e
 replace no novo ID. Isso substitui o orçamento, sem recusar contatos.
 Uma troca explícita de itens do orçamento exige o par supersede e replace,
-mesmo se a cliente também pediu uma conta. Para uma hipótese ou diferença
-de preços apenas, use groups sem eventos para os itens comparados.
+mesmo se a cliente também pediu uma conta. Acrescentar um serviço ao próprio
+orçamento para avaliar o conjunto é uma consulta pessoal, mesmo em forma de
+pergunta. Use query também para o adicional. Uma comparação genérica ou
+simples diferença de preços usa só groups, sem abrir oportunidades.
 Conferir valores de visita existente também não abre oportunidade.
 Uma condição já resolvida não fica em condition. Se a cliente desiste
 porque só queria um formato já descartado pelo salão, avalie a desistência
@@ -919,12 +921,21 @@ def _offered_group(batch, row, events, proof, after):
         return
     if len(keys) > 1 and keys.isdisjoint(batch.current) and keys <= after.keys():
         return dict(day=job["day"], leads={k: after[k]["id"] for k in keys})
-    # A smaller proposal alone changes nothing. An unrelated search breaks the chain.
-    if (
-        prior.get("day") == job["day"]
-        and keys < prior["leads"].keys()
-        and not prior.get("selection")
+    # Rechecking a deadline can issue a fresh offer for the same visit.
+    # Carry the original group, never a stale selection or an unrelated lead.
+    ids = prior.get("leads") or {}
+    if prior.get("day") != job["day"] or not keys <= ids.keys():
+        return
+    if any(
+        current.get(key, {}).get("id") != uid
+        for current in (batch.current, after)
+        for key, uid in ids.items()
     ):
+        return
+    if keys == ids.keys():
+        return dict(day=job["day"], leads=ids)
+    # Closing still requires two independent decisions and this exact offer.
+    if not prior.get("selection") or sorted(keys) == prior["selection"]:
         return dict(prior, offers=offers, selection=sorted(keys))
 
 
@@ -1802,10 +1813,11 @@ def _existing_quote_targets(row, events, current):
         or review.get("quote_subject") != "self"
         or review.get("approved") is not True
         or not review.get("quotes")
-        or not row.get("shown")
     ):
         return set()
     keys = {p["service"] for g in row.get("quote") or () for p in g["items"]}
+    if not row.get("shown") and keys != set(row.get("standing_quote_services") or ()):
+        return set()
     if not keys <= current.keys():
         return set()
     return {

@@ -20,6 +20,8 @@ tudo por favor", locator é ["08/04"]. Se precisar combinar pistas, copie
 só as necessárias, na ordem original. Em “Tira a do fim da manhã de
 05/03, a hidratação. A outra fica”, se data e serviço distinguem a
 visita, locator é ["05/03", "hidratação"]. Confira cada trecho literal.
+Se a data só estiver no histórico ou na ficha, deixe day=null e cite
+apenas a pista atual. Se a hora veio antes da data, mantenha essa ordem.
 Para uma etapa indicada por posição basta a expressão que indica essa
 etapa. Se duas visitas correspondem às pistas, não escolha uma por
 conta própria. Esclareça com a cliente antes de executar.

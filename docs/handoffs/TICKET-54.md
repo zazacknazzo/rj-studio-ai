@@ -1,5 +1,20 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D86c · Retomar a oferta sem confundir consulta e execução
+
+A D86b percorreu os 115 roteiros, com 112 até o fim e 103 alterações
+verificadas. Restaram três interrupções e quatro operações ausentes.
+A reconsulta agora pode preservar a origem das oportunidades e preencher
+o preço aprovado de uma opção vigente sem reapresentar a vaga. Uma busca
+com sequência divergente pode voltar para o outro Luna antes de substituir
+a opção. Uma recusa geral confirmada não depende de concordância sobre
+o encerramento de cada serviço. Os dois leitores continuam obrigados a
+identificar a mesma visita e a mesma operação. Âncoras de serviço, data
+e hora independentes conservam a prova do pedido e a trava de versão.
+Uma leitura interrompida da oferta simples ganha orientação na única
+repetição já prevista. Sem processamento da fala. Validar com test_luna86*,
+suíte de Agenda e CRM e rodadas isoladas dentro do saldo global da D86.
+
 ## D86b · Conferência da oferta e da pergunta atual
 
 Na prévia os 69 turnos terminaram. N842 recebeu uma espera comercial por
