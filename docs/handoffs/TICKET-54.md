@@ -1,5 +1,15 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D86b · Conferência da oferta e da pergunta atual
+
+Na prévia os 69 turnos terminaram. N842 recebeu uma espera comercial por
+referência incompleta na conferência de uma oferta já revalidada. Pedir a
+fonte atual aos dois Lunas e distinguir referência redundante de prova ausente.
+Manter as travas de contato. A autora diferencia pedido de início, consulta
+de prazo e recibo. A confirmação de leitura já tem o recibo logo acima.
+Sem bloqueio por estilo ou transformação do texto. Reexecutar os 115 casos
+com o saldo da D86. As medidas da prévia ficam separadas na central.
+
 ## D86 · Conjunto escolhido, prazos e conversa
 
 Atribuir os horários a saída, evento ou transporte é tarefa independente

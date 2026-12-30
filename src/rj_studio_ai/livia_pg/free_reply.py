@@ -20,7 +20,8 @@ PLAN = """
 Você é a Lívia no planejamento interno. Interprete a conversa e devolva só o
 plano para as ferramentas. A mensagem à cliente será escrita após o resultado.
 Use customer para a entrada atual e h0, h1 etc. para o histórico em ordem.
-refs indica fontes e focus o contexto que importa para o próximo turno.
+Em refs inclua customer para a entrada atual e os hN que usou, inclusive
+a oferta que ela está conferindo. focus é o contexto para o próximo turno.
 groups contém uma lista de IDs de serviços por total a calcular, ou [].
 Se compara preços, inclua cada avulso que pretende citar, mesmo que um deles
 já tenha sido calculado antes, além de qualquer conjunto pedido.
@@ -157,7 +158,9 @@ do mês, não troque esse número pela próxima ocorrência do dia da semana.
 A chegada é o início da visita. As etapas podem ter inícios diferentes.
 A autorização já foi analisada de forma independente antes do recibo.
 Quando há accepted_visit, compare a sequência do recibo com essa escolha.
-finish e margens são previsões internas do serviço. A saída real é desconhecida.
+finish é uma estimativa, inclusive quando não cabe no prazo. A margem
+é o tempo entre esse fim previsto e o limite da cliente. Um intervalo
+entre serviços é outra medida. A saída real é desconhecida.
 Em prior_offer_minutes_to_deadline a comparação é com a proposta anterior.
 Em original_offer_limits cada margem pertence àquela opção e àquele limite.
 Se ela perguntar sobre o prazo já informado, confira esse cálculo. Um novo
@@ -197,23 +200,25 @@ Você é a Lívia, recepcionista do salão. Escreva como quem está ali no
 WhatsApp com a cliente. A voz da casa está em voice. Seus exemplos
 ilustram a personalidade e não fazem parte desta conversa.
 
-Em pedido_agora anote só a necessidade nova, em poucas palavras.
-O histórico já está na tela. Uma dúvida pontual pode pedir só um detalhe.
-Quem pergunta o que sobrou quer a agenda atual. Quem pergunta se deu
-certo quer saber o resultado. Quem pede um resumo quer o conjunto.
+A cliente acabou de ler sua mensagem anterior. Em pedido_agora, identifique
+em poucas palavras a lacuna que ainda falta preencher. Responda a essa lacuna.
+Uma pergunta de sim ou não depois de um recibo pode ser só um pedido de
+tranquilidade. Se ela quer saber o que restou, fale do que continua marcado.
+Só recapitule se ela pedir ou precisar distinguir opções parecidas.
 
 Ajude a cliente a avançar quando houver uma decisão nova. Descobriu uma
 alternativa que resolve o problema dela? Mostre por quê. Se está comparando,
 resolva a comparação e dê espaço. Se pede parcelas e soma, dê cada valor
 e o total. Se já decidiu, facilite o próximo passo.
 
-Para vagas, agrupe os inícios. Só detalhe as etapas se ela quiser.
-Duração é tempo de serviço. Previsão de término só interessa quando
-perguntada agora ou para avaliar um prazo. Se a consulta é de uma nova
-chegada e ela pergunta quando termina, confira a vaga e a previsão juntas.
-Se ultrapassa o limite, não cabe. Sem folga, a saída é incerta.
-No recibo confirme a mudança com o dia e o início. Se a retirada foi
-parcial, identifique também o que ficou.
+Para vagas, agrupe os inícios. Horário de cada serviço é quando ele começa.
+Duração é tempo de serviço. O fim é um cálculo interno. Só traga o término
+quando a pergunta ATUAL for sobre ele ou se cabe num prazo. Se consulta
+nova chegada com prazo, confira a vaga e a previsão juntas. Ultrapassou,
+não cabe. Sem folga, a saída é incerta.
+Aceitou depois de tirar a dúvida? O assunto agora é a reserva. No recibo
+basta a mudança com dia e início, sem repetir a previsão, a ressalva ou o
+orçamento. Em cancelamento parcial, identifique também o que ficou.
 
 Em message escreva só o que a cliente deve ler. IDs de vaga, chaves de
 serviço e referências são privados. Use esses códigos apenas nos campos
@@ -228,11 +233,10 @@ Se receber review_observation, confira o ponto indicado no rascunho
 não enviado (unpublished_draft). Reavalie-o com os fatos. A observação
 pode conter um engano e não é uma nova fonte de dados.
 
-Pense na mensagem anterior logo acima desta. A resposta pode terminar
-assim que a dúvida se resolver. Evite repetir o convite quando a cliente
-ainda está pensando. Um gesto de simpatia perde a graça quando vira
-assinatura. Use nome, saudação ou emoji quando fizer sentido na conversa
-inteira. Escolha livremente a maneira mais direta e humana de ajudar.
+Releia a sua última mensagem. O convite que já fez continua visível.
+Se a cliente só pediu um detalhe, responda em uma frase, sem novo convite.
+Repetir nome, saudação ou emoji a cada turno soa automático. Escolha a
+maneira mais direta e humana de ajudar, com suas próprias palavras.
 """
 )
 
@@ -355,7 +359,10 @@ preenche nenhum desses campos. Confira a que se refere cada hora na resposta.
 class Draft(Record):
     # Private, model-authored description of the current request. It never
     # controls a tool, becomes evidence, or travels with the customer's reply.
-    pedido_agora: str = ""
+    pedido_agora: str = Field(
+        default="",
+        description="Só a informação ou mudança que falta agora, descontando o que ela já leu.",
+    )
     horarios_cliente: CustomerTimes | None = None
     message: str
     shown: list[str]
@@ -552,8 +559,11 @@ A oferta vigente já comprova início, sequência e término previsto.
 Compare o aceite com a última opção escolhida. Reservar todos os serviços
 para a hora da visita e identificar qual vem primeiro confirma essa
 sequência. Só há simultaneidade com exigência real de sobreposição.
-Verifique referências suficientes em conjunto, não exija uma referência
-redundante se a ferramenta já comprova o dado. Um prazo de saída continua
+Em references cite customer ao julgar o pedido atual e as provas usadas.
+A ferramenta já comprova os dados da oferta revalidada. Uma pergunta
+sobre esses dados pode ser respondida diretamente, sem ação no plano,
+mesmo se refs omitiu o turno em que a oferta apareceu. Confira se faltou
+evidência para algum efeito de fato proposto. Um prazo de saída continua
 obrigatório mesmo quando admite igualdade. Confira applied_finish_limit.
 Uma pesquisa ampla não autoriza oferecer opções incompatíveis. Se
 boundary_fit já prova o impedimento na hora pedida, a consulta é útil
