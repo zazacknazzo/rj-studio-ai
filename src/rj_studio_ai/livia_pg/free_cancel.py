@@ -35,7 +35,7 @@ reschedule. Nesse caso indique offer, consent=customer e a visita original
 apenas se for troca. Uma opção perdida não dá permissão para escrever."""
 
 
-def _acceptance(fields, offers, visit_ids):
+def _acceptance(offers, visit_ids):
     """A delivered choice carries its own id. Keep every extra client constraint."""
     actions = {o["action"] for o in offers}
     if any(
@@ -43,19 +43,7 @@ def _acceptance(fields, offers, visit_ids):
         for o in offers
     ):
         actions.add("reschedule")
-    required = dict(
-        offer=dict(type="string", enum=list(dict.fromkeys(o["id"] for o in offers))),
-        op=dict(type="string", enum=sorted(actions)),
-        subject=dict(type="string", enum=["self"]),
-        consent=dict(type="string", enum=["customer"]),
-        condition=dict(type="null"),
-    )
-    for key, field in fields.items():
-        if key not in required:
-            required[key] = {k: v for k, v in field.items() if k != "description"}
-    return dict(
-        type="object", additionalProperties=False, properties=required, required=list(required)
-    )
+    return actions
 
 
 def actions(payload):
@@ -81,12 +69,25 @@ def actions(payload):
         fields["visit"]["anyOf"][0]["enum"] = visit_ids
     else:
         fields["visit"] = dict(type="null")
-    # Keep direct status orders in their separately audited short form. The
-    # regular consultation branch cannot accidentally become a status write.
+    # Expose one operation selector for availability and acceptance. Choosing
+    # a JSON branch by its first key cannot be a proxy for the user's intent.
     if offers:
-        spec["properties"]["agenda"]["anyOf"].insert(-1, _acceptance(fields, offers, visit_ids))
-    fields["offer"] = dict(type="null")
-    fields["consent"] = dict(type="null")
+        allowed.update(_acceptance(offers, visit_ids))
+        ids = list(dict.fromkeys(o["id"] for o in offers))
+        fields["offer"] = dict(anyOf=[dict(type="string", enum=ids), dict(type="null")])
+        fields["consent"] = dict(anyOf=[dict(type="string", enum=["customer"]), dict(type="null")])
+        payload["instructions"] += """
+Escolha op pelo efeito que a cliente quer agora. Se a cliente aceita a vaga
+inteira em offers, book com o ID em offer é a reserva de uma nova visita.
+Ela pode ter pedido detalhes entre a oferta e o aceite. Não é necessário
+consultar a vaga de novo. O sistema confere se continua livre na gravação.
+Para trocar uma visita por outra opção aceita, use reschedule. Indique
+subject=self e consent=customer só com autorização atual, sem condição.
+Se falta autorização, ela recuou ou mudou as condições, use consulta sem
+offer nem consent, ou agenda null. Confira toda a mensagem mais recente."""
+    else:
+        fields["offer"] = dict(type="null")
+        fields["consent"] = dict(type="null")
     fields["op"]["enum"] = [op for op in fields["op"]["enum"] if op in allowed]
     payload["instructions"] += SEARCH
     return payload

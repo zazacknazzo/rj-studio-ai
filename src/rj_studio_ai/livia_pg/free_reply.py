@@ -170,6 +170,14 @@ def constrain(payload, agenda):
         fields = spec["properties"]
         data = json.loads(payload["input"][0]["content"])
         intent = ((data.get("reading") or {}).get("agenda") or {}).get("op")
+        if intent == "book":
+            # An optional way to reuse a vacancy for a move is not part of a
+            # new booking. Keep every existing visit visible for review.
+            for offer in (data.get("agenda") or {}).get("offers", ()):
+                if offer.get("action") == "book":
+                    offer.pop("move_visits", None)
+                    offer["new_visit_keeps_existing"] = True
+            payload["input"][0]["content"] = encode(data)
         if intent in ("book", "reschedule"):
             fields["action_allowed"] = dict(
                 type="string", enum=["book", "reschedule", "only_consult", "unclear"]
@@ -207,7 +215,14 @@ def decision(raw, row, job, *, required=False):
     action = record.pop("action_allowed", None)
     if action is not None or (required and job and job.op in {"book", "reschedule"}):
         row["action_allowed"] = action
-        if not job or action != job.op:
+        if (
+            not job
+            or action != job.op
+            or not job.offer
+            or job.consent != "customer"
+            or job.subject != "self"
+            or job.condition is not None
+        ):
             record.update(approved=False, authorized=False)
             record["issue"] = record.get("issue") or "Ação não autorizada pela titular."
     if record.get("approved") is False and not record.get("issue"):

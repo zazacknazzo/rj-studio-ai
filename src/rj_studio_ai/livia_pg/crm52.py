@@ -93,15 +93,7 @@ def canonicalize(events, facts):
     return result
 
 
-GUIDE = """events registra decisões atuais por pessoa e assunto. [] é normal.
-Use null onde não couber. service é ID ou variante. condition é impedimento pendente.
-Consulta pessoal direta de preço é self em events e quote_subject mesmo sem nome.
-Respeite terceiros e dúvidas reais de titularidade. query indica consulta comercial.
-Conferir a agenda ou manter a reserva não cria interesse. Nova demanda, mesmo
-de serviço já marcado, usa interest ou choose. Se corrigiu ou trocou de serviço,
-use withdraw no descartado E replace no novo. Só retire o que ela dispensou.
-Adiar data ou escolher entre opções não basta. Limite do conjunto não é objection
-de cada item. Sugestão sua não é decisão dela.
+_CARE_GUIDE = """
 callback exige pedido atual da titular, serviço e when local AAAA-MM-DD. Em value
 ponha hora preferida HH:MM ou null. Não garante envio ou hora. Se exigir garantia,
 use condition. Não altere retorno de requires_staff. Retorno não é transferência.
@@ -117,6 +109,27 @@ field identifica o tópico. Copie em value o trecho exato da cliente, sem mudar 
 ou negações. value_source indica a fala (customer ou hN). Orçamentos ficam no diálogo.
 revoke exige field da memória a retirar. Desistir de uma remarcação não apaga dados.
 decline recusa coleta. episode exige serviço realizado."""
+
+LEGACY_GUIDE = (
+    """events só para mudanças atuais por pessoa e serviço (ID). Use null se não couber.
+condition é impedimento. query consulta, interest ou choose é nova demanda.
+Na troca use withdraw no descartado e replace no novo. Adiar não é desistir.
+Teto do conjunto não é objection por item. Sugestão não é decisão."""
+    + _CARE_GUIDE
+)
+
+GUIDE = (
+    """events registra decisões atuais por pessoa e assunto. [] é normal.
+Use null onde não couber. service é ID ou variante. condition é impedimento pendente.
+Consulta pessoal direta de preço é self em events e quote_subject mesmo sem nome.
+Respeite terceiros e dúvidas reais de titularidade. query indica consulta comercial.
+Conferir a agenda ou manter a reserva não cria interesse. Nova demanda, mesmo
+de serviço já marcado, usa interest ou choose. Se corrigiu ou trocou de serviço,
+use withdraw no descartado E replace no novo. Só retire o que ela dispensou.
+Adiar data ou escolher entre opções não basta. Limite do conjunto não é objection
+de cada item. Sugestão sua não é decisão dela."""
+    + _CARE_GUIDE
+)
 
 FIELD_GUIDE = """
 Em care_context, field grava valor literal ou opção configurada por ID com fill=true.

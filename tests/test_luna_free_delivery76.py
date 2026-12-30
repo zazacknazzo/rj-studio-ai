@@ -95,3 +95,16 @@ def test_prepared_receipt_matches_only_the_same_visit():
     assert proof["saved"]["id"] == "preview"
     cancel = PreparedVisit(None, dict(proof, completed="cancel"))
     assert not cancel.matches(dict(actual, completed="cancel"))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [dict(offer=None), dict(consent=None), dict(condition="if"), dict(subject="other"), {}],
+)
+def test_operation_selector_does_not_supply_authority(change):
+    job = SimpleNamespace(
+        **(dict(op="book", offer="id", consent="customer", subject="self", condition=None) | change)
+    )
+    raw = json.dumps(vote("customer", action_allowed="book"))
+    checked = free_reply.decision(raw, {}, job, required=True)
+    assert json.loads(checked)["authorized"] is (not change)

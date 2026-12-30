@@ -129,8 +129,6 @@ def test_only_delivered_capabilities_are_executable(monkeypatch):
         payload = free_reply.plan_wire(dialogue.wire("reading52", dialogue.Internal, "", context))
         schema = payload["text"]["format"]["schema"]
         fields = schema["$defs"]["Request"]["properties"]
-        if offers:
-            return schema["properties"]["agenda"]["anyOf"][-2]["properties"]
         return fields
 
     none = fields([])
@@ -139,7 +137,7 @@ def test_only_delivered_capabilities_are_executable(monkeypatch):
     assert none["visit"]["anyOf"][0]["enum"] == [desk.scope["visit"]]
     option = dict(id="current", action="book")
     ordinary = fields([option])
-    assert ordinary["offer"]["enum"] == ["current"]
+    assert ordinary["offer"]["anyOf"][0]["enum"] == ["current"]
     assert "book" in ordinary["op"]["enum"] and "reschedule" not in ordinary["op"]["enum"]
     movable = fields([dict(option, move_visits=[desk.scope["visit"]])])
     assert {"book", "reschedule"}.issubset(movable["op"]["enum"])
@@ -155,11 +153,10 @@ def test_no_private_authority_or_foreign_choice_in_acceptance(monkeypatch):
     context = dict(agenda=dict(desk.context, offers=offers), timeline={})
     payload = free_reply.plan_wire(dialogue.wire("reading52", dialogue.Internal, "", context))
     schema = payload["text"]["format"]["schema"]
-    fields = schema["properties"]["agenda"]["anyOf"][-2]["properties"]
-    assert fields["offer"] == dict(type="string", enum=["current"])
-    assert fields["op"] == dict(type="string", enum=["book"])
-    assert fields["consent"] == dict(type="string", enum=["customer"])
-    assert fields["subject"] == dict(type="string", enum=["self"])
-    assert fields["condition"] == dict(type="null")
+    fields = schema["$defs"]["Request"]["properties"]
+    assert fields["offer"]["anyOf"][0] == dict(type="string", enum=["current"])
+    assert set(fields["op"]["enum"]) & {"book", "reschedule", "cancel"} == {"book"}
+    assert {"slots", "book"} <= set(fields["op"]["enum"])
+    assert fields["consent"]["anyOf"][0] == dict(type="string", enum=["customer"])
     assert not any(k.startswith("_") for k in fields)
     assert "name" not in fields

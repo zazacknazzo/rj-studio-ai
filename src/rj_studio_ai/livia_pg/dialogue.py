@@ -3261,7 +3261,7 @@ def converse(
     guide = "\n".join(
         [
             AUTHOR,
-            crm52.GUIDE,
+            crm52.GUIDE if reply_protocol else crm52.LEGACY_GUIDE,
             agenda52.GUIDE
             if tools
             else EXTERNAL
