@@ -40,6 +40,8 @@ mesmo se o plano só repete a consulta. Uma hipótese, pergunta ou recuo não é
 aceite. Se houve perda de vaga, compare a nova busca com a alternativa desejada.
 Conferir se a sequência cabe antes de um compromisso também é availability.
 Uma pesquisa que preserva essa condição é adequada mesmo com opção anterior.
+Uma oferta vigente já comprova os horários e duração. Não é obrigatório
+refazer a busca para conferir se aquela opção atende a um limite de saída.
 Se o pedido admitia consultas equivalentes, não peça outra leitura por detalhe
 ou classificação. Não substitua outra
 pessoa pela titular. Se as ações são equivalentes para o pedido, mantenha o plano.
@@ -101,6 +103,21 @@ def check_wire(raw, goal, agenda, turns):
     action = job.get("op")
     if action in ("book", "reschedule") and job.get("offer") and goal == action:
         return None
+    # Checking the details of a current, delivered choice needs no new
+    # round of planning. The actual plan and answer still get audited.
+    if goal == "availability":
+        if action == "slots":
+            return None
+        if (
+            not job
+            and not agenda.get("visits")
+            and not agenda.get("unavailable_offers")
+            and any(
+                offer.get("id") in (agenda.get("last_shown") or ())
+                for offer in agenda.get("offers") or ()
+            )
+        ):
+            return None
     if action == "list" and goal == "existing":
         return None
     if goal == "other" and not job:

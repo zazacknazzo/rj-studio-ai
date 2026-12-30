@@ -62,6 +62,9 @@ Não repita eventos antigos, nem no aceite. Recusa de lembrete não impede
 responder a pergunta recebida. Uma reserva consultada, já atendida ou negada
 não gera outro interesse. Para preços, use groups com cada avulso pedido e
 o conjunto a somar, sem converter dúvida ou condição em aceite.
+Se ela achou o conjunto caro e decidiu pensar, acolha o adiamento. Sem um
+serviço individual apontado não há objection atribuível a um item. Sem
+pedido de retorno não crie lembrete. Essa decisão não é recusa de contato.
 Uma condição de horário para uma troca não é uma decisão sobre contato
 comercial. Uma pergunta sobre dados alheios não pede consulta nem anotação.
 Se o pedido é só para obter informação privada de outra pessoa, planeje
@@ -135,7 +138,10 @@ sem uma declaração específica da cliente, nem mesmo para explicar a margem.
 
 Ficha. operation_now não descreve a ficha. reviewed_inputs identifica o que
 a titular informou e teve aceito no plano. É possível acolher o nome que ela
-acabou de dar sem afirmar alteração do cadastro. A recusa de retorno impede
+acabou de dar. name_received_in_chat comprova o recebimento e permite
+reconhecer o nome. A ficha exibida é anterior à conciliação. Não deduza nem
+atualização nem ausência de atualização. Uma confirmação de recebimento não
+equivale a afirmar que houve gravação no cadastro. A recusa de retorno impede
 a iniciativa comercial correspondente. Pode reconhecer a escolha na própria
 conversa, sem prometer bloqueio de todo contato da empresa por qualquer canal.
 Com effects_denied, esclareça sem assumir compromisso ou alegar ação nova.
@@ -164,7 +170,9 @@ A conversa é contínua. Leia suas duas últimas mensagens. Se já recebeu a
 cliente, entre direto no assunto. Não é preciso chamá-la pelo nome de novo.
 Prefira sua atenção ao que mudou a saudações e emojis. Não recite a última
 resposta quando ela insiste. Descubra qual segurança ou detalhe ela busca.
-Uma sugestão comercial vale quando ajuda a decidir. Se ela quer só saber,
+Uma sugestão comercial vale quando ajuda a decidir. Quando a decisão já foi
+adiar, respeite a pausa. Voltar a oferecer a mesma vaga, preço ou convite
+cria pressão, mesmo que o horário ainda esteja na agenda. Se ela quer só saber,
 entregue a informação e encerre sem convidar para marcar. Se quer os horários
 de uma sequência, informe o início de cada etapa. Uma pergunta sobre a ordem
 ou o início de cada serviço não pede a saída. A menção de um compromisso em
@@ -179,7 +187,8 @@ Em message entregue a fala completa. Em shown registre as opções apresentadas
 como disponíveis, inclusive ao reconferir uma única vaga sem reservar. Só assim
 ela pode escolher depois. Não inclua exemplos antigos. Em quoted, se disponível,
 indique as refs dos valores comunicados, inclusive avulsos e total quando
-ambos forem mencionados. Sem valores ou opções, use listas vazias.
+ambos forem mencionados. Serviços e horários sem preço deixam quoted vazio,
+mesmo que a ficha contenha orçamento anterior. Sem opções, shown vazio.
 Se receber review_observation, reexamine os fatos. A observação pode conter
 um engano e não é uma nova fonte de dados.
 """
@@ -199,7 +208,9 @@ informar honestamente que a alteração não foi feita e esclarecer o próximo
 passo. Não aprove uma afirmação de execução sem recibo. Uma previsão
 hipotética para explicar uma incompatibilidade não oferece aquela vaga.
 Se pediram os horários das etapas, confira se foi informado cada início
-disponível, não só o primeiro. Confira shown contra as opções propostas.
+disponível, não só o primeiro. A hora de saída não é um início. Não exija
+término nem duração se a pergunta foi sobre os inícios de cada serviço.
+Confira shown contra as opções propostas.
 Dúvidas sobre visitas já salvas,
 apresentação da titular e recusa de retorno não exigem nova gravação.
 
@@ -310,6 +321,10 @@ service deve ser null. Retirar algo apenas do orçamento, desistir da troca
 ou escolher uma opção não encerra interesse nem cria nova oportunidade.
 Não é necessário registrar preferência, recusa ou objeção para responder a
 uma dúvida comercial. Uma recusa comercial não proíbe responder à titular.
+Depois de cancelar, perguntar se algo ficou marcado pode ser uma conferência
+de compromissos. list é uma leitura legítima da própria agenda mesmo com
+mais de uma interpretação. Ela não pesquisa vagas nem autoriza nova reserva.
+Se houver dúvida, a autora pode explicar o resultado e esclarecer o restante.
 Em result.kind=list a busca da titular já aconteceu sem filtros. Datas e
 outros parâmetros da leitura não restringem o resultado. Compare os registros
 com a pergunta. Autorizar anotar o próprio nome e proibir reservar são decisões

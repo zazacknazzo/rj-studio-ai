@@ -137,3 +137,25 @@ def test_empty_cancel_scope_does_not_mask_an_ordinary_consultation(reason):
         raw, goal, {"visits": [{}]}, [dict(content="E no dia seguinte?")]
     )
     assert bool(check) == (reason != "unclear")
+
+
+@pytest.mark.parametrize(
+    "lost,shown,needed", [(False, True, False), (True, True, True), (False, False, True)]
+)
+def test_existing_timing_proof_avoids_extra_read_only_on_current_delivery(lost, shown, needed):
+    raw, goal = free_coordination.unpack(json.dumps(LOOK))
+    evidence = dict(
+        offers=[dict(id="opt", finish="12:15")],
+        last_shown=["opt"] if shown else [],
+        visits=[],
+        unavailable_offers=[{}] if lost else [],
+    )
+    check = free_coordination.check_wire(raw, goal, evidence, [dict(content="Saio até 12h15?")])
+    assert bool(check) == needed
+
+
+def test_matching_search_goes_straight_to_the_required_audit():
+    raw, goal = free_coordination.unpack(
+        json.dumps(dict(LOOK, agenda={"op": "slots", "subject": "self"}))
+    )
+    assert free_coordination.check_wire(raw, goal, {"visits": [{}]}, []) is None
