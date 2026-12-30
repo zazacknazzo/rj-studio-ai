@@ -1,4 +1,6 @@
-# Estado da Lívia em 27/12/2026
+# Estado da Lívia em 30/12/2026
+
+> **[D87 · Produção no RJ Studio](producao-rj-d87.md).** 30/12/2026. Isaac aprovou a entrada em produção no RJ. Retomada a implantação suspensa pela D37. Próximo passo proposto é conectar a conversa livre da D86 ao percurso real do canal e validar a operação integrada em ambiente isolado. Salon Soft segue oficial até a virada. Sem ativação, migração ou novo gasto nesta consulta.
 
 > **[D86 · Jornadas dos dois Lunas](jornadas-d86-54.md).** 30/12/2026. [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em rascunho, revisão `940dde2`. Ordem encerrada com US$ 2,994533 de US$ 3. Bateria inicial de 115 roteiros. Na segunda passagem, 111 distintos em duas revisões, 526 respostas, 110 alterações verificadas e nenhuma saída sem pedido. Permanecem repetições, uma estimativa categórica e duas ressalvas de CRM. Sem homologação independente, WhatsApp, produção ou merge. Salon Soft permanece oficial.
 
