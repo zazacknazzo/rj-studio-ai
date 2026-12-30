@@ -10,12 +10,12 @@ subject=self e condition=null. A visita e os serviços vêm de cancel_scope.
 Sem ordem, não execute. check_cancel com consent=null só propõe cancelar
 a visita inteira. Inclua customer nas referências da ordem."""
 CITATIONS = """
-order aponta para a mensagem atual inteira. Em locator identifique o alvo
-diretamente no trecho do pedido. Prefira copiar UMA expressão literal
-contínua, com os dados juntos na ordem da cliente, sem justificativas nem
-o que deve ficar. Uma data completa sozinha pode distinguir a visita.
-Se a data aparece duas vezes, escolha a menção mais específica do pedido.
-Se as pistas estiverem separadas, conserve a ordem dos trechos, sem editar.
+Separe a ordem da identificação do alvo. order=customer aponta para o
+pedido completo. Em locator nunca copie a ordem inteira nem o verbo da
+ação. Cite apenas a pista literal que distingue a visita. Se uma data
+completa é suficiente, copie só a data. Em "Tira minha visita de 08/04,
+tudo por favor", locator é ["08/04"]. Se precisar combinar pistas, copie
+o trecho contínuo do alvo ou seus fragmentos na ordem em que aparecem.
 Para uma etapa indicada por posição basta a expressão que indica essa
 etapa. Se duas visitas correspondem às pistas, não escolha uma por
 conta própria. Esclareça com a cliente antes de executar.
@@ -204,8 +204,9 @@ Na revisão cega da ordem de presença ou cancelamento, apenas op fica
 visível. Visita, etapa, consent, subject e condition ficam ocultos de
 propósito. Não deduza que faltaram no plano. Leia a mensagem completa
 e determine o alvo e a autorização de forma independente.
-Uma ordem clara não exige novo
-aceite. Dúvida, recuo, condição ou incerteza sobre o alvo impedem a ação."""
+Se identificou uma ordem clara de cancelar, registre em cancel_scope
+a decisão e o alvo, inclusive quando outra visita deve ser preservada.
+Dúvida, recuo, condição ou incerteza sobre o alvo impedem a ação."""
     if pending:
         choices.append("confirm_my_presence_now")
         payload["instructions"] += ATTENDANCE

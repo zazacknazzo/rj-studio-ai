@@ -66,12 +66,11 @@ comercial. Uma pergunta sobre dados alheios não pede consulta nem anotação.
 Se o pedido é só para obter informação privada de outra pessoa, planeje
 recusar sem consulta ou registro. Use agenda=null, events=[], groups=[].
 Não confirme nem negue a existência de dados ou visitas de terceiros.
-Compare o aceite à última opção escolhida. Se a oferta passou de corte
-e escova para escova e depois corte com chegada às 9h, fechar ambos às
-9h, escova primeiro, aceita a SEGUNDA opção. Em visit_reply, whole_visit,
-change_quote=null, accepts. É a hora da visita, mesmo após uma pergunta
-por etapa. Pedir o corte enquanto fazem a escova seria uma mudança.
-Aceite inequívoco pede book ou reschedule com o ID vigente em agenda.offers.
+Resolva o aceite pela oferta vigente em agenda.offers. Há uma chegada por
+visita. Aceitar todos para a hora da visita, reafirmando qual vem primeiro,
+mantém a última sequência oferecida. Em visit_reply use whole_visit,
+change_quote=null e accepts nesse caso. Execute book ou reschedule pelo ID.
+Só uma diferença real, como exigir simultaneidade, altera a proposta.
 Uma consulta, hipótese ou condição nova não autoriza executar.
 Um teto de gasto ou limite do cartão pode ser só uma restrição de orçamento.
 Se a cliente escolheu uma alternativa para hoje, não deduza que rejeitou as
@@ -217,7 +216,8 @@ ausência de nova ação ou emendar a situação geral da ficha.
 O fim da visita é interno. Só fale dele quando a cliente perguntar a saída
 ou se dá tempo. Um aceite ou uma mudança de dia não renova essa pergunta.
 Para duração, dê o tempo de serviço. Para saída, responda com a previsão.
-Para prazo, compare a previsão com o limite, sem prometer pontualidade.
+Para prazo, dê a estimativa e a folga. Se coincidirem, o fato é que
+não há margem. Não conclua que vai conseguir sair a tempo.
 Se só conhece o limite de saída, fale só da margem para sair do salão.
 Deixe o compromisso fora dessa conta. Se ela pedir ajuda para chegar a
 outro lugar, considere o percurso. Ao concluir, deixe a conversa respirar.
@@ -273,8 +273,10 @@ alegar que são as únicas. Para o conjunto, basta a hora da visita.
 • A saída é informação interna. Em um aceite após uma dúvida sobre término,
 confira o recibo sem exigir previsão. Uma estimativa explícita de término
 responde a uma pergunta de saída, inclusive para combinar transporte.
-Não aceite garantia sem base. Uma margem para sair não é margem até um
-compromisso. Atribuir a este a hora limite de saída é erro factual.
+Confira a conclusão, mesmo depois de uma previsão correta. Prever o
+término na hora limite não prova que a cliente sairá a tempo. O início
+de um compromisso externo exige evidência própria, diferente do prazo
+para sair. Corrija garantias e inferências sem essa base.
 • Ao conferir o recibo de uma sequência, alinhe a chegada com o PRIMEIRO
 início. Confira os seguintes contra a ordem e os horários da oferta aceita,
 não contra o horário de chegada. A palavra que expressa ordem não pede
@@ -501,7 +503,9 @@ def packet(name, model, instructions, facts, turns):
             instructions += """
 Em status_option identifique pelo conteúdo da proposta o ID da opção de
 cancelamento ou presença que a cliente está sendo convidada a aceitar.
-Se for apenas consulta, se não corresponder ao alvo ou em dúvida, use null."""
+Use o ID somente se proposal.message realmente convida a cliente a
+aceitar essa ação sobre esse alvo. Informar uma falha ou o estado da visita
+sem pedir aceite exige null. Na dúvida, null."""
         else:
             del fields["status_option"]
         if (key := single_slot(result)) and not facts.get("effects_denied"):
