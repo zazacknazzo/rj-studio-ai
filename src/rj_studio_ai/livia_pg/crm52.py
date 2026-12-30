@@ -455,6 +455,75 @@ def _search_event(e, batch, services, job):
     return job.get("op") == "slots" and e.service in job.get("services", ())
 
 
+def _denied_move(batch, row, events, vote, services, job):
+    """The previous displayed option binds a condition, never a contact permission."""
+    key = row.get("prior_move_service")
+    if key not in services or vote.get("decisions") or len(events) != len(row["events"]):
+        return False
+    if job is not None:
+        return (
+            job.get("op") == "reschedule"
+            and row.get("action_allowed") == "only_consult"
+            and not events
+        )
+    return (
+        len(events) == 2
+        and {e.kind for e in events} == {"query", "choose"}
+        and all(
+            e.subject == "self"
+            and e.service == key
+            and e.quote == batch.body
+            and e.field is None
+            and e.value is None
+            and e.value_source is None
+            for e in events
+        )
+        and "prices" in vote["references"]
+        and any(
+            c.get("category") == "price" and "prices" in c.get("references", ())
+            for c in vote.get("claims") or ()
+        )
+    )
+
+
+def _repeated_whole_cancel(db, batch, row, events, vote, services):
+    """A rejected withdrawal matches a completed cancellation, with no active lead."""
+    visit = batch.prior.get("cancelled_visit")
+    if (
+        not visit
+        or batch.current
+        or len(events) != 1
+        or len(row["events"]) != 1
+        or vote["decisions"] != {"e0": "unsupported"}
+    ):
+        return False
+    event = events[0]
+    return (
+        event.kind == "withdraw"
+        and event.subject == "self"
+        and event.condition is None
+        and event.quote == batch.body
+        and event.field is None
+        and event.value is None
+        and event.value_source is None
+        and event.service in services
+        and bool(event.when)
+        and any(
+            c.get("category") == "operation" and c.get("references") == ["agenda"]
+            for c in vote.get("claims") or ()
+        )
+        and db.execute(
+            """SELECT 1 FROM agenda_records WHERE kind='visits' AND id=?
+            AND body->>'customer'=?
+            AND coalesce(body->>'sender',body->>'customer')=body->>'customer'
+            AND body->>'status'='cancelled' AND body->>'day'=?
+            AND jsonb_array_length(body->'items')=1 AND body->'items'->0->>'service'=?""",
+            (visit, batch.customer, event.when, event.service),
+        ).fetchone()
+        is not None
+    )
+
+
 def _search_only_veto(db, batch, row, events, vote, proof, services):
     """An operational disagreement about a search grants no contact decision."""
     reading = row.get("reading") or {}
@@ -466,20 +535,47 @@ def _search_only_veto(db, batch, row, events, vote, proof, services):
         and row.get("can_answer_without_action") is True
         and (row.get("reply_review") or {}).get("approved") is True
         and vote.get("approved") is False
-        and vote.get("authorized") is True
         and vote.get("contact") is True
         and vote.get("suspend") is False
-        and not vote.get("decisions")
         and "customer" in (vote.get("references") or ())
         and {"agenda", "clock", "result"}.intersection(vote.get("references") or ())
-        and all(
-            c.get("category") in {"continuity", "operation", "visit_status", "search_result"}
-            and (c.get("category") != "operation" or c.get("references") == ["agenda"])
-            for c in vote.get("claims") or ()
-        )
         and vote.get("identity_confirmed") is not False
+        and vote.get("refusals_respected") is not False
+        and vote.get("removals_confirmed") is not False
         and not (proof.get("saved") or proof.get("completed"))
-        and (
+        and reading.get("events") == row["events"]
+        and not any(
+            row.get(k)
+            for k in (
+                "field_updates",
+                "callback_plan",
+                "cancel_return_review",
+                "handoff",
+            )
+        )
+    ):
+        return False
+    categories = {"continuity", "operation", "visit_status", "search_result"}
+    if vote.get("authorized") is False:
+        if (
+            proof.get("kind") != "conversation"
+            or "agenda" not in vote["references"]
+            or not _denied_move(batch, row, events, vote, services, job)
+        ):
+            return False
+        categories.update({"appointment_slot", "price"})
+    elif vote.get("authorized") is not True:
+        return False
+    elif vote.get("decisions"):
+        if (
+            job is not None
+            or proof.get("kind") != "conversation"
+            or "agenda" not in vote["references"]
+            or not _repeated_whole_cancel(db, batch, row, events, vote, services)
+        ):
+            return False
+    elif not (
+        (
             (job is None and proof.get("kind") == "conversation")
             or (
                 job
@@ -487,15 +583,14 @@ def _search_only_veto(db, batch, row, events, vote, proof, services):
                 and (job.get("op"), proof.get("kind")) in {("slots", "options"), ("list", "list")}
             )
         )
-        and reading.get("events") == row["events"]
-        and not any(
-            row.get(k)
-            for k in ("field_updates", "callback_plan", "cancel_return_review", "handoff")
-        )
         and all(_search_event(e, batch, services, job) for e in events)
     ):
         return False
-    return _no_pending_contact(db, batch)
+    return all(
+        c.get("category") in categories
+        and (c.get("category") != "operation" or c.get("references") == ["agenda"])
+        for c in vote.get("claims") or ()
+    ) and _no_pending_contact(db, batch)
 
 
 def _no_pending_contact(db, batch):
@@ -931,8 +1026,14 @@ def _fact(db, batch, event, definitions, services, *, sourced=False):
 
 def bind_move_context(row, calendar):
     """Bind service references to the owner's last displayed, still applicable move."""
-    if (row.get("reading") or {}).get("agenda") or not any(
-        e.get("kind") in {"revoke", "uncertain"} and e.get("field") is None for e in row["events"]
+    job = (row.get("reading") or {}).get("agenda")
+    row.pop("prior_move_service", None)
+    if job:
+        if job.get("op") != "reschedule" or job.get("subject") != "self" or job.get("consent"):
+            return
+    elif not any(
+        e.get("kind") in {"revoke", "uncertain", "choose"} and e.get("field") is None
+        for e in row["events"]
     ):
         return
     visits = {
@@ -940,15 +1041,44 @@ def bind_move_context(row, calendar):
         for v in calendar.get("visits", ())
         if v.get("status") in {"confirmed", "booked", "pending"}
     }
-    offered = {
-        (stage["id"], option.get("day"))
-        for option in calendar.get("offers", ())
-        if option.get("action") == "reschedule"
-        and option.get("subject") == "self"
-        and option["id"] in calendar.get("last_shown", ())
-        for stage in option["stages"]
-        if stage["id"] in visits.get(option.get("visit"), ())
-    }
+    offered = set()
+    for option in calendar.get("offers", ()):
+        if (
+            option.get("action") != "reschedule"
+            or option.get("subject") != "self"
+            or option["id"] not in calendar.get("last_shown", ())
+        ):
+            continue
+        day = option.get("day")
+        for stage in option["stages"]:
+            key = stage["id"]
+            if key not in visits.get(option.get("visit"), ()):
+                continue
+            offered.add((key, day))
+            if not day or len(option["stages"]) != 1:
+                continue
+            if job:
+                if (
+                    job.get("visit") == option["visit"]
+                    and job.get("day") == day
+                    and job.get("services") == [key]
+                    and job.get("start")
+                    and job["start"] == option.get("arrival")
+                    and job.get("departure")
+                    and option.get("finish")
+                    and option["finish"] > job["departure"]
+                ):
+                    row["prior_move_service"] = key
+            elif any(
+                e.get("kind") == "choose"
+                and e.get("service") == key
+                and e.get("condition")
+                and e.get("when") == day
+                for e in row["events"]
+            ):
+                row["prior_move_service"] = key
+    if job:
+        return
     if offered and any(e["kind"] == "revoke" for e in row["events"]):
         row["move_services"] = sorted({key for key, _ in offered})
     if len(row["events"]) == 1:

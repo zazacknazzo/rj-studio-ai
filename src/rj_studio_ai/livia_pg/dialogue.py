@@ -3361,6 +3361,18 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
     from . import free_plan
 
     stamps = list(timestamps)
+    # Only an intact, already privacy-filtered history can identify its
+    # opening. This is a trimming preference, not a new source of authority.
+    opening = (
+        history[0]
+        if reply_protocol
+        and context.get("history_incomplete") is False
+        and history
+        and history[0]["role"] == "user"
+        and len(stamps) == len(history)
+        and stamps[0]
+        else None
+    )
     focus = set(context.pop("focus", []))
     baskets = context.pop("basket_sources", [])
     receipts = context.pop("past_estimates", [])
@@ -3441,6 +3453,10 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             if size + 1024 <= 32768:
                 protected += 1
             candidates = groups[:-protected]
+            # Prefer removing an unpinned middle exchange before losing
+            # the original request. Focus, estimates and recent turns win.
+            if opening is history[0] and len(candidates) > 1 and size + 1024 <= 32768:
+                candidates = [*candidates[1:], candidates[0]]
             removable = next(
                 ((a, b) for a, b in candidates if not keep.intersection(stamps[a:b])), None
             )
@@ -3451,6 +3467,15 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 break
             if unanswered and not candidates:
                 raise ValueError("interrupted_history")
+            if opening is history[0] and removable and removable[0] == 0 and size + 1024 <= 32768:
+                # The free schema replaces legacy instructions. Before dropping
+                # the opening, check the actual wire against the same soft limit.
+                payload = wire("reading52", schema, guide, private, turns)
+                payload = reply_protocol.constrain(
+                    reply_protocol.plan_wire(payload), context.get("agenda")
+                )
+                if len(json.dumps(payload, ensure_ascii=False).encode()) <= 26800:
+                    break
             left, right = removable or groups[0]
             del history[left:right]
             del stamps[left:right]
@@ -3472,20 +3497,30 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
                 reply_protocol
                 and not row.get("plan_truncated")
                 and _visit_reply(private)
-                and free_plan.inconsistent_acceptance(raw)
+                and (
+                    free_plan.inconsistent_acceptance(raw)
+                    or free_plan.misplaced_introduction(raw, message, refs, context)
+                )
             ):
-                # A request to write paired with "other" cannot establish authority.
-                # Let the first Luna resolve its own incomplete classification once,
-                # before any tool or authorization. Never turn a refusal into a retry.
-                row["inconsistent_plan"] = True
+                # One reread before any tool or authorization. The second reading
+                # still needs its own source checks, plan audit and authorizations.
+                conflict = free_plan.inconsistent_acceptance(raw)
+                row["inconsistent_plan" if conflict else "misplaced_introduction"] = True
                 second = wire("reading52", schema, guide, private, turns)
                 second = reply_protocol.constrain(
                     reply_protocol.plan_wire(second), context.get("agenda")
                 )
-                second["instructions"] += """
+                second["instructions"] += (
+                    """
 A primeira leitura marcou a resposta à oferta como other e ao mesmo tempo pediu
 uma gravação. Reavalie a conversa do início. Decida de novo se há aceite,
 mudança de condições, pergunta ou recuo. Não presuma autorização."""
+                    if conflict
+                    else """
+A referência de nome não confere com a mensagem indicada. Releia sem presumir
+identidade nem autorização. Se a titular se apresentou antes, cite a mensagem
+exata dela em value_source e refs. Se não for seguro, não solicite reserva."""
+                )
                 if len(json.dumps(second, ensure_ascii=False).encode()) + 1024 > 32768:
                     raise GenerationFailure("context_limit")
                 raw = invoke("generation", second)

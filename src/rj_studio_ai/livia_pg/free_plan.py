@@ -84,6 +84,56 @@ def old_declaration(plan, message, refs, agenda, tools):
     return tools.run(agenda52.matches_linked_customer, name) is True
 
 
+def misplaced_introduction(raw, message, refs, context):
+    """Ask the planner to recheck a misplaced citation, never infer who spoke."""
+    agency = context.get("agenda") or {}
+    if (
+        (agency.get("identity") or {}).get("full_name_on_file") is not False
+        or context.get("history_incomplete") is not False
+        or agency.get("unanswered")
+    ):
+        return False
+    plan = json.loads(raw)
+    if not isinstance(plan, dict):
+        return False
+    intro = plan.get("introduction") or {}
+    job = plan.get("agenda") or {}
+    reply = plan.get("visit_reply") or {}
+    if not (
+        isinstance(intro, dict)
+        and intro.get("value_source") == "customer"
+        and isinstance(intro.get("value"), str)
+        and isinstance(job, dict)
+        and job.get("op") == "book"
+        and job.get("subject") == plan.get("quote_subject") == "self"
+        and job.get("consent") == "customer"
+        and job.get("offer") in (agency.get("last_shown") or [])
+        and not (job.get("condition") or job.get("visit"))
+        and isinstance(reply, dict)
+        and reply.get("decision") == "accepts"
+        and reply.get("change_quote") is None
+        and all(
+            isinstance(e, dict)
+            and e.get("subject") == "self"
+            and e.get("kind") in {"query", "choose", "interest"}
+            and not e.get("condition")
+            for e in (plan.get("events") or [])
+        )
+    ):
+        return False
+    name = intro["value"]
+    return (
+        crm52.valid_name(name)
+        and not crm52.contains_name(message, name)
+        and sum(
+            crm52.contains_name(ref["content"], name)
+            for ref in refs.values()
+            if ref["role"] == "user"
+        )
+        == 1
+    )
+
+
 def inconsistent_acceptance(raw):
     """Detect an unfinished reading before any effect, without deriving consent."""
     plan = json.loads(raw)
