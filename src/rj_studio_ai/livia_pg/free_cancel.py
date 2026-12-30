@@ -10,13 +10,15 @@ subject=self e condition=null. A visita e os serviços vêm de cancel_scope.
 Sem ordem, não execute. check_cancel com consent=null só propõe cancelar
 a visita inteira. Inclua customer nas referências da ordem."""
 CITATIONS = """
-order aponta para a mensagem atual inteira. No formato de lista de locator,
-copie cada pista do alvo em um item literal, curto e na ordem de customer.
-Se a data e a hora estão separadas pelo pedido, use dois itens. Por exemplo,
-em “Na terça não vou. Desmarca meu horário das 15h” use ["terça","15h"].
-Não junte palavras distantes nem acrescente conectivos. Omita da lista a
-ordem e o que deve ficar. Para uma etapa indicada por posição basta a
-expressão que indica essa etapa.
+order aponta para a mensagem atual inteira. Em locator cite as pistas
+que identificam o alvo. A decisão já indica se é a visita inteira.
+Se só a data distingue a visita, basta a data literal. Se há nome de
+serviço, dia e hora, copie os trechos como aparecem em customer, da
+esquerda para a direita. Prefira um trecho contínuo único que contenha
+a data completa como foi escrita, sem incluir o que vai ficar.
+Para uma etapa indicada por posição basta a expressão que indica essa
+etapa. Se duas visitas correspondem às pistas, não escolha uma por
+conta própria. Esclareça com a cliente antes de executar.
 Se a titular indicou 12/01, preencha day com a data correspondente da visita.
 Se deu também a hora, preencha start. Nunca complete horários pela ficha.
 Em services e service_quotes informe só serviços nomeados nesta mensagem
