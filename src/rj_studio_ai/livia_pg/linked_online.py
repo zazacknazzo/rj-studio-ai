@@ -1,7 +1,7 @@
 """Dedicated HTTPS staff surface over one already provisioned, supervised gateway.
 
-No channel credentials in the UI, no fallback database and no operation to activate
-the worker. The caller owns the channel lifecycle and its original journal.
+No channel credentials, fallback database or activation controls on the public UI.
+Only the container operator can use the authenticated, local channel controls.
 """
 
 from pydantic import Field
@@ -107,7 +107,7 @@ def runtime(profile_root, channels, access, config, *, initialize=False):
         channel = company.external_channel = front.state.channels[key]
         for resource in (channel.state.lease, channel.state.journal, channel.state.store):
             boot.callback(resource.close)
-        if not channel.state.journal.paused:
+        if not channel.state.journal.paused or channel.state.journal.continuity_enabled:
             raise ValueError("O canal precisa iniciar em pausa.")
         panel = staff(access, config, company, initialize=initialize)
         boot.callback(panel.state.close_access)
@@ -124,11 +124,31 @@ def runtime(profile_root, channels, access, config, *, initialize=False):
     application = Starlette(lifespan=lifespan)
 
     async def public(scope, receive, send):
-        # Never mount the provider app (which includes privileged /ops routes).
-        if scope["type"] == "http" and scope["path"] == "/webhooks/ycloud":
-            from starlette.datastructures import Headers
+        from starlette.datastructures import Headers
 
-            headers = Headers(scope=scope)
+        if scope["type"] != "http":
+            return await panel(scope, receive, send)
+        headers = Headers(scope=scope)
+        if scope["path"] in {"/ready", "/ops/activate", "/ops/pause", "/ops/emergency"}:
+            # Uvicorn has proxy_headers=False. The trusted peer is the actual
+            # TCP socket inside this container, never a forwarded address.
+            peer = scope.get("client")
+            if not (
+                peer
+                and peer[0] == "127.0.0.1"
+                and headers.getlist("host") == ["127.0.0.1:4186"]
+                and not scope["query_string"]
+                and not {
+                    "origin",
+                    "forwarded",
+                    "x-forwarded-for",
+                    "x-forwarded-proto",
+                }.intersection(headers)
+            ):
+                return await Response(status_code=404)(scope, receive, send)
+            # Reuse the provider's operator token, budget and reconciliation checks.
+            return await channel(scope, receive, send)
+        if scope["path"] == "/webhooks/ycloud":
             freeze = access / "FREEZE"
             hook = "hooks." + config.origin.removeprefix("https://")
             if headers.getlist("host") != [hook] or headers.getlist("x-forwarded-proto") != [

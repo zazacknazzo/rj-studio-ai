@@ -172,3 +172,16 @@ O e-mail da administração deve ser diferente do da gerência do canal.
   requer o comando privado da autoridade e seu ensaio fora do Mac. Atualizar a
   instalação integrada exige novo ensaio isolado. A atualização automática do
   pacote manual recusa essa modalidade.
+- Os controles de operação exigem acesso dentro do contêiner da aplicação,
+  conexão direta ao endereço local `127.0.0.1:4186` e autenticação do operador
+  do canal. Nunca encaminhe essa porta, grave a credencial no histórico ou
+  exponha os controles no proxy. O painel da equipe não concede esse acesso.
+  Verifique `GET /ready` em pausa e a conciliação antes de usar os controles
+  privados `POST /ops/pause`, `POST /ops/emergency` ou, apenas na janela
+  autorizada e com destino conferido, `POST /ops/activate`. Confirme o estado
+  novamente. O congelamento impede ativação. A inicialização exige canal em
+  pausa sem continuidade habilitada. Se o estado impedir o reinício, mantenha
+  a instalação isolada e siga a recuperação do canal. Não edite o diário.
+- O ensaio Linux da revisão 347d8f9 confirmou restauração dos três bancos e
+  do diário em pausa com cofre S3 simulado. No servidor escolhido, repetir
+  com armazenamento externo e medir o tempo até a conferência da equipe.

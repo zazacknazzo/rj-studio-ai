@@ -122,6 +122,7 @@ def test_combined_server_boots_paused_and_serves_only_the_signed_ingress(
         company_key=key,
         installation_id=salon.state.store.settings.installation_id,
     )
+    operator = {"Authorization": salon.ops.headers["authorization"]}
     assert salon.ops.post("/ops/pause").status_code == 200
     for obj in (salon.state.store, salon.state.journal, salon.state.lease):
         obj.close()
@@ -140,6 +141,20 @@ def test_combined_server_boots_paused_and_serves_only_the_signed_ingress(
         assert c.get("/api/agenda").status_code == 401
         assert c.get("/api/real/diagnosis").status_code == 404
         assert c.post("/ops/activate", json={}).status_code in (404, 405)
+        assert c.post("/ops/activate", headers=operator).status_code == 404
+        private = TestClient(app, base_url="http://127.0.0.1:4186", client=("127.0.0.1", 50000))
+        with TestClient(app, base_url="http://127.0.0.1:4186", client=("10.0.0.4", 50000)).stream(
+            "GET", "/ready", headers=operator
+        ) as denied:
+            assert denied.status_code == 404
+        assert private.get("/ready").status_code == 401
+        assert private.get("/ready", headers=operator).json()["paused"]
+        assert (
+            private.post("/ops/activate", headers=dict(operator, Origin=ORIGIN)).status_code == 404
+        )
+        assert private.post("/ops/activate", headers=operator).status_code == 200
+        assert not private.get("/ready", headers=operator).json()["paused"]
+        assert private.post("/ops/pause", headers=operator).status_code == 200
         hook = "/webhooks/ycloud"
         assert c.post(hook, json={}, headers={"Host": "wrong.test"}).status_code == 403
         headers = {"Host": "hooks.agenda.example.test"}
@@ -148,4 +163,7 @@ def test_combined_server_boots_paused_and_serves_only_the_signed_ingress(
         assert c.post(hook, json={}, headers=headers).status_code == 403
         (root / "FREEZE").touch()
         assert c.post(hook, json={}, headers=headers).status_code == 503
+        assert private.post("/ops/activate", headers=operator).status_code == 409
+        assert private.get("/ready", headers=operator).json()["paused"]
+        private.close()
     assert len(salon.sent) == 1

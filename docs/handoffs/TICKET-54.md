@@ -1,5 +1,17 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D88b · Operação local da instalação integrada
+
+Sobre 347d8f9. A revisão anterior passou no ensaio Linux com cofre S3
+simulado e restauração dos três bancos e do diário em pausa. A nova
+revisão limita o uso dos controles autenticados ao próprio contêiner.
+O reinício exige pausa sem continuidade habilitada. O teste de partida
+com PostgreSQL 17 descartável e provedores simulados passou, incluindo
+recusa de acesso remoto e congelamento. A seleção da CI de Agenda agora
+inclui os arquivos test_luna87. Conferir os resultados da revisão no PR
+e repetir o comando da D88 abaixo em instância descartável. Sem abertura,
+nova contratação ou tráfego real. Aguardar a escolha de hospedagem.
+
 ## D88 · Integração e preparação de hospedagem do RJ
 
 Sobre 940dde2, sem alterar a produção ou contratar serviços. O canal interno
