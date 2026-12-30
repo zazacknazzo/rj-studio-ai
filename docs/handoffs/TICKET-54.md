@@ -1,5 +1,16 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D85c · Verificação do conjunto
+
+D85b perdeu conexão durante a validação. As interrupções e falhas funcionais
+estão separadas na central. Agora as citações independentes de serviço e de
+data preservam o alvo e os dois consentimentos. O filtro por prazo explicita
+a diferença entre duração incompatível e ocupação. Ao revisar, só a autora
+recebe seu rascunho anterior com a objeção. A revisão final permanece cega
+ao primeiro voto. Uma consulta sem evento ou comando com plano aprovado
+e sem retorno pendente não inventa uma suspensão comercial.
+Usar os testes da D85 e a suíte da Agenda. Sem liberar WhatsApp ou produção.
+
 ## D85b · Continuidade de horário e orçamento
 
 A primeira etapa de D85 teve 116 respostas, mas perdeu uma reserva e incluiu

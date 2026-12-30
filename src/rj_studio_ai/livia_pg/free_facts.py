@@ -191,6 +191,16 @@ def _search(result, agenda, command):
                     finish=offer["finish"],
                     meets_deadline=_deadline(offer["finish"], limits),
                 )
+    if (info.get("requested_fit") or {}).get("impediment") == "deadline":
+        # This predicate fails independently of occupancy. Do not turn it
+        # into evidence against an earlier availability check.
+        info["excluded_by_deadline"] = dict(
+            day=day,
+            start=start,
+            estimated_finish=info["requested_fit"]["finish"],
+            latest_finish=limits["departure"],
+            occupancy="not_established_by_filtered_search",
+        )
     return info
 
 

@@ -743,7 +743,14 @@ def _no_contact_decision(db, batch, row, events, vote):
         and row.get("status") in {"review", "approved"}
         and vote.get("contact") is True
         and vote.get("suspend") is False
-        and "customer" in (vote.get("references") or ())
+        and (
+            "customer" in (vote.get("references") or ())
+            or (
+                not events
+                and not (row.get("reading") or {}).get("agenda")
+                and all(vote.get(k) is True for k in ("approved", "authorized", "coherent"))
+            )
+        )
         and not any(
             row.get(k)
             for k in ("callback_plan", "handoff", "cancel_return_review", "field_updates")

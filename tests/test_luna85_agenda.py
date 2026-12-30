@@ -91,3 +91,26 @@ def test_additive_interest_has_a_computable_total_without_inventing_a_quote():
     )
     assert [p["total_cents"] for p in data(calls["correction"])["prices"]] == [6300, 13700, 20000]
     assert not row.get("quote")
+
+
+def test_revision_has_the_draft_but_neither_reviewer_nor_customer_inherits_it():
+    import json
+
+    from rj_studio_ai.livia_pg import free_reply
+
+    veto = dict(OK, approved=False, issue="Trajeto invertido.", retry=True)
+    outputs = iter([answer("Antes"), veto, answer("Agora"), OK])
+    calls = []
+
+    def invoke(stage, wire):
+        calls.append(data(wire))
+        return json.dumps(next(outputs))
+
+    row = dict(evidence=dict(agenda_proof=None))
+    draft, _ = free_reply.compose(
+        invoke, row, {}, [dict(role="user", content="E o tempo de viagem?")], {}, None, lambda: True
+    )
+    assert calls[2]["unpublished_draft"] == "Antes"
+    assert "unpublished_draft" not in calls[3]
+    assert "review_observation" not in calls[3] and calls[3]["proposal"] == answer("Agora")
+    assert draft.message == "Agora"

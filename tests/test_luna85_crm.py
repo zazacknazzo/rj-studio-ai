@@ -71,11 +71,21 @@ def test_a_denied_effect_may_not_suppress_an_existing_callback_or_create_one():
     client = batch()
     vote = dict(approved=False, contact=True, suspend=False, references=["customer"])
 
-    def check(*events, db=None, **override):
+    def check(*events, db=None, without_action=False, **override):
         row = dict(interrupted(*events), status="review")
+        if without_action:
+            row["reading"]["agenda"] = None
         return crm52._no_contact_decision(db or store(), client, row, events, vote | override)
 
     assert check()
+    accepted = dict(
+        without_action=True, references=["agenda"], approved=True, authorized=True, coherent=True
+    )
+    assert not check(**dict(accepted, without_action=False))
+    assert check(**accepted)
+    assert not check(**dict(accepted, authorized=False))
+    assert not check(db=store(task=True), **accepted)
+    assert not check(event("refuse"), **accepted)
     assert check(event("supersede", "hair"), event("replace", "cut"))
     assert not check(event("refuse"))
     assert not check(event("callback", "cut"))

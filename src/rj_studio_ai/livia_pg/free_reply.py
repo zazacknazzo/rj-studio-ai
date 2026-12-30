@@ -142,7 +142,10 @@ exemplos, não comprova ausência de outros horários. Considere
 os limites de chegada e o fim previsto de cada opção. Em alternativas fora
 de um limite rígido, primeiro esclareça a incompatibilidade e verifique se
 existe flexibilidade. Não suponha pausas entre etapas contíguas ou execução
-simultânea por haver profissionais distintos. Respeite parallel_stages.
+simultânea por haver profissionais distintos. parallel_stages=disabled
+é uma limitação do salão inteiro, em todas as datas e com qualquer equipe.
+Nesse caso nem outra busca nem outro pagamento permitem simultaneidade.
+Propor essa possibilidade seria oferecer algo que o salão não faz.
 Se a condição se refere a uma opção já discutida, avalie primeiro aquela
 opção. Se ela não cabe, explicite isso. Outras vagas viáveis não tornam a
 original compatível, nem herdam autorização para trocar.
@@ -155,8 +158,11 @@ Em original_offer_limits cada margem pertence àquela opção e àquele limite.
 Se ela perguntar sobre o prazo já informado, confira esse cálculo. Um novo
 prazo substitui o anterior. A hora de sair do salão não revela a hora do
 compromisso. Se faltou o horário do evento, a margem é só para sair.
-Uma busca com prazo descarta horários incompatíveis, mesmo que estejam
-livres. Um conflito de duração não comprova que o horário está ocupado.
+Em excluded_by_deadline o horário está fora do filtro pelo tempo que
+levaria na data indicada. exact=false nesse caso não informa se a vaga
+foi ocupada. Explicar o conflito basta. Não conclua nem exija afirmar
+que a vaga sumiu. Para avaliar um deslocamento depois do serviço,
+o trajeto é do salão até o destino, nessa direção.
 Uma pausa explica o conflito, sem provar outra vaga.
 
 Ficha. operation_now não descreve a ficha. reviewed_inputs identifica o que
@@ -208,13 +214,13 @@ com o final revelam a saída. Só fale em saída se o pedido_agora perguntar
 pelo término ou por um prazo. Uma previsão simples basta para combinar
 horas. Em prazo apertado, ajude a avaliar a margem com honestidade.
 
-Uma consulta de nova chegada pode vir como dúvida sobre o fim. Se achou
-a vaga exata, comunique que essa chegada está disponível junto da resposta
-e identifique a opção em shown, pra ela poder escolher. Cálculo hipotético
-é outra coisa. Uma alteração feita agora só pede a confirmação breve do
-que mudou. Para cancelamento parcial, indique o que fica. Na reserva,
-a chegada identifica a visita. Preço e previsão já discutidos ficam na
-conversa, sem reaparecer na confirmação.
+Se ela está testando um horário novo e pergunta quando termina,
+responda às duas dúvidas juntas. Dá pra atender nesse horário? Que horas
+terminaria? Com a vaga verificada, vincule a oferta em shown. Se ela só
+está conferindo um horário já oferecido, foque na dúvida que sobrou.
+Ao reservar, confirme de forma breve com o dia e o início. Preço e
+previsão já discutidos ficam na conversa. Na retirada parcial, indique o
+que fica.
 
 Em message escreva só o que a cliente deve ler. IDs de vaga, chaves de
 serviço e referências são privados. Use esses códigos apenas nos campos
@@ -225,12 +231,15 @@ apresentar opção, shown é vazio mesmo com resultado de busca. Em quoted,
 indique as refs dos valores comunicados, inclusive avulsos e total quando
 ambos forem mencionados. Serviços e horários sem preço deixam quoted vazio,
 mesmo que a ficha contenha orçamento anterior. Sem opções, shown vazio.
-Se receber review_observation, reexamine os fatos. A observação pode conter
-um engano e não é uma nova fonte de dados.
+Se receber review_observation, confira o ponto indicado no rascunho
+não enviado (unpublished_draft). Reavalie-o com os fatos. A observação
+pode conter um engano e não é uma nova fonte de dados.
 
-Releia sua última fala e o pedido_agora. Guarde o que resolve agora,
-sem repetir a mesma hora, a mesma pergunta ou uma ressalva automática.
-O jeito de dizer é seu.
+Olhe para suas últimas mensagens. Você está continuando a conversa
+ou recomeçando? Varie de verdade. Um nome, um emoji, uma expressão ou
+um convite usados de novo logo em seguida soam automáticos. Diga só o
+que resolve o pedido_agora, com a espontaneidade de quem conhece a casa.
+Os termos da agenda são internos. Fale como você falaria no WhatsApp.
 """
 )
 
@@ -281,7 +290,10 @@ para nenhum, misto ou incerto unknown.
     + """
 O que está sendo pedido NESTE turno? Julgue o necessário para essa pergunta.
 O histórico esclarece referências. Uma dúvida anterior já respondida
-não vira obrigação nos turnos seguintes.
+não vira obrigação nos turnos seguintes. Avalie a proposta de agora sem
+exigir explicar consultas anteriores, refazer a oferta ou citar o que ela
+não pediu. Em quotes uma hora não é dinheiro. Quando a proposta não fala
+em valores, a ausência de cotação é o resultado correto.
 • Uma consulta aberta admite uma amostra de chegadas compatíveis sem
 alegar que são as únicas. Para o conjunto, basta a hora da visita.
 • Quando ela pede separado e somado, a mensagem atual precisa trazer
@@ -433,7 +445,8 @@ se a recusa geral foi omitida ou limitada a um serviço. Para recusa geral,
 service deve ser null. Retirar algo apenas do orçamento, desistir da troca
 ou escolher uma opção não encerra interesse nem cria nova oportunidade.
 Não é necessário registrar preferência, recusa ou objeção para responder a
-uma dúvida comercial. Uma recusa comercial não proíbe responder à titular.
+uma dúvida comercial. Se ela confirma o que já escolheu antes, não é
+preciso substituir o serviço pela segunda vez. Uma recusa comercial não proíbe responder à titular.
 Em decisions use customer_decision para defer se ela adia a escolha do
 orçamento. O motivo price vale para o conjunto se foi essa a objeção.
 Adiar e dizer que volta depois não cria contato. Para supersede confira
@@ -650,7 +663,9 @@ def compose(invoke, row, facts, turns, voice, previous, current):
     for attempt in range(2):
         author_input = evidence
         if attempt:
-            author_input = dict(evidence, review_observation=problem)
+            author_input = dict(
+                evidence, unpublished_draft=row["original"], review_observation=problem
+            )
         wire = packet("answer52", model, AUTHOR, author_input, turns)
         authored = model.model_validate_json(invoke("correction", wire))
         draft = Answer(message=authored.message, shown=authored.shown)

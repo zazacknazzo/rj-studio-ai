@@ -159,3 +159,16 @@ def test_multiple_teams_do_not_crowd_out_alternative_times():
     request = agenda52.Request(**dict(search("15:15"), departure="15:45"))
     request._nearby = True
     assert [o["arrival"] for o in desk.read(request)["options"]] == ["15:00", "14:45", "14:30"]
+
+
+def test_deadline_exclusion_does_not_establish_occupancy():
+    source = lookup("17:45", departure="18:20")
+    plan, delivery = _views(source)
+    for info in (plan["result"], delivery["search"]):
+        assert info["excluded_by_deadline"] == dict(
+            day=source["result"]["requested_day"],
+            start="17:45",
+            estimated_finish="18:30",
+            latest_finish="18:20",
+            occupancy="not_established_by_filtered_search",
+        )

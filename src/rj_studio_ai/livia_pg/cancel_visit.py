@@ -349,6 +349,45 @@ def _calendar_scope(first, second, visits, body):
     return first, second, shared
 
 
+def _separate_service(first, second, author, review, body):
+    """A service already cited independently is not part of a composite locator."""
+    if not (
+        first._current_order
+        and second._current_order
+        and not (first._stage_from_locator or second._stage_from_locator)
+        and first.visit == second.visit
+        and first.decision == second.decision
+        and len(first.services) == 1
+        and first.services == second.services
+        and len(first.service_quotes) == 1
+        and first.service_quotes == second.service_quotes
+        and (first.day or second.day)
+        and all(isinstance(record.get("locator"), list) for record in (author, review))
+    ):
+        return
+    service = first.service_quotes[0]
+    left, right = author["locator"], review["locator"]
+    # Only separate a redundant, standalone service. Never reorder fragments
+    # of a date, time, instruction or service name to manufacture evidence.
+    other = (set(left) | set(right)) - {service}
+    if len(other) != 1:
+        return
+    (coordinate,) = other
+    if not all(
+        parts in ([coordinate], [coordinate, service], [service, coordinate])
+        for parts in (left, right)
+    ):
+        return
+    label, when = _positions(body, service), _positions(body, coordinate)
+    if not label or not when or not label.isdisjoint(when):
+        return
+    if not any(c.isalpha() and i not in label and i not in when for i, c in enumerate(body)):
+        return
+    for scope in (first, second):
+        if not scope.grounded(body):
+            scope.locator = coordinate
+
+
 def direct_targets(agenda):
     """A pending question reserves its own target for explicit offer acceptance."""
     pending = [o for o in agenda.get("offers", ()) if o.get("action") == "cancel"]
@@ -581,6 +620,8 @@ def authorize(plan, agenda, body, author, vote, *, free=False):
     first._stage_clock = second._stage_clock = free
     visits = agenda["visits"]
     if free and job.op != "check_cancel":
+        if job.op == "cancel" and not (first.grounded(body) and second.grounded(body)):
+            _separate_service(first, second, author, vote["cancel_scope"], body)
         if not (reconciled := _calendar_scope(first, second, visits, body)):
             return False
         first, second, shared = reconciled
