@@ -1,5 +1,7 @@
 # Confirmação de uma escolha já entregue · #54
 
+> **[D78 · Validação com os dois Lunas](validacao-d78-54.md).** 29/12. [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em rascunho, revisão `68b49ef`. 28 roteiros repetidos e 83 inéditos. Recuperados 9 de 11 silêncios anteriores. No total, 475 respostas em 483 turnos e 104 operações com aviso. Permanecem 3 bloqueios indevidos inéditos, 12 respostas com erro ou omissão e falhas de ficha. US$ 0,995738085 de uso adicional, rodada encerrada. Sem mudança de produto, WhatsApp ou produção. Salon Soft segue oficial.
+
 > **[D77 · Correções e validação](correcoes-d77-54.md).** 29/12. [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em rascunho. Em `0bd48d5`, dois Lunas reais em 104 conversas inéditas, 443 respostas em 454 turnos, 100 operações com aviso, 7 respostas com erro ou omissão e 11 interrupções. US$ 0,995428190 adicionais, rodada encerrada. Ajustes posteriores em `68b49ef` validados localmente. Sem WhatsApp, amostra independente ou produção. Salon Soft continua oficial.
 
 > **[D76 · Agenda e auditoria de fala livre](auditoria-d76-54.md).** 29/12. [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em rascunho, revisão `c4ff0b9`. A gravação depende da resposta aprovada. Na versão final, 445 conversas, 99 turnos sem entrega em 1.843, 358 operações gravadas e 0 sem aviso. Permanecem reconfirmações, erros de informação e de ficha. No total das três versões, 9.444 chamadas medidas e US$ 4,995886745. Sem liberação, envio ao WhatsApp ou produção. Salon Soft segue oficial.
