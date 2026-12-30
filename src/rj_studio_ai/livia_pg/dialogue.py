@@ -3358,7 +3358,7 @@ anterior ainda em análise, sem confirmar vaga. Se houver pedido,
 order_matches exige autorização atual da conferência com os mesmos serviços,
 pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."""
     history = list(history)
-    from . import free_plan
+    from . import free_coordination, free_plan
 
     stamps = list(timestamps)
     # Only an intact, already privacy-filtered history can identify its
@@ -3524,6 +3524,18 @@ exata dela em value_source e refs. Se não for seguro, não solicite reserva."""
                 if len(json.dumps(second, ensure_ascii=False).encode()) + 1024 > 32768:
                     raise GenerationFailure("context_limit")
                 raw = invoke("generation", second)
+            if reply_protocol:
+                raw, goal = free_coordination.unpack(raw)
+
+                def fresh_plan():
+                    initial = wire("reading52", schema, guide, private, turns)
+                    return reply_protocol.constrain(
+                        reply_protocol.plan_wire(initial), context.get("agenda")
+                    )
+
+                raw = free_coordination.reconcile(
+                    raw, goal, context, turns, row, invoke, fresh_plan
+                )
         except GenerationFailure as error:
             if reply_protocol or not _output_exhausted(error):
                 raise

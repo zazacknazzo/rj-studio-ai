@@ -64,46 +64,58 @@ def _duration(agenda, service, staff):
     return durations.pop() if len(durations) == 1 else None
 
 
-def _requested_fit(start, command, agenda, limits):
+def _requested_fit(start, command, agenda, limits, *, boundary=False):
     """Check known stage intervals, never the empty space between them or availability."""
     services = command.get("services") or []
     staff = command.get("staff") or [None] * len(services)
     offsets = command.get("offsets") or []
     if not services or len(staff) != len(services):
-        return None
+        return {}
     # Moves preserve saved offsets and team even when omitted from the command.
     if command.get("visit") and len(services) > 1 and not offsets:
-        return None
+        return {}
     if len(services) == 2 and len(offsets) == 1 and offsets[0] > 0:
         offsets = [0, offsets[0]]
     if offsets and len(offsets) != len(services):
-        return None
+        return {}
     begin = _minute(start)
     end = begin
     intervals = []
     for index, (service, worker) in enumerate(zip(services, staff, strict=True)):
         duration = _duration(agenda, service, worker)
         if not duration:
-            return None
+            return {}
         at = begin + offsets[index] if offsets else end
         intervals.append((at, at + duration))
         end = max(end, at + duration)
     hours = agenda.get("common_hours") or {}
+    info = dict(hypothetical_start=start)
     if hours and begin < _minute(hours["start"]):
         impediment = "before_opening"
     elif hours and end > _end(hours["end"]):
         impediment = "closing"
-    elif any(
-        left < _end(b) and right > _minute(a)
-        for a, b in hours.get("breaks", ())
-        for left, right in intervals
+    elif conflict := next(
+        (
+            (a, b)
+            for a, b in hours.get("breaks", ())
+            if any(left < _end(b) and right > _minute(a) for left, right in intervals)
+        ),
+        None,
     ):
         impediment = "break"
+        a, b = conflict
+        info["break_conflict"] = dict(start=a, end=b, starts_in_break=_minute(a) <= begin < _end(b))
     elif end <= 1440 and limits.get("departure") and not _deadline(_clock(end), limits):
         impediment = "deadline"
+        info["finish_minus_limit_minutes"] = end - _minute(limits["departure"])
     else:
-        return None
-    return dict(impediment=impediment, finish=_clock(end) if end <= 1440 else None)
+        return {}
+    fit = dict(impediment=impediment, finish=_clock(end) if end <= 1440 else None)
+    if boundary:
+        info["boundary_fit"] = dict(at=start, **fit)
+    else:
+        info["requested_fit"] = fit
+    return info
 
 
 def _search(result, agenda, command):
@@ -126,13 +138,12 @@ def _search(result, agenda, command):
     # A lower bound is not evidence of an exact request. Independently show
     # whether that boundary would cross a break, deadline or closing time.
     boundary = limits.get("earliest")
-    if not start and boundary and (fit := _requested_fit(boundary, command, agenda, limits)):
-        info["boundary_fit"] = dict(at=boundary, **fit)
+    if not start and boundary:
+        info.update(_requested_fit(boundary, command, agenda, limits, boundary=True))
     if start and result.get("exact") is False:
         if result.get("options"):
             info["alternatives_only"] = True
-        if fit := _requested_fit(start, command, agenda, limits):
-            info["requested_fit"] = fit
+        info.update(_requested_fit(start, command, agenda, limits))
         if limits.get("departure"):
             matches = [
                 o

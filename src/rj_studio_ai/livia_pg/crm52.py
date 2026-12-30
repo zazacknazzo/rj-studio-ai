@@ -439,7 +439,25 @@ def _commercial_events(db, batch, row, events):
     ]
 
 
-def _search_event(e, batch, services, job):
+def _repeated_identity(db, batch, row, vote, event):
+    """A denied plan cannot write a name. Check that the prior one is unchanged."""
+    if not (
+        event.subject == "self"
+        and event.quote == batch.body
+        and event.service is event.field is event.condition is event.when is None
+        and valid_name(event.value)
+        and row.get("identity_on_file") is True
+        and row.get("identity_source") == "history"
+        and vote.get("identity_confirmed") is True
+        and event.value_source in (row.get("history") or ())
+        and {event.value_source, "identity_reference"}.intersection(vote["references"])
+    ):
+        return False
+    current = _existing_name(db, batch)
+    return bool(current and current[0] and name_key(current[0]) == name_key(event.value))
+
+
+def _search_event(e, batch, services, job, *, calendar=False):
     if e.subject != "self" or e.quote != batch.body:
         return False
     if e.kind == "introduction":
@@ -451,12 +469,21 @@ def _search_event(e, batch, services, job):
     if e.kind not in {"choose", "interest"}:
         return False
     if not job:
-        return e.condition is None and e.kind == "interest"
+        return (e.condition is None and e.kind == "interest") or (
+            calendar and e.kind == "choose" and bool(e.when and e.condition)
+        )
     return job.get("op") == "slots" and e.service in job.get("services", ())
 
 
 def _denied_move(batch, row, events, vote, services, job):
     """The previous displayed option binds a condition, never a contact permission."""
+    if events and job and row.get("move_query") and row.get("action_allowed") == "only_consult":
+        return all(
+            e.kind == "query"
+            and e.service in job["services"]
+            and _search_event(e, batch, services, job)
+            for e in events
+        )
     key = row.get("prior_move_service")
     if key not in services or vote.get("decisions") or len(events) != len(row["events"]):
         return False
@@ -486,18 +513,17 @@ def _denied_move(batch, row, events, vote, services, job):
     )
 
 
-def _repeated_whole_cancel(db, batch, row, events, vote, services):
+def _repeated_whole_cancel(db, batch, events, vote, services):
     """A rejected withdrawal matches a completed cancellation, with no active lead."""
     visit = batch.prior.get("cancelled_visit")
-    if (
-        not visit
-        or batch.current
-        or len(events) != 1
-        or len(row["events"]) != 1
-        or vote["decisions"] != {"e0": "unsupported"}
-    ):
+    if not visit or batch.current or len(events) != 1:
         return False
-    event = events[0]
+    index, event = events[0]
+    # The decision refers to the original position, before an unchanged name
+    # was set aside. Neither verdict authorizes a commercial withdrawal.
+    expected = f"e{index}"
+    if vote["decisions"] not in ({expected: "unsupported"}, {expected: "selection_only"}):
+        return False
     return (
         event.kind == "withdraw"
         and event.subject == "self"
@@ -508,10 +534,7 @@ def _repeated_whole_cancel(db, batch, row, events, vote, services):
         and event.value_source is None
         and event.service in services
         and bool(event.when)
-        and any(
-            c.get("category") == "operation" and c.get("references") == ["agenda"]
-            for c in vote.get("claims") or ()
-        )
+        # The stored receipt is the proof, even if the verdict listed no claims.
         and db.execute(
             """SELECT 1 FROM agenda_records WHERE kind='visits' AND id=?
             AND body->>'customer'=?
@@ -521,6 +544,47 @@ def _repeated_whole_cancel(db, batch, row, events, vote, services):
             (visit, batch.customer, event.when, event.service),
         ).fetchone()
         is not None
+    )
+
+
+def _status_proposal(job, proof):
+    """A status check only proposed an operation requiring a later acceptance."""
+    return (
+        job
+        and job.get("subject") == "self"
+        and job.get("op") == "check_confirm"
+        and job.get("visit")
+        and not job.get("consent")
+        and proof.get("kind") == "check"
+        and proof.get("requires_acceptance") is True
+        and len(proof.get("options", ())) == 1
+        and proof["options"][0].get("visit") == job["visit"]
+        and proof["options"][0].get("action") == "confirm"
+    )
+
+
+def _operational_claims(vote, refs):
+    categories = {
+        "continuity",
+        "operation",
+        "visit_status",
+        "search_result",
+        "appointment_slot",
+        "no_booking",
+    }
+    if vote.get("authorized") is False:
+        categories.add("price")
+    return all(
+        (
+            c.get("category") in categories
+            or (
+                c.get("category") == "fact"
+                and "clock" in refs
+                and set(c.get("references", ())) == {"clock", "customer"}
+            )
+        )
+        and (c.get("category") != "operation" or c.get("references") == ["agenda"])
+        for c in vote.get("claims") or ()
     )
 
 
@@ -538,12 +602,13 @@ def _search_only_veto(db, batch, row, events, vote, proof, services):
         and vote.get("contact") is True
         and vote.get("suspend") is False
         and "customer" in (vote.get("references") or ())
-        and {"agenda", "clock", "result"}.intersection(vote.get("references") or ())
         and vote.get("identity_confirmed") is not False
+        and row.get("identity_echo_verified") is not False
         and vote.get("refusals_respected") is not False
         and vote.get("removals_confirmed") is not False
         and not (proof.get("saved") or proof.get("completed"))
         and reading.get("events") == row["events"]
+        and len(events) == len(row["events"])
         and not any(
             row.get(k)
             for k in (
@@ -555,26 +620,46 @@ def _search_only_veto(db, batch, row, events, vote, proof, services):
         )
     ):
         return False
-    categories = {"continuity", "operation", "visit_status", "search_result"}
-    if vote.get("authorized") is False:
-        if (
-            proof.get("kind") != "conversation"
-            or "agenda" not in vote["references"]
-            or not _denied_move(batch, row, events, vote, services, job)
-        ):
-            return False
-        categories.update({"appointment_slot", "price"})
-    elif vote.get("authorized") is not True:
+    refs = set(vote["references"])
+    # With no proposed effect or open interest, a disagreement limited to the
+    # current message cannot decide outreach. No identity or visit is inferred.
+    if not {"agenda", "clock", "result"}.intersection(refs):
+        return (
+            refs == {"customer"}
+            and row.get("identity_on_file") is True
+            and vote.get("authorized") is True
+            and not (vote.get("claims") or vote.get("decisions") or job or events or batch.current)
+            and proof.get("kind") == "conversation"
+            and _no_pending_contact(db, batch)
+        )
+    indexed = list(enumerate(events))
+    names = [e for e in events if e.kind == "introduction"]
+    if len(names) > 1:
         return False
-    elif vote.get("decisions"):
+    if names and names[0].value_source != "customer":
+        if not _repeated_identity(db, batch, row, vote, names[0]):
+            return False
+        indexed = [(i, e) for i, e in indexed if e is not names[0]]
+        events = [e for _, e in indexed]
+    if vote.get("decisions"):
         if (
             job is not None
             or proof.get("kind") != "conversation"
-            or "agenda" not in vote["references"]
-            or not _repeated_whole_cancel(db, batch, row, events, vote, services)
+            or "agenda" not in refs
+            or not (vote.get("authorized") is True or (names and vote.get("authorized") is False))
+            or not _repeated_whole_cancel(db, batch, indexed, vote, services)
         ):
             return False
-    elif not (
+    elif vote.get("authorized") is False:
+        if "agenda" not in refs or not (
+            (not events and _status_proposal(job, proof))
+            or (
+                proof.get("kind") == "conversation"
+                and _denied_move(batch, row, events, vote, services, job)
+            )
+        ):
+            return False
+    elif vote.get("authorized") is not True or not (
         (
             (job is None and proof.get("kind") == "conversation")
             or (
@@ -583,14 +668,10 @@ def _search_only_veto(db, batch, row, events, vote, proof, services):
                 and (job.get("op"), proof.get("kind")) in {("slots", "options"), ("list", "list")}
             )
         )
-        and all(_search_event(e, batch, services, job) for e in events)
+        and all(_search_event(e, batch, services, job, calendar="clock" in refs) for e in events)
     ):
         return False
-    return all(
-        c.get("category") in categories
-        and (c.get("category") != "operation" or c.get("references") == ["agenda"])
-        for c in vote.get("claims") or ()
-    ) and _no_pending_contact(db, batch)
+    return _operational_claims(vote, refs) and _no_pending_contact(db, batch)
 
 
 def _no_pending_contact(db, batch):
@@ -903,6 +984,15 @@ def named(event, reference=None):
     )
 
 
+def _existing_name(db, batch):
+    return db.execute(
+        """SELECT name,declared_at,true FROM crm_contacts WHERE id=? AND conversation=?
+        UNION ALL SELECT body->>'name',NULL,false FROM agenda_records
+        WHERE kind='customers' AND id=? AND body->>'conversation'=?""",
+        (batch.customer, batch.opaque, batch.customer, batch.opaque),
+    ).fetchone()
+
+
 def _name(db, batch, events, reference=None):
     """A signed primary contact can be labelled, never re-linked by utterance."""
     names = set()
@@ -916,12 +1006,7 @@ def _name(db, batch, events, reference=None):
         names.add(e.value.strip())
     if not names:
         return True
-    current = db.execute(
-        """SELECT name,declared_at,true FROM crm_contacts WHERE id=? AND conversation=?
-        UNION ALL SELECT body->>'name',NULL,false FROM agenda_records
-        WHERE kind='customers' AND id=? AND body->>'conversation'=?""",
-        (batch.customer, batch.opaque, batch.customer, batch.opaque),
-    ).fetchone()
+    current = _existing_name(db, batch)
     if current is None:
         return False
     if len(names) > 1 or (current[0] and name_key(current[0]) != name_key(next(iter(names)))):
@@ -1028,6 +1113,7 @@ def bind_move_context(row, calendar):
     """Bind service references to the owner's last displayed, still applicable move."""
     job = (row.get("reading") or {}).get("agenda")
     row.pop("prior_move_service", None)
+    row.pop("move_query", None)
     if job:
         if job.get("op") != "reschedule" or job.get("subject") != "self" or job.get("consent"):
             return
@@ -1042,6 +1128,14 @@ def bind_move_context(row, calendar):
         if v.get("status") in {"confirmed", "booked", "pending"}
     }
     offered = set()
+    if (
+        job
+        and row["events"]
+        and all(e.get("kind") == "query" for e in row["events"])
+        and job.get("services")
+        and set(job["services"]) == visits.get(job.get("visit"))
+    ):
+        row["move_query"] = True
     for option in calendar.get("offers", ()):
         if (
             option.get("action") != "reschedule"
@@ -1062,8 +1156,11 @@ def bind_move_context(row, calendar):
                     job.get("visit") == option["visit"]
                     and job.get("day") == day
                     and job.get("services") == [key]
-                    and job.get("start")
-                    and job["start"] == option.get("arrival")
+                    and option.get("arrival")
+                    and (
+                        job.get("start") == option["arrival"]
+                        or (not job.get("start") and len(calendar["last_shown"]) == 1)
+                    )
                     and job.get("departure")
                     and option.get("finish")
                     and option["finish"] > job["departure"]

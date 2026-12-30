@@ -49,9 +49,26 @@ def _receipt(proof):
     return dict(proof, **info)
 
 
-def _options(result, agenda):
+def _redundant_filter(command, team):
+    """A selected worker cannot narrow a stage when nobody else offers it."""
+    staff = command.get("staff") or []
+    services = command.get("services") or []
+    return (
+        any(staff)
+        and len(staff) == len(services)
+        and all(
+            worker is None
+            or [s.get("id") for s in team if service in s.get("minutes", {})] == [worker]
+            for worker, service in zip(staff, services, strict=True)
+        )
+    )
+
+
+def _options(result, agenda, command):
     """Keep evidence about a lost offer separate from a new availability search."""
-    data = {}
+    data = dict(lookup_now="availability")
+    if _redundant_filter(command, agenda.get("team", ())):
+        data["staff_filter_redundant"] = True
     options = result.get("options") or []
     lost = [
         entry["arrival"]
@@ -94,26 +111,39 @@ def _options(result, agenda):
 def project(data):
     """Copy the public facts. Never mutate the snapshot later checked under lock."""
     agenda = data.get("agenda") or {}
+    result = data.get("result") or {}
+    kind = result.get("kind")
     if agenda:
         agenda = dict(agenda)
         if agenda.get("visits_scope") == "all_upcoming_for_owner":
             agenda.update(_summary(agenda["visits"]))
+            # On a write, only the receipt and the verified remainder are current.
+            if kind != "receipt":
+                agenda["owner_visit_state_now"] = (
+                    "has_upcoming" if agenda["visits"] else "none_upcoming"
+                )
         if agenda.get("last_operation"):
             agenda["last_operation"] = _receipt(agenda["last_operation"])
         if agenda.get("unavailable_offers"):
+            # Calendar.available checks the original day, time, staff and stages.
+            # This says nothing about other compositions at the same time.
             agenda["unavailable_offers"] = [
-                dict(o, previously_offered=True, still_available=False)
+                dict(
+                    o,
+                    previously_offered=True,
+                    still_available=False,
+                    rechecked_now="exact_composition",
+                )
                 for o in agenda["unavailable_offers"]
             ]
         data = dict(data, agenda=agenda)
-    result = data.get("result") or {}
-    kind = result.get("kind")
     if kind == "receipt":
         result = _receipt(result)
     elif kind == "list" and "visits" in result:
-        result = dict(result, **_summary(result["visits"]))
+        result = dict(result, lookup_now="owner_visits", **_summary(result["visits"]))
     elif kind == "options":
-        result = dict(result, **_options(result, agenda))
+        command = (data.get("reading") or {}).get("agenda") or {}
+        result = dict(result, **_options(result, agenda, command))
     elif kind == "check" and len(result.get("options", ())) == 1:
         option = result["options"][0]
         if (

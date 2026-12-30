@@ -1094,8 +1094,20 @@ class _Calendar(CaptureTurn):
             return dict(kind="expired")
         move = _move_option(request, entry["public"])
         option = move or entry["public"]
-        if request._selection is not None and request._selection != option:
-            return dict(kind="expired")
+        lost_order = request._selection is not None and request._selection != option
+        if lost_order:
+            # valid() removes search-order evidence on a revision change. Only
+            # the exact delivered booking can still identify a lost slot. This
+            # exception permits a conflict lookup, never a write.
+            selected = request._selection
+            if not (
+                request.op == "book"
+                and not _SEARCH_BOUNDS.isdisjoint(selected)
+                and entry.get("verified") != self.view["revision"]
+                and selected == self.previous["options52"][request.offer]["public"]
+                and {k: v for k, v in selected.items() if k not in _SEARCH_BOUNDS} == option
+            ):
+                return dict(kind="expired")
         if request._reminder is not None and (
             request.op != "book"
             or not request._selection
@@ -1174,7 +1186,9 @@ class _Calendar(CaptureTurn):
             ):
                 return dict(kind="identity_review")
             name = value
-        if not name and self.available({request.offer: entry}):
+        if (lost_order or not name) and self.available({request.offer: entry}):
+            if lost_order:
+                return dict(kind="expired")
             # The customer can complete identification for this precise option. Do not
             # prolong expiry, enroll another choice or create a contact in the meantime.
             return self.keep(
@@ -1182,7 +1196,7 @@ class _Calendar(CaptureTurn):
                 {request.offer: dict(entry, pending_name=True)},
                 retained=[request.offer],
             )
-        if not name:
+        if lost_order or not name:
             result = dict(kind="conflict")
         else:
             with crm52.agenda_write(self.db, self.inbound):
