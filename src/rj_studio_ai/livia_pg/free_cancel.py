@@ -31,7 +31,8 @@ ATTENDANCE = """
 cancel_scope também identifica presença. Quando a titular afirma agora que
 vai comparecer a uma visita pendente ou agendada e a identifica, a decisão
 é confirm_my_presence_now. O alvo vem da mensagem atual.
-Isso autoriza op=confirm na agenda curta, sem oferta prévia. A visita toda
+Para registrar a presença use a agenda curta, op=confirm, consent=customer,
+subject=self e condition=null. Não procure uma nova vaga. A visita toda
 precisa ser inequívoca. Não é confirmação de presença se ela só pergunta
 o que está marcado ou cita outra pessoa. Para saber a situação, use list."""
 SEARCH = """

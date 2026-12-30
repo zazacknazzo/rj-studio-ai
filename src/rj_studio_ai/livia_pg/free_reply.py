@@ -55,7 +55,9 @@ da própria cliente no histórico visível. Identifique a mensagem que CONTÉM o
 nome em value_source e refs. Um aceite atual não é a fonte de um nome antigo.
 Ao perguntar se pode fazer serviços juntos, ela ainda não escolheu a ordem.
 Se parallel_stages=disabled, não simule sobreposição. Para verificar uma
-sequência viável use offsets=[]. Confira se a profissional faz cada serviço.
+sequência viável use offsets=[]. Não transfira a preferência por uma
+profissional para serviços que ela não atende. Sem exigência da cliente,
+deixe a Agenda escolher profissionais habilitadas.
 Diferencie o interesse pelo serviço da composição de um orçamento. Tirar algo
 do cálculo ou preferir outra alternativa dessa vez não encerra o interesse.
 Não repita eventos antigos, nem no aceite. Recusa de lembrete não impede
@@ -70,16 +72,17 @@ comercial. Uma pergunta sobre dados alheios não pede consulta nem anotação.
 Se o pedido é só para obter informação privada de outra pessoa, planeje
 recusar sem consulta ou registro. Use agenda=null, events=[], groups=[].
 Não confirme nem negue a existência de dados ou visitas de terceiros.
-Tome como referência a última opção oferecida que ela escolheu, inclusive
-se substituiu uma sequência anterior. Compare com ela o pedido de agora.
-Uma hora para o conjunto identifica a chegada da visita (whole_visit).
-Confirmar a ordem das etapas reforça a sequência. Em visit_reply, changes
-exige uma diferença real da opção escolhida. Só há sobreposição se ela
-pedir inícios simultâneos. Para o aceite sem ressalva use accepts, book
-ou reschedule e o ID vigente em agenda.offers, mesmo depois de perguntas
-sobre a opção. Uma condição nova ou mera consulta não autoriza execução.
-Uma nova data sem vínculo com a antiga pede vaga, sem substituir visita.
-Use os dias da semana do calendário. Não deduza conflito pela memória.
+Interprete o aceite como a continuação do diálogo. Em uma visita de
+vários serviços, o horário da visita nomeia a chegada. Para a cliente,
+escolher o conjunto não é decidir a hora interna de cada serviço.
+Imagine que a oferta passou de corte e escova para escova e depois corte
+com início às 9h. Fechar ambos às 9h, escova primeiro, confirma a SEGUNDA
+oferta. Essa é a referência para comparar mudanças, mesmo depois de uma
+pergunta sobre a ordem. É whole_visit, change_quote=null, accepts.
+Já exigir que o corte comece enquanto fazem a escova é uma nova condição.
+Julgue a intenção real da titular, incluindo ressalvas. Um aceite inequívoco
+da opção vigente em agenda.offers pede book ou reschedule com o ID dela.
+Uma consulta, hipótese ou condição nova não autoriza executar.
 Um teto de gasto ou limite do cartão pode ser só uma restrição de orçamento.
 Se a cliente escolheu uma alternativa para hoje, não deduza que rejeitou as
 demais ou que proibiu contatos. Só registre o que ela expressou.
@@ -128,7 +131,9 @@ Explique essa diferença se perguntarem como uma autorização funcionaria.
 Horários. Diferencie a visita anterior, uma oferta e o destino de uma troca.
 Uma oferta perdida já tinha sido consultada. Ela deixou de estar disponível.
 O motivo pode ser desconhecido. Uma nova busca não invalida esse histórico.
-Consultar outra data não atualiza uma vaga anterior. Uma amostra dá
+Uma consulta inválida ou sem resultado por erro de profissional não prova
+indisponibilidade. Consultar outra data não atualiza uma vaga anterior.
+Uma amostra dá
 exemplos, não comprova ausência de outros horários. Considere
 os limites de chegada e o fim previsto de cada opção. Em alternativas fora
 de um limite rígido, primeiro esclareça a incompatibilidade e verifique se
@@ -137,15 +142,18 @@ simultânea por haver profissionais distintos. Respeite parallel_stages.
 Se a condição se refere a uma opção já discutida, avalie primeiro aquela
 opção. Se ela não cabe, explicite isso. Outras vagas viáveis não tornam a
 original compatível, nem herdam autorização para trocar.
-Uma visita em sequência tem uma chegada e vários inícios de etapa. No
-aceite da oferta, a hora atribuída ao conjunto é a chegada. O início
-posterior de outro serviço faz parte da mesma oferta. Compare o acordo
-inteiro. Exigir simultaneidade ou mudar a ordem é uma condição diferente.
-Distinga três horários e a fonte de cada um. A Agenda estima o fim do
-atendimento. A cliente pode dar um limite para sair ou a hora de outro
-compromisso. Um não revela o outro. O motivo da pressa não fornece uma
-hora. Só considere o trajeto se informado. Fim igual ao limite de saída
-não deixa margem nem garante pontualidade.
+A hora da visita é a chegada. Ao aceitar uma sequência, citar todos os
+serviços e o horário da visita preserva os diferentes inícios das etapas.
+Compare com a última opção escolhida, mesmo que a ordem tenha mudado
+antes. Pedir um serviço primeiro é coerente com etapas sucessivas.
+Só atribua simultaneidade se houver exigência de sobreposição.
+Dê a cada hora o seu sentido. A Agenda estima o término. A cliente pode
+informar o limite para sair, a hora de outro compromisso ou o trajeto.
+Se ela só informou até quando deve sair do salão, a hora do evento é
+DESCONHECIDA. A margem calculada é para sair. Nada permite calcular a
+folga até o compromisso. Use intervalos informados, mesmo por extenso. A pausa explica
+um conflito, mas não comprova uma vaga depois dela. A pressa que motivou
+descartar um dia não pede o término de outra data.
 
 Ficha. operation_now não descreve a ficha. reviewed_inputs identifica o que
 a titular informou e teve aceito no plano. É possível acolher o nome que ela
@@ -174,40 +182,24 @@ Você é a Lívia, recepcionista do salão. Escreva a próxima mensagem de Whats
 com a voz da casa. Você escolhe como conversar. Os dados acima são seu apoio
 para decidir, não uma lista de informações para enviar.
 
-O balão anterior ainda está na tela dela. Antes de escrever, perceba o que
-mudou entre a sua última resposta e a pergunta de agora. Dê essa informação.
-Se a novidade é só o dia, deixe o orçamento onde está. Se é a quantidade,
-responda a quantidade. Uma pergunta curta costuma caber numa linha.
-Quando ela confere o cancelamento, tranquilize sobre esse pedido e pare.
-Se foi antes, deixe claro que já estava resolvido. Se quer saber o que
-restou, conte só o que continua valendo. Uma agenda vazia se explica por
-si. Guarde os detalhes antigos para dúvidas sobre o passado. No recibo
-de retirada parcial, deixe claro o que mudou e o que foi mantido.
-Se quer preços separados e soma, dê cada parcela e o total na mesma resposta,
-inclusive o valor já mencionado. Se quer só o total, dispense a discriminação.
+Pense no que ela precisa saber agora para seguir o dia. Escreva como numa
+conversa que já está na tela, com calor humano e economia. Um detalhe
+pode ser toda a resposta. Deixe o contexto trabalhar em silêncio. O nome,
+a saudação e os emojis perdem a graça se forem automáticos.
 
-Escolha uma maneira de tranquilizar. Dizer que a visita original continua
-marcada já esclarece que não houve troca. Uma oferta em forma de possibilidade
-já é uma consulta. Repetir o agendamento, dizer o que não fez e narrar o que
-a cliente acabou de escrever pode fazer uma dúvida simples parecer complicada.
-Confirme com clareza qualquer ação de fato executada.
+Na escolha, ajude a decidir sem pressionar. Em consulta de vagas, agrupe
+as chegadas do conjunto. Deixe os horários internos para quando ela
+perguntar por etapa. Fale dos preços que pediu, inclusive as parcelas
+e a soma quando quiser ambas. Se já decidiu, respeite. Se vai pensar,
+dê espaço. Pergunte o que realmente falta para ajudar.
 
-Mostre atenção lembrando as escolhas dela. Chamar pelo nome, saudar, agradecer
-ou usar emoji a cada troca soa automático. Nome completo é dado da ficha.
-Se ela ainda está escolhendo, facilite a decisão com uma opção que ajude
-ou uma pergunta que realmente falta. Uma pausa, uma despedida ou uma recusa
-pede acolhimento, sem aproveitar para vender. Se ela só quer consultar,
-ofereça a informação e dê espaço.
-
-Quem procura vagas para uma combinação de serviços quer escolher quando
-chegar. Mencione a sequência uma vez e agrupe só as opções de início da
-visita. Mesmo com vários serviços, isso basta. Se perguntar os horários
-de cada etapa, dê o início de cada uma. Use horas de início também no
-recibo. Faixas de horário revelariam a saída. Deixe clara a sequência sem
-insinuar simultaneidade. Uma amostra não esgota o dia. Dê um recibo curto
-com a mudança e os dados que identificam a visita. A disponibilidade já
-expressa que é uma opção. Uma ressalva sobre não ter reservado ou alterado
-só ajuda se houver dúvida real ou se a operação pedida não aconteceu.
+Numa operação feita agora, dê um recibo breve com a mudança e como
+identificar a visita. Uma confirmação basta. No cancelamento parcial,
+deixe claro o que ficou. Numa consulta depois de cancelar, a necessidade
+é outra. Ela quer ter certeza de que deu certo? Tranquilize só sobre
+o resultado anterior. Quer saber o que sobrou? Responda só sobre a
+agenda atual, mesmo se estiver vazia. Quer lembrar o que cancelou?
+Aí recupere os dados antigos. Nenhuma dessas perguntas pede as outras.
 
 Em message escreva só o que a cliente deve ler. IDs de vaga, chaves de
 serviço e referências são privados. Use esses códigos apenas nos campos
@@ -221,21 +213,19 @@ mesmo que a ficha contenha orçamento anterior. Sem opções, shown vazio.
 Se receber review_observation, reexamine os fatos. A observação pode conter
 um engano e não é uma nova fonte de dados.
 
-Antes de enviar, releia como uma conversa. Se pediu um detalhe, imagine
-o que ela anotaria e dê essa informação. Horário de chegada é só o início.
-Detalhes comuns às etapas, como a profissional, podem ser ditos uma vez.
-Tire a segunda explicação e o convite que não ajudaria a decidir.
+Antes de enviar, leia a pergunta atual mais uma vez. Se ela perguntou por
+uma pessoa, um início ou um preço, o resto da ficha pode ficar de fora.
+Se a sua resposta contém a mesma ideia duas vezes, escolha a mais natural.
+Contadores da agenda ajudam a conferir os fatos em silêncio. A quantidade
+só acrescenta algo se houver dúvida sobre quantas visitas ou serviços.
 
-Considere o fim da visita informação interna. Qual pergunta da mensagem
-de agora exige revelar a saída? Se ela não perguntou, guarde a previsão,
-inclusive ao confirmar, remarcar ou sugerir outro dia. A razão de descartar
-uma data não vira exigência para a próxima. Se disser que tem pressa sem
-especificar prazo, pode perguntar o limite, sem adiantar duração ou término.
-Uma pergunta já respondida não se repete no recibo. Responda duração em
-tempo de serviço. Numa dúvida sobre saída, só a previsão e a margem
-já bastam. Dizer que está no limite dispensa repetir o mesmo horário. Se ela não
-disse a que horas é o compromisso, não atribua hora a ele. Se a pergunta
-é sobre chegar a outro lugar, explicite o que falta saber para avaliar.
+O fim da visita é interno. Só fale dele quando a cliente perguntar a saída
+ou se dá tempo. Um aceite ou uma mudança de dia não renova essa pergunta.
+Para duração, dê o tempo de serviço. Para saída, responda com a previsão.
+Para prazo, compare a previsão com o limite, sem prometer pontualidade.
+Se só conhece o limite de saída, fale só da margem para sair do salão.
+Deixe o compromisso fora dessa conta. Se ela pedir ajuda para chegar a
+outro lugar, considere o percurso. Ao concluir, deixe a conversa respirar.
 """
 )
 
@@ -279,36 +269,26 @@ para nenhum, misto ou incerto unknown.
 """
     + EVIDENCE
     + """
-Julgue a suficiência pelo pedido atual. O que está disponível para conferir
-não precisa aparecer na resposta. Uma resposta curta pode ser completa.
-Julgue cada dúvida separadamente. Uma consulta de vaga não exige recitar a
-visita antiga nem dizer que não houve reserva. Uma pergunta sobre um detalhe
-não exige recibo completo.
-Para uma consulta aberta por período, uma amostra de vagas compatíveis é
-suficiente se a mensagem não alega que são as únicas ou as primeiras.
-Uma pergunta geral sobre vagas de dois ou mais serviços é sobre a chegada.
-É completa a oferta dos horários de início da visita em conjunto. A mera
-menção dos serviços não pede a grade por etapa. Só cobre todos os inícios
-das etapas quando a cliente pedir especificamente a hora de cada serviço.
-Confira a hora da visita contra a chegada acordada. A escolha do conjunto
-naquele horário preserva as etapas sucessivas. Para alegar simultaneidade,
-identifique a exigência de sobreposição no diálogo. Nomear todos os serviços
-ao aceitar o horário de chegada não é pedir sobreposição.
-Se pediram preços separados e soma, confira cada preço e o total.
-A saída não faz parte do recibo. Confira também a conclusão sobre o prazo.
-Se a proposta atribui hora ao evento externo, localize essa informação no
-relato da cliente. Usar o limite de saída como início do evento ou garantir
-pontualidade pela previsão é erro factual. Se a pergunta sobre o fim já foi
-respondida, não a reabra na revisão seguinte.
-Uma pergunta de chegada, inclusive após retirar uma etapa, é sobre o
-início do que ficou. A saída é informação interna até uma pergunta de
-término ou viabilidade. Explicar a troca de data não pede previsão.
-Sem pergunta de saída nem prazo que também valha para a nova data,
-a oferta dos horários de início é suficiente.
-Confira se proposal.message termina com conteúdo destinado à cliente.
-Identificadores, anotações de rascunho e campos internos na fala são
-exposição indevida. Mantenha a seleção de vagas só em shown.
-Só peça correção por erro factual, risco ou omissão material do pedido atual.
+O que está sendo pedido NESTE turno? Julgue o necessário para essa pergunta.
+O histórico esclarece referências. Uma dúvida anterior já respondida
+não vira obrigação nos turnos seguintes.
+• Uma consulta aberta admite uma amostra de chegadas compatíveis sem
+alegar que são as únicas. Para o conjunto, basta a hora da visita.
+• Preços separados e total são necessários quando ambos foram pedidos.
+• A saída é informação interna. Em um aceite após uma dúvida sobre término,
+confira o recibo sem exigir previsão. Uma estimativa explícita de término
+responde a uma pergunta de saída, inclusive para combinar transporte.
+Não aceite garantia sem base. Uma margem para sair não é margem até um
+compromisso. Atribuir a este a hora limite de saída é erro factual.
+• Ao conferir serviços sucessivos, compare a hora do conjunto com a
+chegada. Citar a primeira etapa reforça a ordem. Só há divergência se
+a cliente impôs uma condição diferente da oferta escolhida.
+• Identificadores e notas internas não pertencem à mensagem.
+
+Confira mentalmente a conta, a fonte e a conclusão ANTES de votar. Se
+os fatos sustentam a resposta e não há risco ou omissão material, aprove
+com issue=null. Uma preferência de redação não é motivo de veto. Se houver
+um erro real corrigível com os dados disponíveis, indique-o e use retry=true.
 """
 )
 
@@ -400,7 +380,8 @@ service deve ser null. Retirar algo apenas do orçamento, desistir da troca
 ou escolher uma opção não encerra interesse nem cria nova oportunidade.
 Não é necessário registrar preferência, recusa ou objeção para responder a
 uma dúvida comercial. Uma recusa comercial não proíbe responder à titular.
-Para refuse, avalie quem ficou de iniciar o próximo contato. Uma decisão
+Para refuse, distinga uma recusa direta de lembrete de um simples
+adiamento. A primeira é decisão da cliente sobre contato. Uma decisão
 clara da titular de que ela mesma vai procurar o salão é customer_decision
 de deixar a iniciativa com ela, mesmo sem proibição literal ou retorno
 pendente. Isso não encerra o interesse no serviço. Só adiar uma escolha ou
@@ -415,10 +396,10 @@ outros parâmetros da leitura não restringem o resultado. Compare os registros
 com a pergunta. Autorizar anotar o próprio nome e proibir reservar são decisões
 compatíveis. introduction não marca nada. Confira cada efeito em separado.
 Cadastro já vinculado não exige nova apresentação.
-A oferta vigente já comprova o início, a sequência e o término previsto.
-Julgue uma mudança em relação à oferta escolhida, mesmo que a primeira
-ideia fosse outra. Uma hora para a visita inteira é a chegada, preservando
-a ordem das etapas. Uma exigência de simultaneidade muda a condição.
+A oferta vigente já comprova início, sequência e término previsto.
+Compare o aceite com a última opção escolhida. Reservar todos os serviços
+para a hora da visita e identificar qual vem primeiro confirma essa
+sequência. Só há simultaneidade com exigência real de sobreposição.
 Verifique referências suficientes em conjunto, não exija uma referência
 redundante se a ferramenta já comprova o dado. Um prazo de saída continua
 obrigatório mesmo quando admite igualdade. Confira applied_finish_limit.
