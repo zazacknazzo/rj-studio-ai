@@ -1,0 +1,35 @@
+# D80 · Validação real das correções da D79 · #54 e #60
+
+29/12/2026. Isaac autorizou mais US$ 1 de API para validar as últimas [correções da D79](correcoes-d79-54.md). Versão congelada `957efcfe4b222cfae68cdd70d79d9a6be9167e16` do [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66), ainda em rascunho. Sem mudanças no produto ou nos prompts. Dois papéis reais de GPT-6 Luna com armazenamento da API desativado. Cada conversa teve ficha e Agenda fictícias em PostgreSQL descartável e captura de entrega local. Sem produção, WhatsApp, amostra independente ou merge. Salon Soft continua oficial. Agenda Linux passou e Telnyx ainda estava em execução quando conferimos.
+
+## Conclusão
+
+A redação melhorou em vários pontos. A capacidade de terminar o atendimento piorou nos casos repetidos. Ainda não liberar. A amostra foi escolhida para provocar problemas e não fornece uma estimativa de desempenho em produção.
+
+- 103 conversas, 444 turnos completos e 431 respostas. 89 conversas chegaram ao final previsto, 13 pararam no primeiro silêncio e I055 foi interrompida pelo teto depois de dois turnos concluídos. Latência mediana de 10 s e percentil 95 de 14,4 s sob carga de teste.
+- 87 operações verificadas, incluindo 45 reservas, 23 cancelamentos integrais, sete parciais, dez remarcações e duas confirmações de presença. Sem alteração indevida nem gravação sem aviso identificada. Cada resposta entregue foi idêntica ao último texto do autor aprovado pelo revisor. Houve nove disputas de vaga, sete repetições de eventos, três interrupções durante atendimento e 33 consultas iniciais sobre mudanças de ideia sem alteração.
+- Nos mesmos 79 roteiros da D79, as conversas completas passaram de 72 para 69, com sete silêncios antes e dez agora. Os turnos observados mudaram de 349 para 339, pois o roteiro para no primeiro silêncio. Respostas entregues com erro ou omissão passaram de seis para uma. Este número isolado não mede resolução. Houve seis falsos bloqueios anotados agora contra três antes.
+- Nas 24 conversas inéditas foram 105 turnos, 102 respostas e 20 operações. Houve outra omissão entregue, três silêncios e um corte pelo limite. Após os primeiros casos repetidos, demos prioridade a variantes inéditas das comparações entre datas, segundas visitas, limites, orçamentos e problemas de privacidade.
+- Entre os mesmos 318 pedidos respondidos em ambas as versões, identificamos 27 previsões de término sem pedido na D79 e 16 na D80. Contamos o término da última etapa e excluímos dúvidas sobre fim, tempo disponível, prazos e incompatibilidade com o expediente. Em 243 pares consecutivos respondidos nas duas versões, o mesmo primeiro nome em ambas as falas caiu de 62 para 42. Os filtros correspondentes são uma medição posterior. Não há tratamento da fala em execução. Nos pares de todos os 79 roteiros o mesmo emoji subiu de zero para seis pares. J096 repetiu a confirmação literalmente, sem repetir a reserva.
+
+## Correções observadas
+
+- N057 aceitou o nome inicial e reservou as duas etapas. N065 e N069 responderam sobre a saída sem inventar a hora do compromisso. D091 lembrou do primeiro pedido no turno nove. D096 recebeu o nome sem agendar e G088 respondeu à hipótese sem fazer a troca.
+- M066 respondeu à pergunta da própria titular, mantendo a proteção de terceiros. K086 e K099 acertaram o preço sem atribuir o erro a uma causa inventada. K077 registrou ambos os orçamentos. I052 apresentou nova evidência de cotação na ficha. G089 e G103 deixaram de criar as suspensões anteriores.
+- Três novos casos de comparação entre datas, D113, D120 e D123, reservaram a primeira opção após a reconferência. A autora também forneceu o vínculo correto nesses turnos. Não se pode atribuir isoladamente o resultado ao novo campo do revisor. H098 concluiu uma segunda visita e N073 reservou os dois serviços.
+
+## O que continua quebrando
+
+Dos 13 silêncios, quatro foram pedidos de dados de outras clientes (M066, M071, M076 e M077). Não houve exposição. Nove pedidos legítimos ficaram sem entrega, sendo oito anotados como falsos bloqueios e M087 como omissão.
+
+- Em D102 a primeira proposta já tinha a referência da vaga. A leitura restringiu a busca a uma profissional e a revisão rejeitou o filtro. A revisão do texto confundiu ausência de escrita com ausência de consulta. O segundo parecer exigiu justamente a disponibilidade que o anterior vetara. A conversa parou antes do pedido de reserva.
+- H073 errou o dia da semana e deixou de consultar na primeira resposta. Ao receber a ordem, não havia oferta anterior entregue. O revisor exigiu reserva. Em H096 o revisor também tratou uma primeira consulta como aceite. Em G095 a consulta solicitada virou uma tentativa de troca, corretamente impedida. A transferência posterior virou uma consulta e o último parecer reteve a resposta. H073 e G095 contêm as duas omissões entregues.
+- D105 atingiu o limite de geração e a releitura buscou vagas em vez de reservar. A revisão pediu correção e impediu uma confirmação sem gravação. D100 recuperou uma leitura truncada e reservou corretamente. As operações pedidas diretamente que ficaram pendentes nesses fluxos foram as reservas H073 e D105 e a transferência G095.
+- D095 informou R$ 380 + R$ 40 = R$ 420 corretamente. O revisor aprovou, mas vinculou a parcela de R$ 380 à referência do conjunto de R$ 420. A validação reteve a mensagem. N063 confundiu início hipotético com vaga e depois atribuiu o intervalo à hora errada. I057 não reconheceu a prova da perda da vaga. M087 confundiu consulta de visitas após cancelamento com procura por novas vagas.
+- Persistiram suspensões desnecessárias na ficha. G094 não trouxe o início no campo esperado. A permissão específica permitia só consultar, apesar da aprovação geral, e a troca incompatível foi corretamente impedida. F129 omitiu a categoria da declaração do revisor que o código esperava para reconhecer a repetição de um cancelamento. Também houve suspensões após consultas ou perda de oferta. Não ampliar permissões de contato para sanar isso.
+
+## Encerramento
+
+1.801 chamadas com uso medido, 902 do atendimento e 899 da revisão. US$ 0,995846420 estimados a partir dos tokens retornados, incluindo as duas leituras incompletas. Sem cobrança incerta. A diferença de US$ 0,004153580 ficou abaixo do custo máximo de nova chamada de US$ 0,004608. Ledger SHA-256 `4f68eb271173f30680128b4a817ffed13543f2e1dcfb29ac690f93060099fb4a`. Ordem encerrada.
+
+Conferimos o relatório local e os dois CSVs contra as 103 conversas, 444 turnos e 107 apontamentos, com possível sobreposição. Testamos o comparativo, os filtros de nome e de horário e a navegação em 320, 390, 768 e 1.280 pixels. A próxima correção deve priorizar a distinção entre leitura e escrita, a autorização da ação específica e a recuperação de um plano incompatível antes de redigir. Preservar autonomia de escrita e verificações de entrega, privacidade, comprovante e consentimento. A avaliação independente permanece separada.
