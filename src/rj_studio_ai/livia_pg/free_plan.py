@@ -13,6 +13,28 @@ def optional_commercial_effects(disputed, visible, events):
     )
 
 
+def protected_refusal(events, visible, disputed, decisions, vote):
+    """A verified opt-out stays binding even if a lost sale is disputed."""
+    if (
+        len(events) != 2
+        or list(visible) != [0, 1]
+        or not all(vote.get(k) is True for k in ("approved", "authorized", "coherent", "contact"))
+        or "customer" not in vote.get("references", [])
+        or any(e.subject != "self" or e.condition is not None for e in events)
+    ):
+        return False
+    return any(
+        e.kind == "refuse"
+        and e.service is None
+        and decisions.get(f"e{i}") == "customer_decision"
+        and disputed == {1 - i}
+        and events[1 - i].kind == "withdraw"
+        and events[1 - i].service is not None
+        and decisions.get(f"e{1 - i}") == "selection_only"
+        for i, e in enumerate(events)
+    )
+
+
 def published_only(prices, facts):
     """Public catalog arithmetic can be used after a veto without exposing private data."""
     return [

@@ -3395,12 +3395,28 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             payload = reply_protocol.constrain(payload, context.get("agenda"))
         return payload
 
+    def read_plan(stage, payload):
+        # A definitively truncated generation has no authority. Allow one
+        # metered restart per turn, also when coordination asked for a reread.
+        try:
+            return invoke(stage, payload)
+        except GenerationFailure as error:
+            if (
+                stage != "generation"
+                or not reply_protocol
+                or row.get("plan_truncated")
+                or not _output_exhausted(error)
+            ):
+                raise
+            row["plan_truncated"] = True
+            return invoke(stage, payload)
+
     def ask(stage, name, model, prompt, data, turns=()):
         payload = prepare(stage, name, model, prompt, data, turns)
         if len(json.dumps(payload, ensure_ascii=False).encode()) + 1024 > 32768:
             row["status"] = "context"
             raise GenerationFailure("context_limit")
-        return invoke(stage, payload)
+        return read_plan(stage, payload) if stage == "generation" else invoke(stage, payload)
 
     try:
         unanswered = []
@@ -3491,15 +3507,7 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         row["timeline"] = context["timeline"]
         row["truncated"] = context.get("history_incomplete", False)
         try:
-            try:
-                raw = ask("generation", "reading52", schema, guide, private, turns)
-            except GenerationFailure as initial:
-                # Retry only a metered, definitively truncated first reading.
-                # No draft, vote or effect exists yet. Admission and cost apply again.
-                if not reply_protocol or not _output_exhausted(initial):
-                    raise
-                row["plan_truncated"] = True
-                raw = ask("generation", "reading52", schema, guide, private, turns)
+            raw = ask("generation", "reading52", schema, guide, private, turns)
             if (
                 reply_protocol
                 and not row.get("plan_truncated")
@@ -3527,7 +3535,7 @@ exata dela em value_source e refs. Se não for seguro, não solicite reserva."""
                 )
                 if len(json.dumps(second, ensure_ascii=False).encode()) + 1024 > 32768:
                     raise GenerationFailure("context_limit")
-                raw = invoke("generation", second)
+                raw = read_plan("generation", second)
             if reply_protocol:
                 raw, goal = free_coordination.unpack(raw)
 
@@ -3535,7 +3543,7 @@ exata dela em value_source e refs. Se não for seguro, não solicite reserva."""
                     return prepare("generation", "reading52", schema, guide, private, turns)
 
                 raw = free_coordination.reconcile(
-                    raw, goal, context, turns, row, invoke, fresh_plan
+                    raw, goal, context, turns, row, read_plan, fresh_plan
                 )
         except GenerationFailure as error:
             if reply_protocol or not _output_exhausted(error):
@@ -3606,6 +3614,15 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                     if "quote" in delta and delta["quote"] not in message:
                         raise ValueError("reading_origin")
                     delta["quote"] = message
+        if (
+            reply_protocol
+            and isinstance(envelope, dict)
+            and cancel_visit.abstained(envelope.get("agenda"), cancel_scope)
+        ):
+            # Keep abstention. No lookup, offer or executable request is
+            # inferred, and the remaining plan must still pass both reviews.
+            row["status_order_declined"] = True
+            envelope["agenda"] = None
         if isinstance(envelope, dict) and isinstance(envelope.get("agenda"), dict):
             envelope["agenda"] = cancel_visit.expand(
                 envelope["agenda"],
@@ -4124,8 +4141,19 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                 and row.get("can_answer_without_action")
                 and free_plan.optional_commercial_effects(disputed, visible, row["events"])
                 and not write
-                and not any(
-                    e.kind in {"refuse", "callback", "handoff", "uncertain"} for e in plan.events
+                and (
+                    not any(
+                        e.kind in {"refuse", "callback", "handoff", "uncertain"}
+                        for e in plan.events
+                    )
+                    or (
+                        not job
+                        and not prices
+                        and reading["events"] == row["events"]
+                        and free_plan.protected_refusal(
+                            plan.events, visible, disputed, decisions, vote
+                        )
+                    )
                 )
             )
             read_only = bool(

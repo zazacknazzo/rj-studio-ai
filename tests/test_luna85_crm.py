@@ -83,6 +83,7 @@ def test_a_denied_effect_may_not_suppress_an_existing_callback_or_create_one():
     )
     assert not check(**dict(accepted, without_action=False))
     assert check(**accepted)
+    assert check(**dict(accepted, coherent=False))
     assert not check(**dict(accepted, authorized=False))
     assert not check(db=store(task=True), **accepted)
     assert not check(event("refuse"), **accepted)
@@ -181,3 +182,49 @@ def test_free_protocol_requires_a_specific_verdict_before_the_crm_effect(kind, d
     ]
     assert row["free_crm"] and row["final"] == reply
     assert bool(row.get("effects_denied")) == (decision == "unclear")
+
+
+@pytest.mark.parametrize("disputed", [False, True])
+def test_disputed_sale_does_not_mute_verified_opt_out(disputed):
+    row, calls = run(
+        dict(PLAN, events=[proposal("withdraw"), proposal("refuse", None)]),
+        vote(
+            "customer",
+            can_answer_without_action=True,
+            decisions=dict(e0="selection_only", e1="unclear" if disputed else "customer_decision"),
+        ),
+        message="Vou deixar para depois. Não me procure.",
+        repair=answer("Tudo bem!"),
+        again=OK,
+    )
+    assert row["effects_denied"]
+    if disputed:
+        assert not row["final"] and "correction" not in calls
+    else:
+        assert row["commercial_read_only"] and row["final"] == "Tudo bem!"
+        assert row["events"][1]["kind"] == "refuse" and row["events"][1]["service"] is None
+
+
+def test_rate_limited_read_is_not_a_callback_decision():
+    client = batch()
+    vote = dict(
+        approved=True,
+        authorized=True,
+        coherent=True,
+        contact=True,
+        suspend=False,
+        references=["customer"],
+    )
+
+    def neutral(op, event_kind, db=None, **override):
+        events = [event(event_kind, "cut")]
+        row = dict(interrupted(*events), status="technical", failure="provider_rate_limit")
+        row["reading"]["agenda"]["op"] = op
+        return crm52._no_contact_decision(db or store(), client, row, events, vote | override)
+
+    assert neutral("slots", "query")
+    assert not neutral("slots", "query", store(task=True))
+    assert not neutral("list", "refuse")
+    assert not neutral("slots", "callback")
+    assert not neutral("slots", "query", authorized=False)
+    assert not neutral("book", "query")

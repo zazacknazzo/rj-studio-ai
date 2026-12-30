@@ -114,3 +114,83 @@ def test_revision_has_the_draft_but_neither_reviewer_nor_customer_inherits_it():
     assert "unpublished_draft" not in calls[3]
     assert "review_observation" not in calls[3] and calls[3]["proposal"] == answer("Agora")
     assert draft.message == "Agora"
+
+
+def test_price_catalog_remains_evidence_even_without_crm_attribution():
+    row, calls = run(
+        PLAN | dict(groups=[["iris"]], quote_subject="self"),
+        vote("customer", "prices"),
+        repair=answer("Tenho às 16h.") | dict(quoted=[]),
+        again=dict(quotes=[], conferencia="Horário coincide com a oferta", verdict="approve"),
+    )
+    schema = calls["reaudit"]["text"]["format"]["schema"]
+    assert schema["required"][-2:] == ["conferencia", "verdict"]
+    assert schema["properties"]["quotes"]["maxItems"] == 0
+    assert data(calls["reaudit"])["prices"]
+    assert row["final"] == "Tenho às 16h." and not row.get("quote")
+
+
+@pytest.mark.parametrize("twice", [True, False])
+def test_one_metered_truncation_retry_even_on_a_coordinated_reread(monkeypatch, twice):
+    import json
+
+    from test_luna_coordination81 import ACCEPT, ALLOW, FACTS, LOOK, PAIR, RECONSIDER, WRITE, Desk
+    from test_luna_exhaustion62 import stopped
+
+    from rj_studio_ai.livia_pg import free_reply
+
+    desk = Desk()
+    stages = [
+        LOOK,
+        RECONSIDER,
+        None,
+        None if twice else WRITE,
+        ALLOW,
+        answer(PAIR),
+        dict(OK, reported="book"),
+    ]
+    calls = []
+
+    def call(stage, wire):
+        proposal = stages[len(calls)]
+        calls.append((stage, wire))
+        if len(calls) <= 5:
+            assert not desk.calls
+        if proposal is None:
+            raise stopped()
+        return json.dumps(proposal), None
+
+    row = dialogue.converse(
+        company="ficticia",
+        version="5",
+        facts=FACTS,
+        voice={},
+        history=[],
+        message=ACCEPT,
+        call=call,
+        source="simulation",
+        current=lambda: True,
+        intake=False,
+        timestamps=[],
+        pending_request=None,
+        zone="America/Sao_Paulo",
+        tools=desk,
+        reply_protocol=free_reply,
+    )
+    assert row["plan_truncated"] and calls[2] == calls[3]
+    assert len(calls) == (4 if twice else 7)
+    assert desk.calls == ([] if twice else [("book", True)])
+    assert row.get("final") == (None if twice else PAIR)
+
+
+def test_a_factual_note_is_never_authority_to_ignore_a_veto():
+    from rj_studio_ai.livia_pg.free_reply import Review
+
+    vote = Review.model_validate(
+        dict(
+            quotes=[],
+            conferencia="Sem divergência.",
+            verdict=dict(issue="Outro fato não confirmado.", retry=False),
+        )
+    )
+    assert not vote.approved and not vote.retry

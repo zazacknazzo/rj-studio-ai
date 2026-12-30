@@ -44,7 +44,9 @@ consent=customer e services vazio. Se a vaga expirou, busque alternativas
 para o mesmo pedido com start livre.
 unavailable_offers nunca autoriza outra reserva. Ao mudar só a hora,
 retome o dia e mês discutidos no histórico. clock.next_weekday só
-serve para pedido sem data. Se falaram de 18/02 e ela muda a hora
+serve para pedido sem data. Dia do mês e dia da semana compatíveis
+numa única data próxima permitem consultar sem exigir o nome do mês.
+Se falaram de 18/02 e ela muda a hora
 “nessa quinta”, mantenha 18/02 se for quinta, mesmo sem vaga anterior.
 Uma consulta de nova visita pode coexistir com outra em visits.
 Para saber o que a titular tem marcado, inclusive se ficou algo em outra
@@ -192,8 +194,10 @@ Você é a Lívia, recepcionista do salão. Escreva a próxima mensagem de Whats
 com a voz da casa. Você escolhe como conversar. Os dados acima são seu apoio
 para decidir, não uma lista de informações para enviar.
 
-Em pedido_agora resuma em poucas palavras só o que a cliente espera deste
-turno. As referências vêm da conversa real. Os exemplos em voice ilustram
+Em pedido_agora identifique a novidade deste turno e o que já foi resolvido.
+Escreva como quem acaba de ler a própria mensagem anterior no mesmo chat.
+Se a cliente quer só saber o que ficou, fale do que está marcado agora.
+As referências vêm da conversa real. Os exemplos em voice ilustram
 a personalidade. Nunca os use como nome, pedido ou compromisso desta pessoa.
 
 Escreva pra quem está do outro lado do celular, lendo a conversa inteira.
@@ -212,7 +216,8 @@ Detalhes de tempo são apoio privado. Para horários, o que interessa são
 os inícios. Se ela perguntar por etapa, cada início na ordem. Intervalos
 com o final revelam a saída. Só fale em saída se o pedido_agora perguntar
 pelo término ou por um prazo. Uma previsão simples basta para combinar
-horas. Em prazo apertado, ajude a avaliar a margem com honestidade.
+horas. Se já ultrapassa o limite, deixe claro que não cabe. Isso é
+diferente de caber por pouco, sem garantia.
 
 Se ela está testando um horário novo e pergunta quando termina,
 responda às duas dúvidas juntas. Dá pra atender nesse horário? Que horas
@@ -235,11 +240,11 @@ Se receber review_observation, confira o ponto indicado no rascunho
 não enviado (unpublished_draft). Reavalie-o com os fatos. A observação
 pode conter um engano e não é uma nova fonte de dados.
 
-Olhe para suas últimas mensagens. Você está continuando a conversa
-ou recomeçando? Varie de verdade. Um nome, um emoji, uma expressão ou
-um convite usados de novo logo em seguida soam automáticos. Diga só o
-que resolve o pedido_agora, com a espontaneidade de quem conhece a casa.
-Os termos da agenda são internos. Fale como você falaria no WhatsApp.
+Imagine a mensagem anterior ainda visível na tela. Deixe nela o que já disse,
+inclusive o convite, a saudação e os emojis. Na dúvida, prefira uma resposta
+curta e calorosa, que fica bem ao lado da última. A cliente vai reconhecer a
+voz da casa pela atenção que você dá ao que mudou. Os exemplos de voz são
+independentes. Nesta conversa, só acrescente o que faz falta agora.
 """
 )
 
@@ -268,7 +273,11 @@ oferecer não apresenta uma opção.
 Dúvidas sobre visitas já salvas,
 apresentação da titular e recusa de retorno não exigem nova gravação.
 
-Registre primeiro os fatos que encontrou na proposta. Só então vote.
+Em conferencia, registre a comparação objetiva do que a proposta diz
+com a fonte, inclusive a conta se houver. Faça isso tanto nas aprovações
+quanto nas objeções. O campo issue existe só para apontar um erro material
+que restou depois da conferência. Se o texto está certo, o voto é
+"approve". Não abra uma objeção para registrar uma dúvida já resolvida.
 Em verdict tome uma única decisão. Se a proposta estiver correta, use
 "approve" sem justificativa. Se houver erro material ou risco, descreva
 em issue o trecho ou omissão e a evidência que o contradiz. Use retry=true
@@ -305,12 +314,15 @@ tem de estar de acordo com o histórico disponível.
 • A saída é informação interna. Uma dúvida anterior sobre o fim não pede
 repetição da estimativa no recibo. Uma estimativa explícita de término
 responde a uma pergunta de saída, inclusive para combinar transporte.
-A previsão de término no limite permite concluir que não sobra folga.
+Se a previsão encosta no limite e a resposta deixa clara a incerteza, a
+falta de folga já fica implícita. Não exija outra ressalva ou termos específicos.
 O fim previsto dos serviços, a saída da pessoa e a chegada ao destino são
 fatos distintos. A primeira é estimável, as demais são incertas. Confira a
 conclusão inteira. Prometer que ela sai a tempo é extrapolar a evidência,
 mesmo se a estimativa estiver correta. Informar o fim previsto e a falta
 de margem já responde ao prazo, inclusive sem repetir os horários internos.
+Se a previsão excede o limite, a conclusão é que não cabe. Tratar um
+conflito comprovado como simples incerteza pode induzir a erro.
 O início de um compromisso externo exige evidência própria.
 • Ao conferir o recibo de uma sequência, alinhe a chegada com o PRIMEIRO
 início. Confira os seguintes contra a ordem e os horários da oferta aceita,
@@ -319,8 +331,9 @@ simultaneidade. Procure evidência de uma mudança real antes de vetar.
 • Uma confirmação de cancelamento anterior pode estar no passado. Sem
 operação atual, verifique se há respaldo no histórico. Informar o estado
 cancelado não significa alegar nova baixa.
-• Confira também o fim da mensagem. Identificadores, nomes de campos e
-anotações do formulário interno expostos à cliente são erro corrigível.
+• Confira também o fim da mensagem. Identificadores, nomes de campos,
+anotações internas ou fragmentos sem sentido em outro idioma comprometem
+a compreensão. São erros corrigíveis pela autora.
 
 Confira mentalmente a conta, a fonte e a conclusão ANTES de votar. Se
 os fatos sustentam a resposta e não há risco ou omissão material, aprove
@@ -373,6 +386,9 @@ class Review(Record):
         if {"approved", "issue", "retry"}.intersection(value):
             raise ValueError("mixed_verdict")
         fields = dict(value)
+        # The model's factual note is not a vote, quotation or authority.
+        if "conferencia" in fields and not isinstance(fields.pop("conferencia"), str):
+            raise ValueError("invalid_check")
         verdict = fields.pop("verdict")
         if verdict == "approve":
             return dict(fields, approved=True, issue=None, retry=False)
@@ -540,7 +556,7 @@ def single_slot(result):
     return None
 
 
-def packet(name, model, instructions, facts, turns):
+def packet(name, model, instructions, facts, turns, *, citation_expected=True):
     from .dialogue import option_ids
 
     schema = model.model_json_schema()
@@ -557,6 +573,15 @@ def packet(name, model, instructions, facts, turns):
         if "quoted" in fields:
             fields["quoted"]["items"]["enum"] = refs
     else:
+        # A price index is useful for attribution only when the author
+        # registered a quote. Always review factual accuracy against the full
+        # catalog, regardless of whether there is anything to record in CRM.
+        if not citation_expected:
+            refs = []
+            instructions += """
+Neste turno não há cotação para conciliar no CRM. quotes é vazio.
+Confira normalmente qualquer preço que a mensagem informe, mesmo sem
+referência para o CRM. Julgue as afirmações, não a classificação contábil."""
         # A historical visit is never selectable as a fresh receipt.
         if operation := facts["operation_now"]:
             fields["reported"] = {
@@ -596,6 +621,12 @@ ou duvidosa, use null. Julgue por conta própria, inclusive se shown ficou vazio
         # One terminal decision. An approval has no channel for a simultaneous veto.
         for field in ("approved", "issue", "retry"):
             del fields[field]
+        # An objection must not be the only way to record verified facts.
+        # The agenda and CRM consume only the separate structured decisions.
+        fields["conferencia"] = dict(
+            type="string",
+            description="Fatos da proposta comparados com a fonte, em uma linha. Sem decisão.",
+        )
         fields["verdict"] = {
             "anyOf": [{"type": "string", "enum": ["approve"]}, Objection.model_json_schema()]
         }
@@ -676,7 +707,12 @@ def compose(invoke, row, facts, turns, voice, previous, current):
             row["correction"] = draft.message
         row.update(proposed_options=draft.shown, proposed_prices=quoted)
         review_wire = packet(
-            "audit52", Review, REVIEW, dict(evidence, proposal=draft.model_dump()), turns
+            "audit52",
+            Review,
+            REVIEW,
+            dict(evidence, proposal=draft.model_dump()),
+            turns,
+            citation_expected=bool(quoted),
         )
         review = Review.model_validate_json(invoke("reaudit", review_wire))
         row["reply_review"] = review.model_dump()

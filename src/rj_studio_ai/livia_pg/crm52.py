@@ -127,7 +127,12 @@ Conferir a agenda ou manter a reserva não cria interesse. Nova demanda, mesmo
 de serviço já marcado, usa interest ou choose.
 Na substituição explícita da demanda atual, supersede no ID anterior e
 replace no novo ID. Isso substitui o orçamento, sem recusar contatos.
-Só comparar opções ou mudar o cálculo não é substituir a demanda.
+query abre uma oportunidade. Para uma simulação ou diferença de preços
+sem intenção de contratar, use groups, sem eventos para os itens comparados.
+Conferir valores de visita existente também não abre oportunidade.
+Uma condição já resolvida não fica em condition. Se a cliente desiste
+porque só queria um formato já descartado pelo salão, avalie a desistência
+do conjunto em cada item solicitado. Não reemita desistências antigas.
 withdraw encerra interesse quando a titular desiste do serviço, mesmo
 sem repetir o nome dele. decline é exclusivo da recusa de coleta de dados.
 defer registra decisão comercial adiada, service=null para o conjunto,
@@ -740,7 +745,20 @@ def _no_contact_decision(db, batch, row, events, vote):
     """A free-protocol veto cannot create contact authority or invent a return to hold."""
     return (
         row.get("free_crm") is True
-        and row.get("status") in {"review", "approved"}
+        and (
+            row.get("status") in {"review", "approved"}
+            or (
+                row.get("status") == "technical"
+                and row.get("failure") == "provider_rate_limit"
+                and not row.get("final")
+                and (job := (row.get("reading") or {}).get("agenda") or {}).get("op")
+                in {"slots", "list"}
+                and job.get("subject") == "self"
+                and all(vote.get(k) is True for k in ("approved", "coherent", "authorized"))
+                and "customer" in (vote.get("references") or ())
+                and all(e.kind == "query" for e in events)
+            )
+        )
         and vote.get("contact") is True
         and vote.get("suspend") is False
         and (
@@ -748,7 +766,9 @@ def _no_contact_decision(db, batch, row, events, vote):
             or (
                 not events
                 and not (row.get("reading") or {}).get("agenda")
-                and all(vote.get(k) is True for k in ("approved", "authorized", "coherent"))
+                # With no event, task or pending contact, a disagreement
+                # about a historical fact does not constitute an opt-out.
+                and all(vote.get(k) is True for k in ("approved", "authorized"))
             )
         )
         and not any(

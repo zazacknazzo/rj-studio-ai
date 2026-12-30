@@ -369,23 +369,32 @@ def _separate_service(first, second, author, review, body):
     left, right = author["locator"], review["locator"]
     # Only separate a redundant, standalone service. Never reorder fragments
     # of a date, time, instruction or service name to manufacture evidence.
-    other = (set(left) | set(right)) - {service}
-    if len(other) != 1:
+    label = _positions(body, service)
+    if not label:
         return
-    (coordinate,) = other
-    if not all(
-        parts in ([coordinate], [coordinate, service], [service, coordinate])
-        for parts in (left, right)
+    coordinates = []
+    for parts in (left, right):
+        if parts.count(service) > 1:
+            return
+        remainder = [p for p in parts if p != service]
+        when = _positions(body, ";".join(remainder))
+        if not when or not label.isdisjoint(when):
+            return
+        if not any(c.isalpha() and i not in label and i not in when for i, c in enumerate(body)):
+            return
+        coordinates.append(remainder)
+    # Compare the same literal coordinate even if one reader included
+    # its preposition. A partial overlap is not a shared coordinate.
+    if not any(
+        a <= b or b <= a
+        for x in coordinates[0]
+        for y in coordinates[1]
+        if (a := _positions(body, x)) and (b := _positions(body, y))
     ):
         return
-    label, when = _positions(body, service), _positions(body, coordinate)
-    if not label or not when or not label.isdisjoint(when):
-        return
-    if not any(c.isalpha() and i not in label and i not in when for i, c in enumerate(body)):
-        return
-    for scope in (first, second):
+    for scope, parts in zip((first, second), coordinates, strict=True):
         if not scope.grounded(body):
-            scope.locator = coordinate
+            scope.locator = ";".join(parts)
 
 
 def direct_targets(agenda):
@@ -483,6 +492,16 @@ def _scope(record, free):
     scope._stage_from_locator = implicit
     scope._current_order = free and scope.order == "customer"
     return scope
+
+
+def abstained(proposal, author):
+    """A tool shortcut cannot supply a missing order or a missing target."""
+    return (
+        isinstance(author, dict)
+        and set(author) == {"no_order"}
+        and author["no_order"] in ("information", "unclear", "other")
+        and (proposal == _DIRECT or proposal == dict(_DIRECT, op="confirm"))
+    )
 
 
 def expand(proposal, author, agenda, *, free=False):

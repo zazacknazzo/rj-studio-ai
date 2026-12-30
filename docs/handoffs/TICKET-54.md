@@ -1,5 +1,17 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D85d · Conferência antes do voto
+
+Em D85c, houve 489 respostas em 507 turnos e 94 alterações com recibo.
+Os dois leitores podem citar a mesma etapa por trechos complementares.
+A abstenção impede a ação curta. Só uma leitura truncada e medida pode
+recomeçar uma vez, antes das ferramentas. A verificação compara fatos
+antes do voto, que continua vinculante. Nenhum trecho da justificativa
+é interpretado. A recusa validada protege o contato mesmo se houver dúvida
+sobre a venda. Uma comparação pode calcular preços sem abrir interesse.
+Validar com test_luna85*, suítes de Agenda e CRM e jornadas completas
+no saldo da D85. Canal e produção fechados.
+
 ## D85c · Verificação do conjunto
 
 D85b perdeu conexão durante a validação. As interrupções e falhas funcionais

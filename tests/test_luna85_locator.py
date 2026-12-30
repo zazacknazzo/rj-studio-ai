@@ -94,3 +94,31 @@ def test_evidence_and_lock_still_required(monkeypatch, change):
         other["locator"] = "06/04;pedicure"
     turn(desk, body, other=other, reported=None)
     assert not desk.writes
+
+
+@pytest.mark.parametrize("extra", [["06/04", "13h"], ["corte", "de 06/04", "13h"]])
+def test_coordinates_with_redundant_service(monkeypatch, extra):
+    desk = single(monkeypatch, "corte", "06/04")
+    desk.scope["locator"] = ["06/04", "corte"]
+    other = dict(desk.scope, locator=extra)
+    row, _ = turn(desk, "Desmarca corte de 06/04 às 13h.", other=other)
+    assert desk.writes and row["receipt_reported"]
+
+
+def test_disjoint_coordinates_do_not_repair_an_invalid_locator(monkeypatch):
+    desk = single(monkeypatch, "corte", "06/04")
+    desk.scope["locator"] = ["06/04", "corte"]
+    other = dict(desk.scope, locator=["13h"])
+    turn(desk, "Desmarca corte de 06/04 às 13h.", other=other, reported=None)
+    assert not desk.writes
+
+
+@pytest.mark.parametrize("op", ["cancel", "confirm"])
+def test_abstention_wins_over_contradictory_shortcut(monkeypatch, op):
+    desk = single(monkeypatch, "corte", "06/04")
+    desk.scope = {"no_order": "information"}
+    row, _ = turn(
+        desk, "Se eu precisar cancelar, como faço? Ainda não cancele.", op=op, reported=None
+    )
+    assert not desk.writes and row["status_order_declined"]
+    assert row["final"] == "Texto do modelo"

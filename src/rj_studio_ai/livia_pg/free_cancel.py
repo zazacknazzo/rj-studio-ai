@@ -7,6 +7,8 @@ from . import agenda52, cancel_visit
 DIRECT = """
 Para executar a ordem use a agenda curta com consent=customer, op=cancel,
 subject=self e condition=null. A visita e os serviços vêm de cancel_scope.
+Com no_order, a forma curta é inválida. Use agenda null para uma
+hipótese ou list para conferir o que consta na ficha.
 Sem ordem, não execute. check_cancel com consent=null só propõe cancelar
 a visita inteira. Inclua customer nas referências da ordem."""
 CITATIONS = """
@@ -23,6 +25,8 @@ etapa. Se duas visitas correspondem às pistas, não escolha uma por
 conta própria. Esclareça com a cliente antes de executar.
 Se a titular indicou 12/01, preencha day com a data correspondente da visita.
 Se deu também a hora, preencha start. Nunca complete horários pela ficha.
+Se já citou o serviço em service_quotes, não precisa repeti-lo em
+locator quando tem data ou hora para localizar a visita.
 Em services e service_quotes informe só serviços nomeados nesta mensagem
 e suas citações literais, em pares. Para a visita inteira sem nomes, use [].
 Cada ID de visita é um compromisso independente. Cancelar um deles por
