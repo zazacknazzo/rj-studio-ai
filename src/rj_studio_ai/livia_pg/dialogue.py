@@ -3357,6 +3357,8 @@ anterior ainda em análise, sem confirmar vaga. Se houver pedido,
 order_matches exige autorização atual da conferência com os mesmos serviços,
 pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."""
     history = list(history)
+    from . import free_plan
+
     stamps = list(timestamps)
     focus = set(context.pop("focus", []))
     baskets = context.pop("basket_sources", [])
@@ -3457,6 +3459,22 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
         row["truncated"] = context.get("history_incomplete", False)
         try:
             raw = ask("generation", "reading52", schema, guide, private, turns)
+            if reply_protocol and _visit_reply(private) and free_plan.inconsistent_acceptance(raw):
+                # A request to write paired with "other" cannot establish authority.
+                # Let the first Luna resolve its own incomplete classification once,
+                # before any tool or authorization. Never turn a refusal into a retry.
+                row["inconsistent_plan"] = True
+                second = wire("reading52", schema, guide, private, turns)
+                second = reply_protocol.constrain(
+                    reply_protocol.plan_wire(second), context.get("agenda")
+                )
+                second["instructions"] += """
+A primeira leitura marcou a resposta à oferta como other e ao mesmo tempo pediu
+uma gravação. Reavalie a conversa do início. Decida de novo se há aceite,
+mudança de condições, pergunta ou recuo. Não presuma autorização."""
+                if len(json.dumps(second, ensure_ascii=False).encode()) + 1024 > 32768:
+                    raise GenerationFailure("context_limit")
+                raw = invoke("generation", second)
         except GenerationFailure as error:
             if reply_protocol or not _output_exhausted(error):
                 raise
@@ -3536,7 +3554,13 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
         if (
             tools
             and plan.introduction
-            and _ignore_name_echo(plan, message, refs, context["agenda"], tools)
+            and (
+                _ignore_name_echo(plan, message, refs, context["agenda"], tools)
+                or (
+                    reply_protocol
+                    and free_plan.old_declaration(plan, message, refs, context["agenda"], tools)
+                )
+            )
         ):
             # A redundant echo is not a declaration. Never refresh identity from history.
             echo_name = plan.introduction.value
@@ -3676,6 +3700,8 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
             # Never reprice an existing visit, invent a variant or infer an ID.
             with suppress(ValueError):
                 prices = calculate([job.services], context)
+        if reply_protocol and not job and not missing and not check:
+            prices = free_plan.add_unit_prices(plan, prices, context)
         order = order_for(check, plan.events, message, context, now.date())
         if prices:
             row["evidence"]["prices"] = prices
@@ -4020,6 +4046,15 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
             )
             # A lost slot cannot authorize anything. A plan veto may still
             # leave room for an independently reviewed, read-only explanation.
+            commercial_only = (
+                reply_protocol
+                and row.get("can_answer_without_action")
+                and free_plan.optional_commercial_effects(disputed, visible, row["events"])
+                and not write
+                and not any(
+                    e.kind in {"refuse", "callback", "handoff", "uncertain"} for e in plan.events
+                )
+            )
             read_only = bool(
                 reply_protocol
                 and denied
@@ -4032,7 +4067,8 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                         and (not job or job.op in {"book", "slots", "reschedule"})
                     )
                 )
-                and not (incomplete or blocked_name or blocked_question or disputed or unavailable)
+                and not (incomplete or blocked_name or blocked_question or unavailable)
+                and (not disputed or commercial_only)
                 and not (order or question or fields or removals or withdrawal or callback_plan)
                 and not data.get("human_decision")
             )
@@ -4214,7 +4250,12 @@ Deixe shown vazio. Não exponha a revisão.""",
                     row["plan_veto"] = data["plan_objection"] = vote.get("issue")
                     # Keep protective restrictions in the journal. effects_denied
                     # prevents positive writes, even when the explanation is sent.
-                    data["prices"] = prices = []
+                    if commercial_only:
+                        row["commercial_read_only"] = True
+                        data["prices"] = prices = free_plan.published_only(prices, context)
+                        row["evidence"]["prices"] = prices
+                    else:
+                        data["prices"] = prices = []
                 outcome = reply_protocol.compose(
                     invoke,
                     row,

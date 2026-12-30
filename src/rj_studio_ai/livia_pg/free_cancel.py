@@ -10,18 +10,20 @@ subject=self e condition=null. A visita e os serviços vêm de cancel_scope.
 Sem ordem, não execute. check_cancel com consent=null só propõe cancelar
 a visita inteira. Inclua customer nas referências da ordem."""
 CITATIONS = """
-order e locator são trechos literais da mensagem atual, sem paráfrase.
-Aponte em services os IDs de stages das etapas citadas e em service_quotes
-as palavras correspondentes da cliente. Sem serviço citado, ambos ficam
-vazios. Não complete as coordenadas omitidas com dados da visita.
-Cancelar o único serviço de uma visita é cancelar a visita inteira.
-Só use cancel_my_stage_now se a visita tiver outras etapas que devem ficar.
-Nesse caso start também pode identificar a hora da etapa que sai.
-booked, pending e confirmed são visitas ativas que admitem cancelamento."""
+order aponta para a mensagem atual inteira. locator é o trecho literal
+que individualiza o alvo, sem incluir o pedido ou o que deve ser preservado.
+Se a titular indicou 12/01, preencha day com a data correspondente da visita.
+Se deu também a hora, preencha start. Nunca complete horários pela ficha.
+Em services e service_quotes informe só serviços nomeados nesta mensagem
+e suas citações literais, em pares. Para a visita inteira sem nomes, use [].
+Cada ID de visita é um compromisso independente. Cancelar um deles por
+inteiro preserva os demais, inclusive no mesmo dia. Se uma visita tem um
+serviço, retirar esse serviço retira a visita inteira. booked, pending e
+confirmed são visitas ativas que admitem cancelamento."""
 ATTENDANCE = """
 cancel_scope também identifica presença. Quando a titular afirma agora que
 vai comparecer a uma visita pendente ou agendada e a identifica, a decisão
-é confirm_my_presence_now, com order e locator da mensagem atual.
+é confirm_my_presence_now. O alvo vem da mensagem atual.
 Isso autoriza op=confirm na agenda curta, sem oferta prévia. A visita toda
 precisa ser inequívoca. Não é confirmação de presença se ela só pergunta
 o que está marcado ou cita outra pessoa. Para saber a situação, use list."""
@@ -44,6 +46,25 @@ def _acceptance(offers, visit_ids):
     ):
         actions.add("reschedule")
     return actions
+
+
+def status_options(result, shown, status_option):
+    """Carry a reviewed status question, never an answer or a standing authorization."""
+    if result.get("kind") != "check":
+        return shown
+    options = result.get("options") or ()
+    if not (
+        result.get("requires_acceptance") is True
+        and len(options) == 1
+        and options[0].get("action") in {"cancel", "confirm"}
+        and options[0].get("subject") in (None, "self")
+        and options[0].get("visit")
+        and status_option
+        and options[0].get("id") == status_option
+        and (not shown or shown == [status_option])
+    ):
+        return []
+    return [status_option]
 
 
 def actions(payload):
@@ -110,8 +131,19 @@ def constrain(payload, agenda):
         fields["services"]["maxItems"] = 0
 
     choices = fields["decision"]["enum"]
-    if not any(len(v["stages"]) > 1 for v in visits):
-        choices.remove("cancel_my_stage_now")
+    fields["order"]["enum"] = ["customer"]
+    choices.remove("cancel_my_stage_now")
+    removable = dict.fromkeys(
+        stage["id"] for visit in visits if len(visit["stages"]) > 1 for stage in visit["stages"]
+    )
+    if removable:
+        choices.extend(cancel_visit.STAGE_PREFIX + key for key in removable)
+        payload["instructions"] += """
+Para retirar uma etapa de uma visita composta, escolha a ação de retirada
+com o ID do serviço em decision. Escolha a etapa pelo sentido da conversa,
+mesmo quando indicada pela posição. Cite o alvo literalmente em locator.
+A retirada mantém as outras etapas nos mesmos horários. start pode ser a
+hora da etapa que sai. Se não souber qual retirar, use no_order."""
     pending = any(v.get("status") in {"booked", "pending"} for v in visits)
     # The free planner replaces the default prompt, including the scope guide.
     # The independent plan audit already has its own cancellation instructions.
@@ -120,6 +152,12 @@ def constrain(payload, agenda):
         if pending:
             short = spec["schema"]["properties"]["agenda"]["anyOf"][0]["properties"]
             short["op"]["enum"].append("confirm")
+    if spec["name"] == "audit52":
+        payload["instructions"] += """
+O sistema mostra só a operação. A visita e a etapa escolhidas pelo outro
+leitor são ocultadas de propósito. Identifique você mesma o alvo da titular.
+Não recuse pelo fato de o alvo estar oculto. Uma ordem clara não exige novo
+aceite. Dúvida, recuo, condição ou incerteza sobre o alvo impedem a ação."""
     if pending:
         choices.append("confirm_my_presence_now")
         payload["instructions"] += ATTENDANCE

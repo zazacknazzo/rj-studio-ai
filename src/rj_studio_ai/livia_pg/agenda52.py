@@ -681,7 +681,7 @@ class _Calendar(CaptureTurn):
         return prior if all(key in offered for key in prior) else []
 
     def public(self):
-        from . import crm52
+        from . import crm52, free_facts
 
         delivered = self.delivered()
         offered = self.available(delivered)
@@ -694,6 +694,7 @@ class _Calendar(CaptureTurn):
             recovery["last_operation"] = receipt
         return dict(
             **recovery,
+            **free_facts.schedule(self.view, self.future),
             today=self.today,
             weekday=date.fromisoformat(self.today).isoweekday(),
             now=_clock(self.view["now"]),
@@ -1384,6 +1385,8 @@ def execute(store, claim, message, current, request, *, approved=False, token=No
 
 def carry(store, claim, current, shown, cited=None, events=(), recovery=None):
     """Seal the audited subset. The next inbound must still prove actual delivery."""
+    from . import free_facts
+
     if not getattr(store, "own_agenda", True) or len(set(shown)) != len(shown):
         return False
     try:
@@ -1399,6 +1402,7 @@ def carry(store, claim, current, shown, cited=None, events=(), recovery=None):
                 or cited["today"] != cal.today
                 or cited["team"] != cal.team()
                 or ("team_weekdays" in cited and cited["team_weekdays"] != cal.team_weekdays())
+                or not free_facts.same_schedule(cited, cal.view, cal.future)
                 or cited.get("last_operation") != cal.last_operation()
             ):
                 return False

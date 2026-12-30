@@ -12,9 +12,9 @@ Em cancel_scope julgue customer até o fim. A titular pede explicitamente
 retirada imediata e incondicional? Um pedido cortês pode ser uma pergunta.
 Sem ordem use no_order com information para dúvida sobre regra ou consequência,
 unclear para ambiguidade, condição ou recuo, other para outro assunto ou citação.
-cancel_my_whole_visit_now retira uma visita inteira. cancel_my_stage_now retira
-só uma etapa se as demais devem continuar nos horários atuais.
-Copie de customer o pedido em order e só o alvo em locator. Separe trechos
+cancel_my_whole_visit_now retira uma visita inteira. Uma retirada parcial
+só é possível quando as demais etapas devem continuar nos horários atuais.
+Copie de customer só o alvo em locator. Separe trechos
 descontínuos por ; em ordem. visit é o ID em agenda.visits. Ser única não basta.
 Use só coordenadas dadas pela titular, senão null. day é data AAAA-MM-DD,
 start é chegada HH:MM. Se citou só dia da semana, use weekday (segunda 1 a
@@ -22,6 +22,12 @@ domingo 7), day=null. A visita já existe, não projete a próxima semana.
 Em services e service_quotes ligue cada ID à expressão literal em customer.
 Só a etapa a retirar ou a composição inteira se nomeada. Senão use [], inclusive
 se ela só der a quantidade. Nunca copie nomes da ficha."""
+
+STAGE_PREFIX = "cancel_my_stage_now:"
+
+_LITERAL_ORDER = """
+Se order admitir texto livre, copie de customer o pedido.
+cancel_my_stage_now retira só uma etapa."""
 
 AUTHOR = """
 Para executar sem oferta, escolha a agenda curta com consent=customer,
@@ -77,6 +83,8 @@ class Scope(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     _without_year: bool = PrivateAttr(default=False)
     _stage_clock: bool = PrivateAttr(default=False)
+    _stage_from_locator: bool = PrivateAttr(default=False)
+    _current_order: bool = PrivateAttr(default=False)
     _current_name: str | None = PrivateAttr(default=None)
     decision: Literal[
         "cancel_my_whole_visit_now", "cancel_my_stage_now", "confirm_my_presence_now", "unclear"
@@ -111,8 +119,18 @@ class Scope(BaseModel):
         # Apply *only* the customer-supplied coordinates before checking the ID.
         if self._without_year and sum(v["day"][5:] == self.day[5:] for v in visits) != 1:
             return None  # Also reject a new match in a different year under the write lock.
-        cited = set(self.services) if self.service_quotes else set()
-        if not (self.day or self.weekday or self.start or cited):
+        # Selecting a stage by position does not select a visit by service.
+        # Never let an implicit service citation resolve competing visits.
+        if (
+            self._stage_from_locator
+            and len(visits) > 1
+            and not (self.day or self.weekday or self.start)
+        ):
+            return None
+        cited = (
+            set(self.services) if self.service_quotes and not self._stage_from_locator else set()
+        )
+        if not (self.day or self.weekday or self.start or cited or self._stage_from_locator):
             return None
         matches = [
             v
@@ -151,6 +169,13 @@ class Scope(BaseModel):
         # That locator alone, even with punctuation, cannot evidence an order.
         if self.decision == "unclear" or not locator:
             return False
+        if self._current_order:
+            # Both readers refer to the complete, authenticated customer message.
+            # Only the target is a copied literal. A target alone gives no consent.
+            located = _positions(body, locator)
+            return bool(located) and any(
+                c.isalpha() and i not in located for i, c in enumerate(body)
+            )
         if ";" in order:
             # A locator can span multiple fragments of the order, or vice
             # versa. Compare positions, never join fragments into new text.
@@ -241,6 +266,88 @@ def _cited_date(first, second, body):
     return day
 
 
+_DAY_MONTH = re.compile(r"(?<![\w/])[0-9]{2}/[0-9]{2}(?![\w/])")
+
+
+def _whole_labels(scope, target, body):
+    """Ignore redundant composition labels only after independent date resolution."""
+    stages = target["stages"]
+    if scope.partial or scope.services != [s["id"] for s in stages] or scope.grounded(body):
+        return scope
+    labels = [q.strip().casefold() for q in scope.service_quotes]
+    copied = len(labels) == len(stages) and all(
+        label and label in {s["id"].casefold(), (s.get("service") or "").casefold()}
+        for s, label in zip(stages, labels, strict=True)
+    )
+    grouped = len(labels) == 1 and len(stages) > 1 and _positions(body, scope.service_quotes[0])
+    if (copied and any(q not in body for q in scope.service_quotes)) or grouped:
+        return scope.model_copy(update=dict(service_quotes=[]))
+    return scope
+
+
+def _calendar_scope(first, second, visits, body):
+    """Reconcile independent coordinates, never infer intent from customer's prose."""
+    shared = first.common(second)
+    shared._stage_from_locator = first._stage_from_locator or second._stage_from_locator
+    if first.visit != second.visit or first.decision != second.decision:
+        return first, second, shared
+    # A full date also entails a weekday. Keep the weaker coordinate so
+    # a new appointment on that weekday invalidates the proof under lock.
+    for dated, weekly in ((first, second), (second, first)):
+        if dated.day and not weekly.day and weekly.weekday:
+            shared.weekday = weekly.weekday
+            if not any(
+                v["day"] == dated.day
+                and date.fromisoformat(v["day"]).isoweekday() == weekly.weekday
+                for v in visits
+            ):
+                return None
+    # The readers may copy the same DD/MM but omit one or both ISO fields.
+    # Require the same single literal in both target spans. Other visits
+    # mentioned outside these spans are not candidates for this operation.
+    left, right = (_DAY_MONTH.findall(s.locator) for s in (first, second))
+    if not left or not right:
+        return first, second, shared
+    if len(left) != 1 or left != right:
+        return None
+    literal = left[0]
+    if _DAY_MONTH.findall(body).count(literal) != 1:
+        return None
+    matches = [v for v in visits if date.fromisoformat(v["day"]).strftime("%d/%m") == literal]
+    target = next((v for v in matches if v["id"] == first.visit), None)
+    if not target or any(s.day not in (None, target["day"]) for s in (first, second)):
+        return None
+    if len(matches) != 1:
+        return first, second, shared
+    if not shared.day:
+        shared.day = target["day"]
+        shared._without_year = True
+    first, second = (
+        _whole_labels(s, target, body).model_copy(update=dict(day=target["day"]))
+        for s in (first, second)
+    )
+    if not first.service_quotes or not second.service_quotes:
+        shared.services = []
+        shared.service_quotes = []
+    # A presence target can have an exact independent service citation
+    # even if a longer locator contains a copying error. Both readers must
+    # cite the same one service, day and clock of the single appointment.
+    if (
+        first.attendance
+        and shared.start
+        and len(shared.services) == 1
+        and len(first.service_quotes) == 1
+        and first.service_quotes == second.service_quotes
+        and (quote := first.service_quotes[0])
+        and _positions(body, quote)
+        and all(quote in s.locator for s in (first, second))
+    ):
+        for scope in (first, second):
+            if not scope.grounded(body):
+                scope.locator = quote
+    return first, second, shared
+
+
 def available(agenda):
     identity = agenda.get("identity") or {}
     return (
@@ -273,7 +380,7 @@ def extend(schema, payload, *, auditor=False):
     }
     field = {"anyOf": [scope, abstain]}
     schema["properties"] = {"cancel_scope": field, **schema["properties"]}
-    payload["instructions"] += GUIDE + (REVIEW if auditor else AUTHOR)
+    payload["instructions"] += GUIDE + _LITERAL_ORDER + (REVIEW if auditor else AUTHOR)
     if not auditor:
         # Keep the full request for other operations and explicit constraints.
         short = {
@@ -291,13 +398,39 @@ def extend(schema, payload, *, auditor=False):
 _DIRECT = dict(consent="customer", op="cancel", subject="self", condition=None)
 
 
+def _scope(record, free):
+    """Decode a model-selected tool. Never choose the stage on a reader's behalf."""
+    implicit = False
+    if free and isinstance(record, dict):
+        decision = record.get("decision")
+        if isinstance(decision, str) and decision.startswith(STAGE_PREFIX):
+            service = decision.removeprefix(STAGE_PREFIX)
+            if (
+                not service
+                or record.get("services") not in ([], [service])
+                or record.get("order") != "customer"
+            ):
+                raise ValueError("conflicting_stage")
+            implicit = not record.get("service_quotes")
+            record = dict(
+                record,
+                decision="cancel_my_stage_now",
+                services=[service],
+                service_quotes=record.get("service_quotes") or [record.get("locator")],
+            )
+    scope = Scope.model_validate(record)
+    scope._stage_from_locator = implicit
+    scope._current_order = free and scope.order == "customer"
+    return scope
+
+
 def expand(proposal, author, agenda, *, free=False):
     """Only expand the exact explicit short form. Never infer an operation or consent."""
     if not available(agenda) or not (
         proposal == _DIRECT or free and proposal == dict(_DIRECT, op="confirm")
     ):
         return proposal
-    scope = Scope.model_validate(author)
+    scope = _scope(author, free)
     return dict(
         proposal,
         visit=scope.visit,
@@ -322,6 +455,7 @@ def lookup(job, author, vote, *, free=False):
         isinstance(s, dict)
         and (
             s.get("decision") == "cancel_my_stage_now"
+            or (free and str(s.get("decision")).startswith(STAGE_PREFIX))
             or ("no_order" in s and (job.op == "cancel" or job.consent is not None))
         )
         for s in scopes
@@ -414,8 +548,8 @@ def authorize(plan, agenda, body, author, vote, *, free=False):
     ):
         return False
     try:
-        first = Scope.model_validate(author)
-        second = Scope.model_validate(vote.get("cancel_scope"))
+        first = _scope(author, free)
+        second = _scope(vote.get("cancel_scope"), free)
         arrival = _arrival(job.start)
     except ValueError:
         return False
@@ -423,7 +557,12 @@ def authorize(plan, agenda, body, author, vote, *, free=False):
         return False
     first._stage_clock = second._stage_clock = free
     visits = agenda["visits"]
-    shared = first.common(second)
+    if free and job.op != "check_cancel":
+        if not (reconciled := _calendar_scope(first, second, visits, body)):
+            return False
+        first, second, shared = reconciled
+    else:
+        shared = first.common(second)
     if (
         job.op == "cancel"
         and first.decision == second.decision == "cancel_my_whole_visit_now"
