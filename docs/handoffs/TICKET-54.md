@@ -1,5 +1,31 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## Sessão restrita na Agenda vinculada
+
+Branch exclusiva `codex/rj-whatsapp-supervisionado` no repositório
+`zazacknazzo/rj-studio-ai`. Base conferida em origin, ponta da gerência dupla
+`59293f60b0d97091268005a2744ca3d561bc7604`. Consultar o SHA deste checkpoint
+com `git ls-remote origin refs/heads/codex/rj-whatsapp-supervisionado`.
+
+Implementada a [sessão temporária](../decisions/0056-sessao-supervisionada-na-agenda.md)
+com lista unitária, vínculo próprio e limites da autoridade existente.
+No ensaio de catálogo extenso, a resposta inicialmente parou por
+`context_limit`. Corrigido o uso do limite configurado nas etapas de resposta
+livre, mantendo o padrão. A configuração de ensaio usou 49.152.
+
+Passaram Ruff e formatação dos arquivos alterados. Em Linux descartável com
+PostgreSQL e Worker local, passou o novo teste de vínculo, prova divergente,
+congelamento, admissão, grupo, reserva e revogação. Passaram mais 17 testes
+de orçamento, equipe online, canal e sessão anterior. Em ensaio privado
+separado, o catálogo completo, as colunas e o recesso passaram juntos com
+essa janela. Foram usadas respostas simuladas e clientes fictícios.
+
+Próximo comando em ambiente descartável com os serviços de teste configurados:
+`LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 pytest -q tests/test_luna_owner54.py::test_owner_window_on_linked_internal_agenda`.
+Conferir pacote Linux, custódia do diário, pendências e consumo antes de
+qualquer migração. Sem alteração da entrada ativa, emissão externa, teste de
+modelo pago ou autorização de atendimento público. AUD-01 aberto, AR-02 restrito.
+
 ## Gerência compartilhada da equipe vinculada
 
 O titular reservou a branch `codex/rj-gerencia-dupla` de

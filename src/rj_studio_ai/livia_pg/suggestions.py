@@ -33,7 +33,7 @@ def control(state, action):
     if action == "pause" or (action == "resume" and not getattr(j, "manual_only", False)):
         return state.local_control(action)
     if (
-        getattr(store.settings, "owner_persona", None)
+        owner_session.personal(store.settings)
         or not store.settings.installation_id
         or (
             pilot.supervised(store.settings)

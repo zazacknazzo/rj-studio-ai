@@ -656,7 +656,7 @@ def single_slot(result):
     return None
 
 
-def packet(name, model, instructions, facts, turns, *, citation_expected=True):
+def packet(name, model, instructions, facts, turns, *, citation_expected=True, input_limit=32768):
     from .dialogue import option_ids
 
     schema = model.model_json_schema()
@@ -796,12 +796,14 @@ faz parte da opção. Confira o que foi feito e o que a mensagem afirma."""
         frame["proposal"] = proposal
     payload = request(instructions, [dict(role="user", content=encode(frame))])
     payload["text"] = dict(format=dict(type="json_schema", name=name, strict=True, schema=schema))
-    if len(json.dumps(payload, ensure_ascii=False).encode()) + 1024 > 32768:
+    if len(json.dumps(payload, ensure_ascii=False).encode()) + 1024 > input_limit:
         raise GenerationFailure("context_limit")
     return payload
 
 
-def compose(invoke, row, facts, turns, voice, previous, current, *, single_pass=False):
+def compose(
+    invoke, row, facts, turns, voice, previous, current, *, single_pass=False, input_limit=32768
+):
     from .dialogue import Answer
 
     # Author and reviewer have identical evidence. The role instructions differ.
@@ -821,7 +823,7 @@ def compose(invoke, row, facts, turns, voice, previous, current, *, single_pass=
             author_input = dict(
                 evidence, unpublished_draft=row["original"], review_observation=problem
             )
-        wire = packet("answer52", model, AUTHOR, author_input, turns)
+        wire = packet("answer52", model, AUTHOR, author_input, turns, input_limit=input_limit)
         authored = model.model_validate_json(invoke("correction", wire))
         draft = Answer(message=authored.message, shown=authored.shown)
         quoted = getattr(authored, "quoted", [])
@@ -837,6 +839,7 @@ def compose(invoke, row, facts, turns, voice, previous, current, *, single_pass=
             dict(evidence, proposal=draft.model_dump()),
             turns,
             citation_expected=bool(quoted),
+            input_limit=input_limit,
         )
         review = Review.model_validate_json(invoke("reaudit", review_wire))
         row["reply_review"] = review.model_dump()

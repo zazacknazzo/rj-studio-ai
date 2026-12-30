@@ -56,7 +56,7 @@ def run(
     ).hexdigest()
     audience = pilot.approval(s, scope)
     receipt = approvals / (audience + ".owner.json")
-    if action == "stop" and s.owner_persona:
+    if action == "stop" and owner_session.personal(s):
         # Local first. Loss of internet must not preserve local permission.
         receipt.unlink(missing_ok=True)
     witness = YCloudWitness(s)
@@ -83,6 +83,7 @@ def run(
                     is True,
                     general=s.general_inbound,
                     isolated=bool(s.owner_persona),
+                    linked_owner_only=owner_session.linked(s),
                     usage=remote.get("owner_usage"),
                     until_ms=(remote.get("owner_session") or {}).get("until_ms"),
                     monthly=remote.get("monthly_ai_budget"),
@@ -91,7 +92,7 @@ def run(
             )
         )
         return
-    if action == "stop" and s.owner_persona:
+    if action == "stop" and owner_session.personal(s):
         if remote.get("active") is not False:
             remote = witness.command("pause", operator=True)
         if remote.get("active") is not False:
@@ -134,7 +135,14 @@ def run(
         write_new(approvals / audience, f"{policy['id']}:{limit}")
         print("Registro da lista preparado. A sessão continua fechada.")
         return
-    if action == "window" and s.owner_persona and type(minutes) is int and 1 <= minutes <= 120:
+    if (
+        action == "window"
+        and owner_session.personal(s)
+        and type(minutes) is int
+        and 1 <= minutes <= 120
+    ):
+        if operator_replies and owner_session.linked(s):
+            raise ValueError()
         if operator_replies and remote.get("owner_replies_version") != 1:
             raise ValueError()
         now = (clock or VerifiedBudgetClock())()
@@ -153,12 +161,12 @@ def run(
         )
         proof = owner_session.Confirmation(
             audience_scope=audience,
-            persona=s.owner_persona,
+            persona=owner_session.target(s),
             price_reviewed_ms=now,
             owner_session=limits,
         )
         write_new(receipt, proof.model_dump_json(exclude_defaults=True))
-        print("Janela preparada. Abertura somente pelo painel.")
+        print("Janela preparada. Ativação privada ainda necessária.")
         return
     raise ValueError()
 

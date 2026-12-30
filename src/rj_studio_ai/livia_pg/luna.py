@@ -579,6 +579,7 @@ def run_turn(
     resolve_agenda=None,
     tools=None,
     free_channel=False,
+    channel_input_limit=32768,
 ):
     if free_channel and interpret.mode() != "contextual":
         raise GenerationFailure("contextual_required")
@@ -589,7 +590,9 @@ def run_turn(
         if free_channel:
             from . import free_reply
 
-            options.update(reply_protocol=free_reply, single_pass=True)
+            options.update(
+                reply_protocol=free_reply, single_pass=True, input_limit=channel_input_limit
+            )
         return converse(
             **options,
             company=company,

@@ -9,7 +9,7 @@ from uuid import uuid4
 from rj_studio_ai.livia_local.company_store import Settings
 
 from . import agenda, cluster, desk, gateway, identity, pilot, recovery, studio, ycloud
-from .owner_session import configured, personal, submissions
+from .owner_session import configured, linked, personal, submissions
 from .store import PgStore
 from .turn import migrate_private
 
@@ -443,6 +443,7 @@ def transfer(store, path, target, *, returning=False):
             or remote.get("purpose_version") != 1
             or remote.get("owner_version") != 1
             or not recovery.reconciled(store, remote, activating=True)
+            or linked(s)
             or (returning and not personal(s))
             or (not returning and not panel_matches(target, key))
             or (not personal(s) and target._db.info.dbname == store.pg.gate.store._db.info.dbname)

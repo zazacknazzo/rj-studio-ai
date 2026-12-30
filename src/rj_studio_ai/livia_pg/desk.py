@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from rj_studio_ai.knowledge_versions import canonical
 
-from . import agenda, agenda_chat, crm, crm_leads, inbox, memory, pilot, tasks
+from . import agenda, agenda_chat, crm, crm_leads, inbox, memory, owner_session, pilot, tasks
 
 
 def provision(db):
@@ -138,8 +138,6 @@ class ChannelDesk:
         return self.journal.paused or self.journal.manual_only
 
     def can_schedule(self, *, reviewed_message=None):
-        from . import owner_session
-
         budget = self.journal.monthly_budget_status()
         if not (self.own_agenda and not self.paused and self.store.active() and budget):
             return False
@@ -152,7 +150,10 @@ class ChannelDesk:
             key = call_key(logical_identity(reviewed_message.provider_message_id), "reaudit")
             return (
                 pilot.supervised(settings)
-                and not owner_session.personal(settings)
+                and (
+                    not owner_session.personal(settings)
+                    or (owner_session.linked(settings) and owner_session.can_submit(self.store))
+                )
                 and key in self.journal.credits
                 and self.journal.model_reservations.get(key, {}).get("revision") == self.revision
                 and (
@@ -214,7 +215,7 @@ class ChannelDesk:
             )
 
     def transfer(self, member, form, owners):
-        if getattr(self.store.settings, "owner_persona", None):
+        if owner_session.personal(self.store.settings):
             raise HTTPException(403)
         agenda.allowed(form.owner in owners and form.owner != member["email"])
         member = {key: member[key] for key in ("email", "role", "company")}
@@ -289,7 +290,7 @@ class ChannelDesk:
                             can_reply=data.get("can_reply", False),
                             reply_mode=data.get("reply_mode") or "blocked",
                             transferable=data.get("reply_mode") == "ready"
-                            and not getattr(self.store.settings, "owner_persona", None),
+                            and not owner_session.personal(self.store.settings),
                             resume_pending=data.get("resume_pending", False),
                             preparing_suggestion=data.get("preparing_suggestion", False),
                             recover=data.get("recover", False),

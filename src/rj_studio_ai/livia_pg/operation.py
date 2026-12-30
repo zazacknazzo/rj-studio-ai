@@ -8,7 +8,7 @@ from threading import Thread
 import uvicorn
 from fastapi import HTTPException
 
-from . import inbox, pilot, resumption
+from . import inbox, owner_session, pilot, resumption
 from .gateway import create_gateway
 from .recovery import manual_blocked
 
@@ -73,7 +73,7 @@ def overview(channel, *, include_messages=True):
             getattr(state.store.settings, "installation_id", None)
             and not pilot.supervised(state.store.settings)
         ),
-        suggestions_supported=not getattr(state.store.settings, "owner_persona", None)
+        suggestions_supported=not owner_session.personal(state.store.settings)
         and bool(
             getattr(state.store.settings, "installation_id", None)
             and (not pilot.supervised(state.store.settings) or "catalog" in profile)

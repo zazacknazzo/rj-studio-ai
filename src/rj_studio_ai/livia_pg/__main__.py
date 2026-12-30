@@ -16,7 +16,7 @@ def panel_folder(root, channels, owner):
         if len(paths) != 1:
             raise ValueError("Um único canal restrito é obrigatório.")
         s = gateway._settings(paths[0].parent)
-        if not owner_session.configured(s) or not gateway._valid(s):
+        if not s.owner_persona or not owner_session.configured(s) or not gateway._valid(s):
             raise ValueError("Configuração da sessão privada inválida.")
         if (root / "owner/owner-panel").read_text().strip() != paths[0].parent.name:
             raise ValueError("Ambiente fictício ausente.")

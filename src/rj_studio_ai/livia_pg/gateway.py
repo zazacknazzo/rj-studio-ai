@@ -40,6 +40,7 @@ class MigrationRequired(ValueError):
 
 
 class ChannelSettings(YCloudSettings):
+    linked_owner_only: bool = Field(default=False, strict=True)
     owner_persona: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     v2_manager: str | None = Field(default=None, pattern=r"^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$")
     v2_zone: str = "America/Sao_Paulo"

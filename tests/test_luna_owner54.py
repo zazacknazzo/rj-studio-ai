@@ -10,6 +10,7 @@ import pytest
 pytest.importorskip("psycopg")
 from fastapi.testclient import TestClient
 from test_luna_channel52 import ask
+from test_luna_team54 import sessions as staff_clients
 from test_pg_pilot import A, B, drain, post
 from test_pg_pilot import salon as pilot_salon
 
@@ -24,6 +25,7 @@ from rj_studio_ai.livia_pg import (
 )
 
 salon = pilot_salon
+clients = staff_clients
 pytestmark = [
     pytest.mark.skipif(
         os.getenv("LIVIA_PG_TEST") != "1" or os.getenv("LIVIA_WORKER_TEST") != "1",
@@ -605,3 +607,141 @@ def test_personal_chat_returns_only_for_new_messages(salon, tmp_path, monkeypatc
     assert chat()["reply_mode"] == "offline" and not chat()["action"]
     action(prior, "return", status=409)
     assert not lab.state.store.active() and chat()["manual"]
+
+
+def test_owner_window_on_linked_internal_agenda(salon, tmp_path, monkeypatch, clients):
+    """Same ledger, one sender, a new sealed staff surface and no owner persona."""
+    pytest.importorskip("pyotp")
+    from test_agenda_online54 import configuration
+    from test_agenda_pg import get
+    from test_luna87_channel import book, configure, request, turn
+    from test_luna_team54 import SERVICES, setup_book
+
+    from rj_studio_ai.livia_pg import gateway, linked_online
+
+    lab = salon
+    monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
+    channels = lab.config.parent.parent
+    approvals = lab.proof.parent
+    monkeypatch.setattr(owner_session, "APPROVALS", approvals)
+    request_file = lab.config.with_name("audience.next")
+    request_file.write_text(
+        json.dumps(
+            dict(
+                audience_epoch=1,
+                supervised_pilot=True,
+                general_inbound=False,
+                ycloud_participants=[A],
+            )
+        )
+    )
+    request_file.chmod(0o600)
+    candidate, raw = maintenance.prepare(lab.config)
+    maintenance.upgrade(lab.state.store)
+    revision = pilot.transition(lab.state.store, candidate)
+    release(lab)
+    raw.update(
+        v2_manager="ana@aurora.test",
+        v2_schedule="internal",
+        v2_reply="free",
+        linked_owner_only=True,
+        llm_input_token_budget=49152,
+    )
+    lab.config.write_text(json.dumps(raw))
+    lab.boot()
+    s = lab.state.store.settings
+    assert not s.owner_persona and gateway._valid(s)
+    for changes in (
+        dict(general_inbound=True),
+        dict(ycloud_participants=[A, B]),
+        dict(owner_persona="b" * 32),
+        dict(v2_reply="legacy"),
+        dict(recover_authorized=True),
+    ):
+        assert not gateway._valid(s.model_copy(update=changes))
+    owner_control.run("approve-list", channels, approvals, verified=True)
+
+    def permit(**kwargs):
+        owner_control.run(
+            "window",
+            channels,
+            approvals,
+            verified=True,
+            minutes=5,
+            calls=10,
+            sends=2,
+            microbrl=2500000,
+            clock=lambda: int(time() * 1000) - 1000,
+            **kwargs,
+        )
+
+    with pytest.raises(ValueError):
+        permit(operator_replies=True)
+    configure(lab)
+    from rj_studio_ai.livia_pg import studio
+
+    # A full catalogue must fit the explicitly configured input envelope,
+    # including the audit and the final response. Never drop evidence to fit.
+    profile = lab.state.store.pg.profile
+    doc = profile.edition.model_copy(deep=True)
+    for index in range(45):
+        doc.services.append(
+            doc.services[0].model_copy(
+                update=dict(
+                    id=f"test-{index}",
+                    name=f"Tratamento para cabelo de teste {index}",
+                )
+            )
+        )
+    profile.change(
+        "synthetic", studio.Change(action="publish", revision=profile.revision, document=doc)
+    )
+    company = lab.state.store.pg.desk.company
+    cfg = linked_online.LinkedConfig(
+        **dict(configuration().model_dump(), company=company.profile.name),
+        company_key=lab.config.parent.name,
+        installation_id=s.installation_id,
+    )
+    permit()
+    proof = approvals / (revision["digest"] + ".owner.json")
+    assert lab.ops.post("/ops/activate").status_code == 409
+    root = tmp_path / "staff_access"
+    connected = linked_online.staff(root, cfg, company, initialize=True)
+    try:
+        original = proof.read_bytes()
+        proof.write_text(json.dumps(dict(json.loads(original), persona="b" * 32)))
+        assert lab.ops.post("/ops/activate").status_code == 409
+        proof.write_bytes(original)
+        (root / "FREEZE").touch()
+        assert lab.ops.post("/ops/activate").status_code == 409
+        (root / "FREEZE").unlink()
+        assert lab.ops.post("/ops/activate").status_code == 200
+        assert post(lab, B, "outsider", "Oi") == 204
+        assert post(lab, A, "group", "Oi", groupId="synthetic") == 204
+        drain(lab, 1)
+        assert not lab.calls and not lab.sent
+        manager, desk, pro = clients
+        _, day, _ = setup_book(manager, desk, pro)
+        first = turn(
+            lab,
+            "search",
+            "Tem pé e mão amanhã às 14h? Pode ser mais tarde.",
+            dict(
+                agenda=request("slots", services=SERVICES, day=day, start="14:00", earliest="14:00")
+            ),
+            "Com a Sol tenho às 15h. Quer marcar?",
+        )["options"][0]
+        assert book(lab, first)["completed"] == "book"
+        assert len(get(desk)["visits"]) == 1
+        assert len(lab.sent) == 2
+        sizes = [len(json.dumps(w, ensure_ascii=False).encode()) + 1024 for w in lab.calls]
+        assert 32768 < max(sizes) <= s.llm_input_token_budget
+        assert lab.state.store.witness.command("status")["owner_usage"]["calls"] == 8
+        proof.unlink()
+        assert not owner_session.current(lab.state.store)
+        assert post(lab, A, "revoked", "Oi") == 204
+        drain(lab, 1)
+        assert len(lab.calls) == 8 and len(lab.sent) == 2
+        assert lab.ops.post("/ops/pause").status_code == 200
+    finally:
+        connected.state.close_access()

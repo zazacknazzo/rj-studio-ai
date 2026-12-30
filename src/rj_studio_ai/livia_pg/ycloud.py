@@ -449,6 +449,7 @@ def channel_turn(
         current=lambda: eligible(False),
         intake=intake,
         free_channel=free,
+        channel_input_limit=store.settings.llm_input_token_budget if free else 32768,
     )
     if token:
         result["care_snapshot"] = token

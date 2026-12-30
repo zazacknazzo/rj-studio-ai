@@ -3233,6 +3233,7 @@ def converse(
     tools,
     reply_protocol=None,
     single_pass=False,
+    input_limit=32768,
 ):
     start = monotonic()
     row = dict(
@@ -3428,13 +3429,13 @@ Confira a única opção entregue e o pedido atual, preservando condições,
 recuos e recusas. Não deduza autorização da tentativa interrompida.
 Use somente os campos necessários e deixe as listas sem fatos novos vazias.""",
                 )
-                if len(json.dumps(compact, ensure_ascii=False).encode()) + 1024 <= 32768:
+                if len(json.dumps(compact, ensure_ascii=False).encode()) + 1024 <= input_limit:
                     payload = compact
             return invoke(stage, payload)
 
     def ask(stage, name, model, prompt, data, turns=()):
         payload = prepare(stage, name, model, prompt, data, turns)
-        if len(json.dumps(payload, ensure_ascii=False).encode()) + 1024 > 32768:
+        if len(json.dumps(payload, ensure_ascii=False).encode()) + 1024 > input_limit:
             row["status"] = "context"
             raise GenerationFailure("context_limit")
         return read_plan(stage, payload) if stage == "generation" else invoke(stage, payload)
@@ -3497,7 +3498,7 @@ Use somente os campos necessários e deixe as listas sem fatos novos vazias.""",
             # Keep the two latest exchanges when they fit, even above the
             # soft target. Only the hard limit may separate them.
             protected = 1 + bool(unanswered)
-            if size + 1024 <= 32768 or (reply_protocol and len(groups) > protected + 1):
+            if size + 1024 <= input_limit or (reply_protocol and len(groups) > protected + 1):
                 protected += 1
             candidates = groups[:-protected]
             # Prefer removing an unpinned middle exchange before losing
@@ -3506,7 +3507,7 @@ Use somente os campos necessários e deixe as listas sem fatos novos vazias.""",
                 # Even above the hard cap, a short opening can fit alongside
                 # the recent decisions after large middle turns are removed.
                 middle = history[candidates[0][1] : candidates[-1][1]]
-                if size - len(encode(middle).encode()) + 1024 <= 32768:
+                if size - len(encode(middle).encode()) + 1024 <= input_limit:
                     candidates = [*candidates[1:], candidates[0]]
             removable = next(
                 ((a, b) for a, b in candidates if not keep.intersection(stamps[a:b])), None
@@ -3514,7 +3515,7 @@ Use somente os campos necessários e deixe as listas sem fatos novos vazias.""",
             # The history target leaves headroom for tools. Do not erase a
             # still-open exchange just to meet it. Each request is bounded
             # independently and the pre-write check still reserves receipt space.
-            if size + 1024 <= 32768 and (
+            if size + 1024 <= input_limit and (
                 removable is None or (opening is history[0] and removable[0] == 0)
             ):
                 break
@@ -3556,7 +3557,7 @@ A referência de nome não confere com a mensagem indicada. Releia sem presumir
 identidade nem autorização. Se a titular se apresentou antes, cite a mensagem
 exata dela em value_source e refs. Se não for seguro, não solicite reserva."""
                 )
-                if len(json.dumps(second, ensure_ascii=False).encode()) + 1024 > 32768:
+                if len(json.dumps(second, ensure_ascii=False).encode()) + 1024 > input_limit:
                     raise GenerationFailure("context_limit")
                 raw = read_plan("generation", second)
             if reply_protocol:
@@ -4311,7 +4312,7 @@ Deixe shown vazio. Não exponha a revisão.""",
                 if not selected and not reply_protocol:
                     # A reply dependent on the result still needs room for its receipt.
                     next_wire = wire("answer52", Answer, CONTINUE, dict(data, voice=voice), turns)
-                    if len(json.dumps(next_wire, ensure_ascii=False).encode()) + 6000 > 32768:
+                    if len(json.dumps(next_wire, ensure_ascii=False).encode()) + 6000 > input_limit:
                         raise GenerationFailure("context_limit")
                 if identity:
                     job._identity = (
@@ -4398,6 +4399,7 @@ Deixe shown vazio. Não exponha a revisão.""",
                     context.get("agenda"),
                     current,
                     single_pass=single_pass,
+                    input_limit=input_limit,
                 )
                 if outcome is None:
                     break

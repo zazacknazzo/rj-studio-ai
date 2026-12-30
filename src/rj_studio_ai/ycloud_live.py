@@ -835,7 +835,7 @@ def create_ycloud_app(
 
             store.pg.desk = ChannelDesk(store)
             store.pg.desk.initialize()
-            if owner_session.personal(s):
+            if getattr(s, "owner_persona", None):
                 from .livia_pg.owner_workspace import staff
 
                 staff(store)

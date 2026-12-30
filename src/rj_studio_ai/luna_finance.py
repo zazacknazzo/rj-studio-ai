@@ -66,7 +66,9 @@ def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
             or (eligible and not eligible(False))
         ):
             raise GenerationFailure("generation_authorization_changed")
-        if getattr(settings, "owner_persona", None):
+        if getattr(settings, "owner_persona", None) or getattr(
+            settings, "linked_owner_only", False
+        ):
             from .livia_pg.owner_session import permits_call
 
             if not permits_call(

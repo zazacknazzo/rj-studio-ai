@@ -147,6 +147,16 @@ manualmente. Planeje uma migração acompanhada para mudar a composição.
   A composição já seleciona a interpretação contextual. Verifique a lista
   e a revisão de público, a origem de preços e as permissões antes de abrir.
   Ausência do vínculo, base errada e modo pessoal impedem a entrada.
+- Para o [ensaio restrito ao titular](../decisions/0056-sessao-supervisionada-na-agenda.md),
+  usar `linked_owner_only=true`, sem `owner_persona`, na base de ensaio
+  da equipe. Conferir a lista unitária, o diário reconciliado, a autorização
+  externa e o limite mensal existente. Manter entrada geral, áudio, sugestões
+  e envio manual desabilitados. A lista aprovada não abre a janela.
+  Revisar o custo reservado por chamada quando ajustar `llm_input_token_budget`.
+  A janela exige autorização recente com limites de duração, chamadas, envios
+  e custo. A ativação privada depende da equipe vinculada fora de congelamento.
+  Ao terminar, revogar, pausar e confirmar o estado externo. Uma autorização
+  pessoal antiga não serve para a equipe. Não reaproveitar a base pessoal.
 - Em um destino preparado e ainda sem acesso, `./manage init-linked "$CONFIG"`
   cria somente a identidade da equipe em `linked/access`. Inicia congelado,
   com o canal em pausa. A inicialização do canal pode consultar a autoridade

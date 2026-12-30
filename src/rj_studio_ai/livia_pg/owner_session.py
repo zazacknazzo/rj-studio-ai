@@ -36,13 +36,56 @@ class Confirmation(BaseModel):
     owner_session: Limits
 
 
+def linked(s):
+    return getattr(s, "linked_owner_only", False) is True
+
+
 def personal(s):
-    return getattr(s, "owner_persona", None) is not None
+    """Either restricted surface must enforce the owner's one-shot grant."""
+    return linked(s) or getattr(s, "owner_persona", None) is not None
+
+
+def target(s):
+    # A private sandbox receipt must never open the team's installation.
+    if linked(s):
+        return "linked:" + s.installation_id + ":" + s.v2_manager
+    return s.owner_persona
+
+
+def workspace(store):
+    from . import desk
+    from .owner_workspace import sandbox
+
+    if not linked(store.settings):
+        return sandbox(store.pg)
+    pg = store.pg
+    live = pg.desk
+    return bool(
+        live
+        and live.store is store
+        and live.own_agenda
+        and desk.workspace(live.company) is live
+        and pg.gate.team_freeze is not None
+        and pg.gate.restricted
+        and not pg.gate.maintenance
+        and not pg.gate.plan["audio"]
+        and not pg.journal.owner_persona
+        and pg.permitted()
+    )
 
 
 def configured(s):
     return bool(
         personal(s)
+        and (
+            not linked(s)
+            or (
+                not s.owner_persona
+                and s.v2_reply == "free"
+                and s.installation_id
+                and not s.recover_authorized
+            )
+        )
         and s.supervised_pilot
         and s.general_inbound is False
         and s.audience_epoch > 0
@@ -94,8 +137,6 @@ class Window:
 
 
 def _active(store, window):
-    from .owner_workspace import sandbox
-
     j, s = store.journal, store.settings
     return bool(
         window
@@ -113,9 +154,9 @@ def _active(store, window):
         and configured(s)
         and pilot.valid(s)
         and pilot.approval(s, j.scope) == window.confirmation.audience_scope
-        and s.owner_persona == window.confirmation.persona
+        and target(s) == window.confirmation.persona
         and store.pg.binding == window.binding
-        and sandbox(store.pg)
+        and workspace(store)
         and sha256(s.ledger_owner.encode()).hexdigest() not in j.revoked
         and _proof(window.path) == window.confirmation
     )
@@ -249,8 +290,6 @@ def permits_call(store, purpose, bounds, *, reserve_turn=False):
 
 
 def activate(store, remote):
-    from .owner_workspace import sandbox
-
     j, s = store.journal, store.settings
     audience = pilot.approval(s, j.scope)
     path = APPROVALS / (audience + ".owner.json")
@@ -262,14 +301,15 @@ def activate(store, remote):
         pair = 2 * microbrl(reservation_cost(s.llm_input_token_budget, s.openai_max_output_tokens))
         if (
             not configured(s)
-            or not sandbox(store.pg)
+            or not workspace(store)
+            or (linked(s) and proof.owner_session.operator_replies)
             or not j.paused
             or j.manual_only
             or j.suggestions_enabled
             or j.continuity_enabled
             or sha256(s.ledger_owner.encode()).hexdigest() in j.revoked
             or proof.audience_scope != audience
-            or proof.persona != s.owner_persona
+            or proof.persona != target(s)
             or not 0 <= now - proof.price_reviewed_ms <= 15 * 60_000
             or not 0 < until - now <= 120 * 60_000
             or period(now) != period(until - 1)

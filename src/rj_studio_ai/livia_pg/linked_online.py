@@ -43,7 +43,9 @@ def binding(config, live):
         raise ValueError("Confira a empresa, o catálogo e o canal supervisionado.")
     return "\n".join(
         (
-            "linked-v2" if config.co_manager else "linked-v1",
+            "linked-owner-v1"
+            if settings.linked_owner_only
+            else ("linked-v2" if config.co_manager else "linked-v1"),
             config.company_key,
             config.installation_id,
             settings.v2_manager,
