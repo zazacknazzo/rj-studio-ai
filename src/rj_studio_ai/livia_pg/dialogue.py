@@ -3580,6 +3580,11 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                 if "message" in envelope or "shown" in envelope:
                     raise ValueError("unexpected_draft")
                 envelope.update(message="", shown=[])
+        subset = (
+            envelope.pop("commercial_subset", None)
+            if reply_protocol and isinstance(envelope, dict)
+            else None
+        )
         cancel_scope = envelope.pop("cancel_scope", None) if isinstance(envelope, dict) else None
         transfer_conflict = False
         if isinstance(envelope, dict) and _visit_reply(private) and "visit_reply" in envelope:
@@ -3972,6 +3977,7 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                     job,
                     message=message,
                     required=isinstance(tools, Calendar) and bool(write),
+                    subset=subset,
                 )
             vote, used = _check(
                 review_raw,

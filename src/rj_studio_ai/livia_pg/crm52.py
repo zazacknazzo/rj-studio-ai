@@ -877,6 +877,119 @@ def _changed_request(current, grouped, services):
     }
 
 
+def _offered_group(batch, row, events, proof, after):
+    """Remember only automatic opportunities born together in one displayed offer."""
+    prior = batch.prior.get("offered_group") or {}
+    job = (row.get("reading") or {}).get("agenda") or {}
+    if (
+        not job
+        and not row.get("quote")
+        and proof.get("kind") == "conversation"
+        and all(e.kind == "introduction" and e.subject == "self" for e in events)
+    ):
+        return prior
+    if (
+        job.get("op") != "slots"
+        or job.get("subject") != "self"
+        or job.get("visit")
+        or proof.get("kind") != "options"
+    ):
+        return
+    keys = set(job.get("services") or ())
+    if not keys or any(
+        e.subject != "self"
+        or e.condition is not None
+        or (
+            e.kind != "introduction"
+            and (e.kind not in {"query", "interest", "choose"} or e.service not in keys)
+        )
+        for e in events
+    ):
+        return
+    offers = [
+        opt["id"]
+        for opt in proof.get("options", ())
+        if opt.get("id") in (row.get("shown") or ())
+        and opt.get("action") == "book"
+        and opt.get("subject") == "self"
+        and opt.get("day") == job.get("day")
+        and [s.get("id") for s in opt.get("stages", ())] == job["services"]
+    ]
+    if not offers or not job.get("day"):
+        return
+    if len(keys) > 1 and keys.isdisjoint(batch.current) and keys <= after.keys():
+        return dict(day=job["day"], leads={k: after[k]["id"] for k in keys})
+    # A smaller proposal alone changes nothing. An unrelated search breaks the chain.
+    if (
+        prior.get("day") == job["day"]
+        and keys < prior["leads"].keys()
+        and not prior.get("selection")
+    ):
+        return dict(prior, offers=offers, selection=sorted(keys))
+
+
+def _replaced_at_booking(db, batch, row, events, proof, booked):
+    """A separate, agreed CRM decision can archive an unchosen part of this offer."""
+    excluded = row.get("commercial_subset")
+    if (
+        not isinstance(excluded, list)
+        or not excluded
+        or not all(isinstance(k, str) for k in excluded)
+    ):
+        return set()
+    group = batch.prior.get("offered_group") or {}
+    ids = group.get("leads", {})
+    job = (row.get("reading") or {}).get("agenda") or {}
+    omitted = set(excluded)
+    if not (
+        row.get("free_crm") is True
+        and job.get("op") == proof.get("completed") == "book"
+        and job.get("subject") == "self"
+        and proof.get("kind") == "receipt"
+        and (proof.get("saved") or {}).get("id")
+        and proof["saved"].get("version") == 1
+        and proof.get("offer") == job.get("offer") in group.get("offers", ())
+        and (proof.get("slot") or {}).get("day") == group.get("day")
+        and booked
+        and sorted(booked) == group.get("selection")
+        and booked == set(job.get("services") or ())
+        and omitted == ids.keys() - booked
+        and all(
+            e.subject == "self"
+            and e.condition is None
+            and (
+                e.kind == "introduction"
+                or (e.kind in {"choose", "query", "interest"} and e.service in booked)
+            )
+            for e in events
+        )
+        and not (set(batch.prior.get("blocked", ())) | set(batch.prior.get("hold", ())))
+        & (omitted | {"*"})
+        and _no_pending_contact(db, batch)
+    ):
+        return set()
+    # The Agenda has already linked its part. Prove the exact original IDs on
+    # both sides. Never consume a later inquiry, a manual edit or a callback.
+    linked = {
+        item["service"]: item
+        for (item,) in db.execute(
+            "SELECT body FROM crm_leads WHERE customer=? AND body->>'visit'=?",
+            (batch.customer, proof["saved"]["id"]),
+        )
+    }
+    for key, uid in ids.items():
+        item = (linked if key in booked else batch.current).get(key, {})
+        if not (
+            item.get("id") == uid
+            and item.get("automatic") is True
+            and item.get("stage") == "interest"
+            and item.get("version") == 1 + (key in booked)
+            and not (item.get("action") or item.get("due") or item.get("objection"))
+        ):
+            return set()
+    return omitted
+
+
 def _commercial(
     db,
     batch,
@@ -886,6 +999,7 @@ def _commercial(
     approved,
     contact,
     booked,
+    replaced_at_booking=(),
     review_returns=(),
     protective_withdrawal=False,
 ):
@@ -976,6 +1090,7 @@ def _commercial(
     superseded = _superseded_variants(current, grouped) if approved else set()
     if approved:
         superseded.update(_changed_request(current, grouped, services))
+        superseded.update(replaced_at_booking)
         # A postponement cannot grant a callback or attribute a basket price
         # objection to every service. Protect any real outstanding callback.
         for key, changes in grouped.items():
@@ -1902,6 +2017,11 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
             approved=approved,
             contact=contact,
             booked=booked,
+            replaced_at_booking=(
+                _replaced_at_booking(db, batch, row, events, proof, booked)
+                if contact and vote.get("suspend") is False and not review_returns
+                else ()
+            ),
             review_returns=review_returns,
             protective_withdrawal=complete
             and _protective_withdrawal(row, batch, events, vote, services),
@@ -1998,7 +2118,16 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         if row.get("field_updates"):
             row["field_customer"] = batch.customer
         memory._metric(db, "extract", start, failed=bool(outcome.get("preference_pending")))
-    crm_turn.finish(db, inbound, outcome)
+    after = crm_leads.active(db, batch.customer)
+    recorded = outcome
+    if (
+        contact
+        and row.get("free_crm")
+        and vote.get("suspend") is False
+        and (group := _offered_group(batch, row, events, proof, after))
+    ):
+        recorded = dict(outcome, offered_group=group)
+    crm_turn.finish(db, inbound, recorded)
     if require_callback:
         if not contact:
             raise _MissingCallback
@@ -2009,7 +2138,6 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
     row["care_snapshot"] = [batch.opaque, memory.fingerprint(db, batch.opaque)]
     # Keep diagnostics separate from consent. A quote only becomes effective
     # later, on the matching accepted delivery receipt.
-    after = crm_leads.active(db, batch.customer)
     row["crm"] = dict(
         outcome,
         changes=[

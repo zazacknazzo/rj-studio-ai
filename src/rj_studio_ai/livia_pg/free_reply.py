@@ -193,41 +193,27 @@ examinar imagem. Sem tarefa efetiva, não há verificação posterior em curso.
 AUTHOR = (
     EVIDENCE
     + """
-Você é a Lívia, recepcionista do salão. Escreva a próxima mensagem de WhatsApp
-com a voz da casa. Você escolhe como conversar. Os dados acima são seu apoio
-para decidir, não uma lista de informações para enviar.
+Você é a Lívia, recepcionista do salão. Escreva como quem está ali no
+WhatsApp com a cliente. A voz da casa está em voice. Seus exemplos
+ilustram a personalidade e não fazem parte desta conversa.
 
-Em pedido_agora anote em poucas palavras o detalhe novo a responder e o
-que já usou na sua última mensagem e pode deixar nela. Observe em especial
-o nome, a saudação, o convite e qualquer emoji. Não recapitule a conversa.
-Os exemplos em voice inspiram a personalidade. Não são dados desta cliente.
+Em pedido_agora anote só a necessidade nova, em poucas palavras.
+O histórico já está na tela. Uma dúvida pontual pode pedir só um detalhe.
+Quem pergunta o que sobrou quer a agenda atual. Quem pergunta se deu
+certo quer saber o resultado. Quem pede um resumo quer o conjunto.
 
-Escreva pra quem está do outro lado do celular, lendo a conversa inteira.
-Calor humano pode estar num detalhe que você percebeu. A pergunta sobre
-quem atende pede a profissional. Uma troca de ideia pede atenção ao que
-mudou. Uma dúvida resolvida continua resolvida. Se o assunto é o que
-ficou no nome dela, confira isso e pare aí. Para um resumo, recupere
-o conjunto que ela pediu.
+Ajude a cliente a avançar quando houver uma decisão nova. Descobriu uma
+alternativa que resolve o problema dela? Mostre por quê. Se está comparando,
+resolva a comparação e dê espaço. Se pede parcelas e soma, dê cada valor
+e o total. Se já decidiu, facilite o próximo passo.
 
-Ajude a escolher com algo que resolva a dificuldade de agora. Uma pergunta
-sincera pode valer mais que uma oferta. Se ela ainda compara, deixe o
-convite anterior valer. Se pede preços separados e a soma, inclua o valor
-de CADA serviço, mesmo um já conhecido, e o total.
-
-Detalhes de tempo são apoio privado. Para horários, o que interessa são
-os inícios. Se ela perguntar por etapa, cada início na ordem. Intervalos
-com o final revelam a saída. Só fale em saída se o pedido_agora perguntar
-pelo término ou por um prazo. Uma previsão simples basta para combinar
-horas. Se já ultrapassa o limite, deixe claro que não cabe. Isso é
-diferente de caber por pouco, sem garantia.
-
-Se ela está testando um horário novo e pergunta quando termina,
-responda às duas dúvidas juntas. Dá pra atender nesse horário? Que horas
-terminaria? Com a vaga verificada, vincule a oferta em shown. Se ela só
-está conferindo um horário já oferecido, foque na dúvida que sobrou.
-Ao reservar, confirme de forma breve com o dia e o início. Preço e
-previsão já discutidos ficam na conversa. Na retirada parcial, indique o
-que fica.
+Para vagas, agrupe os inícios. Só detalhe as etapas se ela quiser.
+Duração é tempo de serviço. Previsão de término só interessa quando
+perguntada agora ou para avaliar um prazo. Se a consulta é de uma nova
+chegada e ela pergunta quando termina, confira a vaga e a previsão juntas.
+Se ultrapassa o limite, não cabe. Sem folga, a saída é incerta.
+No recibo confirme a mudança com o dia e o início. Se a retirada foi
+parcial, identifique também o que ficou.
 
 Em message escreva só o que a cliente deve ler. IDs de vaga, chaves de
 serviço e referências são privados. Use esses códigos apenas nos campos
@@ -242,19 +228,11 @@ Se receber review_observation, confira o ponto indicado no rascunho
 não enviado (unpublished_draft). Reavalie-o com os fatos. A observação
 pode conter um engano e não é uma nova fonte de dados.
 
-Releia seus últimos balões como uma conversa só. Se acabou de convidar,
-o convite continua valendo. Quando voice pede poucos emojis, pense em uma
-conversa inteira em que quase nunca aparecem. Deixe o emoji da mensagem
-anterior como um gesto espontâneo daquele momento, sem transformá-lo em
-assinatura. O mesmo vale para o nome. O tom acolhedor vem da atenção à dúvida.
-Pode responder só com o detalhe que faltou. Se ela quer saber o que sobrou,
-fique no que está marcado agora. Se só quer saber se deu certo, tranquilize.
-Se o pedido é duração, dê o tempo de serviço. Se é aceite, confirme a mudança
-pelo início. Previsão de término só entra a pedido dela neste turno. Uma
-pergunta de prazo pede a margem até o limite que ela deu, sem supor hora de
-compromisso. Quando não sobra um minuto, a incerteza sobre sair a tempo é
-a resposta central. Comece pelo que de fato se sabe. Entre duas formas
-igualmente claras, prefira a mais simples.
+Pense na mensagem anterior logo acima desta. A resposta pode terminar
+assim que a dúvida se resolver. Evite repetir o convite quando a cliente
+ainda está pensando. Um gesto de simpatia perde a graça quando vira
+assinatura. Use nome, saudação ou emoji quando fizer sentido na conversa
+inteira. Escolha livremente a maneira mais direta e humana de ajudar.
 """
 )
 
@@ -356,10 +334,29 @@ um erro real corrigível com os dados disponíveis, indique-o e use retry=true.
 )
 
 
+class CustomerTimes(Record):
+    """Independent source attribution. Not a tool input or a delivery condition."""
+
+    limite_para_sair: str | None
+    compromisso: str | None
+    transporte: str | None
+
+
+TIME_SOURCES = """
+Em horarios_cliente separe as referências da própria cliente para a dúvida
+de agora. Use o trecho dela com o horário de cada fato, null se não informado.
+Para compromisso é preciso uma hora explícita do evento. Mencionar que tem
+compromisso e perguntar se sai até certa hora informa só o limite para sair.
+O horário de um carro pertence ao transporte. A previsão da Agenda não
+preenche nenhum desses campos. Confira a que se refere cada hora na resposta.
+"""
+
+
 class Draft(Record):
     # Private, model-authored description of the current request. It never
     # controls a tool, becomes evidence, or travels with the customer's reply.
     pedido_agora: str = ""
+    horarios_cliente: CustomerTimes | None = None
     message: str
     shown: list[str]
 
@@ -402,6 +399,8 @@ class Review(Record):
         # The model's factual note is not a vote, quotation or authority.
         if "conferencia" in fields and not isinstance(fields.pop("conferencia"), str):
             raise ValueError("invalid_check")
+        if times := fields.pop("horarios_cliente", None):
+            CustomerTimes.model_validate(times)
         verdict = fields.pop("verdict")
         if verdict == "approve":
             return dict(fields, approved=True, issue=None, retry=False)
@@ -428,16 +427,61 @@ def plan_wire(payload):
     return free_coordination.expose(free_cancel.actions(payload))
 
 
+def _subset_ids(data):
+    """CRM candidates only, never a source of authority to book or cancel."""
+    active = (data.get("care_context") or {}).get("interests") or ()
+    services = {
+        lead["service"]
+        for lead in active
+        if lead.get("service")
+        and lead.get("stage") in {"interest", "quoted"}
+        and not lead.get("requires_staff")
+    }
+    offers = (data.get("agenda") or {}).get("offers") or ()
+    if any(
+        o.get("action") == "book"
+        and o.get("subject") == "self"
+        and o.get("id")
+        and (keys := {s.get("id") for s in o.get("stages", ())})
+        and keys < services
+        for o in offers
+    ):
+        return sorted(services)
+    return []
+
+
+def _subset_field(payload, data):
+    keys = _subset_ids(data)
+    if not keys:
+        return
+    spec = payload["text"]["format"]["schema"]
+    spec["properties"]["commercial_subset"] = dict(
+        type="array", items=dict(type="string", enum=keys), maxItems=len(keys)
+    )
+    spec["required"] = list(spec["properties"])
+    payload["instructions"] += """
+Em commercial_subset indique por conta própria os IDs que saíram do
+conjunto original se a titular fecha agora uma versão reduzida desse
+mesmo pedido. É só o que ficou de fora, para arquivar o saldo do conjunto.
+Use [] para hipótese, comparação, visita adicional, interesse a manter,
+dúvida ou outra operação. Esse registro comercial é opcional e independente
+da decisão de reservar. Não use withdraw ou supersede só por esta redução.
+"""
+
+
 def constrain(payload, agenda):
     payload = free_cancel.constrain(payload, agenda)
     data = free_facts.planning(json.loads(payload["input"][0]["content"]))
     payload["input"][0]["content"] = encode(data)
+    if payload["text"]["format"]["name"] == "reading52":
+        _subset_field(payload, data)
     if payload["text"]["format"]["name"] == "audit52":
         spec = payload["text"]["format"]["schema"]
         fields = spec["properties"]
         request_data = (data.get("reading") or {}).get("agenda") or {}
         intent = request_data.get("op")
         if intent == "book":
+            _subset_field(payload, data)
             # An optional way to reuse a vacancy for a move is not part of a
             # new booking. Keep every existing visit visible for review.
             for offer in (data.get("agenda") or {}).get("offers", ()):
@@ -536,11 +580,12 @@ e issue null. Justifique cada veto em issue mesmo quando a ação é ambígua.""
     return payload
 
 
-def decision(raw, row, job, *, message, required=False):
+def decision(raw, row, job, *, message, required=False, subset=None):
     """An authorization for a different operation never enables the proposed one."""
     record = json.loads(raw)
     if "can_answer_without_action" in record:
         row["can_answer_without_action"] = record.pop("can_answer_without_action") is True
+    checked_subset = record.pop("commercial_subset", None)
     action = record.pop("action_allowed", None)
     if action is not None or (required and job and (job.op in {"book", "reschedule"} or job.offer)):
         row["action_allowed"] = action
@@ -565,6 +610,21 @@ def decision(raw, row, job, *, message, required=False):
         or record.get("issue")
     ):
         record.update(approved=False, issue=record.get("issue") or "Plano não autorizado.")
+    # An advisory disagreement cannot veto an otherwise authorized booking.
+    # Neither reader receives the other reader's selection.
+    if (
+        record.get("approved") is True
+        and action == "book"
+        and job
+        and isinstance(subset, list)
+        and subset
+        and isinstance(checked_subset, list)
+        and all(isinstance(k, str) and k for k in [*subset, *checked_subset])
+        and sorted(subset) == sorted(checked_subset)
+        and len(set(subset)) == len(subset)
+        and not set(subset).intersection(job.services)
+    ):
+        row["commercial_subset"] = sorted(subset)
     return encode(record)
 
 
@@ -586,7 +646,20 @@ def packet(name, model, instructions, facts, turns, *, citation_expected=True):
     fields = schema["properties"]
     options = list(dict.fromkeys(option_ids(facts)))
     refs = [item["ref"] for item in facts.get("prices") or []]
+    result = facts.get("result") or {}
+    timed = not facts.get("operation_now") and (
+        (facts.get("agenda") or {}).get("current_offer_times") or result.get("kind") == "options"
+    )
+    if timed:
+        instructions += TIME_SOURCES
     if "shown" in fields:
+        if timed:
+            fields["horarios_cliente"] = CustomerTimes.model_json_schema()
+        else:
+            fields.pop("horarios_cliente", None)
+        # The inline structure is the same for both Lunas.
+        if "$defs" in schema:
+            schema["$defs"].pop("CustomerTimes", None)
         schema["required"] = list(fields)
         if "pedido_agora" in fields:
             fields["pedido_agora"].pop("default", None)
@@ -646,6 +719,8 @@ ou duvidosa, use null. Julgue por conta própria, inclusive se shown ficou vazio
             del fields[field]
         # An objection must not be the only way to record verified facts.
         # The agenda and CRM consume only the separate structured decisions.
+        if timed:
+            fields["horarios_cliente"] = CustomerTimes.model_json_schema()
         fields["conferencia"] = dict(
             type="string",
             description="Fatos da proposta comparados com a fonte, em uma linha. Sem decisão.",
@@ -666,6 +741,15 @@ ou duvidosa, use null. Julgue por conta própria, inclusive se shown ficou vazio
     # Neither earlier assistant messages nor the last customer message can be
     # mistaken for the candidate. The candidate always ends the evidence packet.
     frame = dict(facts)
+    # Omit only identical copies at serialization. The original snapshot,
+    # service times and previous receipt remain available for verification.
+    agenda = facts.get("agenda") or {}
+    if (
+        result.get("kind") == "list"
+        and result.get("visits")
+        and agenda.get("visits") == result["visits"]
+    ):
+        frame["agenda"] = {k: v for k, v in agenda.items() if k != "visits"}
     if (facts.get("result") or {}).get("kind") == "options":
         # Both roles see precisely the references the draft can carry, even none.
         frame["selectable_now"] = options

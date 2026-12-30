@@ -1,5 +1,18 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D86 · Conjunto escolhido, prazos e conversa
+
+Atribuir os horários a saída, evento ou transporte é tarefa independente
+dos dois Lunas. As referências ficam privadas e não são usadas para controlar
+a mensagem. Na composição, só a necessidade nova orienta o campo pedido_agora.
+A ficha separa o fechamento de um subconjunto de uma recusa de contato.
+Só arquivar a parte substituída com duas decisões independentes e prova
+na mesma oferta e visita. Discordância comercial não autoriza nem impede
+a gravação. Sem filtro de fala. A D85 deixou imprecisões de prazo, repetições
+e um interesse solto. Verificar com `pytest -q tests/test_luna86*.py`,
+suíte PG descartável e a bateria completa na ordem D86 de US$ 3 no total.
+Sem WhatsApp, amostra independente, merge ou produção. Registro na central.
+
 ## D85f · Datas já na abertura e preço após a escolha
 
 A abertura recebia só 15 dias, o restante da conversa 36. A mesma referência
