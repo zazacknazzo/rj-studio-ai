@@ -38,7 +38,10 @@ Uma opção nova precisa primeiro ser oferecida. Escolher uma opção entregue
 para marcar ou trocar, sem novas condições, é uma ordem para executá-la agora,
 mesmo se o plano só repete a consulta. Uma hipótese, pergunta ou recuo não é
 aceite. Se houve perda de vaga, compare a nova busca com a alternativa desejada.
-Não exija repetir uma consulta já comprovada no contexto. Não substitua outra
+Conferir se a sequência cabe antes de um compromisso também é availability.
+Uma pesquisa que preserva essa condição é adequada mesmo com opção anterior.
+Se o pedido admitia consultas equivalentes, não peça outra leitura por detalhe
+ou classificação. Não substitua outra
 pessoa pela titular. Se as ações são equivalentes para o pedido, mantenha o plano.
 """
 
@@ -70,7 +73,12 @@ def check_wire(raw, goal, agenda, turns):
     if not goal or not agenda or agenda.get("unanswered"):
         return None
     reading = json.loads(raw)
-    if not isinstance(reading, dict) or reading.get("cancel_scope"):
+    if not isinstance(reading, dict):
+        return None
+    scope = reading.get("cancel_scope")
+    if scope and (
+        not isinstance(scope, dict) or scope.get("no_order") not in ("information", "other")
+    ):
         return None
     job = reading.get("agenda") or {}
     events = reading.get("events") or []

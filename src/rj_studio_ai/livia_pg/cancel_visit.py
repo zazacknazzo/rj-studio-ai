@@ -14,8 +14,9 @@ Sem ordem use no_order com information para dúvida sobre regra ou consequência
 unclear para ambiguidade, condição ou recuo, other para outro assunto ou citação.
 cancel_my_whole_visit_now retira uma visita inteira. Uma retirada parcial
 só é possível quando as demais etapas devem continuar nos horários atuais.
-Copie de customer só o alvo em locator. Separe trechos
-descontínuos por ; em ordem. visit é o ID em agenda.visits. Ser única não basta.
+Copie de customer só o alvo em locator. Mantenha os trechos em ordem.
+Se locator for texto, separe trechos descontínuos por ponto e vírgula.
+visit é o ID em agenda.visits. Ser única não basta.
 Use só coordenadas dadas pela titular, senão null. day é data AAAA-MM-DD,
 start é chegada HH:MM. Se citou só dia da semana, use weekday (segunda 1 a
 domingo 7), day=null. A visita já existe, não projete a próxima semana.
@@ -402,6 +403,14 @@ def _scope(record, free):
     """Decode a model-selected tool. Never choose the stage on a reader's behalf."""
     implicit = False
     if free and isinstance(record, dict):
+        parts = record.get("locator")
+        if isinstance(parts, list):
+            if not 1 <= len(parts) <= 16 or not all(
+                isinstance(p, str) and p.strip() and ";" not in p for p in parts
+            ):
+                raise ValueError("invalid_locator")
+            # Use the same ordered, non-overlapping literal proof as existing records.
+            record = dict(record, locator=";".join(parts))
         decision = record.get("decision")
         if isinstance(decision, str) and decision.startswith(STAGE_PREFIX):
             service = decision.removeprefix(STAGE_PREFIX)

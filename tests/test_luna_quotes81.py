@@ -96,3 +96,83 @@ def test_units_are_public_fixed_and_not_duplicated():
         assert list(free_quotes.estimates(prices, facts)) == [TOTAL, NAILS]
     multiple = dialogue.calculate([PAIR + ["s81"]], FACTS)
     assert len(free_quotes.estimates(multiple, FACTS)) == 1
+
+
+@pytest.mark.parametrize(
+    "text,excerpt",
+    [
+        ("Tenho manicure às 9h15", "manicure"),
+        ("Tem pedicure dia 13/01", "pedicure"),
+        ("Para corte feminino às 14h30", "Para corte feminino"),
+        ("Posso mover os dois serviços", "os dois serviços"),
+        ("Manicure por quarenta reais", "quarenta reais"),
+        ("O código é 40.", "40"),
+        ("São 40 minutos.", "40 minutos"),
+        ("Chegue às 10:40", "10:40"),
+        ("Dia 04/04/2040", "40"),
+        ("Na 40ª posição", "40ª"),
+        ("Custa R$ 400,00", "R$ 40"),
+        ("Custa R$ 40,01", "R$ 40"),
+        ("Custa R$ 40,001", "R$ 40,00"),
+        ("Custa R$ 40.000", "R$ 40"),
+        ("Custa R$ 40,00", "40"),
+        ("Custa R$ 40,00", "R$ 40"),
+        ("Custa R$ 40,00", "R$ 41,00"),
+        ("Custa 140 reais", "40 reais"),
+        ("Custa 1,40 reais", "40 reais"),
+        ("Custa R$ 380,00", "R$ 380,00"),
+    ],
+)
+def test_unproven_amount_never_changes_the_message_or_advances_the_card(text, excerpt):
+    row, _ = run(
+        PLAN | dict(groups=[PAIR], quote_subject="self"),
+        vote("customer"),
+        facts=FACTS,
+        repair=answer(text) | dict(quoted=[NAILS]),
+        again=OK | dict(quotes=[dict(ref=NAILS, excerpt=excerpt)], quote_subject="self"),
+    )
+    assert row["final"] == row["original"] == text
+    assert row["status"] == "approved" and not row.get("quote")
+
+
+@pytest.mark.parametrize(
+    "cents,excerpt",
+    [
+        (4000, "R$ 40"),
+        (4000, "R$40,00"),
+        (4000, "40 reais"),
+        (4000, "A manicure custa R$ 40,00."),
+        (100, "1 real"),
+        (4015, "R$ 40,15"),
+        (123459, "R$ 1.234,59"),
+        (123459, "R$ 1234,59"),
+        (123459, "R$\u00a01.234,59"),
+    ],
+)
+def test_exact_numeric_currency_receipt(cents, excerpt):
+    from rj_studio_ai.livia_pg.free_reply import Quotation
+
+    message = f"  {excerpt} 😊"
+    quote = Quotation(ref="price", excerpt=excerpt)
+    assert free_quotes.witnessed(message, quote, dict(total_cents=cents))
+    assert not free_quotes.witnessed(message, quote, dict(total_cents=cents + 1))
+
+
+def test_total_and_components_are_distinct_witnesses_even_in_one_message():
+    row, _ = combo(
+        [TOTAL, HAIR, NAILS],
+        [
+            dict(ref=TOTAL, excerpt="R$ 380,00"),
+            dict(ref=HAIR, excerpt="R$ 420,00"),
+            dict(ref=NAILS, excerpt="R$ 40,00"),
+        ],
+    )
+    assert row["final"] == TEXT and [item["total"] for item in row["quote"]] == [4000]
+
+
+def test_total_followed_by_a_breakdown_in_the_same_message():
+    from rj_studio_ai.livia_pg.free_reply import Quotation
+
+    text = "O combo fica R$ 420,00: R$ 380,00 pelas luzes e R$ 40,00 pela manicure."
+    quote = Quotation(ref=TOTAL, excerpt="O combo fica R$ 420,00")
+    assert free_quotes.witnessed(text, quote, dict(total_cents=42000))

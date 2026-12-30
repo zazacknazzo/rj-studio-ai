@@ -128,3 +128,12 @@ def test_skip_unanswered_and_large_context():
         free_coordination.check_wire(raw, goal, {"visits": [{}]}, [dict(content="a" * 33000)])
         is None
     )
+
+
+@pytest.mark.parametrize("reason", ["information", "other", "unclear"])
+def test_empty_cancel_scope_does_not_mask_an_ordinary_consultation(reason):
+    raw, goal = free_coordination.unpack(json.dumps(dict(LOOK, cancel_scope={"no_order": reason})))
+    check = free_coordination.check_wire(
+        raw, goal, {"visits": [{}]}, [dict(content="E no dia seguinte?")]
+    )
+    assert bool(check) == (reason != "unclear")

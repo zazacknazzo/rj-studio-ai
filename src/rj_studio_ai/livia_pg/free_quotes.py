@@ -1,5 +1,39 @@
 """Bind each independently cited reference to a single server calculation."""
 
+import re
+
+
+def witnessed(message, quotation, calculation):
+    """A missing accounting receipt skips CRM attribution, never delivery."""
+    excerpt = quotation.excerpt
+    if not excerpt.strip() or excerpt not in message:
+        return False
+    cents = calculation["total_cents"]
+    if "cents" in quotation.model_fields_set:
+        # Older reviews supplied a separate numeric witness. The live wire
+        # does not allow that field.
+        return quotation.cents == cents
+    if type(cents) is not int or cents < 0:
+        return False
+    whole, fraction = divmod(cents, 100)
+    numbers = {str(whole), f"{whole:,}".replace(",", ".")}
+    integer = "|".join(re.escape(form) for form in sorted(numbers))
+    decimal = f",{fraction:02}" if fraction else "(?:,00)?"
+    amount = f"(?:{integer}){decimal}"
+    currency = "real" if cents == 100 else "reais"
+    token = re.compile(
+        rf"(?<![\w.,:/+−-])(?:R\$[ \u00a0]*{amount}|{amount}[ \u00a0]+{currency})"
+        r"(?![\w%°]|[.,:/ \u00a0]\d)",
+        re.IGNORECASE,
+    )
+    # Verify the actual boundaries too: the excerpt itself could be a
+    # truncated prefix of a larger amount, or the end of a date or time.
+    for literal in re.finditer(re.escape(excerpt), message):
+        found = token.search(message, literal.start())
+        if found and found.end() <= literal.end():
+            return True
+    return False
+
 
 def _units(basket, facts):
     """Offer standalone references only for exact, public, additive catalog prices."""

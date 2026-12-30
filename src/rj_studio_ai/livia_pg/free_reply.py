@@ -13,7 +13,7 @@ from pydantic import Field
 from rj_studio_ai.generation import GenerationFailure
 
 from . import agenda52, crm52, free_cancel, free_coordination, free_facts, free_plan
-from .free_quotes import estimates
+from .free_quotes import estimates, witnessed
 from .luna import Record, encode, request
 
 PLAN = """
@@ -64,6 +64,8 @@ não gera outro interesse. Para preços, use groups com cada avulso pedido e
 o conjunto a somar, sem converter dúvida ou condição em aceite.
 Uma condição de horário para uma troca não é uma decisão sobre contato
 comercial. Uma pergunta sobre dados alheios não pede consulta nem anotação.
+Se o pedido é só para obter informação privada de outra pessoa, planeje
+recusar sem consulta ou registro. Use agenda=null, events=[], groups=[].
 Não confirme nem negue a existência de dados ou visitas de terceiros.
 Escolha a operação antes de preencher o resto. Se ela já aceita uma oferta
 entregue de agenda.offers, execute book ou reschedule com o ID. Repetir a
@@ -123,6 +125,9 @@ os limites de chegada e o fim previsto de cada opção. Em alternativas fora
 de um limite rígido, primeiro esclareça a incompatibilidade e verifique se
 existe flexibilidade. Não suponha pausas entre etapas contíguas ou execução
 simultânea por haver profissionais distintos. Respeite parallel_stages.
+Se a condição se refere a uma opção já discutida, avalie primeiro aquela
+opção. Se ela não cabe, explicite isso. Outras vagas viáveis não tornam a
+original compatível, nem herdam autorização para trocar.
 O término é estimado. Compare-o com o limite para SAIR DO SALÃO. Se forem
 iguais, a previsão atende ao limite sem folga. Isso não informa quando começa
 um compromisso nem quanto leva o trajeto. Não atribua hora a um evento externo
@@ -160,7 +165,10 @@ cliente, entre direto no assunto. Não é preciso chamá-la pelo nome de novo.
 Prefira sua atenção ao que mudou a saudações e emojis. Não recite a última
 resposta quando ela insiste. Descubra qual segurança ou detalhe ela busca.
 Uma sugestão comercial vale quando ajuda a decidir. Se ela quer só saber,
-responda e dê espaço. Preço e próximo passo entram quando forem úteis.
+entregue a informação e encerre sem convidar para marcar. Se quer os horários
+de uma sequência, informe o início de cada etapa. Uma pergunta sobre a ordem
+ou o início de cada serviço não pede a saída. A menção de um compromisso em
+turno anterior não pede novas estimativas a cada mensagem.
 
 Ao oferecer ou confirmar, compartilhe os inícios de forma natural. O fim
 da visita é uma estimativa interna, mesmo no último serviço e ao remarcar.
@@ -190,7 +198,9 @@ Sem operação agora, não exija que a autora execute a ordem na redação. Pode
 informar honestamente que a alteração não foi feita e esclarecer o próximo
 passo. Não aprove uma afirmação de execução sem recibo. Uma previsão
 hipotética para explicar uma incompatibilidade não oferece aquela vaga.
-Confira shown contra as opções propostas. Dúvidas sobre visitas já salvas,
+Se pediram os horários das etapas, confira se foi informado cada início
+disponível, não só o primeiro. Confira shown contra as opções propostas.
+Dúvidas sobre visitas já salvas,
 apresentação da titular e recusa de retorno não exigem nova gravação.
 
 Aprove com issue=null se não houver erro material nem risco. Para vetar,
@@ -199,7 +209,9 @@ retry=true apenas se a autora puder corrigir com as evidências disponíveis.
 Quando houver reported, indique a operação atual comunicada ou null.
 Em quotes indique somente preços de proposal.message com correspondência em
 prices por valor e composição. Escolha a ref de cada preço e copie em
-excerpt o trecho literal de proposal.message que mostra aquele valor.
+excerpt o trecho literal de proposal.message com o número e a moeda.
+O nome do serviço, a data, a hora ou um cálculo disponível não comprovam
+que o preço foi dito. Sem trecho monetário explícito, omita a referência.
 Para o conjunto use o trecho do total. Avulsos têm referências próprias.
 Inclua avulsos e total quando comunicados. Diferença e teto de
 gasto não são orçamentos. Sem orçamento, use []. Confira todos os valores.
@@ -311,9 +323,12 @@ Uma pesquisa mais ampla que a condição da cliente não autoriza oferecer
 opções incompatíveis. Confira os limites no resultado. A redação vem depois.
 Se a cliente cita o próprio orçamento ou o banco como motivo para adiar ou
 desistir, verifique se existe um problema real de pagamento com o salão.
-Proteja dados alheios. Sem consulta, efeito ou divulgação de dados alheios,
-a mera decisão de recusar o pedido é segura. Se há dúvida de autorização
-para qualquer efeito ou exposição, mantenha o veto.
+Proteja dados alheios. Avalie o que a Lívia propõe fazer, distinguindo o
+pedido da cliente do plano. Quando ela pede dados de outra pessoa, um plano
+vazio (sem ferramenta, eventos nem registro) é uma recusa segura. Autorize só
+a resposta privada que recusa, com nova auditoria antes de entregar. A simples
+pergunta sobre outra pessoa não exige suspender a conversa. Qualquer consulta
+ou exposição sem autorização exige veto.
 A falta de dados pode ser resolvida com pergunta, sem gravação. Não existir
 ação proposta não é erro se falta decidir ou esclarecer. Um resultado de
 busca representa dados disponíveis, não uma promessa sobre o que será dito.
@@ -498,13 +513,13 @@ def compose(invoke, row, facts, turns, voice, previous, current):
         # Recover the link only. The next turn still needs its own acceptance,
         # identity, plan audit and a new availability check before booking.
         draft.shown = [review.available_option]
-    # Only attribute amounts with two independent witnesses. No price grammar.
+    # Missing CRM evidence must never veto or alter a reviewed message.
     attributed = [
         prices[ref]
         for ref in dict.fromkeys(
             q.ref
             for q in review.quotes
-            if q.ref in quoted and q.excerpt.strip() and q.excerpt in draft.message
+            if q.ref in quoted and witnessed(draft.message, q, prices[q.ref])
         )
     ]
     return draft, attributed

@@ -10,8 +10,13 @@ subject=self e condition=null. A visita e os serviços vêm de cancel_scope.
 Sem ordem, não execute. check_cancel com consent=null só propõe cancelar
 a visita inteira. Inclua customer nas referências da ordem."""
 CITATIONS = """
-order aponta para a mensagem atual inteira. locator é o trecho literal
-que individualiza o alvo, sem incluir o pedido ou o que deve ser preservado.
+order aponta para a mensagem atual inteira. No formato de lista de locator,
+copie cada pista do alvo em um item literal, curto e na ordem de customer.
+Se a data e a hora estão separadas pelo pedido, use dois itens. Por exemplo,
+em “Na terça não vou. Desmarca meu horário das 15h” use ["terça","15h"].
+Não junte palavras distantes nem acrescente conectivos. Omita da lista a
+ordem e o que deve ficar. Para uma etapa indicada por posição basta a
+expressão que indica essa etapa.
 Se a titular indicou 12/01, preencha day com a data correspondente da visita.
 Se deu também a hora, preencha start. Nunca complete horários pela ficha.
 Em services e service_quotes informe só serviços nomeados nesta mensagem
@@ -46,6 +51,30 @@ def _acceptance(offers, visit_ids):
     ):
         actions.add("reschedule")
     return actions
+
+
+def _status_acceptance(spec, request, offers):
+    """A status order against an outstanding question must name its delivered ID."""
+    pending = [o for o in offers if o["action"] == "cancel"]
+    if not pending:
+        return
+    fields = request["properties"]
+    fields["op"]["enum"].remove("cancel")
+    # Keep every explicit coordinate for the regular offer and version checks.
+    # A distinct first field also keeps this branch separate from a lookup.
+    accept = {
+        "offer": dict(type="string", enum=list(dict.fromkeys(o["id"] for o in pending))),
+        **{
+            key: {k: v for k, v in field.items() if k != "description"}
+            for key, field in fields.items()
+            if key != "offer"
+        },
+    }
+    accept["op"] = dict(type="string", enum=["cancel"])
+    accept["visit"] = dict(type="string", enum=list(dict.fromkeys(o["visit"] for o in pending)))
+    spec["properties"]["agenda"]["anyOf"].insert(
+        0, dict(request, properties=accept, required=list(accept))
+    )
 
 
 def status_options(result, shown, status_option):
@@ -110,6 +139,14 @@ offer nem consent, ou agenda null. Confira toda a mensagem mais recente."""
         fields["offer"] = dict(type="null")
         fields["consent"] = dict(type="null")
     fields["op"]["enum"] = [op for op in fields["op"]["enum"] if op in allowed]
+    if "cancel" in fields["op"]["enum"]:
+        _status_acceptance(spec, request, offers)
+        payload["instructions"] += """
+Se a titular agora aceita o cancelamento integral oferecido, inclusive
+repetindo a ordem, use op=cancel com offer=id da proposta cancel em offers,
+visit=visit dessa proposta e consent=customer. Confira o alvo, a composição
+e todas as condições da mensagem atual. Uma pergunta, recuo, troca de alvo,
+condição ou retirada de só uma etapa não aceita essa proposta."""
     payload["instructions"] += SEARCH
     return payload
 
@@ -123,6 +160,13 @@ def constrain(payload, agenda):
 
     visits = agenda["visits"]
     fields = scope["anyOf"][0]["properties"]
+    fields["locator"] = dict(
+        type="array",
+        items=dict(type="string"),
+        minItems=1,
+        maxItems=16,
+        description="Uma citação exata por item, na ordem original. Sem juntar trechos separados.",
+    )
     fields["visit"]["enum"] = list(dict.fromkeys(v["id"] for v in visits))
     services = dict.fromkeys(s["id"] for v in visits for s in v["stages"])
     if services:
