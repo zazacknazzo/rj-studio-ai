@@ -192,3 +192,73 @@ def test_combined_server_boots_paused_and_serves_only_the_signed_ingress(
         assert private.get("/ready", headers=operator).json()["paused"]
         private.close()
     assert len(salon.sent) == 1
+
+
+def test_two_equal_managers_have_independent_logins_and_a_sealed_roster(
+    salon, sessions, offer, fresh, mailbox
+):
+    from test_agenda_pg import post
+
+    company = salon.state.store.pg.desk.company
+    key = salon.state.store.pg.desk.company_key
+    primary = salon.state.store.settings.v2_manager
+    other = "co-manager@agenda.test"
+    cfg = linked_online.LinkedConfig(
+        **dict(configuration().model_dump(), company=company.profile.name),
+        company_key=key,
+        installation_id=salon.state.store.settings.installation_id,
+        co_manager=other,
+    )
+    root = fresh("dual")
+    for bad in (primary, cfg.admin, "admin@livia.local", "invalid"):
+        with pytest.raises(ValueError):
+            linked_online.staff(
+                root, cfg.model_copy(update={"co_manager": bad}), company, initialize=True
+            )
+    assert not root.exists()
+    app = linked_online.staff(root, cfg, company, initialize=True)
+    with TestClient(app, base_url=ORIGIN, headers=HEADERS) as c:
+        _, _, admin = start(c, mailbox)
+        users = {}
+        roster = c.get("/api/admin").json()["companies"][0]["managers"]
+        assert roster == [primary, other]
+        for email in [*roster, "colleague@agenda.test"]:
+            c.headers["Authorization"] = "Bearer " + admin
+            data = dict(email=email, company=key, role="operator", active=True)
+            if email in roster:
+                assert c.post("/api/admin/user", json=dict(data, role="reader")).status_code == 403
+            assert c.post("/api/admin/user", json=data).json()["invited"]
+            _, _, users[email] = enrolled(c, email, mailbox[email][0])
+            assert get(c)["manager"] == (email in roster)
+        for email in roster:
+            c.headers["Authorization"] = "Bearer " + users[email]
+            assert get(c)["accounts"] == [{"email": "colleague@agenda.test", "role": "operator"}]
+            assert c.get("/api/crm").status_code == 200
+            assert c.get("/api/admin").status_code == 403
+            for target in roster:
+                post(c, "grant", 403, email=target, rights=[])
+            post(
+                c,
+                "staff",
+                name="Test " + str(roster.index(email)),
+                days=[2],
+                start=480,
+                end=1140,
+                skills=[dict(service="s25", minutes=45)],
+            )
+        c.headers["Authorization"] = "Bearer " + admin
+        row = next(r for r in c.get("/api/admin").json()["users"] if r["email"] == other)
+        c.post(
+            "/api/admin/user",
+            json=dict(
+                email=other, role="operator", company=key, active=False, revision=row["revision"]
+            ),
+        ).raise_for_status()
+        c.headers["Authorization"] = "Bearer " + users[other]
+        assert c.get("/api/agenda").status_code == 401
+        c.headers["Authorization"] = "Bearer " + users[primary]
+        assert get(c)["manager"]
+    with TestClient(linked_online.staff(root, cfg, company), base_url=ORIGIN, headers=HEADERS) as c:
+        assert c.get("/health").status_code == 200
+    with pytest.raises(ValueError, match="Identidade"):
+        linked_online.staff(root, cfg.model_copy(update={"co_manager": None}), company)

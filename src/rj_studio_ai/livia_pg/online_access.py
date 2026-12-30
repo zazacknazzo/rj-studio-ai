@@ -274,7 +274,7 @@ class OnlineIdentity(identity.Identity):
             self._admin(request, db)
         if (
             self.desk_binding
-            and self.manager(form.company) == form.email
+            and form.email in (self.manager(form.company), self.config.co_manager)
             and form.role != "operator"
         ):
             raise HTTPException(403, "Convide a gerência como Operação.")
@@ -296,6 +296,9 @@ class OnlineIdentity(identity.Identity):
                 r["email"]
                 for r in db.execute("SELECT email FROM accounts WHERE last_step IS NOT NULL")
             }
+        if self.desk_binding and self.config.co_manager:
+            for company in result["companies"]:
+                company["managers"] = [company["manager"], self.config.co_manager]
         for user in result["users"]:
             user["verified"] = user["email"] in verified
         return dict(result, online=True, **({"linked": True} if self.desk_binding else {}))

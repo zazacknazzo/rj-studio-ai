@@ -1,5 +1,35 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## Gerência compartilhada da equipe vinculada
+
+O titular reservou a branch `codex/rj-gerencia-dupla` de
+`zazacknazzo/rj-studio-ai` para esta alteração. Base conferida em origin
+`0e9488747b16105daf2ed5da549dd472fc49cb36`. Consultar o SHA publicado com
+`git ls-remote origin refs/heads/codex/rj-gerencia-dupla` antes de retomar.
+
+A Agenda integrada aceita a segunda conta opcional de gerência no vínculo
+privado de uma nova instalação. As duas contas são individuais e têm os
+mesmos poderes. A administração permanece separada. A versão anterior do
+vínculo continua válida sem o novo campo. Mudança na dupla exige migração.
+Ver [operação](../operations/infra87.md). Sem credenciais ou dados pessoais
+no repositório. A mudança não ativa o atendimento nem substitui a agenda oficial.
+
+Em contêineres descartáveis Linux, com PostgreSQL e Worker local, passaram
+os três testes de `tests/test_luna87_online.py`, inclusive a revogação de uma
+sessão sem afetar a outra, as duas escritas de gerência, a recusa de promoção
+por permissão de coluna e a divergência do vínculo após reinício. O painel
+de administração com respostas simuladas preparou cada convite em larguras
+de 390 e 1280 px. No ensaio mais amplo, o contêiner de testes não incluía
+o simulador de correio e o cliente de cópia do PostgreSQL. Após incluir a
+caixa fictícia, o ensaio TLS passou. A recuperação lógica requer `pg_dump`.
+
+Para repetir após conferir a revisão, use o cluster descartável e o Worker
+local da D88 com `LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_COMPOSE=0
+.venv/bin/python -m pytest -ra tests/test_luna87_online.py`. Verifique o
+pacote Linux antes de instalar. Permanecem pendentes a implantação integrada,
+o correio autenticado, a conferência dos agendamentos futuros e os aceites
+de operação. A autorização de teste restrito não abrange clientes.
+
 ## D88c · Sinalização do canal e retomada segura
 
 Sobre 6d64ce9. O estado privado considera a entrada geral do piloto.

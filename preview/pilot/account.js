@@ -292,16 +292,25 @@ export function admin() {
     const suspended = (company) => data.online && data.users.some(
       (user) => user.email === managers.get(company) && !user.active,
     );
-    const fixed = data.linked && data.companies[0]?.manager;
-    const manager = fixed && data.users.find((u) => u.email === fixed);
+    const site = data.companies[0];
+    const fixed = data.linked ? (site.managers || [site.manager]) : [];
+    const account = (email) => data.users.find((u) => u.email === email && u.company === site.key);
+    const missing = fixed.find((email) => !account(email));
     const setup = data.linked
-      ? !manager?.active || manager.role !== "operator" || !manager.verified
+      ? fixed.some((email) => {
+          const u = account(email);
+          return !u?.active || u.role !== "operator" || !u.verified;
+        })
       : data.online && data.companies.some((c) => !c.manager || suspended(c.key));
     function guidance() {
       if (!data.linked) return setup
         ? "Convide quem vai gerenciar a agenda com a permissão de Operação. Após o primeiro acesso, atualize a lista e defina a gerência."
         : "Convide cada pessoa pelo e-mail individual. A gerência libera o acesso às agendas.";
-      const name = `<strong>${safe(fixed)}</strong>`;
+      return fixed.map(managerGuidance).join(" ");
+    }
+    function managerGuidance(email) {
+      const manager = account(email);
+      const name = `<strong>${safe(email)}</strong>`;
       if (!manager) return `Convide ${name} para gerenciar a agenda. Confira o e-mail antes de enviar.`;
       if (!manager.active) return `A gerência de ${name} está suspensa. Para trocar a pessoa responsável, fale com o suporte.`;
       if (manager.role !== "operator") return `Para liberar a gerência de ${name}, edite a conta e selecione Operação.`;
@@ -329,7 +338,7 @@ export function admin() {
             : 'Antes de criar usuários, <a href="#empresas">cadastre uma empresa</a>.'
           : "A pausa e o limite desta tela valem apenas para as simulações. O atendimento pelo WhatsApp é gerenciado em Conexões."
       }</p>
-      ${fixed && !manager ? '<button type="button" class="ag-link" data-invite-manager>Preparar convite da gerência</button>' : ""}
+      ${missing ? '<button type="button" class="ag-link" data-invite-manager>Preparar convite da gerência</button>' : ""}
       ${setup ? guideButton() : ""}
       <div class="section-title"><h2>${rows.length} ${rows.length === 1 ? (people ? "conta" : "empresa") : people ? "contas" : "empresas"}</h2>
         <button data-action="refresh">Atualizar</button></div>
@@ -356,7 +365,7 @@ export function admin() {
               const detail = people
                 ? item.role === "admin"
                   ? "Administrador da plataforma"
-                  : `${item.role === "reader" ? "Somente leitura" : managers.get(item.company) === item.email ? "Gerência da agenda" : "Operação"} · ${safe(names.get(item.company))}`
+                  : `${item.role === "reader" ? "Somente leitura" : (fixed.includes(item.email) || managers.get(item.company) === item.email) ? "Gerência da agenda" : "Operação"} · ${safe(names.get(item.company))}`
                 : unavailable
                   ? "Atualize a lista para consultar o uso."
                   : `${item.used} de ${item.limit} ${item.limit === 1 ? "tentativa" : "tentativas"}${item.summary ? " · Com resumo" : ""}`;
@@ -376,7 +385,7 @@ export function admin() {
       </div><p role="alert" class="error"></p>`;
     main.querySelector('[data-action="refresh"]').onclick = () => refresh(true);
     main.querySelector('[data-action$="-new"]').onclick = () => edit(people);
-    main.querySelector("[data-invite-manager]")?.addEventListener("click", () => edit(true, null, fixed));
+    main.querySelector("[data-invite-manager]")?.addEventListener("click", () => edit(true, null, missing));
     main.querySelectorAll("[data-manager]").forEach((button) => {
       button.onclick = () => {
         const { email, company } = rows[button.dataset.manager];
@@ -411,7 +420,10 @@ export function admin() {
       };
     });
     main.querySelectorAll("[data-edit]").forEach((button) => {
-      button.onclick = () => edit(people, rows[button.dataset.edit]);
+      button.onclick = () => {
+        const item = rows[button.dataset.edit];
+        edit(people, item, fixed.includes(item.email) ? item.email : null);
+      };
     });
   }
 

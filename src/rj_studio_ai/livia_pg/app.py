@@ -301,6 +301,10 @@ def create_app(
             freeze = root / "FREEZE"
             if gate.team_freeze is not None and gate.team_freeze != freeze:
                 raise ValueError("Use uma única instalação de equipe por canal.")
+            # Only attach privileges after OnlineIdentity verifies the installation seal.
+            linked.team_managers = tuple(
+                email for email in (manager(linked.company_key), online.co_manager) if email
+            )
             gate.team_freeze = freeze
         pumps[linked.company_key] = SimpleNamespace(store=linked.company)
         companies = []

@@ -115,7 +115,18 @@ confere o pacote, os arquivos privados, o relógio, a configuração da equipe
 e a composição antes de instalar. Ele não solicita certificado nem envia
 convites ou mensagens. No arquivo privado, além dos campos da Agenda online,
 preencha `company_key` e `installation_id` da instalação designada.
-O e-mail da administração deve ser diferente do da gerência do canal.
+Para duas pessoas com iguais poderes de gerência, inclua `co_manager` no
+arquivo privado da equipe antes de criar a instalação vinculada. O outro
+endereço continua em `v2_manager` no canal. Ambos devem ser distintos entre
+si e da administração. A ordem só identifica a origem dos endereços.
+Convide cada pessoa como Operação, com caixa postal e autenticador próprios.
+A administração pode suspender uma conta sem suspender a outra. A gerência
+não pode conceder nem retirar os poderes da outra via permissões de coluna.
+
+O vínculo de acesso inclui os dois endereços. Em instalações anteriores sem
+`co_manager`, o vínculo original é preservado. Incluir, remover ou trocar
+uma pessoa depois da inicialização invalida a abertura. Não altere o selo
+manualmente. Planeje uma migração acompanhada para mudar a composição.
 
 - O painel responde em `DOMAIN` e a entrada em `hooks.DOMAIN`, apenas por
   POST em `/webhooks/ycloud`. Sem encaminhar caminhos de operação ou credenciais.

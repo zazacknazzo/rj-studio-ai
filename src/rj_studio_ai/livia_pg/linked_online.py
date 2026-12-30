@@ -11,6 +11,7 @@ from .online_access import Config
 
 
 class LinkedConfig(Config):
+    co_manager: identity.Email | None = None
     company_key: str = Field(pattern=r"^[a-f0-9]{32}$")
     installation_id: str = Field(pattern=r"^[a-f0-9]{32}$")
 
@@ -26,6 +27,13 @@ def binding(config, live):
         and config.installation_id == settings.installation_id
         and settings.v2_manager not in (config.admin, identity.ADMIN)
         and identity.Mail(email=settings.v2_manager).email == settings.v2_manager
+        and (
+            config.co_manager is None
+            or (
+                config.co_manager not in (settings.v2_manager, config.admin, identity.ADMIN)
+                and identity.Mail(email=config.co_manager).email == config.co_manager
+            )
+        )
         and settings.v2_reply == "free"
         and gateway._valid(settings)
         and "catalog" in live.profile.snapshot()
@@ -35,10 +43,11 @@ def binding(config, live):
         raise ValueError("Confira a empresa, o catálogo e o canal supervisionado.")
     return "\n".join(
         (
-            "linked-v1",
+            "linked-v2" if config.co_manager else "linked-v1",
             config.company_key,
             config.installation_id,
             settings.v2_manager,
+            *((config.co_manager,) if config.co_manager else ()),
             live.store.journal.scope,
             live.store.pg.db.info.dbname,
             live.company._db.info.dbname,

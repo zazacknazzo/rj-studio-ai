@@ -70,25 +70,32 @@ def bound(store, member):
     return store.channel == "simulation-" + member["company"]
 
 
+def _managers(store, primary):
+    managers = getattr(store, "team_managers", (primary,))
+    allowed(managers and managers[0] == primary)
+    return managers
+
+
 def restricted(store, member):
     """A calendar grant never implies permission to see the company inbox."""
     if member["role"] != "operator":
         return True
     with store._connect() as db:
-        return not db.execute(
-            """SELECT 1 FROM agenda_control WHERE manager=?
-               UNION ALL SELECT 1 FROM agenda_records WHERE kind='grants'
-                 AND id=? AND body->'reception'='true'::jsonb""",
-            (member["email"], member["email"]),
+        row = db.execute(
+            """SELECT manager, EXISTS(
+                   SELECT 1 FROM agenda_records WHERE kind='grants'
+                   AND id=? AND body->'reception'='true'::jsonb
+               ) FROM agenda_control""",
+            (member["email"],),
         ).fetchone()
+        return not row or (member["email"] not in _managers(store, row[0]) and not row[1])
 
 
 def manager_access(store, member):
     with store._connect() as db:
-        return member["role"] == "operator" and bool(
-            db.execute(
-                "SELECT 1 FROM agenda_control WHERE manager=?", (member["email"],)
-            ).fetchone()
+        row = db.execute("SELECT manager FROM agenda_control").fetchone()
+        return bool(
+            row and member["role"] == "operator" and member["email"] in _managers(store, row[0])
         )
 
 
@@ -139,7 +146,8 @@ class Book:
             allowed(bound(store, member))
         self.actor = "Lívia" if self.ai else member["email"]
         self.writable = self.ai or member["role"] == "operator"
-        self.manager = self.writable and self.actor == self.owner
+        self.managers = _managers(store, self.owner)
+        self.manager = self.writable and self.actor in self.managers
         grant = self.state["grants"].get(self.actor, {})
         self.home = grant.get("home")
         self.rights = {r["staff"]: r for r in grant.get("rights", [])}
@@ -313,7 +321,7 @@ class Book:
         return {"version": self.pairs_version}
 
     def grant(self, f):
-        allowed(self.manager and f.email != self.owner)
+        allowed(self.manager and f.email not in self.managers)
         version = edited(self.state["grants"].get(f.email), f.version)
         seen = set()
         for r in f.rights:
@@ -799,12 +807,15 @@ def execute(store, member, payload, *, ai=False):
 
 
 def install(app, access, accounts):
-    def members(member, db):
-        return db.execute(
+    def members(store, member, db):
+        rows = db.execute(
             "SELECT email,role FROM accounts WHERE company=%s AND email<>%s "
             "AND active ORDER BY email FOR SHARE",
             (member["company"], member["email"]),
         ).fetchall()
+
+        protected = getattr(store, "team_managers", ())
+        return [row for row in rows if row["email"] not in protected]
 
     @app.get("/api/agenda")
     def read_agenda(request: Request):
@@ -812,7 +823,7 @@ def install(app, access, accounts):
             data = snapshot(store, member)
             if data["manager"]:
                 with accounts._connect() as db:
-                    data["accounts"] = members(member, db)
+                    data["accounts"] = members(store, member, db)
             if not getattr(store, "manual_only", False):
                 return data
             # Recompute the exact authorized representation before honoring a poll.
@@ -834,7 +845,7 @@ def install(app, access, accounts):
             if not manager_access(store, member):
                 return execute(store, member, payload)
             with accounts._connect() as db:
-                directory = members(member, db)
+                directory = members(store, member, db)
                 if payload.get("op") == "grant":
                     allowed(
                         any(
