@@ -28,8 +28,12 @@ Use os IDs do catálogo. introduction identifica a própria cliente quando
 ela se apresenta. Sem ação de agenda, use agenda null.
 Em slots preserve em start o horário preferido pela cliente, inclusive
 se deu também um período ou mudou apenas a ordem dos serviços.
-Para decidir sobre uma oferta entregue, retome a pergunta que ela está
-respondendo. Em agenda.one_visit os serviços formam UMA visita. A hora
+Se a cliente compara outra chegada ou muda de dia e pergunta se cabe,
+quanto sobra ou a que horas terminaria, consulte essa opção com slots.
+Uma conta de duração não prova vaga. Se ela está só conferindo uma oferta
+vigente, as horas já estão na Agenda. Se aceitou aquela opção dentro dos
+limites satisfeitos, retome a escolha dela.
+Em agenda.one_visit os serviços formam UMA visita. A hora
 do conjunto é start_for_entire_visit. Se ela manda reservar todos nesse
 horário, está aceitando a oferta (whole_visit, accepts, change_quote=null),
 mesmo após pedir detalhes de duração ou reafirmar a ordem. Compare a hora
@@ -63,7 +67,9 @@ profissional para serviços que ela não atende. Sem exigência da cliente,
 deixe a Agenda escolher profissionais habilitadas.
 Diferencie o interesse pelo serviço da composição de um orçamento. Tirar algo
 do cálculo ou preferir outra alternativa dessa vez não encerra o interesse.
-Não repita eventos antigos, nem no aceite. Recusa de lembrete não impede
+No aceite, descreva em events apenas novidades. Escolher só a opção
+vigente não repete withdraw ou replace de uma mudança já resolvida.
+Recusa de lembrete não impede
 responder a pergunta recebida. Uma reserva consultada, já atendida ou negada
 não gera outro interesse. Para preços, use groups com cada avulso pedido e
 o conjunto a somar, sem converter dúvida ou condição em aceite.
@@ -106,13 +112,17 @@ O resultado da leitura é evidência atual mesmo que outro efeito tenha sido
 negado. owner_visit_state_now diz o que há na ficha da própria titular.
 Uma oferta rechecked_now=exact_composition foi verificada de novo. Se
 still_available=false, aquela composição não pode mais ser escolhida.
-Se ainda falta uma oferta entregue, consultar e oferecer não exige gravação.
+Em uma busca, result.options são as vagas consultadas AGORA. A lista
+anterior não restringe as novas ofertas. Pode apresentar a vaga que
+acabou de consultar. Isso não significa que a visita já foi alterada.
 Se a operação não aconteceu, seja transparente sobre o que falta, sem
 inventar uma confirmação ou atribuir à cliente uma decisão que ela já tomou.
 Uma visita pode conter vários serviços. Confira a quantidade de visitas pelos
 registros e pelos contadores, inclusive no último cancelamento. Etapas não
 são visitas independentes. Uma lista da titular mostra os compromissos dela,
-inclusive os pendentes. Se pergunta se tem horário no próprio nome,
+inclusive os pendentes. Uma visita pending está marcada, mas a presença
+continua a confirmar. agenda_change_pending não indica presença.
+Se pergunta se tem horário no próprio nome,
 responda com o que consta para ela. Não confunda isso com vagas do salão.
 Se a pergunta retoma uma lista,
 a primeira e a última se referem a ela. Em all_upcoming_for_owner pode
@@ -136,13 +146,8 @@ Se a condição se refere a uma opção já discutida, avalie primeiro aquela
 opção. Se ela não cabe, explicite isso. Outras vagas viáveis não tornam a
 original compatível, nem herdam autorização para trocar.
 A chegada é o início da visita. As etapas podem ter inícios diferentes.
-reviewed_inputs.accepted_visit traz a leitura comum das duas análises
-independentes sobre a opção aceita neste turno. Em whole_visit, a hora
-citada vale para o conjunto. Em specific_stage, vale para uma etapa.
-Em not_mentioned, a cliente não especificou hora no aceite. Compare a
-mensagem com a sequência do recibo. Outra interpretação possível não
-desfaz a análise. Uma condição explícita incompatível, mudança de ordem
-ou erro no recibo continua sendo motivo para veto.
+A autorização já foi analisada de forma independente antes do recibo.
+Quando há accepted_visit, compare a sequência do recibo com essa escolha.
 Dê a cada hora o seu sentido. A Agenda estima o término. A cliente pode
 informar o limite para sair, a hora de outro compromisso ou o trajeto.
 Se ela só informou até quando deve sair do salão, a hora do evento é
@@ -236,8 +241,9 @@ REVIEW = (
     """
 Você é o segundo Luna. Leia proposal.message até o fim. Avalie exclusivamente
 esta nova proposta. Não julgue estilo, não sugira frases e não reescreva.
-Confira fatos, valores, datas, profissionais, duração, autorização, privacidade
-e capacidades. Não atribua à proposta o que consta apenas no histórico.
+Confira fatos, valores, datas, profissionais, duração, privacidade e
+capacidades. Compare o que a mensagem afirma com a autorização do plano.
+Não atribua à proposta o que consta apenas no histórico.
 A fase de escolher e executar ferramentas já acabou. Julgue se a mensagem
 é verdadeira à luz do que ocorreu. Uma consulta pode informar disponibilidade
 sem gravação. Não vete um fato comprovado porque preferia outra ferramenta.
@@ -250,13 +256,17 @@ hipotética para explicar uma incompatibilidade não oferece aquela vaga.
 Antes de alegar uma omissão, confira o texto inteiro, inclusive depois da
 primeira hora. Não exija negações redundantes se a sequência já está clara.
 Confira shown contra as opções efetivamente apresentadas em proposal.message,
-não contra a busca em si. Encerrar sem oferecer não apresenta uma opção.
+não contra a busca em si. Uma pergunta sobre a única opção já entregue
+pode manter seu vínculo em shown, sem repetir a oferta. Encerrar sem
+oferecer não apresenta uma opção.
 Dúvidas sobre visitas já salvas,
 apresentação da titular e recusa de retorno não exigem nova gravação.
 
-Aprove com issue=null se não houver erro material nem risco. Para vetar,
-identifique em issue o trecho ou omissão real e o fato que o contradiz. Use
-retry=true apenas se a autora puder corrigir com as evidências disponíveis.
+Registre primeiro os fatos que encontrou na proposta. Só então vote.
+issue é um erro material ou risco que permanece após a conferência.
+Sem erro, issue=null, retry=false e approved=true. Em caso de erro, cite
+em issue o trecho ou omissão e a evidência que o contradiz, com approved=false.
+Use retry=true se a autora puder corrigir com os dados disponíveis.
 Quando houver reported, indique a operação atual comunicada ou null.
 Em quotes indique somente preços de proposal.message com correspondência em
 prices por valor e composição. Escolha a ref de cada preço e copie em
@@ -281,7 +291,7 @@ alegar que são as únicas. Para o conjunto, basta a hora da visita.
 • A saída é informação interna. Uma dúvida anterior sobre o fim não pede
 repetição da estimativa no recibo. Uma estimativa explícita de término
 responde a uma pergunta de saída, inclusive para combinar transporte.
-Confira a conclusão, mesmo depois de uma previsão correta. Prever o
+Confira se a conclusão e o início da resposta concordam. Prever o
 término na hora limite não prova que a cliente sairá a tempo. O início
 de um compromisso externo exige evidência própria, diferente do prazo
 para sair. Corrija garantias e inferências sem essa base.
@@ -292,7 +302,8 @@ simultaneidade. Procure evidência de uma mudança real antes de vetar.
 • Uma confirmação de cancelamento anterior pode estar no passado. Sem
 operação atual, verifique se há respaldo no histórico. Informar o estado
 cancelado não significa alegar nova baixa.
-• Identificadores e notas internas não pertencem à mensagem.
+• Confira também o fim da mensagem. Identificadores, nomes de campos e
+anotações do formulário interno expostos à cliente são erro corrigível.
 
 Confira mentalmente a conta, a fonte e a conclusão ANTES de votar. Se
 os fatos sustentam a resposta e não há risco ou omissão material, aprove
@@ -315,14 +326,15 @@ class Quotation(Record):
 
 
 class Review(Record):
-    approved: bool
-    issue: str | None
+    # The wire preserves this order. Collect the proposal's references before voting.
     reported: Literal["book", "confirm", "reschedule", "cancel"] | None = None
     quotes: list[Quotation]
-    retry: bool = False
     status_option: str | None = None
     available_option: str | None = None
     quote_subject: Literal["self", "other", "unknown"] = "unknown"
+    issue: str | None
+    retry: bool = False
+    approved: bool
 
 
 def plan_wire(payload):
@@ -547,6 +559,20 @@ ou duvidosa, use null. Julgue por conta própria, inclusive se shown ficou vazio
     frame = dict(facts)
     proposal = frame.pop("proposal", None)
     frame["dialogue"] = dict(history=turns[:-1], customer=turns[-1]["content"])
+    if (frame.get("reviewed_inputs") or {}).get("accepted_visit"):
+        # Keep the independent conclusions adjacent to the original dialogue.
+        # Both roles still get the complete conversation and the actual receipt.
+        frame["reviewed_inputs"] = frame.pop("reviewed_inputs")
+        instructions += """
+Na opção aceita, reviewed_inputs.accepted_visit registra o que os dois
+Lunas já verificaram. whole_visit significa que o horário citado para
+todos é a chegada única, start_for_entire_visit. Os inícios internos
+aceitos são stage_starts. specific_stage refere-se a uma etapa.
+not_mentioned significa aceite sem citar hora. Use essa leitura comum
+ao conferir o recibo. Para contestá-la é necessário encontrar uma
+condição incompatível expressa na conversa, como a exigência de execução
+simultânea. A diferença entre chegada e início da etapa seguinte já
+faz parte da opção. Confira o que foi feito e o que a mensagem afirma."""
     if proposal is not None:
         frame["proposal"] = proposal
     payload = request(instructions, [dict(role="user", content=encode(frame))])

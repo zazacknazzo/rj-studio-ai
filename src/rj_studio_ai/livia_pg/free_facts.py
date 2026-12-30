@@ -331,5 +331,10 @@ def present(facts, previous):
         for field in fields:
             for slot in source.get(field, ()):
                 _itinerary(slot, agenda)
+    if result.get("kind") == "options" and agenda.get("offers"):
+        # A just-fetched alternative can be shown even if absent from the old list.
+        # Keep historical evidence without labelling it as the current offer.
+        agenda.pop("current_offer_times", None)
+        agenda["offers_scope"] = "before_lookup"
     agenda.pop("visit_stage_ends", None)
     return data

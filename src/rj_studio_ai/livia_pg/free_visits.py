@@ -3,6 +3,9 @@
 
 def _summary(visits):
     info = {"visit_count": len(visits)}
+    pending = [v["id"] for v in visits if v.get("status") == "pending" and v.get("id")]
+    if pending:
+        info["awaiting_attendance_confirmation"] = pending
     if any(len(v.get("stages") or ()) > 1 for v in visits):
         info["visits"] = [
             dict(v, service_count=len(v["stages"])) if v.get("stages") else v for v in visits

@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 import pytest
+from test_luna_facts77 import lookup
 from test_luna_free73 import OK, PLAN
 from test_luna_free73 import protocol as free_protocol
 from test_luna_free79 import YES
@@ -10,7 +11,7 @@ from test_luna_identity54 import action
 from test_luna_review52 import ACCEPTED_VISIT, answer, data, run, vote
 from test_luna_two_visits67 import ACCEPT, Desk
 
-from rj_studio_ai.livia_pg import free_plan
+from rj_studio_ai.livia_pg import free_facts, free_plan
 
 protocol = free_protocol
 
@@ -46,6 +47,11 @@ def test_acceptance_is_shared_only_after_an_independent_vote(veto):
         )
     )
     assert data(calls["reaudit"]) == dict(author, proposal=answer(original))
+    assert list(author)[-2:] == ["dialogue", "reviewed_inputs"]
+    schema = calls["reaudit"]["text"]["format"]["schema"]
+    assert list(schema["properties"]) == schema["required"]
+    assert schema["required"][-3:] == ["issue", "retry", "approved"]
+    assert "reported" in schema["required"][:-3]
     assert row["final"] == (None if veto else original)
 
 
@@ -108,3 +114,30 @@ def test_no_consensus_without_two_readings_and_the_matching_receipt(transfer, pa
         obj = obj[key]
     obj[field] = value
     assert not free_plan.reviewed_inputs(transfer)
+
+
+def test_the_new_result_and_prior_options_have_separate_scopes():
+    facts = lookup("15:00")
+    prior = lookup("10:00")["result"]["options"]
+    facts["agenda"].update(offers=prior, last_shown=[prior[0]["id"]])
+    original = deepcopy(facts)
+    frame = free_facts.present(facts, None)
+    assert frame["result"]["options"][0]["arrival"] == "15:00"
+    assert frame["agenda"]["offers"][0]["arrival"] == "10:00"
+    assert "current_offer_times" not in frame["agenda"]
+    assert frame["agenda"]["offers_scope"] == "before_lookup"
+    assert original == facts
+
+
+def test_pending_attendance_is_not_a_pending_write():
+    visits = [dict(id="a", status="pending"), dict(id="b", status="confirmed")]
+    facts = dict(
+        agenda=dict(visits=visits, identity=dict(source="linked_customer")),
+        result=dict(kind="list", visits=visits),
+    )
+    before = deepcopy(facts)
+    for view in (free_facts.planning(facts), free_facts.present(facts, None)):
+        for source in ("agenda", "result"):
+            assert view[source]["awaiting_attendance_confirmation"] == ["a"]
+    assert free_facts.present(facts, None)["operation_now"] is None
+    assert facts == before
