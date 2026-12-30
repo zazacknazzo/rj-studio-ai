@@ -1,5 +1,7 @@
 # Próximos passos · PR #59 · produção suspensa pela D37
 
+> **[D76 · Agenda e auditoria de fala livre](auditoria-d76-54.md).** 29/12. [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em rascunho, revisão `c4ff0b9`. A gravação depende da resposta aprovada. Na versão final, 445 conversas, 99 turnos sem entrega em 1.843, 358 operações gravadas e 0 sem aviso. Permanecem reconfirmações, erros de informação e de ficha. No total das três versões, 9.444 chamadas medidas e US$ 4,995886745. Sem liberação, envio ao WhatsApp ou produção. Salon Soft segue oficial.
+
 > **[D75 · Auditoria de confiabilidade](auditoria-d75-54.md).** 29/12. [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em rascunho, revisão `a16c266`. 708 conversas avaliáveis e 351 turnos sem entrega em 2.543. Oito mudanças na Agenda ficaram sem aviso. 34 cancelamentos não localizaram uma visita identificada. 9.894 tentativas e US$ 4,995497840 medidos no envelope próprio. Não liberar. Sem correção, envio, integração à principal ou produção. Salon Soft continua oficial.
 
 > **[D74 · Fala livre, Agenda e ficha](fala-livre-d74-54.md).** 29/12. [PR #66](https://github.com/zazacknazzo/rj-studio-ai/pull/66) em rascunho, revisão `a16c266`. R75 com três bloqueios de cotação. R76 e R77 com 20/20 entregas cada, sete reservas e um cancelamento por rodada. A redação permaneceu livre, com repetições entre conversas. Desenvolvimento encerrado em 2.230, principal em 2.335. Sem homologação independente da revisão, WhatsApp, merge ou produção. Salon Soft oficial.
