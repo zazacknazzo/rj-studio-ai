@@ -52,6 +52,8 @@ aceite. Uma vaga em unavailable_offers já foi conferida e perdida.
 Procurar alternativas para esse mesmo pedido é uma consulta apropriada.
 Conferir se a sequência cabe antes de um compromisso também é availability.
 Uma pesquisa que preserva essa condição é adequada mesmo com opção anterior.
+agenda.offers contém somente opções disponíveis já conferidas de novo.
+Conferir uma delas sem mudar a composição dispensa nova pesquisa.
 Uma oferta vigente já comprova os horários e duração. Não é obrigatório
 refazer a busca para conferir se aquela opção atende a um limite de saída.
 Se o pedido admitia consultas equivalentes, não peça outra leitura por detalhe

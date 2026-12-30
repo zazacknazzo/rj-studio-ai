@@ -1,5 +1,16 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D85e · O que a cliente pediu e o que o orçamento permite
+
+Uma cotação para a própria titular já não cria uma oportunidade sem
+decisão comercial na leitura livre. Uma substituição sem par fora dos
+serviços escolhidos não pode executar e sai do plano antes da revisão
+da reserva. A leitura original fica no diário. Recusas e condições continuam
+visíveis, sem contornar o voto. A oferta que a Agenda manteve disponível
+ganha evidência de reconferência também no caso positivo. Os dois Lunas
+continuam responsáveis pelo texto. Usar test_luna85*, testes de integração e
+o saldo da ordem D85 em jornadas fictícias. Sem WhatsApp nem produção.
+
 ## D85d · Conferência antes do voto
 
 Em D85c, houve 489 respostas em 507 turnos e 94 alterações com recibo.

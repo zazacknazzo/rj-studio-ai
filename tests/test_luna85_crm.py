@@ -5,7 +5,10 @@ from types import SimpleNamespace
 import pytest
 
 pytest.importorskip("psycopg")
-from test_luna_crm77 import BODY, SERVICES, batch, event
+from test_crm52 import box as inbox
+from test_crm52 import change
+from test_crm52 import crm_company as company
+from test_luna_crm77 import BODY, PG, SERVICES, batch, event
 from test_luna_decisions54 import event as proposal
 from test_luna_free73 import OK, PLAN
 from test_luna_free73 import protocol as free_protocol
@@ -14,6 +17,8 @@ from test_luna_review52 import answer, run, vote
 from rj_studio_ai.livia_pg import crm52, crm_leads, crm_turn, dialogue
 
 protocol = free_protocol
+box = inbox
+crm_company = company
 
 
 def store(previous=None, *, task=False):
@@ -228,3 +233,53 @@ def test_rate_limited_read_is_not_a_callback_decision():
     assert not neutral("slots", "callback")
     assert not neutral("slots", "query", authorized=False)
     assert not neutral("book", "query")
+
+
+def test_free_price_comparison_does_not_invent_commercial_authority():
+    row = dict(free_crm=True, quoted_for="self", reply_review=dict(approved=True))
+    assert not crm52._needs_quote_query(row, [], "nail")
+    assert not crm52._needs_quote_query(row, [event("introduction")], "nail")
+    assert not crm52._needs_quote_query(row, [event("query", "hair")], "nail")
+    assert crm52._needs_quote_query(row, [event("interest", "nail", condition="agenda")], "nail")
+    assert crm52._needs_quote_query(dict(row, free_crm=False), [], "nail")
+
+
+@pytest.mark.parametrize("companion", ["choose", "replace", "refuse", "callback"])
+def test_only_an_orphaned_substitution_is_inert_before_booking_review(companion):
+    from rj_studio_ai.livia_pg import free_plan
+
+    job = SimpleNamespace(op="book", offer="choice", services=["hair"], subject="self")
+    old = event("supersede", "nail")
+    other = event(companion, "hair")
+    original = [old, other]
+    retained = free_plan.current_events(original, job, {})
+    assert retained == (original if companion == "replace" else [other])
+    assert len(original) == 2
+
+
+@pytest.mark.parametrize(
+    "override", [dict(service="hair"), dict(condition="x"), dict(subject="other")]
+)
+def test_supersession_under_conditions_or_same_service_still_reaches_review(override):
+    from rj_studio_ai.livia_pg import free_plan
+
+    job = SimpleNamespace(op="book", offer="choice", services=["hair"], subject="self")
+    original = [event("supersede", "nail").model_copy(update=override)]
+    assert free_plan.current_events(original, job, {}) == original
+
+
+@PG
+@pytest.mark.parametrize("inquiry", [True, False])
+def test_real_card_only_creates_the_requested_interest_from_a_comparison(box, inquiry):
+    requested = [change("query", "cut")] if inquiry else []
+    row = box.receive("Quero comparar o preço dos dois.", *requested)
+    row.update(
+        free_crm=True,
+        quoted_for="self",
+        quote=[dict(items=[dict(service="cut"), dict(service="nail")])],
+        reply_review=dict(approved=True, quote_subject="self"),
+    )
+    box.apply()
+    expected = ["cut"] if inquiry else []
+    assert row["quote_subjects"] == expected and sorted(box.active()) == expected
+    assert not box.callbacks()

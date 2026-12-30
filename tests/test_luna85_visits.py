@@ -83,3 +83,18 @@ def test_before_image_cannot_become_a_list_read(kind):
     for projection in both(facts):
         assert "owner_schedule" not in projection["agenda"]
         assert "owner_schedule" not in projection["result"]
+
+
+@pytest.mark.parametrize("action", ["book", "reschedule", "cancel", "confirm"])
+def test_recheck_is_scoped_to_delivered_slots_before_a_new_operation(action):
+    from rj_studio_ai.livia_pg import free_visits
+
+    option = dict(id="choice", action=action, stages=[dict(at="10:00")], day="2031-01-08")
+    facts = dict(agenda=dict(offers=[option]))
+    for frame in both(facts):
+        live = frame["agenda"]["offers"][0]
+        assert bool(live.get("still_available")) == (action in ("book", "reschedule"))
+        assert live["id"] == option["id"]
+    assert "still_available" not in option
+    for override in (dict(effects_denied=True), dict(result=dict(kind="list", visits=[]))):
+        assert "still_available" not in free_visits.project(facts | override)["agenda"]["offers"][0]

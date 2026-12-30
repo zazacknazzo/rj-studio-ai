@@ -121,14 +121,17 @@ Teto do conjunto não é objection por item. Sugestão não é decisão.""" + _C
 
 GUIDE = """events registra decisões atuais por pessoa e assunto. [] é normal.
 Use null onde não couber. service é ID ou variante. condition é impedimento pendente.
-Consulta pessoal direta de preço é self em events e quote_subject mesmo sem nome.
-Respeite terceiros e dúvidas reais de titularidade. query indica consulta comercial.
+quote_subject identifica de quem são os valores. groups calcula preços.
+Só events registra a decisão comercial. Um orçamento pessoal pede query
+para cada serviço de interesse próprio, mesmo sem nome. É o que abre a oportunidade.
+Respeite terceiros e dúvidas reais de titularidade.
 Conferir a agenda ou manter a reserva não cria interesse. Nova demanda, mesmo
 de serviço já marcado, usa interest ou choose.
 Na substituição explícita da demanda atual, supersede no ID anterior e
 replace no novo ID. Isso substitui o orçamento, sem recusar contatos.
-query abre uma oportunidade. Para uma simulação ou diferença de preços
-sem intenção de contratar, use groups, sem eventos para os itens comparados.
+Uma troca explícita de itens do orçamento exige o par supersede e replace,
+mesmo se a cliente também pediu uma conta. Para uma hipótese ou diferença
+de preços apenas, use groups sem eventos para os itens comparados.
 Conferir valores de visita existente também não abre oportunidade.
 Uma condição já resolvida não fica em condition. Se a cliente desiste
 porque só queria um formato já descartado pelo salão, avalie a desistência
@@ -1686,7 +1689,9 @@ def _needs_quote_query(row, events, key):
     ):
         return False
     if not related:
-        return True
+        # In the free protocol the plan already has a separate CRM decision.
+        # A price reference alone proves neither interest nor a new customer lead.
+        return row.get("free_crm") is not True
     # Keep the original conditional events. A separate price query cannot
     # authorize a booking or callback. Delivery still gates the quoted stage.
     return (row.get("reply_review") or {}).get("approved") is True and all(
@@ -1763,8 +1768,8 @@ def _reconcile(store, db, inbound, row, *, require_callback=False):
         and row.get("quote")
         and (row.get("quoted_for") == "self" or _reviewed_owner_price(row, events, batch))
     ):
-        # The author scopes the comparison once. Do not require another list of
-        # the same items in CRM events. Only actually communicated groups count.
+        # Only communicated prices qualify. The free protocol additionally
+        # requires a service-specific event in the independently reviewed plan.
         keys = dict.fromkeys(p["service"] for g in row["quote"] for p in g["items"])
         if all(
             e.subject == "self"

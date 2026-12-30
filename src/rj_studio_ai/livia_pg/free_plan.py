@@ -200,9 +200,26 @@ def inconsistent_acceptance(raw):
 
 
 def current_events(events, job, care):
-    """Ignore only a redundant closure outside the booking. Retain the full journal."""
+    """Keep the booking and its independent review separate from inert CRM proposals."""
     if job.op != "book" or job.subject != "self" or not job.offer or not job.services:
         return events
+    # A supersession without a replacement cannot execute in _changed_request.
+    # Remove only that inert proposal, before review. Never infer its partner,
+    # delete a lead, or discard conditions, withdrawals or contact decisions.
+    if not any(e.kind == "replace" for e in events):
+        families = {s.partition(":")[0] for s in job.services}
+        events = [
+            e
+            for e in events
+            if not (
+                e.kind == "supersede"
+                and e.subject == "self"
+                and e.service
+                and e.service.partition(":")[0] not in families
+                and e.condition is None
+                and not (e.when or e.value or e.field)
+            )
+        ]
     if not all(
         e.subject == "self"
         and e.kind in {"withdraw", "choose", "query", "interest"}

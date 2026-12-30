@@ -71,7 +71,8 @@ profissional para serviços que ela não atende. Sem exigência da cliente,
 deixe a Agenda escolher profissionais habilitadas.
 Separe a escolha atual do interesse comercial. Só trocou o cálculo?
 Atualize groups. Substituiu explicitamente o pedido? Registre a mudança
-uma vez nos dois serviços. No aceite considere só fatos novos. Para uma
+uma vez nos dois serviços, supersede no antigo, replace no novo. Se apenas
+fechou uma das opções, concentre-se nessa reserva. No aceite considere só fatos novos. Para uma
 decisão adiada sobre o orçamento use defer no conjunto, mesmo que vá
 procurar o salão por conta própria. Se o motivo é preço, preserve-o em
 value. Dispensa de contato continua sendo refuse.
@@ -109,8 +110,9 @@ conferência não refaz a operação nem exige repetir o recibo.
 lookup_now registra leitura feita neste turno. operation_now é só gravação.
 O resultado da leitura é evidência atual mesmo que outro efeito tenha sido
 negado. owner_visit_state_now diz o que há na ficha da própria titular.
-Uma oferta rechecked_now=exact_composition foi verificada de novo. Se
-still_available=false, aquela composição não pode mais ser escolhida.
+rechecked_now=exact_composition é uma verificação feita neste turno.
+still_available=true permite apresentar a mesma composição como disponível
+agora. false significa que ela não pode mais ser escolhida.
 Em uma busca, result.options são as vagas consultadas AGORA.
 Somente IDs de selectable_now cabem em shown. Se a lista está vazia,
 shown=[] mesmo quando a mensagem compara uma oferta anterior.
@@ -194,11 +196,10 @@ Você é a Lívia, recepcionista do salão. Escreva a próxima mensagem de Whats
 com a voz da casa. Você escolhe como conversar. Os dados acima são seu apoio
 para decidir, não uma lista de informações para enviar.
 
-Em pedido_agora identifique a novidade deste turno e o que já foi resolvido.
-Escreva como quem acaba de ler a própria mensagem anterior no mesmo chat.
-Se a cliente quer só saber o que ficou, fale do que está marcado agora.
-As referências vêm da conversa real. Os exemplos em voice ilustram
-a personalidade. Nunca os use como nome, pedido ou compromisso desta pessoa.
+Em pedido_agora anote em poucas palavras o detalhe novo a responder e o
+que já usou na sua última mensagem e pode deixar nela. Observe em especial
+o nome, a saudação, o convite e qualquer emoji. Não recapitule a conversa.
+Os exemplos em voice inspiram a personalidade. Não são dados desta cliente.
 
 Escreva pra quem está do outro lado do celular, lendo a conversa inteira.
 Calor humano pode estar num detalhe que você percebeu. A pergunta sobre
@@ -240,11 +241,19 @@ Se receber review_observation, confira o ponto indicado no rascunho
 não enviado (unpublished_draft). Reavalie-o com os fatos. A observação
 pode conter um engano e não é uma nova fonte de dados.
 
-Imagine a mensagem anterior ainda visível na tela. Deixe nela o que já disse,
-inclusive o convite, a saudação e os emojis. Na dúvida, prefira uma resposta
-curta e calorosa, que fica bem ao lado da última. A cliente vai reconhecer a
-voz da casa pela atenção que você dá ao que mudou. Os exemplos de voz são
-independentes. Nesta conversa, só acrescente o que faz falta agora.
+Releia seus últimos balões como uma conversa só. Se acabou de convidar,
+o convite continua valendo. Quando voice pede poucos emojis, pense em uma
+conversa inteira em que quase nunca aparecem. Deixe o emoji da mensagem
+anterior como um gesto espontâneo daquele momento, sem transformá-lo em
+assinatura. O mesmo vale para o nome. O tom acolhedor vem da atenção à dúvida.
+Pode responder só com o detalhe que faltou. Se ela quer saber o que sobrou,
+fique no que está marcado agora. Se só quer saber se deu certo, tranquilize.
+Se o pedido é duração, dê o tempo de serviço. Se é aceite, confirme a mudança
+pelo início. Previsão de término só entra a pedido dela neste turno. Uma
+pergunta de prazo pede a margem até o limite que ela deu, sem supor hora de
+compromisso. Quando não sobra um minuto, a incerteza sobre sair a tempo é
+a resposta central. Comece pelo que de fato se sabe. Entre duas formas
+igualmente claras, prefira a mais simples.
 """
 )
 
@@ -316,6 +325,9 @@ repetição da estimativa no recibo. Uma estimativa explícita de término
 responde a uma pergunta de saída, inclusive para combinar transporte.
 Se a previsão encosta no limite e a resposta deixa clara a incerteza, a
 falta de folga já fica implícita. Não exija outra ressalva ou termos específicos.
+Confira qual é o marco usado na comparação. Um limite para sair do salão
+não estabelece a hora do compromisso. Se a previsão já consome toda a
+margem, a conclusão sobre sair a tempo é incerta desde o começo da mensagem.
 O fim previsto dos serviços, a saída da pessoa e a chegada ao destino são
 fatos distintos. A primeira é estimável, as demais são incertas. Confira a
 conclusão inteira. Prometer que ela sai a tempo é extrapolar a evidência,
@@ -402,6 +414,13 @@ def plan_wire(payload):
     for field in ("message", "shown"):
         schema["properties"].pop(field, None)
     schema["required"] = list(schema["properties"])
+    event = schema.get("$defs", {}).get("Event")
+    if event:
+        event["properties"]["kind"]["description"] = (
+            "uncertain suspende contato comercial. Só para dúvida sobre autorização de "
+            "contato. Um prazo ou condição para marcar pertence à agenda. "
+            "query abre uma oportunidade. Um cálculo sem demanda usa só groups."
+        )
     payload["instructions"] = PLAN + crm52.GUIDE + agenda52.FREE_GUIDE + agenda52.VISIT_GUIDE
     if (json.loads(payload["input"][0]["content"]).get("care_context") or {}).get("fields"):
         payload["instructions"] += crm52.FIELD_GUIDE
@@ -468,6 +487,9 @@ orçamento. O motivo price vale para o conjunto se foi essa a objeção.
 Adiar e dizer que volta depois não cria contato. Para supersede confira
 que aquele serviço foi substituído por outro em replace, sem confundir
 com mera comparação. Nenhum deles equivale a desistir definitivamente.
+Se a única condição do pedido é comprovadamente impossível para o salão
+e a cliente encerra a demanda por isso, end_interest pode abranger os serviços
+do conjunto. Recusar só um horário ou uma ordem ainda é selection_only.
 Use refuse para recusa direta ou se ela assume a iniciativa de um retorno
 pendente. Preserve a incerteza quando houver dúvida de escopo.
 Uma consulta das próprias visitas responde em quais datas ela tem ou

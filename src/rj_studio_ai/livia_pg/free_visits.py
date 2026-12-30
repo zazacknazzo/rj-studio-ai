@@ -141,6 +141,24 @@ def project(data):
                 )
         if agenda.get("last_operation"):
             agenda["last_operation"] = _receipt(agenda["last_operation"])
+        if agenda.get("offers") and not result and not data.get("effects_denied"):
+            # Calendar.public exposes only delivered and still available
+            # offers. A successful recheck covers just that exact composition,
+            # and does not prove availability after a new operation.
+            agenda["offers"] = [
+                dict(
+                    o,
+                    previously_offered=True,
+                    still_available=True,
+                    rechecked_now="exact_composition",
+                )
+                if o.get("action") in {"book", "reschedule"}
+                and o.get("id")
+                and o.get("stages")
+                and o.get("day")
+                else o
+                for o in agenda["offers"]
+            ]
         if agenda.get("unavailable_offers"):
             # Calendar.available checks the original day, time, staff and stages.
             # This says nothing about other compositions at the same time.
