@@ -220,7 +220,7 @@ def draft(state, message, identity, *, expired, remote, snapshot, current, revis
         deadline = ExecutionDeadline.start(total_seconds=25)
         token = pilot.draft_authority.set((store, message, revision, current))
         try:
-            row, _ = channel_turn(
+            row, _, _ = channel_turn(
                 store, state.suggestion_generator, snapshot, context, message, deadline, eligible
             )
         finally:

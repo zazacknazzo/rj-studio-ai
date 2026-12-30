@@ -3232,6 +3232,7 @@ def converse(
     zone,
     tools,
     reply_protocol=None,
+    single_pass=False,
 ):
     start = monotonic()
     row = dict(
@@ -3402,7 +3403,8 @@ pessoa, dia e preferência de horário. Sem intake não há pedido neste turno."
             return invoke(stage, payload)
         except GenerationFailure as error:
             if (
-                stage != "generation"
+                single_pass
+                or stage != "generation"
                 or not reply_protocol
                 or row.get("plan_truncated")
                 or not _output_exhausted(error)
@@ -3538,6 +3540,8 @@ Use somente os campos necessários e deixe as listas sem fatos novos vazias.""",
             ):
                 # One reread before any tool or authorization. The second reading
                 # still needs its own source checks, plan audit and authorizations.
+                if single_pass:
+                    raise GenerationFailure("inconsistent_plan")
                 conflict = free_plan.inconsistent_acceptance(raw)
                 row["inconsistent_plan" if conflict else "misplaced_introduction"] = True
                 second = prepare("generation", "reading52", schema, guide, private, turns)
@@ -3561,9 +3565,12 @@ exata dela em value_source e refs. Se não for seguro, não solicite reserva."""
                 def fresh_plan():
                     return prepare("generation", "reading52", schema, guide, private, turns)
 
-                raw = free_coordination.reconcile(
-                    raw, goal, context, turns, row, read_plan, fresh_plan
-                )
+                # YCloud's v1 witness grants one call per purpose. Keep its audit
+                # for the mandatory review of the plan and its authorizations.
+                if not single_pass:
+                    raw = free_coordination.reconcile(
+                        raw, goal, context, turns, row, read_plan, fresh_plan
+                    )
         except GenerationFailure as error:
             if reply_protocol or not _output_exhausted(error):
                 raise
@@ -4390,6 +4397,7 @@ Deixe shown vazio. Não exponha a revisão.""",
                     voice,
                     context.get("agenda"),
                     current,
+                    single_pass=single_pass,
                 )
                 if outcome is None:
                     break

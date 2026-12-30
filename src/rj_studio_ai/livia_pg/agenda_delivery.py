@@ -79,6 +79,7 @@ def reconcile(calendar, db, row, apply):
                     pending.operation,
                     approved=True,
                     token=calendar.token,
+                    reviewed_delivery=True,
                 )
                 if not pending.matches(proof):
                     raise _Discard

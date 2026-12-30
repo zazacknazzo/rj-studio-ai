@@ -1,5 +1,36 @@
 # #54 · Agenda online e WhatsApp pessoal
 
+## D88 · Integração e preparação de hospedagem do RJ
+
+Sobre 940dde2, sem alterar a produção ou contratar serviços. O canal interno
+supervisionado pode selecionar a fala livre. Visita, CRM e saída aprovados
+são gravados juntos. Pausa e mensagem concorrente invalidam a prévia. A
+instalação vinculada usa o controle individual da equipe e a mesma Agenda
+do canal. Ver [decisão](../decisions/0055-atendimento-integrado.md) e
+[operações](../operations/infra87.md). O protocolo financeiro vigente não
+autoriza as releituras adicionais do laboratório.
+
+Passaram 348 testes no conjunto de integração com PostgreSQL 17 descartável,
+incluindo os fluxos da equipe e as interrupções. Testes adicionais passaram
+na disputa pela vaga em ambas as ordens, na inicialização vinculada e no
+bloqueio de acesso sem autenticação. Ensaios com API e entregas simuladas.
+No navegador, Chromium 1366 e 390 e WebKit 320, com dados sintéticos.
+A cópia lógica recriou uma restrição com representação diferente. Para a
+instalação integrada usar cópia física com diário, manifesto e conferência
+independente. O retorno fica isolado até conciliar a autoridade de envio.
+
+Repetir na raiz com a preparação de teste local da equipe, PostgreSQL e
+Worker descartáveis. Nunca apontar para o salão.
+
+```sh
+LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_COMPOSE=0 LIVIA_PG_PORT="${LIVIA_PG_PORT:?}" \
+  .venv/bin/python -m pytest -ra tests/test_luna87*.py tests/test_agenda_deploy87.py
+```
+
+Conferir CI da revisão e central D88. Aguardar escolha de infraestrutura.
+Faltam ensaio no destino, confirmação de domínio e e-mail, validação dos
+limites do canal, migração e abertura supervisionada. Salon Soft oficial.
+
 ## D86d · Uma etapa identificada por serviço e data
 
 Depois da primeira bateria completa, a repetição começou pelos casos

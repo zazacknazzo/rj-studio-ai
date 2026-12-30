@@ -1389,7 +1389,9 @@ def interrupted(store, db, inbound):
         )
 
 
-def execute(store, claim, message, current, request, *, approved=False, token=None):
+def execute(
+    store, claim, message, current, request, *, approved=False, token=None, reviewed_delivery=False
+):
     """Perform one consultation or a single pre-audited effect under the delivery fence."""
     from . import crm_turn, interpret, memory
 
@@ -1411,7 +1413,11 @@ def execute(store, claim, message, current, request, *, approved=False, token=No
             if not approved:
                 return dict(kind="not_authorized")
             if (
-                not store.can_schedule()
+                not (
+                    store.can_schedule(reviewed_message=message)
+                    if reviewed_delivery
+                    else store.can_schedule()
+                )
                 if hasattr(store, "can_schedule")
                 else store.settings.limit - store.used < 2
             ):

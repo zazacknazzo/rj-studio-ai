@@ -57,6 +57,8 @@ digest >"$root/restart"
 cmp "$root/before" "$root/restart"
 if ./manage restore "$snapshot"; then exit 1; fi
 # Loopback only. Exercise the same proxy directives with a local CA.
+cp Caddyfile "$root/Caddyfile"
+cp compose.yaml "$root/compose.yaml"
 sed -i '/^{\$DOMAIN} {/a\    tls internal' Caddyfile
 sed -i 's/"80:80","443:443"/"127.0.0.1:80:80","127.0.0.1:443:443"/' compose.yaml
 dc up -d edge
@@ -72,3 +74,39 @@ test "$(probe api/agenda -o /dev/null -w '%{http_code}')" = 401
 test "$(probe laboratorio.html -o /dev/null -w '%{http_code}')" = 404
 dc down
 echo 'TLS, access, restart, receipts and encrypted S3 loopback restore OK'
+
+# A separate, cold rehearsal of the connected backup layout. Reuse only
+# disposable data. Never start a gateway or require any provider secret.
+mv "$root/Caddyfile" "$root/compose.yaml" .
+sha256sum -c SHA256SUMS
+mkdir -m 700 "$STATE"/{approvals,linked,linked/access}
+mv "$STATE/online" "$STATE/linked/profile"
+mv "$STATE/linked/profile/db-control" "$STATE/linked/access/"
+key=$(basename "$STATE"/linked/profile/witness-* | cut -d- -f2)
+channel=lv_$(openssl rand -hex 12)
+mkdir -m 700 -p "$STATE/linked/channels/$key"
+echo "$channel" >"$STATE/linked/channels/$key/db-channel"
+echo synthetic >"$STATE/linked/channels/$key/journal"
+dc() { docker compose -p "$SITE" -f connected.yaml "$@"; }
+dc --profile maintenance --profile publish config -q
+dc run --rm --no-deps -T --entrypoint caddy edge validate --config /etc/caddy/connected.caddy --adapter caddyfile
+dc up -d --wait postgres
+dc exec -T -u postgres postgres psql -Xq -U postgres -d postgres -v ON_ERROR_STOP=1 <<SQL
+CREATE ROLE $channel LOGIN;
+CREATE DATABASE $channel;
+SQL
+dc exec -T -u postgres postgres psql -Xq -U postgres -d "$channel" -v ON_ERROR_STOP=1 \
+  -c 'CREATE TABLE livia_channel(test int); INSERT INTO livia_channel VALUES(1);'
+dc up --no-start --no-deps agenda
+./manage backup
+linked_snapshot=$(cat "$STATE/snapshot")
+restic check --read-data
+dc down
+export SITE=linkedrestore STATE="$root/linkedrestore"
+./manage restore-linked "$linked_snapshot"
+test -f "$STATE/RESTORED"
+test -f "$STATE/linked/access/FREEZE"
+test -z "$(dc ps -q)"
+if ./manage publish; then exit 1; fi
+dc down
+echo 'Three databases and journal restored cold, sending unavailable'

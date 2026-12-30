@@ -1011,7 +1011,7 @@ export function operate() {
             conversas: "Conversas",
             pendencias: "Pendências",
             clientes: "Clientes",
-            ...(data.reception ? {} : standardPages),
+            ...(data.reception || (data.team && data.connectedCare) ? {} : standardPages),
           };
       if (data.team) {
         delete pages.conexoes;

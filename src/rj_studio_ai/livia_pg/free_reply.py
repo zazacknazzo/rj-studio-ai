@@ -801,7 +801,7 @@ faz parte da opção. Confira o que foi feito e o que a mensagem afirma."""
     return payload
 
 
-def compose(invoke, row, facts, turns, voice, previous, current):
+def compose(invoke, row, facts, turns, voice, previous, current, *, single_pass=False):
     from .dialogue import Answer
 
     # Author and reviewer have identical evidence. The role instructions differ.
@@ -845,7 +845,11 @@ def compose(invoke, row, facts, turns, voice, previous, current):
         if not current():
             raise GenerationFailure("superseded")
         problem = verify(review, result, row["evidence"]["agenda_proof"], prices)
-        if attempt or not (problem and not review.approved and review.retry and review.issue):
+        if (
+            single_pass
+            or attempt
+            or not (problem and not review.approved and review.retry and review.issue)
+        ):
             break
         row["first_review"] = row.pop("reply_review")
     if not draft.message or len(draft.message) > 4000:

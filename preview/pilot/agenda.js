@@ -23,6 +23,7 @@ function calendar(chats, scope = () => ({})) {
   document.body.append(root);
   let active = false,
     data,
+    frozen = false,
     tag,
     day,
     filter,
@@ -39,11 +40,21 @@ function calendar(chats, scope = () => ({})) {
     loading = false,
     focusKey;
   const $ = (s) => main.querySelector(s);
+  const frozenNote = "Agenda em consulta. Alterações pela equipe estão em pausa.";
+  function visible() {
+    if (!frozen || !data) return data;
+    return {
+      ...data,
+      manager: false,
+      reception: false,
+      staff: data.staff.map((p) => ({ ...p, write: false, block: false, fit: false })),
+    };
+  }
   const ctx = {
     root,
     chats,
     get manualOnly() {
-      return scope().team && !scope().capture;
+      return scope().team && !scope().capture && !scope().connectedCare;
     },
     show,
     close: () => root.close(),
@@ -52,7 +63,7 @@ function calendar(chats, scope = () => ({})) {
     safe,
     save,
     get data() {
-      return data;
+      return visible();
     },
     get day() {
       return day;
@@ -122,6 +133,10 @@ function calendar(chats, scope = () => ({})) {
   }
   async function save(payload, choose, revise) {
     if (busy) return false;
+    if (frozen) {
+      notice(frozenNote);
+      return false;
+    }
     const hash = JSON.stringify(payload);
     if (pending?.hash !== hash) pending = { hash, key: crypto.randomUUID() };
     busy = true;
@@ -266,6 +281,7 @@ function calendar(chats, scope = () => ({})) {
         ?.focus({ preventScroll: true });
   }
   function newBooking(customer) {
+    if (frozen) return announce(frozenNote);
     if (!data.staff.some((p) => p.write)) {
       announce("Esta conta não pode agendar. Consulte a gerência.");
       return;
@@ -469,7 +485,8 @@ function calendar(chats, scope = () => ({})) {
     const mobile = media.matches;
     if (!data.staff.some((p) => matches(p, filter))) filter = "";
     if (data.staff.length === 1) filter = data.staff[0].id;
-    const members = data.staff.filter((p) => matches(p, filter));
+    const shown = visible();
+    const members = shown.staff.filter((p) => matches(p, filter));
     const specialty = filter?.startsWith("@");
     const list = mobile && (!filter || specialty);
     const title = format(day, {
@@ -488,7 +505,7 @@ function calendar(chats, scope = () => ({})) {
     main.innerHTML = `<div class="ag-top"><h1>${data.externalAgenda ? "Salon Soft · confirmação humana" : "Agenda"}</h1>
  <button id="ag-view" aria-label="Exibição da agenda" title="Exibição da agenda"><svg viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h8m5 0h5"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="13.5" cy="17" r="2.5"/></svg></button>
  ${data.manager || data.reception || data.customers.length || writable ? `<button id="ag-search" aria-label="Buscar cliente">${icon("search")}<span>Buscar cliente</span></button>` : ""}
- ${data.manager ? `<button id="ag-team" aria-label="Gerenciar equipe">${icon("usuarios")}<span>Equipe</span></button>` : ""}
+ ${shown.manager ? `<button id="ag-team" aria-label="Gerenciar equipe">${icon("usuarios")}<span>Equipe</span></button>` : ""}
  ${blocking ? `<button id="ag-block" title="Bloquear horário" aria-label="Bloquear horário"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></button>` : ""}
  ${writable ? `<button class="primary" id="ag-new" aria-label="Novo agendamento">${icon("add")}<span>Novo agendamento</span></button>` : ""}</div>
  <div class="ag-tools"><button id="ag-today">Hoje</button><button id="ag-prev" aria-label="Voltar">${icon("back")}</button><button id="ag-next" aria-label="Avançar">${icon("right")}</button>
@@ -502,16 +519,18 @@ function calendar(chats, scope = () => ({})) {
     const sc = $(".ag-scroll");
     sc.onkeydown = navigateGrid;
     if (members.length)
-      grid(sc, data, day, members, week, mobile, list, view.columns);
+      grid(sc, shown, day, members, week, mobile, list, view.columns);
     else
-      sc.innerHTML = data.manager
+      sc.innerHTML = shown.manager
         ? `<section class="ag-loading ag-first"><h2>Vamos abrir a agenda?</h2>
           <p>Cadastre profissionais com seus serviços e horários de trabalho. O convite de acesso ao painel é separado.</p>
           <button type="button" class="primary" id="ag-first">Cadastrar primeira profissional</button>
           <button type="button" class="ag-link" data-start-guide>Ver guia de configuração</button></section>`
-        : '<p class="ag-loading">Nenhuma agenda atribuída. Fale com a gerência.</p>';
+        : frozen ? '<p class="ag-loading">Nenhuma agenda disponível para consulta.</p>'
+          : '<p class="ag-loading">Nenhuma agenda atribuída. Fale com a gerência.</p>';
     if (!online)
       $(".ag-note").textContent = "Sem conexão · tentando reconectar…";
+    else if (frozen) $(".ag-note").textContent = frozenNote;
     sc.scrollTop = top;
     sc.scrollLeft = left;
     const showOverflow = () => {
@@ -703,7 +722,15 @@ function calendar(chats, scope = () => ({})) {
   }, { capture: true });
   return {
     open() {
-      if (active) return;
+      const changed = frozen !== Boolean(scope().frozen);
+      frozen = Boolean(scope().frozen);
+      if (active) {
+        if (changed) {
+          draw();
+          if (frozen && root.open) notice(frozenNote);
+        }
+        return;
+      }
       active = true;
       main.classList.add("ag-main");
       main.innerHTML = skeleton("Abrindo a agenda…");

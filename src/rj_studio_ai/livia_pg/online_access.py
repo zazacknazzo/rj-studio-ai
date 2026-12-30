@@ -129,7 +129,8 @@ def migrate(db):
 
 
 class OnlineIdentity(identity.Identity):
-    def __init__(self, *args, config, first, **kwargs):
+    def __init__(self, *args, config, first, desk_binding=None, **kwargs):
+        self.desk_binding = desk_binding
         self.config = config
         self.first = first
         self.box = Aead(bytes.fromhex(config.mfa_key.get_secret_value()))
@@ -137,6 +138,8 @@ class OnlineIdentity(identity.Identity):
 
     def _bootstrap_admin(self, db):
         scope = "\n".join([self.config.origin, self.config.admin, self.config.company]).encode()
+        if self.desk_binding:
+            scope += b"\n" + self.desk_binding.encode()
         if self.first:
             db.execute(
                 "INSERT INTO online_team VALUES(1,%s)",
@@ -162,14 +165,20 @@ class OnlineIdentity(identity.Identity):
             "UPDATE accounts SET reset_hash=NULL, reset_expires=NULL WHERE reset_hash IS NOT NULL"
         )
 
-    def provision_site(self):
-        key = uuid4().hex
+    def provision_site(self, *, channel_key=None):
+        if bool(channel_key) != bool(self.desk_binding):
+            raise ValueError("Vínculo de atendimento inconsistente.")
+        key = channel_key or uuid4().hex
         with self._connect() as db:
             db.execute(
                 "INSERT INTO companies(name,quota,summary,paused,revision,key) "
                 "VALUES (%s,1,false,true,%s,%s)",
                 (self.config.company, uuid4().hex, key),
             )
+            if channel_key:
+                # A dedicated identity store, never a second CRM or calendar.
+                db.commit()
+                return
             with self.provision(
                 dict(key=key, name=self.config.company, limit=1, summary=False, paused=True),
                 create=True,
@@ -263,6 +272,12 @@ class OnlineIdentity(identity.Identity):
     def user(self, request: Request, form: identity.User):
         with self._connect() as db:
             self._admin(request, db)
+        if (
+            self.desk_binding
+            and self.manager(form.company) == form.email
+            and form.role != "operator"
+        ):
+            raise HTTPException(403, "Convide a gerência como Operação.")
         if form.password is not None or form.email == self.config.admin:
             raise HTTPException(403, "Cada pessoa define a própria senha.")
         new = form.revision is None
@@ -283,7 +298,7 @@ class OnlineIdentity(identity.Identity):
             }
         for user in result["users"]:
             user["verified"] = user["email"] in verified
-        return dict(result, online=True)
+        return dict(result, online=True, **({"linked": True} if self.desk_binding else {}))
 
     def revoke_factor(self, email):
         """Offline operator only. A password reset by itself never disables TOTP."""

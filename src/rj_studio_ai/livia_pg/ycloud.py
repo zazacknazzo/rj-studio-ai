@@ -272,6 +272,7 @@ def current_turn(
             or journal.paused
             or journal.manual_only
             or journal.policy_revoked
+            or not store.pg.permitted()
             or journal.unresolved != reserved
             or not journal.policy_current()
             or not installation_matches(store)
@@ -345,8 +346,11 @@ def channel_turn(
 
     last = None
     desk = getattr(store.pg, "desk", None)
+    free = getattr(store.settings, "v2_reply", "legacy") == "free"
+    if free and (not desk or not desk.own_agenda or interpret.mode() != "contextual"):
+        return None, None, None
     args = inputs(snapshot, context, message, store.pg.gate.binding[0], desk=desk)
-    token = None
+    token = calendar = None
     if desk:
         with store._connect() as db:
             (mid,) = db.execute(
@@ -360,7 +364,7 @@ def channel_turn(
                 "SELECT member_id FROM waha_message_batches WHERE leader_id=?", (mid,)
             ).fetchall()
             if not all(occurrence(db, key) for (key,) in [(mid,), *batch]):
-                return None, None
+                return None, None, None
         contextual = interpret.mode() == "contextual"
         if contextual:
             from . import crm52
@@ -369,15 +373,24 @@ def channel_turn(
             token = crm52.enrich(desk, mid, args, read_only=claim is None)
             intake = bool(claim and not desk.own_agenda)
             if claim and desk.own_agenda and token:
-                args["tools"] = Calendar(
-                    desk, claim, message, lambda: eligible(False), deadline, token, store.pg.fence
+                args["tools"] = calendar = Calendar(
+                    desk,
+                    claim,
+                    message,
+                    lambda: eligible(False),
+                    deadline,
+                    token,
+                    store.pg.fence,
+                    atomic_delivery=free,
                 )
+            elif free and claim:
+                return None, None, None
         elif claim and desk.own_agenda:
             # A suggestion never receives a claim. Only a current inbound can write.
             with store.journal.lock, store.pg.fence():
                 proof = prepare(desk, claim, message, lambda: eligible(False))
             if not proof:
-                return None, None
+                return None, None, None
             if isinstance(proof, Candidate):
                 candidate = proof
 
@@ -435,10 +448,12 @@ def channel_turn(
         source="real",
         current=lambda: eligible(False),
         intake=intake,
+        free_channel=free,
     )
     if token:
         result["care_snapshot"] = token
-    return result, last
+    # The private operation is never serialized into a trace or a suggestion.
+    return result, last, calendar if calendar and calendar.pending else None
 
 
 def _cancel_stale_reply(db, inbound, delivery_id, owner):
@@ -633,7 +648,7 @@ class ChannelResponder(MessageResponder):
         ):
             return self._hold(claim)
 
-        result, metric = channel_turn(
+        result, metric, prepared = channel_turn(
             store,
             self._generator,
             snapshot,
@@ -647,16 +662,19 @@ class ChannelResponder(MessageResponder):
         if result is None:
             return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
         self._record_metric(claim, metric, deadline)
-        with store.journal.lock, store.pg.fence():
+        # No provider I/O in this transaction. Revalidate the visit, reconcile
+        # CRM, store the receipt and enqueue the exact audited reply together.
+        with store.journal.lock, store.pg.fence(), store._connect() as db:
             if not eligible(False):
                 return supersede(result)
             if deadline.work_budget() <= 0:
                 result.update(status="timeout", final=None)
-            if desk and "events" in result:
-                from .interpret import reconcile
+            if prepared:
+                from . import agenda_delivery
 
-                with store._connect() as db:
-                    reconcile(desk, db, claim.inbound_message_id, result)
+                agenda_delivery.reconcile(prepared, db, result, interpret.reconcile)
+            elif desk and "events" in result:
+                interpret.reconcile(desk, db, claim.inbound_message_id, result)
             text = result["final"]
             if desk and text and result["status"] == "approved":
                 desk.remember(claim.inbound_message_id, result)
@@ -673,8 +691,11 @@ class ChannelResponder(MessageResponder):
             )
             if result["status"] == "review":
                 return self._hold(claim, review_reason(result))
-            if not text or result["status"] != "approved" or deadline.work_budget() <= 0:
+            if not text or result["status"] != "approved":
                 return self._hold(claim, HandoffReason.GENERATION_UNAVAILABLE)
+            if deadline.work_budget() <= 0:
+                # Rolling back the enclosing transaction also removes the receipt.
+                raise RetryableWebhookError("Deadline before channel completion")
             return super()._complete_owned_reply(claim, text, deadline, **booking(result, context))
 
     def _review_rejection(self, message, claim, context, deadline, generated, finalized):

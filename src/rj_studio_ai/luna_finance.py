@@ -111,7 +111,11 @@ def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
                 personal(settings) and not current(accounting.witness.pilot_store)
             ):
                 raise GenerationFailure("channel_disabled")
-            interruptible = draft is not None or personal(settings)
+            interruptible = (
+                draft is not None
+                or personal(settings)
+                or getattr(settings, "v2_reply", None) == "free"
+            )
             if not interruptible:
                 output, metric = invoke()
         if interruptible:
