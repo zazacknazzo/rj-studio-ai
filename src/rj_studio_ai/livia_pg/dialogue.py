@@ -224,6 +224,8 @@ class Calendar:
     deadline: object
     token: list | None
     fence: object = nullcontext
+    pending: object = None
+    atomic_delivery: bool = False
 
     def run(self, fn, *args, **kwargs):
         with self.store.journal.lock, self.fence():
@@ -1073,7 +1075,8 @@ Em perguntas e relatos só do estado atual, partial_notice pode ser false."""
         schema["properties"].pop("cancel_scope")
         if (
             data.get("phase") == "plan"
-            and (data.get("reading", {}).get("agenda") or {}) == {"op": "cancel"}
+            and (data.get("reading", {}).get("agenda") or {})
+            in ({"op": "cancel"}, {"op": "confirm"})
             and cancel_visit.available(data.get("agenda") or {})
         ):
             cancel_visit.extend(schema, payload, auditor=True)
@@ -3522,7 +3525,10 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
                     delta["quote"] = message
         if isinstance(envelope, dict) and isinstance(envelope.get("agenda"), dict):
             envelope["agenda"] = cancel_visit.expand(
-                envelope["agenda"], cancel_scope, context.get("agenda") or {}
+                envelope["agenda"],
+                cancel_scope,
+                context.get("agenda") or {},
+                free=bool(reply_protocol),
             )
             envelope["agenda"].setdefault("name", None)
         plan = schema.model_validate(envelope)
@@ -3591,6 +3597,8 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
             if review:
                 row["cancel_return_review"] = review
             row["events"] = [e.model_dump() for e in plan.events]
+        if reply_protocol:
+            crm52.bind_move_context(row, context.get("agenda") or {})
         write = job and (job.op in agenda52.WRITES or review_check)
         if any(e.kind == "handoff" for e in plan.events):
             row.update(status="review", handoff=True)
@@ -3729,7 +3737,7 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
             data["field_removals"] = removals
         if job and not write:
             if job.op == "check_cancel":
-                job = cancel_visit.lookup(job, cancel_scope, {})
+                job = cancel_visit.lookup(job, cancel_scope, {}, free=bool(reply_protocol))
             proof = tools.execute(job, False)
             if not proof:
                 raise GenerationFailure("superseded")
@@ -3826,15 +3834,27 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
             audit_data["reading"] = {
                 k: v for k, v in bound.items() if k not in ("message", "shown")
             }
-            direct_cancel = (
-                planning and write and job.op in {"cancel", "check_cancel"} and job.offer is None
+            direct_status = (
+                planning
+                and write
+                and job.offer is None
+                and (
+                    job.op in {"cancel", "check_cancel"} or (reply_protocol and job.op == "confirm")
+                )
             )
-            if direct_cancel:
+            if direct_status:
                 # The auditor must locate the visit independently in the entire owner's calendar.
-                audit_data["reading"]["agenda"] = {"op": "cancel"}
+                audit_data["reading"]["agenda"] = {
+                    "op": "confirm" if job.op == "confirm" else "cancel"
+                }
                 row["cancel_scope"] = cancel_scope
+            review_raw = ask(stage, "audit52", Verdict, audit_guide, audit_data)
+            if reply_protocol:
+                review_raw = reply_protocol.decision(
+                    review_raw, row, job, required=isinstance(tools, Calendar) and bool(write)
+                )
             vote, used = _check(
-                ask(stage, "audit52", Verdict, audit_guide, audit_data),
+                review_raw,
                 evidence_keys(audit_data),
                 customer=message,
                 listing=bool(planning and job and job.op == "list" and not write),
@@ -3996,17 +4016,23 @@ com no_effect citando effects_denied, além das fontes dos fatos públicos."""
             )
             # A lost slot cannot authorize anything. A plan veto may still
             # leave room for an independently reviewed, read-only explanation.
-            lost_only = bool(
+            read_only = bool(
                 reply_protocol
                 and denied
-                and (context.get("agenda") or {}).get("unavailable_offers")
-                and vote["authorized"]
+                and (
+                    row.get("can_answer_without_action")
+                    or (
+                        "can_answer_without_action" not in row
+                        and (context.get("agenda") or {}).get("unavailable_offers")
+                        and vote["authorized"]
+                        and (not job or job.op in {"book", "slots", "reschedule"})
+                    )
+                )
                 and not (incomplete or blocked_name or blocked_question or disputed or unavailable)
                 and not (order or question or fields or removals or withdrawal or callback_plan)
                 and not data.get("human_decision")
-                and (not job or job.op in {"book", "slots", "reschedule"})
             )
-            if reply_protocol and not lost_only and (denied or issue or not vote["approved"]):
+            if reply_protocol and not read_only and (denied or issue or not vote["approved"]):
                 row.update(status="review", effects_denied=True, validation=issue or "plan_veto")
                 break
             if rewriting and (denied or (preserve_summary and not job._reminder)):
@@ -4121,12 +4147,19 @@ Deixe shown vazio. Não exponha a revisão.""",
                         message,
                         datetime.fromisoformat(identity["declared_at"]),
                     )
-                if direct_cancel and not cancel_visit.authorize(
-                    plan, context["agenda"], message, cancel_scope, vote
+                if direct_status and not cancel_visit.authorize(
+                    plan, context["agenda"], message, cancel_scope, vote, free=bool(reply_protocol)
                 ):
-                    job = cancel_visit.lookup(job, cancel_scope, vote)
+                    job = cancel_visit.lookup(job, cancel_scope, vote, free=bool(reply_protocol))
                     write = False
-                proof = tools.execute(job, write)
+                if reply_protocol and write and isinstance(tools, Calendar):
+                    from . import agenda_delivery
+
+                    if not tools.atomic_delivery:
+                        raise GenerationFailure("atomic_delivery_required")
+                    proof = agenda_delivery.prepare(tools, job)
+                else:
+                    proof = tools.execute(job, write)
                 if not proof:
                     raise GenerationFailure("superseded")
                 row["evidence"]["agenda_proof"] = proof
@@ -4172,9 +4205,9 @@ Deixe shown vazio. Não exponha a revisão.""",
                     break
             if reply_protocol:
                 # The command has had its own authorization. Only now ask for
-                # customer wording. No text validator, rendering or second draft.
-                if lost_only:
-                    row["plan_veto"] = vote.get("issue")
+                # customer wording. Only the Lunas can compose or revise the reply.
+                if read_only:
+                    row["plan_veto"] = data["plan_objection"] = vote.get("issue")
                     # Keep protective restrictions in the journal. effects_denied
                     # prevents positive writes, even when the explanation is sent.
                     data["prices"] = prices = []
@@ -4192,7 +4225,7 @@ Deixe shown vazio. Não exponha a revisão.""",
                 answer, proven = outcome
                 planning = False
                 used = used | {"agenda"}
-            if lost_only or (
+            if read_only or (
                 (not planning or (selected and (data.get("result") or {}).get("kind") == "receipt"))
                 and vote["approved"]
                 and not denied
@@ -4211,7 +4244,7 @@ Deixe shown vazio. Não exponha a revisão.""",
                         tools.current,
                         answer.shown,
                         cited,
-                        [] if lost_only else plan.events,
+                        [] if read_only else plan.events,
                         (vote["booking_claim"], answer.message)
                         if not reply_protocol and vote.get("booking_claim")
                         else None,

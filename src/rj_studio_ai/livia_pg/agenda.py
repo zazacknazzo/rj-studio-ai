@@ -507,7 +507,7 @@ class Book:
             conflict("Esta visita já foi cancelada. Faça uma nova marcação.")
         return old
 
-    def save_visit(self, visit, description):
+    def save_visit(self, visit, description, *, removed_stage=None):
         old = self.state["visits"].get(visit["id"])
         previous = old["items"] if old else []
         entry = dict(
@@ -520,7 +520,7 @@ class Book:
         visit["version"] += 1
         from . import crm_leads
 
-        crm_leads.scheduled(self.db, visit, old)
+        crm_leads.scheduled(self.db, visit, old, removed_stage=removed_stage)
         return self.put("visits", visit["id"], visit)
 
     def status(self, f):
@@ -554,6 +554,7 @@ class Book:
             visit,
             f"Cancelada apenas a etapa {item['name']} das {clock(item['start'])}"
             f" · Visita mantida em {span_label(visit)}",
+            removed_stage=item["service"],
         )
 
     def openings(self, f):

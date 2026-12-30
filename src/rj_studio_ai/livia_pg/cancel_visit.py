@@ -76,7 +76,11 @@ def _positions(body, citation):
 class Scope(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     _without_year: bool = PrivateAttr(default=False)
-    decision: Literal["cancel_my_whole_visit_now", "cancel_my_stage_now", "unclear"]
+    _stage_clock: bool = PrivateAttr(default=False)
+    _current_name: str | None = PrivateAttr(default=None)
+    decision: Literal[
+        "cancel_my_whole_visit_now", "cancel_my_stage_now", "confirm_my_presence_now", "unclear"
+    ]
     order: str
     locator: str
     visit: str
@@ -89,6 +93,19 @@ class Scope(BaseModel):
     @property
     def partial(self):
         return self.decision == "cancel_my_stage_now"
+
+    @property
+    def attendance(self):
+        return self.decision == "confirm_my_presence_now"
+
+    def accepts_start(self, stages, at):
+        if at in (None, stages[0]["at"]):
+            return True
+        return (
+            self._stage_clock
+            and self.partial
+            and any([stage["id"]] == self.services and stage["at"] == at for stage in stages)
+        )
 
     def target(self, visits):
         # Apply *only* the customer-supplied coordinates before checking the ID.
@@ -103,10 +120,12 @@ class Scope(BaseModel):
             if v.get("stages")
             and self.day in (None, v["day"])
             and (self.weekday is None or self.weekday == date.fromisoformat(v["day"]).isoweekday())
-            and self.start in (None, v["stages"][0]["at"])
+            and self.accepts_start(v["stages"], self.start)
             and cited.issubset(s["id"] for s in v["stages"])
         ]
         if len(matches) != 1 or matches[0]["id"] != self.visit:
+            return None
+        if self.attendance and matches[0].get("status") not in {"booked", "pending"}:
             return None
         # Resolve against all visits before testing whether the operation is legal.
         # A single-item visit or a duplicate service may itself be the intended target.
@@ -244,6 +263,8 @@ def extend(schema, payload, *, auditor=False):
     # Ask both readers to separate a request for action from an inquiry.
     # The abstention branch has no executable fields and cannot validate as Scope.
     scope["properties"]["decision"]["enum"].remove("unclear")
+    # Only the optional free protocol adds direct attendance to its private schema.
+    scope["properties"]["decision"]["enum"].remove("confirm_my_presence_now")
     abstain = {
         "type": "object",
         "additionalProperties": False,
@@ -270,9 +291,11 @@ def extend(schema, payload, *, auditor=False):
 _DIRECT = dict(consent="customer", op="cancel", subject="self", condition=None)
 
 
-def expand(proposal, author, agenda):
+def expand(proposal, author, agenda, *, free=False):
     """Only expand the exact explicit short form. Never infer an operation or consent."""
-    if proposal != _DIRECT or not available(agenda):
+    if not available(agenda) or not (
+        proposal == _DIRECT or free and proposal == dict(_DIRECT, op="confirm")
+    ):
         return proposal
     scope = Scope.model_validate(author)
     return dict(
@@ -291,7 +314,7 @@ def expand(proposal, author, agenda):
     )
 
 
-def lookup(job, author, vote):
+def lookup(job, author, vote, *, free=False):
     """A failed partial order cannot mint consent for cancelling the entire visit."""
     scopes = (author, vote.get("cancel_scope"))
     # A disputed execution is not a request for a whole-visit proposal.
@@ -303,6 +326,26 @@ def lookup(job, author, vote):
         )
         for s in scopes
     )
+    if free and (
+        disputed
+        or job.op == "confirm"
+        or (
+            job.op == "cancel"
+            and not all(
+                isinstance(s, dict)
+                and s.get("decision") == "cancel_my_whole_visit_now"
+                and s.get("visit") == job.visit
+                for s in scopes
+            )
+        )
+    ):
+        # A disagreement over an operation is not proof that the appointment is
+        # absent. Keep the scope visible but never produce a whole-visit offer.
+        checked = job.model_copy(
+            update=dict(op="check_" + job.op.removeprefix("check_"), consent=None)
+        )
+        checked._disputed_status = True
+        return checked
     return job.model_copy(
         update=dict(op="check_cancel", consent=None, visit=None if disputed else job.visit)
     )
@@ -322,7 +365,7 @@ def review_check(job, agenda, author):
     )
 
 
-def authorize(plan, agenda, body, author, vote):
+def authorize(plan, agenda, body, author, vote, *, free=False):
     """Bind both independent readings to this whole inbound before taking the lock."""
     job = plan.agenda
     # An explicit citation of the holder's prior introduction can be the
@@ -341,13 +384,25 @@ def authorize(plan, agenda, body, author, vote):
             for e in plan.events
         )
     )
+    current_holder = (
+        free
+        and job.name is not None
+        and job._identity is None
+        and any(
+            e.kind == "introduction"
+            and e.value_source == "customer"
+            and e.value == job.name
+            and e.quote == body
+            for e in plan.events
+        )
+    )
     if (
         not available(agenda)
-        or job.op not in {"cancel", "check_cancel"}
+        or not (job.op in {"cancel", "check_cancel"} or (free and job.op == "confirm"))
         or job.offer is not None
         or job.subject != "self"
         or job.condition is not None
-        or (job.name is not None and not named_holder)
+        or (job.name is not None and not (named_holder or current_holder))
         or job.consent != body
         or ("customer" not in plan.refs and not named_holder)
         or not all(vote.get(k) is True for k in ("approved", "authorized", "coherent"))
@@ -364,6 +419,9 @@ def authorize(plan, agenda, body, author, vote):
         arrival = _arrival(job.start)
     except ValueError:
         return False
+    if first.attendance != (job.op == "confirm") or first.attendance != second.attendance:
+        return False
+    first._stage_clock = second._stage_clock = free
     visits = agenda["visits"]
     shared = first.common(second)
     if (
@@ -410,13 +468,20 @@ def authorize(plan, agenda, body, author, vote):
         or second.target(visits) != target
         or shared.target(visits) != target
         or job.day not in (None, target["day"])
-        or arrival not in (None, target["stages"][0]["at"])
+        or not shared.accepts_start(target["stages"], arrival)
     ):
         return False
     services = shared.services if shared.partial else [s["id"] for s in target["stages"]]
     if job.services and job.services != services:
         return False
-    job.op, job.services, job.start = "cancel", list(services), arrival
+    if current_holder:
+        shared._current_name = job.name
+    # A cited intermediate stage was matched above. The status command
+    # always binds the whole visit's clock, even when one stage is removed.
+    if shared.partial and arrival is not None:
+        arrival = target["stages"][0]["at"]
+    job.op = "confirm" if shared.attendance else "cancel"
+    job.services, job.start = list(services), arrival
     # The lock rechecks the least restrictive scope. Neither reading can
     # disambiguate a competing visit with a coordinate supplied by it alone.
     job._cancel = (agenda["today"], body, deepcopy(target), shared)

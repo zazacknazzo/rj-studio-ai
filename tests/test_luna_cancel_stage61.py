@@ -54,7 +54,12 @@ class StageCalendar(Calendar):
             visits={self.visit["id"]: self.visit},
             customers={"owner": dict(conversation="conversation")},
         )
-        book.save_visit = lambda visit, _: dict(visit, version=visit["version"] + 1)
+
+        def save_visit(visit, _, *, removed_stage):
+            assert removed_stage == form.service
+            return dict(visit, version=visit["version"] + 1)
+
+        book.save_visit = save_visit
         saved = book.cancel_stage(form)
         return dict(self.cal.view, visits=[saved], result={"id": saved["id"]})
 
@@ -323,6 +328,12 @@ def test_stage_removal_keeps_confirmed_items_and_only_unlinks_one_lead(fresh, mo
             "SELECT body->>'service',body->>'visit' FROM crm_leads WHERE customer=? ORDER BY 1",
             (before["customer"],),
         ) == [("f-23", None), ("f-82", after["id"])]
+        assert count(
+            d,
+            "SELECT body->>'stage',body->>'withdrawn' FROM crm_leads WHERE customer=? "
+            "AND body->>'service'='f-23'",
+            (before["customer"],),
+        ) == [("lost", "true")]
         pair.calls.clear()
         pair.plan = reading("A mão continua às 14h45.", agenda=None)
         pair.override.clear()

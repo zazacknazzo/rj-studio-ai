@@ -93,25 +93,30 @@ def canonicalize(events, facts):
     return result
 
 
-GUIDE = """events registra só mudanças manifestadas agora, por assunto e pessoa.
-[] é normal. Use null onde não se aplica. service é o ID do serviço ou variante.
-condition é impedimento pendente. query consulta, inclusive item já reservado.
-interest ou choose indica nova demanda. replace exige troca decidida. withdraw
-encerra interesse e retorno só se desistiu do serviço. Adiar data não basta.
-Limite do conjunto não é objection de cada item. Sugestão sua não é decisão dela.
+GUIDE = """events registra decisões atuais por pessoa e assunto. [] é normal.
+Use null onde não couber. service é ID ou variante. condition é impedimento pendente.
+Consulta pessoal direta de preço é self em events e quote_subject mesmo sem nome.
+Respeite terceiros e dúvidas reais de titularidade. query indica consulta comercial.
+Conferir a agenda ou manter a reserva não cria interesse. Nova demanda, mesmo
+de serviço já marcado, usa interest ou choose. Se corrigiu ou trocou de serviço,
+use withdraw no descartado E replace no novo. Só retire o que ela dispensou.
+Adiar data ou escolher entre opções não basta. Limite do conjunto não é objection
+de cada item. Sugestão sua não é decisão dela.
 callback exige pedido atual da titular, serviço e when local AAAA-MM-DD. Em value
 ponha hora preferida HH:MM ou null. Não garante envio ou hora. Se exigir garantia,
-use condition. Não altere retorno de requires_staff. refuse bloqueia contato se ela
-recusou ou decidiu retomar por conta própria. service null abrange todos os assuntos.
-Em dúvida use uncertain. Um retorno não implica transferência.
+use condition. Não altere retorno de requires_staff. Retorno não é transferência.
+Sempre registre refuse se ela dispensa contato ou prefere retomar sozinha, mesmo
+sem callback anterior. service=null para recusa geral, ainda que se falasse de um
+serviço. Só limite ao ID se ela restringiu a recusa. Em dúvida use uncertain.
 Em introduction preserve nome completo declarado pela titular, inclusive minúsculas.
 value_source=customer para esta entrada, hN para apresentação anterior válida se
 ainda faltar na ficha. Senão null. Nunca deduza de exemplos, terceiros ou citações.
 Nome não autoriza agendar. Só memorize dados da titular, sem dados íntimos, sensíveis
-ou hipóteses. preference exige preferência duradoura expressa, temporary usa when
-como validade. Orçamentos e escolhas ficam no diálogo. field identifica o tópico.
-value é literal, value_source aponta à fala da cliente (customer ou hN), senão null.
-revoke invalida o tópico, decline recusa coleta, episode exige serviço realizado."""
+ou hipóteses. preference exige preferência duradoura, temporary usa when como validade.
+field identifica o tópico. Copie em value o trecho exato da cliente, sem mudar pessoa
+ou negações. value_source indica a fala (customer ou hN). Orçamentos ficam no diálogo.
+revoke exige field da memória a retirar. Desistir de uma remarcação não apaga dados.
+decline recusa coleta. episode exige serviço realizado."""
 
 FIELD_GUIDE = """
 Em care_context, field grava valor literal ou opção configurada por ID com fill=true.
@@ -248,6 +253,35 @@ def _superseded_variants(current, grouped):
 def _commercial_events(db, batch, row, events):
     """An inquiry does not reopen a booked item. New demand is an author's decision."""
     job = (row.get("reading") or {}).get("agenda") or {}
+    proof = (row.get("evidence") or {}).get("agenda_proof") or {}
+    if job.get("op") == "list" and proof.get("kind") == "list":
+        # A readback can name any past or cancelled service. Keep explicit
+        # independent demand and any price actually communicated for the owner.
+        quoted = {
+            item["service"]
+            for group in row.get("quote") or ()
+            if row.get("quoted_for") == "self"
+            for item in group["items"]
+        }
+        replacement = any(
+            e.kind == "withdraw" and e.subject == "self" and e.service and e.condition is None
+            for e in events
+        )
+        events = [
+            e
+            for e in events
+            if e.subject != "self"
+            or e.kind not in {"query", "replace"}
+            or e.service in quoted
+            or (e.kind == "replace" and replacement)
+        ]
+    removed = proof.get("removed_stage")
+    if removed and proof.get("completed") == "cancel" and proof.get("saved"):
+        events = [
+            e
+            for e in events
+            if not (e.subject == "self" and e.kind == "query" and e.service == removed["id"])
+        ]
     search = job.get("op") == "slots" and job.get("subject") == "self"
     target = job.get("visit") if search else None
     if not target and not any(e.kind == "query" and e.subject == "self" for e in events):
@@ -258,7 +292,6 @@ def _commercial_events(db, batch, row, events):
     # an already booked service is an inquiry. Preserve the ordinary slot-search
     # default for application-added events, and all explicit new demand.
     fresh = set(job.get("services", [])) if search and not target else set()
-    proof = (row.get("evidence") or {}).get("agenda_proof") or {}
     transferable = {
         ref
         for option in proof.get("options", ())
@@ -278,6 +311,14 @@ def _commercial_events(db, batch, row, events):
         linked = {item["service"] for item in visit["items"]}
         linked.update(key.partition(":")[0] for key in tuple(linked))
         reserved.update(linked)
+        # A stage already in this exact time slot can be the anchor of
+        # an add-on query. An explicit new interest remains independent.
+        if fresh and job.get("day") == visit.get("day") and job.get("start"):
+            for item in visit["items"]:
+                start = item.get("start")
+                if start is not None and job["start"] == f"{start // 60:02d}:{start % 60:02d}":
+                    fresh.discard(item["service"])
+                    fresh.discard(item["service"].partition(":")[0])
         if target and _ref(visit) == target:
             moving.update(linked)
         elif fresh and transferable and _ref(visit) in transferable:
@@ -621,6 +662,30 @@ def _fact(db, batch, event, definitions, services, *, sourced=False):
         )
 
 
+def bind_move_context(row, calendar):
+    """Bind service references to the owner's last displayed, still applicable move."""
+    if (row.get("reading") or {}).get("agenda") or not any(
+        e.get("kind") == "revoke" and e.get("field") is None for e in row["events"]
+    ):
+        return
+    visits = {
+        v["id"]: {stage["id"] for stage in v["stages"]}
+        for v in calendar.get("visits", ())
+        if v.get("status") in {"confirmed", "booked", "pending"}
+    }
+    offered = {
+        stage["id"]
+        for option in calendar.get("offers", ())
+        if option.get("action") == "reschedule"
+        and option.get("subject") == "self"
+        and option["id"] in calendar.get("last_shown", ())
+        for stage in option["stages"]
+        if stage["id"] in visits.get(option.get("visit"), ())
+    }
+    if offered:
+        row["move_services"] = sorted(offered)
+
+
 def _revocations(db, batch, events, row, vote, services):
     """Bind the vote to exactly the fields and personal topics visible on this turn."""
     requested = [e for e in events if e.kind == "revoke"]
@@ -638,6 +703,25 @@ def _revocations(db, batch, events, row, vote, services):
         and e.quote == batch.body
         and e.service in services
     }
+    # A service-only retraction of an unaccepted move cannot remove a
+    # personal topic. Require a reviewed conversation without any write.
+    if (
+        not row.get("field_updates")
+        and not (row.get("reading") or {}).get("agenda")
+        and all(e.kind in {"introduction", "revoke"} for e in events)
+        and (row.get("reply_review") or {}).get("approved") is True
+        and ((row.get("evidence") or {}).get("agenda_proof") or {}).get("kind") == "conversation"
+        and all(
+            e.field is None
+            and e.subject == "self"
+            and e.condition is None
+            and e.quote == batch.body
+            and e.service in services
+            and e.service in row.get("move_services", ())
+            for e in requested
+        )
+    ):
+        return set()
     context = _context(db, batch)
     fields = {f["id"] for f in context.get("fields", []) if f["fill"]}
     topics = {

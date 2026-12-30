@@ -116,7 +116,7 @@ def public(lead, visits):
     )
 
 
-def scheduled(db, visit, old):
+def scheduled(db, visit, old, *, removed_stage=None):
     # Bind only the beneficiary, never the phone owner or the person who made the request.
     customer = visit["customer"]
     services = {i["service"] for i in visit["items"]}
@@ -128,8 +128,11 @@ def scheduled(db, visit, old):
     linked = set()
     for (item,) in db.execute("SELECT body FROM crm_leads WHERE body->>'visit'=?", (visit["id"],)):
         if item["service"] not in services or item["customer"] != customer:
-            # A fresh request may already exist for this service. Keep its history distinct.
-            if item["service"] in active(db, item["customer"]):
+            # Only an explicit partial cancellation closes this visit's own
+            # opportunity. A separate callback or later inquiry remains independent.
+            if item["customer"] == customer and item["service"] == removed_stage:
+                item.update(stage="lost", withdrawn=True, at=visit["history"][0]["at"])
+            elif item["service"] in active(db, item["customer"]):
                 item.update(stage="lost", superseded=True)
             put(
                 db,

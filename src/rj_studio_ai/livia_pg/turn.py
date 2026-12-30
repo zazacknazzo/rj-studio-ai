@@ -258,6 +258,7 @@ class StudioResponder(MessageResponder):
 
         version = snapshot["id"]
         care_snapshot = None
+        calendar = None
 
         def current():
             if not owned(store, claim, version, control):
@@ -319,8 +320,14 @@ class StudioResponder(MessageResponder):
                         care_snapshot = crm52.enrich(store, claim.inbound_message_id, kwargs)
                         external = external_demo or getattr(store, "own_agenda", True) is False
                         if not external and care_snapshot:
-                            kwargs["tools"] = Calendar(
-                                store, claim, message, current, deadline, care_snapshot
+                            kwargs["tools"] = calendar = Calendar(
+                                store,
+                                claim,
+                                message,
+                                current,
+                                deadline,
+                                care_snapshot,
+                                atomic_delivery=True,
                             )
                     elif scheduled:
                         from .agenda_chat import Candidate, prepare, resolve
@@ -361,7 +368,12 @@ class StudioResponder(MessageResponder):
             if scheduled:
                 from .interpret import reconcile
 
-                reconcile(store, db, claim.inbound_message_id, row)
+                if calendar and calendar.pending is not None:
+                    from . import agenda_delivery
+
+                    agenda_delivery.reconcile(calendar, db, row, reconcile)
+                else:
+                    reconcile(store, db, claim.inbound_message_id, row)
             result = None
             if row["final"] is not None:
                 result = self._complete_owned_reply(

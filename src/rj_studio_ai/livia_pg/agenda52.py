@@ -58,6 +58,7 @@ class Request(BaseModel):
     _selection: dict | None = PrivateAttr(default=None)
     _reminder: dict | None = PrivateAttr(default=None)
     _cancel: tuple[str, str, dict, Scope] | None = PrivateAttr(default=None)
+    _disputed_status: bool = PrivateAttr(default=False)
     model_config = ConfigDict(strict=True, extra="forbid")
 
     op: Literal[
@@ -88,7 +89,7 @@ grade de 15 minutos. Manhã é antes do meio-dia, até 11:45 (latest), e
 a tarde começa às 12:00 (earliest). Ambos os limites são inclusivos."""
 
 
-GUIDE = f"""
+_SEARCH_GUIDE = f"""
 Agenda própria. list consulta visitas da titular. slots pesquisa a composição
 inteira, services em ordem, day local AAAA-MM-DD, weekday se citado (segunda 1
 a domingo 7). Em HH:MM, start é o início preferido, earliest/latest limitam
@@ -101,9 +102,24 @@ pela duração real. Para sobrepor ou espaçar, indique os minutos desde o iníc
 A consulta registra os itens no CRM e retorna uma amostra, sem reservar.
 Para buscar o último início, deixe start vazio.
 {PERIOD_GUIDE}
-Última vaga do dia exige slots sem start e prova last_of_day=true.
-Reservar, remarcar ou confirmar presença exige opção inteira entregue e autorizada.
+Última vaga do dia exige slots sem start e prova last_of_day=true."""
+
+_RECEIPT_GUIDE = """
 Preferência ou consulta não basta. Só recibo comprova execução. IDs são privados."""
+
+GUIDE = (
+    _SEARCH_GUIDE
+    + """
+Reservar, remarcar ou confirmar presença exige opção inteira entregue e autorizada."""
+    + _RECEIPT_GUIDE
+)
+
+FREE_GUIDE = (
+    _SEARCH_GUIDE
+    + """
+Reservar ou remarcar exige opção inteira entregue e autorizada."""
+    + _RECEIPT_GUIDE
+)
 
 VISIT_GUIDE = """
 visits mostra o estado atual, sem provar autoria. Para remarcar, slots com visit=id.
@@ -749,6 +765,8 @@ class _Calendar(CaptureTurn):
             # A failed status lookup must not silently retain an older choice.
             return self.remember(proof) if checking else proof
 
+        if checking and request._disputed_status:
+            return reject(dict(kind="scope", requires_clarification=True))
         target = None
         if request.visit is not None:
             if request.subject != "self":
@@ -1035,7 +1053,7 @@ class _Calendar(CaptureTurn):
             today, authorized, reviewed, scope = request._cancel
             targets = [v for v in self.future if _ref(v) == request.visit]
             if (
-                request.op != "cancel"
+                request.op != ("confirm" if scope.attendance else "cancel")
                 or request.offer is not None
                 or not self.customer
                 or self.person != self.customer["id"]
@@ -1043,7 +1061,7 @@ class _Calendar(CaptureTurn):
                 or (
                     request.name is not None
                     and (
-                        not request._identity
+                        (not request._identity and scope._current_name != request.name)
                         or crm52.name_key(request.name) != crm52.name_key(self.declared())
                     )
                 )
@@ -1055,7 +1073,7 @@ class _Calendar(CaptureTurn):
                 or scope.target(self.visits()) != reviewed
             ):
                 return dict(kind="expired")
-            entry = self._status_entry(targets[0], "cancel", None)
+            entry = self._status_entry(targets[0], request.op, None)
             request._selection = entry["public"]
             if scope.partial:
                 partial = (targets[0], scope.services[0])
