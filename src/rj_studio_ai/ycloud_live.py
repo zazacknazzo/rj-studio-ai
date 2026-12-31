@@ -483,7 +483,7 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
         with self.journal.lock:
             self.journal.refresh()
             if self.pg is not None:
-                return pilot.includes(self.settings, customer)
+                return owner_session.includes(self, customer)
             return customer in self.settings.ycloud_participants or bool(
                 self.settings.ycloud_operation_mode == "continuous"
                 and self.journal.audience_authorization

@@ -1,3 +1,28 @@
+## Um convidado temporário na janela supervisionada
+
+Branch exclusiva `codex/rj-whatsapp-supervisionado`, base conferida em origin
+`5272b55ed6507f67c20c1bdba333d175393bfe0a`. A solicitação do titular autoriza
+um segundo participante apenas nesta janela e permite reservas reais de teste.
+Nenhuma alteração de login, tom, áudio, operação manual ou atendimento geral.
+
+O Worker exige o identificador derivado do escopo em `GUEST_PARTICIPANT`,
+data limite em `GUEST_UNTIL_MS` e ativação assinada que coincide com ambos.
+O operador usa `owner_control.run("window", ..., guest=...)` com a entrada
+privada em E.164. A autorização local expira ou pode ser retirada antes.
+A lista permanente continua unitária. A conversa automática verifica o
+remetente a cada etapa. Custos e respostas compartilham o saldo restante.
+
+Provas em bases descartáveis com HTTP capturado e sem inferência paga.
+Os 37 testes do Worker passaram. O ensaio integrado primeiro barrou o
+convidado na reserva do modelo. Corrigida a consulta da permissão vigente,
+os dois casos passaram no Linux, incluindo consulta, confirmação, entrega,
+bloqueio de grupo e terceiro e retirada do comprovante. Ruff passou.
+Falta validar o pacote, atualizar o mesmo Worker e a VPS em pausa, verificar
+vínculos e contadores, programar encerramento, abrir e verificar os dois lados.
+A entrega real depende de mensagem iniciada pelo convidado. Sem repetição.
+Próximo comando após o push e conferência do SHA
+`gh workflow run agenda-release.yml --ref codex/rj-whatsapp-supervisionado`.
+
 # #54 · Agenda online e WhatsApp pessoal
 
 ## Sessão restrita na Agenda vinculada

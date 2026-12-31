@@ -41,9 +41,10 @@ def run(
     sends=None,
     microbrl=None,
     operator_replies=False,
+    guest=None,
     clock=None,
 ):
-    if operator_replies and action != "window":
+    if (operator_replies or guest is not None) and action != "window":
         raise ValueError()
     private_directory(root)
     private_directory(approvals)
@@ -151,7 +152,14 @@ def run(
             period(now) != period(until - 1)
         ):
             raise ValueError()
+        if guest is not None and (
+            not owner_session.linked(s)
+            or operator_replies
+            or pilot.phone(guest) in (s.ledger_owner, s.ycloud_phone)
+        ):
+            raise ValueError()
         limits = owner_session.Limits(
+            guest=pilot.participant(scope, guest) if guest is not None else None,
             id=uuid4().hex,
             until_ms=until,
             max_calls=calls,
@@ -159,6 +167,8 @@ def run(
             max_microbrl=microbrl,
             operator_replies=operator_replies,
         )
+        if not owner_session.pinned(remote, limits):
+            raise ValueError()
         proof = owner_session.Confirmation(
             audience_scope=audience,
             persona=owner_session.target(s),

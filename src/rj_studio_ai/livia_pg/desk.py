@@ -178,11 +178,11 @@ class ChannelDesk:
         )
 
     def _contact_number(self, address):
-        return pilot.includes(self.store.settings, address)
+        return owner_session.includes(self.store, address)
 
     def customer(self, opaque):
         with self._connect() as db:
-            address = pilot.recipient(db, self.store.settings, opaque)
+            address = pilot.recipient(db, self.store.settings, opaque, live=self.store)
             if not address:
                 raise ValueError("unverified_contact")
             return address

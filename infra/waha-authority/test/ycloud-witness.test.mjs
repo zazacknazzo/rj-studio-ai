@@ -620,7 +620,8 @@ test('private authority requires the bound owner, both Luna receipts and fresh o
   const owner=identity(77), p=policy();
   p.monthly_budget.profile='openai-luna-20261221-brl50-v1';
   const mf=fixture(Date.now()+60000,{INGRESS_MODE:'authority',INSTALLATION_ID:'1'.repeat(32),
-    INSTALLATION_SCOPE:p.scope,COMPANY_BRL:'30',OWNER_PARTICIPANT:owner});
+    INSTALLATION_SCOPE:p.scope,COMPANY_BRL:'30',OWNER_PARTICIPANT:owner,
+    GUEST_PARTICIPANT:identity(78),GUEST_UNTIL_MS:String(Date.now()+120000)});
   const send=(action,extra={},role='runtime')=>
     mf.dispatchFetch('https://example.test/command',signed(action,extra,role));
   const op=(action,fields)=>send(action,fields,'operator');
@@ -722,5 +723,27 @@ test('private authority requires the bound owner, both Luna receipts and fresh o
     assert.equal(closed.monthly_ai_budget.submissions,3);
     assert.equal((await op('pause')).status,200);
     await refuses(op('manual',{...reply,identity:identity(6),expected_submissions:3}));
+    const invite={...session,id:'d'.repeat(32),guest:identity(78),until_ms:Date.now()+1300};
+    const open={...grant,expected_revision:(await read()).revision};
+    for(const bad of [{guest:identity(79)},{guest:owner},{guest:null},{guest:[identity(78)]},
+      {operator_replies:true},{until_ms:Date.now()+180000}])
+      await refuses(op('activate',{...open,owner_session:{...invite,...bad}}));
+    const acceptedInvite=await (await op('activate',{...open,owner_session:invite})).json();
+    assert.deepEqual(acceptedInvite.owner_session,invite);
+    const inbound={...base,identity:identity(7),session_id:invite.id,participant:invite.guest};
+    await refuses(model({...inbound,participant:identity(79)}));
+    await refuses(model({...inbound,session_id:session.id}));
+    await refuses(op('manual',{...reply,...inbound,expected_revision:acceptedInvite.revision,
+      expected_submissions:3}));
+    for(const purpose of ['generation','audit']){
+      assert.equal((await model({...inbound,purpose})).status,200);
+      assert.equal((await send('settle_model',{...inbound,purpose,...proof})).status,200);
+    }
+    await refuses(send('consume',{...inbound,participant:owner}));
+    assert.equal((await send('consume',inbound)).status,200);
+    assert.deepEqual((await read()).owner_usage,{calls:2,submissions:1,microbrl:840});
+    await new Promise(resolve=>setTimeout(resolve,1350));
+    assert.equal((await read()).active,false);
+    await refuses(model({...inbound,identity:identity(8)}));
   } finally {await mf.dispose();}
 });

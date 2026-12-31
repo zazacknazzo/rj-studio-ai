@@ -389,7 +389,9 @@ def create_gateway(root: Path, stores: dict, *, maintenance=False, provision=Tru
                     sender=settings.ycloud_phone,
                     waba_id=settings.ycloud_waba_id,
                     participants=settings.ycloud_participants,
-                    customer_allowed=lambda customer, s=settings: pilot.includes(s, customer),
+                    customer_allowed=lambda customer, key=key: owner_session.includes(
+                        channels[key].state.store, customer
+                    ),
                     audio_enabled=lambda: False,
                     direct_only=owner_session.personal(settings),
                 )
@@ -472,7 +474,10 @@ def create_gateway(root: Path, stores: dict, *, maintenance=False, provision=Tru
                     s = channels[key].state.store.settings
                     sent = event.metadata.message_occurred_at if event.metadata else None
                     state = channels[key].state
-                    if not pilot.includes(s, event.customer_address) or sent is None:
+                    if (
+                        not owner_session.includes(state.store, event.customer_address)
+                        or sent is None
+                    ):
                         continue
                     accepted = await anyio.to_thread.run_sync(
                         admitted, state, sent, event.customer_address

@@ -104,7 +104,7 @@ def roster(settings, scope):
     return sorted(participant(scope, p) for p in settings.ycloud_participants)
 
 
-def recipient(db, settings, ref):
+def recipient(db, settings, ref, *, live=None):
     """Only a conversation with a matching inbound on this sealed channel."""
     row = db.execute(
         "SELECT c.customer_address FROM conversations c "
@@ -114,7 +114,11 @@ def recipient(db, settings, ref):
         "AND m.direction='inbound' AND m.recipient_address=?)",
         (ref, settings.ycloud_phone),
     ).fetchone()
-    if not row or not includes(settings, row[0]):
+    from . import owner_session
+
+    if not row or not (
+        owner_session.includes(live, row[0]) if live is not None else includes(settings, row[0])
+    ):
         return None
     return row[0]
 
@@ -138,7 +142,7 @@ def grant(witness, action, customer, **fields):
                 raise OutboundOutcomeUnknown("owner_session_closed")
             window = store.owner_window
             fields["session_id"] = window.limits.id
-    if not includes(settings, customer):
+    if not (owner_session.includes(store, customer) if window else includes(settings, customer)):
         raise OutboundOutcomeUnknown("pilot_recipient_denied")
     proof = dict(scope=scope, participant=participant(scope, customer))
     result = witness.command(action, **proof, **binding(settings, scope), **fields)
@@ -217,6 +221,7 @@ draft_authority = ContextVar("draft_authority", default=None)
 
 def current_generation(store, message):
     """After remote reservation the running job itself holds unresolved=true."""
+    from . import owner_session
     from .recovery import installation_matches
 
     journal = store.journal
@@ -227,7 +232,7 @@ def current_generation(store, message):
             or not journal.unresolved
             or not journal.policy_current()
             or not installation_matches(store)
-            or not includes(store.settings, message.customer_address)
+            or not owner_session.includes(store, message.customer_address)
             or sha256(message.customer_address.encode()).hexdigest() in journal.revoked
         ):
             return False

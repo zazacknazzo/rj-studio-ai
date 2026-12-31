@@ -220,7 +220,15 @@ def salon(tmp_path, monkeypatch, request):
                     INSTALLATION_ID=s.installation_id,
                     INSTALLATION_SCOPE=j.scope,
                     COMPANY_BRL="30",
-                    **({"OWNER_PARTICIPANT": pilot.participant(j.scope, A)} if owner else {}),
+                    **(
+                        {
+                            "OWNER_PARTICIPANT": pilot.participant(j.scope, A),
+                            "GUEST_PARTICIPANT": pilot.participant(j.scope, B),
+                            "GUEST_UNTIL_MS": "1999999999999",
+                        }
+                        if owner
+                        else {}
+                    ),
                     **({} if single else {"PILOT_ROSTER": json.dumps(pilot.roster(s, j.scope))}),
                     RUNTIME_KEY=s.ycloud_witness_runtime_key,
                     OPERATOR_KEY=s.ycloud_witness_operator_key,

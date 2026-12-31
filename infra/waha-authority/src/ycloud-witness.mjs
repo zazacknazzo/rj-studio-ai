@@ -181,6 +181,15 @@ export class YCloudGate {
       const revision=state.audience_revision;
       if (['activate','model','consume','manual'].includes(c.action) &&
           c.audience_scope!==revision?.digest) return new Response('',{status:409});
+      // A guest is scoped to a single operator-approved window. It never
+      // changes the roster, the financial owner or manual reply permissions.
+      const guest=this.env.GUEST_PARTICIPANT;
+      const guestEnd=Number(this.env.GUEST_UNTIL_MS);
+      const guestPinned=privateRoute && typeof guest==='string' && /^[a-f0-9]{64}$/.test(guest)
+        && guest!==owner && Number.isSafeInteger(guestEnd) && now<guestEnd;
+      const guestTurn=guestPinned && state.owner_session?.guest===guest &&
+        state.owner_session.until_ms<=guestEnd && c.participant===guest &&
+        ['model','consume'].includes(c.action);
       if (!stopping && (this.env.PILOT_ROSTER!==undefined || state.pilot_roster || c.participant!==undefined)) {
         let people;
         try { people=revision ? revision.roster : JSON.parse(this.env.PILOT_ROSTER); }
@@ -192,7 +201,7 @@ export class YCloudGate {
           return new Response('',{status:409});
         state.pilot_roster=people.sort();
         if (['model','consume','manual'].includes(c.action)) {
-          if ((revision?.mode==='inbound' ? !/^[a-f0-9]{64}$/.test(c.participant) : !people.includes(c.participant)) ||
+          if ((revision?.mode==='inbound' ? !/^[a-f0-9]{64}$/.test(c.participant) : !people.includes(c.participant) && !guestTurn) ||
               c.scope!==this.env.INSTALLATION_SCOPE ||
               (c.action==='consume' && (await tx.get('model:'+c.identity))?.audience_scope!==revision?.digest) ||
               (c.action==='consume' &&
@@ -240,7 +249,7 @@ export class YCloudGate {
           return new Response('',{status:409});
         if (c.action!=='activate') {
           if (!session || !usage || !state.active || c.session_id!==session.id ||
-              now>=session.until_ms || c.participant!==owner ||
+              now>=session.until_ms || (c.participant!==owner && !guestTurn) ||
               usage.submissions>=session.max_submissions ||
               (c.action==='model' && (stageMissing(c) || usage.calls>=session.max_calls ||
                 usage.microbrl+c.amount_microbrl>session.max_microbrl)))
@@ -327,6 +336,8 @@ export class YCloudGate {
         if (restricted) {
           const spec=c.owner_session;
           if (state.active || c.expected_revision!==state.revision ||
+              (spec?.guest!==undefined && (!guestPinned || spec.guest!==guest ||
+                spec.until_ms>guestEnd || spec.operator_replies!==undefined)) ||
               !validOwnerSession(spec,now,state.price_review?.valid_until ??
                 state.policy.monthly_budget.valid_until) || await tx.get('owner:'+spec.id))
             return new Response('',{status:409});
@@ -457,6 +468,7 @@ export class YCloudGate {
       if (state.policy) await tx.put('month:'+month,budget);
       await tx.put('state', state);
       return Response.json({...state,
+        ...(guestPinned ? {guest_version:1,guest_participant:guest,guest_until_ms:guestEnd} : {}),
         ...(privateRoute ? {owner_version:1,owner_replies_version:1} : {}),
         ...(isolated ? {manual_version:1} : {}),
         ...(isolated && luna ? {purpose_version:1} : {}),
@@ -548,7 +560,8 @@ function stageMissing(command) {
 
 function validOwnerSession(spec,now,end) {
   return !!spec && Object.keys(spec).sort().join(',')===
-      (spec.operator_replies===true
+      (spec.guest!==undefined ? 'guest,id,max_calls,max_microbrl,max_submissions,until_ms' :
+       spec.operator_replies===true
         ? 'id,max_calls,max_microbrl,max_submissions,operator_replies,until_ms'
         : 'id,max_calls,max_microbrl,max_submissions,until_ms') &&
     typeof spec.id==='string' && /^[a-f0-9]{32}$/.test(spec.id) &&

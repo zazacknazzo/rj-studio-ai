@@ -26,6 +26,7 @@ class Limits(BaseModel):
     max_submissions: int = Field(ge=1, le=50)
     max_microbrl: int = Field(ge=1, le=10_444_800)
     operator_replies: bool = False
+    guest: str | None = Field(default=None, pattern="^[a-f0-9]{64}$", repr=False)
 
 
 class Confirmation(BaseModel):
@@ -125,6 +126,7 @@ class Window:
         return (
             result.get("owner_version") == 1
             and result.get("purpose_version") == 1
+            and pinned(result, self.limits)
             and session == self.limits.model_dump(exclude_defaults=True)
             and (
                 not self.limits.operator_replies
@@ -185,12 +187,41 @@ def operator_replies(store):
         return current(store) and store.owner_window.limits.operator_replies
 
 
+def includes(store, customer):
+    """Only automatic turns may additionally use the temporary, pinned guest."""
+    if pilot.includes(store.settings, customer):
+        return True
+    if not linked(store.settings) or not isinstance(customer, str):
+        return False
+    try:
+        pilot.phone(customer)
+    except ValueError:
+        return False
+    with store.journal.lock:
+        return bool(
+            customer != store.settings.ycloud_phone
+            and current(store)
+            and store.owner_window.limits.guest == pilot.participant(store.journal.scope, customer)
+            and sha256(customer.encode()).hexdigest() not in store.journal.revoked
+        )
+
+
+def pinned(remote, limits):
+    return limits.guest is None or (
+        not limits.operator_replies
+        and remote.get("guest_version") == 1
+        and remote.get("guest_participant") == limits.guest
+        and type(remote.get("guest_until_ms")) is int
+        and remote["guest_until_ms"] >= limits.until_ms
+    )
+
+
 def admit(store, sent, customer):
     j = store.journal
     now = datetime.now(UTC)
     return (
         current(store)
-        and customer == store.settings.ledger_owner
+        and includes(store, customer)
         and j.admission_after < sent <= now
         and (now - sent).total_seconds() <= 300
         and bool((j.monthly_budget_status() or {}).get("available"))
@@ -203,20 +234,14 @@ def in_window(store, db, identity):
         return True
     if not current(store):
         return False
-    return bool(
-        db.execute(
-            "SELECT 1 FROM inbound_event_receipts WHERE provider='ycloud' "
-            "AND provider_message_id=? AND customer_address=? AND channel_id=? "
-            "AND message_occurred_at::timestamptz>?::timestamptz "
-            "AND message_occurred_at::timestamptz<=received_at::timestamptz",
-            (
-                identity,
-                store.settings.ledger_owner,
-                store.settings.ycloud_phone,
-                store.journal.admission_after.isoformat(),
-            ),
-        ).fetchone()
-    )
+    row = db.execute(
+        "SELECT customer_address FROM inbound_event_receipts WHERE provider='ycloud' "
+        "AND provider_message_id=? AND channel_id=? "
+        "AND message_occurred_at::timestamptz>?::timestamptz "
+        "AND message_occurred_at::timestamptz<=received_at::timestamptz",
+        (identity, store.settings.ycloud_phone, store.journal.admission_after.isoformat()),
+    ).fetchone()
+    return bool(row and includes(store, row[0]))
 
 
 def submissions(db):
@@ -302,6 +327,8 @@ def activate(store, remote):
         if (
             not configured(s)
             or not workspace(store)
+            or (proof.owner_session.guest and not linked(s))
+            or not pinned(remote, proof.owner_session)
             or (linked(s) and proof.owner_session.operator_replies)
             or not j.paused
             or j.manual_only

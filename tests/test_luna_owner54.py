@@ -609,7 +609,8 @@ def test_personal_chat_returns_only_for_new_messages(salon, tmp_path, monkeypatc
     assert not lab.state.store.active() and chat()["manual"]
 
 
-def test_owner_window_on_linked_internal_agenda(salon, tmp_path, monkeypatch, clients):
+@pytest.mark.parametrize("guest", [None, B])
+def test_owner_window_on_linked_internal_agenda(salon, tmp_path, monkeypatch, clients, guest):
     """Same ledger, one sender, a new sealed staff surface and no owner persona."""
     pytest.importorskip("pyotp")
     from test_agenda_online54 import configuration
@@ -702,7 +703,10 @@ def test_owner_window_on_linked_internal_agenda(salon, tmp_path, monkeypatch, cl
         company_key=lab.config.parent.name,
         installation_id=s.installation_id,
     )
-    permit()
+    for invalid in (A, s.ycloud_phone, "+5521999990000"):
+        with pytest.raises(ValueError):
+            permit(guest=invalid)
+    permit(guest=guest)
     proof = approvals / (revision["digest"] + ".owner.json")
     assert lab.ops.post("/ops/activate").status_code == 409
     root = tmp_path / "staff_access"
@@ -716,8 +720,13 @@ def test_owner_window_on_linked_internal_agenda(salon, tmp_path, monkeypatch, cl
         assert lab.ops.post("/ops/activate").status_code == 409
         (root / "FREEZE").unlink()
         assert lab.ops.post("/ops/activate").status_code == 200
-        assert post(lab, B, "outsider", "Oi") == 204
-        assert post(lab, A, "group", "Oi", groupId="synthetic") == 204
+        if guest:
+            monkeypatch.setattr("test_luna87_channel.A", guest)
+            assert owner_session.includes(lab.state.store, A)
+            assert not pilot.includes(s, guest)
+        outsider = "+5521999990000" if guest else B
+        assert post(lab, outsider, "outsider", "Oi") == 204
+        assert post(lab, guest or A, "group", "Oi", groupId="synthetic") == 204
         drain(lab, 1)
         assert not lab.calls and not lab.sent
         manager, desk, pro = clients
@@ -739,7 +748,8 @@ def test_owner_window_on_linked_internal_agenda(salon, tmp_path, monkeypatch, cl
         assert lab.state.store.witness.command("status")["owner_usage"]["calls"] == 8
         proof.unlink()
         assert not owner_session.current(lab.state.store)
-        assert post(lab, A, "revoked", "Oi") == 204
+        assert not owner_session.includes(lab.state.store, B)
+        assert post(lab, guest or A, "revoked", "Oi") == 204
         drain(lab, 1)
         assert len(lab.calls) == 8 and len(lab.sent) == 2
         assert lab.ops.post("/ops/pause").status_code == 200
