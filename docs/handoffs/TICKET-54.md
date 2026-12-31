@@ -1,5 +1,40 @@
 # #54 · Agenda online e WhatsApp supervisionado
 
+## Primeiro acesso, Google e instalação pelo navegador
+
+Branch exclusiva `codex/tribel-acesso-e-agencia`, base remota
+`697dfc877c38b13e57673e76d956709880a14043`. Verificar a ponta com
+`git ls-remote origin refs/heads/codex/tribel-acesso-e-agencia`.
+
+A entrada online distingue convite, recuperação e autenticador. A administração
+pode manter a conta inativa, ativar separadamente e confirmar o envio de um
+convite para quem ainda não concluiu o primeiro acesso. A rota `/#instalar`
+explica a instalação do aplicativo web. Ícones e fontes são locais.
+Sem armazenamento offline de fichas, sem mudança de destinatários do canal.
+
+O identificador público opcional `google_client_id` habilita Google Identity
+Services para Gmail verificado e previamente cadastrado. O servidor valida
+assinatura, emissor, destinatário, validade e desafio de uso único. Uma prova
+curta permite escolher o perfil e exige o mesmo autenticador do fluxo de
+senha. Somente o titular da instalação pode escolher também sua conta
+operacional com o sufixo +agenda. O vínculo com o identificador Google é
+gravado após o segundo fator. Nenhuma chave privada do cliente é necessária.
+
+Na instalação anterior, em pausa, salvar configuração e controle e aplicar
+`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS google_sub text`
+como proprietário do banco de acesso. Para voltar, restaurar imagem e
+configuração antigas mantendo a coluna opcional. A versão anterior rejeita a
+nova chave de configuração. Não enviar convites nem reabrir o canal no boot.
+
+Ruff passou. Ensaios com PostgreSQL descartável, Worker local e entregas
+fictícias passaram após instalar a dependência de teste Miniflare ausente na
+primeira tentativa. Incluem gerência dupla, revogação, convite posterior,
+tokens de teste assinados, interrupção da fila e quatro casos no Chromium
+e WebKit com Google simulado. A autorização real na conta pessoal segue
+pendente. Próximo comando de empacotamento
+`gh workflow run agenda-release.yml --ref codex/tribel-acesso-e-agencia`.
+Conferir restauração no CI, revisão, acesso anônimo e pausa antes da troca.
+
 ## Interrupção antes da leitura da Agenda
 
 Na branch exclusiva `codex/tribel-acesso-e-agencia`, base confirmada

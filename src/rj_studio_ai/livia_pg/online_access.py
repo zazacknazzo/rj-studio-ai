@@ -23,6 +23,9 @@ LOG = logging.getLogger("uvicorn.error")
 
 
 class Config(identity.Form):
+    google_client_id: str | None = Field(
+        default=None, max_length=220, pattern=r"^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$"
+    )
     origin: str
     admin: identity.Email
     company: str
@@ -102,6 +105,10 @@ class Config(identity.Form):
                 raise OSError("Convite recusado.")
 
 
+class Invitation(identity.Mail):
+    revision: identity.Key
+
+
 class SignIn(identity.Login):
     otp: str | None = Field(default=None, pattern=r"^[0-9]{6}$", repr=False)
 
@@ -124,6 +131,7 @@ def migrate(db):
         CREATE UNIQUE INDEX IF NOT EXISTS only_admin ON accounts(role) WHERE role='admin';
         ALTER TABLE accounts ADD COLUMN IF NOT EXISTS factor bytea;
         ALTER TABLE accounts ADD COLUMN IF NOT EXISTS last_step bigint;
+        ALTER TABLE accounts ADD COLUMN IF NOT EXISTS google_sub text;
         CREATE TABLE IF NOT EXISTS mail_attempts(
             at timestamptz NOT NULL DEFAULT now(), account bytea NOT NULL
         );
@@ -141,6 +149,7 @@ class OnlineIdentity(identity.Identity):
         self.first = first
         self.box = Aead(bytes.fromhex(config.mfa_key.get_secret_value()))
         super().__init__(*args, **kwargs)
+        self.router.post("/admin/invitation")(self.invitation)
 
     def _bootstrap_admin(self, db):
         scope = "\n".join([self.config.origin, self.config.admin, self.config.company]).encode()
@@ -198,39 +207,47 @@ class OnlineIdentity(identity.Identity):
         self._throttle(form.email, "login", 10)
         with self._connect() as db:
             account = self._authenticate(db, form)
-            row = db.execute(
-                "SELECT factor,last_step FROM accounts WHERE email=%s", (form.email,)
-            ).fetchone()
-            context = form.email.encode()
-            last = row["last_step"]
-            if row["factor"] is None:
-                if last is not None or form.otp is not None:
-                    raise HTTPException(401, identity.DENIED)
-                secret = pyotp.random_base32()
-                db.execute(
-                    "UPDATE accounts SET factor=%s WHERE email=%s",
-                    (bytes(self.box.encrypt(secret.encode(), context)), form.email),
-                )
-            else:
-                secret = self.box.decrypt(row["factor"], context).decode()
-            if form.otp is None:
-                if last is None:
-                    return dict(challenge="enroll", secret=secret)
-                return dict(challenge="otp")
-            totp = pyotp.TOTP(secret)
-            now = int(time.time()) // totp.interval
-            # Keep the row locked through both replay check and session issuance.
-            for step in (now, now - 1, now + 1):
-                if (last is None or step > last) and totp.verify(
-                    form.otp, for_time=step * totp.interval
-                ):
-                    db.execute(
-                        "UPDATE accounts SET last_step=%s WHERE email=%s", (step, form.email)
-                    )
-                    return self._start_session(db, account)
-            raise HTTPException(401, identity.DENIED)
+            return self.factor(db, account, form.otp)
 
-    def _send_code(self, email, *, invitation=False):
+    def factor(self, db, account, otp):
+        """Caller holds the account row lock and has verified the first factor."""
+        email = account["email"]
+        row = db.execute(
+            "SELECT factor,last_step FROM accounts WHERE email=%s", (email,)
+        ).fetchone()
+        context = email.encode()
+        last = row["last_step"]
+        if row["factor"] is None:
+            if last is not None or otp is not None:
+                raise HTTPException(401, identity.DENIED)
+            secret = pyotp.random_base32()
+            db.execute(
+                "UPDATE accounts SET factor=%s WHERE email=%s",
+                (bytes(self.box.encrypt(secret.encode(), context)), email),
+            )
+        else:
+            secret = self.box.decrypt(row["factor"], context).decode()
+        if otp is None:
+            if last is None:
+                return dict(challenge="enroll", secret=secret)
+            return dict(challenge="otp")
+        totp = pyotp.TOTP(secret)
+        now = int(time.time()) // totp.interval
+        # Keep the row locked through both replay check and session issuance.
+        for step in (now, now - 1, now + 1):
+            if (last is None or step > last) and totp.verify(otp, for_time=step * totp.interval):
+                db.execute("UPDATE accounts SET last_step=%s WHERE email=%s", (step, email))
+                return self._start_session(db, account)
+        raise HTTPException(401, identity.DENIED)
+
+    def invitation(self, request: Request, form: Invitation):
+        with self._connect() as db:
+            self._admin(request, db)
+        self._throttle(form.email, "invite", 3)
+        sent = self._send_code(form.email, invitation=True, revision=form.revision)
+        return dict(ok=True, invited=sent)
+
+    def _send_code(self, email, *, invitation=False, revision=None):
         code = secrets.token_urlsafe(24)
         digest = identity._digest(code)
         account = identity._digest(email)
@@ -249,8 +266,9 @@ class OnlineIdentity(identity.Identity):
                 return False
             if not db.execute(
                 "UPDATE accounts SET reset_hash=%s,reset_expires=now() + interval '15 minutes' "
-                "WHERE email=%s AND active",
-                (digest, email),
+                "WHERE email=%s AND active AND (%s::text IS NULL OR "
+                "(role <> 'admin' AND last_step IS NULL AND revision=%s))",
+                (digest, email, revision, revision),
             ).rowcount:
                 return False
             db.execute("INSERT INTO mail_attempts(account) VALUES(%s)", (account,))

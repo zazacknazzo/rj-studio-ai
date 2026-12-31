@@ -9,6 +9,7 @@ import {
   modal,
   icon,
 } from "./ui.js";
+import { install } from "./install.js";
 import { login, admin } from "./account.js";
 import { operate } from "./operations.js";
 import { hasChanges } from "./studio.js";
@@ -57,11 +58,14 @@ async function init() {
   }
   try {
     identity = await request("me");
+    const requestedInstall = location.hash === "#instalar";
+    if (requestedInstall) history.replaceState(null, "", "/");
     document.body.classList.remove("welcome");
     account.hidden = false;
     account.innerHTML = `<b>${identity.role === "admin" ? "Minha conta" : roles[identity.role]}</b>${icon("usuarios")}`;
     if (identity.role === "admin") admin();
     else operate();
+    if (requestedInstall) install();
   } catch (error) {
     main.innerHTML = `<h1>Acesso indisponível</h1>
       <p role="alert">${safe(explain(error))}</p><button>Tentar novamente</button>`;

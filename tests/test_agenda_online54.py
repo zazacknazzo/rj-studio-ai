@@ -355,3 +355,29 @@ def test_rolling_mail_limit_and_unconfirmed_factor_are_durable(fresh, mailbox):
             db.execute("UPDATE mail_attempts SET at=now()-interval '25 hours'")
         c.post("/api/forgot", json={"email": ADMIN}).raise_for_status()
         assert mailbox
+
+
+def test_deferred_invitation_requires_admin_and_current_active_user(fresh, mailbox):
+    with served(fresh("deferred"), configuration(), True) as c:
+        start(c, mailbox)
+        company = c.get("/api/admin").json()["companies"][0]["key"]
+        body = dict(company=company, role="operator", active=False, email=MANAGER)
+        c.post("/api/admin/user", json=body).raise_for_status()
+
+        def request():
+            user = c.get("/api/admin").json()["users"][0]
+            return dict(email=user["email"], revision=user["revision"])
+
+        old = request()
+        url = "/api/admin/invitation"
+        assert not c.post(url, json=old).json()["invited"]
+        c.post(
+            "/api/admin/user", json=dict(body, **{"revision": old["revision"], "active": True})
+        ).raise_for_status()
+        assert not c.post(url, json=old).json()["invited"]
+        assert MANAGER not in mailbox
+        current = request()
+        assert c.post(url, json=current).json()["invited"]
+        assert mailbox[MANAGER][1]
+        enrolled(c, MANAGER, mailbox[MANAGER][0])
+        assert c.post(url, json=current).status_code == 403

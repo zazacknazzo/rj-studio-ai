@@ -343,6 +343,10 @@ def create_app(
     app.include_router(accounts.router)
     if online is not None:
         app.state.accounts = accounts
+        if online.google_client_id:
+            from .google_login import install
+
+            install(app, accounts)
 
         @app.get("/health")
         def health():
@@ -504,6 +508,11 @@ def create_app(
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
             response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
             response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+            if online.google_client_id and request.url.path in {"/", "/index.html", "/google.html"}:
+                response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
+                if request.url.path == "/google.html":
+                    response.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
+                    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         return response
 
     @contextmanager
@@ -682,6 +691,7 @@ def create_app(
                 capture=capture,
                 inbox=inbox,
                 recovery="mail" if smtp_port or online is not None else "disabled",
+                **({"google": True} if online is not None and online.google_client_id else {}),
                 **({"online": True} if online is not None else {}),
             )
         return {"mode": "live" if channels is not None else "demo"}

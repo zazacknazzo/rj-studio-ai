@@ -144,3 +144,72 @@ def test_invitation_to_suspension(engine, width, isolated, delivered):  # noqa: 
             assert not issues, issues
         finally:
             browser.close()
+
+
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 375)])
+def test_install_and_google_selection(engine, width, isolated):  # noqa: F811
+    cfg = configuration().model_copy(
+        update={"google_client_id": "123-test.apps.googleusercontent.com"}
+    )
+    with served(isolated("google"), cfg, True) as c, sync_playwright() as pw:
+        browser = getattr(pw, engine).launch(channel="chrome" if engine == "chromium" else None)
+        errors = []
+        requests = []
+
+        def route(r):
+            req = r.request
+            if req.url.startswith("https://accounts.google.com/gsi/client?"):
+                return r.fulfill(
+                    content_type="text/javascript",
+                    body="""
+                window.google={accounts:{id:{
+                    initialize(o){this.options=o},
+                    renderButton(target){
+                        const b=document.createElement('button')
+                        b.textContent="Google"
+                        b.onclick=()=>this.options.callback({credential:'fixture'})
+                        target.append(b)
+                    }
+                }}}
+                """,
+                )
+            if not req.url.startswith(ORIGIN + "/"):
+                errors.append("unexpected destination")
+                return r.abort()
+            path = urlsplit(req.url).path
+            if path == "/api/google/verify":
+                assert req.post_data_json["credential"] == "fixture"
+                assert len(req.post_data_json["nonce"]) == 43
+                return r.fulfill(
+                    json=dict(proof="proof", profiles=["admin", "agenda"], email=ADMIN)
+                )
+            if path == "/api/google/confirm":
+                requests.append(req.post_data_json)
+                return r.fulfill(json=dict(challenge="otp"))
+            result = c.request(
+                req.method,
+                req.url,
+                content=req.post_data_buffer,
+                headers={k: v for k, v in req.headers.items() if k in {"origin", "content-type"}},
+            )
+            return r.fulfill(
+                status=result.status_code, headers=dict(result.headers), body=result.content
+            )
+
+        try:
+            p = browser.new_page(viewport=dict(width=width, height=820), reduced_motion="reduce")
+            p.route("**/*", route)
+            p.on("pageerror", lambda err: errors.append(str(err)))
+            p.goto(ORIGIN + "/#instalar")
+            expect(p.locator("[data-install-guide]")).to_be_visible()
+            p.locator('dialog[open] [data-action="close"]').click()
+            expect(p).to_have_url(ORIGIN + "/")
+            p.frame_locator("[data-google]").get_by_text("Google").click()
+            p.locator('[data-profile="agenda"]').click()
+            expect(p.locator('#auth [name="otp"]')).to_be_visible()
+            assert requests == [dict(proof="proof", profile="agenda")]
+            assert p.evaluate("() => sessionStorage.length===0")
+            assert p.evaluate("() => document.documentElement.scrollWidth<=innerWidth")
+            assert not errors
+        finally:
+            browser.close()
