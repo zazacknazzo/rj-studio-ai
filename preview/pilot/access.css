@@ -49,8 +49,8 @@ body.welcome main {
 .welcome #auth button:not(.primary):hover {text-decoration:underline;text-underline-offset:4px}
 .welcome #auth .primary {width:100%;border-radius:99px;min-height:52px;background:#164e3f;color:white;font-size:16px;margin-top:3px; box-shadow:0 6px 14px #154e3f10}
 .welcome #auth .primary:hover {background:#0c392f}
-.first-link {text-align:center; font-size:14px; border-top:1px solid #dce1d8; padding-top:10px; color:var(--muted)}
-.welcome #auth .start-activate {border:none;background:transparent;padding-inline:3px;text-decoration:underline;text-underline-offset:4px}
+.welcome #auth #code[inputmode="numeric"] {font-variant-numeric:tabular-nums;letter-spacing:.25em}
+.welcome #auth #code::placeholder {letter-spacing:normal}
 .google-area {text-align:center;margin-top:9px;color:var(--muted);font-size:14px}
 .google-area iframe {width:100%;height:46px;display:block;border:none}
 .google-area span {display:flex; gap:15px;align-items:center;margin:12px 0 2px}
@@ -75,5 +75,4 @@ body.welcome main {
   .welcome #auth {gap:14px}
   .welcome #auth h1 {font-size:clamp(35px,9.5vw,46px)}
   .privacy {align-self:center}
-  .first-link {padding-top:5px}
 }

@@ -202,14 +202,16 @@ class Identity:
         for path, handler in {
             "/login": self.login,
             "/logout": self.logout,
-            "/forgot": self.forgot,
-            "/reset": self.reset,
+            **self._access_routes(),
             "/admin/company": self.company,
             "/admin/user": self.user,
         }.items():
             self.router.post(path)(handler)
         self.router.get("/me")(self.me)
         self.router.get("/admin")(self.admin)
+
+    def _access_routes(self):
+        return {"/forgot": self.forgot, "/reset": self.reset}
 
     def _connect(self):
         return psycopg.connect(self.dsn, row_factory=dict_row, connect_timeout=3)

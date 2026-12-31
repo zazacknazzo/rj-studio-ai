@@ -1,14 +1,12 @@
 """Browser challenge and active-session revocation with no external network."""
 
 import os
-import secrets
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 import pytest
 
 pytest.importorskip("playwright")
-pytest.importorskip("pyotp")
-import pyotp
 from playwright.sync_api import expect, sync_playwright
 from test_agenda_online54 import ADMIN, MANAGER, ORIGIN, configuration, served
 from test_agenda_online54 import fresh as isolated  # noqa: F401
@@ -55,39 +53,36 @@ def access(browser, c, width, email, inbox, issues):
     p.set_default_timeout(18000)
     p.on("pageerror", lambda e: issues.append(str(e)))
     p.goto(ORIGIN + "/#convite")
-    expect(p.get_by_label("Código do convite")).to_be_visible()
+    expect(p.get_by_label("Código de acesso")).to_be_visible()
     expect(p).to_have_url(ORIGIN + "/")
     p.tap('[data-step="login"]')
+    expect(p.locator("#auth .primary")).to_have_text("Receber código")
+    expect(p.locator("#auth")).not_to_contain_text("senha")
     p.fill("#email", email)
-    expect(p.locator('[data-step="forgot"]')).to_have_text("Esqueci minha senha")
-    expect(p.locator('[data-step="reset"]')).to_have_text("Ativar meu convite")
     if email == ADMIN:
-        p.tap('[data-step="forgot"]')
         p.tap("#auth .primary")
-        expect(p.get_by_label("Código de recuperação")).to_be_visible()
+        expect(p.locator("#code")).to_be_visible()
+        old = inbox[email][0]
+        p.tap("[data-resend]")
+        expect(p.locator("[data-resend]")).to_be_enabled()
+        p.fill("#code", old)
+        p.tap("#auth .primary")
+        expect(p.locator("#auth .error")).to_contain_text("Confira o e-mail")
         p.goto("about:blank")
-        p.goto(ORIGIN + "/#recuperar")
-        expect(p.get_by_label("Código de recuperação")).to_be_visible()
+        p.goto(ORIGIN + "/#codigo")
+        expect(p.get_by_label("Código de acesso")).to_be_visible()
         expect(p).to_have_url(ORIGIN + "/")
         p.fill("#email", email)
     else:
-        p.tap('[data-step="reset"]')
-        expect(p.get_by_label("Código do convite")).to_be_visible()
-    expect(p.locator("#code")).to_be_visible()
-    password = secrets.token_urlsafe(26)
-    p.fill("#code", inbox[email][0])
-    p.fill("#password", password)
-    with p.expect_response(ORIGIN + "/api/reset") as reset:
-        p.tap("#auth .primary")
-    assert reset.value.ok
-    expect(p.locator("#auth h1")).to_have_text("Configure seu autenticador")
-    expect(p.locator(".factor-account")).to_have_text(email)
-    assert not p.locator("#password, #code").count()
+        p.tap('[data-step="code"]')
+    expect(p.locator("#email")).to_have_value(email)
+    assert not p.locator("#password, [name=otp], .factor-key").count()
     assert p.evaluate("() => sessionStorage.length") == 0
-    secret = p.locator(".factor-key code").inner_text()
     assert p.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
-    p.fill('[name="otp"]', pyotp.TOTP(secret).now())
-    p.tap("#auth .primary")
+    p.fill("#code", inbox[email][0])
+    with p.expect_response(ORIGIN + "/api/login") as login:
+        p.tap("#auth .primary")
+    assert login.value.ok
     expect(p.locator('[data-action="profile"]')).to_be_visible()
     assert not p.locator(".factor-key").count()
     return p
@@ -147,18 +142,35 @@ def test_invitation_to_suspension(engine, width, isolated, delivered):  # noqa: 
 
 
 @pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 375)])
-def test_install_and_google_selection(engine, width, isolated):  # noqa: F811
+def test_install_and_google_selection(engine, width, isolated, monkeypatch, delivered):  # noqa: F811
+    from rj_studio_ai.livia_pg import google_login
+
+    def provider(keys, client, form):
+        assert form.credential == "fixture"
+        return ADMIN, "signed-subject"
+
+    monkeypatch.setattr(google_login, "validate", provider)
     cfg = configuration().model_copy(
         update={"google_client_id": "123-test.apps.googleusercontent.com"}
     )
     with served(isolated("google"), cfg, True) as c, sync_playwright() as pw:
         browser = getattr(pw, engine).launch(channel="chrome" if engine == "chromium" else None)
+        api = c.app.state.accounts
+        with api._connect() as db:
+            db.execute(
+                "INSERT INTO accounts(email,role,active,revision,password_hash,company) "
+                "SELECT %s,'operator',true,%s,%s,key FROM companies",
+                (ADMIN.replace("@", "+agenda@"), uuid4().hex, api._dummy),
+            )
         errors = []
         requests = []
+        available = True
 
         def route(r):
             req = r.request
             if req.url.startswith("https://accounts.google.com/gsi/client?"):
+                if not available:
+                    return r.abort()
                 return r.fulfill(
                     content_type="text/javascript",
                     body="""
@@ -177,20 +189,17 @@ def test_install_and_google_selection(engine, width, isolated):  # noqa: F811
                 errors.append("unexpected destination")
                 return r.abort()
             path = urlsplit(req.url).path
-            if path == "/api/google/verify":
-                assert req.post_data_json["credential"] == "fixture"
-                assert len(req.post_data_json["nonce"]) == 43
-                return r.fulfill(
-                    json=dict(proof="proof", profiles=["admin", "agenda"], email=ADMIN)
-                )
             if path == "/api/google/confirm":
                 requests.append(req.post_data_json)
-                return r.fulfill(json=dict(challenge="otp"))
             result = c.request(
                 req.method,
                 req.url,
                 content=req.post_data_buffer,
-                headers={k: v for k, v in req.headers.items() if k in {"origin", "content-type"}},
+                headers={
+                    k: v
+                    for k, v in req.headers.items()
+                    if k in {"origin", "content-type", "authorization", "if-none-match"}
+                },
             )
             return r.fulfill(
                 status=result.status_code, headers=dict(result.headers), body=result.content
@@ -204,12 +213,40 @@ def test_install_and_google_selection(engine, width, isolated):  # noqa: F811
             expect(p.locator("[data-install-guide]")).to_be_visible()
             p.locator('dialog[open] [data-action="close"]').click()
             expect(p).to_have_url(ORIGIN + "/")
+            expect(p.locator("#auth .primary")).to_have_text("Receber código")
+            assert not p.locator("#password, #code, [name=otp], .factor-key").count()
             p.frame_locator("[data-google]").get_by_text("Google").click()
             p.locator('[data-profile="agenda"]').click()
-            expect(p.locator('#auth [name="otp"]')).to_be_visible()
-            assert requests == [dict(proof="proof", profile="agenda")]
-            assert p.evaluate("() => sessionStorage.length===0")
+            expect(p.locator("main h1")).to_have_text("Primeiro acesso concluído")
+            assert len(requests) == 1 and requests[0]["profile"] == "agenda"
+            assert set(requests[0]) == {"profile", "proof"}
+            assert p.evaluate("() => !!sessionStorage.getItem('livia.pilot')")
+            assert requests[0]["proof"] not in p.evaluate("() => JSON.stringify(sessionStorage)")
+            assert not p.locator("#password, #code, [name=otp], .factor-key").count()
             assert p.evaluate("() => document.documentElement.scrollWidth<=innerWidth")
+            assert not delivered
+
+            # One eligible profile should go directly to the administration.
+            with api._connect() as db:
+                db.execute("UPDATE accounts SET active=false WHERE role='operator'")
+            p.evaluate("() => sessionStorage.clear()")
+            p.goto(ORIGIN + "/")
+            p.frame_locator("[data-google]").get_by_text("Google").click()
+            expect(p.locator('[data-action="user-new"]')).to_be_visible()
+            assert len(requests) == 2 and requests[1]["profile"] == "admin"
+            assert not delivered
+
+            # Simulate an unavailable Google script, then complete the email path.
+            available = False
+            p.evaluate("() => sessionStorage.clear()")
+            p.goto(ORIGIN + "/")
+            expect(p.locator(".google-area")).to_contain_text("Entre por e-mail")
+            p.fill("#email", ADMIN)
+            p.click("#auth .primary")
+            expect(p.locator("#code")).to_be_visible()
+            p.fill("#code", delivered[ADMIN][0])
+            p.click("#auth .primary")
+            expect(p.locator('[data-action="user-new"]')).to_be_visible()
             assert not errors
         finally:
             browser.close()

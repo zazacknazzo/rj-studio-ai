@@ -1,5 +1,67 @@
 # #54 · Agenda online e WhatsApp supervisionado
 
+## Entrada por Google ou código de uso único · versão em teste
+
+Em `zazacknazzo/rj-studio-ai`, o proprietário reservou ao orquestrador online
+a escrita exclusiva em `codex/tribel-orquestrador-online`. A base conferida
+em `origin/codex/tribel-acesso-e-agencia` e a última ponta verificada antes
+deste checkpoint na nova branch foram `5dd2c8cdf3bd6b93f1f12b32a8bb0a06dcf8671d`.
+Consultar a ponta atual no remoto. Antes de trocar de executor, confirmar
+exclusividade com o proprietário. Preservar main, PR 66 e demais branches.
+
+**Concluído na branch.** [0058](../decisions/0058-acesso-online.md) e
+[guia](../operations/acesso54.md). Google e código de e-mail independentes,
+inclusive na Administração. Sem senha ou autenticador online. Sem alteração
+de esquema. Mantidos o acesso local, a instalação pelo navegador, os vínculos,
+a seleção de perfil e a suspensão. Testes do Google e da identidade incluídos
+na seleção de CI da Agenda.
+
+**Evidências da execução.** Na base, foram reproduzidos o teste de identidade
+Google e o de convite adiado. Nesta revisão foram aprovados 23 casos de acesso,
+identidade, integração e implantação, 17 de equipe, entrada e sessão do titular
+e 6 de navegador em Chromium e WebKit. PostgreSQL 17 e Worker locais, dados
+sintéticos, SMTP de ensaio e Google simulado. A prova de assinatura usa chave
+gerada no teste. Ruff, formatação Python dos arquivos alterados, sintaxe
+JavaScript e shell conferidos. Sem execução da suíte integral.
+
+A primeira rodada esperava 404 nas rotas antigas de senha. O servidor recusou
+POST com 405, corrigido no teste. No ensaio extra, a primeira configuração
+temporária ocultou o arquivo de acesso ao cluster descartável. Corrigida a
+ordem de inicialização, `checks/livia/seed54.py` passou. Após revogar os
+fatores de duas contas fictícias pela rotina offline, o código da base
+reabriu a mesma instalação de ensaio, permitiu a entrada das duas contas
+pelo fluxo anterior e manteve a gerência e a visita. Essa prova não cobre
+o pacote na VPS nem uma restauração da instalação vinculada.
+
+**Pendente.** Com autorização específica, conferir caixas e contas ativas
+antes de instalar. Uma conta ativa pode entrar sem receber convite. Validar
+Google, entrega real, cota de correio, os dois perfis, suspensão e retorno
+em ambiente controlado. Não publicar no servidor, migrar, disparar mensagens
+ou convites, chamar serviços pagos ou reativar o canal sem autorização.
+O problema de geração incompleta continua separado desta alteração.
+
+**Próximo comando** para retomada em cópia limpa com ambiente de teste
+preparado e `LIVIA_PG_PORT` apontando exclusivamente ao PostgreSQL descartável.
+
+```sh
+git fetch origin && git status -sb && git ls-remote origin refs/heads/codex/tribel-orquestrador-online
+git rev-list --left-right --count HEAD...origin/codex/tribel-orquestrador-online
+```
+
+Confirmar a branch e divergência zero. Ler este registro e reproduzir com
+Python 3.12, dependências do piloto e Worker de teste local.
+
+```sh
+export LIVIA_COMPOSE=0 LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 PYTHONPATH=src:tests:checks/livia
+python -m pytest -q -o addopts='' --tb=short -ra tests/test_agenda_online54.py tests/test_google_login.py tests/test_luna87_online.py tests/test_pg_identity.py tests/test_agenda_deploy87.py
+python -m pytest -q -o addopts='' --tb=short -ra tests/test_agenda_entry53.py tests/test_agenda_team53.py tests/test_luna_owner54.py
+LIVIA_BROWSER54=1 python -m pytest -ra checks/livia/browser54.py checks/livia/browser54_poll.py
+```
+
+Na nuvem, o lançador do Playwright usou o binário Chromium local no lugar
+do canal Chrome e as bibliotecas locais do WebKit. Usar diretórios temporários
+separados. As seções a seguir registram versões anteriores.
+
 ## Primeiro acesso, Google e instalação pelo navegador
 
 Branch exclusiva `codex/tribel-acesso-e-agencia`, base remota

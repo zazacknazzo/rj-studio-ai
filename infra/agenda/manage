@@ -62,7 +62,7 @@ if os.environ["LAYOUT"] == "linked":
 try:
     Config.model_validate_json(sys.stdin.buffer.read())
 except ValueError:
-    sys.exit("Revise a configuração da Agenda, do e-mail e do autenticador.")
+    sys.exit("Revise a configuração da Agenda e do e-mail.")
 ' <"$1"
 }
 layout() {

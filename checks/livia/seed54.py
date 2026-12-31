@@ -1,11 +1,9 @@
 """Disposable CI-only seed through the packaged application. No network mail."""
 
 import os
-import secrets
 from datetime import date, timedelta
 from pathlib import Path
 
-import pyotp
 from fastapi.testclient import TestClient
 
 from rj_studio_ai.livia_pg import app, cluster, online_access
@@ -25,12 +23,9 @@ with TestClient(service, base_url=config.origin, headers=headers) as c:
         return response.json()
 
     def enter(email):
-        form = dict(email=email, password=secrets.token_urlsafe(24))
-        post("reset", **form, code=mail[email])
-        otp = pyotp.TOTP(post("login", **form)["secret"])
-        return "Bearer " + post("login", **form, otp=otp.now())["token"]
+        return "Bearer " + post("login", email=email, code=mail[email])["token"]
 
-    post("forgot", email=config.admin)
+    post("login/code", email=config.admin)
     c.headers["Authorization"] = enter(config.admin)
     site = c.get("/api/admin").json()["companies"][0]["key"]
     account = dict(email="demo@agenda.test", company=site)

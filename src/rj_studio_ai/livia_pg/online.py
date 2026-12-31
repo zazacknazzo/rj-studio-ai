@@ -18,16 +18,19 @@ def recover_factor(accounts):
         email = Mail(email=getpass("E-mail confirmado em canal independente: ")).email
     except ValueError:
         raise ValueError("E-mail inválido.") from None
-    if input("Revogar senha, fator e sessões? Digite REVOGAR: ") == "REVOGAR":
+    prompt = "Revogar códigos e sessões sem suspender a conta? Digite REVOGAR: "
+    if input(prompt) == "REVOGAR":
         accounts.revoke_factor(email)
-        print("Acesso revogado. Solicite um código no próximo acesso.")
+        print("Sessões e códigos revogados. A situação da conta e o vínculo Google foram mantidos.")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Agenda da equipe", allow_abbrev=False)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--init", action="store_true", help="Preparar ou atualizar e sair.")
-    group.add_argument("--recover-factor", action="store_true", help="Revogar fator offline.")
+    group.add_argument(
+        "--recover-factor", action="store_true", help="Revogar códigos e sessões offline."
+    )
     args = parser.parse_args(argv)
     os.umask(0o077)
     if ROOT.is_symlink() or any(

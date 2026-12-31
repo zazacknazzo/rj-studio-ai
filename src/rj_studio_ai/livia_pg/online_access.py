@@ -1,18 +1,17 @@
 """Single-site team access. No public signup, laboratory mailbox or bootstrap password."""
 
+import hmac
 import logging
 import os
 import re
 import secrets
 import smtplib
 import ssl
-import time
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-import pyotp
 from fastapi import BackgroundTasks, HTTPException, Request
 from nacl.secret import Aead
 from pydantic import Field, SecretStr, ValidationError, model_validator
@@ -72,24 +71,18 @@ class Config(identity.Form):
     def send(self, email, code, *, invitation):
         message = EmailMessage()
         message["From"], message["To"] = self.smtp_from, email
-        action = "Ative seu acesso" if invitation else "Redefina sua senha"
-        route = "convite" if invitation else "recuperar"
+        action = "Seu convite" if invitation else "Seu código de acesso"
+        route = "convite" if invitation else "codigo"
         message["Subject"] = f"{action} · Agenda da Lívia"
-        steps = (
-            "escolha “Ativar meu convite”"
-            if invitation
-            else "escolha “Esqueci minha senha” e depois “Já tenho um código”"
-        )
         message.set_content(
-            f"{action} na Agenda de {self.company}.\n\n"
+            f"{action} para a Agenda de {self.company}.\n\n"
+            f"{code}\n\n"
+            "Este código vale por 15 minutos e só pode ser usado uma vez. "
+            "Use sempre o código mais recente.\n\n"
             f"{self.origin}/#{route}\n\n"
-            f"Use este e-mail exatamente como aparece aqui\n{email}\n\n"
-            f"Código de uso único, válido por 15 minutos\n{code}\n\n"
-            "Depois de criar a senha, confirme o acesso com um aplicativo autenticador. "
-            "O código de seis dígitos vem desse aplicativo.\n\n"
-            f"Se o link abrir a tela de entrada, {steps}. "
-            "Nunca compartilhe códigos ou senhas. "
-            "Se não esperava este e-mail, ignore e avise a administração."
+            f"Informe o endereço completo abaixo e o código acima.\n{email}\n\n"
+            "Se já abriu a tela de entrada, escolha “Já tenho um código”. "
+            "Nunca compartilhe o código. Se for inesperado, avise a administração."
         )
         tls = ssl.create_default_context()
         args = dict(timeout=6, local_hostname="localhost")
@@ -109,8 +102,8 @@ class Invitation(identity.Mail):
     revision: identity.Key
 
 
-class SignIn(identity.Login):
-    otp: str | None = Field(default=None, pattern=r"^[0-9]{6}$", repr=False)
+class SignIn(identity.Mail):
+    code: str = Field(pattern=r"^[0-9]{8}$", repr=False)
 
 
 def migrate(db):
@@ -147,6 +140,8 @@ class OnlineIdentity(identity.Identity):
         self.desk_binding = desk_binding
         self.config = config
         self.first = first
+        # One process per installation. Never persist the mail verification key.
+        self._mail_key = secrets.token_bytes(32)
         self.box = Aead(bytes.fromhex(config.mfa_key.get_secret_value()))
         super().__init__(*args, **kwargs)
         self.router.post("/admin/invitation")(self.invitation)
@@ -203,42 +198,55 @@ class OnlineIdentity(identity.Identity):
     def company(self, request: Request, form: identity.Company):
         raise HTTPException(403, "A instalação pertence a uma única empresa.")
 
+    def _access_routes(self):
+        # The local password and recovery endpoints must not be mounted online.
+        return {"/login/code": self.request_code}
+
+    def request_code(self, form: identity.Mail, background: BackgroundTasks):
+        self._throttle(form.email, "mail", 3)
+        background.add_task(self._send_code, form.email)
+        return identity.OK
+
+    def _verifier(self, email, code):
+        return hmac.digest(self._mail_key, f"{email}\0{code}".encode(), "sha256")
+
     def login(self, form: SignIn):
         self._throttle(form.email, "login", 10)
         with self._connect() as db:
-            account = self._authenticate(db, form)
-            return self.factor(db, account, form.otp)
-
-    def factor(self, db, account, otp):
-        """Caller holds the account row lock and has verified the first factor."""
-        email = account["email"]
-        row = db.execute(
-            "SELECT factor,last_step FROM accounts WHERE email=%s", (email,)
-        ).fetchone()
-        context = email.encode()
-        last = row["last_step"]
-        if row["factor"] is None:
-            if last is not None or otp is not None:
-                raise HTTPException(401, identity.DENIED)
-            secret = pyotp.random_base32()
-            db.execute(
-                "UPDATE accounts SET factor=%s WHERE email=%s",
-                (bytes(self.box.encrypt(secret.encode(), context)), email),
-            )
-        else:
-            secret = self.box.decrypt(row["factor"], context).decode()
-        if otp is None:
-            if last is None:
-                return dict(challenge="enroll", secret=secret)
-            return dict(challenge="otp")
-        totp = pyotp.TOTP(secret)
-        now = int(time.time()) // totp.interval
-        # Keep the row locked through both replay check and session issuance.
-        for step in (now, now - 1, now + 1):
-            if (last is None or step > last) and totp.verify(otp, for_time=step * totp.interval):
-                db.execute("UPDATE accounts SET last_step=%s WHERE email=%s", (step, email))
-                return self._start_session(db, account)
+            row = db.execute(
+                "SELECT email,role,company,reset_hash FROM accounts "
+                "WHERE email=%s AND active AND reset_hash IS NOT NULL "
+                "AND reset_expires > clock_timestamp() FOR UPDATE",
+                (form.email,),
+            ).fetchone()
+            if row:
+                stored = row.pop("reset_hash")
+                if hmac.compare_digest(stored[1:], self._verifier(form.email, form.code)):
+                    return self.complete_login(db, row)
+                # First byte counts remaining guesses. Commit failures before returning 401.
+                remaining = stored[0] - 1
+                if remaining > 0:
+                    db.execute(
+                        "UPDATE accounts SET reset_hash=%s WHERE email=%s",
+                        (bytes([remaining]) + stored[1:], form.email),
+                    )
+                else:
+                    db.execute(
+                        "UPDATE accounts SET reset_hash=NULL,reset_expires=NULL WHERE email=%s",
+                        (form.email,),
+                    )
         raise HTTPException(401, identity.DENIED)
+
+    def complete_login(self, db, account):
+        """Both paths hold the active account lock until session issuance."""
+        # Existing first-access checks use non-null last_step. Preserve historic TOTP
+        # steps and reserve -1 for a first sign-in without a legacy authenticator.
+        db.execute(
+            "UPDATE accounts SET last_step=COALESCE(last_step,-1),"
+            "reset_hash=NULL,reset_expires=NULL WHERE email=%s",
+            (account["email"],),
+        )
+        return self._start_session(db, account)
 
     def invitation(self, request: Request, form: Invitation):
         with self._connect() as db:
@@ -248,11 +256,11 @@ class OnlineIdentity(identity.Identity):
         return dict(ok=True, invited=sent)
 
     def _send_code(self, email, *, invitation=False, revision=None):
-        code = secrets.token_urlsafe(24)
-        digest = identity._digest(code)
+        code = f"{secrets.randbelow(100_000_000):08d}"
+        digest = self._verifier(email, code)
         account = identity._digest(email)
         with self._connect() as db:
-            # Serialize the rolling quota across invites, password resets and restarts.
+            # Serialize the rolling quota across invites, sign-ins and restarts.
             # Failed and uncertain submissions consume the same allowance.
             db.execute("SELECT pg_advisory_xact_lock(540008)")
             db.execute("DELETE FROM mail_attempts WHERE at <= now()-interval '24 hours'")
@@ -268,7 +276,7 @@ class OnlineIdentity(identity.Identity):
                 "UPDATE accounts SET reset_hash=%s,reset_expires=now() + interval '15 minutes' "
                 "WHERE email=%s AND active AND (%s::text IS NULL OR "
                 "(role <> 'admin' AND last_step IS NULL AND revision=%s))",
-                (digest, email, revision, revision),
+                (bytes([5]) + digest, email, revision, revision),
             ).rowcount:
                 return False
             db.execute("INSERT INTO mail_attempts(account) VALUES(%s)", (account,))
@@ -279,19 +287,11 @@ class OnlineIdentity(identity.Identity):
             with self._connect() as db:
                 db.execute(
                     "UPDATE accounts SET reset_hash=NULL,reset_expires=NULL "
-                    "WHERE email=%s AND reset_hash=%s",
+                    "WHERE email=%s AND substring(reset_hash FROM 2)=%s",
                     (email, digest),
                 )
             return False
         return True
-
-    def _reset_completed(self, db, email):
-        db.execute("UPDATE accounts SET factor=NULL WHERE email=%s AND last_step IS NULL", (email,))
-
-    def forgot(self, form: identity.Mail, background: BackgroundTasks):
-        self._throttle(form.email, "forgot", 3)
-        background.add_task(self._send_code, form.email)
-        return identity.OK
 
     def user(self, request: Request, form: identity.User):
         with self._connect() as db:
@@ -303,7 +303,7 @@ class OnlineIdentity(identity.Identity):
         ):
             raise HTTPException(403, "Convide a gerência como Operação.")
         if form.password is not None or form.email == self.config.admin:
-            raise HTTPException(403, "Cada pessoa define a própria senha.")
+            raise HTTPException(403, "Use uma conta de equipe sem senha.")
         new = form.revision is None
         if new:
             form = form.model_copy(update={"password": secrets.token_urlsafe(32)})
@@ -328,7 +328,7 @@ class OnlineIdentity(identity.Identity):
         return dict(result, online=True, **({"linked": True} if self.desk_binding else {}))
 
     def revoke_factor(self, email):
-        """Offline operator only. A password reset by itself never disables TOTP."""
+        """Offline operator only. Preserve suspension and the established Google binding."""
         with self._connect() as db:
             if not db.execute(
                 "UPDATE accounts SET factor=NULL,last_step=NULL,password_hash=%s,"

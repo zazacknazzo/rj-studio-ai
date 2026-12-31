@@ -40,10 +40,12 @@ function prepareForm(form) {
       toggle.textContent = hidden ? "Ocultar" : "Mostrar";
       toggle.setAttribute("aria-label", toggle.textContent + " senha");
     };
-    form.addEventListener("submit", () => {
-      if (password.type === "text") toggle.click();
-    });
   }
+  if (form.dataset.prepared) return;
+  form.dataset.prepared = "true";
+  form.addEventListener("submit", () => {
+    if (form.elements.password?.type === "text") form.querySelector("[data-password]").click();
+  });
   form.addEventListener("input", ({ target }) => target.setCustomValidity(""));
   form.addEventListener(
     "invalid",
@@ -56,7 +58,7 @@ function prepareForm(form) {
           target.minLength === 12
             ? "Use de 12 a 128 caracteres."
             : "Digite sua senha.",
-        code: "Digite o código de acesso.",
+        code: target.maxLength === 8 ? "Digite os oito números do código." : "Digite o código de acesso.",
         company: "Selecione a empresa desta pessoa.",
         limit: "Informe um número inteiro entre 1 e 10.000.",
       }[field];
@@ -64,6 +66,99 @@ function prepareForm(form) {
     },
     true,
   );
+}
+
+function onlineAccess(form, google, initialStep, message) {
+  let email = "";
+
+  function show(step, notice = "") {
+    const verify = step === "code";
+    const submit = verify ? "Entrar" : "Receber código";
+    const title = verify ? "Confira seu e-mail" : "Acesso da equipe";
+    document.title = title + " · Lívia";
+    form.inert = false;
+    form.innerHTML = `
+      <div>
+        <h1 tabindex="-1">${title}</h1>
+        <p>${verify
+          ? "Use o endereço completo e o último código recebido. Ele vale por 15 minutos."
+          : "Entre com a conta cadastrada pela sua equipe."}</p>
+      </div>
+      ${!verify && google ? '<div class="google-area"><iframe title="Continuar com Google" data-google></iframe><span>ou use seu e-mail</span></div>' : ""}
+      ${notice ? `<p class="hint" role="status">${safe(notice)}</p>` : ""}
+      <label>E-mail<input name="email" id="email" type="email" autocomplete="username"
+        placeholder="seu@email.com" maxlength="200" value="${safe(email)}"
+        autocapitalize="none" spellcheck="false" required></label>
+      ${verify ? `<label>Código de acesso<input name="code" id="code" type="text"
+        inputmode="numeric" pattern="[0-9]{8}" maxlength="8" placeholder="8 dígitos"
+        autocomplete="one-time-code" required></label>` : ""}
+      <p role="alert" class="error"></p>
+      <button type="submit" class="primary">${submit}</button>
+      ${verify
+        ? '<button type="button" data-resend>Solicitar outro código</button><button type="button" data-step="login">Voltar para entrar</button>'
+        : '<button type="button" data-step="code">Já tenho um código</button>'}`;
+    prepareForm(form);
+    const { elements } = form;
+    const action = form.querySelector(".primary");
+    const back = form.querySelector("[data-step]");
+    back.onclick = () => {
+      email = elements.email.value.trim();
+      show(back.dataset.step);
+    };
+
+    async function sendCode() {
+      if (form.inert || !elements.email.reportValidity()) return;
+      email = elements.email.value.trim();
+      form.inert = true;
+      const button = verify ? form.querySelector("[data-resend]") : action;
+      const label = button.textContent;
+      button.textContent = "Solicitando código…";
+      try {
+        await request("login/code", { email });
+        show("code", "Se a conta estiver ativa, você receberá o código por e-mail. Confira também o spam.");
+      } catch (error) {
+        form.inert = false;
+        button.textContent = label;
+        feedback(explain(error));
+      }
+    }
+
+    if (verify) {
+      form.querySelector("[data-resend]").onclick = sendCode;
+      elements.code.onpaste = event => {
+        const digits = event.clipboardData?.getData("text").replace(/\s/g, "");
+        if (!/^[0-9]{8}$/.test(digits)) return;
+        event.preventDefault();
+        elements.code.value = digits;
+        elements.code.setCustomValidity("");
+      };
+      (email ? elements.code : elements.email).focus();
+    } else {
+      if (google) connectGoogle(form, show);
+      if (notice) form.querySelector("h1").focus();
+    }
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (form.inert) return;
+      if (!verify) return sendCode();
+      form.inert = true;
+      action.textContent = "Entrando…";
+      try {
+        const result = await request("login", { email: elements.email.value.trim(), code: elements.code.value });
+        if (!result?.token) throw new Error();
+        startSession(result.token);
+      } catch (error) {
+        form.inert = false;
+        action.textContent = submit;
+        elements.code.select();
+        feedback(error.message === "401"
+          ? "Confira o e-mail e o código. Se ele venceu ou já foi usado, solicite outro."
+          : explain(error));
+      }
+    };
+  }
+
+  show(initialStep, message);
 }
 
 export function login({mode: context, recovery, inbox, online, google}) {
@@ -86,97 +181,54 @@ export function login({mode: context, recovery, inbox, online, google}) {
             "Use sua própria conta e saia ao terminar para proteger os dados dos clientes.",
           ]
         : ["Acesso da equipe", "Use sua própria conta e saia ao terminar."];
+  const message =
+    route() === "expired"
+      ? "Sua sessão terminou. Entre novamente."
+      : route() === "uncertain"
+        ? "Você saiu deste navegador. Não conseguimos confirmar o encerramento do acesso. Avise quem administra sua conta."
+        : "";
+  const entry = route();
+  history.replaceState(null, "", "/");
+  main.innerHTML = `
+  <aside class="studio-portrait">
+    <div class="studio-brand"><img src="livia.svg" alt="">Lívia <span>por Tribel</span></div>
+    <div class="studio-note">
+      ${online ? '<p>Agenda da Lívia</p><h2>Tempo para<br> <em>cuidar de perto.</em></h2>' : `<h2>${access[0]}</h2><div>${access[1]}</div>`}
+    </div>
+  </aside>
+  <section class="access-panel">
+  ${online ? '<button type="button" class="install-link"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Instalar app</button>' : ""}
+  <form class="stack" id="auth" method="post"></form>
+  <div class="privacy"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 5 12 2l7 3v7q0 6-7 10-7-4-7-10zM9 12l2 2 4-5"/></svg>Acesso individual</div>
+  </section>`;
+  const download = main.querySelector(".install-link");
+  if (download) download.onclick = install;
+  const form = main.querySelector("form");
+  if (online) {
+    const code = ["convite", "codigo", "recuperar"].includes(entry);
+    onlineAccess(form, google, code ? "code" : "login", message);
+    if (entry === "instalar") install();
+    return;
+  }
+
   let email = "";
   let busy = false;
-  function authenticate(form, credentials, challenge) {
-    const setup = challenge.challenge === "enroll";
-    const contextLabel = credentials.proof
-      ? (credentials.profile === "admin" ? "Administração · " : "Agenda · ") : "";
-    document.title = "Verificação em duas etapas · Lívia";
-    form.innerHTML = `
-      <div>
-        <h1>${setup ? "Configure seu autenticador" : "Verifique seu acesso"}</h1>
-        <p class="factor-account">${safe(contextLabel + (challenge.email || credentials.email))}</p>
-        ${setup
-          ? `<ol class="start-auth">
-              <li>Abra um autenticador no computador ou celular. No Mac, você também pode usar o app Senhas.</li>
-              <li>Na conta da Agenda, configure um código de verificação usando a chave abaixo. Escolha a opção baseada em tempo.</li>
-              <li>Digite os seis números gerados pelo aplicativo. Guarde o autenticador para os próximos acessos.</li>
-            </ol>`
-          : "<p>Use os seis números que o autenticador mostra para esta conta. O código muda a cada 30 segundos.</p>"}
-      </div>
-      ${setup ? `<div class="factor-key"><small>Chave pessoal</small>
-        <code>${safe(challenge.secret)}</code>
-        <small>Não compartilhe esta chave. Ela não aparecerá depois da confirmação.</small></div>` : ""}
-      <label>Código do autenticador<input name="otp" type="text" inputmode="numeric"
-        pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
-      <p role="alert" class="error"></p>
-      <button type="submit" class="primary">Confirmar e entrar</button>
-      <button type="button" data-back>Voltar para entrar</button>
-      <small>Se perdeu o aparelho, procure quem administra seu acesso.</small>`;
-    const input = form.elements.otp;
-    input.addEventListener("paste", (event) => {
-      const digits = event.clipboardData?.getData("text").replace(/\s/g, "");
-      if (!/^[0-9]{6}$/.test(digits)) return;
-      event.preventDefault();
-      input.value = digits;
-      input.setCustomValidity("");
-    });
-    const submit = form.querySelector(".primary");
-    form.querySelector("[data-back]").onclick = () => show("login");
-    const title = form.querySelector("h1");
-    title.tabIndex = -1;
-    title.focus();
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      if (busy) return;
-      busy = form.inert = true;
-      submit.textContent = "Verificando…";
-      try {
-        const result = await request(credentials.proof ? "google/confirm" : "login", { ...credentials, otp: input.value });
-        if (!result?.token) throw new Error();
-        return startSession(result.token);
-      } catch (error) {
-        form.inert = false;
-        input.select();
-        feedback(error.message === "401"
-          ? "Confira a hora do aparelho e tente com um novo código. Se já passaram cinco minutos, volte e entre de novo."
-          : explain(error));
-      } finally {
-        busy = form.inert = false;
-        submit.textContent = "Confirmar e entrar";
-      }
-    };
-  }
-  function show(mode, message = "", invitation = false) {
+  function show(mode, message = "") {
     const reset = mode === "reset";
     const forgot = mode === "forgot";
     const signIn = mode === "login";
     const submit = signIn
       ? "Entrar"
       : reset
-        ? invitation ? "Criar senha" : "Redefinir senha"
+        ? "Redefinir senha"
         : "Solicitar código";
     document.title = submit + " · Lívia";
-    main.innerHTML = `
-    <aside class="studio-portrait">
-      <div class="studio-brand"><img src="livia.svg" alt="">Lívia <span>por Tribel</span></div>
-      <div class="studio-note">
-        ${online ? '<p>Agenda da Lívia</p><h2>Tempo para<br> <em>cuidar de perto.</em></h2>' : `<h2>${access[0]}</h2><div>${access[1]}</div>`}
-      </div>
-    </aside>
-    <section class="access-panel">
-    ${online ? '<button type="button" class="install-link"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Instalar app</button>' : ""}
-    <form class="stack" id="auth" method="post">
+    form.innerHTML = `
       <div>
-        <h1>${signIn ? team ? "Acesso da equipe" : "Acesse sua conta" : invitation ? "Ativar meu convite" : reset ? "Crie uma nova senha" : "Recupere seu acesso"}</h1>
+        <h1>${signIn ? team ? "Acesso da equipe" : "Acesse sua conta" : reset ? "Crie uma nova senha" : "Recupere seu acesso"}</h1>
         <p>${
           signIn
-            ? online
-              ? "Entre para acompanhar o dia no salão."
-              : "Entre com o e-mail cadastrado pela sua equipe."
-            : invitation
-              ? "Use o e-mail e o código do convite. Copie o endereço completo, inclusive o trecho com +, se houver. O código vale por 15 minutos."
+            ? "Entre com o e-mail cadastrado pela sua equipe."
             : mailbox
               ? forgot
                 ? "Informe o e-mail da sua conta para receber um código de uso único."
@@ -187,25 +239,16 @@ export function login({mode: context, recovery, inbox, online, google}) {
         }</p>
         ${reset && mailbox && inbox?.startsWith("https://") ? `<a class="back" href="${safe(inbox)}" target="_blank" rel="noopener noreferrer">Abrir caixa de teste em outra aba ${icon("right")}</a>` : ""}
       </div>
-      ${signIn && google ? '<div class="google-area"><iframe title="Continuar com Google" data-google></iframe><span>ou use seu e-mail</span></div>' : ""}
       ${message ? `<p class="hint" role="status">${safe(message)}</p>` : ""}
       <label>E-mail<input name="email" id="email" placeholder="seu@email.com" type="email" value="${safe(email)}" maxlength="200" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
-      ${reset ? `<label>${invitation ? "Código do convite" : "Código de recuperação"}<input id="code" name="code" maxlength="128" required autocomplete="one-time-code" autocapitalize="none" spellcheck="false"></label>` : ""}
+      ${reset ? `<label>Código de recuperação<input id="code" name="code" maxlength="128" required autocomplete="one-time-code" autocapitalize="none" spellcheck="false"></label>` : ""}
       ${forgot ? "" : passwordField(reset ? "Nova senha" : "Senha", reset)}
       <p role="alert" class="error"></p>
       <button type="submit" class="primary">${submit}</button>
       ${forgot ? '<button type="button" data-step="reset">Já tenho um código</button>' : ""}
       ${reset ? '<button type="button" data-step="forgot">Solicitar outro código</button>' : ""}
-      ${signIn && recovery === "disabled" ? '<small>Para recuperar o acesso, procure quem administra sua conta.</small>' : `<button type="button" data-step="${signIn ? "forgot" : "login"}">${signIn ? "Esqueci minha senha" : "Voltar para entrar"}</button>`}
-      ${online && signIn ? '<div class="first-link">Primeira vez aqui? <button type="button" data-step="reset" class="start-activate">Ativar meu convite</button></div>' : ""}
-    </form>
-    <div class="privacy"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 5 12 2l7 3v7q0 6-7 10-7-4-7-10zM9 12l2 2 4-5"/></svg>${online ? "Acesso protegido em duas etapas" : "Acesso individual"}</div>
-    </section>`;
-    const download = main.querySelector(".install-link");
-    if (download) download.onclick = install;
-    const form = main.querySelector("form");
+      ${signIn && recovery === "disabled" ? '<small>Para recuperar o acesso, procure quem administra sua conta.</small>' : `<button type="button" data-step="${signIn ? "forgot" : "login"}">${signIn ? "Esqueci minha senha" : "Voltar para entrar"}</button>`}`;
     prepareForm(form);
-    if (signIn && google) connectGoogle(form, authenticate, show);
     const action = form.querySelector(".primary");
     const focusStep = () => {
       const title = form.querySelector("h1");
@@ -216,7 +259,7 @@ export function login({mode: context, recovery, inbox, online, google}) {
       button.onclick = () => {
         if (busy) return;
         email = form.elements.email.value;
-        show(button.dataset.step, "", button.classList.contains("start-activate"));
+        show(button.dataset.step);
       };
     });
     form.onsubmit = async (event) => {
@@ -227,33 +270,23 @@ export function login({mode: context, recovery, inbox, online, google}) {
       if (reset) data.code = data.code.trim();
       if (reset && !data.code) {
         form.elements.code.focus();
-        return feedback(invitation ? "Digite o código do convite." : "Digite o código de recuperação.");
+        return feedback("Digite o código de recuperação.");
       }
       action.textContent = signIn
         ? "Entrando…"
         : forgot
           ? "Solicitando código…"
-          : invitation ? "Criando senha…" : "Alterando senha…";
+          : "Alterando senha…";
       busy = true;
       form.inert = true;
       try {
         const result = await request(mode, data);
         if (signIn) {
-          if (online && ["enroll", "otp"].includes(result?.challenge))
-            return authenticate(form, data, result);
           if (!result?.token) throw new Error();
           return startSession(result.token);
         }
         if (!result?.ok) throw new Error();
         if (forgot) show("reset");
-        else if (online && reset) {
-          // Only the password is reused in memory. The mail code is single-use.
-          const credentials = { email, password: data.password };
-          const challenge = await request("login", credentials).catch(() => null);
-          if (["enroll", "otp"].includes(challenge?.challenge))
-            return authenticate(form, credentials, challenge);
-          show("login", "Sua senha foi salva. Entre com ela para continuar a verificação.");
-        }
         else show("login", "Senha alterada. Entre com a nova senha.");
       } catch (error) {
         const invalid = ["400", "401", "422"].includes(error.message);
@@ -287,18 +320,7 @@ export function login({mode: context, recovery, inbox, online, google}) {
     };
     if (!signIn || message) focusStep();
   }
-  const message =
-    route() === "expired"
-      ? "Sua sessão terminou. Entre novamente."
-      : route() === "uncertain"
-        ? "Você saiu deste navegador. Não conseguimos confirmar o encerramento do acesso. Avise quem administra sua conta."
-        : "";
-  const entry = route();
-  history.replaceState(null, "", "/");
-  if (online && mailbox && ["convite", "recuperar"].includes(entry))
-    show("reset", "", entry === "convite");
-  else show("login", message);
-  if (entry === "instalar" && online) install();
+  show("login", message);
 }
 
 export function admin() {
@@ -344,7 +366,7 @@ export function admin() {
       if (!manager.active && !manager.verified) return `O acesso de ${name} está desativado. Quando estiver tudo pronto, edite a conta para permitir a entrada. O convite é enviado separadamente.`;
       if (!manager.active) return `A gerência de ${name} está suspensa. Para trocar a pessoa responsável, fale com o suporte.`;
       if (manager.role !== "operator") return `Para liberar a gerência de ${name}, edite a conta e selecione Operação.`;
-      if (!manager.verified) return `Aguardando o primeiro acesso de ${name}. Depois da confirmação do autenticador, atualize a lista.`;
+      if (!manager.verified) return `Aguardando o primeiro acesso de ${name}. Atualize a lista depois que a pessoa entrar.`;
       return `${name} gerencia a agenda e libera as permissões da equipe.`;
     }
     document.title = tabs[key] + " · Administração · Lívia";
@@ -505,12 +527,12 @@ export function admin() {
           <option value="reader" ${fixed ? "disabled" : ""}>Somente leitura</option>
           <option value="operator" ${fixed || item?.role === "operator" ? "selected" : ""}>Operação</option>
         </select><small id="role-help">${fixed
-          ? "Após configurar o autenticador, esta pessoa poderá gerenciar a equipe, as conversas, as fichas e todas as agendas."
+          ? "Após entrar, esta pessoa poderá gerenciar a equipe, as conversas, as fichas e todas as agendas."
           : data.online
           ? "A operação permite alterar horários nas colunas concedidas. O acesso às fichas exige permissão de recepção ou gerência."
           : "Quem tem acesso de operação pode responder a clientes, editar e publicar conteúdo."}</small></label>
         ${data.online
-          ? item ? "" : "<small>Vamos enviar um código de uso único por e-mail. Ele vale por 15 minutos. A pessoa cria a própria senha e configura seu autenticador.</small>"
+          ? item ? "" : "<small>Vamos enviar um código de uso único por e-mail. Ele vale por 15 minutos.</small>"
           : passwordField(item ? "Nova senha (opcional)" : "Senha inicial", true, Boolean(item))}
         <label class="check"><input type="checkbox" name="active" ${item?.active === false ? "" : "checked"}>Permitir acesso à conta</label>`
           : `
@@ -638,7 +660,7 @@ export function admin() {
           modal(result.invited ? "Convite enviado" : "Convite não confirmado",
             `<p>${result.invited
               ? "Confira com a pessoa se o código chegou. Após o primeiro acesso, atualize a lista e revise as permissões."
-              : "A conta foi criada, mas o e-mail falhou. Confira o serviço de envio. Depois, peça à pessoa que solicite um código em Esqueci minha senha."}</p>
+              : "A conta foi criada, mas o e-mail falhou. Confira o serviço de envio. Depois, peça à pessoa que solicite um código na tela de entrada."}</p>
             <button class="primary" data-action="close" autofocus>Entendi</button>`);
         } else announce(people ? "Acesso salvo." : "Empresa salva.");
       } catch (error) {

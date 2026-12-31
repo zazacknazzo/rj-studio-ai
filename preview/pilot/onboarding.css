@@ -1,5 +1,4 @@
 /* Contextual setup and service publishing use the same type and accent as the pilot. */
-.start-activate,
 .start-link,
 .service-offer,
 #service-list [data-catalog="edit"] {
@@ -16,14 +15,6 @@
 }
 .start-link svg {
   flex-shrink: 0;
-}
-.start-auth {
-  padding-inline-start: 20px;
-  margin: 12px 0 0;
-  line-height: 1.45;
-}
-.start-auth li + li {
-  margin-top: 8px;
 }
 .start-progress,
 .start-guide .start-step label,
@@ -134,7 +125,6 @@
   color: var(--danger);
 }
 @media (hover: hover) {
-  .start-activate:hover,
   .start-link:hover,
   #service-list [data-catalog="edit"]:hover {
     background: var(--mint);

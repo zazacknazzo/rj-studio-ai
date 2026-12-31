@@ -142,7 +142,7 @@ async function send(path, body, poll) {
 export function explain(error) {
   return (
     {
-      401: "Confira seu e-mail e sua senha.",
+      401: "Entre novamente para continuar.",
       403: "Você não tem permissão para esta ação.",
       409: "Houve uma alteração. Confira a versão mais recente antes de salvar.",
       413: "O conteúdo ficou muito extenso. Reduza o texto e tente de novo.",

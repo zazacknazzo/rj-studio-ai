@@ -612,7 +612,6 @@ def test_personal_chat_returns_only_for_new_messages(salon, tmp_path, monkeypatc
 @pytest.mark.parametrize("guest", [None, B])
 def test_owner_window_on_linked_internal_agenda(salon, tmp_path, monkeypatch, clients, guest):
     """Same ledger, one sender, a new sealed staff surface and no owner persona."""
-    pytest.importorskip("pyotp")
     from test_agenda_online54 import configuration
     from test_agenda_pg import get
     from test_luna87_channel import book, configure, request, turn

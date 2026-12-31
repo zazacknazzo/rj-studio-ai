@@ -9,9 +9,8 @@ from uuid import uuid4
 import pytest
 
 pytest.importorskip("psycopg")
-pytest.importorskip("pyotp")
+pytest.importorskip("jwt")
 import jwt
-import pyotp
 import test_agenda_online54 as suite
 from cryptography.hazmat.primitives.asymmetric import rsa
 from test_agenda_online54 import configuration, served
@@ -24,7 +23,10 @@ ADMIN = "fictional.test.owner@gmail.com"
 ALIAS = ADMIN.replace("@", "+agenda@")
 
 
-def test_signed_identity_and_factor(isolated, monkeypatch):
+mailbox = suite.mailbox
+
+
+def test_signed_identity_and_profile_selection(isolated, monkeypatch, mailbox):
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     monkeypatch.setattr(
         jwt.PyJWKClient, "get_signing_key", lambda self, kid: SimpleNamespace(key=key.public_key())
@@ -86,18 +88,20 @@ def test_signed_identity_and_factor(isolated, monkeypatch):
                 "/api/google/confirm", json=dict(proof=result["proof"], profile=profile, **fields)
             )
 
-        challenge = confirm().json()
-        assert challenge["challenge"] == "enroll" and "token" not in challenge
-        otp = pyotp.TOTP(challenge["secret"]).now()
-        assert confirm(otp=str((int(otp) + 1) % 1000000).zfill(6)).status_code == 401
-        token = confirm(otp=otp).json()["token"]
+        c.post("/api/login/code", json=dict(email=ALIAS)).raise_for_status()
+        session = confirm().json()
+        assert set(session) == {"email", "company", "role", "token"}
+        token = session["token"]
+        assert (
+            c.post("/api/login", json=dict(email=ALIAS, code=mailbox[ALIAS][0])).status_code == 401
+        )
         assert (
             c.get("/api/me", headers={"Authorization": "Bearer " + token}).json()["email"] == ALIAS
         )
         assert confirm("admin").status_code == 401
         result = verify().json()
-        assert confirm().json() == dict(challenge="otp")
-        assert confirm(otp=otp).status_code == 401
+        assert confirm().json()["role"] == "operator"
+        result = verify().json()
         with api._connect() as db:
             db.execute("UPDATE accounts SET active=false WHERE email=%s", (ALIAS,))
         assert confirm().status_code == 401
@@ -106,6 +110,14 @@ def test_signed_identity_and_factor(isolated, monkeypatch):
             db.execute(
                 "UPDATE accounts SET active=true,revision=%s WHERE email=%s", (uuid4().hex, ALIAS)
             )
+        result = verify().json()
+        with api._connect() as db:
+            db.execute("UPDATE accounts SET revision=%s WHERE email=%s", (uuid4().hex, ALIAS))
         assert confirm().status_code == 401
         assert verify(sub="different").json()["profiles"] == ["admin"]
-        assert confirm("admin").json()["challenge"] == "enroll"
+        result = verify().json()
+        admin = confirm("admin").json()
+        assert admin["role"] == "admin" and admin["email"] == ADMIN
+        c.headers["Authorization"] = "Bearer " + admin["token"]
+        assert c.get("/api/admin").json()["users"][0]["verified"]
+        assert verify(sub="different").status_code == 401

@@ -1,17 +1,18 @@
-import { main, request } from "./ui.js";
+import { main, request, startSession } from "./ui.js";
 
 // Keep the short-lived proof in this closure, never in URLs or browser storage.
-export function connectGoogle(form, authenticate, show) {
+export function connectGoogle(form, show) {
   const frame = form.querySelector("[data-google]");
-  const fail = () => show("login", "Não foi possível entrar com Google. Use uma conta autorizada ou entre com sua senha.");
-  async function choose({ proof, profiles, email }) {
+  const fail = () => show("login", "Não foi possível entrar com Google. Use uma conta autorizada ou entre por e-mail.");
+  async function choose({ proof, profiles }) {
     if (!form.isConnected) return;
     const select = async profile => {
       form.inert = true;
       try {
-        const challenge = await request("google/confirm", { proof, profile });
+        const result = await request("google/confirm", { proof, profile });
         if (!form.isConnected) return;
-        authenticate(form, { proof, profile }, { ...challenge, email });
+        if (!result?.token) throw new Error();
+        startSession(result.token);
       } catch {
         if (form.isConnected) fail();
       } finally {
@@ -66,7 +67,7 @@ export function connectGoogle(form, authenticate, show) {
         return;
       }
     } else if (!event.data?.failed) return;
-    frame.parentElement.replaceChildren("Google indisponível. Entre com sua senha.");
+    frame.parentElement?.replaceChildren("Google indisponível. Entre por e-mail.");
   }
   window.addEventListener("message", receive);
   const observer = new MutationObserver(() => {

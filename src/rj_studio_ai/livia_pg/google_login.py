@@ -1,4 +1,4 @@
-"""Optional Google Identity Services first factor for existing online staff only."""
+"""Optional Google Identity Services sign-in for existing online staff only."""
 
 import secrets
 import time
@@ -20,7 +20,6 @@ class Credential(identity.Form):
 class Confirmation(identity.Form):
     proof: str = Field(pattern=r"^[a-zA-Z0-9_-]{43}$", repr=False)
     profile: Literal["agenda", "admin"]
-    otp: str | None = Field(default=None, pattern=r"^[0-9]{6}$", repr=False)
 
 
 def deny():
@@ -80,10 +79,10 @@ def install(app, accounts):
             pending[kind, token] = (now + 300, data)
         return token
 
-    def check(kind, token, consume=True):
+    def check(kind, token):
         with lock:
             key = (kind, token)
-            entry = pending.pop(key, None) if consume else pending.get(key)
+            entry = pending.pop(key, None)
             if not entry or entry[0] <= time.monotonic():
                 deny()
             return entry[1]
@@ -119,11 +118,11 @@ def install(app, accounts):
 
     @app.post("/api/google/confirm")
     def confirm(form: Confirmation):
-        sub, choices = check("proof", form.proof, consume=False)
+        sub, choices = check("proof", form.proof)
         if form.profile not in choices:
             deny()
         email, revision = choices[form.profile]
-        accounts._throttle(email, "login", 10)
+        accounts._throttle(email, "google_confirm", 10)
         with accounts._connect() as db:
             row = db.execute(
                 "SELECT email,role,company FROM accounts WHERE email=%s AND revision=%s "
@@ -132,8 +131,5 @@ def install(app, accounts):
             ).fetchone()
             if not row or (row["role"] == "admin") != (form.profile == "admin"):
                 deny()
-            result = accounts.factor(db, row, form.otp)
-            if "token" in result:
-                check("proof", form.proof)
-                db.execute("UPDATE accounts SET google_sub=%s WHERE email=%s", (sub, email))
-            return result
+            db.execute("UPDATE accounts SET google_sub=%s WHERE email=%s", (sub, email))
+            return accounts.complete_login(db, row)

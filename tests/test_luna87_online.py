@@ -6,7 +6,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 pytest.importorskip("psycopg")
-pytest.importorskip("pyotp")
 from test_agenda_online54 import HEADERS, ORIGIN, configuration, enrolled, start
 from test_agenda_online54 import fresh as isolated_root
 from test_agenda_online54 import mailbox as local_mail
@@ -56,7 +55,7 @@ def test_online_reception_operates_on_the_exact_signed_channel(
         assert c.post("/ops/activate", json={}).status_code in (404, 405)
         assert c.get("/api/real/diagnosis").status_code == 404
         assert c.get("/laboratorio.html").status_code == 404
-        _, _, admin = start(c, mailbox)
+        admin = start(c, mailbox)
         admin_state = c.get("/api/admin").json()
         assert admin_state["linked"]
         manager = admin_state["companies"][0]["manager"]
@@ -67,7 +66,7 @@ def test_online_reception_operates_on_the_exact_signed_channel(
         )
         assert c.post("/api/admin/user", json=data).json()["invited"]
         assert mailbox[DESK][1]
-        _, _, token = enrolled(c, DESK, mailbox[DESK][0])
+        token = enrolled(c, DESK, mailbox[DESK][0])
         state = read(c)
         ref = state["chats"][0]["id"]
         assert state["connectedCare"] and state["team"] and not state["capture"]
@@ -218,7 +217,7 @@ def test_two_equal_managers_have_independent_logins_and_a_sealed_roster(
     assert not root.exists()
     app = linked_online.staff(root, cfg, company, initialize=True)
     with TestClient(app, base_url=ORIGIN, headers=HEADERS) as c:
-        _, _, admin = start(c, mailbox)
+        admin = start(c, mailbox)
         users = {}
         roster = c.get("/api/admin").json()["companies"][0]["managers"]
         assert roster == [primary, other]
@@ -228,7 +227,7 @@ def test_two_equal_managers_have_independent_logins_and_a_sealed_roster(
             if email in roster:
                 assert c.post("/api/admin/user", json=dict(data, role="reader")).status_code == 403
             assert c.post("/api/admin/user", json=data).json()["invited"]
-            _, _, users[email] = enrolled(c, email, mailbox[email][0])
+            users[email] = enrolled(c, email, mailbox[email][0])
             assert get(c)["manager"] == (email in roster)
         for email in roster:
             c.headers["Authorization"] = "Bearer " + users[email]

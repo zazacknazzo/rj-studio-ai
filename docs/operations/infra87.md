@@ -96,8 +96,8 @@ retenção, versões, requisições e tráfego cobrados pelo fornecedor. Um
 arquivo de teste isolado não representa o armazenamento mensal do salão.
 
 Antes da virada, acompanhe pelo menos um dia de ensaio com dados fictícios,
-inclusive o período em que o Mac estiver desligado. Confira acesso com
-segundo fator no telefone e computador, permissões, desligamento de conta,
+inclusive o período em que o Mac estiver desligado. Confira [Google e código por e-mail](acesso54.md)
+no telefone e computador, permissões, desligamento de conta,
 disco, duração das cópias e chegada dos alertas ao responsável e suplente.
 Interrompa o sinal no ensaio, confirme o aviso e verifique o retorno.
 Teste a restauração em outro host e meça o tempo até a conferência final.
@@ -119,7 +119,7 @@ Para duas pessoas com iguais poderes de gerência, inclua `co_manager` no
 arquivo privado da equipe antes de criar a instalação vinculada. O outro
 endereço continua em `v2_manager` no canal. Ambos devem ser distintos entre
 si e da administração. A ordem só identifica a origem dos endereços.
-Convide cada pessoa como Operação, com caixa postal e autenticador próprios.
+Convide cada pessoa como Operação, com caixa postal individual protegida.
 A administração pode suspender uma conta sem suspender a outra. A gerência
 não pode conceder nem retirar os poderes da outra via permissões de coluna.
 
@@ -163,7 +163,7 @@ manualmente. Planeje uma migração acompanhada para mudar a composição.
   para reconciliar obrigações anteriores. Só executar com o alvo autorizado.
   O processo normal usa credenciais limitadas dos três bancos. O responsável
   convida a gerência vinculada como Operação. Ela configura permissões da
-  recepção e profissionais. A recuperação de fator é administrativa e offline.
+  recepção e profissionais. Confira o primeiro acesso individual e a suspensão.
 - Validar primeiro a cópia e o retorno. `./manage backup` exige o cofre
   separado e obtém uma [cópia física do PostgreSQL 17](https://www.postgresql.org/docs/17/app-pgbasebackup.html)
   com WAL e manifesto. A composição manual mantém a cópia lógica. O canal

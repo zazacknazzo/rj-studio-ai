@@ -14,7 +14,7 @@ const steps = {
   knowledge: ["Conferir as informações", "Confira horários de funcionamento e regras de atendimento.", "conhecimento", "Conhecimento"],
   invite: ["Convidar a equipe", "Use o e-mail individual de cada pessoa. Para quem vai gerenciar a agenda, escolha Operação."],
   linked: ["Convidar a gerência", "Confira o e-mail indicado em Usuários. Prepare o convite e revise o endereço. Essa conta recebe a gerência ao concluir o primeiro acesso com a permissão de Operação."],
-  enroll: ["Conferir os primeiros acessos", "Depois que a pessoa criar a senha e configurar o autenticador, atualize a lista de contas."],
+  enroll: ["Conferir os primeiros acessos", "Depois que a pessoa entrar pela primeira vez, atualize a lista de contas."],
   appoint: ["Definir a gerência", "Na conta ativa, use Definir como gerente da agenda. A gerência libera as colunas para a equipe."],
   account: ["Conferir a conta", "Se faltar uma agenda ou uma permissão, fale com a gerência. Saia da conta ao terminar o turno."],
 };

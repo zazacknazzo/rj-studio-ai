@@ -3,7 +3,7 @@
 import os
 import secrets
 import ssl
-import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from types import SimpleNamespace
 from uuid import uuid4
@@ -12,8 +12,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 pytest.importorskip("psycopg")
-pytest.importorskip("pyotp")
-import pyotp
 import test_agenda_team53 as team
 from test_agenda_pg import MANAGER, appointment, get, post
 
@@ -50,19 +48,14 @@ def served(root, config, initialize=False):
 
 
 def enrolled(c, email, code):
-    password = secrets.token_urlsafe(24)
-    form = dict(email=email, password=password)
-    data = dict(form, code=code)
-    c.post("/api/reset", json=data).raise_for_status()
-    assert c.post("/api/reset", json=data).status_code == 400
-    challenge = c.post("/api/login", json=form).json()
-    assert challenge["challenge"] == "enroll" and "token" not in challenge
-    otp = pyotp.TOTP(challenge["secret"])
-    form["otp"] = otp.now()
-    ticket = c.post("/api/login", json=form).json()["token"]
+    assert len(code) == 8 and code.isdigit()
+    form = dict(email=email, code=code)
+    result = c.post("/api/login", json=form).json()
+    assert set(result) == {"email", "company", "role", "token"}
     assert c.post("/api/login", json=form).status_code == 401
+    ticket = result["token"]
     c.headers["Authorization"] = "Bearer " + ticket
-    return otp, form, ticket
+    return ticket
 
 
 @pytest.fixture
@@ -77,7 +70,7 @@ def mailbox(monkeypatch):
 
 
 def start(c, mailbox):
-    c.post("/api/forgot", json={"email": ADMIN}).raise_for_status()
+    c.post("/api/login/code", json={"email": ADMIN}).raise_for_status()
     assert not mailbox[ADMIN][1]
     return enrolled(c, ADMIN, mailbox[ADMIN][0])
 
@@ -102,13 +95,15 @@ def test_private_site_tls_bound_replay_safe_and_restart(fresh, monkeypatch, mail
         assert c.get("/api/agenda").status_code == 401
         assert (
             c.post(
-                "/api/forgot", json={"email": ADMIN}, headers={"Origin": "https://other.test"}
+                "/api/login/code", json={"email": ADMIN}, headers={"Origin": "https://other.test"}
             ).status_code
             == 403
         )
-        assert c.post("/api/forgot", json={"email": "missing@agenda.test"}).json() == {"ok": True}
+        assert c.post("/api/login/code", json={"email": "missing@agenda.test"}).json() == {
+            "ok": True
+        }
         assert not mailbox
-        _, _, admin = start(c, mailbox)
+        admin = start(c, mailbox)
         assert (
             c.post(
                 "/api/admin/company", json=dict(name="Demo", limit=30, paused=True, summary=True)
@@ -127,16 +122,14 @@ def test_private_site_tls_bound_replay_safe_and_restart(fresh, monkeypatch, mail
         assert mailbox[MANAGER][1]
         appoint = dict(company=data["company"], email=MANAGER)
         assert c.post("/api/admin/manager", json=appoint).status_code == 403
-        _, _, manager = enrolled(c, MANAGER, mailbox[MANAGER][0])
+        manager = enrolled(c, MANAGER, mailbox[MANAGER][0])
         c.headers["Authorization"] = "Bearer " + admin
         c.post("/api/admin/manager", json=appoint).raise_for_status()
         users = {}
         for email in (team.DESK, team.PRO):
             c.headers["Authorization"] = "Bearer " + admin
             c.post("/api/admin/user", json=dict(data, email=email)).raise_for_status()
-            otp, auth, users[email] = enrolled(c, email, mailbox[email][0])
-            if email == team.DESK:
-                desk_totp, desk_auth = otp, auth
+            users[email] = enrolled(c, email, mailbox[email][0])
         c.headers["Authorization"] = "Bearer " + manager
         assert not get(c)["visits"]
         assert c.get("/api/admin").status_code == 403
@@ -203,10 +196,8 @@ def test_private_site_tls_bound_replay_safe_and_restart(fresh, monkeypatch, mail
         assert c.get("/health").status_code == 200
         (pump,) = c.app.state.pumps.values()
         assert pump.store.manual_only and not pump.store.local_capture
-        desk_auth["otp"] = desk_totp.at(int(time.time()) + 30)
-        c.headers["Authorization"] = (
-            "Bearer " + c.post("/api/login", json=desk_auth).json()["token"]
-        )
+        c.post("/api/login/code", json=dict(email=team.DESK)).raise_for_status()
+        enrolled(c, team.DESK, mailbox[team.DESK][0])
         post(c, "visit", **operation)
         assert len(get(c)["visits"]) == 1
         with pump.store._connect() as db:
@@ -215,28 +206,64 @@ def test_private_site_tls_bound_replay_safe_and_restart(fresh, monkeypatch, mail
         assert c.get("/health").status_code == 503
 
 
-def test_recovery_requires_verified_mail_and_preserves_confirmed_factor(
-    fresh, monkeypatch, mailbox
-):
-    root, config = fresh("online"), configuration()
-    with served(root, config, True) as c:
-        _, previous, _ = start(c, mailbox)
-        c.post("/api/forgot", json={"email": ADMIN}).raise_for_status()
-        form = dict(email=ADMIN, password=secrets.token_urlsafe(24))
-        c.post("/api/reset", json=dict(form, code=mailbox[ADMIN][0])).raise_for_status()
-        assert c.get("/api/me").status_code == 401
-        assert c.post("/api/login", json=form).json() == {"challenge": "otp"}
-        assert c.post("/api/login", json=previous).status_code == 401
+def test_only_latest_code_can_start_a_session(fresh, mailbox, monkeypatch):
+    with served(fresh("codes"), configuration(), True) as c:
+        form = dict(email=ADMIN)
+        assert c.post("/api/forgot", json=form).status_code == 405
+        assert c.post("/api/reset", json=form).status_code == 405
+        assert (
+            c.post("/api/login", json=dict(form, password=secrets.token_hex())).status_code == 422
+        )
+        api = c.app.state.accounts
+        with api._connect() as db:
+            db.execute("UPDATE accounts SET last_step=1234, factor='legacy'")
+        numbers = iter([123, 456, 789])
+        monkeypatch.setattr(online_access.secrets, "randbelow", lambda n: next(numbers))
+        for number in ["00000123", "00000456"]:
+            assert c.post("/api/login/code", json=form).json() == {"ok": True}
+            assert mailbox[ADMIN] == (number, False)
+        assert c.post("/api/login", json=dict(form, code="00000123")).status_code == 401
+        with api._connect() as db:
+            assert (
+                b"00000456"
+                not in db.execute("SELECT reset_hash FROM accounts").fetchone()["reset_hash"]
+            )
+
+        def redeem(_):
+            return c.post("/api/login", json=dict(form, code="00000456")).status_code
+
+        with ThreadPoolExecutor(2) as pool:
+            assert sorted(pool.map(redeem, range(2))) == [200, 401]
+        with api._connect() as db:
+            assert db.execute(
+                "SELECT last_step,factor,reset_hash FROM accounts"
+            ).fetchone() == dict(last_step=1234, factor=b"legacy", reset_hash=None)
+        c.post("/api/login/code", json=form).raise_for_status()
+        with api._connect() as db:
+            db.execute("UPDATE accounts SET reset_expires=now()-interval '1 second'")
+        assert c.post("/api/login", json=dict(form, code=mailbox[ADMIN][0])).status_code == 401
+        assert c.post("/api/login/code", json=form).status_code == 429
+
+
+def test_wrong_guess_limit_and_smtp_failure(fresh, mailbox, monkeypatch):
+    with served(fresh("attempts"), configuration(), True) as c:
+        c.post("/api/login/code", json=dict(email=ADMIN)).raise_for_status()
+        code = mailbox[ADMIN][0]
+        wrong = str((int(code) + 1) % 100_000_000).zfill(8)
+        for _ in range(5):
+            assert c.post("/api/login", json=dict(email=ADMIN, code=wrong)).status_code == 401
+        assert c.post("/api/login", json=dict(email=ADMIN, code=code)).status_code == 401
+        start(c, mailbox)
 
         def failed(*args, **kwargs):
             raise OSError("smtp")
 
         monkeypatch.setattr(online_access.Config, "send", failed)
-        assert c.post("/api/forgot", json={"email": ADMIN}).json() == {"ok": True}
+        assert c.post("/api/login/code", json={"email": ADMIN}).json() == {"ok": True}
         with c.app.state.accounts._connect() as db:
             assert db.execute("SELECT reset_hash FROM accounts").fetchone()["reset_hash"] is None
         c.app.state.accounts.revoke_factor(ADMIN)
-        assert c.post("/api/login", json=form).status_code == 401
+        assert c.get("/api/me").status_code == 401
 
 
 @pytest.mark.parametrize("port", [465, 587])
@@ -259,12 +286,12 @@ def test_mail_auth_only_after_validated_tls(port, invitation, monkeypatch):
         def send(message):
             assert message["To"] == ADMIN and ORIGIN in message.get_content()
             body = message.get_content()
-            route = "convite" if invitation else "recuperar"
+            route = "convite" if invitation else "codigo"
             assert [line for line in body.splitlines() if ORIGIN in line] == [f"{ORIGIN}/#{route}"]
             assert ADMIN in body.splitlines() and body.splitlines().count(code) == 1
-            assert ("Ativar meu convite" in body) is invitation
-            assert ("Esqueci minha senha" in body) is not invitation
-            assert ("Já tenho um código" in body) is not invitation
+            assert ("Seu convite" in body) is invitation
+            assert "senha" not in body and "autenticador" not in body
+            assert "Já tenho um código" in body
             calls.append("send")
 
         yield SimpleNamespace(
@@ -333,27 +360,23 @@ def test_tls_smtp_round_trip_without_relay(tmp_path, monkeypatch):
         smtp.stop()
 
 
-def test_rolling_mail_limit_and_unconfirmed_factor_are_durable(fresh, mailbox):
+def test_restart_invalidates_codes_but_preserves_rolling_mail_limit(fresh, mailbox):
     config = configuration().model_copy(update={"mail_limit": 2})
     root = fresh("quota")
     with served(root, config, True) as c:
         for email in [ADMIN, "unknown@agenda.test"]:
             unauthorized = dict(company="a" * 32, email=email, role="operator", active=True)
             assert c.post("/api/admin/user", json=unauthorized).status_code == 401
-        form = dict(email=ADMIN, password=secrets.token_urlsafe(24))
-        previous = None
         for _ in range(2):
-            c.post("/api/forgot", json={"email": ADMIN}).raise_for_status()
-            c.post("/api/reset", json=dict(form, code=mailbox.pop(ADMIN)[0])).raise_for_status()
-            key = c.post("/api/login", json=form).json()["secret"]
-            assert key != previous
-            previous = key
+            c.post("/api/login/code", json={"email": ADMIN}).raise_for_status()
+            pending = mailbox.pop(ADMIN)[0]
     with served(root, config) as c:
-        assert c.post("/api/forgot", json={"email": ADMIN}).json() == {"ok": True}
+        assert c.post("/api/login", json=dict(email=ADMIN, code=pending)).status_code == 401
+        assert c.post("/api/login/code", json={"email": ADMIN}).json() == {"ok": True}
         assert not mailbox
         with c.app.state.accounts._connect() as db:
             db.execute("UPDATE mail_attempts SET at=now()-interval '25 hours'")
-        c.post("/api/forgot", json={"email": ADMIN}).raise_for_status()
+        c.post("/api/login/code", json={"email": ADMIN}).raise_for_status()
         assert mailbox
 
 
@@ -368,6 +391,8 @@ def test_deferred_invitation_requires_admin_and_current_active_user(fresh, mailb
             user = c.get("/api/admin").json()["users"][0]
             return dict(email=user["email"], revision=user["revision"])
 
+        assert c.post("/api/login/code", json=dict(email=MANAGER)).json() == {"ok": True}
+        assert MANAGER not in mailbox
         old = request()
         url = "/api/admin/invitation"
         assert not c.post(url, json=old).json()["invited"]
@@ -377,6 +402,13 @@ def test_deferred_invitation_requires_admin_and_current_active_user(fresh, mailb
         assert not c.post(url, json=old).json()["invited"]
         assert MANAGER not in mailbox
         current = request()
+        c.post("/api/login/code", json=dict(email=MANAGER)).raise_for_status()
+        pending = mailbox[MANAGER][0]
+        c.post("/api/admin/user", json=dict(body, revision=current["revision"])).raise_for_status()
+        assert c.post("/api/login", json=dict(email=MANAGER, code=pending)).status_code == 401
+        c.post("/api/admin/user", json={**body, **request(), "active": True}).raise_for_status()
+        current = request()
+        assert c.post("/api/login", json=dict(email=MANAGER, code=pending)).status_code == 401
         assert c.post(url, json=current).json()["invited"]
         assert mailbox[MANAGER][1]
         enrolled(c, MANAGER, mailbox[MANAGER][0])
