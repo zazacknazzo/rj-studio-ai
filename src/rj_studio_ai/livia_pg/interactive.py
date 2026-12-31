@@ -55,6 +55,17 @@ class InteractiveAccess:
         self.session = session
         self.pending.add(operation)
 
+    def can_generate(self, store, message):
+        # A lease picked up after restart has no authorized session. It cannot
+        # consume an offer, even before the first provider call.
+        return (
+            message.provider_message_id in self.pending
+            and store.channel == "simulation-" + self.company
+            and store.available()
+            and self.remaining(store) >= 2
+            and datetime.now(UTC).timestamp() * 1000 < PRICE_VALID_UNTIL
+        )
+
     def generator(self, store):
         access = self
 

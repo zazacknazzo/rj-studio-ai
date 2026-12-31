@@ -39,7 +39,18 @@ ORIGIN = "http://127.0.0.1:4185"
 FAILURES = (psycopg.Error, PersistenceUnavailable, OSError, sqlite3.Error)
 
 
-def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
+def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None, agenda_demo=False):
+    if agenda_demo and (channels is not None or rehearsal):
+        raise ValueError("Agenda exige captura isolada")
+
+    def migrate_company(db):
+        migrate_private(db)
+        if agenda_demo:
+            from . import agenda, agenda_chat
+
+            agenda.migrate(db)
+            agenda_chat.migrate(db)
+
     if interactive and (channels is not None or rehearsal):
         raise ValueError("interactive_requires_isolation")
     if rehearsal and channels is not None:
@@ -74,9 +85,10 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
                 credentials(root, key)
             else:
                 marker.touch(mode=0o600, exist_ok=False)
-            dsn = provision_db(root, key, migrate_private)
+            dsn = provision_db(root, key, migrate_company)
             store = PgStore(dsn, root / key, key, "simulation-" + key, settings)
             try:
+                store.agenda_demo = agenda_demo
                 store.profile = Published(store, company["name"], create)
                 if create and company["paused"]:
                     store.pause(True, store.admission())
@@ -183,7 +195,7 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
             ):
                 return Response(status_code=403)
             size = h.get("content-length", "")
-            limit = 512000 if request.url.path == "/api/config" else 8192
+            limit = 512000 if request.url.path in ("/api/config", "/api/agenda") else 8192
             if (
                 "transfer-encoding" in h
                 or not size.isdecimal()
@@ -237,12 +249,23 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
                     ).fetchone()
 
                 request.state.inbox_expired = expired
+            if (
+                agenda_demo
+                and request.url.path not in ("/api/agenda", "/api/state")
+                and agenda.restricted(pump.store, member)
+            ):
+                raise HTTPException(403)
             yield (
                 pump.store,
                 dict(member, session=identity._token(request))
                 if pump.store.interactive
                 else member,
             )
+
+    if agenda_demo:
+        from . import agenda
+
+        agenda.install(app, access, accounts)
 
     if channels is None and rehearsal is None:
         install_diagnostics(app, access)
@@ -410,7 +433,19 @@ def create_app(root: Path, *, channels=None, rehearsal=None, interactive=None):
     @app.get("/api/state")
     def state(request: Request):
         with access(request) as (store, member):
-            return present(store, member, store.view())
+            if agenda_demo and agenda.restricted(store, member):
+                return dict(
+                    agenda=True,
+                    restricted=True,
+                    company=store.profile.name,
+                    counts=dict(pending=0),
+                    chats=[],
+                    observedAt=datetime.now(UTC),
+                )
+            data = present(store, member, store.view())
+            if agenda_demo:
+                data["agenda"] = True
+            return data
 
     if rehearsal:
         rehearsal.install(app, access)

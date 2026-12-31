@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Run only against a disposable local cluster initialized for the test suite.
+set -euo pipefail
+python="${1:?Pass the Python executable}"
+: "${LIVIA_PG_PORT:?Use the port of a disposable PostgreSQL instance}"
+export LIVIA_COMPOSE=0 LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1
+"$python" - <<'PY'
+import psycopg
+from rj_studio_ai.livia_pg import cluster
+assert cluster.LOCAL["host"] == "127.0.0.1"
+with cluster.owner() as db:
+    print("PostgreSQL", db.info.server_version, "psycopg", psycopg.__version__)
+PY
+mkdir -p work
+"$python" -m pytest --junitxml=work/agenda.xml -ra \
+  tests/test_agenda*.py tests/test_luna_*.py \
+  tests/test_pg_turn.py tests/test_pg_product.py tests/test_pg_catalog.py
+"$python" - <<'PY'
+from xml.etree import ElementTree
+cases = ElementTree.parse("work/agenda.xml").findall(".//testcase")
+if not cases or any(case.find("skipped") is not None for case in cases):
+    raise SystemExit("Agenda CI requires all selected tests to run")
+print(len(cases), "tests executed without skips")
+PY
