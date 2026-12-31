@@ -1330,6 +1330,7 @@ dialog:has(.diagnosis) { width: min(94%, 820px); }
 .diagnosis [role=alert] { color: #8f3420; }
 .bubble [data-diagnosis] { font-size: 13px; color: var(--accent); background: #fff; padding: 7px 11px; border-radius: 20px; margin: 5px 0 0 10px; }
 
+.factor-account { overflow-wrap: anywhere; font-weight: 600; }
 .factor-key {
   display: grid;
   gap: 8px;

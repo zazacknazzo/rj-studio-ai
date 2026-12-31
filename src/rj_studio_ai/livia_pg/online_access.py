@@ -69,17 +69,23 @@ class Config(identity.Form):
     def send(self, email, code, *, invitation):
         message = EmailMessage()
         message["From"], message["To"] = self.smtp_from, email
-        action = "convite da equipe" if invitation else "recuperação de senha"
-        message["Subject"] = "Agenda da Lívia · " + action
+        action = "Ative seu acesso" if invitation else "Redefina sua senha"
+        route = "convite" if invitation else "recuperar"
+        message["Subject"] = f"{action} · Agenda da Lívia"
         steps = (
             "escolha “Ativar meu convite”"
             if invitation
             else "escolha “Esqueci minha senha” e depois “Já tenho um código”"
         )
         message.set_content(
-            f"Seu código de uso único é\n\n{code}\n\n"
-            f"Acesse {self.origin} e {steps}. "
-            "Ele vale por 15 minutos. Nunca compartilhe códigos ou senhas. "
+            f"{action} na Agenda de {self.company}.\n\n"
+            f"{self.origin}/#{route}\n\n"
+            f"Use este e-mail exatamente como aparece aqui\n{email}\n\n"
+            f"Código de uso único, válido por 15 minutos\n{code}\n\n"
+            "Depois de criar a senha, confirme o acesso com um aplicativo autenticador. "
+            "O código de seis dígitos vem desse aplicativo.\n\n"
+            f"Se o link abrir a tela de entrada, {steps}. "
+            "Nunca compartilhe códigos ou senhas. "
             "Se não esperava este e-mail, ignore e avise a administração."
         )
         tls = ssl.create_default_context()

@@ -259,6 +259,9 @@ def test_mail_auth_only_after_validated_tls(port, invitation, monkeypatch):
         def send(message):
             assert message["To"] == ADMIN and ORIGIN in message.get_content()
             body = message.get_content()
+            route = "convite" if invitation else "recuperar"
+            assert [line for line in body.splitlines() if ORIGIN in line] == [f"{ORIGIN}/#{route}"]
+            assert ADMIN in body.splitlines() and body.splitlines().count(code) == 1
             assert ("Ativar meu convite" in body) is invitation
             assert ("Esqueci minha senha" in body) is not invitation
             assert ("Já tenho um código" in body) is not invitation
@@ -270,7 +273,8 @@ def test_mail_auth_only_after_validated_tls(port, invitation, monkeypatch):
 
     monkeypatch.setattr(online_access.smtplib, "SMTP_SSL", server)
     monkeypatch.setattr(online_access.smtplib, "SMTP", server)
-    config.send(ADMIN, secrets.token_urlsafe(24), invitation=invitation)
+    code = secrets.token_urlsafe(24)
+    config.send(ADMIN, code, invitation=invitation)
     assert calls == ["tls", "login", "send"]
 
 

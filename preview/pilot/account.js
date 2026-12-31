@@ -92,13 +92,14 @@ export function login({mode: context, recovery, inbox, online}) {
     form.innerHTML = `
       <div>
         <h1>${setup ? "Configure seu autenticador" : "Verifique seu acesso"}</h1>
+        <p class="factor-account">${safe(credentials.email)}</p>
         ${setup
           ? `<ol class="start-auth">
-              <li>No celular, abra o aplicativo autenticador e adicione uma conta chamada Lívia.</li>
-              <li>Escolha inserir a chave manualmente e use a chave abaixo. Selecione a opção baseada em tempo.</li>
-              <li>Digite aqui os seis números que aparecerem no aplicativo.</li>
+              <li>Abra um autenticador no computador ou celular. No Mac, você também pode usar o app Senhas.</li>
+              <li>Na conta da Agenda, configure um código de verificação usando a chave abaixo. Escolha a opção baseada em tempo.</li>
+              <li>Digite os seis números gerados pelo aplicativo. O código do e-mail já foi usado.</li>
             </ol>`
-          : "<p>Abra a conta Lívia no aplicativo autenticador e digite os seis números exibidos.</p>"}
+          : "<p>Use os seis números que o autenticador mostra para esta conta. O código muda a cada 30 segundos.</p>"}
       </div>
       ${setup ? `<div class="factor-key"><small>Chave pessoal</small>
         <code>${safe(challenge.secret)}</code>
@@ -110,6 +111,13 @@ export function login({mode: context, recovery, inbox, online}) {
       <button type="button" data-back>Voltar para entrar</button>
       <small>Se perdeu o aparelho, procure quem administra seu acesso.</small>`;
     const input = form.elements.otp;
+    input.addEventListener("paste", (event) => {
+      const digits = event.clipboardData?.getData("text").replace(/\s/g, "");
+      if (!/^[0-9]{6}$/.test(digits)) return;
+      event.preventDefault();
+      input.value = digits;
+      input.setCustomValidity("");
+    });
     const submit = form.querySelector(".primary");
     form.querySelector("[data-back]").onclick = () => show("login");
     const title = form.querySelector("h1");
@@ -155,11 +163,11 @@ export function login({mode: context, recovery, inbox, online}) {
               ? "Entre com seu e-mail e sua senha. Se recebeu um convite, ative sua conta abaixo."
               : "Entre com o e-mail cadastrado pela sua equipe."
             : invitation
-              ? "Use o código do convite enviado por e-mail. Ele vale por 15 minutos. Depois de criar a senha, entre para configurar o autenticador no celular."
+              ? "Use o e-mail e o código do convite. Copie o endereço completo, inclusive o trecho com +, se houver. O código vale por 15 minutos."
             : mailbox
               ? forgot
                 ? "Informe o e-mail da sua conta para receber um código de uso único."
-                : "Se o e-mail estiver cadastrado, confira sua caixa de entrada. O código vale por 15 minutos."
+                : "Use o endereço completo e o código do e-mail de recuperação. Ele vale por 15 minutos."
               : forgot
                 ? "Informe o e-mail da sua conta. Depois, peça o código a quem administra o acesso."
                 : "Use o código fornecido por quem administra o acesso. Ele vale por 15 minutos."
@@ -228,7 +236,14 @@ export function login({mode: context, recovery, inbox, online}) {
         }
         if (!result?.ok) throw new Error();
         if (forgot) show("reset");
-        else if (invitation) show("login", "Senha criada. Entre com ela para configurar o autenticador.");
+        else if (online && reset) {
+          // Only the password is reused in memory. The mail code is single-use.
+          const credentials = { email, password: data.password };
+          const challenge = await request("login", credentials).catch(() => null);
+          if (["enroll", "otp"].includes(challenge?.challenge))
+            return authenticate(form, credentials, challenge);
+          show("login", "Sua senha foi salva. Entre com ela para continuar a verificação.");
+        }
         else show("login", "Senha alterada. Entre com a nova senha.");
       } catch (error) {
         const invalid = ["400", "401", "422"].includes(error.message);
@@ -268,8 +283,11 @@ export function login({mode: context, recovery, inbox, online}) {
       : route() === "uncertain"
         ? "Você saiu deste navegador. Não conseguimos confirmar o encerramento do acesso. Avise quem administra sua conta."
         : "";
+  const entry = route();
   history.replaceState(null, "", "/");
-  show("login", message);
+  if (online && mailbox && ["convite", "recuperar"].includes(entry))
+    show("reset", "", entry === "convite");
+  else show("login", message);
 }
 
 export function admin() {

@@ -54,7 +54,10 @@ def access(browser, c, width, email, inbox, issues):
     p = context.new_page()
     p.set_default_timeout(18000)
     p.on("pageerror", lambda e: issues.append(str(e)))
-    p.goto(ORIGIN)
+    p.goto(ORIGIN + "/#convite")
+    expect(p.get_by_label("Código do convite")).to_be_visible()
+    expect(p).to_have_url(ORIGIN + "/")
+    p.tap('[data-step="login"]')
     p.fill("#email", email)
     expect(p.locator('[data-step="forgot"]')).to_have_text("Esqueci minha senha")
     expect(p.locator('[data-step="reset"]')).to_have_text("Ativar meu convite")
@@ -62,6 +65,11 @@ def access(browser, c, width, email, inbox, issues):
         p.tap('[data-step="forgot"]')
         p.tap("#auth .primary")
         expect(p.get_by_label("Código de recuperação")).to_be_visible()
+        p.goto("about:blank")
+        p.goto(ORIGIN + "/#recuperar")
+        expect(p.get_by_label("Código de recuperação")).to_be_visible()
+        expect(p).to_have_url(ORIGIN + "/")
+        p.fill("#email", email)
     else:
         p.tap('[data-step="reset"]')
         expect(p.get_by_label("Código do convite")).to_be_visible()
@@ -72,9 +80,10 @@ def access(browser, c, width, email, inbox, issues):
     with p.expect_response(ORIGIN + "/api/reset") as reset:
         p.tap("#auth .primary")
     assert reset.value.ok
-    expect(p.locator("#auth h1")).to_have_text("Acesso da equipe")
-    p.fill("#password", password)
-    p.tap("#auth .primary")
+    expect(p.locator("#auth h1")).to_have_text("Configure seu autenticador")
+    expect(p.locator(".factor-account")).to_have_text(email)
+    assert not p.locator("#password, #code").count()
+    assert p.evaluate("() => sessionStorage.length") == 0
     secret = p.locator(".factor-key code").inner_text()
     assert p.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
     p.fill('[name="otp"]', pyotp.TOTP(secret).now())

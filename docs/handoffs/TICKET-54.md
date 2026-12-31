@@ -1,3 +1,28 @@
+## Primeiro acesso na Agenda online
+
+Branch exclusiva `codex/tribel-acesso-e-agencia`. Base inicial do canal em
+`5272b55ed6507f67c20c1bdba333d175393bfe0a`, avançada sem divergência para
+`35c54f2c190792710a4d3f3afd828f70f2bb9c6e` após verificar a publicação em
+`origin/codex/rj-whatsapp-supervisionado`. A nova branch não altera a produção.
+
+O e-mail identifica a conta exata, incluindo apelidos com +, e encaminha ao
+convite ou à recuperação. O endereço do link indica só a tela. Após salvar a
+senha, a aplicação solicita o segundo fator sem repetir o preenchimento.
+Uma falha nessa etapa volta à entrada com a senha já salva. Não há sessão
+antes do autenticador. Nenhuma mudança nos papéis ou na conversa.
+
+Provas locais em PostgreSQL descartável, Chrome e WebKit com HTTP e e-mail
+interceptados. Faltou o WebKit da versão instalada e um ensaio combinado
+esgotou o volume temporário. Instalado o navegador correspondente e reduzido
+o uso de disco, a execução isolada passou nos dez testes de
+`tests/test_agenda_online54.py` e `checks/livia/browser54.py`. Ruff e sintaxe JS
+passaram. O ensaio não comprova entrega SMTP real, ativação de alias na conta
+do provedor ou posse de um autenticador. Sem envio real.
+
+Pendente verificar o inventário de duas instalações fictícias. Próximo comando
+`PYTHONPATH=src python -m pytest -q tests/test_installation_plan.py` após incluir a prova.
+Consultar SHA publicado com `git ls-remote origin refs/heads/codex/tribel-acesso-e-agencia`.
+
 ## Um convidado temporário na janela supervisionada
 
 Branch exclusiva `codex/rj-whatsapp-supervisionado`, base conferida em origin
