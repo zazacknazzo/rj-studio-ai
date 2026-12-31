@@ -588,3 +588,46 @@ def test_team_cold_restore_control_and_memory(tmp_path, fresh):
         assert get(c)["visits"][0]["partial"]
         assert c.get("/api/memory/" + customer).status_code == 403
     print(f"Dump {start - begin:.3f} s, verificação {time.monotonic() - start:.3f} s")
+
+
+def test_schedule_only(fresh):
+    root = fresh("limited")
+    with panel(root) as c:
+        _, _, users = register(c, root)
+        hair, nails, day = setup(c, users)
+        rights = [
+            dict(staff=k, read=True, write=True, block=False, fit=False) for k in (hair, nails)
+        ]
+        limited = dict(email=DESK, version=1, scheduleOnly=True, rights=rights)
+        post(c, "grant", expected=403, reception=True, **limited)
+        post(c, "grant", **limited)
+        first = post(c, "visit", day=day, note="Privado", **appointment(hair, 540))
+        other = post(c, "customer", name="Mônica", phone="11912345678")["result"]["id"]
+        login(c, DESK, users[DESK])
+        state = c.get("/api/state").json()
+        assert state["restricted"] and not state["chats"]
+        for path in ("admin", "config", "crm", "tasks", "memory", "memory/any"):
+            assert c.get("/api/" + path).status_code in (403, 404, 405, 422)
+        data = get(c)
+        assert data["scheduleOnly"] and not data["manager"] and not data["reception"]
+        assert not data["grants"] and "accounts" not in data and not data["blockHistory"]
+        (customer,) = data["customers"]
+        assert customer["phone"] == "•••• 0000" and not customer["preferences"]
+        assert other not in str(data) and MANAGER not in str(data)
+        (v,) = data["visits"]
+        assert not v["note"] and not v["history"]
+        assert v["id"] == first["result"]["id"]
+        post(c, "customer", expected=403, **CLIENT)
+        post(c, "lookup", query="mon", expected=422)
+        for q in ("moni", "5678"):
+            (found,) = post(c, "lookup", query=q)["matches"]
+            assert found["id"] == other and found["phone"] == "•••• 5678"
+        change = dict(
+            day=day, id=v["id"], version=v["version"], **appointment(hair, 600, customer["id"])
+        )
+        post(c, "visit", note="novo", expected=403, **change)
+        post(c, "visit", **change)
+        new = post(c, "visit", day=day, **appointment(hair, 660, other))
+        post(c, "status", id=new["result"]["id"], version=1, status="cancelled")
+        login(c, MANAGER, users[MANAGER])
+        assert get(c)["visits"][0]["note"] == "Privado"

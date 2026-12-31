@@ -1,4 +1,16 @@
 # #54 · Agenda online e WhatsApp supervisionado
+## Integração do acesso online
+
+Branch exclusiva `codex/livia-login-ux`. Revisão visual
+`35c5f98d33a0534a53ccac41cea0667a184e21ba` integrada à revisão da Agenda
+`6ba7c7299e2e54533f614df0bde62e3832f35b23`. Ambos os registros anteriores
+estão preservados abaixo. Apenas o cabeçalho deste documento precisou de
+conciliação. Os oito arquivos do acesso seguem idênticos à revisão visual.
+Para a próxima atualização, partir da revisão efetivamente instalada,
+conferir os dois históricos e preservar o novo acesso e as restrições de perfil.
+Este registro de código não confirma a instalação. Conferir o pacote Linux,
+a revisão em operação e as autorizações no ambiente privado.
+
 ## Login online da Lívia · revisão visual
 
 - Repositório `zazacknazzo/rj-studio-ai`. O proprietário reservou
@@ -49,6 +61,24 @@ git rev-list --left-right --count HEAD...origin/codex/livia-login-ux
 export LIVIA_COMPOSE=0 LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_BROWSER54=1 PYTHONPATH=src:tests:checks/livia
 python -m pytest -o addopts='' --tb=short -ra tests/test_agenda_online54.py tests/test_google_login.py tests/test_luna87_online.py tests/test_pg_identity.py tests/test_agenda_deploy87.py tests/test_agenda_entry53.py tests/test_agenda_team53.py tests/test_luna_owner54.py checks/livia/browser54.py checks/livia/browser54_poll.py
 ```
+
+## Acesso exclusivo à Agenda
+
+Base conferida em origin `24896cc5972c787c216d27a6b0e2677d764f8ebd`.
+Exclusividade mantida em `codex/rj-virada`. Preservar main, PR 66 e os demais ramos.
+A permissão Somente Agenda restringe a conta operacional às colunas concedidas.
+O servidor omite notas, conversas, preferências, histórico de alterações e telefones
+completos. Busca de agendamento com quatro caracteres e até oito resultados,
+sem listagem do CRM. Gerência continua responsável por conceder as colunas.
+Uma remarcação preserva notas internas. Não combinar com Recepção ampla.
+Manter importações reais, decisões de público e autorizações fora do repositório.
+
+Ruff e sintaxe dos módulos verificados. Primeira busca em teste recusou a chave da
+operação. Contrato corrigido. Dois testes da suíte local tiveram respostas vazias
+em estado e recuperação durante sobrecarga do Mac. Repetir em banco descartável.
+Conferir testes e pacote Linux antes da instalação. Verificar a revisão remota
+com `git ls-remote origin refs/heads/codex/rj-virada`. Próximo teste com PostgreSQL
+descartável configurado, `LIVIA_PG_TEST=1 pytest -q tests/test_agenda_team53.py`.
 
 ## Recepção · serviços em sequência e bloco único
 

@@ -52,6 +52,9 @@ function calendar(chats, scope = () => ({})) {
   }
   const ctx = {
     root,
+    async lookup(query) {
+      return (await request("agenda", { op: "lookup", query, key: crypto.randomUUID() })).matches;
+    },
     chats,
     get manualOnly() {
       return scope().team && !scope().capture && !scope().connectedCare;
@@ -504,7 +507,7 @@ function calendar(chats, scope = () => ({})) {
     const blocking = members.find((p) => p.block);
     main.innerHTML = `<div class="ag-top"><h1>${data.externalAgenda ? "Salon Soft · confirmação humana" : "Agenda"}</h1>
  <button id="ag-view" aria-label="Exibição da agenda" title="Exibição da agenda"><svg viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h8m5 0h5"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="13.5" cy="17" r="2.5"/></svg></button>
- ${data.manager || data.reception || data.customers.length || writable ? `<button id="ag-search" aria-label="Buscar cliente">${icon("search")}<span>Buscar cliente</span></button>` : ""}
+ ${!data.scheduleOnly && (data.manager || data.reception || data.customers.length || writable) ? `<button id="ag-search" aria-label="Buscar cliente">${icon("search")}<span>Buscar cliente</span></button>` : ""}
  ${shown.manager ? `<button id="ag-team" aria-label="Gerenciar equipe">${icon("usuarios")}<span>Equipe</span></button>` : ""}
  ${blocking ? `<button id="ag-block" title="Bloquear horário" aria-label="Bloquear horário"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></button>` : ""}
  ${writable ? `<button class="primary" id="ag-new" aria-label="Novo agendamento">${icon("add")}<span>Novo agendamento</span></button>` : ""}</div>

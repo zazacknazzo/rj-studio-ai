@@ -55,16 +55,35 @@ function reception(ctx) {
     v.status !== "cancelled" &&
     v.items.every((i) => person(i.staff)?.write);
   function contact(c = {}) {
-    return `<label>Nome completo<input name="name" required maxlength="120" autocomplete="off" value="${safe(c.name)}"></label><label>Telefone com DDD<input name="phone" type="tel" required minlength="8" maxlength="32" value="${safe(contactPhone(c.phone))}"></label><label>Preferências informadas<input name="preferences" maxlength="1000" value="${safe(c.preferences)}"></label>`;
+    return `<label>Nome completo<input name="name" required maxlength="120" autocomplete="off" value="${safe(c.name)}"></label><label>Telefone com DDD<input name="phone" type="tel" required minlength="8" maxlength="32" value="${safe(contactPhone(c.phone))}"></label><label ${ctx.data.scheduleOnly ? "hidden" : ""}>Preferências informadas<input name="preferences" maxlength="1000" value="${safe(c.preferences)}"></label>`;
   }
   function lookup(choose, create, full = false) {
     const el = $("#ag-find");
     const results = $("#ag-results");
-    function render() {
+    let generation = 0;
+    async function render() {
+      const ticket = ++generation;
       const q = clean(el.value);
       results.replaceChildren();
+      const limited = ctx.data.scheduleOnly;
+      if (limited && q.length < 4) {
+        results.textContent = "Digite ao menos quatro letras do nome ou os quatro últimos dígitos do telefone.";
+        return;
+      }
       if (!q && !full) return;
-      const matches = ctx.data.customers.filter(
+      let matches;
+      if (limited) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        if (ticket !== generation || !el.isConnected) return;
+        try {
+          matches = await ctx.lookup(q);
+        } catch {
+          if (ticket === generation) results.textContent = "Busca indisponível. Tente novamente.";
+          return;
+        }
+        if (ticket !== generation || !el.isConnected) return;
+        if (matches.length === 8) results.textContent = "Mostrando oito resultados. Refine o nome se necessário.";
+      } else matches = ctx.data.customers.filter(
         (c) => clean(c.name).includes(q) || clean(c.phone).includes(q),
       );
       if (!matches.length) {
@@ -79,7 +98,10 @@ function reception(ctx) {
         results.querySelector("[data-more]")?.remove();
         for (const c of matches.slice(index, index + 30)) {
           results.insertAdjacentHTML("beforeend", row(c.name, label(ctx.data, c), `data-client="${safe(c.id)}"`));
-          results.lastElementChild.onclick = () => choose(c.id);
+          results.lastElementChild.onclick = () => {
+            if (limited && !client(c.id)) ctx.data.customers.push(c);
+            choose(c.id);
+          };
           index++;
         }
         if (index < matches.length) {
@@ -206,7 +228,7 @@ function reception(ctx) {
       "Agendamento",
       `<div class="ag-flow ag-visit">
  <div class="ag-when">${visitTime(v)}<div>${visitStatus(v)}<small>${safe(v.origin)}${v.fit ? " · Encaixe" : ""}</small></div></div>
- <div class="ag-who">${row(c.name, label(ctx.data, c), 'id="ag-profile"')}${conversation(sender || c, id)}
+ <div class="ag-who">${ctx.data.scheduleOnly ? `<strong>${safe(c.name)}</strong><small>${safe(c.phone)}</small>` : row(c.name, label(ctx.data, c), 'id="ag-profile"')}${conversation(sender || c, id)}
  ${sender ? `<small>Agendado por ${safe(sender.name)}</small>` : ""}</div>
  ${itinerary(v)}
  ${v.note ? `<div class="ag-private"><h3>Observação interna</h3><p>${safe(v.note)}</p></div>` : ""}
@@ -342,8 +364,8 @@ function reception(ctx) {
  <button class="ag-link" id="ag-add" type="button">${icon("add")} Adicionar serviço</button>
  <button class="ag-link" id="ag-open" type="button">${icon("search")} Buscar vaga</button></div>
 
- <label>Observação interna<textarea name="note" rows="2" maxlength="1000" placeholder="Só a equipe vê esta nota">${safe(d.note)}</textarea></label>
- <details ${d.sender || d.fit ? "open" : ""}><summary>Outras opções</summary>
+ <label ${ctx.data.scheduleOnly ? "hidden" : ""}>Observação interna<textarea name="note" rows="2" maxlength="1000" placeholder="Só a equipe vê esta nota">${safe(d.note)}</textarea></label>
+ <details ${ctx.data.scheduleOnly ? "hidden" : ""} ${d.sender || d.fit ? "open" : ""}><summary>Outras opções</summary>
  <label>Quem pediu o horário<select name="sender"><option value="">A própria cliente</option>${ctx.data.customers.map((x) => option(x.id, x.name + " · " + contactPhone(x.phone), d.sender)).join("")}</select></label>
  ${writable().some((p) => p.fit) ? `<label class="ag-check"><input type="checkbox" name="fit" ${d.fit ? "checked" : ""}> Autorizar encaixe excepcional com meu nome</label>` : ""}
  ${!original && writable().some((p) => p.block) ? '<button class="ag-link" type="button" id="ag-instead">Bloquear este horário</button>' : ""}</details></form>`,
