@@ -1443,6 +1443,12 @@ body:has(main.care) #notice:not(:empty) {
 .care-desk .care-filters { padding: 19px 17px 12px; gap: 13px; border: 0; }
 .care-desk .care-segment { background: #f1f4f2; gap: 1px; }
 .care-desk .care-segment button { font-size: 13px; font-weight: 550; min-height: 34px; }
+.care-desk .care-segment:has(:nth-child(4)) button {
+  padding-inline: 2px;
+  font-size: 12px;
+  flex: 1 0 auto;
+  white-space: nowrap;
+}
 .care-desk .care-segment button[aria-pressed="true"] { color: var(--ink); font-weight: 650; }
 .care-desk .care-find { height: 42px; border-radius: 11px; border-color: var(--desk-edge); }
 .care-desk .care-find input { font-weight: 440; }
@@ -1490,6 +1496,7 @@ body:has(main.care) #notice:not(:empty) {
   min-height: 38px;
   font-size: 13px;
 }
+.care-desk .care-tools .care-link:not(.care-booked) { border: none; color: var(--muted); }
 .care-desk .care-tools button { border-radius: 99px; padding-inline: 14px; margin: 0; }
 .care-desk .care-tools svg { width: 16px; height: 16px; }
 .care .care-sign { fill: currentColor; stroke: none; }
@@ -1498,7 +1505,7 @@ body:has(main.care) #notice:not(:empty) {
 .care-desk .care-task b { font-weight: 600; }
 .care-desk .care-task .care-urgent { margin-right: 4px; }
 .care-desk .care-history { padding: 19px clamp(16px, 2.2vw, 40px) 20px; }
-.care-desk .care-day { margin: 0 0 10px; font-weight: 570; }
+.care-desk .care-day { margin: 0 auto 10px; font-weight: 570; padding: 0; background: none; border: 0; }
 .care-desk .care-msg {
   max-width: min(85%, 480px);
   padding: 10px 14px;
@@ -1585,7 +1592,6 @@ body:has(main.care) #notice:not(:empty) {
   .care-desk .care-find { height: 45px; border-radius: 13px; }
   .care-desk .care-segment { padding: 4px; border-radius: 13px; }
   .care-desk .care-segment button { min-height: 36px; border-radius: 10px; font-size: 14px; }
-  .care-desk .care-segment:has(:nth-child(4)) button { font-size: 12px; padding-inline: 2px; }
   .care-desk .care-items { padding: 0 8px 12px; }
   .care-desk .care-row { padding: 18px 10px; gap: 13px; }
   .care-desk .care-face { width: 44px; height: 44px; }
@@ -1632,8 +1638,8 @@ body:has(main.care) #notice:not(:empty) {
 
 /* Keep draft and ownership actions reachable with the mobile keyboard open. */
 @media (max-width: 759px) {
-  html .care-focused .care-desk .care-detail:has(#care-text:focus) .care-hint:has(button),
-  html.lv-keyboard .care-focused .care-desk .care-detail:has(#care-text:focus) .care-tools {
+  html body.care-focused main.care.care-desk .care-detail:has(#care-text:focus) .care-hint:has(button),
+  html.lv-keyboard .care-focused main.care.care-desk .care-detail:has(#care-text:focus) .care-tools {
     display: flex;
   }
   .care-desk .care-hint:has(button) #care-recipient { flex: 1; min-width: 0; }
