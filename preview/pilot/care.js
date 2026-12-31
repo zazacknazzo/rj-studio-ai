@@ -989,7 +989,7 @@ export function desk(refresh) {
           current.review !== chat.review || replyOffer(current)?.revision !== suggestion.revision ||
           drafts.get(chat.id) !== d || d.uncertain || !$("#care-text"))
         return announce("A conversa mudou. Confira a sugestão atual.");
-      d.before = { text: d.text, base: d.base };
+      d.before = { text: d.text, base: d.base, own: d.own, used: d.used };
       Object.assign(d, { text: suggestion.text, used: suggestion.revision, base: chat.review, own: true });
       render();
       $("#care-text")?.focus();
@@ -1707,9 +1707,8 @@ export function desk(refresh) {
         if (d.before === undefined || d.uncertain) return;
         Object.assign(d, d.before);
         delete d.before;
-        delete d.used;
         render();
-        $("#care-text")?.focus();
+        ($('.care-offer [data-care="edit"]') || $("#care-text"))?.focus();
         return;
       case "reopen":
         delete d.dismiss;

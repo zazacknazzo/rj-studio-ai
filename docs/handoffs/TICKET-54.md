@@ -22,6 +22,14 @@ de acesso, autenticação, canal, envio, modelos ou preços no código.
   Corrigidos o corte do seletor em tela estreita e o rótulo de hora inicial.
   Sintaxe dos módulos, comparação dos 16 arquivos da base e cabeçalhos da
   instalação conferidos. Nenhum envio ou agendamento real de teste.
+- A revisão publicada no GitHub antes do último ajuste de Desfazer foi
+  `f6cb476510c99dc78176874687353d9c21bf1d61`. Usar sempre a revisão mais
+  recente, que também preserva a autoria do rascunho e o foco ao desfazer.
+  Quatro casos de grade passaram em Chrome. Oito cenários isolados de
+  atendimento cobriram confirmação de retorno, nova mensagem concorrente,
+  pedido humano, janela fechada, assunto sensível, edição e envio simulado.
+  As abas foram conferidas em 820 px. Os testes de assistência precisam das
+  dependências de `infra/waha-authority` instaladas para simular o Worker.
 - Este checkpoint registra a implementação, não um comprovante de instalação.
   Acompanhar os testes de integração, pacote Agenda Linux e comparação de
   imagens. Usar só a revisão autorizada, com backup, canal ocioso e reversão.
