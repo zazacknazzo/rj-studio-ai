@@ -1,0 +1,30 @@
+[
+  {
+    "company_key": "11111111111111111111111111111111",
+    "installation_id": "a1111111111111111111111111111111",
+    "project": "aurora",
+    "segment": "beleza",
+    "panel": "aurora.example.test",
+    "hooks": "hooks.aurora.example.test",
+    "state": "/srv/livia/aurora",
+    "database": "db-aurora",
+    "backup": "backup-aurora",
+    "channel": "1111111111111111111111111111111111111111111111111111111111111111",
+    "authority": "b111111111111111111111111111111111111111111111111111111111111111",
+    "credentials": "c111111111111111111111111111111111111111111111111111111111111111"
+  },
+  {
+    "company_key": "22222222222222222222222222222222",
+    "installation_id": "a2222222222222222222222222222222",
+    "project": "cena",
+    "segment": "audiovisual",
+    "panel": "cena.example.test",
+    "hooks": "hooks.cena.example.test",
+    "state": "/srv/livia/cena",
+    "database": "db-cena",
+    "backup": "backup-cena",
+    "channel": "2222222222222222222222222222222222222222222222222222222222222222",
+    "authority": "b222222222222222222222222222222222222222222222222222222222222222",
+    "credentials": "c222222222222222222222222222222222222222222222222222222222222222"
+  }
+]

@@ -1,3 +1,32 @@
+# #54 · Agenda online e WhatsApp supervisionado
+
+## Plano de isolamento do piloto
+
+Branch `codex/tribel-acesso-e-agencia`, base remota conferida
+`89e09de97bba8a9addfd223fec79699cf8fcf545`. Consultar a nova ponta com
+`git ls-remote origin refs/heads/codex/tribel-acesso-e-agencia`.
+
+A [proposta 0057](../decisions/0057-planejar-instalacoes.md) compara caminhos
+para #26. O inventário local rejeita sobreposição declarada de empresas,
+instalações, projetos, domínios, dados, autoridades, canais, credenciais e
+destinos de cópia. Executado o exemplo fictício e 23 testes com êxito.
+Conflitos declarados não provam isolamento efetivo. Continuam pendentes
+o ensaio de carga conjunta, a restauração independente e o controle de
+acesso cruzado antes de qualquer segunda empresa em produção.
+
+Na frente do canal, o [pacote Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/52886305324)
+da revisão `35c54f2c190792710a4d3f3afd828f70f2bb9c6e` passou pelo ensaio
+de restauração e reinício. Operação em pausa, versão do Worker, namespace,
+vínculos, lista e contadores conferidos. Ativação temporária verificada nas
+duas pontas com encerramento programado. Não inferir vigência a partir deste
+registro. Consultar a autorização atual antes de qualquer nova intervenção.
+Nenhum ajuste de primeiro acesso ou proposta de isolamento entrou nesse pacote.
+
+Próximo comando de verificação local
+`PYTHONPATH=src python -m rj_studio_ai.livia_pg.installation_plan < checks/livia/instalacoes-exemplo.json`.
+Antes de codificar o fluxo de produção audiovisual, validar os campos de
+briefing e as responsabilidades com a equipe interessada.
+
 ## Primeiro acesso na Agenda online
 
 Branch exclusiva `codex/tribel-acesso-e-agencia`. Base inicial do canal em
