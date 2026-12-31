@@ -140,7 +140,7 @@ function card(e, p, list = false, staff = []) {
   return `<button class="ag-event ${v.status} ${size} ${e.indices.length > 1 ? "ag-grouped" : ""}" data-visit="${v.id}" data-item="${n}" data-stages="${e.indices.join(",")}" draggable="${drag}" aria-label="${safe(label)}" title="${safe(label)}">
  <span class="ag-line">${size === "brief" ? `<span>${time(e.start)}</span>` : ""}<b>${safe(who)}</b>${v.items.length > 1 ? icon("conexoes") : ""}${icon(marks[v.status])}</span>
  <span class="ag-service">${safe(e.resume ? "Retorno · " + name : name)}${list ? " · " + safe(p.name) : ""}</span>
- <span class="ag-range">${range}</span><span class="ag-state">${status[v.status]}</span></button>`;
+ <span class="ag-range">${range}</span><span class="ag-state">${list ? "" : icon(marks[v.status])}${status[v.status]}</span></button>`;
 }
 // Keep the exact end of a service, pause or block. Resume the quarter-hour
 // rhythm after that first target, without putting two buttons on top of each other.
@@ -160,7 +160,7 @@ function* openings(events, p, day, data) {
     if (from >= p.end) break;
   }
 }
-function grid(target, data, day, staff, week, mobile, list, columns) {
+function grid(target, data, day, staff, week, mobile, list, columns, compact, filter) {
   const days = week
     ? Array.from({ length: 7 }, (_, i) => offset(day, 1 - weekday(day) + i))
     : [day];
@@ -170,6 +170,7 @@ function grid(target, data, day, staff, week, mobile, list, columns) {
   }));
   if (list || week) {
     target.classList.add("ag-list");
+    target.classList.toggle("ag-week", week);
     for (const row of rows) {
       const all = row.columns
         .flatMap(({ p, events }) => events.map((e) => ({ e, p })))
@@ -182,50 +183,58 @@ function grid(target, data, day, staff, week, mobile, list, columns) {
     return;
   }
   const cols = rows[0].columns;
-  const first =
-    Math.floor(
-      Math.min(
-        ...staff.map((p) => p.start),
-        ...cols.flatMap((c) => c.events.map((e) => e.start)),
-      ) / 60,
-    ) * 60;
-  const last =
-    Math.ceil(
-      Math.max(
-        ...staff.map((p) => p.end),
-        ...cols.flatMap((c) => c.events.map((e) => e.end)),
-      ) / 60,
-    ) * 60;
-  const unit = mobile ? 2.94 : 1.87;
+  // Preserve the actual shift bounds, including half-hour closing times and
+  // appointments outside the usual shift. Never invent a slot after closing.
+  const start = Math.min(...cols.map(({ p, events }) =>
+    Math.min(p.start, ...events.map((e) => e.start))));
+  const first = Math.floor(start / 30) * 30;
+  const last = Math.max(...cols.map(({ p, events }) =>
+    Math.max(p.end, ...events.map((e) => e.end))));
+  target.classList.add("ag-grid");
+  target.classList.toggle("ag-compact", compact);
+  const ruler = parseFloat(getComputedStyle(target).getPropertyValue("--ruler"));
+  const width = Math.max(1, target.clientWidth - ruler);
+  const maximum = mobile ? 4 : columns || staff.length;
+  const minimum = mobile ? (width < 325 ? 128 : 142) : 168;
+  const capacity = Math.max(1, Math.min(maximum, Math.floor(width / minimum)));
+  const colWidth = Math.floor(width / Math.min(capacity, staff.length));
+  target.style.gridTemplateColumns =
+    `var(--ruler) repeat(${staff.length},minmax(${colWidth}px,1fr))`;
+  target.innerHTML = `<div class="ag-head ag-corner">${capacity < staff.length
+    ? `<button id="ag-more-staff" aria-label="Mais profissionais">${icon("right")}</button>`
+    : icon("time")}</div>${cols.map(({ p, events }) => {
+      const visits = new Set(events.filter((e) => e.v).map((e) => e.v.id)).size;
+      return `<button data-p="${safe(p.id)}" class="ag-head" aria-pressed="${filter === p.id}"
+        title="${safe(p.name)} · ${safe(p.title)}">${avatar(p, data.staff.indexOf(p))}
+        <span><b>${safe(p.name)}</b><small>${visits} ${visits === 1 ? "visita" : "visitas"}</small></span></button>`;
+    }).join("")}<div class="ag-ruler"></div>`;
+  const header = target.querySelector(".ag-head").offsetHeight;
+  const unit = compact ? Math.max(0.46, (target.clientHeight - header - 22) / (last - first))
+    : (mobile ? 100 : 118) / 60;
   const px = (t) => `${(t - first) * unit}px`;
   target.style.setProperty("--hour", `${60 * unit}px`);
   target.style.setProperty("--height", px(last));
-  const minimum =
-    columns && !mobile
-      ? `max(168px, calc((100% - var(--ruler)) / ${columns}))`
-      : mobile
-        ? "0px"
-        : "168px";
-  target.style.gridTemplateColumns = `var(--ruler) repeat(${staff.length},minmax(${minimum},1fr))`;
-  const ticks = Array.from(
-    { length: (last - first) / 60 },
-    (_, i) => first + 60 * i,
-  );
-  target.innerHTML = `<div class="ag-head ag-corner">${icon("time")}</div>${staff.map((p) => `<div class="ag-head">${avatar(p, data.staff.indexOf(p))}<div><b>${safe(p.name)}</b><small>${safe(p.title)}</small></div></div>`).join("")}<div class="ag-ruler">${ticks.map((t) => `<div>${time(t)}<small>${time(t + 30)}</small></div>`).join("")}</div>`;
   const current = data.today === day && data.now >= first && data.now < last;
+  const times = target.querySelector(".ag-ruler");
+  const tick = (t) => {
+    const half = t % 60 && t !== first && t !== last;
+    if ((half && unit < 0.82) || (t < last && (last - t) * unit < 16)) return;
+    const near = current && Math.abs(data.now - t) * unit < 18;
+    const label = document.createElement("div");
+    label.classList.toggle("half", Boolean(half));
+    label.hidden = near;
+    label.style.top = px(t);
+    label.textContent = time(t);
+    times.append(label);
+  };
+  for (let t = first; t < last; t += 30) tick(t);
+  tick(last);
   if (current) {
-    const now = document.createElement("span");
-    now.textContent = time(data.now);
-    now.className = "ag-clock";
-    now.style.top = px(data.now);
-    const ruler = target.querySelector(".ag-ruler");
-    ruler.append(now);
-    ruler.querySelectorAll("div").forEach((el, n) => {
-      const delta = data.now - first - n * 60;
-      if (Math.abs(delta * unit) < 21) el.style.color = "transparent";
-      if (Math.abs((delta - 30) * unit) < 21)
-        el.querySelector("small").style.visibility = "hidden";
-    });
+    const clock = document.createElement("span");
+    clock.className = "ag-clock";
+    clock.textContent = time(data.now);
+    clock.style.top = px(data.now);
+    times.append(clock);
   }
   let free = 0;
   for (const { p, events } of cols) {
@@ -258,6 +267,7 @@ function grid(target, data, day, staff, week, mobile, list, columns) {
       b.style.height = `${(until - t) * unit}px`;
       b.ariaLabel = `${p.name} às ${time(t)}`;
       b.textContent = `+ ${time(t)}`;
+      if (t % 30 === 0 && fits) b.classList.add("ag-hint");
       if (nextOpening && p.write && fits) {
         nextOpening = false;
         b.classList.add("ag-open");
@@ -268,8 +278,12 @@ function grid(target, data, day, staff, week, mobile, list, columns) {
     for (const e of events) {
       col.insertAdjacentHTML("beforeend", card(e, p, false, data.staff));
       const b = col.lastElementChild;
-      b.style.top = px(e.start);
-      b.style.height = `${Math.max(1, (e.end - e.start) * unit - 3)}px`;
+      const inset = compact ? 1.5 : 3;
+      const height = Math.max(1, (e.end - e.start) * unit - inset * 2);
+      b.style.top = `${(e.start - first) * unit + inset}px`;
+      b.style.height = `${height}px`;
+      b.dataset.size = height < 31 ? "name" : height < 50 ? "service" :
+        height < 89 ? "time" : "full";
       if (e.count > 1) {
         b.style.left = `calc(${(100 * e.lane) / e.count}% + 2px)`;
         b.style.width = `calc(${100 / e.count}% - 4px)`;
@@ -287,6 +301,7 @@ function grid(target, data, day, staff, week, mobile, list, columns) {
       col.append(line);
     }
   }
+  if (current) placeClock(target);
   if (!free)
     target.closest(".ag-main").querySelector(".ag-note").textContent =
       data.externalAgenda
@@ -300,5 +315,32 @@ function grid(target, data, day, staff, week, mobile, list, columns) {
   else if (!cols.some((c) => c.events.some((e) => e.v)))
     target.closest(".ag-main").querySelector(".ag-note").textContent =
       "Dia sem visitas";
+}
+// Keep the line at the exact time. Move only the text that crosses it.
+function placeClock(target) {
+  const center = target.querySelector(".ag-now").getBoundingClientRect().top + 1;
+  for (const card of target.querySelectorAll(".ag-event")) {
+    const box = card.getBoundingClientRect();
+    if (center <= box.top || center >= box.bottom) continue;
+    const above = center - box.top, below = box.bottom - center;
+    const room = Math.max(above, below) - 4;
+    if (card.dataset.size !== "full" || card.classList.contains("ag-break")) {
+      if (room < 32) card.dataset.size = "name";
+      else if (room < 49) card.dataset.size = "service";
+      if (room >= 12) {
+        card.style.paddingTop = (above < below ? above + 3 : 0) + "px";
+        card.style.paddingBottom = (above < below ? 0 : below + 3) + "px";
+      }
+      continue;
+    }
+    for (const line of card.children) {
+      const r = line.getBoundingClientRect();
+      if (r.bottom <= center - 3 || r.top >= center + 4) continue;
+      if (line.classList.contains("ag-state")) {
+        card.style.paddingBottom = (below + 4) + "px";
+      } else line.style.marginTop = Math.ceil(center + 5 - r.top) + "px";
+      break;
+    }
+  }
 }
 export { grid, avatar, format, offset, time, minutes, status, entries };

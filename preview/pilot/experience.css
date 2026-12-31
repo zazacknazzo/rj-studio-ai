@@ -195,3 +195,117 @@ dialog:is([data-unsaved],:has(form[data-edited])) :is(#ag-title,#dialog-title)::
   min-height:var(--touch);
   border-radius:8px;
 }
+
+/* Signed-in team workspace. Authentication and administration keep their
+   own layout. Role-specific links still come from the server snapshot. */
+body.lv-team {
+  --ink:#102d26; --pine:#07543f; --muted:#536b62; --paper:#f6f8f6;
+  --rule:#e3e9e5; --mint:#e3f0e9; --stroke:#cbdad2;
+  --font:Tribel,system-ui,sans-serif; --display:var(--font);
+  color:var(--ink); background:#fff; font:14px/1.45 var(--font);
+}
+.lv-team h1 {font-weight:680; letter-spacing:-.04em}
+.lv-team :is(input,select,textarea,button) {font-family:var(--font)}
+.lv-team :is(.ag-dialog,dialog) {border-radius:22px; box-shadow:0 16px 70px #102d2621,0 1px 6px #15382709}
+.lv-team dialog::backdrop {background:rgb(16 43 37 / .31); backdrop-filter:blur(3px)}
+.lv-team > nav a {margin:0; color:#50635c; font-weight:540}
+.lv-team > nav a[aria-current] {color:var(--pine); font-weight:680}
+.lv-team > nav a svg {width:21px; height:21px; stroke-width:1.7; flex:none}
+.lv-team > nav a .count {background:var(--pine); font-family:var(--font)}
+.lv-team > header .brand {font:700 26px/1 var(--font); letter-spacing:-1px; gap:10px; color:var(--pine)}
+.lv-team .demo > svg:last-child, .lv-month {display:none}
+.lv-team .demo > .lv-identity {display:grid; min-width:0; gap:4px; padding:0; font:14px/1.2 var(--font)}
+.lv-team .demo > .lv-identity small {font-size:12px; color:var(--muted)}
+.lv-team .demo > .lv-initials {
+  display:grid; place-items:center; height:36px; width:36px; flex:none; padding:0;
+  font:650 13px var(--font); background:#d5ebe1; color:#195f49; border-radius:50%;
+}
+@media (min-width:760px) {
+  body.lv-team:is(.agenda-enabled) {--rail:230px; padding-left:var(--rail)}
+  body.lv-team > :is(header,nav) {width:var(--rail); background:var(--paper); border-right:1px solid var(--rule)}
+  body.lv-team > header {height:94px; padding:0 26px; align-items:center}
+  body.lv-team > nav {padding:5px 14px 16px; top:94px; bottom:89px; scrollbar-width:none}
+  body.lv-team > nav a {margin:0; padding:0 13px; height:44px; min-height:44px; font-size:14px; border-radius:12px}
+  .lv-team > nav a[aria-current] {background:#e1eee7}
+  .lv-team > nav a .count {height:22px; min-width:22px; font-size:12px; padding:0 6px}
+  body.lv-team > header .demo {
+    display:flex; max-width:none; width:calc(var(--rail) - 29px); left:14px; bottom:0;
+    justify-content:flex-start; padding:16px 8px 22px; height:89px; border-radius:0;
+    color:var(--ink); background:var(--paper); gap:10px; border-top:1px solid var(--rule);
+  }
+  body.lv-team > header:after {
+    position:fixed; left:0; bottom:0; z-index:-1; content:"";
+    width:calc(var(--rail) - 1px); height:89px; border-right:1px solid var(--rule); background:var(--paper);
+  }
+  .lv-team .demo svg:first-of-type {width:18px; flex:none; margin-left:auto}
+  .lv-team main.care {padding:0 clamp(22px,2.7vw,46px) 22px}
+  .lv-team main.care .care-heading {min-height:96px; margin:0}
+  .lv-team main.care .care-heading h1 {font-size:32px; line-height:1.18}
+}
+@media (min-width:1101px) and (min-height:730px) {
+  .lv-team:has(.ag-main) .lv-month {
+    display:block; margin:22px 5px 0; padding-top:19px; border-top:1px solid var(--rule);
+    font-size:12.5px; font-variant-numeric:tabular-nums;
+  }
+  .lv-month-title {display:flex; align-items:center; padding-left:4px; margin-bottom:12px}
+  .lv-month-title b {margin-right:auto; font-size:13.5px; letter-spacing:-.25px}
+  .lv-month-title b::first-letter {text-transform:uppercase}
+  .lv-month button {display:grid; place-items:center; width:27px; height:27px; min-height:0;
+    padding:0; border-radius:50%; font:510 12.5px var(--font); color:var(--ink)}
+  .lv-month button svg {width:15px; height:15px}
+  .lv-days {display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); place-items:center; row-gap:4px}
+  .lv-days small {color:var(--muted); font-size:11px; margin-bottom:3px; font-weight:600}
+  .lv-days .outside {color:#70847c}
+  .lv-month button:hover {background:var(--mint)}
+  .lv-days [aria-pressed="true"] {background:var(--pine); color:white; font-weight:650}
+}
+@media (min-width:760px) and (max-width:1100px) {
+  body.lv-team.agenda-enabled {--rail:80px}
+  body.lv-team > header {padding:0; justify-content:center}
+  body.lv-team > header .brand,body.lv-team > nav a {font-size:0; gap:0; justify-content:center}
+  body.lv-team > nav {padding:4px 10px 10px}
+  body.lv-team > header .demo {padding-inline:0; justify-content:center}
+  body.lv-team > header .demo :is(.lv-identity,svg) {display:none}
+  body.lv-team > nav a .count {display:grid; position:absolute; right:3px; top:1px;
+    height:16px; min-width:16px; padding-inline:3px; font-size:10px}
+  body.lv-team > :is(.care,.ag-main) {padding-inline:18px}
+}
+@media (max-width:759px) {
+  body.lv-team {--lv-head:72px; --lv-pad:18px; --lv-bottom:calc(65px + var(--safe))}
+  body.lv-team.ag-only {--lv-bottom:var(--safe)}
+  body.lv-team:not(.care-focused) > header {
+    position:absolute; top:calc(var(--safe-t) + var(--lv-head)/2 - 22px); left:calc(var(--lv-pad) + var(--safe-l) - 6px);
+    height:44px; width:44px; z-index:3; padding:0; border:0; background:none;
+  }
+  .lv-team > header .brand, .lv-team > header .demo > :is(span,svg:first-of-type) {display:none}
+  body.lv-team > header .demo {
+    display:grid; place-items:center; width:44px; height:44px; padding:0; max-width:none;
+    background:transparent; border-radius:12px;
+  }
+  .lv-team > header .demo > svg:last-child {display:block; width:32px; height:32px; stroke:white; stroke-width:2.8}
+  .lv-team > header .demo rect {fill:var(--pine); stroke:none; rx:12px}
+  .lv-team > header .demo circle {fill:white; stroke:none}
+  body.lv-team:not(.care-focused) > main:is(.ag-main,.care) {
+    height:calc(100dvh - var(--lv-bottom)); padding-top:var(--safe-t);
+    padding-inline:var(--safe-l) var(--safe-r); padding-bottom:0;
+  }
+  .lv-team:not(.care-focused) .care .care-heading {
+    margin:0; padding:0 var(--lv-pad); min-height:var(--lv-head);
+  }
+  .lv-team .care .care-heading h1 {font-size:clamp(21px,6.35vw,25px); padding-inline-start:40px; letter-spacing:-.9px}
+  .lv-team .care:not(.care-desk) > :is(.care-home,.care-stage) {margin-inline:12px}
+  .lv-team > nav {height:var(--lv-bottom); padding:0 var(--safe-r) var(--safe) var(--safe-l); z-index:4; background:white}
+  body.lv-team > nav a:not(.secondary) {margin:0; gap:4px; padding:0; justify-content:center;
+    font-size:clamp(10px,2.8vw,11.5px); height:100%; flex:1; min-width:0; border-radius:0}
+  body.lv-team > nav:has(.mais) a.inicio {display:none}
+  body.lv-team > nav:not(:has(.mais)) a.inicio {display:flex}
+  body.lv-team > nav a[aria-current] {background:none}
+  .lv-team > nav a[aria-current]:before {content:""; position:absolute; top:-1px; height:3px; width:37px; background:var(--pine); border-radius:0 0 3px 3px}
+  body.lv-team > nav a .count {top:7px; left:calc(50% + 3px); right:auto; min-width:17px;
+    font-size:10px; height:17px; padding:0 4px; box-shadow:0 0 0 2px white}
+  .lv-team.care-focused > main.care {padding-top:var(--safe-t)}
+  .lv-team :is(.ag-dialog,dialog) {border-radius:22px 22px 0 0}
+  .lv-team main:not(.care,.ag-main) > :is(h1,.heading,.lv-loading):first-child {padding-left:42px}
+}
+@media (max-width:369px) {body.lv-team {--lv-pad:12px}}
+@media (max-width:759px) and (max-height:700px) {body.lv-team {--lv-head:58px}}

@@ -1,4 +1,4 @@
-import { safe } from "./ui.js";
+import { icon, safe } from "./ui.js";
 
 const key = "livia.agenda.display";
 const specialty = (p) => "@" + p.title.trim().toLocaleLowerCase("pt-BR");
@@ -35,11 +35,23 @@ export function preferences() {
   }
 }
 
-export function display(ctx, view, filter, apply) {
+const modes = [
+  ["day", "agenda", "Grade por profissional", "Horários livres e detalhes das visitas"],
+  ["compact", "tune", "Dia compacto", "Todo o expediente em uma tela"],
+  ["week", "agenda", "Semana", "Visitas agrupadas por dia"],
+  ["list", "pendencias", "Lista", "Visitas em ordem de horário"],
+];
+
+export function display(ctx, view, filter, apply, mode, selectMode) {
   const { root, show, data, minutes, time } = ctx;
   show(
     "Exibição da agenda",
-    `<form id="ag-display" class="ag-flow">
+    `<div class="ag-modes">${modes.map(([key, glyph, label, hint]) =>
+      `<button class="ag-row" data-mode="${key}" aria-pressed="${mode === key}">
+         ${icon(glyph)}<span>${label}<small>${hint}</small></span>${mode === key ? icon("check") : ""}
+       </button>`,
+    ).join("")}</div>
+    <form id="ag-display" class="ag-flow">
     <label>Equipe ou especialidade<select name="scope">${filters(data.staff, filter)}</select></label>
     <label>Hora inicial<input type="time" name="start" value="${view.start === null ? "" : time(view.start)}"></label>
     <small>Em branco, a agenda de hoje abre perto da hora atual. Role para ver horários anteriores.</small>
@@ -50,6 +62,12 @@ export function display(ctx, view, filter, apply) {
     </form>`,
     '<button id="ag-back">Cancelar</button><button class="primary" form="ag-display">Aplicar</button>',
   );
+  root.querySelectorAll("[data-mode]").forEach((b) => {
+    b.onclick = () => {
+      ctx.close();
+      selectMode(b.dataset.mode);
+    };
+  });
   const form = root.querySelector("#ag-display");
   const f = form.elements;
   root.querySelector("#ag-default-display").onclick = () => {

@@ -1,7 +1,6 @@
 import { main, icon, safe, request, announce, explain, skeleton } from "./ui.js";
 import {
   grid,
-  avatar,
   format,
   offset,
   time,
@@ -28,6 +27,8 @@ function calendar(chats, scope = () => ({})) {
     day,
     filter,
     week = false,
+    list = false,
+    compact = false,
     top = 0,
     left = 0,
     drag,
@@ -269,7 +270,7 @@ function calendar(chats, scope = () => ({})) {
     top = el.scrollTop;
     left = el.scrollLeft;
     try {
-      sessionStorage.setItem(memory, JSON.stringify({ day, filter, week, top, left }));
+      sessionStorage.setItem(memory, JSON.stringify({ day, filter, week, list, compact, top, left }));
     } catch { /* Storage can be disabled. In-memory navigation still works. */ }
   }
   function capture() {
@@ -308,7 +309,7 @@ function calendar(chats, scope = () => ({})) {
   function go(d, staff, retainWeek = false) {
     capture();
     day = d;
-    if (!retainWeek) week = false;
+    if (!retainWeek) week = list = false;
     filter = staff || "";
     if (!retainWeek || !$(".ag-col")) top = 0;
     left = 0;
@@ -318,7 +319,7 @@ function calendar(chats, scope = () => ({})) {
   }
   function selectVisit(current) {
     day = current.day;
-    week = false;
+    week = list = false;
     selected = current.id;
     if (
       filter &&
@@ -377,7 +378,7 @@ function calendar(chats, scope = () => ({})) {
         let resumed = false;
         if (initial) {
           day = next.today;
-          filter = next.home || (media.matches ? next.staff[0]?.id : "");
+          filter = next.home || "";
           try {
             const saved = JSON.parse(sessionStorage.getItem(memory));
             if (typeof saved?.filter === "string" && /^\d{4}-\d\d-\d\d$/.test(saved.day) &&
@@ -386,6 +387,8 @@ function calendar(chats, scope = () => ({})) {
               day = saved.day;
               filter = saved.filter;
               week = saved.week === true;
+              list = !week && saved.list === true;
+              compact = saved.compact === true;
               top = Number.isFinite(saved.top) ? saved.top : 0;
               left = Number.isFinite(saved.left) ? saved.left : 0;
               resumed = true;
@@ -446,11 +449,14 @@ function calendar(chats, scope = () => ({})) {
   }
   function positionDay() {
     const col = $(".ag-col");
-    if (!col) return;
+    if (!col || compact) return;
+    // Keep the time label centered on its line clear of the sticky header.
+    const align = (minute) => {
+      const offset = (minute - Number(col.dataset.first)) * Number(col.dataset.unit);
+      $(".ag-scroll").scrollTop = Math.max(0, offset - 18);
+    };
     if (view.start !== null) {
-      $(".ag-scroll").scrollTop =
-        Math.max(0, view.start - Number(col.dataset.first)) *
-        Number(col.dataset.unit);
+      align(view.start);
       return;
     }
     if (day !== data.today) {
@@ -479,8 +485,7 @@ function calendar(chats, scope = () => ({})) {
       anchor = current?.start >= cutoff ? current.start : halfHour;
       if (!current && previous?.end > anchor) anchor = previous.end;
     }
-    const start = Math.max(0, anchor - Number(col.dataset.first));
-    $(".ag-scroll").scrollTop = start * Number(col.dataset.unit);
+    align(anchor);
   }
   function draw(keep = true) {
     if (!active || !data) return;
@@ -490,14 +495,20 @@ function calendar(chats, scope = () => ({})) {
     if (data.staff.length === 1) filter = data.staff[0].id;
     const shown = visible();
     const members = shown.staff.filter((p) => matches(p, filter));
-    const specialty = filter?.startsWith("@");
-    const list = mobile && (!filter || specialty);
-    const title = format(day, {
-      weekday: mobile ? "short" : "long",
-      day: "numeric",
-      month: mobile ? "short" : "long",
-      year: mobile ? undefined : "numeric",
-    });
+    const mode = week ? "week" : list ? "list" : compact ? "compact" : "day";
+    const monday = offset(day, -((new Date(day + "T12:00Z").getUTCDay() + 6) % 7));
+    const title = mobile ? format(day, { month: "long", year: "numeric" })
+      : week ? `${format(monday)} – ${format(offset(monday, 6))}`
+      : format(day, { weekday: "long", day: "numeric", month: "long" });
+    const weekStrip = mobile ? `<div class="ag-weekstrip">${Array.from({ length: 7 }, (_, j) => {
+      const d = offset(monday, j);
+      const busy = shown.visits.some((v) => v.day === d && v.status !== "cancelled" &&
+        v.items.some((i) => members.some((p) => p.id === i.staff)));
+      return `<button data-date="${d}" aria-pressed="${day === d}" class="${busy ? "ag-has" : ""}"
+        aria-label="${format(d, { weekday: "long", day: "numeric", month: "long" })}">
+        <small>${["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][j]}</small>
+        <b>${Number(d.slice(-2))}</b></button>`;
+    }).join("")}</div>` : "";
     const index = !week && !data.externalAgenda && dayIndex(ctx, members, (id) => {
       selected = id;
       reveal(id);
@@ -505,24 +516,40 @@ function calendar(chats, scope = () => ({})) {
     });
     const writable = members.find((p) => p.write);
     const blocking = members.find((p) => p.block);
+    const block = blocking
+      ? `<button id="ag-block" title="Bloquear horário" aria-label="Bloquear horário">
+         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></svg>
+         ${mobile ? "" : "<span>Bloquear</span>"}</button>` : "";
+    const filterTools = `<div class="ag-filters ag-people">
+      <label class="ag-scope">${icon("usuarios")}
+        <select aria-label="Filtrar equipe" id="ag-filter">${filters(data.staff, filter)}</select>
+        ${icon("right")}</label>
+      ${mobile ? "" : `<div class="ag-options" role="group" aria-label="Visualização">
+        <div class="ag-switch">
+          <button data-mode="day" aria-pressed="${!week && !list}">Dia</button>
+          <button data-mode="week" aria-pressed="${week}">Semana</button>
+        </div><button data-mode="list" aria-pressed="${list}">Lista</button></div>`}
+      <button id="ag-view" aria-label="Exibição da agenda" title="Exibição da agenda">${mobile
+        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 3v18m6-18v18"/></svg>'
+        : icon("tune")}</button>${mobile ? block : ""}
+    </div>`;
     main.innerHTML = `<div class="ag-top"><h1>${data.externalAgenda ? "Salon Soft · confirmação humana" : "Agenda"}</h1>
- <button id="ag-view" aria-label="Exibição da agenda" title="Exibição da agenda"><svg viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h8m5 0h5"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="13.5" cy="17" r="2.5"/></svg></button>
- ${!data.scheduleOnly && (data.manager || data.reception || data.customers.length || writable) ? `<button id="ag-search" aria-label="Buscar cliente">${icon("search")}<span>Buscar cliente</span></button>` : ""}
- ${shown.manager ? `<button id="ag-team" aria-label="Gerenciar equipe">${icon("usuarios")}<span>Equipe</span></button>` : ""}
- ${blocking ? `<button id="ag-block" title="Bloquear horário" aria-label="Bloquear horário"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></button>` : ""}
- ${writable ? `<button class="primary" id="ag-new" aria-label="Novo agendamento">${icon("add")}<span>Novo agendamento</span></button>` : ""}</div>
- <div class="ag-tools"><button id="ag-today">Hoje</button><button id="ag-prev" aria-label="Voltar">${icon("back")}</button><button id="ag-next" aria-label="Avançar">${icon("right")}</button>
- <button id="ag-date">${title}${icon("agenda")}</button>
- <select aria-label="Filtrar equipe" id="ag-filter">${filters(data.staff, filter)}</select>
- <div class="ag-switch"><button aria-pressed="${!week}">Dia</button><button aria-pressed="${week}">Semana</button></div></div>
- ${mobile && data.staff.length ? `<div class="ag-people">${data.staff.length > 1 ? `<button data-p="" aria-pressed="${!filter}">${icon("usuarios")}Todos</button>` : ""}${specialty ? `<button data-p="${safe(filter)}" aria-pressed="true">${icon("usuarios")}${safe(members[0].title)}</button>` : ""}${data.staff.map((p, i) => `<button data-p="${p.id}" aria-pressed="${filter === p.id}">${avatar(p, i)}${safe(data.staff.length === 1 ? p.name : p.name.split(" ")[0])}</button>`).join("")}</div>` : ""}
+ ${!data.scheduleOnly && (data.manager || data.reception || data.customers.length || writable) ? `<button id="ag-search" aria-label="Buscar cliente">${icon("search")}</button>` : ""}
+ ${shown.manager ? `<button id="ag-team" aria-label="Gerenciar equipe" title="Gerenciar equipe">${icon("usuarios")}</button>` : ""}
+ ${mobile ? "" : block}
+ ${writable ? `<button class="primary" id="ag-new" aria-label="Novo agendamento">${icon("add")}<span>Agendar</span></button>` : ""}</div>
+ <div class="ag-tools">
+ <div class="ag-step"><button id="ag-prev" aria-label="Voltar">${icon("back")}</button><button id="ag-next" aria-label="Avançar">${icon("right")}</button></div>
+ <button id="ag-date">${title[0].toUpperCase() + title.slice(1)}${icon("right")}</button>
+ <button id="ag-today">Hoje</button>${mobile ? "" : filterTools}</div>
+ ${mobile ? weekStrip + filterTools : ""}
  ${index ? index.html : ""}
  <div class="ag-note" role="status"></div>
  <div class="ag-stage"><div class="ag-scroll"></div>${index && !mobile ? index.beside : ""}</div>`;
     const sc = $(".ag-scroll");
     sc.onkeydown = navigateGrid;
     if (members.length)
-      grid(sc, shown, day, members, week, mobile, list, view.columns);
+      grid(sc, shown, day, members, week, mobile, list, view.columns, compact, filter);
     else
       sc.innerHTML = shown.manager
         ? `<section class="ag-loading ag-first"><h2>Vamos abrir a agenda?</h2>
@@ -536,7 +563,13 @@ function calendar(chats, scope = () => ({})) {
     else if (frozen) $(".ag-note").textContent = frozenNote;
     sc.scrollTop = top;
     sc.scrollLeft = left;
+    const more = $("#ag-more-staff");
     const showOverflow = () => {
+      if (more) {
+        const end = sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 4;
+        more.ariaLabel = end ? "Profissionais anteriores" : "Mais profissionais";
+        more.classList.toggle("ag-reverse", end);
+      }
       sc.classList.toggle("ag-more", sc.scrollLeft + sc.clientWidth + 2 < sc.scrollWidth);
     };
     showOverflow();
@@ -549,6 +582,20 @@ function calendar(chats, scope = () => ({})) {
       draw();
       if (!week) showCurrentTime();
     };
+    press("#ag-more-staff", () => {
+      const width = $(".ag-col").getBoundingClientRect().width;
+      const count = Math.max(1, Math.floor((sc.clientWidth - $(".ag-ruler").offsetWidth + 1) / width));
+      sc.scrollTo({
+        left: more.classList.contains("ag-reverse") ? 0 : sc.scrollLeft + width * count,
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      });
+    });
+    main.querySelectorAll("[data-date]").forEach((b) => {
+      b.onclick = () => {
+        week = false;
+        move(b.dataset.date);
+      };
+    });
     press("#ag-prev", () => move(offset(day, week ? -7 : -1)));
     press("#ag-next", () => move(offset(day, week ? 7 : 1)));
     press("#ag-today", () => move(data.today));
@@ -571,15 +618,20 @@ function calendar(chats, scope = () => ({})) {
     main
       .querySelectorAll("[data-p]")
       .forEach((b) => (b.onclick = () => go(day, b.dataset.p, true)));
-    main.querySelectorAll(".ag-switch button").forEach(
-      (b, i) =>
-        (b.onclick = () => {
-          week = !!i;
-          top = left = 0;
-          draw(false);
-          if (!week) showCurrentTime();
-        }),
-    );
+    function selectMode(key) {
+      if (key === mode) return;
+      const retainColumns = !week && !list && ["day", "compact"].includes(key);
+      week = key === "week";
+      list = key === "list";
+      if (!week && !list) compact = key === "compact";
+      left = retainColumns ? sc.scrollLeft : 0;
+      top = 0;
+      draw(false);
+      if (!week && !list) showCurrentTime();
+    }
+    main.querySelectorAll(".ag-options [data-mode]").forEach((b) => {
+      b.onclick = () => selectMode(b.dataset.mode);
+    });
     press("#ag-view", () =>
       display(ctx, view, filter, (prefs, scope, saved) => {
         view = prefs;
@@ -588,7 +640,7 @@ function calendar(chats, scope = () => ({})) {
           announce(
             "Ajustes aplicados apenas nesta sessão. O navegador bloqueou o armazenamento local.",
           );
-      }),
+      }, mode, selectMode),
     );
     if (index) {
       main.querySelectorAll("[data-jump]").forEach((b) => {
@@ -618,7 +670,7 @@ function calendar(chats, scope = () => ({})) {
       if (d.visit) {
         selected = d.visit;
         desk.details(d.visit);
-      } else if (d.day) go(d.day, filter || (mobile ? members[0]?.id : ""));
+      } else if (d.day) go(d.day, filter);
       else if (d.unblock)
         team(
           ctx,
@@ -652,11 +704,6 @@ function calendar(chats, scope = () => ({})) {
           b.textContent,
         ].join("/");
     });
-    if (mobile)
-      $("[data-p][aria-pressed=true]")?.scrollIntoView({
-        inline: "nearest",
-        block: "nearest",
-      });
     sc.ondragstart = (e) => {
       const b = e.target.closest("[data-visit]");
       if (!b) return;
@@ -715,8 +762,21 @@ function calendar(chats, scope = () => ({})) {
       clearTimeout(scrollTimer);
       scrollTimer = setTimeout(rememberGrid, 90);
     };
+    document.dispatchEvent(new CustomEvent("livia:agenda-day", { detail: { day } }));
   }
-  media.onchange = () => draw();
+  document.addEventListener("livia:agenda-select", (event) => {
+    const d = event.detail?.day;
+    if (active && data && typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d) &&
+        d >= "1900-01-01" && d <= "9998-12-31" && Number.isFinite(Date.parse(d)) &&
+        offset(d, 0) === d && !root.open) go(d, filter, true);
+  });
+  let resizeFrame;
+  window.addEventListener("resize", () => {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(() => {
+      if (active && !drag) draw();
+    });
+  });
   setInterval(refresh, 3500);
   document.addEventListener("visibilitychange", refresh);
   document.addEventListener("livia:retry", refresh);

@@ -31,6 +31,51 @@ export function operate() {
   const drafts = { customer: "", manual: "" };
 
   let agenda, calendarModule, screenKey;
+  // This month picker only navigates. The schedule continues to own its date,
+  // time zone, access checks, unsaved edits and all reads.
+  const month = document.createElement("section");
+  month.className = "lv-month";
+  month.setAttribute("aria-label", "Calendário da agenda");
+  let chosenDay, monthStart;
+  function drawMonth() {
+    const title = monthStart.toLocaleDateString("pt-BR", {month:"long",year:"numeric",timeZone:"UTC"});
+    const start = new Date(monthStart);
+    start.setUTCDate(1 - (start.getUTCDay() + 6) % 7);
+    let days = "";
+    for (let n = 0; n < 42; n++) {
+      if (n >= 35 && start.getUTCMonth() !== monthStart.getUTCMonth()) break;
+      const date = start.toISOString().slice(0, 10);
+      const label = start.toLocaleDateString("pt-BR", {dateStyle:"full",timeZone:"UTC"});
+      days += `<button type="button" data-date="${date}" aria-label="${label}"
+        class="${start.getUTCMonth() === monthStart.getUTCMonth() ? "" : "outside"}"
+        aria-pressed="${date === chosenDay}">${start.getUTCDate()}</button>`;
+      start.setUTCDate(start.getUTCDate() + 1);
+    }
+    month.innerHTML = `<div class="lv-month-title"><b aria-live="polite">${title.replace(" de ", " ")}</b>
+      <button type="button" data-step="-1" aria-label="Mês anterior">${icon("back")}</button>
+      <button type="button" data-step="1" aria-label="Próximo mês">${icon("right")}</button></div>
+      <div class="lv-days">${Array.from("STQQSSD", letter => `<small aria-hidden="true">${letter}</small>`).join("")}${days}</div>`;
+  }
+  document.addEventListener("livia:agenda-day", ({detail}) => {
+    if (!snapshot?.team || screenKey !== "agenda" || !/^\d{4}-\d{2}-\d{2}$/.test(detail?.day)) return;
+    if (!month.isConnected) nav.append(month);
+    if (chosenDay === detail.day) return;
+    chosenDay = detail.day;
+    monthStart = new Date(chosenDay.slice(0, 7) + "-01T12:00:00Z");
+    drawMonth();
+  });
+  month.onclick = e => {
+    const button = e.target.closest("button");
+    if (!button || screenKey !== "agenda") return;
+    const {date, step} = button.dataset;
+    if (step) {
+      monthStart.setUTCMonth(monthStart.getUTCMonth() + Number(step));
+      drawMonth();
+      month.querySelector(`[data-step="${step}"]`).focus({preventScroll:true});
+    } else if (date) {
+      document.dispatchEvent(new CustomEvent("livia:agenda-select", {detail:{day:date}}));
+    }
+  };
   // Warm only the JS module, never fetch a record or generate a suggestion.
   function loadCalendar() {
     calendarModule ??= import("./agenda.js").catch(error => {
@@ -536,6 +581,7 @@ export function operate() {
         nav.contains(document.activeElement) &&
         document.activeElement.getAttribute("href");
       nav.innerHTML = menu;
+      if (key === "agenda" && chosenDay && snapshot.team) nav.append(month);
       lastMenu = menu;
       if (returnToNav)
         [...nav.children]
@@ -556,7 +602,15 @@ export function operate() {
             ? "Somente leitura"
             : "Profissional"
       : snapshot.reception ? "Recepção" : "";
-    account.innerHTML = `<b>${safe(account.dataset.access || snapshot.company)}</b>${icon("usuarios")}`;
+    if (snapshot.team && snapshot.agenda) {
+      const initials = snapshot.company.trim().split(/\s+/).slice(0,2).map(s => s[0]).join("").toLocaleUpperCase("pt-BR");
+      account.innerHTML = `<span class="lv-initials" aria-hidden="true">${safe(initials)}</span>
+        <span class="lv-identity"><b>${safe(snapshot.company)}</b><small>${safe(account.dataset.access)}</small></span>
+        ${icon("mais")}`;
+      account.append(document.querySelector(".brand svg").cloneNode(true));
+    } else {
+      account.innerHTML = `<b>${safe(account.dataset.access || snapshot.company)}</b>${icon("usuarios")}`;
+    }
     document.title =
       (current?.name || pages[key]) + " · Lívia · " + snapshot.company;
     if (reception) {
@@ -1019,6 +1073,7 @@ export function operate() {
         document.body.classList.toggle("ag-only", Boolean(data.restricted));
       }
       document.body.classList.add("agenda-enabled");
+      document.body.classList.toggle("lv-team", Boolean(data.team));
       document.body.classList.toggle("care-enabled", Boolean(data.queue));
       if (!location.hash || data.restricted)
         history.replaceState(
