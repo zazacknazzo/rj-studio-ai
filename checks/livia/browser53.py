@@ -116,7 +116,7 @@ def choose(p, staff, stamp, name, service):
     p.fill("#ag-find", name)
     p.press("#ag-find", "ArrowDown")
     p.keyboard.press("Enter")
-    p.select_option('[name="service0"]', service)
+    p.check(f'#ag-options [value="{service}"]')
 
 
 def saved(p):
@@ -188,6 +188,7 @@ def test_front_desk_day(engine, isolated):  # noqa: F811
             d.tap("#ag-register")
             d.fill('[name="name"]', "Nair Maria de Albuquerque Vasconcelos")
             d.fill('[name="phone"]', "00000003333")
+            d.tap("#ag-mode")
             d.select_option('[name="service0"]', "cut")
             d.select_option('[name="status"]', "pending")
             d.tap("#ag-add")

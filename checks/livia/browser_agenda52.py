@@ -85,6 +85,7 @@ def test_review_and_scope(engine, isolated):  # noqa: F811
             saved(page)
 
             page.tap(slot(hair, 480))
+            page.tap("#ag-mode")
             page.select_option('[name="service0"]', "cut")
             page.tap("#ag-add")
             page.select_option('[name="service1"]', "nail")

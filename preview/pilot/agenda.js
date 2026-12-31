@@ -657,7 +657,7 @@ function calendar(chats, scope = () => ({})) {
     sc.ondragstart = (e) => {
       const b = e.target.closest("[data-visit]");
       if (!b) return;
-      drag = { id: b.dataset.visit, n: +b.dataset.item };
+      drag = { id: b.dataset.visit, indices: b.dataset.stages.split(",").map(Number) };
       e.dataTransfer.setData("text/plain", "Visita");
       e.dataTransfer.effectAllowed = "move";
     };
@@ -696,7 +696,7 @@ function calendar(chats, scope = () => ({})) {
     sc.ondrop = (e) => {
       e.preventDefault();
       clear();
-      if (drag?.to) desk.move(drag.id, drag.n, drag.to);
+      if (drag?.to) desk.move(drag.id, drag.indices, drag.to);
       drag = null;
     };
     if (selected)

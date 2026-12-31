@@ -1,4 +1,5 @@
 import { safe, icon } from "./ui.js";
+import { canSequence, sequence } from "./agenda-sequence.js";
 import { team } from "./agenda-team.js";
 import { openings } from "./agenda-openings.js";
 import { label, linkConversation } from "./agenda-link.js";
@@ -288,30 +289,37 @@ function reception(ctx) {
       items: [{ staff, start, service }],
     });
   }
-  function move(id, index, to) {
+  function move(id, indices, to) {
+    const [index] = indices;
     const v = visit(id);
     if (!v || !changeable(v)) return;
     const d = editable(v),
       delta = to.start - d.items[index].start;
     function applyMove(all) {
       d.items.forEach((i, n) => {
-        if (all || n === index) i.start += delta;
+        if (all || indices.includes(n)) i.start += delta;
+        if (indices.includes(n)) i.staff = to.staff;
       });
-      d.items[index].staff = to.staff;
+      if (d.items.some(i => i.start < 0 || i.start >= 1440)) {
+        details(id);
+        $(".ag-error").textContent = "A visita precisa terminar no mesmo dia.";
+        return;
+      }
       editor(d, v, true);
     }
-    if (d.items.length === 1 || !delta) return applyMove(true);
+    if (d.items.length === indices.length || !delta) return applyMove(true);
     show(
       "Remarcar visita",
       `<div class="ag-flow"><section class="ag-summary">
-      <strong>${safe(v.items[index].name)}</strong><p>${safe(person(to.staff).name)} · ${time(to.start)}</p></section>
+      <strong>${safe(indices.map(n => v.items[n].name).join(" + "))}</strong><p>${safe(person(to.staff).name)} · ${time(to.start)}</p></section>
       <p>Quais horários deseja mudar?</p>
-      <button class="ag-row" id="ag-part">Só este serviço</button>
+      <button class="ag-row" id="ag-part">${indices.length > 1 ? "Só este bloco" : "Só este serviço"}</button>
       <button class="ag-row" id="ag-all">Toda a visita, mantendo os intervalos</button></div>`,
     );
     on("#ag-part", () => applyMove(false));
     on("#ag-all", () => applyMove(true));
   }
+  const detailed = new WeakSet();
   function editor(d, original, review = false, linked = true) {
     const publication = ctx.data.publication;
     const versions = new Map(ctx.data.staff.map((p) => [p.id, p.version]));
@@ -327,6 +335,7 @@ function reception(ctx) {
       `<form id="ag-editor" class="ag-flow">
  <div class="ag-pair"><label>Data<input type="date" name="day" min="${ctx.data.today}" value="${d.day}" required></label><label>Situação<select name="status">${statusOptions}</select></label></div>
  <section id="ag-customer">${c ? row(c.name, label(ctx.data, c), 'id="ag-other" aria-label="Trocar cliente"') : newClient ? `${contact(d.customer)}<button id="ag-other" type="button" class="ag-link">Buscar existente</button>` : finder()}</section>
+ <button type="button" class="ag-link" id="ag-mode"></button>
  <label class="ag-check" id="ag-linked" hidden><input type="checkbox" ${linked ? "checked" : ""}> Mover todos os serviços com o primeiro horário</label>
  <div id="ag-items"></div>
  <div class="ag-adjustments">
@@ -399,6 +408,21 @@ function reception(ctx) {
         };
       });
     }
+    const compact = () => canSequence(d.items, writable(), ctx.data.services);
+    let simple = !detailed.has(d) && compact();
+    function chooseMode() {
+      $("#ag-mode").textContent = simple ? "Ajustar por etapa ou profissional" : "Usar sequência automática";
+      $("#ag-add").hidden = simple;
+      if (simple) sequence($("#ag-items"), d, writable(), ctx.data.services, update);
+      else renderItems();
+    }
+    on("#ag-mode", () => {
+      simple = !simple;
+      if (simple) detailed.delete(d);
+      else detailed.add(d);
+      chooseMode();
+      form.elements.pro0.focus();
+    });
     function renderItems() {
       $("#ag-items").innerHTML = d.items
         .map((item, j) => {
@@ -478,10 +502,13 @@ function reception(ctx) {
       const complete = items.every((i) => i.minutes);
       const start = Math.min(...items.map((i) => i.start)),
         end = Math.max(...items.map((i) => i.end));
-      $("#ag-linked").hidden = items.length < 2;
+      $("#ag-linked").hidden = simple || items.length < 2;
+      $("#ag-mode").hidden = !simple && !compact();
+      $("#ag-mode").disabled = simple && end > 1440;
       const overlap = collision(items, ctx.data.pairs || []);
       items.forEach((item, i) => {
         const input = form.elements["start" + i];
+        if (!input) return;
         const invalid = i === overlap || item.end > 1440;
         input.setAttribute("aria-invalid", String(invalid));
         if (invalid) input.setAttribute("aria-describedby", "ag-conflict");
@@ -524,7 +551,7 @@ function reception(ctx) {
       $("#ag-open").disabled = !warning.hidden || ((!!original || items.length > 1) && !complete);
       root.querySelector('[form="ag-editor"]').disabled = !warning.hidden || !complete;
     }
-    renderItems();
+    chooseMode();
     on("#ag-add", () => {
       const last = compute().at(-1);
       d.items.push({ staff: last.staff, start: last.end, service: "" });

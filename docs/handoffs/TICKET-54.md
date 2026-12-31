@@ -1,4 +1,30 @@
 # #54 · Agenda online e WhatsApp supervisionado
+## Recepção · serviços em sequência e bloco único
+
+Escrita exclusiva mantida em `codex/rj-virada`, repositório
+`zazacknazzo/rj-studio-ai`, base e última ponta conferida em origin
+`1e44dd0c01a5f5d1404f289ea9989c7ad70f75e6`. Conferir a ponta remota e
+combinar exclusividade com o proprietário ao trocar de executor.
+Preservar main, PR 66 e os demais ramos.
+
+Uma profissional por sequência, seleção múltipla na ordem de atendimento,
+busca, ordenação, preço e término calculados. Ajustar o término desloca o
+início e mantém a duração cadastrada. Para combinar profissionais ou criar
+pausas, usar a edição por etapa. Blocos juntam apenas ocupações adjacentes da
+mesma visita e coluna. O servidor continua recebendo cada etapa em uma única
+operação versionada e validando as vagas. Sem mudanças nos modelos, login,
+autorização ou canal.
+
+Foram aprovados 4 testes de composição em `checks/livia/browser_sequence.py`
+e 9 regressões em `browser53.py`, `browser_agenda52.py` e `browser53_drag.py`
+com equipes fictícias, PostgreSQL descartável, Chromium e WebKit.
+Ruff e revisão das telas concluídos. Sem falhas nessas suítes.
+Pendente neste checkpoint o pacote Linux e a verificação de integridade no
+destino. O reinício encerra sessões. Não usar dados reais em testes nem
+abrir o WhatsApp. Manter registros operacionais fora do repositório.
+Próximo comando após conferir o SHA remoto:
+`gh workflow run agenda-release.yml --ref codex/rj-virada -R zazacknazzo/rj-studio-ai`.
+
 ## Leitura inicial do canal integrado e acesso simplificado
 
 Branch exclusiva `codex/rj-virada` em `zazacknazzo/rj-studio-ai`. Base remota

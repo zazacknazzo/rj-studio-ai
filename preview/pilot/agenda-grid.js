@@ -40,17 +40,29 @@ function entries(data, day, p) {
   const events = [];
   for (const v of data.visits) {
     if (v.day !== day || v.status === "cancelled") continue;
+    let previous;
     v.items.forEach((i, n) => {
       if (i.staff !== p.id) return;
       const name =
         data.customers.find((c) => c.id === v.customer)?.name || "Cliente";
-      const item = { ...i, v, n, person: name };
+      // Merge adjacent occupied time only. A processing break must remain bookable.
+      if (previous && previous.end === i.start && !i.waitEnd) {
+        previous.end = i.end;
+        previous.name += " + " + i.name;
+        previous.indices.push(n);
+        return;
+      }
+      const item = { ...i, v, n, person: name, indices: [n] };
       if (i.waitEnd > i.waitStart) {
         events.push(
           { ...item, end: i.start + i.waitStart },
           { ...item, start: i.start + i.waitEnd, resume: true },
         );
-      } else events.push(item);
+        previous = null;
+      } else {
+        events.push(item);
+        previous = item;
+      }
     });
   }
   const blocks = data.blocks.filter((b) => b.staff === p.id && b.day === day);
@@ -125,7 +137,7 @@ function card(e, p, list = false, staff = []) {
       : size === "brief"
         ? `${parts[0]} ${parts.at(-1)[0]}.`
         : `${parts[0]} ${parts.at(-1)}`;
-  return `<button class="ag-event ${v.status} ${size}" data-visit="${v.id}" data-item="${n}" draggable="${drag}" aria-label="${safe(label)}" title="${safe(label)}">
+  return `<button class="ag-event ${v.status} ${size} ${e.indices.length > 1 ? "ag-grouped" : ""}" data-visit="${v.id}" data-item="${n}" data-stages="${e.indices.join(",")}" draggable="${drag}" aria-label="${safe(label)}" title="${safe(label)}">
  <span class="ag-line">${size === "brief" ? `<span>${time(e.start)}</span>` : ""}<b>${safe(who)}</b>${v.items.length > 1 ? icon("conexoes") : ""}${icon(marks[v.status])}</span>
  <span class="ag-service">${safe(e.resume ? "Retorno · " + name : name)}${list ? " · " + safe(p.name) : ""}</span>
  <span class="ag-range">${range}</span><span class="ag-state">${status[v.status]}</span></button>`;
