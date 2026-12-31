@@ -157,7 +157,13 @@ class Right(Form):
     fit: bool
 
 
+class Lookup(Operation):
+    op: Literal["lookup"]
+    query: str = Field(min_length=4, max_length=120)
+
+
 class Grant(Operation):
+    scheduleOnly: bool = False
     op: Literal["grant"]
     reception: bool = False
     email: Email
@@ -177,6 +183,7 @@ command = TypeAdapter(
         | Block
         | Unblock
         | Staff
+        | Lookup
         | Grant,
         Field(discriminator="op"),
     ]

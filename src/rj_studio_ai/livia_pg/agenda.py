@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, timedelta
 from hashlib import sha256
+from unicodedata import normalize
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -154,10 +155,11 @@ class Book:
         self.full = self.manager or self.ai
         # Reception has company-wide customer access, but calendar access stays per staff.
         self.reception = self.writable and grant.get("reception", False)
+        self.schedule_only = not self.full and grant.get("scheduleOnly", False)
         self.care = self.manager or self.reception
         self.publication = None
         self.block_history = []
-        if not self.ai:
+        if not self.ai and not self.schedule_only:
             self.block_history = [
                 event
                 for (event,) in db.execute(
@@ -219,7 +221,37 @@ class Book:
             or key in seen
             or (can_register and c["author"] == self.actor)
         ]
+        if self.schedule_only:
+            visits = [dict(v, note="", history=[]) for v in visits]
+            customers = [self.summary(c) for c in customers if c["id"] in seen]
         return visits, customers
+
+    @staticmethod
+    def summary(c):
+        digits = "".join(i for i in c["phone"] if i.isdigit())
+        return dict(
+            id=c["id"],
+            name=c["name"],
+            phone="•••• " + digits[-4:] if digits else "",
+            conversation=None,
+            preferences="",
+        )
+
+    def lookup(self, f):
+        allowed(self.schedule_only and any(self.can(k, "write") for k in self.state["staff"]))
+
+        def clean(value):
+            return "".join(i for i in normalize("NFD", value.casefold()) if i.isalnum())
+
+        query = clean(f.query)
+        require(len(query) >= 4, "Digite pelo menos quatro letras ou números.")
+        result = []
+        for c in self.state["customers"].values():
+            if query in clean(c["name"]) or query in clean(c["phone"])[-4:]:
+                result.append(self.summary(c))
+                if len(result) == 8:
+                    break
+        return {"matches": result}
 
     def visible_blocks(self):
         # A closure is stored once per day so a professional added later also observes it.
@@ -234,7 +266,7 @@ class Book:
                             reason=b["reason"] if self.manager else "Salão fechado",
                         )
             elif self.can(b["staff"], "read"):
-                yield safe
+                yield dict(safe, reason="Indisponível") if self.schedule_only else safe
 
     def snapshot(self):
         visits, customers = self.visible()
@@ -242,6 +274,7 @@ class Book:
             manager=self.manager,
             externalAgenda=not self.own_agenda,
             reception=self.reception,
+            scheduleOnly=self.schedule_only,
             home=self.home,
             revision=self.revision,
             today=self.now.date().isoformat(),
@@ -322,6 +355,7 @@ class Book:
 
     def grant(self, f):
         allowed(self.manager and f.email not in self.managers)
+        allowed(not (f.scheduleOnly and f.reception))
         version = edited(self.state["grants"].get(f.email), f.version)
         seen = set()
         for r in f.rights:
@@ -460,6 +494,7 @@ class Book:
 
     def customer(self, f, *, from_profile=False):
         customers = self.state["customers"]
+        allowed(not self.schedule_only or not f.preferences)
         allowed(
             self.full or self.reception or any(self.can(k, "write") for k in self.state["staff"])
         )
@@ -569,7 +604,7 @@ class Book:
         staff = self.state["staff"]
         requested = f.staff if f.staff is not None else [k for k in staff if self.can(k, "write")]
         allowed(all(k in staff and self.can(k, "write") for k in requested))
-        allowed(not f.customer or f.customer in {c["id"] for c in self.visible()[1]})
+        allowed(not f.customer or f.customer in self.bookable())
         today = self.now.date().isoformat()
         if f.day < today:
             return {"alternatives": []}
@@ -590,6 +625,11 @@ class Book:
                 alternatives.append(option)
         return {"alternatives": sorted(alternatives, key=lambda o: o["start"])}
 
+    def bookable(self):
+        if self.schedule_only:
+            return self.state["customers"].keys()
+        return {c["id"] for c in self.visible()[1]}
+
     def visit(self, f):
         old = self.previous(f)
         if f.publication is not None and f.publication != self.profile.version:
@@ -606,7 +646,9 @@ class Book:
                 )
                 allowed(old or not f.sender)
         else:
-            visible = {c["id"] for c in self.visible()[1]}
+            visible = self.bookable()
+            if self.schedule_only:
+                allowed(not f.note and f.sender == (old or {}).get("sender"))
             allowed(not isinstance(f.customer, str) or f.customer in visible)
             allowed(not f.sender or f.sender in visible)
 
@@ -670,7 +712,7 @@ class Book:
             id=f.id or uuid4().hex,
             version=f.version or 0,
             fit=f.fit,
-            note=(old or {}).get("note", "") if self.ai else f.note,
+            note=(old or {}).get("note", "") if self.ai or self.schedule_only else f.note,
             history=old["history"] if old else [],
             origin=old["origin"] if old else origin,
         )
@@ -729,6 +771,10 @@ class Book:
 
     def apply(self, f):
         allowed(self.writable)
+        if f.op == "lookup":
+            return self.lookup(f)
+        if self.schedule_only:
+            allowed(f.op in {"visit", "slots", "next", "status"})
         if f.op == "cancel_stage":
             allowed(self.ai and self.own_agenda)
         if not self.own_agenda and f.op in {"visit", "status", "slots", "next", "block", "unblock"}:
@@ -801,7 +847,7 @@ def execute(store, member, payload, *, ai=False):
         if book.publication:
             store.profile.apply(book.publication)
             return dict(snapshot(store, member), result=result)
-        if form.op in {"slots", "next"}:
+        if form.op in {"slots", "next", "lookup"}:
             return result
         return dict(book.snapshot(), result=result)
 

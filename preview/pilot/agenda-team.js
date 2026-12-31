@@ -295,6 +295,7 @@ function access(ctx) {
     const reader = role === "reader";
     panel.innerHTML = `
       ${reader ? "" : check("reception", "Recepção · conversas, tarefas e fichas da empresa", grant?.reception)}
+      ${reader ? "" : check("scheduleOnly", "Somente Agenda · sem fichas, notas ou conversas", grant?.scheduleOnly)}
       <label>Agenda inicial<select name="home">
         <option value="">Todas as permitidas</option>${options(data.staff, grant?.home)}
       </select></label>
@@ -344,6 +345,7 @@ function access(ctx) {
     save({
       op: "grant",
       reception: Boolean(form.elements.reception?.checked),
+      scheduleOnly: Boolean(form.elements.scheduleOnly?.checked),
       version: grant?.version,
       email: accounts[account.value].email,
       home: form.elements.home.value || null,
