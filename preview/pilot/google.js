@@ -10,17 +10,42 @@ if (parent !== window) {
     script.src = "https://accounts.google.com/gsi/client?hl=pt_BR";
     script.onerror = () => send({ failed: true });
     script.onload = () => {
-      google.accounts.id.initialize({
-        client_id: event.data.client,
-        nonce: event.data.nonce,
-        auto_select: false,
-        callback: ({ credential }) => send({ credential }),
+      try {
+        google.accounts.id.initialize({
+          client_id: event.data.client,
+          nonce: event.data.nonce,
+          auto_select: false,
+          callback: ({ credential }) => send({ credential }),
+        });
+      } catch {
+        return send({ failed: true });
+      }
+
+      // GIS takes a pixel width. Refit on rotation without restarting authentication.
+      let width;
+      const ready = new MutationObserver(() => {
+        if (target.querySelector("iframe,button,[role=button]")) {
+          ready.disconnect();
+          send({ rendered: true });
+        }
       });
-      target.replaceChildren();
-      google.accounts.id.renderButton(target, {
-        type: "standard", theme: "outline", size: "large", shape: "pill",
-        text: "continue_with", locale: "pt_BR", width: target.clientWidth,
-      });
+      ready.observe(target, { childList: true, subtree: true });
+      function render() {
+        if (!target.clientWidth || target.clientWidth === width) return;
+        width = target.clientWidth;
+        target.replaceChildren();
+        try {
+          google.accounts.id.renderButton(target, {
+            type: "standard", theme: "filled_black", size: "large", shape: "pill",
+            text: "continue_with", locale: "pt_BR", width,
+          });
+        } catch {
+          send({ failed: true });
+        }
+      }
+      // Observe the frame viewport, not the SDK container whose height we change.
+      window.addEventListener("resize", render);
+      render();
     };
     document.head.append(script);
   });

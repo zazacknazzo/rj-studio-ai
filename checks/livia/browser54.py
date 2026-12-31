@@ -250,3 +250,86 @@ def test_install_and_google_selection(engine, width, isolated, monkeypatch, deli
             assert not errors
         finally:
             browser.close()
+
+
+@pytest.mark.parametrize("engine,width", [("chromium", 768), ("webkit", 320)])
+def test_online_retry_and_pasted_code(engine, width, isolated):  # noqa: F811
+    with served(isolated("retry"), configuration(), True) as c, sync_playwright() as pw:
+        browser = getattr(pw, engine).launch(channel="chrome" if engine == "chromium" else None)
+        errors, posts = [], []
+        contexts = 0
+
+        def intercept(route):
+            nonlocal contexts
+            req = route.request
+            path = urlsplit(req.url).path
+            if req.url.startswith(ORIGIN + "/"):
+                if req.method == "GET" and path == "/api/context":
+                    contexts += 1
+                    if contexts == 1:
+                        return route.fulfill(status=503, json={})
+                if req.method == "GET" and (path == "/api/context" or not path.startswith("/api/")):
+                    result = c.get(req.url)
+                    return route.fulfill(
+                        status=result.status_code,
+                        headers=dict(result.headers),
+                        body=result.content,
+                    )
+                if req.method == "POST" and path in {"/api/login/code", "/api/login"}:
+                    posts.append((path, req.post_data_json))
+                    if path == "/api/login/code":
+                        return route.fulfill(json={"ok": True})
+                    return route.fulfill(status=401, json={})
+            errors.append("unexpected request")
+            return route.abort()
+
+        try:
+            p = browser.new_page(
+                viewport=dict(width=width, height=844),
+                reduced_motion="reduce",
+                locale="pt-BR",
+                service_workers="block",
+            )
+            p.on("pageerror", lambda error: errors.append(str(error)))
+            p.route("**/*", intercept)
+            p.goto(ORIGIN + "/#instalar")
+            retry = p.get_by_role("button", name="Tentar novamente")
+            expect(retry).to_be_visible()
+            expect(p.locator("#password, #email, #code")).to_have_count(0)
+            retry.click()
+            expect(p.locator("[data-install-guide]")).to_be_visible()
+            assert contexts == 2
+            p.keyboard.press("Escape")
+            expect(p.locator("dialog[open]")).to_have_count(0)
+            expect(p).to_have_url(ORIGIN + "/")
+            expect(p.locator("#password, [data-google]")).to_have_count(0)
+
+            email = "ana+agenda@agenda.test"
+            p.fill("#email", email)
+            p.press("#email", "Enter")
+            code = p.locator("#code")
+            expect(code).to_be_focused()
+            expect(code).to_have_attribute("autocomplete", "one-time-code")
+            expect(code).to_have_attribute("inputmode", "numeric")
+            code.evaluate("""field => {
+                const data = new DataTransfer();
+                data.setData("text/plain", "0123-4567");
+                const paste = new Event("paste", {bubbles: true, cancelable: true});
+                Object.defineProperty(paste, "clipboardData", {value: data});
+                field.dispatchEvent(paste);
+            }""")
+            expect(code).to_have_value("01234567")
+            sent = ("/api/login/code", {"email": email})
+            assert posts == [sent]
+            p.click("#auth .primary")
+            expect(p.locator("#auth .error")).to_contain_text("Confira o e-mail")
+            expect(code).to_be_editable()
+            code.fill("01234568")
+            p.locator('[data-step="login"]').press("Enter")
+            expect(p.locator("#email")).to_have_value(email)
+            expect(code).to_have_count(0)
+            assert posts == [sent, ("/api/login", {"email": email, "code": "01234567"})]
+            assert p.evaluate("() => sessionStorage.length === 0")
+            assert not errors, errors
+        finally:
+            browser.close()

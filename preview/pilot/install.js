@@ -19,12 +19,12 @@ export function install() {
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const android = /Android/.test(navigator.userAgent);
   const steps = [
-    ["iPhone e iPad", "Abra esta página no Safari. Toque em Compartilhar, escolha Adicionar à Tela de Início e confirme em Adicionar."],
-    ["Android", "Abra esta página no Chrome. No menu de três pontos, escolha Adicionar à tela inicial e depois Instalar ou Criar atalho."],
-    ["Computador", "No Chrome ou no Edge, procure o ícone de instalação na barra de endereço ou a opção de instalar no menu do navegador. No Safari recente do Mac, use Arquivo e Adicionar ao Dock."],
+    ["iPhone e iPad", "Abra esta página no Safari. Toque em <strong>Compartilhar</strong>, escolha <strong>Adicionar à Tela de Início</strong> e confirme em <strong>Adicionar</strong>."],
+    ["Android", "Abra esta página no Chrome. No menu de três pontos, escolha <strong>Adicionar à tela inicial</strong> e depois <strong>Instalar</strong> ou <strong>Criar atalho</strong>."],
+    ["Computador", "No Chrome ou no Edge, procure o ícone de instalação na barra de endereço ou a opção de instalar no menu do navegador. No Safari do Mac, use <strong>Arquivo</strong> e <strong>Adicionar ao Dock</strong>."],
   ];
   const current = apple ? 0 : android ? 1 : 2;
-  modal("Instalar a Agenda", '<div data-install-guide><img src="/livia.svg" alt="" width="58" height="58"><p>Acesse a Lívia pelo ícone no seu dispositivo. Você vai precisar de internet e de uma conta da equipe.</p>' +
+  modal("Instalar a Lívia", '<div data-install-guide><p>Abra a agenda direto pelo ícone da Lívia. Você ainda precisará de internet e da sua conta.</p>' +
     (prompt ? '<button class="primary" data-install-now>Instalar neste dispositivo</button>' : "") +
     [current, ...[0,1,2].filter(i => i !== current)].map(i =>
       '<details ' + (i === current ? "open" : "") + '><summary>' + steps[i][0] +

@@ -10,6 +10,7 @@ import {
   icon,
 } from "./ui.js";
 import { install } from "./install.js";
+import { accessUnavailable } from "./access.js";
 import { login, admin } from "./account.js";
 import { operate } from "./operations.js";
 import { hasChanges } from "./studio.js";
@@ -54,7 +55,8 @@ document.addEventListener("click", (event) => {
 async function init() {
   if (!signedIn) {
     const context = await request("context").catch(() => null);
-    return login(context || {});
+    if (!context?.mode && !context?.online) return accessUnavailable();
+    return login(context);
   }
   try {
     identity = await request("me");

@@ -1,4 +1,55 @@
 # #54 · Agenda online e WhatsApp supervisionado
+## Login online da Lívia · revisão visual
+
+- Repositório `zazacknazzo/rj-studio-ai`. O proprietário reservou
+  `codex/livia-login-ux` exclusivamente para esta execução. Confirmar
+  exclusividade humana novamente ao trocar de executor.
+- Base aprovada `origin/codex/rj-virada` e última ponta verificada da branch
+  antes deste checkpoint em `24896cc5972c787c216d27a6b0e2677d764f8ebd`.
+  Consultar a ponta atual no remoto. Preservar os demais ramos e a PR 66.
+- Escopo de interface do login online da [especificação de acesso](../specs/AGENDA-ACESSO-54.md).
+  Nenhuma alteração nos serviços, tokens, cotas, destinatários, políticas
+  de perfil, Agenda, canal ou modelos. Sem merge ou publicação no servidor.
+
+**Checkpoint.** Escolhida a tela clara, sem foto, com marca verde. Google
+Identity Services continua no frame próprio. O e-mail permanece acessível
+se o Google falhar. O código usa um campo nativo, oito posições visuais,
+colagem com espaços ou hífen, preenchimento automático e envio explícito.
+Conservados os atalhos de convite e instalação, a escolha de perfis
+autorizados, o primeiro acesso e a suspensão. A falha de leitura do contexto
+oferece nova tentativa sem exibir o formulário local.
+
+**Provas desta execução.** Mac, Python 3.14.7, PostgreSQL 17 descartável,
+Worker local, equipes e provedores simulados. Antes das alterações, 15 testes
+aprovados em `tests/test_google_login.py`, `tests/test_agenda_online54.py` e
+`checks/livia/browser54.py`. Na seleção de 48 casos abaixo, 47 passaram na primeira
+rodada. O WebKit detectou que redimensionar o botão do Google durante a
+observação da própria caixa provocava um ciclo de notificações. Reproduzido
+em isolamento. A correção em `google.js` acompanha a largura da janela do
+frame. Os dois casos de `-k google_selection` passaram após a correção em
+Chrome e WebKit. O teste novo de recuperação do contexto e colagem passou
+nos dois motores. Os 48 casos têm resultado positivo entre as rodadas.
+Ruff, formatação do teste, sintaxe dos seis módulos JS e verificação do diff
+aprovados. A suíte integral do repositório não foi executada.
+
+Inspeção visual em Chromium e WebKit, larguras simuladas de 320 a 1440 px.
+Prévia local separada do pacote. Conferidos a renderização do botão oficial
+sem login, a colagem com zero inicial, a orientação da tela, a prevenção
+de duplo envio, a recuperação de erro e a instalação simulada. Sem uso de
+conta real, entrega de e-mail, instalação em aparelho físico ou alteração de
+produção. Pendente aprovação visual do proprietário antes de publicar.
+
+**Próxima ação.** Em cópia limpa e com PostgreSQL exclusivamente descartável
+em `LIVIA_PG_PORT`, conferir divergência zero, reler este registro e reproduzir
+a prova de navegador. Não publicar nem abrir o canal.
+
+```sh
+git fetch origin && git status -sb && git rev-parse HEAD origin/codex/livia-login-ux
+git rev-list --left-right --count HEAD...origin/codex/livia-login-ux
+export LIVIA_COMPOSE=0 LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_BROWSER54=1 PYTHONPATH=src:tests:checks/livia
+python -m pytest -o addopts='' --tb=short -ra tests/test_agenda_online54.py tests/test_google_login.py tests/test_luna87_online.py tests/test_pg_identity.py tests/test_agenda_deploy87.py tests/test_agenda_entry53.py tests/test_agenda_team53.py tests/test_luna_owner54.py checks/livia/browser54.py checks/livia/browser54_poll.py
+```
+
 ## Recepção · serviços em sequência e bloco único
 
 Escrita exclusiva mantida em `codex/rj-virada`, repositório

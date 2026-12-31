@@ -29,8 +29,6 @@ body.welcome main {
 .studio-note h2 em {color:#f6e5bc}
 .studio-note div {max-width:39ch;margin-top:14px;line-height:1.5}
 .access-panel {display:grid;grid-template-rows:1fr auto 1fr; gap:22px;min-width:0; padding:12px clamp(20px,3vw,54px) 12px; align-items:center}
-.install-link {display:inline-flex;align-items:center;gap:8px;justify-self:end;align-self:start;color:var(--pine);font:600 14px Tribel,sans-serif; padding:10px 14px;border-radius:30px}
-.install-link:hover {background:#e8eee8}
 .privacy {display:flex;justify-content:center;align-items:center;gap:7px;align-self:end;color:#5d7168;font-size:13px;padding:10px 0}
 .welcome #auth {
   display:grid; grid-template-columns:minmax(0,1fr); grid-row:2;
@@ -51,10 +49,6 @@ body.welcome main {
 .welcome #auth .primary:hover {background:#0c392f}
 .welcome #auth #code[inputmode="numeric"] {font-variant-numeric:tabular-nums;letter-spacing:.25em}
 .welcome #auth #code::placeholder {letter-spacing:normal}
-.google-area {text-align:center;margin-top:9px;color:var(--muted);font-size:14px}
-.google-area iframe {width:100%;height:46px;display:block;border:none}
-.google-area span {display:flex; gap:15px;align-items:center;margin:12px 0 2px}
-.google-area span:after,.google-area span:before {content:"";height:1px;background:#dce1d8;flex:1}
 [data-install-guide] {margin-top:18px;display:grid;gap:16px}
 [data-install-guide] details {border-top:1px solid #dae1da; padding-top:12px}
 [data-install-guide] summary {cursor:pointer;font-weight:600}
@@ -71,8 +65,368 @@ body.welcome main {
   .studio-brand span {display:none}
   .studio-note {display:none}
   .access-panel {display:flex;flex-direction:column;padding:30px clamp(10px,4.5vw,46px) 0; gap:11px}
-  .install-link {position:absolute; top:26px;right:25px;min-height:40px;background:#fffef3ee;padding-inline:13px;font-size:13px}
   .welcome #auth {gap:14px}
   .welcome #auth h1 {font-size:clamp(35px,9.5vw,46px)}
   .privacy {align-self:center}
+}
+
+/* Online team entry. Keep the local pilot and authenticated surfaces independent. */
+body.online-entry {
+  --ink: #112d25;
+  --muted: #53655f;
+  --pine: #07523f;
+  --paper: #f7f9f7;
+  --line: #d5ded9;
+  --danger: #a52d25;
+  --font: Tribel, system-ui, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+body.online-entry main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(min-content, 1fr) auto 1fr;
+  max-width: none;
+  padding: max(26px, env(safe-area-inset-top)) max(3.4vw, env(safe-area-inset-right))
+    max(26px, env(safe-area-inset-bottom)) max(3.4vw, env(safe-area-inset-left));
+}
+.access-top, .tribel-brand, .online-entry .install-link, .code-options {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.access-top {
+  justify-content: space-between;
+  align-self: start;
+  padding-bottom: 26px;
+}
+.tribel-brand {
+  color: var(--ink);
+  font: 650 24px/1 var(--font);
+  letter-spacing: -.055em;
+}
+.tribel-brand svg, .livia-sign { fill: currentColor; stroke: none; }
+.tribel-brand svg { width: 21px; height: 24px; color: var(--pine); }
+.online-entry .install-link {
+  font: 560 14px var(--font);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding-inline: 16px;
+  color: var(--ink);
+}
+.online-entry .install-link svg { width: 17px; height: 17px; }
+.access-card {
+  width: min(100%, 360px);
+  justify-self: center;
+  text-align: center;
+}
+.livia-sign {
+  color: white;
+  width: 72px;
+  height: 72px;
+  padding: 13px 10px;
+  margin: 0 auto 24px;
+  border-radius: 30%;
+  background: var(--pine);
+  box-shadow: 0 5px 12px #17372a0e, inset 0 1px 1px #ffffff38, inset 0 -2px 3px #00251b22;
+}
+.online-entry #auth {
+  width: 100%;
+  gap: 12px;
+  font: 400 15px/1.48 var(--font);
+  animation: none;
+}
+.online-entry #auth h1, .access-card > h1 {
+  font: 610 clamp(28px, 7.6vw, 34px)/1.16 var(--font);
+  letter-spacing: -.05em;
+}
+.entry-heading { margin-bottom: 18px; }
+.online-entry #auth p:not(.error), .access-card > p {
+  font-size: 15px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.entry-heading p { margin-top: 9px; }
+.online-entry #auth p.entry-note, .google-area:not(:has(iframe)) {
+  margin: -8px 0 8px;
+  border-radius: 12px;
+  background: #e6efe9;
+  color: #275448;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+.online-entry #auth .error:not(:empty) {
+  text-align: left;
+  color: var(--danger);
+  background: none;
+  font-size: 14px;
+  margin: 0;
+  padding: 0;
+}
+.online-entry #auth button, .online-entry .install-link {
+  font-weight: 570;
+  transition: background-color .18s, border-color .18s, transform .15s;
+}
+.online-entry #auth button:not(.primary) { box-shadow: none; text-decoration: none; }
+.online-entry #auth [data-step], .online-entry #auth [data-back] {
+  justify-self: center;
+  margin: 2px 0 0;
+}
+.online-entry #auth button:active { transform: scale(.984); }
+.online-entry #auth .primary, .access-card > .primary {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  margin: 0;
+  border-radius: 99px;
+  font: 570 15px var(--font);
+  background: var(--pine);
+  color: white;
+  box-shadow: 0 1px 2px #09271c12;
+}
+.access-card > .primary { margin-top: 24px; }
+.online-entry #auth:has([data-google]):has(#email:placeholder-shown) .primary {
+  background: #dcece4;
+  color: #0c493a;
+  box-shadow: none;
+}
+.online-entry #auth .primary svg { width: 18px; height: 18px; transition: translate .18s; }
+.online-entry #auth .primary.pending svg { display: none; }
+.google-area { position: relative; }
+.google-area iframe { width: 100%; height: 42px; display: block; border: none; }
+.google-area > span {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 20px 0 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.google-area > span::before, .google-area > span::after {
+  content: "";
+  height: 1px;
+  background: var(--line);
+  flex: 1;
+}
+.google-area.checking iframe { visibility: hidden; }
+.google-area.checking::before {
+  content: "Verificando conta…";
+  position: absolute;
+  inset: 0 0 auto;
+  background: var(--ink);
+  color: white;
+  border-radius: 99px;
+  line-height: 40px;
+  font-size: 14px;
+}
+/* Only the inline control shows progress. Keep the live region for screen readers. */
+.online-entry > .lv-progress { display: none; }
+.online-entry #notice {
+  position: fixed;
+  inset: 0 auto auto 0;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  padding: 0;
+}
+.online-entry #auth .entry-email { position: relative; display: block; }
+.entry-email svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 16px;
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.6;
+  color: var(--muted);
+  pointer-events: none;
+}
+.online-entry #auth #email {
+  min-height: 48px;
+  padding: 12px 18px 12px 46px;
+  border-radius: 99px;
+  border: 1px solid #b9c8c1;
+  transition: border-color .15s, box-shadow .15s;
+}
+.online-entry #auth input { scroll-margin-block: 16px 80px; }
+.online-entry #auth #email::placeholder { color: #697670; }
+.online-entry #auth #email:focus {
+  outline: none;
+  border-color: var(--pine);
+  box-shadow: 0 0 0 3px #0e62441c;
+}
+.online-entry #auth #email[aria-invalid], .digits:has([aria-invalid]) i {
+  border-color: var(--danger);
+}
+.online-entry #auth .entry-code {
+  text-align: left;
+  margin: 8px 0 6px;
+  gap: 9px;
+}
+.digits {
+  position: relative;
+  container-type: inline-size;
+  overflow: clip;
+  margin-inline: -2px;
+  padding-block: 3px;
+}
+.digits > span {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  position: absolute;
+  inset: 3px 0;
+}
+.digits i {
+  margin: 0 2px;
+  border: 1px solid #b9c8c1;
+  background: white;
+  border-radius: 9px;
+  transition: background .12s, box-shadow .12s;
+}
+.digits i.filled { background: #edf4f0; border-color: #89aa9b; }
+.digits:focus-within i.current {
+  border-color: var(--pine);
+  box-shadow: 0 0 0 2px #0e62442b;
+}
+/* Each character advances one eighth of the field. Reserve room for the final
+   trailing letter space so browsers never scroll the first digit out of view. */
+.online-entry #auth #code[inputmode="numeric"] {
+  position: relative;
+  width: 112.5%;
+  max-width: none;
+  min-height: 50px;
+  background: transparent;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  padding: 0 0 0 calc(6.25cqw - .5ch);
+  font: 500 22px/1 ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing: calc(12.5cqw - 1ch);
+  caret-color: var(--pine);
+}
+.code-options { justify-content: space-between; margin-inline: -8px; }
+.online-entry #auth [data-profile] {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 62px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 20px;
+  font-size: 16px;
+  text-align: left;
+}
+[data-profile]::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.online-entry #auth .pending { opacity: 1; }
+.online-entry #auth .pending::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  vertical-align: middle;
+}
+.online-entry #auth .pending[data-resend]::before { margin-right: 8px; }
+.online-entry #auth .pending[data-profile] svg { display: none; }
+.online-entry dialog {
+  background: var(--paper);
+  width: min(92%, 420px);
+  padding: 26px;
+  border-radius: 22px;
+  font: 400 15px/1.5 var(--font);
+  color: var(--ink);
+  border: none;
+}
+.online-entry dialog::backdrop { background: #06291d55; backdrop-filter: blur(5px); }
+.online-entry dialog h2 { font: 620 24px/1.2 var(--font); letter-spacing: -.04em; }
+.online-entry dialog [data-install-guide] { margin-top: 8px; gap: 6px; }
+.online-entry dialog [data-install-guide] > p { margin-bottom: 16px; }
+.online-entry dialog [data-install-guide] details p { margin: 0 0 14px; font-size: 14px; }
+.online-entry dialog [data-install-guide] summary { min-height: 44px; list-style: none; display: flex; align-items: center; justify-content: space-between; }
+.online-entry dialog summary::-webkit-details-marker { display: none; }
+.online-entry dialog summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  transition: transform .18s;
+  margin-right: 4px;
+}
+.online-entry dialog details[open] summary::after { transform: rotate(225deg); }
+
+.online-entry dialog [data-install-guide] details { padding-top: 4px; }
+.online-entry dialog [data-install-guide] .primary { margin: 0; background: var(--pine); }
+@media (hover: hover) {
+  .online-entry .install-link:hover, .online-entry #auth button:not(.primary):hover { background: #e7efea; }
+  .online-entry #auth .primary:hover { background: #073e31; }
+  .online-entry #auth:has([data-google]):has(#email:placeholder-shown) .primary:hover { background: #cce4d8; }
+  .online-entry #auth .primary:hover svg { translate: 2px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes entry-in { from { opacity: 0; transform: translateY(4px); } }
+  .entry-heading, .online-entry .error:not(:empty) { animation: entry-in .22s ease-out; }
+  .online-entry #auth .pending::before { animation: lv-progress .85s linear infinite; }
+}
+@media (max-width: 600px) {
+  body.online-entry main {
+    padding-inline: max(6vw, env(safe-area-inset-left)) max(6vw, env(safe-area-inset-right));
+    padding-block: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-bottom));
+  }
+  .tribel-brand { font-size: 22px; }
+  .online-entry .install-link { font-size: 13px; padding-inline: 14px; }
+  .livia-sign { width: 66px; height: 66px; margin-bottom: 22px; }
+  .online-entry dialog { padding: 20px; }
+}
+@media (max-height: 670px), (max-width: 360px) {
+  .livia-sign { width: 52px; height: 52px; margin-bottom: 14px; padding: 9px 7px; }
+  .access-top { padding-bottom: 16px; }
+  .entry-heading { margin-bottom: 10px; }
+  .entry-heading p { margin-top: 5px; }
+  .google-area > span { margin: 12px 0 2px; }
+  .online-entry #auth { gap: 10px; }
+}
+@media (max-height: 590px) {
+  .online-entry .access-card:has(.digits) .livia-sign { display: none; }
+}
+@media (max-height: 480px) {
+  .online-entry .livia-sign, .entry-heading h1 + p:not(#code-help) { display: none; }
+  body.online-entry main { padding-block: 8px 14px; }
+  .access-top { padding-bottom: 8px; }
+  body.online-entry main { grid-template-rows: auto minmax(min-content, 1fr); }
+  .access-card { align-self: center; }
+}
+body.welcome main:has(> .lv-loading) { display: grid; }
+body.welcome main > .lv-loading {
+  align-self: center;
+  justify-items: center;
+  margin: 0 auto;
+  font: 500 15px Tribel, sans-serif;
+  gap: 14px;
+}
+body.welcome .lv-loading > div {
+  order: -1;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: none;
+  border: 2px solid #c9dfd5;
+  border-top-color: var(--pine);
+  animation: lv-progress .85s linear infinite;
 }

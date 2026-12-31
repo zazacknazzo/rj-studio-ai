@@ -13,8 +13,7 @@ import {
   explain,
   feedback,
 } from "./ui.js";
-import { connectGoogle } from "./google-access.js";
-import { install } from "./install.js";
+import { onlineAccess } from "./access.js";
 import { guideButton, setGuideContext } from "./onboarding.js";
 
 function passwordField(title, fresh, optional = false) {
@@ -68,99 +67,6 @@ function prepareForm(form) {
   );
 }
 
-function onlineAccess(form, google, initialStep, message) {
-  let email = "";
-
-  function show(step, notice = "") {
-    const verify = step === "code";
-    const submit = verify ? "Entrar" : "Receber código";
-    const title = verify ? "Confira seu e-mail" : "Acesso da equipe";
-    document.title = title + " · Lívia";
-    form.inert = false;
-    form.innerHTML = `
-      <div>
-        <h1 tabindex="-1">${title}</h1>
-        <p>${verify
-          ? "Use o endereço completo e o último código recebido. Ele vale por 15 minutos."
-          : "Entre com a conta cadastrada pela sua equipe."}</p>
-      </div>
-      ${!verify && google ? '<div class="google-area"><iframe title="Continuar com Google" data-google></iframe><span>ou use seu e-mail</span></div>' : ""}
-      ${notice ? `<p class="hint" role="status">${safe(notice)}</p>` : ""}
-      <label>E-mail<input name="email" id="email" type="email" autocomplete="username"
-        placeholder="seu@email.com" maxlength="200" value="${safe(email)}"
-        autocapitalize="none" spellcheck="false" required></label>
-      ${verify ? `<label>Código de acesso<input name="code" id="code" type="text"
-        inputmode="numeric" pattern="[0-9]{8}" maxlength="8" placeholder="8 dígitos"
-        autocomplete="one-time-code" required></label>` : ""}
-      <p role="alert" class="error"></p>
-      <button type="submit" class="primary">${submit}</button>
-      ${verify
-        ? '<button type="button" data-resend>Solicitar outro código</button><button type="button" data-step="login">Voltar para entrar</button>'
-        : '<button type="button" data-step="code">Já tenho um código</button>'}`;
-    prepareForm(form);
-    const { elements } = form;
-    const action = form.querySelector(".primary");
-    const back = form.querySelector("[data-step]");
-    back.onclick = () => {
-      email = elements.email.value.trim();
-      show(back.dataset.step);
-    };
-
-    async function sendCode() {
-      if (form.inert || !elements.email.reportValidity()) return;
-      email = elements.email.value.trim();
-      form.inert = true;
-      const button = verify ? form.querySelector("[data-resend]") : action;
-      const label = button.textContent;
-      button.textContent = "Solicitando código…";
-      try {
-        await request("login/code", { email });
-        show("code", "Se a conta estiver ativa, você receberá o código por e-mail. Confira também o spam.");
-      } catch (error) {
-        form.inert = false;
-        button.textContent = label;
-        feedback(explain(error));
-      }
-    }
-
-    if (verify) {
-      form.querySelector("[data-resend]").onclick = sendCode;
-      elements.code.onpaste = event => {
-        const digits = event.clipboardData?.getData("text").replace(/\s/g, "");
-        if (!/^[0-9]{8}$/.test(digits)) return;
-        event.preventDefault();
-        elements.code.value = digits;
-        elements.code.setCustomValidity("");
-      };
-      (email ? elements.code : elements.email).focus();
-    } else {
-      if (google) connectGoogle(form, show);
-      if (notice) form.querySelector("h1").focus();
-    }
-    form.onsubmit = async event => {
-      event.preventDefault();
-      if (form.inert) return;
-      if (!verify) return sendCode();
-      form.inert = true;
-      action.textContent = "Entrando…";
-      try {
-        const result = await request("login", { email: elements.email.value.trim(), code: elements.code.value });
-        if (!result?.token) throw new Error();
-        startSession(result.token);
-      } catch (error) {
-        form.inert = false;
-        action.textContent = submit;
-        elements.code.select();
-        feedback(error.message === "401"
-          ? "Confira o e-mail e o código. Se ele venceu ou já foi usado, solicite outro."
-          : explain(error));
-      }
-    };
-  }
-
-  show(initialStep, message);
-}
-
 export function login({mode: context, recovery, inbox, online, google}) {
   const mailbox = recovery === "mail";
   const team = context === "team";
@@ -189,27 +95,19 @@ export function login({mode: context, recovery, inbox, online, google}) {
         : "";
   const entry = route();
   history.replaceState(null, "", "/");
+  if (online) return onlineAccess(google, entry, message);
   main.innerHTML = `
   <aside class="studio-portrait">
     <div class="studio-brand"><img src="livia.svg" alt="">Lívia <span>por Tribel</span></div>
     <div class="studio-note">
-      ${online ? '<p>Agenda da Lívia</p><h2>Tempo para<br> <em>cuidar de perto.</em></h2>' : `<h2>${access[0]}</h2><div>${access[1]}</div>`}
+      <h2>${access[0]}</h2><div>${access[1]}</div>
     </div>
   </aside>
   <section class="access-panel">
-  ${online ? '<button type="button" class="install-link"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Instalar app</button>' : ""}
   <form class="stack" id="auth" method="post"></form>
   <div class="privacy"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 5 12 2l7 3v7q0 6-7 10-7-4-7-10zM9 12l2 2 4-5"/></svg>Acesso individual</div>
   </section>`;
-  const download = main.querySelector(".install-link");
-  if (download) download.onclick = install;
   const form = main.querySelector("form");
-  if (online) {
-    const code = ["convite", "codigo", "recuperar"].includes(entry);
-    onlineAccess(form, google, code ? "code" : "login", message);
-    if (entry === "instalar") install();
-    return;
-  }
 
   let email = "";
   let busy = false;
