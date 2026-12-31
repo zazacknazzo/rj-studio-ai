@@ -661,7 +661,14 @@ class ChannelResponder(MessageResponder):
             claim=claim,
         )
         if result is None:
-            return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
+            # A signed successor can arrive between the initial eligibility check
+            # and the CRM snapshot. A stale batch has no right to pause its successor.
+            with store.journal.lock, store.pg.fence(), store._connect():
+                if current_turn(
+                    store, claim, message, snapshot["id"], interrupted=True, allow_initial=True
+                ):
+                    return supersede({})
+                return self._hold(claim, HandoffReason.HUMAN_REVIEW_REQUIRED)
         self._record_metric(claim, metric, deadline)
         # No provider I/O in this transaction. Revalidate the visit, reconcile
         # CRM, store the receipt and enqueue the exact audited reply together.

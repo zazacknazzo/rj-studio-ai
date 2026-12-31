@@ -124,10 +124,10 @@ def offer(salon, sessions, monkeypatch):
     return first
 
 
-def book(lab, offer, *, stop=None):
+def book(lab, offer, *, stop=None, key="book"):
     return turn(
         lab,
-        "book",
+        key,
         ACCEPT,
         dict(
             goal="book",
@@ -441,3 +441,27 @@ def test_last_slot_revalidated_under_the_final_receipt(
         assert db.execute("SELECT count(*) FROM outbound_deliveries").fetchone() == (
             len(salon.sent),
         )
+
+
+def test_new_message_before_context_does_not_hold_newer_turn(salon, sessions, offer, monkeypatch):
+    """A second signed inbound can arrive between eligibility and the CRM snapshot."""
+    from rj_studio_ai.livia_pg import crm52
+
+    lab = salon
+    enrich = crm52.enrich
+    calls, sent = len(lab.calls), len(lab.sent)
+
+    def interrupted(*args, **kwargs):
+        monkeypatch.setattr(crm52, "enrich", enrich)
+        assert post(lab, A, "later-choice", ACCEPT) == 204
+        return enrich(*args, **kwargs)
+
+    monkeypatch.setattr(crm52, "enrich", interrupted)
+    assert post(lab, A, "fragment", "Pode ser") == 204
+    drain(lab, 1)
+    assert len(lab.calls) == calls and len(lab.sent) == sent
+    with lab.state.store._connect() as db:
+        assert not db.execute("SELECT 1 FROM conversation_handoffs WHERE active=1").fetchone()
+    assert not get(sessions[1])["visits"]
+    assert book(lab, offer, key=None)["completed"] == "book"
+    assert len(lab.sent) == sent + 1 and len(get(sessions[1])["visits"]) == 1

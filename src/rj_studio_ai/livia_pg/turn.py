@@ -186,6 +186,17 @@ def hold(db, claim, reason):
             WHERE conversation_handoffs.active=0""",
             (uuid4().hex, str(reason), now, claim.inbound_message_id),
         )
+        # A signed fragment may already be queued when the handoff is committed.
+        # Suppress only untouched work in this conversation. The database forbids
+        # acquiring such a claim under a handoff and release must not replay it.
+        db.execute(
+            """UPDATE message_processing SET state='suppressed',updated_at=?
+            WHERE state='retryable' AND attempt_count=0 AND inbound_message_id IN (
+                SELECT n.id FROM messages m JOIN messages n ON n.conversation_id=m.conversation_id
+                WHERE m.id=? AND n.direction='inbound' AND n.provider='ycloud' AND n.id>m.id
+            )""",
+            (now, claim.inbound_message_id),
+        )
     return bool(changed)
 
 

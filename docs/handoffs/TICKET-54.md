@@ -1,5 +1,26 @@
 # #54 · Agenda online e WhatsApp supervisionado
 
+## Interrupção antes da leitura da Agenda
+
+Na branch exclusiva `codex/tribel-acesso-e-agencia`, base confirmada
+`e13055dcecdc19b5e5d3c47dde89c75e609b8bce`, uma nova entrada assinada
+entre a validação e o contexto do CRM fazia a mensagem antiga pedir revisão
+humana. Uma tentativa de processar a sucessora durante o bloqueio ainda
+podia esbarrar na proteção do banco. A entrada obsoleta agora segue a
+rotina de interrupção. Uma retenção genuína encerra as mensagens ainda
+intactas da mesma conversa na mesma transação.
+
+Em PostgreSQL descartável com Worker local, o teste de concorrência falhou
+antes da correção e passou depois dela, incluindo uma única confirmação
+fictícia sem repetição. Ruff passou nos arquivos envolvidos. Para repetir,
+`LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 python -m pytest tests/test_luna87_channel.py -k new_message_before_context`
+com a infraestrutura de ensaio. O teste não comprova entrega externa.
+A correção emergencial usa apenas os dois módulos sobre a instalação
+anterior. Ao instalar a imagem consolidada, retirar a sobreposição.
+Acompanhar os limites no recibo vigente, sem renovar, repetir mensagens
+ou inferir autorização deste documento. O trabalho de acesso segue separado.
+Verificar ponta com `git ls-remote origin refs/heads/codex/tribel-acesso-e-agencia`.
+
 ## Plano de isolamento do piloto
 
 Branch `codex/tribel-acesso-e-agencia`, base remota conferida
