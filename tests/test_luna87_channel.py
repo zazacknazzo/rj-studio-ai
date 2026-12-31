@@ -106,7 +106,8 @@ def turn(lab, key, text, plan, reply, *, report=None, scope=None, stop=None):
 def offer(salon, sessions, monkeypatch):
     lab = salon
     monkeypatch.setenv("LIVIA_INTERPRETATION", "contextual")
-    lab.config.write_text(json.dumps(dict(json.loads(lab.config.read_bytes()), v2_reply="free")))
+    config = dict(json.loads(lab.config.read_bytes()), v2_reply="free", v2_plan_output_tokens=2048)
+    lab.config.write_text(json.dumps(config))
     restart(lab)
     configure(lab)
     _, day, _ = setup_book(*sessions)
@@ -117,6 +118,7 @@ def offer(salon, sessions, monkeypatch):
         dict(agenda=request("slots", services=SERVICES, day=day, start="14:00", earliest="14:00")),
         "  Com a Sol tenho às 15h.\nQuer marcar?  ",
     )
+    assert [w["max_output_tokens"] for w in lab.calls[:4]] == [2048, 1024, 1024, 1024]
     # The receptionist's 14h block applied to this search, with no visit yet.
     first = result["options"][0]
     assert first["day"] == day and first["arrival"] == "15:00" and first["finish"] == "16:15"

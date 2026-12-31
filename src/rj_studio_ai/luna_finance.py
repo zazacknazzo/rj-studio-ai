@@ -9,6 +9,35 @@ from .ycloud_policy import PURPOSES, YCloudModelReservation
 from .ycloud_usage import confirmed_usage, usage_cost
 
 
+def _input_bound(wire):
+    return len(json.dumps(wire, ensure_ascii=False).encode()) + 1024
+
+
+def _output_limit(settings, purpose, wire, input_bound):
+    normal = settings.openai_max_output_tokens
+    if (
+        purpose != "generation"
+        or normal != 1024
+        or getattr(settings, "v2_reply", None) != "free"
+        or getattr(settings, "v2_schedule", None) != "internal"
+        or wire.get("text", {}).get("format", {}).get("name") != "reading52"
+    ):
+        return normal
+    # Luna reserves two input units per output token. Only use spare input
+    # capacity, never increase the maximum reservation for the stage.
+    spare = max(0, settings.llm_input_token_budget - input_bound)
+    return min(getattr(settings, "v2_plan_output_tokens", normal), normal + spare // 2)
+
+
+def channel_request(settings, purpose, wire):
+    if wire.get("max_output_tokens") != 1024 or purpose != "generation":
+        return wire
+    limit = _output_limit(settings, purpose, wire, _input_bound(wire))
+    if limit <= 1024:
+        return wire
+    return dict(wire, max_output_tokens=limit)
+
+
 def paid_call(budgeted, message, purpose, wire, invoke, *, gate, eligible=None):
     """The caller owns the turn and decides what to do with the result. Never retry I/O."""
     invoked = False
@@ -45,10 +74,12 @@ def _run(budgeted, message, purpose, wire, invoke, gate, eligible):
         or wire.get("model") != MODEL
         or settings.openai_model != MODEL
         or type(wire.get("max_output_tokens")) is not int
-        or not 0 < wire["max_output_tokens"] <= settings.openai_max_output_tokens
+        or wire["max_output_tokens"] <= 0
     ):
         raise GenerationFailure("ycloud_unpriced_model_request")
-    input_bound = len(json.dumps(wire, ensure_ascii=False).encode()) + 1024
+    input_bound = _input_bound(wire)
+    if wire["max_output_tokens"] > _output_limit(settings, purpose, wire, input_bound):
+        raise GenerationFailure("ycloud_unpriced_model_request")
     if input_bound > settings.llm_input_token_budget:
         raise GenerationFailure("context_limit")
     bounds = dict(input_tokens=input_bound, output_tokens=wire["max_output_tokens"], model=MODEL)

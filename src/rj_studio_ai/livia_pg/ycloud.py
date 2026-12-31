@@ -21,7 +21,7 @@ from rj_studio_ai.handoff import HandoffReason
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.livia_persona import institution
 from rj_studio_ai.llm_decision import Intent, PlainReply
-from rj_studio_ai.luna_finance import paid_call
+from rj_studio_ai.luna_finance import channel_request, paid_call
 from rj_studio_ai.native_factual_guard import CORRECTIONS
 from rj_studio_ai.providers.base import OutboundOutcomeUnknown
 from rj_studio_ai.waha_safety import WahaSafetyError
@@ -421,6 +421,8 @@ def channel_turn(
 
     def call(purpose, wire):
         nonlocal last
+        if free:
+            wire = channel_request(store.settings, purpose, wire)
 
         def infer():
             remaining = deadline.work_budget()

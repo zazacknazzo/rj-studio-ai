@@ -46,6 +46,7 @@ class ChannelSettings(YCloudSettings):
     v2_zone: str = "America/Sao_Paulo"
     v2_schedule: Literal["external", "internal"] = "external"
     v2_reply: Literal["legacy", "free"] = "legacy"
+    v2_plan_output_tokens: int = Field(default=1024, ge=1024, le=2048, strict=True)
     openai_reasoning_effort: Literal["low"] = "low"
     # An upgraded audience uses a new revision over the original financial ledger.
     ledger_owner: str | None = Field(default=None, repr=False, exclude=True)

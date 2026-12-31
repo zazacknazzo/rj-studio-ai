@@ -72,9 +72,6 @@ class OpenAIReplyGenerator:
         self.reasoning_effort = reasoning_effort
         self.max_output_tokens = max_output_tokens
         self._client_factory = client_factory or (lambda: httpx.AsyncClient(trust_env=False))
-        self._configuration = (
-            f"effort={reasoning_effort};tier=default;max_output_tokens={max_output_tokens}"
-        )
 
     def is_configured(self) -> bool:
         return bool(self._api_key.strip())
@@ -172,7 +169,10 @@ class OpenAIReplyGenerator:
         metric = GenerationMetric(
             provider=self.provider,
             model=self.model,
-            configuration=self._configuration,
+            configuration=(
+                f"effort={self.reasoning_effort};tier=default;"
+                f"max_output_tokens={payload.get('max_output_tokens', self.max_output_tokens)}"
+            ),
             latency_ms=max(0, round((monotonic() - started) * 1000)),
             input_tokens=usage.input_tokens if usage else None,
             output_tokens=usage.output_tokens if usage else None,

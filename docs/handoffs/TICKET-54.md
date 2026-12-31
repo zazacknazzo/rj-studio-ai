@@ -1,4 +1,25 @@
 # #54 · Agenda online e WhatsApp supervisionado
+## Leitura inicial do canal integrado e acesso simplificado
+
+Branch exclusiva `codex/rj-virada` em `zazacknazzo/rj-studio-ai`. Base remota
+conferida em `codex/tribel-orquestrador-online` no commit
+`9ac54f57ee95e87b946c50ed8dc2a6ecb6776120`. Preservar main, PR 66 e demais branches.
+Conferir ponta remota antes de continuar e combinar exclusividade com o proprietário.
+
+O canal de agenda interna com resposta livre aceita `v2_plan_output_tokens`
+entre 1024 (padrão) e 2048. Só a leitura inicial usa a folga de entrada,
+mantendo o custo máximo reservado por etapa. O consumo efetivo pode subir.
+As revisões, a redação, as autorizações e a retenção de respostas incompletas
+continuam iguais. Não há repetição automática. O registro reflete o limite enviado.
+
+Verificação local com ambientes descartáveis e provedores simulados passou
+em 46 testes de acesso, 84 do canal e leitura e 38 do adaptador e orçamento
+(quatro comuns aos últimos dois grupos), além de Ruff. Sem falhas nessas suítes.
+Ainda é possível esgotar a leitura. Faltam empacotamento, verificação no destino
+e avaliação real em janela autorizada. Não abrir o canal pelo simples deploy.
+Dados operacionais e de migração ficam em registro privado fora do Git.
+Próximo comando após conferir a ponta publicada do ramo:
+`gh workflow run agenda-release.yml --ref codex/rj-virada -R zazacknazzo/rj-studio-ai`.
 
 ## Entrada por Google ou código de uso único · versão em teste
 
