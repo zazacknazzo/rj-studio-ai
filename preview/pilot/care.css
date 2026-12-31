@@ -1412,3 +1412,230 @@ body:has(main.care) #notice:not(:empty) {
     width: 100%;
   }
 }
+
+/* Shared list and thread for Pendências and Conversas. */
+.care-desk {
+  --desk-line: #e3e9e5;
+  --desk-edge: #d7dfda;
+  --desk-tint: #e3f0e9;
+  --desk-surface: #f8faf8;
+  font-weight: 460;
+}
+.care-desk .care-heading { gap: 12px; }
+.care-desk .care-heading h1 {
+  margin-right: 0;
+  font: 680 32px/1.18 var(--font);
+  letter-spacing: -1.35px;
+}
+.care-desk .care-total { font: 500 14px/21px var(--font); background: var(--desk-tint); }
+.care-desk .care-heading .care-primary {
+  margin-left: auto;
+  border-radius: 99px;
+  padding: 0 17px;
+  font-size: 14px;
+}
+.care-desk .care-inbox {
+  grid-template-columns: clamp(322px, 26vw, 390px) minmax(0, 1fr);
+  border: 1px solid var(--desk-edge);
+  border-radius: 19px;
+}
+.care-desk .care-list { border-color: var(--desk-line); }
+.care-desk .care-filters { padding: 19px 17px 12px; gap: 13px; border: 0; }
+.care-desk .care-segment { background: #f1f4f2; gap: 1px; }
+.care-desk .care-segment button { font-size: 13px; font-weight: 550; min-height: 34px; }
+.care-desk .care-segment button[aria-pressed="true"] { color: var(--ink); font-weight: 650; }
+.care-desk .care-find { height: 42px; border-radius: 11px; border-color: var(--desk-edge); }
+.care-desk .care-find input { font-weight: 440; }
+.care-desk .care-items { padding: 0 10px 10px; }
+.care-desk .care-row { padding: 17px 11px; border-radius: 14px; border: 0; }
+.care-desk .care-row:not(.is-current) + .care-row:not(.is-current)::before {
+  content: "";
+  position: absolute;
+  inset: 0 12px auto 64px;
+  height: 1px;
+  background: var(--desk-line);
+}
+.care-desk .care-row.is-current { background: #eaf4ee; box-shadow: none; }
+.care-desk .care-face { width: 41px; height: 41px; font-size: 14px; font-weight: 650; }
+.care-desk .care-copy { gap: 4px; }
+.care-desk .care-copy strong { font-size: 15px; font-weight: 670; letter-spacing: -.3px; }
+.care-desk .care-brief { font-size: 13.5px; color: #465b54; font-weight: 470; }
+.care-row-meta { display:flex; align-items:center; margin-top:4px; gap:10px; font-size:12px; color:var(--muted); }
+.care-desk .care-owner { font-weight: 530; font-size: 12px; color: var(--muted); }
+.care-desk .care-owner::before { width: 6px; height: 6px; }
+.care-desk .care-owner.waiting::before { background: #be8130; }
+.care-desk .care-owner.human::before { background: #6888b4; }
+.care-desk .care-urgent {
+  font-size: 11.5px;
+  font-weight: 640;
+  color: #8c4d10;
+  background: #ffedd2;
+  border-radius: 6px;
+  padding: 2px 7px;
+}
+.care-desk .care-detail, .care-desk .care-history { background: var(--desk-surface); }
+.care-desk .care-chat {
+  flex: none;
+  gap: 12px;
+  padding: 15px 23px;
+  border-bottom: 1px solid var(--desk-line);
+  background: white;
+}
+.care-desk .care-id h2 { font-size: 17px; letter-spacing: -.45px; font-weight: 660; }
+.care-desk .care-tools { gap: 12px; margin-left: auto; }
+.care-desk .care-tools > * {
+  padding: 0;
+  flex: none;
+  gap: 6px;
+  min-height: 38px;
+  font-size: 13px;
+}
+.care-desk .care-tools button { border-radius: 99px; padding-inline: 14px; margin: 0; }
+.care-desk .care-tools svg { width: 16px; height: 16px; }
+.care .care-sign { fill: currentColor; stroke: none; }
+.care-desk .care-tasks { background: #fff8eb; }
+.care-desk .care-task { min-height: 44px; padding: 8px 15px 8px 23px; gap: 9px; font-size: 13px; color: #795122; }
+.care-desk .care-task b { font-weight: 600; }
+.care-desk .care-task .care-urgent { margin-right: 4px; }
+.care-desk .care-history { padding: 19px clamp(16px, 2.2vw, 40px) 20px; }
+.care-desk .care-day { margin: 0 0 10px; font-weight: 570; }
+.care-desk .care-msg {
+  max-width: min(85%, 480px);
+  padding: 10px 14px;
+  border-radius: 16px 16px 16px 5px;
+  border-color: #e0e7e1;
+  box-shadow: 0 1px 2px #15372503;
+  font: 430 14.5px/1.5 var(--font);
+  overflow-wrap: anywhere;
+  margin-bottom: 9px;
+}
+.care-desk .care-msg.mine { background: #e6edf9; border-color: #e0e7f4; border-radius: 16px 16px 5px; }
+.care-desk .care-msg.care-livia { background: #e2f1e8; border-color: #dcece2; }
+.care-desk .care-msg b { display: flex; align-items: center; gap: 5px; }
+.care-desk .care-msg svg { width: 16px; height: 16px; }
+.care-system {
+  display: flex;
+  text-align: center;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+  gap: 12px;
+  margin: 16px 0;
+}
+.care-system::before, .care-system::after {
+  content: "";
+  background: var(--desk-line);
+  height: 1px;
+  flex: 1;
+}
+.care-desk .care-compose { padding: 0 22px 8px; border-top: none; }
+.care-desk .care-compose:not(:has(.care-editor)) { padding-block: 15px; }
+.care-offer {
+  background: white;
+  border: 1px solid #c9dfd4;
+  border-radius: 16px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+.care-desk .care-offer .care-caption { min-height: 20px; margin: 0 0 5px; font-size: 13px; }
+.care-desk .care-offer .care-sign { width: 20px; height: 20px; }
+.care-desk .care-offer [data-care="dismiss"] { margin: -8px -8px -8px auto; color: var(--muted); }
+.care-desk .care-offer p {
+  color: var(--ink);
+  line-height: 1.45;
+  font-size: 14px;
+  margin: 0 0 10px;
+  white-space: pre-wrap;
+  max-height: min(18dvh, 145px);
+  overflow: auto;
+}
+.care-desk .care-offer [data-care="edit"] {
+  min-height: 34px;
+  padding: 0 14px;
+  background: var(--desk-tint);
+  border-radius: 99px;
+  font-size: 12.5px;
+}
+.care-offer small { display: inline; margin-left: 12px; font-size: 12px; }
+.care-desk .care-editor { background: #fff; border: 1px solid #cedbd3; border-radius: 23px; padding: 6px 7px 6px 15px; }
+.care-desk .care-input textarea { font-weight: 440; line-height: 22px; min-height: 36px; padding-block: 6px; margin: 0; }
+.care-desk .care-send { width: 36px; height: 36px; min-height: 36px; }
+.care-desk .care-send:disabled { background: #e1e9e4; color: #627870; }
+.care-desk .care-hint { font-size: 11px; padding: 5px 7px 0; gap: 5px; }
+.care-desk .care-hint small { font-size: inherit; margin-left: auto; }
+.care-desk .care-hint [data-care="take"] { padding: 0 12px; min-height: 30px; border-radius: 99px; }
+.care-automatic { display: flex; justify-content: center; align-items: center; gap: 8px; }
+.care-resolution { display: flex; gap: 9px; align-items: center; padding: 14px; border-radius: 12px; background: #f5f8f6; }
+@media (min-width:760px) and (max-width:1220px) {
+  .care-desk .care-inbox { grid-template-columns: 284px minmax(0, 1fr); }
+  .care-desk .care-row { gap: 9px; padding-inline: 8px; }
+  .care-desk .care-filters { padding-inline: 11px; }
+  .care-desk .care-chat { padding: 12px 14px; gap: 7px; }
+  .care-desk .care-tools { width: auto; flex-wrap: wrap; }
+  .care-desk .care-compose { padding-inline: 14px; }
+  .care-offer small { display: none; }
+}
+@media (max-width:759px) {
+  .care-desk .care-heading { min-height: 75px; margin: 0; padding-inline: 18px; gap: 9px; }
+  .care-desk .care-heading h1 { font-size: 25px; letter-spacing: -1px; }
+  .care-desk .care-heading .care-primary { padding-inline: 14px; min-height: 38px; font-size: 13px; gap: 5px; }
+  .care-desk .care-total { display: none; }
+  .care-desk .care-stage { border: 0; border-radius: 0; }
+  .care-desk .care-filters { padding: 7px 18px 10px; gap: 14px; }
+  .care-desk .care-find { height: 45px; border-radius: 13px; }
+  .care-desk .care-segment { padding: 4px; border-radius: 13px; }
+  .care-desk .care-segment button { min-height: 36px; border-radius: 10px; font-size: 14px; }
+  .care-desk .care-segment:has(:nth-child(4)) button { font-size: 12px; padding-inline: 2px; }
+  .care-desk .care-items { padding: 0 8px 12px; }
+  .care-desk .care-row { padding: 18px 10px; gap: 13px; }
+  .care-desk .care-face { width: 44px; height: 44px; }
+  .care-desk .care-copy strong { font-size: 16px; }
+  .care-desk .care-brief { font-size: 14px; }
+  .care-desk .care-mobile { border: 0; padding: 0; }
+  .care-desk .care-mobile .care-link { width: 32px; height: 42px; padding: 0; color: var(--ink); }
+  .care-desk .care-chat { padding: 10px 14px 10px 7px; gap: 5px; }
+  .care-desk .care-id { flex: 1; gap: 8px; }
+  .care-desk .care-id h2 { font-size: 16px; }
+  .care-desk .care-id .care-face { width: 36px; height: 36px; font-size: 12px; }
+  .care-desk .care-tools { justify-content: flex-start; gap: 6px 14px; padding-left: 7px; }
+  .care-desk .care-tools > * { flex: none; }
+  .care-desk .care-tools button { min-height: 40px; padding-inline: 13px; font-size: 12.5px; }
+  .care-desk .care-tools button:last-child { margin-left: auto; }
+  .care-desk .care-task { min-height: 43px; padding: 8px 8px 8px 15px; font-size: 12.5px; }
+  .care-desk .care-history { padding: 13px 15px 15px; }
+  .care-desk .care-msg { padding: 9px 12px; max-width: 87%; line-height: 1.42; }
+  .care-desk .care-msg time { font-size: 10.5px; margin-left: 8px; }
+  .care-system { font-size: 11.5px; margin: 13px 0; }
+  .care-desk .care-compose { padding: 3px 12px max(7px, var(--safe)); }
+  .care-offer { padding: 12px 13px; margin-bottom: 10px; }
+  .care-desk .care-offer small { font-size: 10.7px; margin-left: 10px; }
+  .care-desk .care-input textarea { font-size: 16px; }
+  html.lv-keyboard .care-desk .care-detail:has(#care-text:focus) .care-offer { display: none; }
+}
+@media (max-width:374px) {
+  .care-desk .care-heading { padding-inline: 13px; gap: 6px; }
+  .care-desk .care-heading h1 { font-size: 22px; }
+  .care-desk .care-heading .care-primary { padding-inline: 10px; font-size: 12.5px; }
+  .care-desk .care-tools { gap: 6px 10px; }
+  .care-desk .care-tools button { padding-inline: 10px; font-size: 12px; }
+  .care-desk .care-tools .care-link { gap: 4px; font-size: 12px; }
+  .care-offer small { display: none; }
+}
+@media (max-height:650px) {
+  .care-desk .care-chat { padding-block: 5px; }
+  .care-desk .care-tools button { min-height: 34px; }
+  .care-offer { padding-block: 7px; margin-bottom: 6px; }
+  .care-offer small { display: none; }
+  .care-desk .care-offer p { max-height: 66px; font-size: 13px; }
+  .care-desk .care-detail { overflow-y: auto; }
+}
+
+/* Keep draft and ownership actions reachable with the mobile keyboard open. */
+@media (max-width: 759px) {
+  html .care-focused .care-desk .care-detail:has(#care-text:focus) .care-hint:has(button),
+  html.lv-keyboard .care-focused .care-desk .care-detail:has(#care-text:focus) .care-tools {
+    display: flex;
+  }
+  .care-desk .care-hint:has(button) #care-recipient { flex: 1; min-width: 0; }
+  .care-desk .care-hint [data-care="undo"] { min-height: 30px; }
+}

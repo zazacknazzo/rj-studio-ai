@@ -1,4 +1,36 @@
 # #54 · Agenda online e WhatsApp supervisionado
+## Agenda por profissional e atendimento da recepção
+
+Na branch exclusiva `codex/livia-login-ux` o titular aprovou a publicação
+da prévia da Agenda e Pendências, depois a reativação das sugestões para
+mensagens elegíveis dentro do teto existente de R$ 30 por mês. A revisão
+anterior conferida no remoto e no servidor foi
+`1268249263a8003be00a22399fdf557a98d00f61`. Nenhuma alteração nas políticas
+de acesso, autenticação, canal, envio, modelos ou preços no código.
+
+- A grade passa a mostrar o expediente inteiro com intervalos livres também
+  em telas pequenas. Grade por profissional é o padrão. Dia compacto, semana
+  e lista são opcionais. Indicador do horário sobre os eventos e sem interceptar
+  toques. As permissões de cada coluna continuam valendo.
+- Em Pendências, separar a conversa já entregue à equipe da ação de atribuí-la
+  a uma pessoa. A devolução exige confirmação, recibos e atualização de
+  contexto entre as ações autorizadas. Revisar uma eventual retomada de
+  resposta em etapa própria. O texto sugerido só vai para o campo ao ser
+  selecionado. Resposta rápida da recepção é distinta de sugestão gerada.
+- Provas locais com dados fictícios em Chrome e inspeção das capturas de
+  telefone, tablet e desktop, filtros, modos, lacunas, navegação e conversa.
+  Corrigidos o corte do seletor em tela estreita e o rótulo de hora inicial.
+  Sintaxe dos módulos, comparação dos 16 arquivos da base e cabeçalhos da
+  instalação conferidos. Nenhum envio ou agendamento real de teste.
+- Este checkpoint registra a implementação, não um comprovante de instalação.
+  Acompanhar os testes de integração, pacote Agenda Linux e comparação de
+  imagens. Usar só a revisão autorizada, com backup, canal ocioso e reversão.
+  Conferir a chave de sugestões, o teto e a saúde depois da troca. Não repetir
+  publicação nem intervenções com base apenas neste documento.
+
+    git fetch origin && git rev-parse HEAD '@{u}' origin/codex/rj-virada
+    PYTHONPATH=src:tests:checks/livia python -m pytest -q checks/livia/browser_grid54.py
+
 ## Integração do acesso online
 
 Branch exclusiva `codex/livia-login-ux`. Revisão visual

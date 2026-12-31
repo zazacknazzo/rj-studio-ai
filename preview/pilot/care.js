@@ -70,6 +70,9 @@ const act = (cmd, text, img = "", extra = "") =>
   `<button type="button" data-care="${cmd}" ${extra}>${img ? i(img) : ""}${text}</button>`;
 const link = (href, text, img = "", cls = "") =>
   `<a class="care-link ${cls}" href="${s(href)}">${img ? i(img) : ""}${text}</a>`;
+const sign = `<svg class="care-sign" viewBox="0 0 60 54" aria-hidden="true">
+  <path d="M5 42C31 34 55 1 39 1 24 1 9 40 22 50 32 58 49 44 55 29 44 45 33 51 27 47 17 40 29 4 39 4 49 4 29 32 4 40Z"/>
+  <circle cx="53" cy="19" r="3.6"/></svg>`;
 const batch = 60;
 const workspace = "livia.care.d52";
 const defaultFilter = (section) => section === "pendencias" ? "today" : "all";
@@ -188,12 +191,16 @@ export function desk(refresh) {
       people.get(chat.customer) || { name: chat.name, conversation: chat.id }
     );
   }
+  const linked = () => data.team && data.connectedCare;
+  const waiting = chat => linked() && (chat.manual || chat.pending) &&
+    chat.action === "take" && chat.reply_mode === "take" && !chat.recover;
   function ownership(chat) {
     if (chat.reply_mode === "offline") return ["idle", "Teste inativo"];
     if (chat.reply_mode === "other") return ["human", "Com a equipe"];
     if (chat.reply_mode === "blocked") return ["waiting", "Em revisão"];
+    if (waiting(chat)) return ["waiting", "Com a recepção"];
     if (chat.control === "human")
-      return ["human", chat.action || chat.reply_mode === "ready" ? "Com você" : "Com a equipe"];
+      return ["human", chat.action === "resolve" || chat.action === "release" || chat.reply_mode === "ready" ? "Com você" : "Com a equipe"];
     if (chat.pending) return ["waiting", "Precisa de atenção"];
     if (data.real?.assisted) return ["human", "Com a equipe"];
     return [chat.control, byStatus[chat.control]];
@@ -202,6 +209,31 @@ export function desk(refresh) {
     const [mode, label] = ownership(chat);
     return `<span class="care-owner ${s(mode)}">${s(label)}</span>`;
   }
+  function replyOffer(chat) {
+    if (chat.suggestion) return chat.suggestion;
+    // A reception template is local, never a model result or a send permit.
+    // The server confirms the reply window only after assigning the chat.
+    if (!linked() || !data.writable || offline || data.frozen || !chat.pending ||
+        chat.suggestible || chat.preparing_suggestion || chat.recover || chat.processing ||
+        chat.action !== "resolve" || !chat.can_reply || chat.reply_mode !== "ready") return;
+    const last = chat.messages.at(-1);
+    const reason = chat.issue?.reason;
+    const calendar = ["Agendamento a confirmar", "Alteração de agendamento", "Revisão de agendamento"].includes(reason);
+    if (!calendar && !["Consulta à equipe", "Informação sem confirmação", "Falha ao gerar resposta",
+      "Resposta indisponível"].includes(reason)) return;
+    const tasks = taskGroups.get(chat.customer) || [];
+    if (last?.author !== "Cliente" || !last.text?.trim() || last.incident ||
+        person(chat).identityReview || person(chat).kind !== "customer" ||
+        !tasks.some(t => t.kind === "chat" && t.source === `chat:${chat.id}:${chat.issue.since}` &&
+          t.action === "Responder à cliente") ||
+        tasks.some(t => ["technical", "identity", "photo"].includes(t.kind))) return;
+    return {
+      quick: true,
+      revision: `quick:${chat.issue.since}:${last.id}`,
+      text: calendar ? "Vou conferir os horários com a equipe."
+        : "Recebi sua mensagem. Vou conferir com a equipe.",
+    };
+  }
   function draft(chat) {
     const old = drafts.get(chat.id);
     if (
@@ -209,7 +241,7 @@ export function desk(refresh) {
       !old.text &&
       !old.uncertain &&
       old.base !== chat.review &&
-      (!old.dismiss || old.dismiss !== chat.suggestion?.revision)
+      (!old.dismiss || old.dismiss !== replyOffer(chat)?.revision)
     )
       drafts.delete(chat.id);
     if (!drafts.has(chat.id))
@@ -359,6 +391,18 @@ export function desk(refresh) {
               : taskGroups.has(id)
                 ? "Pendência aberta"
                 : "";
+    if (type === "pendencias" || type === "conversas") {
+      const assigned = t?.owner === q.me ? "Você" : t?.owner || "Equipe";
+      const clock = t && !closed && !late && t.due === q.today && last ? now(last.at) : date;
+      const status = closed ? next : c && (!t || t.source?.startsWith("chat:"))
+        ? ownerLabel(c) : s(assigned);
+      return `<a data-cell="${s(id)}" class="care-row ${chosen === id ? "is-current" : ""}" href="${launch(type, id)}" ${chosen === id ? 'aria-current="true"' : ""}>
+        ${badge(p)}<span class="care-copy">
+        <span class="care-line"><strong>${s(name(p))}</strong><time class="${late && !closed ? "late" : ""}">${s(clock)}</time></span>
+        <span class="care-brief">${s(reason)}${tasks?.length > 1 ? ` · +${tasks.length - 1}` : ""}</span>
+        <span class="care-row-meta">${!closed && tasks?.some(x => x.urgent) ? '<b class="care-urgent">Urgente</b>' : ""}${status}</span>
+        </span></a>`;
+    }
     return `<a data-cell="${s(id)}" class="care-row ${chosen === id ? "is-current" : ""}" href="${launch(type, id)}" ${chosen === id ? 'aria-current="true"' : ""}>
     ${badge(p)}<span class="care-copy">
     <span class="care-line"><strong>${s(name(p))}</strong>${date ? `<time ${since ? `data-wait="${Number(since)}"` : ""} class="${late && !closed ? "late" : ""}">${s(date)}</time>` : ""}</span>
@@ -432,6 +476,7 @@ export function desk(refresh) {
     return sections.map((label, n) => {
       const belongs = ({ tasks }) => priority(tasks[0]) === n;
       const part = visible.filter(belongs);
+      if (n === 1) return cells(part);
       return part.length
         ? `<h3 class="care-band">${label} · ${rows.filter(belongs).length}</h3>${cells(part)}`
         : "";
@@ -483,15 +528,21 @@ export function desk(refresh) {
     return `<div class="care-obligation">
       <button class="care-task" data-care="task" data-key="${s(t.id)}">
         ${i(t.kind === "photo" ? "photo" : "pendencias")}<span><b>${urgency}${s(t.reason)}</b>
-        <small>${action}${s(t.owner === q.me ? "Você" : t.owner || "Equipe")} · ${t.due === q.today ? "Hoje" : day(t.due)}</small></span>${i("right")}
+        <small${t.kind === "chat" && linked() ? ' class="sr"' : ""}>${action}${s(t.owner === q.me ? "Você" : t.owner || "Equipe")} · ${t.due === q.today ? "Hoje" : day(t.due)}</small></span>${i("right")}
       </button>
       ${manual ? act("finish", "Resolver", "check", `data-key="${s(t.id)}" class="care-outline" aria-label="Resolver tarefa · ${s(t.reason)}"`) : ""}
     </div>`;
   }
   function controls(chat) {
-    if (data.frozen || !chat.action || channelOff()) return "";
+    if (data.frozen || !chat.action || channelOff() ||
+        (linked() && (!data.writable || chat.reply_mode === "blocked"))) return "";
     if (chat.recover)
       return act("recover", "Recuperar conversa", "", 'class="care-outline"');
+    if (linked() && (waiting(chat) || chat.action === "resolve" || chat.action === "release")) {
+      const transfer = chat.transferable && q.operators?.some(o => o !== q.me)
+        ? act("transfer", "Transferir", "", 'class="care-outline"') : "";
+      return transfer + act("release", sign + "Devolver à Lívia", "", 'class="care-primary"');
+    }
     if (chat.action === "take")
       return act("take", "Assumir", "hand", 'class="care-outline"');
     const transfer =
@@ -551,6 +602,9 @@ export function desk(refresh) {
         <button class="care-outline" type="button" disabled>${i("conversas")}${chat.manual ? "Devolver à Lívia" : "Ativar Lívia"}</button></div>`;
     if (blocked)
       return `<div class="care-compose">${check || `<p class="care-warning">${s(blocked)}</p>`}${d.text ? `<label>Seu rascunho<textarea readonly>${s(d.text)}</textarea></label>` : ""}</div>`;
+    if (linked() && chat.action === "take" && !waiting(chat) && !d.text && !check)
+      return `<div class="care-compose care-automatic">${sign}<p>${data.paused
+        ? "A Lívia está pausada." : "A Lívia atende as próximas mensagens."}</p></div>`;
     const stale = !d.uncertain && d.own && d.text && d.base !== chat.review;
     const cancelled = !data.externalAgenda && person(chat)?.cancelledVisit;
     const change = cancelled
@@ -561,6 +615,29 @@ export function desk(refresh) {
       (chat.preparing_suggestion || (task && task.source === chat.messages.at(-1)?.id));
     const suggest =
       !d.own && chat.suggestion && d.dismiss !== chat.suggestion.revision;
+    if (linked()) {
+      const offer = !d.uncertain && replyOffer(chat);
+      const label = offer?.quick ? "resposta" : "sugestão";
+      const suggestion = !offer || d.used === offer.revision ? "" : d.dismiss === offer.revision
+        ? act("reopen", offer.quick ? "Mostrar resposta rápida" : sign + "Mostrar sugestão")
+        : `<section class="care-offer">
+            <div class="care-caption"><b>${offer.quick ? i("edit") + "Resposta rápida" : sign + "Sugestão da Lívia"}</b>
+            ${act("dismiss", "", "close", `aria-label="Ocultar ${label}"`)}</div>
+            <p tabindex="0" dir="auto">${s(offer.text)}</p>
+            ${act("edit", (d.text.trim() ? "Revisar " : "Usar ") + label)}
+            <small>Você revisa antes de enviar</small></section>`;
+      return `<div class="care-compose">
+        ${stale ? `<div class="care-warning" role="alert">${change} Seu rascunho foi mantido. ${act("review", "Revisei a conversa")}</div>` : ""}
+        ${check}${preparing ? '<div class="care-caption" role="status">A Lívia está preparando uma sugestão…</div>' : suggestion}
+        <div class="care-editor"><div class="care-input">
+          <textarea id="care-text" rows="1" maxlength="4000" aria-label="Mensagem para ${s(chat.name)}" placeholder="Escreva uma mensagem" aria-describedby="care-recipient" ${busy || d.uncertain ? "readonly" : ""}>${s(d.text)}</textarea>
+          ${act("send", '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>', "", `class="care-send" aria-label="Enviar resposta" ${!chat.can_reply || busy || stale || d.uncertain || !d.text.trim() ? "disabled" : ""}`)}
+        </div></div>
+        <div class="care-hint"><span id="care-recipient">${waiting(chat) ? "Para enviar, atenda esta conversa." : "WhatsApp · " + s(chat.name)}</span>
+          ${waiting(chat) && !d.uncertain ? act("take", "Atender", "", 'class="care-outline"') : ""}
+          ${d.before !== undefined && !d.uncertain ? act("undo", "Desfazer") : ""}
+          <small data-length>${d.text.length}/4000</small></div></div>`;
+    }
     const content = suggest ? chat.suggestion.text : d.text;
     return `<div class="care-compose">
     ${stale ? `<div class="care-warning" role="alert">${change} Seu rascunho foi mantido. ${act("review", "Revisei a conversa")}</div>` : ""}
@@ -586,7 +663,11 @@ export function desk(refresh) {
       : link(canBook ? launch("agenda/marcar", p.id) : "#agenda", canBook ? "Agendar" : "Agenda", "agenda");
     const links = (p?.id ? link(launch("clientes", p.id), "Ficha", "clientes") : "") + calendar;
     const title = `<div class="care-id">${badge(p, "big")}<div><h2>${s(name(p))}</h2><small>${c ? ownerLabel(c) : s(phone(p.phone))}</small></div></div>`;
-    return `<div class="care-person care-chat">${title}<div class="care-tools">${links}${c && !personal(c) ? controls(c) : ""}</div></div>
+    const back = returnLink?.to === location.hash ? returnLink : { href: "#" + page, title: titles[page] };
+    const nav = `<div class="care-mobile"><a class="care-link" href="${s(back.href)}" aria-label="Voltar a ${s(back.title)}">${i("back")}</a></div>`;
+    const since = linked() && c?.pending && c.reply_mode !== "blocked" && c.issue?.since;
+    const boundary = since ? story.findLastIndex(m => m.at <= since) : -1;
+    return `<div class="care-person care-chat">${nav}${title}<div class="care-tools">${links}${c && !personal(c) ? controls(c) : ""}</div></div>
     ${tasks.length ? `<div class="care-tasks">${tasks.map(taskPill).join("")}</div>` : ""}
     ${
       !c
@@ -606,8 +687,9 @@ export function desk(refresh) {
               timeZone: q.zone,
             });
         return `${diff ? `<div class="care-day">${date === q.today.split("-").reverse().join("/") ? "Hoje" : date}</div>` : ""}
-       <div class="care-msg ${mine ? "mine" : ""} ${m.author === "Lívia" ? "care-livia" : ""}">${mine ? `<b>${s(m.author)}</b>` : ""}<span>${s(m.text)}</span><time>${now(m.at)}</time>
-       ${m.diagnosis ? act("diagnosis", "Ver análise", "", `data-key="${idx}"`) : ""}</div>`;
+       <div class="care-msg ${mine ? "mine" : ""} ${m.author === "Lívia" ? "care-livia" : ""}">${mine ? `<b>${m.author === "Lívia" ? sign : ""}${s(m.author)}</b>` : ""}<span>${s(m.text)}</span><time>${now(m.at)}</time>
+       ${m.diagnosis ? act("diagnosis", "Ver análise", "", `data-key="${idx}"`) : ""}</div>
+       ${idx === boundary ? `<div class="care-system">Encaminhada à recepção · ${now(since)}</div>` : ""}`;
       })
       .join("")}
     ${c.processing ? '<p role="status">Lívia está respondendo…</p>' : ""}</div>
@@ -733,6 +815,7 @@ export function desk(refresh) {
       st = states[page],
       version = ++epoch;
     main.classList.add("care");
+    main.classList.toggle("care-desk", page === "pendencias" || page === "conversas");
     const alert = offline
       ? `<div class="care-warning" role="alert">Sem conexão. Dados da última consulta. ${act("retry", "Tentar novamente")}</div>`
       : data.frozen
@@ -757,7 +840,7 @@ export function desk(refresh) {
     const off = page === "conversas" && channelOff();
     const ts = record?.tasks || taskGroups.get(p?.id) || [];
     const detail = Boolean(selected && (!small.matches || target));
-    if (detail && !clients) suggest(c);
+    if (detail && !clients && !returning) suggest(c);
     const action = clients
       ? (data.reception
           ? ""
@@ -779,16 +862,16 @@ export function desk(refresh) {
         : "Atendimentos";
     main.innerHTML =
       alert +
-      `<div class="care-heading"><h1>${titles[page]}</h1>${action}</div>
-    <div class="care-stage ${detail ? "opened" : ""} ${page === "conversas" ? "care-inbox" : clients ? "care-clients" : ""}">
+      `<div class="care-heading"><h1>${titles[page]}</h1>${!clients ? `<span class="care-total" role="status">${rows.length}</span>` : ""}${action}</div>
+    <div class="care-stage ${detail ? "opened" : ""} ${page === "conversas" ? "care-inbox" : clients ? "care-clients" : "care-inbox care-queue"}">
       <section class="care-list" aria-label="${titles[page]}">
-        <div class="care-filters"><div class="care-line"><h2>${title}</h2><span class="care-total" role="status">${rows.length}</span></div>
+        <div class="care-filters"><div class="care-line ${clients ? "" : "sr"}"><h2>${title}</h2>${clients ? `<span class="care-total" role="status">${rows.length}</span>` : ""}</div>
         ${off ? '<p class="care-off">WhatsApp desligado · histórico para consulta</p>' : ""}
         ${filters(page, st)}</div>
         <div class="care-items" data-scroll="${page}-${st.filter}">${grouped(rows, st)}</div>
       </section>
       <section class="care-detail" aria-label="${p ? s(name(p)) : "Seleção"}">
-        ${detail ? `<div class="care-mobile">${returnLink?.to === location.hash ? link(returnLink.href, returnLink.title, "back") : link("#" + page, titles[page], "back")}</div>` : ""}
+        ${detail && clients ? `<div class="care-mobile">${returnLink?.to === location.hash ? link(returnLink.href, returnLink.title, "back") : link("#" + page, titles[page], "back")}</div>` : ""}
         ${detail && p ? (clients ? customerDetail({ p, badge, q, tab: profileTab, act, link, chat: c, owner: c && ownerLabel(c), tasks: ts, canBook: !data.frozen && data.canBook !== false && !data.externalAgenda, version, current: () => version === epoch && active,
           restore: (el, initial) => {
             const pos = positions.get(el.dataset.scroll);
@@ -895,7 +978,32 @@ export function desk(refresh) {
     epoch++;
     page = null;
     document.body.classList.remove("care-focused");
-    main.classList.remove("care");
+    main.classList.remove("care", "care-desk");
+  }
+  function useOffer(chat, d) {
+    const suggestion = replyOffer(chat);
+    if (!suggestion || d.uncertain) return;
+    const insert = () => {
+      const current = currentChat();
+      if (!active || busy || offline || data.frozen || current?.id !== chat.id ||
+          current.review !== chat.review || replyOffer(current)?.revision !== suggestion.revision ||
+          drafts.get(chat.id) !== d || d.uncertain || !$("#care-text"))
+        return announce("A conversa mudou. Confira a sugestão atual.");
+      d.before = { text: d.text, base: d.base };
+      Object.assign(d, { text: suggestion.text, used: suggestion.revision, base: chat.review, own: true });
+      render();
+      $("#care-text")?.focus();
+      $("#care-text")?.setSelectionRange(d.text.length, d.text.length);
+    };
+    if (!d.text.trim()) return insert();
+    modal(suggestion.quick ? "Usar a resposta rápida?" : "Usar a sugestão?", `<blockquote class="care-unanswered">${s(suggestion.text)}</blockquote>
+      <p>Ela substituirá seu rascunho. Você pode desfazer a troca antes de enviar.</p>
+      <div class="decision"><button data-action="close" autofocus>Cancelar</button>
+      <button class="primary" id="care-use">Usar ${suggestion.quick ? "resposta" : "sugestão"}</button></div>`);
+    dialog.querySelector("#care-use").onclick = () => {
+      dialog.close();
+      insert();
+    };
   }
   function own(chat, useSuggestion) {
     const d = draft(chat);
@@ -1170,6 +1278,11 @@ export function desk(refresh) {
       });
     };
   }
+  function sameThread(a, b) {
+    return a && b && a.id === b.id && a.customer === b.customer &&
+      a.customerVersion === b.customerVersion && JSON.stringify(a.messages) === JSON.stringify(b.messages);
+  }
+
   async function sendAction(action, chat, extra = {}) {
     if (busy || offline || data.frozen) return;
     const previous = location.hash,
@@ -1188,7 +1301,8 @@ export function desk(refresh) {
         const wire = { conversation: chat.id, cursor: revision, operation: op.operation, confirmed: true };
         if (action === "manual") {
           wire.text = op.text;
-          if (!d.own && chat.suggestion) wire.suggestion_revision = chat.suggestion.revision;
+          if (chat.suggestion && (!d.own || (d.used === chat.suggestion.revision &&
+              wire.text === chat.suggestion.text))) wire.suggestion_revision = chat.suggestion.revision;
         } else {
           wire.action = action === "release" ? "return" : action;
           if (action === "release" && chat.resume_pending) wire.resume_pending = true;
@@ -1196,7 +1310,7 @@ export function desk(refresh) {
         const path = action === "manual" ? "real/inbox/reply" : "real/inbox/action";
         const receipt = await request(path, wire);
         if (
-          (action === "manual" || wire.resume_pending) &&
+          (linked() || action === "manual" || wire.resume_pending) &&
           (!receipt?.applied || receipt.operation !== wire.operation)
         )
           throw new Error("unknown");
@@ -1209,10 +1323,10 @@ export function desk(refresh) {
       if (location.hash === previous && page === "pendencias" && action === "resolve") {
         // Keep the now-closed task visible while the operator hands back the chat.
         const st = states[page];
-        if (st.filter !== "history") st.resume = { id: selected, filter: st.filter };
+        if (!linked() && st.filter !== "history") st.resume = { id: selected, filter: st.filter };
         st.filter = "history";
         st.query = "";
-      } else if (location.hash === previous && page === "pendencias" && action === "release") {
+      } else if (!linked() && location.hash === previous && page === "pendencias" && action === "release") {
         const st = states[page];
         if (st.resume?.id === selected) {
           st.filter = st.resume.filter;
@@ -1227,7 +1341,7 @@ export function desk(refresh) {
         if (fresh) newConversation = fresh.id;
       }
       // The personal control reports its own state inline, including on small screens.
-      if (!personal(chat) || chat.resume_pending) announce(
+      if (!returning && (!personal(chat) || chat.resume_pending)) announce(
         {
           take: "Conversa assumida.",
           resolve: "Resolvida. A Lívia segue pausada.",
@@ -1259,6 +1373,12 @@ export function desk(refresh) {
       } catch {
         offline = true;
       }
+      const current = active && currentChat();
+      if (success && linked() && action === "take" && d.own && d.base === revision &&
+          !d.uncertain && sameThread(chat, current) && current.can_reply &&
+          current.suggestion?.revision === chat.suggestion?.revision &&
+          JSON.stringify(current.issue) === JSON.stringify(chat.issue))
+        d.base = current.review;
       busy = false;
       render();
       if (success && location.hash === previous && newConversation)
@@ -1268,6 +1388,7 @@ export function desk(refresh) {
         if (log) log.scrollTop = log.scrollHeight;
       }
     }
+    return success && !offline;
   }
   function transfer(chat) {
     const operators = q.operators.filter((addr) => addr !== q.me);
@@ -1314,10 +1435,56 @@ export function desk(refresh) {
       sendAction("take", chat, { confirmed: true });
     };
   }
+  // An assignment and an outstanding handoff are distinct server decisions.
+  // Each mutation requires its own receipt and a fresh, authorized cursor.
+  let returning = false;
+  async function handBack(original) {
+    const route = location.hash;
+    let chat = original;
+    returning = true;
+    try {
+      for (const action of ["take", "resolve"]) {
+        if (chat.action !== action) continue;
+        if (action === "take" && !waiting(chat)) break;
+        if (action === "resolve" && (!chat.pending || !chat.issue)) break;
+        if (!await sendAction(action, chat)) return;
+        const next = active && currentChat();
+        if (location.hash !== route || !linked() || data.frozen || offline ||
+            !sameThread(original, next) || next.review === chat.review || next.recover ||
+            next.reply_mode !== "ready" || !next.can_reply || draft(next).uncertain ||
+            (action === "take" && JSON.stringify(next.issue) !== JSON.stringify(original.issue)) ||
+            (action === "resolve" && next.pending))
+          return announce("Confira o estado da conversa antes de continuar.");
+        chat = next;
+      }
+    } finally {
+      returning = false;
+    }
+    if (chat.action !== "release" || chat.pending)
+      return announce("Revise o atendimento antes de devolver a conversa.");
+    // Only after resolution can the server reveal whether one suppressed
+    // message is eligible. Never authorize that reply without showing it.
+    if (chat.resume_pending) return release(chat);
+    return sendAction("release", chat, { confirmed: true });
+  }
   function release(chat) {
     const d = draft(chat);
     if (d.uncertain) {
       announce("Confira o envio antes de devolver a conversa.");
+      return;
+    }
+    const prepare = linked() && (waiting(chat) || chat.action === "resolve");
+    const human = chat.issue?.reason?.startsWith("Atendimento humano prioritário") ||
+      chat.issue?.reason?.startsWith("Pediu atendimento humano");
+    if (prepare && human && !chat.messages.some(m => m.author === "Equipe" &&
+        m.at >= chat.issue.since && !m.incident && ["accepted", "sent", "delivered", "read"].includes(m.delivery))) {
+      modal("A cliente precisa da recepção",
+        `<p>Responda pessoalmente antes de devolver a conversa à Lívia.</p>
+        <div class="decision"><button id="care-write" class="primary">Escrever resposta</button></div>`);
+      dialog.querySelector("#care-write").onclick = () => {
+        dialog.close();
+        if (currentChat()?.id === chat.id) $("#care-text")?.focus();
+      };
       return;
     }
     const pending = data.connectedCare && chat.resume_pending;
@@ -1325,20 +1492,25 @@ export function desk(refresh) {
     const customer = s(name(person(chat)));
     modal(
       "Devolver à Lívia?",
-      `${pending
+      `${prepare
+        ? `<p>A Lívia voltará a atender ${customer}. Se a última mensagem puder receber uma resposta agora, você ainda vai confirmá-la.</p>
+           ${chat.pending ? `<p class="care-resolution">${i("pendencias")}A pendência desta conversa será encerrada.</p>` : ""}`
+        : pending
         ? `<p>A Lívia vai preparar agora uma resposta para a última mensagem de ${customer}.</p>
            ${last?.author === "Cliente" ? `<blockquote class="care-unanswered" tabindex="0" dir="auto">${s(last.text)}</blockquote>` : ""}`
         : `<p>A Lívia vai responder a partir da próxima mensagem de ${customer}. Nada será enviado agora.</p>`}
     ${d.text.trim() ? "<p>Seu rascunho fica nesta aba e não será enviado.</p>" : ""}
-    <div class="decision"><button data-action="close" autofocus>Manter pausada</button><button class="primary" id="care-release">Confirmar devolução</button></div>`,
+    <div class="decision"><button data-action="close" autofocus>Manter pausada</button><button class="primary" id="care-release">Devolver à Lívia</button></div>`,
     );
     dialog.querySelector("#care-release").onclick = () => {
       dialog.close();
       const current = currentChat();
-      if (current?.id !== chat.id || current.review !== chat.review ||
-          current.action !== "release" || current.resume_pending !== chat.resume_pending)
+      if (!active || busy || offline || data.frozen || current?.id !== chat.id ||
+          current.review !== chat.review || current.action !== chat.action ||
+          current.resume_pending !== chat.resume_pending || draft(current).uncertain)
         return announce("A conversa mudou. Confira o histórico antes de devolver.");
-      sendAction("release", chat, { confirmed: true });
+      if (prepare) return handBack(current);
+      if (current.action === "release") sendAction("release", current, { confirmed: true });
     };
   }
   function changeFilter(value) {
@@ -1403,10 +1575,16 @@ export function desk(refresh) {
       if (!d.text) d.base = c.review;
       d.text = e.target.value;
       d.own = true;
-      d.dismiss = c.suggestion?.revision;
-      $(".care-caption")?.remove();
-      $(".care-editor")?.classList.remove("suggested");
-      $(".care-hint span").textContent = replyHint(c);
+      if (linked()) {
+        $("[data-length]").textContent = d.text.length + "/4000";
+        const use = $('.care-offer [data-care="edit"]');
+        if (use) use.textContent = (d.text.trim() ? "Revisar " : "Usar ") + (c.suggestion ? "sugestão" : "resposta");
+      } else {
+        d.dismiss = c.suggestion?.revision;
+        $(".care-caption")?.remove();
+        $(".care-editor")?.classList.remove("suggested");
+        $(".care-hint span").textContent = replyHint(c);
+      }
       save();
       autosize();
       $(".care-send").disabled =
@@ -1515,7 +1693,7 @@ export function desk(refresh) {
       case "create":
         return showTask(null, page === "clientes" ? p : null);
       case "send": {
-        const text = data.connectedCare && !d.own && chat.suggestion ? chat.suggestion.text : $("#care-text")?.value.trim();
+        const text = !linked() && data.connectedCare && !d.own && chat.suggestion ? chat.suggestion.text : $("#care-text")?.value.trim();
         if (
           !text ||
           !chat.can_reply ||
@@ -1525,11 +1703,27 @@ export function desk(refresh) {
           return;
         return sendAction("manual", chat, { text });
       }
+      case "undo":
+        if (d.before === undefined || d.uncertain) return;
+        Object.assign(d, d.before);
+        delete d.before;
+        delete d.used;
+        render();
+        $("#care-text")?.focus();
+        return;
+      case "reopen":
+        delete d.dismiss;
+        return render();
       case "edit":
+        if (linked()) return useOffer(chat, d);
         own(chat, true);
         $("#care-text").focus();
         return;
       case "dismiss":
+        if (linked()) {
+          d.dismiss = replyOffer(chat)?.revision;
+          return render();
+        }
         own(chat, false);
         $("#care-text").focus();
         return;
