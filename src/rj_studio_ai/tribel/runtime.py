@@ -1,0 +1,223 @@
+"""Linux services for a single V7 installation. Only a private socket faces the proxy."""
+
+import fcntl
+import ipaddress
+import logging
+import os
+import signal
+import socket
+import stat
+from contextlib import closing, contextmanager
+from threading import Event
+
+import httpx
+import uvicorn
+from fastapi import Request, Response
+from pydantic import Field
+from starlette.concurrency import run_in_threadpool
+
+from rj_studio_ai.livia_pg.identity import Form
+
+from . import activation, authority, dispatch, http, ingress, observe, provision, scheduler
+from .archive_data import check
+from .settings import Settings
+from .storage import directory, private
+
+CLIENT = b"x-tribel-client"
+PROBE_HOST = "health.tribel.invalid"
+PROBE_PATH = "/_internal/ready"
+SLOTS = {"web": 8, "hooks": 6, "worker": 12}
+
+
+class Hooks(Form):
+    hook_origin: str = Field(max_length=255, pattern=r"^https://[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$")
+
+
+@contextmanager
+def shutdown_event():
+    stop = Event()
+
+    def stop_service(*_):
+        stop.set()
+
+    before = {s: signal.signal(s, stop_service) for s in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        yield stop
+    finally:
+        for sig, handler in before.items():
+            signal.signal(sig, handler)
+
+
+def check_database(store):
+    with store.control(snapshot=True) as db:
+        check(db.execute("SELECT 1 AS ok").fetchone()["ok"] == 1)
+
+
+class FromSocket:
+    """Use only the address replaced by the *private* proxy, never a browser's XFF."""
+
+    def __init__(self, store, app):
+        self.store = store
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        request = Request(scope)
+
+        def reply(status):
+            return Response(status_code=status, headers={"Cache-Control": "no-store"})(
+                scope, receive, send
+            )
+
+        try:
+            (peer,) = request.headers.getlist(CLIENT.decode())
+            if "%" in peer:
+                raise ValueError
+            address = ipaddress.ip_address(peer)
+            peer = str(getattr(address, "ipv4_mapped", None) or address)
+        except ValueError:
+            return await reply(403)
+        if scope["path"] == PROBE_PATH:
+            if (
+                request.headers.getlist("host") != [PROBE_HOST]
+                or request.method != "GET"
+                or peer != "127.0.0.1"
+            ):
+                return await reply(403)
+            try:
+                await run_in_threadpool(check_database, self.store)
+            except Exception:
+                return await reply(503)
+            return await reply(204)
+        keep = [
+            (key, val)
+            for key, val in scope["headers"]
+            if key.lower() not in (CLIENT, b"forwarded", b"x-real-ip")
+            and not key.lower().startswith(b"x-forwarded-")
+        ]
+        return await self.app(
+            dict(scope, client=(peer, 0), scheme="https", headers=keep), receive, send
+        )
+
+
+def point(folder, role):
+    check(role in ("web", "hooks") and folder.is_absolute() and folder.resolve() == folder)
+    directory(folder)
+    path = folder / (role + ".sock")
+    check(len(os.fsencode(path)) < 104)
+    return path
+
+
+def mine(path):
+    info = path.lstat()
+    check(stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1)
+    return info
+
+
+@contextmanager
+def listen(folder, role):
+    path = point(folder, role)
+    lock = folder / (role + ".lock")
+    with os.fdopen(os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+b") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.path.lexists(path):
+            prior = mine(path)
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as test:
+                test.settimeout(1)
+                try:
+                    test.connect(str(path))
+                except ConnectionRefusedError:
+                    check(os.path.samestat(prior, mine(path)))
+                    path.unlink()
+                else:
+                    raise OSError("Serviço já iniciado.")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.bind(str(path))
+            path.chmod(0o600)
+            bound = mine(path)
+            try:
+                sock.setblocking(False)
+                sock.listen(128)
+                yield sock
+            finally:
+                if os.path.lexists(path) and os.path.samestat(bound, mine(path)):
+                    path.unlink()
+
+
+def probe(folder, role):
+    path = point(folder, role)
+    check(not mine(path).st_mode & 0o077)
+    with httpx.Client(
+        transport=httpx.HTTPTransport(uds=str(path)), trust_env=False, timeout=5
+    ) as client:
+        response = client.get(
+            "http://" + PROBE_HOST + PROBE_PATH, headers={CLIENT.decode(): "127.0.0.1"}
+        )
+        check(response.status_code == 204)
+    return {"ready": True}
+
+
+def serve(store, role, config, folder):
+    check_database(store)
+    if role == "web":
+        app = http.create_app(store, Settings.read(config))
+    elif role == "hooks":
+        app = ingress.create_hooks(store, Hooks.model_validate_json(private(config)))
+    else:
+        raise ValueError
+    with listen(folder, role) as sock, store.reuse():
+        service = uvicorn.Server(
+            uvicorn.Config(
+                FromSocket(store, app),
+                proxy_headers=False,
+                server_header=False,
+                access_log=False,
+                ws="none",
+                loop="asyncio",
+                http="h11",
+                log_config=None,
+                timeout_keep_alive=5,
+                timeout_graceful_shutdown=45,
+                limit_concurrency=64,
+                h11_max_incomplete_event_size=16384,
+            )
+        )
+        # No application log should contain URLs, request bodies or exception messages.
+        logging.getLogger("uvicorn.error").disabled = True
+        service.run(sockets=[sock])
+        check(service.started)
+
+
+def remote(store, path):
+    return authority.Runtime(
+        store.instance, authority.AuthoritySettings.model_validate_json(private(path))
+    )
+
+
+def work(store, *, authority_file, api_file, workers):
+    check(1 <= workers <= store.slots - 2)
+    key = private(api_file).decode("ascii").strip()
+    check(16 <= len(key) <= 1024 and all("!" <= char <= "~" for char in key))
+    with (
+        shutdown_event() as stop,
+        closing(remote(store, authority_file)) as target,
+        store.reuse(),
+        activation.Run(store, target) as running,
+        scheduler.Scheduler(dispatch.Dispatcher(running, api_key=key), workers=workers) as pool,
+    ):
+        pool.loop(stop)
+
+
+def prepare(store, stop, *, once=False):
+    count = 0
+    while not stop.is_set():
+        made = provision.provision_one(store)
+        count += int(made)
+        with store.control() as db:
+            observe.heartbeat(db, "provisioner", "ok", dict(completed=count))
+        if once:
+            break
+        if not made:
+            stop.wait(3)
+    return dict(completed=count)

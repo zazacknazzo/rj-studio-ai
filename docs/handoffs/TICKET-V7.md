@@ -752,3 +752,19 @@ histórico na estrutura anterior. Onze ensaios de recuperação local passaram
 com o novo inventário assinado antes da edição 015. Repetir após integrar a
 distribuição. Sem dados ou custódia de campo. Próximo comando na base
 descartável `python -m pytest -q tests/test_tribel_runtime.py`.
+
+## CP25a — serviços da instalação
+
+O [manual](../operations/tribel-v7.md) registra a entrada executável, a
+separação de responsabilidades e o procedimento de atualização dos bancos.
+Os dois serviços HTTP usam sockets privados distintos, aceitam um único IP
+fornecido pelo proxy e mantêm a trava até o final do processo. O processo
+de atendimento requer autoridade, credencial própria e nova autorização de
+canal. Entrada de produção separada das dependências de laboratório.
+
+O primeiro teste de socket tentou negociar TLS novamente no trecho local e
+falhou duas vezes. Ajustado o teste para simular a terminação no proxy com
+origem HTTPS preservada. Passaram os dois casos e os 20/20 de entrada,
+configuração e painel em laboratório. Ainda falta validar o proxy com o
+pacote Linux. Próximo ensaio `python -m pytest -q checks/livia/restore_company_v7.py`
+em dois clusters locais com Restic. Sem verificação ou alteração em campo.
