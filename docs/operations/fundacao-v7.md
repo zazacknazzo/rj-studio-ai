@@ -148,3 +148,38 @@ carga, o limite de conexões e os resultados. Conservar a linha CAPACITY e o
 resultado do teste. Não considerar uma execução interrompida como aprovação.
 Para comparar sem reuso, repetir com `TRIBEL_LAB_SESSIONS=0`. Uma amostra
 reduzida usa `TRIBEL_LAB_COUNT` e não atesta o limite de cem empresas.
+
+## Do cadastro à primeira visita
+
+A [jornada de ponta a ponta](../../tests/test_tribel_journey.py) usa uma
+instalação nova para cada navegador. Requer o PostgreSQL descartável já
+preparado, workerd e navegadores locais. A caixa de entrada, as assinaturas
+comerciais e os serviços externos são de teste. Não fornecer credenciais de
+provedor. No diretório do projeto, com o ambiente virtual ativo, executar
+
+```bash
+export LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 LIVIA_BROWSER54=1
+PYTHONPATH=src:tests:checks/livia python -m pytest -ra tests/test_tribel_journey.py
+```
+
+Exigir dois casos executados e aprovados, com Chromium e WebKit. A prova
+passa pelas telas da proprietária e da recepção. A aprovação do contrato e
+a leitura dos totais usam a API da administração, exercitada também pelo
+[navegador administrativo](../../tests/test_tribel_admin_ui.py). O registro
+do pedido na autoridade exige a estação com chave própria. A prova simula
+essa estação fora da aplicação.
+
+1. Verificar e-mail, abrir demonstração de beleza, criar assinatura mensal
+   fictícia, personalizar Lívia, cadastrar corte, profissional e acesso de
+   Agenda. Aprovar o ensaio da empresa.
+2. Verificar o número controlado, pedir ativação e cancelar. Processar a
+   revogação e conferir a recusa de uma aprovação tardia. Solicitar e
+   autorizar de novo. Nenhuma dessas etapas deve gerar resposta à cliente.
+3. Processar o pedido, conferir a Agenda vazia, entregar ao receptor duas
+   cópias da mesma confirmação e verificar um único agendamento. Conferir
+   conteúdo e recibos sintéticos, retenção após intervenção da equipe,
+   visitas, saldos e limites. Conferir o acesso separado da recepção e
+   a ausência dos textos nos indicadores da Tribel.
+4. A entrega de um telefone ao outro, o login Google real, a qualidade de
+   geração, o envio de e-mails externos e a aprovação de pagamento real
+   continuam dependendo de homologação específica.

@@ -74,6 +74,8 @@ def browser(store, engine="chromium", width=1366, *, web=None, height=None, work
                 page.evaluate("document.fonts.ready")
                 folder = os.getenv("TRIBEL_FIXTURE_SCREENSHOTS")
                 if folder:
+                    # Let live announcements finish before saving optional evidence.
+                    pw.expect(page.locator("#notice")).to_be_empty(timeout=7000)
                     page.screenshot(path=str(Path(folder) / f"{name}-{engine}-{width}.png"))
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
                 assert not errors, errors[:2]
@@ -108,13 +110,17 @@ def browser(store, engine="chromium", width=1366, *, web=None, height=None, work
                     prefix = ".mobile-nav " if width <= 759 else ".nav-list "
                     page.locator(prefix + selector).click()
 
-            def create(vertical, name="Estúdio Aurora", email="gestao@aurora.test"):
+            def create(
+                vertical, name="Estúdio Aurora", email="gestao@aurora.test", *, registration=None
+            ):
                 from rj_studio_ai.tribel import provision
 
                 page.goto(origin)
                 enter(email)
                 page.locator(f'input[value="{vertical}"]').check()
                 page.locator("#create input[name=name]").fill(name)
+                if registration:
+                    capture(registration)
                 page.locator("#create button[type=submit]").click()
                 page.locator("[data-check]").wait_for()
                 assert provision.provision_one(store)

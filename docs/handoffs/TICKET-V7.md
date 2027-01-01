@@ -1235,3 +1235,31 @@ Em paralelo, a prova nova do cadastro à reserva e o ajuste da tela de
 conexão seguem em revisão no diretório de trabalho. Próximo comando
 no ambiente descartável com navegador e Worker local
 `python -m pytest -q tests/test_tribel_journey.py`.
+
+## CP35 · Primeira reserva sem trocar a instalação de teste
+
+Executamos o mesmo roteiro em Chromium de 1.366 px e WebKit de 390 px
+com acesso por código, cadastro da empresa, contrato pelo painel via API,
+personalização, catálogo, equipe e simulação. A primeira tentativa de
+preparar o domingo no navegador usava o seletor errado. Corrigida a prova,
+os dois percursos passaram, inclusive no ensaio final de 76,37 s com
+capturas locais. Mais duas verificações da migração em modo consulta
+passaram. A repetição de 16 provas selecionadas da jornada e da ativação
+passou. A seleção ampliada de navegador continua em execução.
+
+Durante a leitura das telas encontramos uma ação de pausa em uma linha
+ainda aguardando ativação. A tela agora oferece cancelar a solicitação.
+A prova cancela, processa a revogação, tenta aprovar o pedido antigo e
+comprova recusa. Em seguida o pedido novo é autorizado pelo controle
+independente do laboratório. A primeira mensagem não ocupa horário.
+Duas cópias da confirmação produzem uma visita. O provedor simulado
+recebe uma proposta e uma confirmação. Uma nova pergunta após a gestora
+assumir fica retida sem inferência. A recepção consulta a visita. A
+administração recebe os totais sem os textos. Ver
+[procedimento](../operations/fundacao-v7.md#do-cadastro-à-primeira-visita).
+
+Somente dados de teste, sem ativação do RJ. Próximo comando após conferir
+a revisão publicada `gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao`
+e o mesmo para `agenda-release.yml`, se o repositório continuar público
+e sem cobrança. Repetir o parecer independente e avaliar o perfil de
+carga com histórico e catálogo maiores.

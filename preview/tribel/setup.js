@@ -576,6 +576,11 @@ export async function team(ctx, live) {
   action("[data-edit]", (btn) => edit(users[Number(btn.dataset.edit)]));
 }
 const controlCopy = {
+  cancel: [
+    "Cancelar solicitação",
+    "O número continua conectado e o atendimento fica em pausa. Para ativar depois, faça uma nova solicitação.",
+    "Cancelar solicitação",
+  ],
   pause: [
     "Pausar atendimento",
     "A automação para neste canal. Confira as conversas antes de pedir nova autorização.",
@@ -612,6 +617,7 @@ export async function connection(ctx, live) {
     const emptyLine = status === "empty",
       registered = status === "awaiting",
       working = ["active", "requested"].includes(status);
+    const stop = status === "requested" ? "cancel" : working ? "pause" : "disconnect";
     const ask =
       enabled &&
       ["verified", "paused"].includes(status) &&
@@ -634,7 +640,7 @@ export async function connection(ctx, live) {
            <div class="actions">
            ${enabled && (emptyLine || registered) ? `<button type="button" class="${registered ? "secondary" : "primary"}" data-register>${registered ? "Refazer conexão" : "Conectar número"} ${icon("conexoes")}</button>` : ""}
            ${ask ? '<button class="primary" type="button" data-control="request">Pedir ativação</button>' : ""}
-           ${!emptyLine ? `<button type="button" class="secondary warning" data-control="${working ? "pause" : "disconnect"}">${working ? "Pausar atendimento" : "Desconectar"}</button>` : ""}
+           ${!emptyLine ? `<button type="button" class="secondary warning" data-control="${working ? "pause" : "disconnect"}">${controlCopy[stop][0]}</button>` : ""}
            </div></section>
            ${registered && enabled ? wireInstructions(line) : ""}
            </div>
@@ -654,7 +660,8 @@ export async function connection(ctx, live) {
     });
     action("[data-control]", (btn) => {
       const code = btn.dataset.control;
-      confirm(...controlCopy[code], async () => {
+      const copy = code === "pause" ? controlCopy[stop] : controlCopy[code];
+      confirm(...copy, async () => {
         await request("channel/control", { revision: line.revision, action: code });
         update("Estado da conexão atualizado.");
       });
