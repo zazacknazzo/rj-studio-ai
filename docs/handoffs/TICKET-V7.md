@@ -358,3 +358,28 @@ Nenhuma publicação, configuração de conta ou chamada externa.
 Próximo passo, conectar o roteamento e a preparação de canal com
 `python -m pytest -q tests/test_tribel_*.py` e
 `npm test --prefix infra/waha-authority` no laboratório.
+
+### CP11 · recebimento isolado e virada do mês
+
+A nova entrada assinada exige número com coexistência, WABA e desafio pelo
+verificador indicado, sem autorização de envio implícita. Não há seleção de
+empresa pelo corpo do evento. Conteúdo e recebimentos ficam no banco da empresa.
+O operador pode assumir a conversa e liberar apenas as próximas mensagens.
+Interrupção prevalece sobre retomada. Na suspensão recebem-se só interrupções
+e comprovantes. Imagem e áudio entram para revisão no aplicativo da empresa,
+sem trazer anexos. O protocolo antigo mantém os padrões anteriores.
+
+43 testes da plataforma passaram. Três provas iniciais encontraram gravação
+dupla da identidade por conta do gatilho da Agenda. Corrigida e coberta também
+a divergência de identificadores, além das entregas simultâneas entre empresas.
+No Linux [53081016679](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53081016679)
+o Worker passou, a bateria offline marcou 4.937 aprovações, 165 pulos e três
+falhas. A preparação dos exemplos de virada dezembro/janeiro usava o mês
+real, agora janeiro. O ensaio local reproduziu o problema. Quatro cenários
+passaram a iniciar o relógio de orçamento em dezembro fixo, sem alterar a
+data da revisão de preços. As 36 provas de uso e operação contínua passaram.
+A decodificação exige prlimit e ffmpeg no Linux, indisponíveis juntos no Mac.
+Nova execução Linux necessária. Nenhum envio ou instalação.
+
+Próxima prova, exercitar os comandos de simulação com as quatro verticais em
+`python -m pytest -q tests/test_tribel_*.py` com PostgreSQL descartável.

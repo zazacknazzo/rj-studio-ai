@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
-from test_ycloud_continuous import AUTH, configure
+from test_ycloud_continuous import AUTH, configure, december
 from test_ycloud_continuous import continuous as continuous_fixture
 from test_ycloud_live import event, post, process_ready
 
@@ -120,6 +120,7 @@ def test_journal_credit_survives_refresh_preserves_gross_and_rejects_conflicts(c
         journal.credit_usage(identity, {**receipt, "released_microbrl": gross})
 
 
+@december
 def test_lost_remote_reply_stays_reserved_then_retry_only_settles_original_month(continuous):
     _, journal, witness, clock, item = prepared(continuous)
     identity = item["identity"]

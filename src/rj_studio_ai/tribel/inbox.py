@@ -1,0 +1,349 @@
+"""Signed ingress, human intervention and delivery evidence live inside one company."""
+
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+from fastapi import HTTPException, Request
+from psycopg.rows import dict_row
+from pydantic import Field
+
+from rj_studio_ai.domain import DeliveryStatusReceived, HumanMessageObserved
+from rj_studio_ai.livia_pg.identity import Form, Key
+from rj_studio_ai.providers.waha import is_waha_opt_out
+from rj_studio_ai.providers.ycloud import UnsupportedInbound
+
+from .contracts import Revision, stale
+from .desk import open_view
+
+
+class Takeover(Form):
+    operation: Key
+    thread: Key
+    revision: Revision
+    resume: bool
+    reviewed: bool = Field(default=False)
+
+
+def thread(db, identity):
+    with db.cursor(row_factory=dict_row) as cur:
+        return cur.execute("SELECT * FROM whatsapp_threads WHERE id=%s", (identity,)).fetchone()
+
+
+def locate(store, db, line, peer, at):
+    prior = db.execute(
+        "SELECT id FROM whatsapp_threads WHERE channel=%s AND peer=%s", (line["id"], peer)
+    ).fetchone()
+    if prior:
+        return thread(db, prior[0])
+    participant = store.digest("participant:" + line["tenant"], peer)
+    provider = "ycloud-v7-" + line["id"]
+    clock = at.isoformat()
+    convo = db.execute(
+        """INSERT INTO conversations(provider,customer_address,created_at,updated_at)
+               VALUES (%s,%s,%s,%s) RETURNING id""",
+        (provider, peer, clock, clock),
+    ).fetchone()[0]
+    # The common schema allocates the identity in an AFTER INSERT trigger.
+    opaque = db.execute(
+        "SELECT opaque_id FROM conversation_operation_ids WHERE conversation_id=%s", (convo,)
+    ).fetchone()[0]
+    db.execute(
+        """INSERT INTO whatsapp_threads(id,channel,peer,participant,mode)
+        VALUES(%s,%s,%s,%s,CASE WHEN EXISTS(SELECT FROM whatsapp_stops WHERE participant=%s)
+                          THEN 'stopped' ELSE 'auto' END)""",
+        (opaque, line["id"], peer, participant, participant),
+    )
+    db.execute(
+        """INSERT INTO crm_contacts(id,conversation,phone,name)
+             VALUES(%s,%s,%s,'')""",
+        (uuid4().hex, opaque, peer),
+    )
+    return thread(db, opaque)
+
+
+def intervene(db, identity, reason, *, stop=False, except_job=None):
+    if stop:
+        db.execute(
+            """INSERT INTO whatsapp_stops(participant)
+           SELECT participant FROM whatsapp_threads WHERE id=%s ON CONFLICT DO NOTHING""",
+            (identity,),
+        )
+    db.execute(
+        """UPDATE whatsapp_threads SET revision=revision+1,updated_at=now(),
+         mode=CASE WHEN %s OR mode='stopped' THEN 'stopped' ELSE 'human' END,
+         reason=%s,pending=NULL,stopped_at=CASE WHEN %s THEN now() ELSE stopped_at END
+         WHERE id=%s""",
+        (stop, reason, stop, identity),
+    )
+    db.execute(
+        """UPDATE whatsapp_entries SET state='held' WHERE thread=%s
+         AND state IN ('queued','working','prepared') AND job IS DISTINCT FROM %s""",
+        (identity, except_job or ""),
+    )
+    db.execute(
+        """UPDATE whatsapp_jobs SET state='cancelled',reason=%s,finished_at=now()
+         WHERE thread=%s AND state IN ('working','prepared') AND id IS DISTINCT FROM %s""",
+        (reason, identity, except_job),
+    )
+    db.execute(
+        """INSERT INTO whatsapp_reviews(id,thread,reason) VALUES(%s,%s,%s)
+            ON CONFLICT(thread) WHERE closed_at IS NULL DO UPDATE SET reason=excluded.reason""",
+        (uuid4().hex, identity, reason),
+    )
+
+
+def reconcile_receipts(db, channel, peer, external_id):
+    row = db.execute(
+        """SELECT e.id,e.thread,e.state FROM whatsapp_entries e
+        JOIN whatsapp_threads t ON t.id=e.thread
+        WHERE e.channel=%s AND e.external_id=%s AND t.peer=%s
+                AND e.actor IN ('team','assistant')""",
+        (channel, external_id, peer),
+    ).fetchone()
+    if not row:
+        return
+    statuses = {
+        s
+        for (s,) in db.execute(
+            """SELECT state FROM whatsapp_receipts
+             WHERE channel=%s AND delivery=%s AND peer=%s""",
+            (channel, external_id, peer),
+        )
+    }
+    if not statuses:
+        return
+    if "failed" in statuses and row[2] != "failed":
+        intervene(db, row[1], "delivery.failed")
+    target = next((s for s in ("failed", "read", "delivered", "sent") if s in statuses), None)
+    if target and row[2] != target:
+        db.execute(
+            "UPDATE whatsapp_entries SET state=%s,outcome_at=now() WHERE id=%s", (target, row[0])
+        )
+
+
+def quarantine(db, seen):
+    for (identity,) in db.execute(
+        "SELECT DISTINCT thread FROM whatsapp_entries WHERE id = ANY(%s)", (sorted(seen),)
+    ):
+        intervene(db, identity, "identity_conflict")
+
+
+def restricted(store, db, line, message):
+    if isinstance(message, DeliveryStatusReceived):
+        return receive(store, db, line, message, live=False)
+    if isinstance(message, HumanMessageObserved) or not is_waha_opt_out(message.body):
+        return False
+    participant = store.digest("participant:" + line["tenant"], message.customer_address)
+    if not db.execute(
+        """INSERT INTO whatsapp_stops(participant) VALUES (%s)
+             ON CONFLICT DO NOTHING RETURNING 1""",
+        (participant,),
+    ).fetchone():
+        return False
+    for (identity,) in db.execute(
+        "SELECT id FROM whatsapp_threads WHERE participant=%s AND mode<>'stopped'", (participant,)
+    ):
+        intervene(db, identity, "stop", stop=True)
+    return True
+
+
+def receive(store, db, line, message, *, live):
+    """Return whether a dispatch scan is necessary, never send from a webhook."""
+    status = isinstance(message, DeliveryStatusReceived)
+    echo = isinstance(message, HumanMessageObserved)
+    actor = "status" if status else "human" if echo else "peer"
+    meta = message.metadata
+    at = meta.message_occurred_at
+    key = line["id"]
+    peer = message.customer_address
+    event = meta.event_id
+    provider_id = message.provider_message_id
+    if not db.execute(
+        """INSERT INTO whatsapp_events(channel,event_key,kind,provider_key,at)
+        VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING 1""",
+        (key, event, actor, provider_id, at),
+    ).fetchone():
+        return False
+    if status:
+        db.execute(
+            """INSERT INTO whatsapp_receipts(channel,event_key,delivery,peer,state,at)
+            VALUES (%s,%s,%s,%s,%s,%s)""",
+            (key, event, provider_id, peer, message.status.value, at),
+        )
+        reconcile_receipts(db, key, peer, provider_id)
+        return False
+    aliases = [(ref.namespace, ref.message_id) for ref in meta.message_aliases]
+    seen = {
+        row[0]
+        for ns, alias in aliases
+        for row in db.execute(
+            """SELECT entry FROM whatsapp_aliases WHERE channel=%s AND origin=%s
+                  AND namespace=%s AND alias=%s""",
+            (key, actor, ns, alias),
+        )
+    }
+    exact = db.execute(
+        """SELECT id FROM whatsapp_entries WHERE channel=%s AND actor=%s
+                AND identity=%s""",
+        (key, actor, provider_id),
+    ).fetchone()
+    if exact:
+        seen.add(exact[0])
+    if seen:
+        if len(seen) != 1:
+            quarantine(db, seen)
+            return False
+        existing = next(iter(seen))
+        match = db.execute(
+            """SELECT t.peer,e.body FROM whatsapp_entries e
+                JOIN whatsapp_threads t ON t.id=e.thread WHERE e.id=%s""",
+            (existing,),
+        ).fetchone()
+        if match[0] != peer or match[1] != (message.body or "[Mensagem no aplicativo]"):
+            quarantine(db, seen)
+            if not echo and is_waha_opt_out(message.body):
+                return restricted(store, db, line, message)
+            return False
+        for ns, alias in aliases:
+            db.execute(
+                """INSERT INTO whatsapp_aliases VALUES (%s,%s,%s,%s,%s)
+                    ON CONFLICT DO NOTHING""",
+                (key, actor, ns, alias, existing),
+            )
+        return False
+    if (
+        echo
+        and db.execute(
+            """SELECT 1 FROM whatsapp_entries WHERE channel=%s
+                    AND external_id=%s""",
+            (key, provider_id),
+        ).fetchone()
+    ):
+        return False
+    item = locate(store, db, line, peer, at)
+    tid = item["id"]
+    optout = not echo and is_waha_opt_out(message.body)
+    unsupported = isinstance(message, UnsupportedInbound)
+    now = datetime.now(UTC)
+    current = not item["latest_at"] or at >= item["latest_at"]
+    ready = bool(
+        live
+        and not echo
+        and not optout
+        and not unsupported
+        and current
+        and item["mode"] == "auto"
+        and at >= line["activated_at"]
+        and timedelta(0) <= now - at <= timedelta(minutes=5)
+    )
+    state = "observed" if echo else "queued" if ready else "held"
+    saved = db.execute(
+        """INSERT INTO whatsapp_entries(thread,channel,actor,identity,happened_at,
+           body,epoch,state) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+        (
+            tid,
+            key,
+            actor,
+            provider_id,
+            at,
+            message.body or "[Mensagem no aplicativo]",
+            line["epoch"] if ready else None,
+            state,
+        ),
+    ).fetchone()[0]
+    for ns, alias in aliases:
+        db.execute(
+            "INSERT INTO whatsapp_aliases VALUES (%s,%s,%s,%s,%s)", (key, actor, ns, alias, saved)
+        )
+    db.execute(
+        """UPDATE whatsapp_threads SET updated_at=now(),
+        last_inbound=CASE WHEN %s THEN last_inbound ELSE greatest(last_inbound,%s) END,
+        latest_at=greatest(latest_at,%s),revision=revision+1 WHERE id=%s""",
+        (echo, at, at, tid),
+    )
+    if optout:
+        intervene(db, tid, "stop", stop=True)
+    elif echo or unsupported:
+        intervene(db, tid, "operator" if echo else "media")
+    elif not current or (live and not ready and item["mode"] == "auto"):
+        intervene(db, tid, "out_of_order" if not current else "late")
+    elif not ready:
+        db.execute("UPDATE whatsapp_threads SET pending=NULL WHERE id=%s", (tid,))
+    return ready or optout
+
+
+def takeover(v, form):
+    def apply():
+        row = thread(v.db, form.thread)
+        if not row or row["revision"] != form.revision:
+            stale()
+        if row["mode"] == "stopped":
+            raise HTTPException(409, "Respeite o pedido de interrupção.")
+        if form.resume:
+            if (
+                not form.reviewed
+                or row["mode"] != "human"
+                or v.db.execute(
+                    """SELECT 1
+                  FROM whatsapp_jobs WHERE thread=%s AND state IN ('submitting','unknown')""",
+                    (row["id"],),
+                ).fetchone()
+            ):
+                raise HTTPException(409, "Concilie e revise a conversa antes de devolver à Lívia.")
+            v.db.execute(
+                """UPDATE whatsapp_threads SET mode='auto',reason=NULL,pending=NULL,
+                     revision=revision+1,updated_at=now() WHERE id=%s""",
+                (row["id"],),
+            )
+            v.db.execute(
+                """UPDATE whatsapp_reviews SET closed_at=now(),closed_by=%s
+                       WHERE thread=%s AND closed_at IS NULL""",
+                (v.company.actor, row["id"]),
+            )
+        else:
+            intervene(v.db, row["id"], "operator")
+        return {"id": row["id"], "revision": row["revision"] + 1}
+
+    return v.once("inbox.resume" if form.resume else "inbox.take", form, apply)
+
+
+def install(app, directory, token):
+    @app.get("/api/inbox")
+    def listing(req: Request):
+        with open_view(directory, token(req), "inbox") as v, v.db.cursor(row_factory=dict_row) as c:
+            return c.execute("""SELECT t.id,t.mode,t.reason,t.revision,t.updated_at,
+                coalesce(nullif(a.body->>'name',''),nullif(p.name,''),t.peer) AS name,
+                (SELECT left(e.body,150) FROM whatsapp_entries e WHERE e.thread=t.id
+                       ORDER BY e.id DESC LIMIT 1) AS preview
+                FROM whatsapp_threads t LEFT JOIN crm_contacts p ON p.conversation=t.id
+                LEFT JOIN agenda_records a ON a.kind='customers' AND a.body->>'conversation'=t.id
+                ORDER BY t.updated_at DESC LIMIT 200""").fetchall()
+
+    @app.get("/api/inbox/{identity}")
+    def messages(req: Request, identity: Key):
+        with (
+            open_view(directory, token(req), "inbox", write=True) as v,
+            v.db.cursor(row_factory=dict_row) as c,
+        ):
+            data = thread(v.db, identity)
+            if not data:
+                raise HTTPException(404, "Conversa não encontrada.")
+            rows = c.execute(
+                """SELECT id,actor,body,happened_at,state FROM whatsapp_entries
+                    WHERE thread=%s ORDER BY id DESC LIMIT 100""",
+                (identity,),
+            ).fetchall()
+            v.record("inbox.read", identity)
+            return dict(
+                id=identity,
+                mode=data["mode"],
+                reason=data["reason"],
+                peer=data["peer"],
+                revision=data["revision"],
+                messages=list(reversed(rows)),
+            )
+
+    @app.post("/api/inbox/control")
+    def control(req: Request, form: Takeover):
+        with open_view(directory, token(req), "inbox", write=True) as v:
+            return takeover(v, form)

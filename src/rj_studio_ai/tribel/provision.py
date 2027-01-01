@@ -88,7 +88,8 @@ def prepare(store, key, email=None, *, initial=False):
             db.execute(
                 sql.SQL(
                     "REVOKE UPDATE, DELETE ON platform_receipts, reconciliations, "
-                    "commercial_history, model_reservations, model_results, model_adjustments "
+                    "commercial_history, model_reservations, model_results, model_adjustments, "
+                    "channel_audit "
                     "FROM {}"
                 ).format(role)
             )
@@ -97,7 +98,8 @@ def prepare(store, key, email=None, *, initial=False):
             db.execute(
                 sql.SQL(
                     "REVOKE UPDATE, DELETE ON case_proposals, case_decisions, "
-                    "operation_receipts FROM {}"
+                    "operation_receipts, whatsapp_events, whatsapp_receipts, "
+                    "whatsapp_aliases FROM {}"
                 ).format(role)
             )
 

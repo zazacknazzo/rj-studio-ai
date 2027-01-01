@@ -51,6 +51,10 @@ class SMTP(Form):
 
 
 class Settings(Form):
+    hook_origin: str | None = Field(
+        default=None, max_length=255, pattern=r"^https://[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$"
+    )
+    verify_accounts: bool = False
     origin: str
     admin: Email
     admin_key: SecretStr
@@ -65,6 +69,10 @@ class Settings(Form):
     @model_validator(mode="after")
     def check(self):
         validate_origin(self.origin)
+        if self.hook_origin and self.hook_origin == self.origin:
+            raise ValueError("Separe o endereço de webhook do aplicativo.")
+        if self.verify_accounts and not self.hook_origin:
+            raise ValueError("Configure o endereço de webhook.")
         Mail(email=self.admin)
         if not re.fullmatch(r"[a-zA-Z0-9_-]{43}", self.admin_key.get_secret_value()):
             raise ValueError("Chave da administração incompleta.")

@@ -133,11 +133,13 @@ class Model:
 
 
 @pytest.fixture
-def continuous(tmp_path, monkeypatch):
+def continuous(tmp_path, monkeypatch, request):
     model, witness = Model(), Witness()
     monkeypatch.setattr("rj_studio_ai.waha_live.generator_from_settings", lambda _: model)
     now = datetime.now(UTC)
-    clock = {"at": int(now.timestamp() * 1000)}
+    # Only the explicit year-boundary scenarios use a historical budget clock.
+    budget_start = getattr(request, "param", now)
+    clock = {"at": int(budget_start.timestamp() * 1000)}
     settings, app, _, api = composition(
         tmp_path,
         production_generator=True,
@@ -248,6 +250,12 @@ def test_witness_denial_keeps_local_reservation_without_paid_request(continuous)
     assert app.state.journal.monthly_budget_status()["reserved_microbrl"] > 0
 
 
+december = pytest.mark.parametrize(
+    "continuous", [datetime(2026, 12, 30, 15, tzinfo=UTC)], indirect=True, ids=["December"]
+)
+
+
+@december
 def test_month_boundary_clock_rollback_expiry_and_emergency(continuous):
     _, app, _, _, _, clock = continuous
     assert configure(app).status_code == 200
@@ -380,6 +388,7 @@ def test_verified_previous_provider_carry_is_preserved_on_reconfiguration(contin
     assert app.state.journal.persistent_policy["prior_reservations"] == prior
 
 
+@december
 def test_remote_approval_survives_partial_local_write_and_calendar_boundary(
     continuous, monkeypatch
 ):
@@ -409,6 +418,7 @@ def test_remote_approval_survives_partial_local_write_and_calendar_boundary(
     assert journal.paused and not model.calls
 
 
+@december
 def test_unknown_usage_or_unverified_time_cannot_be_cleared_by_new_month(continuous):
     _, app, _, _, _, clock = continuous
     configure(app)

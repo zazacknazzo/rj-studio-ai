@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from rj_studio_ai.livia_pg.google_login import Credential
 from rj_studio_ai.livia_pg.identity import Mail
 
-from . import cases, observe, platform, workspace
+from . import cases, channels, inbox, observe, platform, workspace
 from .auth import Login
 from .contracts import Access, PlatformKey, Select, Signup, Verify, deny
 from .directory import Directory
@@ -126,7 +126,7 @@ class BrowserPolicy:
             raise RuntimeError("Interrupção após os cabeçalhos.") from None
 
 
-def create_app(store, settings, *, deliver=None, keys=None):
+def create_app(store, settings, *, deliver=None, keys=None, provider=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
     app.add_middleware(BrowserPolicy, origin=settings.origin)
     login = Login(store, settings, deliver=deliver, keys=keys)
@@ -224,4 +224,6 @@ def create_app(store, settings, *, deliver=None, keys=None):
     cases.install(app, directory, token)
     platform.install(app, directory, token)
     observe.install(app, directory, token)
+    channels.install(app, directory, token, provider)
+    inbox.install(app, directory, token)
     return app

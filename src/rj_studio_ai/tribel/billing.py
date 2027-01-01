@@ -142,6 +142,11 @@ def subscribe(db, actor, form):
         row["state"] = "suspended"
         # A resume must not resurrect any token or channel approval.
         db.execute("UPDATE memberships SET revision=revision+1 WHERE tenant=%s", (form.company,))
+        db.execute(
+            """UPDATE channels SET state='paused',revision=revision+1,wake_at=NULL
+             WHERE tenant=%s AND state IN ('requested','active')""",
+            (form.company,),
+        )
     elif form.action == "resume" and row["state"] == "suspended":
         row["state"] = "trial" if row["plan"] == "sandbox" else "active"
         if row["state"] == "active":

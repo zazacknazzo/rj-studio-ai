@@ -74,6 +74,7 @@ class Web:
         self.store = store
         self.codes = {}
         self.keys = options.pop("keys", None)
+        provider = options.pop("provider", None)
         self.settings = Settings(
             **(
                 dict(
@@ -82,7 +83,9 @@ class Web:
                 | options
             )
         )
-        self.app = create_app(store, self.settings, deliver=self.codes.__setitem__, keys=self.keys)
+        self.app = create_app(
+            store, self.settings, deliver=self.codes.__setitem__, keys=self.keys, provider=provider
+        )
         self.client = TestClient(self.app, base_url=WEB, headers={"Origin": WEB})
 
     def request(self, path, token=None, body=None, status=200):
@@ -313,3 +316,142 @@ def authority(instance):
             except subprocess.TimeoutExpired:
                 process.kill()
                 raise
+
+
+class Line:
+    def __init__(self, store, **options):
+        import httpx
+        from fastapi.testclient import TestClient
+
+        from rj_studio_ai.tribel.ingress import create_hooks
+
+        self.host = "https://hooks.tribel.test"
+        self.sent = []
+        self.behavior = "sent"
+        self.web = Web(
+            store,
+            verify_accounts=True,
+            hook_origin=self.host,
+            provider=httpx.Client(transport=httpx.MockTransport(self.exchange)),
+            **options,
+        )
+        self.hooks = TestClient(create_hooks(store, self.web.settings), base_url=self.host)
+        self.users = {}
+        self.keys = {}
+        self.lines = {}
+        self.store = store
+        self.last = None
+
+    def exchange(self, request):
+        import json
+
+        import httpx
+
+        assert request.url.host == "api.ycloud.com"
+        key = request.headers["X-API-Key"]
+        data = next((t for t in self.keys.values() if t["api"] == key), None)
+        if not data:
+            return httpx.Response(403)
+        if request.method == "GET":
+            assert request.url.path == "/v2/whatsapp/phoneNumbers"
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        dict(
+                            phoneNumber=data["number"],
+                            wabaId=data["waba"],
+                            status="CONNECTED",
+                            isOnBizApp=True,
+                        )
+                    ]
+                },
+            )
+        assert request.method == "POST" and request.url.path == "/v2/whatsapp/messages/sendDirectly"
+        raw = json.loads(request.content)
+        assert raw["from"] == data["number"]
+        self.sent.append(raw)
+        if self.behavior == "timeout":
+            raise httpx.ReadTimeout("unknown")
+        if self.behavior == "rejected":
+            return httpx.Response(422)
+        self.last = uuid4().hex
+        return httpx.Response(
+            200, json=raw | dict(id=self.last, wabaId=data["waba"], status=self.behavior)
+        )
+
+    def setup(self, idx=1, vertical="beleza", confirm=True):
+        import secrets
+
+        tenant, user = self.web.signup(f"equipe{idx}@loja.test", f"Loja {idx}", vertical)
+        self.users[tenant] = user
+        details = self.keys[tenant] = dict(
+            number="+1555000100" + str(idx),
+            verifier="+1555000200" + str(idx),
+            waba="12000" + str(idx),
+            api=secrets.token_hex(20),
+            secret=secrets.token_hex(20),
+        )
+        line = self.lines[tenant] = self.web.request("channel/register", user, details)
+        if confirm:
+            self.emit(tenant, text=line["challenge"], peer=details["verifier"])
+            assert self.web.request("channel", user)["state"] == "verified"
+        return tenant, user
+
+    def emit(
+        self,
+        company,
+        text="Olá",
+        peer="+15550003001",
+        kind="inbound_message.received",
+        event=None,
+        identity=None,
+        wamid=None,
+        route=None,
+        secret=None,
+        when=None,
+        changes=None,
+        status=204,
+    ):
+        import hmac
+        import json
+        import time
+        from datetime import UTC, datetime
+
+        cfg = self.keys[company]
+        stamp = str(int(time.time()))
+        now = datetime.now(UTC).isoformat()
+        route = route or self.lines[company]["url"]
+        inbound = kind == "inbound_message.received"
+        row = dict(
+            id=identity or uuid4().hex,
+            wabaId=cfg["waba"],
+            wamid=wamid or uuid4().hex,
+            to=cfg["number"] if inbound else peer,
+            type="text",
+            sendTime=when or now,
+            text={"body": text},
+        )
+        row["from"] = peer if inbound else cfg["number"]
+        data = dict(id=event or uuid4().hex, createTime=now, type="whatsapp." + kind)
+        data["whatsappInboundMessage" if inbound else "whatsappMessage"] = row | (changes or {})
+        raw = json.dumps(data).encode()
+        signature = hmac.digest(
+            (secret or cfg["secret"]).encode(), stamp.encode() + b"." + raw, "sha256"
+        )
+        response = self.hooks.post(
+            route,
+            content=raw,
+            headers={
+                "content-type": "application/json",
+                "ycloud-signature": f"t={stamp},s={signature.hex()}",
+            },
+        )
+        assert response.status_code == status, (response.status_code, response.text[:100])
+        return row["id"]
+
+
+@pytest.fixture(name="line")
+def line_fixture(tmp_path):
+    with platform(tmp_path) as storage:
+        yield Line(storage)

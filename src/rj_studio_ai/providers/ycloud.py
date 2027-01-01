@@ -48,6 +48,10 @@ def timestamp(value):
     return result.astimezone(UTC)
 
 
+class UnsupportedInbound(InboundMessageReceived):
+    """The business receives a handoff marker, never a provider-supplied media link."""
+
+
 class YCloudAdapter(InboundWebhookAdapter):
     name = "ycloud"
 
@@ -62,10 +66,14 @@ class YCloudAdapter(InboundWebhookAdapter):
         customer_allowed=None,
         audio_enabled=None,
         direct_only=False,
+        created_events=False,
+        handoff_media=False,
     ):
         self._secret, self.sender, self.waba_id, self.clock = secret, phone(sender), waba_id, clock
         self.participants = frozenset(phone(p) for p in participants)
         self.direct_only = direct_only
+        self.created_events = created_events
+        self.handoff_media = handoff_media
         self.customer_allowed = customer_allowed or (lambda customer: customer in self.participants)
         self.audio_enabled = audio_enabled or (lambda: False)
         if not secret or not waba_id or not self.participants or sender in self.participants:
@@ -108,6 +116,8 @@ class YCloudAdapter(InboundWebhookAdapter):
                 raise ValueError()
             occurred = timestamp(raw["createTime"])
             kind = raw["type"]
+            if self.created_events and kind == "whatsapp.smb.message.created":
+                kind = "whatsapp.smb.message.echoes"
             empty = ProviderWebhookEventBatch(())
             if kind not in {
                 "whatsapp.inbound_message.received",
@@ -157,7 +167,8 @@ class YCloudAdapter(InboundWebhookAdapter):
                 if not 0 <= self.clock() - sent.timestamp() <= 86400:
                     return empty
                 audio = item.get("type") == "audio" and self.audio_enabled()
-                if item.get("type") != "text" and not audio:
+                unsupported = item.get("type") != "text" and not audio
+                if unsupported and not self.handoff_media:
                     return empty
                 attachment = None
                 if audio:
@@ -166,12 +177,16 @@ class YCloudAdapter(InboundWebhookAdapter):
                     if any(not isinstance(v, str) or not 1 <= len(v) <= 8192 for v in values):
                         raise ValueError()
                     attachment = AudioAttachment(*values)
-                body = "[Mensagem de áudio]" if audio else item["text"]["body"]
+                if unsupported:
+                    body = "[Confira a mensagem no WhatsApp Business]"
+                else:
+                    body = "[Mensagem de áudio]" if audio else item["text"]["body"]
                 if not isinstance(body, str) or not body.strip() or len(body) > 16000:
                     raise ValueError()
                 body.encode("utf-8")
                 # wamid is stable even if provider emits another envelope/message ID.
-                event = (InboundAudioReceived if audio else InboundMessageReceived)(
+                model = InboundAudioReceived if audio else InboundMessageReceived
+                event = (UnsupportedInbound if unsupported else model)(
                     "ycloud",
                     item.get("wamid") or identity,
                     customer,
