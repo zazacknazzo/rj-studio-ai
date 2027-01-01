@@ -67,6 +67,8 @@ def test_schedule_only_even_with_imported_reception_access(web):
         )
     desk = web.enter(web.login(email), tenant)
     data = web.request("agenda", desk)
+    assert "businessHours" not in data
+    assert details["businessHours"] == web.request("business", owner)["details"]["hours"]
     assert data["scheduleOnly"] and not data["reception"] and not data["manager"]
     assert data["customers"][0]["phone"] == "•••• 0000"
     assert not data["visits"][0]["history"] and "Nota reservada" not in str(data)

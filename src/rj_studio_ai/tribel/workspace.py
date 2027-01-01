@@ -22,6 +22,13 @@ def calendar_fields(view, result):
             result.update(manager=False, reception=False)
             for staff in result["staff"]:
                 staff.update(write=False, block=False, fit=False)
+        elif result.get("manager") and view.company.role != "agenda":
+            result["businessHours"] = (
+                view.db.execute(
+                    "SELECT details->>'hours' FROM company_settings WHERE singleton"
+                ).fetchone()[0]
+                or ""
+            )
         if "inbox" not in view.company.modules:
             for customer in result.get("customers", ()):
                 customer.pop("conversation", None)
@@ -48,9 +55,10 @@ def calendar_response(req, v, store, edition):
     """A conditional read always enters the same authorized company snapshot as a full GET."""
     m = v.company
     separate = req.headers.getlist("x-tribel-clock") == ["header"]
-    owner, zone, revision, pairs, grant = v.db.execute(
+    owner, zone, revision, pairs, grant, settings_revision = v.db.execute(
         """SELECT manager,zone,revision,pairs_version,
-            (SELECT body FROM agenda_records WHERE kind='grants' AND id=%s)
+            (SELECT body FROM agenda_records WHERE kind='grants' AND id=%s),
+            (SELECT revision FROM company_settings WHERE singleton)
             FROM agenda_control WHERE singleton=1""",
         (m.email,),
     ).fetchone()
@@ -75,6 +83,7 @@ def calendar_response(req, v, store, edition):
         revision,
         pairs,
         v.desk.profile.version,
+        settings_revision if m.role != "agenda" and not m.preview else None,
     ]
 
     def headers(day, minute):

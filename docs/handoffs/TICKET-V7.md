@@ -1880,3 +1880,18 @@ Próximos comandos na branch exclusiva para conferir a candidata no Linux
 `gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao`.
 Confrontar os dois SHA e conferir todos os trabalhos. A implantação
 continua condicionada aos critérios de campo da especificação V7.
+
+## CP48 · Conferência de expediente na configuração da equipe
+
+Em homologação fictícia, o perfil da empresa e o horário sugerido da
+profissional podiam divergir. A ficha de gestão mostra o horário divulgado
+como referência, sem converter texto livre em disponibilidade. O validador
+da grade da gestão acompanha a revisão das configurações. O perfil somente
+Agenda não recebe o campo. No laboratório, 53 testes de workspace, jornada,
+avisos, comercial e armazenamento passaram, assim como três de ETag.
+Houve um timeout de WebKit ao adiar pendência na rodada anterior. Na repetição
+dos módulos de atendimento e configuração passaram os 35 casos.
+Próximo comando em cópia descartável preparada com PostgreSQL, Playwright
+e Worker locais, incluindo as telas da revisão visual ainda pendente
+`python -m pytest -ra tests/test_tribel_surface.py tests/test_tribel_journey.py`.
+Sem ações de produção.

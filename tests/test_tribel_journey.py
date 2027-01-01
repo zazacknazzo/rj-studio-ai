@@ -51,6 +51,7 @@ def configure(b):
     b.navigate("agenda")
     p.locator("#ag-team").click()
     p.locator('[data-at="new"]').click()
+    b.expect(p.locator("#at-edit")).to_contain_text("Todos os dias, das 8h às 19h.")
     p.locator("#at-edit [name=person]").fill("Laura")
     p.locator("#at-edit [name=specialty]").fill("Cabeleireira")
     p.locator('#at-edit input[name=weekday][value="7"]').check()

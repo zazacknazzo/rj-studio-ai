@@ -366,6 +366,8 @@ function professional(ctx, person = {}) {
     <label>Especialidade<input name="specialty" maxlength="80" placeholder="Ex. Cabeleireira" value="${safe(person.title)}"></label>
     <div class="at-group">
       <h3>Expediente</h3>
+      ${data.businessHours ? `<small>Horário informado aos clientes<br><strong>${safe(data.businessHours)}</strong></small>
+      <small>Confira os dias e horários abaixo. Eles definem quando esta profissional pode receber reservas.</small>` : ""}
       <div class="at-days">${["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
         .map(
           (d, i) =>
