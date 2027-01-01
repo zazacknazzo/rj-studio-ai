@@ -107,26 +107,24 @@ def verify_delivery(store, runtime, form, client):
             and result["externalId"] == form.id
             and result["id"] == form.external
             and result["text"]["body"] == row["body"]
-            and result["status"] in {"accepted", "sent", "delivered", "read"}
+            and result["status"] in {"accepted", "sent", "delivered", "read", "failed"}
         )
+        return result["status"]
     except Exception:
         raise ValueError("A entrega indicada não confere com o registro local.") from None
 
 
-def apply(store, runtime, form, *, client=None):
-    """Import signed evidence. Repeat to repair an interrupted control commit."""
-    require(
-        type(runtime) is authority.Runtime
-        and form.installation == runtime.instance == store.instance
-    )
-    state = runtime.command(form.tenant, "inspect", **form.target)
-    require(state["decision"] == dict(proof=form.proof, amount=form.cost))
-    if form.outcome == "accepted":
-        verify_delivery(store, runtime, form, client)
-    with store.control() as db:
+def write_local(store, form, state, *, trial=False):
+    """Check both databases before signing. Replay the verified command after remote commit."""
+    with store.control() as db, db.transaction(force_rollback=trial):
         row = channels.current(db, form.tenant, editing=True)
         require(row and row["state"] == "paused")
-        with store.company(form.tenant, write=True) as company:
+        with (
+            store.company(form.tenant, write=True) as company,
+            company.transaction(force_rollback=trial),
+        ):
+            # The file fence held by dispatch and recovery excludes any live submission.
+            inbox.hold_queue(company, row, "effect.unknown", recover=True)
             item = local(company, form)
             require(
                 row["id"] == item["channel"]
@@ -136,20 +134,38 @@ def apply(store, runtime, form, *, client=None):
                 "SELECT proof FROM whatsapp_resolutions WHERE attempt=%s", (form.id,)
             ).fetchone()
             require(not prior or prior[0] == form.proof)
+            require(prior or item["settled_at"] is None)
+            require(state["claim"] or form.outcome == "not_started")
             if form.kind == "model":
                 financial(db, form, item, state)
             elif not prior:
                 delivery(company, form, item)
+                if form.outcome == "accepted":
+                    historic = company.execute(
+                        """SELECT status,at FROM whatsapp_checks
+                       WHERE attempt=%s AND proof=%s ORDER BY id DESC LIMIT 1""",
+                        (form.id, form.proof),
+                    ).fetchone()
+                    require(historic)
+                    if historic[0] != "accepted":
+                        company.execute(
+                            """INSERT INTO whatsapp_receipts(channel,event_key,
+                          delivery,peer,state,at) VALUES(%s,%s,%s,%s,%s,%s)""",
+                            (
+                                row["id"],
+                                "recovery:" + form.proof,
+                                form.external,
+                                item["peer"],
+                                historic[0],
+                                historic[1],
+                            ),
+                        )
+                        inbox.reconcile_receipts(company, row["id"], item["peer"], form.external)
             if not prior:
                 company.execute(
                     """INSERT INTO whatsapp_resolutions(attempt,outcome,proof,charged)
                            VALUES(%s,%s,%s,%s)""",
                     (form.id, form.outcome, form.proof, form.cost),
-                )
-                company.execute(
-                    """UPDATE whatsapp_attempts SET settled_at=clock_timestamp()
-                                WHERE id=%s""",
-                    (form.id,),
                 )
             db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,726))", (form.id,))
             if not db.execute(
@@ -158,10 +174,71 @@ def apply(store, runtime, form, *, client=None):
                 (form.tenant, form.id),
             ).fetchone():
                 event(db, "authority", "authority.resolved", tenant=form.tenant, target=form.id)
+
+
+def validate(store, runtime, form, state, client):
+    if form.outcome == "accepted":
+        status = verify_delivery(store, runtime, form, client)
+        with store.company(form.tenant, write=True) as company:
+            company.execute(
+                """INSERT INTO whatsapp_checks(attempt,proof,status)
+                              VALUES(%s,%s,%s)""",
+                (form.id, form.proof, status),
+            )
+    write_local(store, form, state, trial=True)
+
+
+def inspect(store, runtime, form):
+    require(
+        type(runtime) is authority.Runtime
+        and form.installation == runtime.instance == store.instance
+    )
+    return runtime.command(form.tenant, "inspect", **form.target)
+
+
+def stage(store, runtime, form, *, client=None):
+    """Validate locally first. Correcting a staged report invalidates the old signature."""
+    with store.effect_fence(form.tenant):
+        state = inspect(store, runtime, form)
+        require(not state["decision"])
+        validate(store, runtime, form, state, client)
+        return runtime.command(
+            form.tenant, "stage", **form.target, cost=form.cost, proof=form.proof
+        )
+
+
+def apply(store, runtime, form, *, client=None):
+    """A terminal effect stays findable until both databases have committed."""
+    with store.effect_fence(form.tenant):
+        state = inspect(store, runtime, form)
+        expected = dict(proof=form.proof, amount=form.cost)
+        if state["decision"]:
+            require(state["decision"] == expected)
+        else:
+            require(state["review"] == dict(expected, wire=form.wire, signed=1))
+            validate(store, runtime, form, state, client)
+            require(
+                runtime.command(
+                    form.tenant, "commit", **form.target, cost=form.cost, proof=form.proof
+                )
+                == expected
+            )
+        write_local(store, form, state)
+        with store.company(form.tenant, write=True) as company:
+            require(
+                company.execute(
+                    """UPDATE whatsapp_attempts SET
+                settled_at=coalesce(settled_at,clock_timestamp()) WHERE id=%s AND EXISTS
+                (SELECT FROM whatsapp_resolutions WHERE attempt=%s AND proof=%s)
+                RETURNING id""",
+                    (form.id, form.id, form.proof),
+                ).fetchone()
+            )
             unresolved = company.execute("""SELECT 1 FROM whatsapp_attempts
-                          WHERE settled_at IS NULL LIMIT 1""").fetchone()
+                      WHERE settled_at IS NULL LIMIT 1""").fetchone()
         if not unresolved:
-            observe.signal(db, "effect.unknown", tenant=form.tenant, issue=False)
+            with store.control() as db:
+                observe.signal(db, "effect.unknown", tenant=form.tenant, issue=False)
         return dict(id=form.id, paused=True)
 
 
@@ -178,6 +255,14 @@ def financial(db, form, item, state):
         require(balance["settled"] == form.cost)
         if not balance["adjusted"]:
             require((form.outcome == "not_started") == (balance["outcome"] == "not_started"))
+        return
+    if form.outcome == "not_started":
+        require(balance["outcome"] == "pending")
+        db.execute(
+            """INSERT INTO model_results(id,outcome,elapsed_ms,cost_microbrl)
+                      VALUES(%s,'not_started',0,0)""",
+            (item["hold"],),
+        )
         return
     if balance["outcome"] == "pending":
         db.execute(
@@ -205,7 +290,8 @@ def delivery(db, form, item):
         ),
     )
     db.execute(
-        """UPDATE whatsapp_jobs SET state=%s,finished_at=clock_timestamp()
+        """UPDATE whatsapp_jobs SET state=%s,finished_at=clock_timestamp(),
+             reconciled_delivery=true
               WHERE id=%s""",
         (
             {"accepted": "sent", "not_started": "cancelled"}.get(form.outcome, form.outcome),

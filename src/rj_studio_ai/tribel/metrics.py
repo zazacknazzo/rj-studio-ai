@@ -14,7 +14,7 @@ def service(db):
             SELECT round(extract(epoch FROM (j.finished_at - min(e.seen_at)))*1000)::bigint AS ms
             FROM whatsapp_jobs j JOIN recent e ON e.job=j.id
             WHERE j.source='assistant' AND j.state='sent' AND e.actor='peer'
-                  AND j.finished_at>=e.seen_at
+                  AND NOT j.reconciled_delivery AND j.finished_at>=e.seen_at
             GROUP BY j.id,j.finished_at
           )
           SELECT (SELECT count(*) FROM recent WHERE actor='peer') AS incoming,

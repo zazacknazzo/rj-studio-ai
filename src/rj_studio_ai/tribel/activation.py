@@ -240,8 +240,13 @@ class Run:
                 continue
             with self.store.control() as db:
                 line = channels.current(db, r["tenant"], editing=True)
-                if line and line["state"] == "paused" and line["epoch"] == r["epoch"]:
-                    channels.retain(self.store, db, line)
+                if (
+                    line
+                    and line["state"] == "paused"
+                    and line["epoch"] == r["epoch"]
+                    and not channels.retain(self.store, db, line)
+                ):
+                    continue
                 db.execute(
                     """UPDATE revocations SET handled_at=clock_timestamp()
                           WHERE epoch=%s""",

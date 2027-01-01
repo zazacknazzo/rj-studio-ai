@@ -42,15 +42,17 @@ def test_grant_and_lost_reservation_do_not_repeat():
         assert state["committed"] == 6000 and state["pending"]["id"] == claim.identity
         with pytest.raises(Denied):
             service.consume(grant, claim)
-        lab.operator.command(
-            grant.tenant,
-            "reconcile",
-            id=claim.identity,
-            kind=claim.kind,
-            wire=claim.wire,
-            receipt=token_hex(32),
-            cost=3000,
-        )
+        with pytest.raises(Denied):
+            lab.operator.command(
+                grant.tenant,
+                "reconcile",
+                id=claim.identity,
+                kind=claim.kind,
+                wire=claim.wire,
+                receipt=token_hex(32),
+                cost=3000,
+            )
+        service.settle(grant, claim, token_hex(32), 3000)
         with pytest.raises(Denied):
             service.consume(grant, claim)
         message = replace(claim, kind="send", identity=token_hex(32), cost=0)

@@ -98,7 +98,7 @@ def serve(engine, row):
             return "held"
         if row["inspect"]:
             verify(run, row)
-        result = engine.process(key)
+        result = engine.process(key, epoch=row["epoch"])
         if result != "paused":
             remind(run, row)
         return result

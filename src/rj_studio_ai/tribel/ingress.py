@@ -62,7 +62,7 @@ def eligible(store, row, m, company, boot):
 
 def active_boot(db):
     row = db.execute("""SELECT id FROM dispatch_boot WHERE seen_at>
-             now()-interval '60 seconds' FOR SHARE""").fetchone()
+             now()-interval '60 seconds' FOR KEY SHARE""").fetchone()
     return row["id"] if row else None
 
 

@@ -1,5 +1,6 @@
 """V7 runtime. One short connection per scope, never open all tenant databases."""
 
+import fcntl
 import hashlib
 import hmac
 import os
@@ -111,6 +112,19 @@ class Storage:
         path, _ = self.location(key)
         if not hmac.compare_digest(private(path / "initialized"), self.marker(key)):
             raise ValueError("Outra plataforma, empresa ou revisão.")
+
+    @contextmanager
+    def effect_fence(self, key):
+        """Free of DB connections. Excludes a live effect even after UI pause or timeout."""
+        folder, kind = self.location(key)
+        directory(folder)
+        if kind == CONTROL:
+            refuse()
+        with os.fdopen(
+            os.open(folder / "effect.lock", os.O_NOFOLLOW | os.O_RDWR | os.O_CREAT, 0o600), "r+b"
+        ) as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
 
     @contextmanager
     def _open(self, key, *, write=False):

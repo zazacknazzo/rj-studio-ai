@@ -132,8 +132,10 @@ def scope(run, tenant, task=None, phase="working"):
             yield s
 
 
-def choose(run, tenant):
+def choose(run, tenant, *, epoch=None):
     with scope(run, tenant) as s:
+        if epoch and s.line["epoch"] != epoch:
+            return None
         db = s.db
         stuck = db.execute(
             """SELECT id,state,source FROM whatsapp_jobs WHERE channel=%s

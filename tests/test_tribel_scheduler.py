@@ -156,3 +156,124 @@ def test_private_aggregates_separate_receipts_from_acceptance_and_mark_latency(l
             i["code"] == "queue.delayed" and not i["resolved_at"]
             for i in web("tribel", admin)["incidents"]
         )
+
+
+def test_stale_lease_does_not_cancel_new_request(line):
+    with operating(line) as (key, user, admin, lab, run):
+        line.emit(key)
+        row = scheduler.due(run, [], 1)[0]
+        switch(line, user, "pause")
+        switch(line, user, "request")
+        engine = dispatch.Dispatcher(run, fixture=Model().transport)
+        assert scheduler.serve(engine, row) == "obsolete"
+        assert line.web.request("channel", user)["state"] == "requested"
+        assert not line.sent
+
+
+def test_remote_retirement_remains_due_until_local_queue_held(line):
+    from uuid import uuid4
+
+    with operating(line) as (key, user, admin, lab, run):
+        call = line.web.request
+        line.emit(key)
+        row = call("inbox", user)[0]
+        ref = call(
+            "inbox/control",
+            user,
+            dict(operation=uuid4().hex, thread=row["id"], resume=False, revision=row["revision"]),
+        )
+        call(
+            "inbox/reply",
+            user,
+            dict(
+                operation=uuid4().hex, thread=row["id"], body="Rascunho", revision=ref["revision"]
+            ),
+        )
+        folder, _ = line.store.location(key)
+        marker = folder / "initialized"
+        marker.rename(folder / "offline")
+        try:
+            switch(line, user, "pause")
+            assert run.flush_revocations() == 0
+            assert not lab.runtime.command(key, "status")["active"]
+        finally:
+            (folder / "offline").rename(marker)
+        assert run.flush_revocations() == 1
+        assert not line.sent
+        assert call("inbox/" + row["id"], user)["messages"][-1]["state"] == "held"
+        switch(line, user, "request")
+
+
+def test_heartbeat_and_other_line_during_network_sending(line, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from rj_studio_ai.tribel.delivery import YCloudAPI
+
+    with operating(line) as (one, owner, admin, lab, run):
+        two, other = line.setup(idx=2)
+        subscribe(line.web, admin, two)
+        profile(line.web, other)
+        staff(line.web, other)
+        check_business(line.web, other)
+        switch(line, other)
+        permit(line, two, lab)
+        assert run.activate(two)
+        model = Model()
+        model.say()
+        model.say()
+        engine = dispatch.Dispatcher(run, fixture=model.transport)
+        signal, release = threading.Event(), threading.Event()
+        original = YCloudAPI._exchange
+
+        def block(api, method, *args, **kwargs):
+            if method == "POST" and not signal.is_set():
+                signal.set()
+                assert release.wait(12)
+            return original(api, method, *args, **kwargs)
+
+        monkeypatch.setattr(YCloudAPI, "_exchange", block)
+        for key in [one, two]:
+            line.emit(key)
+            flush(line, key)
+        with ThreadPoolExecutor(2) as pool:
+            first = pool.submit(engine.process, one)
+            try:
+                assert signal.wait(8)
+                pool.submit(run.beat).result(4)
+                assert pool.submit(engine.process, two).result(5) == "accepted"
+                assert not first.done()
+            finally:
+                release.set()
+            assert first.result(5) == "accepted"
+        assert len(line.sent) == 2
+
+
+def test_incident_closed_only_after_subsequent_acceptance(line):
+    from test_tribel_dispatch import incoming
+
+    with operating(line) as (key, user, admin, lab, run):
+        model = Model()
+        engine = dispatch.Dispatcher(run, fixture=model.transport)
+        model.say()
+        line.behavior = "rejected"
+        assert incoming(line, key, engine, "Teste") == "paused"
+
+        def ticket():
+            return next(
+                r
+                for r in line.web.request("tribel", admin)["incidents"]
+                if r["code"] == "delivery.rejected"
+            )
+
+        ref = ticket()["id"]
+        run.flush_revocations()
+        switch(line, user)
+        permit(line, key, lab)
+        assert run.activate(key)
+        assert not ticket()["resolved_at"]
+        line.behavior = "sent"
+        model.say()
+        line.emit(key, peer="+15550003003")
+        flush(line, key)
+        assert engine.process(key) == "accepted"
+        assert ticket()["resolved_at"] and ticket()["id"] == ref

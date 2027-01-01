@@ -46,25 +46,64 @@ class Dispatcher:
             return "draft"
         return delivery.submit(run, task)
 
-    def process(self, key):
+    def process(self, key, *, epoch=None):
         with self.guard:
             if key in self.active:
                 return "busy"
             self.active.add(key)
         task = None
         try:
-            self.run.mirror_stops(key)
-            task = queue.choose(self.run, key)
-            if task is None:
-                return "idle"
-            return self.work(task)
-        except Exception as exc:
-            return self.handle(key, task, exc)
+            with self.run.store.effect_fence(key):
+                try:
+                    if not epoch:
+                        with self.run.store.control() as db:
+                            previous = db.execute(
+                                """SELECT epoch FROM channels WHERE tenant=%s
+                                  AND position=1 AND state='active'""",
+                                (key,),
+                            ).fetchone()
+                        if not previous:
+                            return "idle"
+                        epoch = previous["epoch"]
+                    self.run.mirror_stops(key)
+                    task = queue.choose(self.run, key, epoch=epoch)
+                    if task is None:
+                        return "idle"
+                    result = self.work(task)
+                    if result == "accepted":
+                        self.received(task)
+                    return result
+                except Exception as exc:
+                    return self.handle(key, task, exc, epoch)
+        except BlockingIOError:
+            return "busy"
         finally:
             with self.guard:
                 self.active.remove(key)
 
-    def handle(self, key, task, exc):
+    def received(self, task):
+        # A subsequent successful provider operation is evidence that the condition cleared.
+        cleared = ["delivery.rejected", "delivery.reconcile"]
+        if task.source == "assistant":
+            cleared.extend(
+                [
+                    "model.budget",
+                    "model.used",
+                    "model.not_authorized",
+                    "model.clock",
+                    "model.review",
+                    "model.interrupted",
+                    "model.configuration",
+                ]
+            )
+        with self.run.store.control() as db:
+            db.execute(
+                """UPDATE incidents SET resolved_at=clock_timestamp()
+                        WHERE tenant=%s AND code=ANY(%s) AND resolved_at IS NULL""",
+                (task.tenant, cleared),
+            )
+
+    def handle(self, key, task, exc, epoch=None):
         halt = False
         if isinstance(exc, (costs.Closed, authority.Unavailable)):
             code = "authority.unavailable" if isinstance(exc, authority.Unavailable) else str(exc)
@@ -92,6 +131,10 @@ class Dispatcher:
         if halt or code in {"model.review", "job.review", "model.interrupted"}:
             with self.run.store.control() as db:
                 if halt:
-                    activation.pause(db, key, code, task.epoch if task else None)
+                    if not (task or epoch):
+                        raise exc
+                    done = activation.pause(db, key, code, task.epoch if task else epoch)
+                    if not done and not task and epoch:
+                        return "obsolete"
                 observe.signal(db, code, tenant=key, level="critical" if halt else "warning")
         return "paused" if halt else "review"

@@ -102,12 +102,19 @@ bloqueado. A devolução da conversa começa sem o histórico anterior na IA.
    referência externa. Não trate falta de recibo como rejeição. Quando houver
    mutação na Agenda ou em pedidos, consulte o resultado existente antes de
    falar com a pessoa. Nenhuma conciliação volta a aplicar a mutação.
-4. A pessoa responsável confere o resumo antes de assinar. A decisão no Worker
-   é imutável. Registre o SHA-256 da evidência privada, sem o material original.
-   Em `recovery.apply` a aceitação também exige consulta que comprove a mesma
-   mensagem, conta, número de origem, destinatário, texto e referência.
-   Repita a aplicação da mesma decisão se a comunicação cair entre os bancos.
-5. Confira a ausência de tentativas abertas, o total local e remoto, a ficha,
+4. Registre o SHA-256 da evidência privada, sem o material original. Prepare
+   com `recovery.stage`. O ensaio exige exclusão da execução já iniciada,
+   canal pausado e prova compatível nos dois bancos. Na aceitação, confira
+   a consulta da mesma mensagem, conta, origem, destinatário e referência.
+   O operador confere o resumo e assina com `recovery.sign` em outra estação.
+   Ainda é possível corrigir antes de aplicar. Uma nova proposta invalida
+   a assinatura da anterior e preserva a trilha de revisão.
+5. Aplique com `recovery.apply`. Só depois da segunda conferência o Worker
+   baixa a reserva de forma definitiva. Se a comunicação cair, repita a aplicação
+   da mesma decisão. A tentativa local só é encerrada após os dois bancos
+   confirmarem suas transações. Falha de entrega posterior à aceitação fica
+   separada. A hora da conciliação fica fora da amostra de latência.
+6. Confira a ausência de tentativas abertas, o total local e remoto, a ficha,
    a grade ou o pedido e o histórico da conversa. A equipe deve resolver os
    conflitos e revisar o contexto antes da devolução. Nova autorização exige
    solicitação do titular e aprovação separada do operador. Um novo texto

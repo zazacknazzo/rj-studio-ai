@@ -99,7 +99,7 @@ def prepare(store, key, email=None, *, initial=False):
                 sql.SQL(
                     "REVOKE UPDATE, DELETE ON case_proposals, case_decisions, "
                     "operation_receipts, whatsapp_events, whatsapp_receipts, "
-                    "whatsapp_aliases, whatsapp_resolutions FROM {}"
+                    "whatsapp_aliases, whatsapp_resolutions, whatsapp_checks FROM {}"
                 ).format(role)
             )
 

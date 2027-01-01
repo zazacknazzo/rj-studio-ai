@@ -202,8 +202,10 @@ def retain(store, db, line):
     try:
         with store.company(line["tenant"], write=True) as company:
             inbox.hold_queue(company, line, "channel.closed")
+        return True
     except Exception:
         observe.signal(db, "database.unavailable", tenant=line["tenant"])
+        return False
 
 
 def operate(directory, token, form):
@@ -213,6 +215,15 @@ def operate(directory, token, form):
         line = current(db, m.tenant, editing=True)
         if not line or line["revision"] != form.revision:
             stale()
+        if (
+            form.action != "pause"
+            and db.execute(
+                """SELECT 1 FROM model_costs WHERE tenant=%s AND
+               channel=%s AND settled IS NULL LIMIT 1""",
+                (m.tenant, line["id"]),
+            ).fetchone()
+        ):
+            raise HTTPException(409, "Confira o consumo pendente do canal.")
         if form.action == "pause":
             if line["state"] not in ("active", "requested"):
                 stale()
@@ -239,7 +250,7 @@ def operate(directory, token, form):
             ):
                 raise HTTPException(409, "Confira a assinatura, o limite e a verificação da linha.")
             runner = db.execute("""SELECT id FROM dispatch_boot WHERE
-                  seen_at>now()-interval '60 seconds' FOR SHARE""").fetchone()
+                  seen_at>now()-interval '60 seconds' FOR KEY SHARE""").fetchone()
             if not runner:
                 raise HTTPException(409, "O serviço de atendimento ainda não está pronto.")
             with store.company(m.tenant) as company:

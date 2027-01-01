@@ -536,3 +536,26 @@ este checkpoint. Próximo passo em laboratório com PostgreSQL descartável e
 navegadores, `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 LIVIA_COMPOSE=0 python -m
 pytest -q tests/test_tribel_surface.py` depois de integrar os arquivos
 públicos e autenticação.
+
+## CP17b · correção da revisão de recuperação sobre 289779d
+
+Conferidos os cenários complementares do parecer estático. Antes de resolver,
+o servidor ensaia a decisão nos dois bancos sob exclusão da empresa e exige
+a pausa do canal. O operador assina a mesma referência no Worker. Uma mudança
+prévia à aplicação invalida a aprovação e preserva o histórico. Não existe mais
+a baixa direta do operador em canal ativo. Uma queda entre bancos conserva a
+pendência até o fim da aplicação repetível. A consulta diferencia aceitação,
+falha e leitura e não usa a hora da conciliação como latência normal.
+
+A época acompanha a varredura mesmo sem tarefa adquirida. O pulso pode atualizar
+a hora sem mudar a chave bloqueada pelo envio. O espelhamento da revogação
+também exige a retenção local, inclusive após perda temporária de acesso ao banco.
+Uma nova aceitação válida encerra os alertas correspondentes sem apagar histórico.
+No laboratório, 43 testes do Worker passaram. A primeira prova de transporte
+lento usava o método de leitura em vez do envio protegido. Corrigido o ponto
+da simulação, passaram os 23 testes focados de autoridade, retomada e distribuição.
+A suíte completa na cópia anterior à correção da simulação passou em 120
+casos e falhou apenas nesse teste. Repetição integral iniciada. Após o envio,
+conferir `git status -sb && git rev-parse HEAD '@{u}'` e prosseguir com o
+cliente instalável ainda separado, incluindo o arquivo surface.py. Operação
+real e migração do piloto continuam fora desta liberação.
