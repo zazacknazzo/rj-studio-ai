@@ -1008,3 +1008,17 @@ parecer. Sem ativação de serviços no piloto.
 - Próximo passo `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.
   Pendente a recuperação no Linux e revisão final. Ensaio de carga simultânea
   em andamento separado. O piloto e sua configuração permanecem intactos.
+
+## CP28 · Operação concorrente em cem empresas
+
+- [Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53108653381)
+  passou nas duas trilhas em d59f4bc. Cópia e restauração da nova plataforma
+  em PostgreSQL desconectado, por socket, com um cadastro sintético.
+- Três execuções do [ensaio](../decisions/0066-capacidade-de-atendimento.md)
+  com monitor, provisionador e cópia local concorrentes concluíram 300
+  jornadas. A 2 entradas/s com dois atrasos de 1,5 s, P95 até aceite de
+  5,50 s. Com 10 entradas/s, 32,47 s. O limite de desempenho não vale para
+  sobrecarga. Não extrapolar para a VPS, modelos ou cofre real.
+- Migração separada em preparação. Próximo comando
+  `python3 -I checks/livia/package_v7.py` e validação Linux do leitor
+  em quarentena. Produção e ativação permanecem fora do ensaio.

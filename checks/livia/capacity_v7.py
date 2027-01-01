@@ -7,7 +7,8 @@ import secrets
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
+from threading import Event
 from uuid import uuid4
 
 import httpx
@@ -30,7 +31,16 @@ from tribel_lab import (
 )
 
 from rj_studio_ai.livia_pg import cluster
-from rj_studio_ai.tribel import activation, archive, archive_data, dispatch, observe, scheduler
+from rj_studio_ai.tribel import (
+    activation,
+    archive,
+    archive_data,
+    dispatch,
+    observe,
+    runtime,
+    scheduler,
+    supervisor,
+)
 from rj_studio_ai.tribel.ingress import create_hooks
 from rj_studio_ai.tribel.storage import Storage
 from rj_studio_ai.tribel.vault import Vault
@@ -238,7 +248,100 @@ def work(line, seats, run, workers):
     )
 
 
-def custody(tmp_path, store):
+@contextmanager
+def background(root, folder, report):
+    """Overlap real edge checks and a local capture with the admission/dispatch load."""
+    if os.getenv("TRIBEL_LAB_BACKGROUND") != "1":
+        yield
+        return
+    from test_tribel_runtime import launched
+    from tribel_lab import ADMIN, CLIENT
+
+    settings = folder / "edge.json"
+    hooks = folder / "hooks.json"
+    feed = folder / "feed"
+    feed.mkdir(mode=0o700)
+    archive_data.durable(
+        settings,
+        json.dumps(
+            dict(
+                origin=WEB,
+                admin=ADMIN,
+                admin_key=secrets.token_urlsafe(32),
+                google_client_id=CLIENT,
+            )
+        ).encode(),
+    )
+    archive_data.durable(hooks, json.dumps(dict(hook_origin="https://hooks.tribel.test")).encode())
+    monitor = Storage(root, slots=4)
+    registrar = Storage(root, slots=4)
+    saved = Storage(root, slots=4)
+    stop = Event()
+    samples = []
+    reserved = []
+    sub = folder / "overlap"
+    sub.mkdir(mode=0o700)
+
+    def sensors(app, channel):
+        with runtime.single(root), runtime.single(feed), monitor.reuse():
+            while not stop.is_set():
+                start = time.monotonic()
+                pulse = supervisor.cycle(monitor, app.sockets, channel.sockets, None)
+                supervisor.signals.publish(feed, "pulse.json", pulse)
+                samples.append(time.monotonic() - start)
+                stop.wait(max(2, supervisor.WINDOW - samples[-1]))
+
+    def recorder(observer):
+        with observer.control(snapshot=True) as db:
+            result = db.execute("""SELECT count(*) FILTER(WHERE backend_type='client backend'
+                       OR (backend_type IS NULL AND usesysid IS NOT NULL)) AS n
+                 FROM pg_stat_activity""").fetchone()
+        return result["n"]
+
+    def connections():
+        observer = Storage(root, slots=1)
+        with observer.reuse():
+            while not stop.is_set():
+                reserved.append(recorder(observer))
+                stop.wait(0.5)
+
+    def snapshot():
+        return custody(sub, saved, copies=1)
+
+    with (
+        launched(monitor, "web", settings) as app,
+        launched(monitor, "hooks", hooks) as channel,
+        ThreadPoolExecutor(4) as tasks,
+    ):
+        runtime.prepare(registrar, stop, once=True)
+        watch = tasks.submit(sensors, app, channel)
+        counter = tasks.submit(connections)
+        copy = tasks.submit(snapshot)
+        provision = tasks.submit(runtime.prepare, registrar, stop)
+        try:
+            yield
+        finally:
+            stop.set()
+        watch.result()
+        counter.result()
+        proof = copy.result()
+        assert provision.result()["completed"] == 0
+    assert samples and reserved and len(proof) == 1
+    with monitor.control(snapshot=True) as db:
+        assert not db.execute(
+            "SELECT 1 FROM observed_minutes WHERE NOT web OR NOT hooks"
+        ).fetchone()
+        assert db.execute("SELECT 1 FROM observed_minutes").fetchone()
+    report["overlap"] = dict(
+        monitor_ms=distribution(samples),
+        connection_samples=len(reserved),
+        peak_sessions=max(reserved),
+        snapshot=proof[0],
+    )
+    assert proof[0]["companies"] == report["companies"] and max(samples) < supervisor.WINDOW
+
+
+def custody(tmp_path, store, *, copies=2):
     spool = tmp_path / "spool"
     spool.mkdir(mode=0o700)
     phrase = tmp_path / "pass"
@@ -246,7 +349,7 @@ def custody(tmp_path, store):
     vault = Vault(repository=str(tmp_path / "repo"), password_file=str(phrase))
     vault._run("init", cwd=tmp_path)
     reports = []
-    for _ in range(2):
+    for _ in range(copies):
         capture = archive.backup(store, vault, spool)
         reports.append({k: capture[k] for k in ("companies", "seconds", "bytes", "added_bytes")})
     return reports
@@ -287,7 +390,8 @@ def test_hundred_isolated(tmp_path):
                         for kind, ledger in stack.enter_context(service_store.reuse()).items():
                             ledgers[name + "-" + kind] = ledger
                 result["setup_commands"] = service.count
-                result.update(work(line, seats, run, workers))
+                with background(store.root, tmp_path.resolve(), result):
+                    result.update(work(line, seats, run, workers))
                 result["connections"] = {
                     k: dict(created=v.created, reused=v.reused, peak=v.peak)
                     for k, v in ledgers.items()

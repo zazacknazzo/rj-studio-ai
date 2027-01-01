@@ -124,3 +124,36 @@ as 100 jornadas terminaram em 54,91 s. Pico de três entradas em um segundo,
 Cem reservas e cem aceites, sem pendências financeiras ou de envio. Houve
 duas cópias lógicas locais em 9,25 e 8,44 s. Os alertas externos continuaram
 abertos. Mesma limitação quanto a modelos reais, rede e recursos da VPS.
+
+## Operação simultânea e excesso de demanda
+
+Repetição de 01/01 em três instalações descartáveis de cem empresas.
+Oito atendimentos simultâneos e oito clientes de teste. Somar à carga
+o monitor com servidores web e de webhook em processos separados, a
+preparação em espera e uma captura com Restic local. Ativar no ensaio com
+`TRIBEL_LAB_BACKGROUND=1 TRIBEL_LAB_WORKERS=8 LIVIA_RESTORE_TEST=1`.
+Ajustar `TRIBEL_LAB_INTERVAL_MS` e `TRIBEL_LAB_MODEL_MS` como na tabela.
+O P95 do aceite parte do registro do webhook. O da jornada parte do horário
+planejado e inclui a disputa por cliente, a reserva e o fim da tarefa.
+
+| Intervalo / chamada (ms) | Entradas/s | Pico em 1 s | P95 fila | P95 aceite | P95 jornada | Maior fila em aberto |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 / 1.500 | 2,02 | 3 | 2,36 s | 5,50 s | 5,58 s | 12 |
+| 0 / 0 | 17,58 | 29 | 7,28 s | 7,77 s | 13,18 s | 92 |
+| 100 / 1.500 | 10,07 | 12 | 29,31 s | 32,47 s | 32,72 s | 84 |
+
+Nas três rodadas, 100 reservas e 100 aceites por rodada, nenhuma duplicação
+ou pendência na conferência. As cópias simultâneas levaram 10,47 s, 18,60 s
+e 11,84 s. Nas amostras a cada meio segundo havia até 48, 58 e 49 sessões
+de cliente das 97 vagas ordinárias. A amostragem pode perder picos curtos.
+O monitor mediu web e entrada disponíveis. O ciclo mais demorado levou 8,10 s.
+Cofre externo e sua prova de recuperação permanecem ausentes no ensaio.
+
+**A meta de oito segundos falhou na sobrecarga com espera simulada.**
+Nesse cenário, apenas as duas esperas consomem três segundos por resposta.
+Oito vagas podem concluir no máximo 2,67 dessas respostas por segundo, mesmo
+antes de considerar o trabalho restante. Não usar a rajada sem atraso como
+taxa de venda. Escalonar adesões e medir a idade da fila e o P95 em horários
+de pico antes de cada lote. Se piorarem, interromper novas adesões, manter
+a fila existente e medir recursos, cotas e equidade antes de ampliar o número
+de vagas. Não descartar entradas nem repetir aceites para reduzir o atraso.
