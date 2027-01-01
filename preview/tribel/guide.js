@@ -264,7 +264,7 @@ export async function guide(company, live) {
  <div id="prompt">${starting ? "Me conta um pouco<br>do <em>seu salão?</em>" : esc(ask)}</div>
  ${starting ? '<p class="detail">Pode começar pelo nome ou me contar como é um dia por aí.</p>' : ""}
  <div class="answers">${actions}</div>
-<form class="composer"><textarea id="say" aria-labelledby="prompt" aria-label="Mensagem para Lívia" rows="1" maxlength="1800" placeholder="Mensagem para a Lívia…"></textarea><div class="tools">${btn("review", "Ver resumo", "quiet")}<div class="row"><button class="send" aria-label="Enviar mensagem" disabled>${icon("up")}</button></div></div></form><small>Homologação · IA da OpenAI · Use apenas dados fictícios</small></div></section></div></div>`;
+<form class="composer"><textarea id="say" aria-labelledby="prompt" aria-label="Mensagem para Lívia" rows="1" maxlength="1800" placeholder="Mensagem para a Lívia…"></textarea><div class="tools">${i === 5 ? "<span></span>" : btn("review", "Ver resumo", "quiet")}<div class="row"><button class="send" aria-label="Enviar mensagem" disabled>${icon("up")}</button></div></div></form><small>Homologação · IA da OpenAI · Use apenas dados fictícios</small></div></section></div></div>`;
     let delay = 0;
     for (const el of root.querySelectorAll(".board .fresh .dot")) {
       el.style.animationDelay = delay + "ms";
@@ -277,6 +277,11 @@ export async function guide(company, live) {
       "Primeiros passos, " + s.v.filter(Boolean).length + " de 6",
     );
     let box = $("#say");
+    if (!busy && draft.action === "times") {
+      const n = draft.facts.services.filter((o) => !o.minutes).length;
+      if (n >= 2 && n <= 4)
+        box.placeholder = ["", "", "Ex.: 45 e 30", "Ex.: 40, 90 e 30", "Ex.: 30, 45, 60 e 90"][n];
+    }
     box.oninput = () => {
       box.style.height = "auto";
       box.style.height = Math.min(box.scrollHeight, 116) + "px";
@@ -301,8 +306,7 @@ export async function guide(company, live) {
   }
   function options(i) {
     if (i === 5) return btn("review", "Conferir e criar meu salão " + icon("next"), "primary");
-    if (i === 4 && s.log.at(-1)?.text?.endsWith("depois da confirmação da cliente?"))
-      return btn("agree", "Sim, pode ser assim");
+    if (i === 4 && draft.action === "profile") return btn("agree", "Sim, pode ser assim");
     if (s.log.length) return "";
     return btn("example", "Usar um exemplo") + btn("help", "Por onde começo?");
   }
@@ -337,7 +341,11 @@ export async function guide(company, live) {
               ? "Preço a definir"
               : (o.cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })) +
             " · " +
-            (o.minutes == null ? "Duração a definir" : o.minutes + " min") +
+            (o.minutes == null
+              ? "Duração a definir"
+              : o.minutes < 60
+                ? o.minutes + " min"
+                : Math.floor(o.minutes / 60) + "h" + (o.minutes % 60 ? br(o.minutes % 60) : "")) +
             " · " +
             (o.people.join(", ") || "Profissional a definir"),
         )
@@ -363,10 +371,10 @@ export async function guide(company, live) {
         rows
           .map(
             (v, k) =>
-              `<section><b>${names[k]}</b><p>${esc(v || "Ainda não definido")}</p></section>`,
+              `<section><div class="row between"><b>${names[k]}</b>${tool("correct:" + k, "pencil", "Ajustar " + names[k])}</div><p>${esc(v || "Ainda não definido")}</p></section>`,
           )
           .join("") +
-        '</div><p class="tiny">Horário de Brasília. A simulação não envia mensagens. Para corrigir algo, conte na conversa.</p><div class="row wrap" style="margin-top:16px">' +
+        '</div><p class="tiny">Horário de Brasília. A simulação não envia mensagens. Use o lápis para ajustar um item na conversa.</p><div class="row wrap" style="margin-top:16px">' +
         btn("close", "Voltar à conversa", "quiet") +
         (done ? btn("confirm", "Criar salão e simular", "primary") : "") +
         "</div>",
@@ -478,6 +486,22 @@ export async function guide(company, live) {
     if (k === "exit") return logout();
     if (k === "close") return modal.close();
     if (busy) return;
+    if (k === "correct") {
+      modal.close();
+      const box = $("#say");
+      const starts = [
+        "Sobre o salão, ",
+        "Sobre a equipe, ",
+        "Sobre os horários, ",
+        "Sobre os serviços, ",
+        "Sobre o atendimento, ",
+      ];
+      if (!box.value.trim()) box.value = starts[Number(n)];
+      box.oninput();
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+      return;
+    }
     if (k === "edit") return review(Number(n));
     const actions = {
       begin,
@@ -492,10 +516,7 @@ export async function guide(company, live) {
         refresh();
       },
       progress: () => pop("Primeiros passos", steps() + btn("exit", "Sair", "quiet")),
-      agree: () =>
-        talk(
-          "Sim, pode ser assim. Use Lívia, tom gentil e direto e agendamento após confirmação da cliente.",
-        ),
+      agree: () => talk("Sim, pode ser assim."),
       help: () => talk("Por onde começo?"),
       example: () =>
         talk(

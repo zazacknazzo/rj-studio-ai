@@ -15,6 +15,7 @@ def test_first_salon(tmp_path):
     with platform(tmp_path, samples=False) as store:
         web = Web(store)
         result = dict(
+            escolha_atendimento="agende após confirmação",
             reply="Vamos conferir?",
             facts=dict(
                 salon="Luz",
@@ -45,7 +46,10 @@ def test_first_salon(tmp_path):
         user = web.login("ana@luz.test")
         other = web.login("outra@luz.test")
         assert web.request("account", user)["guide"]
-        form = dict(message="Corte 45 min, manicure 40 min", revision=0)
+        form = dict(
+            message="Corte 45 min, manicure 40 min, use Lua informal, agende após confirmação",
+            revision=0,
+        )
         web.request("guide", None, None, 401)
         web.request("guide", user, {**form, "actor": "wrong"}, 422)
         result["facts"]["token"] = "invalid"
@@ -112,6 +116,7 @@ def test_verified_email_to_dashboard(tmp_path):
     folder = tmp_path / "dialogue"
     folder.mkdir(mode=0o700)
     result = dict(
+        escolha_atendimento="agende após confirmação",
         reply="Vamos conferir o resumo.",
         facts=dict(
             salon="Jardim",
@@ -130,7 +135,7 @@ def test_verified_email_to_dashboard(tmp_path):
         p.goto(b.origin)
         b.enter("primeiro@jardim.test")
         p.locator("[data-act=begin]").click()
-        p.locator("#say").fill("Corte uma hora")
+        p.locator("#say").fill("Corte uma hora, use Lívia neutra, agende após confirmação")
         p.locator("#say").press("Enter")
         b.expect(p.locator(".board .done")).to_have_count(5)
         p.reload()
@@ -212,3 +217,83 @@ def test_price_is_not_a_duration():
     a = guide.ask(model, dict(facts={}, history=[]), "Corte (70) e Escova (45)")
     assert [(o.minutes, o.cents) for o in a.facts.services] == [(None, 7000), (None, 4500)]
     assert "Corte e Escova" in a.reply and "centavos" not in a.reply
+
+
+def test_time_order_and_contextual_confirmation():
+    draft = dict(facts={}, history=[])
+
+    def model(prompt, message):
+        return json.dumps(
+            dict(
+                reply="E os tempos?",
+                facts=dict(
+                    salon="Flor",
+                    city="Santos",
+                    team=[dict(name="Bia", job="Cabelo")],
+                    hours=dict(days=[3], start=540, end=1080),
+                    services=[
+                        dict(name=name, reais=price, people=["Bia"])
+                        for name, price in [("Mechas", 180), ("Corte", 60)]
+                    ],
+                    profile=dict(assistant="Lívia", tone="formal", rule="draft"),
+                ),
+            )
+        )
+
+    first = guide.ask(model, draft, "Salão Flor, Santos. Bia faz mechas e corte.")
+    assert first.facts.profile is None and first.action == "times"
+    assert "Mechas e Corte" in first.reply
+    draft.update(action=first.action, facts=first.facts.model_dump())
+    assert guide.ordered_minutes(draft, "180 reais e 50") is None
+    assert guide.ordered_minutes(draft, "40") is None
+    second = guide.ask(None, draft, "150 e 45")
+    assert second.action == "profile"
+    assert [(o.cents, o.minutes) for o in second.facts.services] == [(18000, 150), (6000, 45)]
+    draft.update(action=second.action, facts=second.facts.model_dump())
+    done = guide.ask(None, draft, "Sim, pode ser assim.")
+    assert done.action == "review" and done.facts.profile.rule == "confirm"
+
+    def hypothetical(prompt, message):
+        return json.dumps(
+            dict(
+                intent="consultar",
+                facts=dict(salon="Outra"),
+                remove_services=["Corte"],
+                reply="Você quer um exemplo?",
+            )
+        )
+
+    draft.update(action=done.action, facts=done.facts.model_dump())
+    answer = guide.ask(hypothetical, draft, "E se eu tirar o corte?")
+    assert answer.facts == done.facts and answer.reply == "Você quer um exemplo?"
+
+
+def test_history_fits_transport_without_dropping_new_turn():
+    def deliver(payload):
+        assert len(payload) <= 16000
+        data = json.loads(json.loads(payload)["messages"][1]["content"])
+        assert data["message"] == "Quanto custa?" and data["facts"]["salon"] == "Mar"
+        assert len(data["recent"]) < 8 and data["recent"][-1]["text"] == "oi"
+        return json.dumps(dict(intent="consultar", reply="Oi!", facts={}))
+
+    draft = dict(
+        facts=dict(salon="Mar"),
+        history=[dict(me=True, text="ó" * 1750), dict(me=False, text="oi")] * 4,
+    )
+    guide.ask(guide_model.structured(deliver), draft, "Quanto custa?")
+
+
+def test_parentheses_recover_missing_price_without_inventing_time():
+    proposal = guide.ModelAnswer(
+        reply="Certo",
+        facts=dict(
+            services=[
+                dict(name="Corte", minutes=30, trecho_duracao="30"),
+                dict(name="Escova", reais=90),
+            ]
+        ),
+    )
+    data = guide.reconcile(proposal, {}, "corte (30) e escova (R$ 59,90)")
+    assert [(o.cents, o.minutes) for o in data.services] == [(3000, None), (5990, None)]
+    assert guide.listed_price("Pé", "Spa (30 min)") is None
+    assert guide.listed_price("Corte", "tempos em minutos: corte (30)") is None

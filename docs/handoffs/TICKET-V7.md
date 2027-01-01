@@ -2135,3 +2135,28 @@ Ensaio separado recuperou preços de histórico sintético sem itens no rascunho
 Sem transcrições ou credenciais no repositório. Próximo passo é revisão humana.
 Repetição local sem API em cluster descartável com caixa sintética
 `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py`.
+
+## CP60 · Perguntas, correções e respostas curtas
+
+Base 24a7fc3, homologação isolada. A consulta identificada pelo modelo preserva
+o rascunho. A pergunta de tempos segue a ordem dos serviços pendentes. Uma
+lista inequívoca de minutos e o aceite curto da proposta padrão são resolvidos
+localmente na etapa correspondente. O lápis do resumo ajuda a redigir uma
+correção sem enviar nada. O transporte corta pares antigos apenas quando
+precisa caber no limite, preservando a mensagem atual e os fatos estruturados.
+
+Falhas de ensaio incluíram perfil escolhido pelo modelo, resposta que alegava
+ter salvo uma preferência sem evidência reconhecida e preço entre parênteses
+interpretado como tempo. Adicionados controles de evidência e reconhecimento
+local de preço e de pedido explícito para só responder. A classificação de
+intenção, omissões e preferências em linguagem livre seguem sujeitas a erro.
+Conferir o resumo, especialmente em mudanças de equipe e regras de atendimento.
+Mantidas as demais pendências do CP58. Sem alterações de produção.
+
+Nove testes passaram. Ruff, JS e diff limpos. Em WebKit móvel com IA real e
+conta fictícia, a sequência de três tempos sobreviveu à correção de um preço
+com centavos pelo resumo. Profissionais preservadas, simulação aprovada na
+conta de teste e painel aberto. Também houve ensaio separado de hipótese de
+preço sem alterar o cadastro. Próxima etapa é revisão humana. Para reproduzir
+sem API em cluster descartável com caixa sintética, executar
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py`.

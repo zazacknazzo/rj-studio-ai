@@ -2191,3 +2191,22 @@ dialog p {
 .guide .ask .answers:not(:empty) {
   margin-bottom: 14px;
 }
+
+.review .tool {
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+}
+.review .tool:is(:hover, :focus-visible) {
+  background: var(--paper);
+  color: var(--pine);
+}
+.review .tool svg {
+  width: 16px;
+  height: 16px;
+}

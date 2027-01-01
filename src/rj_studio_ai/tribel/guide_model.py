@@ -39,9 +39,17 @@ def structured(transport):
             response_format=dict(type="json_schema", json_schema=spec),
             max_completion_tokens=1600,
         )
-        payload = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode()
-        if len(payload) > 16000:
-            raise HTTPException(422, "Resuma a mensagem ou envie menos serviços.")
+        data = json.loads(message)
+        while True:
+            request["messages"][1]["content"] = json.dumps(
+                data, ensure_ascii=False, separators=(",", ":")
+            )
+            payload = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode()
+            if len(payload) <= 16000:
+                break
+            if not data.get("recent"):
+                raise HTTPException(422, "Resuma a mensagem ou envie menos serviços.")
+            del data["recent"][:2]
         return transport(payload)
 
     return generate
