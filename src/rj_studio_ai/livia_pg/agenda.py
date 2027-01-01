@@ -543,10 +543,21 @@ class Book:
                 self.ensure_unlinked(conversation)
         if self.ai:
             allowed(conversation and not old)
+        if self.modules is not None and old and conversation and old["phone"] != f.phone:
+            peer = self.db.execute(
+                "SELECT peer FROM whatsapp_threads WHERE id=?", (conversation,)
+            ).fetchone()
+            if forms.standard_phone(f.phone) != forms.standard_phone(
+                peer[0] if peer else old["phone"]
+            ):
+                conflict("Este cadastro tem uma conversa vinculada. Mantenha o número da titular.")
         key = f.id or uuid4().hex
         if conversation and not old:
             from . import crm
 
+            if self.modules is not None and not self.ai and not from_profile:
+                source = crm._cards(self).get(crm._linked(self.db, conversation))
+                crm.review_source(self, f, source)
             key, version = crm.promote(self.db, conversation)
         return self.put(
             "customers",

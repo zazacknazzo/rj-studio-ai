@@ -111,6 +111,7 @@ export function editProfile(ctx, person) {
     phone: /^\+?[\d\s()-]{8,32}$/.test(query) ? query : "",
   };
   const fields = ctx.crm.fields;
+  const checkOwner = draft.provisional && draft.threadRevision && !draft.identityReview;
   const form = panel(
     ctx,
     person ? "Editar ficha" : "Nova cliente",
@@ -138,6 +139,7 @@ export function editProfile(ctx, person) {
     ${person ? note("note", "Anotações internas", draft.note, 3000) : ""}
     ${person && fields.length ? `<h3 class="wide">Dados adicionais</h3>${fields.map((f) => custom(f, draft)).join("")}` : ""}
     ${draft.provisional ? '<p class="wide" data-register>Confirme o nome e sobrenome da titular para liberar a ficha na Agenda. Se já houver cadastro, use Vincular ficha.</p>' : ""}
+    ${checkOwner ? `<div class="wide" data-confirm-owner>${check("verified", "Confirmei que o nome e o número pertencem à mesma pessoa", false, "")}</div>` : ""}
     ${draft.identityReview ? `<div class="wide"><p>A conversa trouxe outro nome. Confira a titular antes de liberar o atendimento.</p>${check("verified", "Confirmei a identidade da titular", false, "required")}</div>` : ""}
     <p class="wide" data-private hidden>Ao mudar o tipo de contato, as memórias deixam de ser usadas no atendimento.</p>
   `,
@@ -177,6 +179,7 @@ export function editProfile(ctx, person) {
           ),
           kind: data.get("kind"),
           origin: data.get("origin"),
+          ...(person.threadRevision ? { threadRevision: person.threadRevision } : {}),
           verified: data.has("verified"),
           note: data.get("note"),
           summary: data.get("summary"),
@@ -192,7 +195,19 @@ export function editProfile(ctx, person) {
   });
   if (person) {
     const kind = form.elements.kind;
+    const confirmOwner = () => {
+      if (!checkOwner) return;
+      const needed = kind.value === "customer" && !!form.elements.namedItem("name").value.trim();
+      form.querySelector("[data-confirm-owner]").hidden = !needed;
+      form.elements.verified.required = needed;
+      form.elements.verified.checked = false;
+    };
+    if (checkOwner) {
+      form.elements.namedItem("name").addEventListener("input", confirmOwner);
+      form.elements.phone.addEventListener("input", confirmOwner);
+    }
     kind.onchange = () => {
+      confirmOwner();
       form.querySelector("[data-private]").hidden =
         kind.value === "customer" || person.kind !== "customer";
       if (person.provisional)
@@ -444,9 +459,12 @@ export async function linkProfile(ctx, person) {
       <div class="wide">${check("verified", "Confirmei que a conversa é da titular da ficha", false, "required autofocus")}</div>
     `,
       "Vincular ficha",
-      () => ({
+      (data) => ({
         payload: {
           op: "link",
+          ...(person.threadRevision ? {
+            threadRevision: person.threadRevision, verified: data.has("verified"),
+          } : {}),
           sourceId: person.id,
           sourceVersion: person.version,
           id: target.id,

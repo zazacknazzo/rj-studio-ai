@@ -314,6 +314,32 @@ def promote(db, conversation):
     return uuid4().hex, 1
 
 
+def review_source(book, form, source, *, promote=False):
+    """Check what the operator actually saw under the company write lock."""
+    if book.modules is None:
+        return
+    if not source or not source["provisional"] or source["contactStopped"]:
+        conflict("O contato mudou ou foi interrompido. Atualize os dados antes de continuar.")
+    if promote and "inbox" not in book.modules:
+        # A plan downgrade must not expose a thread or reassign its owner.
+        return
+    if (
+        not form.verified
+        or not source.get("threadRevision")
+        or form.threadRevision != source["threadRevision"]
+        or (
+            not promote
+            and (
+                form.sourceId != source["id"]
+                or form.sourceVersion != source["version"]
+                or source["kind"] != "customer"
+                or source["identityReview"]
+            )
+        )
+    ):
+        conflict("Atualize a conversa e confirme a titularidade antes de salvar.")
+
+
 def relink(book, form):
     """Explicit manager action. History stays on its owner. No fact transfer by phone."""
     db, customer = book.db, form.id
@@ -321,6 +347,7 @@ def relink(book, form):
     cards = _cards(book)
     agenda.allowed(cards[customer]["kind"] == "customer")
     source = cards.get(old)
+    review_source(book, form, source)
     # CP9 links anonymous conversations with no previous profile. A changed
     # provisional card requires explicit review of both sides of the link.
     if source and (source["kind"] != "customer" or source["identityReview"]):
@@ -330,16 +357,30 @@ def relink(book, form):
         conflict("O contato da conversa mudou. Confira a ficha antes de vincular.")
     if not old:
         return
+    occupied = crm_leads.active(db, customer)
+    incoming = crm_leads.active(db, old)
+    if book.modules is not None and occupied.keys() & incoming.keys():
+        conflict(
+            "Há oportunidades abertas para o mesmo serviço nas duas fichas. "
+            "Confira as oportunidades e os retornos antes de vincular."
+        )
     if memory := _memory(db):
         memory.unlink(db, old)
-    occupied = crm_leads.active(db, customer)
-    for service, item in crm_leads.active(db, old).items():
+    if book.modules is not None:
+        # Keep the team's resolution visible too. A provisional contact cannot
+        # own a visit. Never transfer one on the strength of a contact link.
+        for (item,) in db.execute("SELECT body FROM crm_leads WHERE customer=?", (old,)):
+            if item["visit"]:
+                conflict("Confira as visitas da ficha provisória com a equipe.")
+            if item["stage"] == "lost":
+                crm_leads.put(db, dict(item, customer=customer, version=item["version"] + 1))
+    for service, item in incoming.items():
         if service not in occupied:
             crm_leads.put(db, dict(item, customer=customer, version=item["version"] + 1))
     if db.execute("SELECT to_regclass('public.care_tasks')").fetchone()[0]:
         from . import tasks
 
-        tasks.relink(db, old, customer)
+        tasks.relink(db, old, customer, actor=book.actor)
     db.execute("DELETE FROM crm_contacts WHERE id=?", (old,))
 
 
@@ -348,6 +389,7 @@ class Profile(Operation):
     id: Ref
     version: int = Field(ge=1)
     verified: bool = False
+    threadRevision: int | None = Field(default=None, ge=1)
     previousValues: dict[Ref, Value] | None = None
     fieldVersions: dict[Ref, int] | None = None
     kind: Literal["customer", "supplier", "personal", "spam"] = "customer"
@@ -428,13 +470,13 @@ def _cards(book):
         if memory
         else {}
     )
-    stops = set()
+    threads = {}
     if book.modules is not None:
-        stops = {
-            key
-            for (key,) in book.db.execute("""SELECT t.id FROM whatsapp_threads t
-               LEFT JOIN whatsapp_stops s USING(participant)
-               WHERE t.mode='stopped' OR s.participant IS NOT NULL""")
+        threads = {
+            key: (revision, stopped)
+            for key, revision, stopped in book.db.execute("""SELECT t.id,t.revision,
+                   t.mode='stopped' OR s.participant IS NOT NULL FROM whatsapp_threads t
+               LEFT JOIN whatsapp_stops s USING(participant)""")
         }
     for key, row in data.items():
         p = profiles.get(key, {})
@@ -453,7 +495,10 @@ def _cards(book):
             values={**structured, **current_values(manual, definitions)},
         )
         if book.modules is not None:
-            row["contactStopped"] = row["conversation"] in stops
+            revision, stopped = threads.get(row["conversation"], (None, False))
+            row["contactStopped"] = stopped
+            if "inbox" in book.modules and row["provisional"] and revision:
+                row["threadRevision"] = revision
         if (
             book.own_agenda
             and (row["conversation"] or book.modules is not None)
@@ -583,6 +628,7 @@ def _save_profile(book, form, row):
         except ValueError:
             raise HTTPException(422, "Confira o nome e o telefone com DDD.") from None
         if row["provisional"]:
+            review_source(book, form, row, promote=True)
             require(len(name.split()) >= 2, "Confirme o nome e sobrenome para agendar.")
             kwargs = dict(conversation=row["conversation"])
         else:

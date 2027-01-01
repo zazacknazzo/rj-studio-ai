@@ -1,5 +1,6 @@
 """Inputs from reception. Derived times, prices, rights and actor are server-owned."""
 
+import re
 from datetime import date
 from typing import Annotated, Literal
 
@@ -24,6 +25,11 @@ class Edit(Operation):
     version: int | None = Field(default=None, ge=1)
 
 
+def standard_phone(value):
+    digits = re.sub("[^0-9]", "", value)
+    return "55" + digits if len(digits) in (10, 11) and not value.startswith("+") else digits
+
+
 class Contact(Form):
     name: Name
     phone: str = Field(pattern=r"^[+0-9 ()-]{8,32}$")
@@ -37,18 +43,25 @@ class Contact(Form):
         return value
 
 
-class Customer(Contact, Edit):
+class SourceReview(Form):
+    # Optional on the original agenda. A V7 manual link needs all four
+    # fields. Unset values do not change any existing receipt's digest.
+    sourceId: Ref | None = None
+    sourceVersion: int | None = Field(default=None, ge=1)
+    threadRevision: int | None = Field(default=None, ge=1)
+    verified: bool = False
+
+
+class Customer(Contact, Edit, SourceReview):
     op: Literal["customer"]
     conversation: Ref | None = None
 
 
-class Link(Operation):
+class Link(Operation, SourceReview):
     op: Literal["link"]
     id: Ref
     version: int = Field(ge=1)
     conversation: Ref
-    sourceId: Ref | None = None
-    sourceVersion: int | None = Field(default=None, ge=1)
 
 
 class Pairs(Operation):

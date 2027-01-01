@@ -73,12 +73,12 @@ def _new(source, customer, reason, action, due, *, urgent=False, owner="", kind=
     )
 
 
-def relink(db, old, customer):
-    zone, manager = db.execute("SELECT zone,manager FROM agenda_control").fetchone()
+def relink(db, old, customer, *, actor):
+    (zone,) = db.execute("SELECT zone FROM agenda_control").fetchone()
     now = datetime.now(ZoneInfo(zone))
     for (row,) in db.execute("SELECT body FROM care_tasks WHERE body->>'customer'=?", (old,)):
         row["customer"] = customer
-        _save(db, row, "Vínculo conferido", now, manager)
+        _save(db, row, "Vínculo conferido", now, actor)
 
 
 def await_contact(row):

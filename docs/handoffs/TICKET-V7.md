@@ -1334,3 +1334,31 @@ simulação apesar de exceder o limite da etapa de interpretação. Próxima
 verificação no laboratório com PostgreSQL dedicado
 `python -m pytest -q tests/test_tribel_simulation.py`. Verificar ainda as
 condições do serviço na consulta e o custo de ler muitos cadastros.
+
+## CP37b · Titularidade atual e retornos preservados
+
+A revisão estática sobre b29600c identificou uma corrida durante a
+conferência. Reproduzimos sete aceitações indevidas antes do ajuste
+nas rotas de Agenda, CRM e Contatos. A V7 agora exige a revisão da
+conversa, a confirmação da titularidade e as versões das fichas na
+transação de vínculo. O nome de uma nova cliente exige a mesma
+conferência no CRM. Contato interrompido não admite vínculo ou promoção.
+O telefone de uma ficha vinculada aceita formatação equivalente e
+continua protegido inclusive após a criação. A mesma chave pode ser
+repetida após um erro sem introduzir uma segunda mudança.
+
+Oportunidades em aberto para o mesmo serviço em ambas as fichas exigem
+conciliação da equipe. Um teste adicional confirma a permanência do retorno,
+do encerramento anterior e do histórico após vincular duas vezes. A autoria
+da transferência da pendência passa a ser a pessoa que resolveu o vínculo.
+
+Passaram 11 casos focados, 77 de canal, despacho e atendimento na primeira
+rodada integrada, quatro no navegador, seis de revisão e duas repetições
+específicas de oportunidades após o ajuste de histórico. Dois cenários
+anteriores do CRM também passaram. Regressão anterior maior em andamento.
+A revisão também levantou uma retomada aceita em linha antiga apesar da
+recusa em outra. Reproduzido 200 sem envio. Migração 016 em preparo.
+Próxima verificação `python -m pytest -q tests/test_tribel_channels.py`
+em agrupamento descartável. Pendentes a ficha ausente no histórico,
+a leitura incompleta de saúde, a identidade do número no ensaio de
+atualização e o dimensionamento do catálogo.

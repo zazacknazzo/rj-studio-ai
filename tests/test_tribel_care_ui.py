@@ -598,7 +598,70 @@ def test_shared_number_never_offers_one_arbitrary_contact(line):
                 sourceId=source["id"],
                 sourceVersion=source["version"],
                 conversation=source["conversation"],
+                verified=True,
+                threadRevision=source["threadRevision"],
             ),
             409,
         )
         assert len(call("crm", user)["customers"]) == 3 and not line.sent
+
+
+def test_customer_withdraws_while_manager_is_reviewing_the_two_cards(line):
+    key, user = line.setup()
+    call = line.web.request
+    email = "plantao@exemplo.test"
+    call("team", user, dict(email=email, role="manager"))
+    call(
+        "contacts",
+        user,
+        dict(op="customer", key=uuid4().hex, name="Ana Exemplo", phone="11000000000"),
+    )
+    peer = "+5511000000000"
+    line.emit(key, "Estou conferindo meu horário", peer=peer)
+    with browser(line.store, "webkit", 390, web=line.web) as b:
+        p = enter(b, email)
+        b.navigate("conversas")
+        p.locator("#threads .thread-item").click()
+        p.get_by_role("link", name="Ver ficha").click()
+        p.locator('[data-command="link"]').click()
+        p.locator("#modal [data-options] button").click()
+        p.locator("#modal [name=verified]").check()
+        line.emit(key, "PARE", peer=peer)
+        p.locator("#modal [type=submit]").click()
+        b.expect(p.locator("#modal .error")).to_contain_text("interrompido")
+        cards = call("crm", user)["customers"]
+        assert len(cards) == 2 and sum(c["contactStopped"] for c in cards) == 1
+        assert all(not c["conversation"] or c["provisional"] for c in cards)
+        assert call("inbox", user)[0]["mode"] == "stopped"
+        p.reload()
+        b.expect(p.locator("main")).to_contain_text("Contato recusado")
+        b.expect(p.locator('[data-command="link"]')).to_have_count(0)
+        assert not line.sent
+
+
+def test_turning_the_provisional_contact_into_a_new_customer_also_needs_confirmation(line):
+    key, user = line.setup()
+    call = line.web.request
+    email = "plantao@exemplo.test"
+    call("team", user, dict(email=email, role="manager"))
+    line.emit(key, "Quero deixar meu nome", peer="+5511000000000")
+    with browser(line.store, "chromium", 1366, web=line.web) as b:
+        p = enter(b, email)
+        b.navigate("conversas")
+        p.locator("#threads .thread-item").click()
+        p.get_by_role("link", name="Ver ficha").click()
+        p.locator('[data-command="edit"]').click()
+        confirm = p.locator("#modal [name=verified]")
+        b.expect(confirm).to_be_hidden()
+        fill(p, dict(name="Ana Exemplo"))
+        b.expect(confirm).to_be_visible()
+        p.locator("#modal [type=submit]").click()
+        assert p.locator("#modal").is_visible()
+        confirm.check()
+        fill(p, dict(name="Ana Paula Exemplo"))
+        b.expect(confirm).not_to_be_checked()
+        confirm.check()
+        save(p)
+        p.get_by_role("heading", name="Ana Paula Exemplo", exact=True).wait_for()
+        (card,) = call("crm", user)["customers"]
+        assert not card["provisional"] and card["conversation"] and not line.sent

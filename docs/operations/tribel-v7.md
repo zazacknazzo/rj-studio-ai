@@ -367,3 +367,16 @@ mantém a reserva existente e não devolve a conversa à assistente por si só.
 Releia a conversa, confira eventuais pendências e só então use **Retomar
 automação**. Aguarde nova mensagem. Não há reenvio automático do histórico
 ou revogação da opção de parar o contato.
+
+Se chegar nova mensagem com a conferência aberta, atualize a ficha e
+confira a conversa outra vez. A equipe deve confirmar a titularidade
+antes de transformar uma ficha provisória em cadastro da Agenda. A
+recusa de contato impede o vínculo. O telefone de uma ficha vinculada
+aceita ajustes de formato. Uma mudança de titular exige tratar a
+identidade separadamente. Não use outra ficha para contornar uma recusa.
+
+Se houver oportunidades abertas para o mesmo serviço nas duas fichas,
+confira os dois retornos prometidos e os prazos. Só encerre o que
+efetivamente tiver sido resolvido. Reabra a conferência e confirme o
+vínculo. A ficha definitiva conserva a oportunidade restante, as
+decisões anteriores e o histórico de pendências.

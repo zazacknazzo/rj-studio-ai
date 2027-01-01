@@ -445,6 +445,8 @@ def test_link_cannot_assign_an_existing_whatsapp_conversation_to_an_unrelated_ph
         conversation=thread,
         sourceId=source["id"],
         sourceVersion=source["version"],
+        verified=True,
+        threadRevision=source["threadRevision"],
     )
     call(route, user, data, 409)
     after = call("crm", user)["customers"]
@@ -461,11 +463,22 @@ def test_creating_a_card_from_a_thread_checks_the_real_sender_and_rolls_back_the
     call = line.web.request
     line.emit(key, "Preciso de um horário", peer="+5511000000000")
     (contact,) = call("crm", user)["customers"]
-    body = dict(name="Ana Exemplo", phone="11000000001", key=uuid4().hex)
+    body = dict(
+        name="Ana Exemplo",
+        phone="11000000001",
+        key=uuid4().hex,
+        verified=True,
+        threadRevision=contact["threadRevision"],
+    )
     if route == "crm":
         body.update(op="profile", id=contact["id"], version=contact["version"])
     else:
-        body.update(op="customer", conversation=contact["conversation"])
+        body.update(
+            op="customer",
+            conversation=contact["conversation"],
+            sourceId=contact["id"],
+            sourceVersion=contact["version"],
+        )
     call(route, user, body, 409)
     assert call("crm", user)["customers"] == [contact]
     assert not call("agenda", user)["customers"]
@@ -475,4 +488,181 @@ def test_creating_a_card_from_a_thread_checks_the_real_sender_and_rolls_back_the
     (target,) = call("crm", user)["customers"]
     assert target["id"] == contact["id"] and target["conversation"] == contact["conversation"]
     assert not target["provisional"] and target["name"] == "Ana Exemplo"
+    assert not line.sent
+
+
+def candidates(line, user):
+    call = line.web.request
+    cards = call("crm", user)["customers"]
+    (target,) = [p for p in cards if not p["provisional"]]
+    (source,) = [p for p in cards if p["provisional"]]
+    thread = source["conversation"]
+    return dict(
+        op="link",
+        key=uuid4().hex,
+        id=target["id"],
+        version=target["version"],
+        sourceId=source["id"],
+        sourceVersion=source["version"],
+        conversation=thread,
+        threadRevision=source["threadRevision"],
+        verified=True,
+    )
+
+
+def pair(line, offers=False):
+    from tribel_lab import profile
+
+    key, user = line.setup()
+    if offers:
+        profile(line.web, user)
+    line.web.request(
+        "contacts",
+        user,
+        dict(op="customer", key=uuid4().hex, name="Ana Exemplo", phone="11000000000"),
+    )
+    line.emit(key, "Tenho uma reserva", peer="+5511000000000")
+    return key, user, candidates(line, user)
+
+
+@pytest.mark.parametrize("route", ["crm", "agenda"])
+def test_no_review_is_not_evidence_even_when_the_source_is_new(line, route):
+    key, user, body = pair(line)
+    call = line.web.request
+    before = call("crm", user)["customers"]
+    for missing in ["verified", "sourceId", "sourceVersion", "threadRevision"]:
+        call(route, user, {k: v for k, v in body.items() if k != missing}, 409)
+    call(route, user, body | dict(verified=False), 409)
+    line.emit(key, "Sou outra pessoa", peer="+5511000000000")
+    call(route, user, body, 409)
+    current = candidates(line, user)
+    assert current["threadRevision"] > body["threadRevision"]
+    line.emit(key, "PARE", peer="+5511000000000")
+    assert not before[-1]["contactStopped"]
+    call(route, user, body, 409)
+    call(route, user, current, 409)
+    fresh = candidates(line, user)
+    call(route, user, fresh, 409)
+    assert len(call("crm", user)["customers"]) == 2
+    with line.store.company(key) as db:
+        for table in ("agenda_receipts", "crm_receipts"):
+            assert not db.execute(
+                "SELECT 1 FROM " + table + " WHERE operation=ANY(%s)",
+                ([body["key"], current["key"], fresh["key"]],),
+            ).fetchone()
+    assert not line.sent
+
+
+@pytest.mark.parametrize("route", ["crm", "agenda"])
+def test_duplicate_funnel_activity_keeps_both_contacts_and_promised_follow_up(line, route):
+    _, user, body = pair(line, True)
+    call = line.web.request
+    for who in ("sourceId", "id"):
+        call(
+            "crm",
+            user,
+            dict(
+                op="lead",
+                key=uuid4().hex,
+                customer=body[who],
+                service="ret",
+                stage="requested",
+                action="Avisar sobre o retorno",
+            ),
+        )
+    before = call("crm", user)["customers"]
+    promises = call("tasks", user)["items"]
+    body = candidates(line, user)
+    assert sum(p["status"] == "open" and p["source"].startswith("lead:") for p in promises) == 2
+    assert "oportunidades" in str(call(route, user, body, 409))
+    assert call("crm", user)["customers"] == before
+    assert call("tasks", user)["items"] == promises
+    # Only a deliberate resolution by the manager can close an opportunity.
+    # The target keeps the open one and the history of the previous contact.
+    (source,) = [p for p in before if p["provisional"]]
+    (closed,) = source["leads"]
+    call(
+        "crm",
+        user,
+        dict(
+            op="lead",
+            key=uuid4().hex,
+            customer=body["sourceId"],
+            id=closed["id"],
+            version=closed["version"],
+            service="ret",
+            stage="lost",
+        ),
+    )
+    body = candidates(line, user)
+    call(route, user, body)
+    call(route, user, body)
+    (combined,) = call("crm", user)["customers"]
+    assert combined["id"] == body["id"]
+    assert sorted(lead["stage"] for lead in combined["leads"]) == ["lost", "requested"]
+    assert next(lead["id"] for lead in combined["leads"] if lead["stage"] == "lost") == closed["id"]
+    after = call("tasks", user)["items"]
+    assert len([p for p in after if p["status"] == "open" and p["source"].startswith("lead:")]) == 1
+    assert all(p["customer"] == body["id"] for p in after)
+    assert not line.sent
+
+
+@pytest.mark.parametrize("route", ["crm", "agenda", "contacts"])
+def test_phone_change_cannot_reassign_existing_thread(line, route):
+    _, user, body = pair(line)
+    call = line.web.request
+    call("crm", user, body)
+    (saved,) = call("crm", user)["customers"]
+    data = dict(
+        op="profile" if route == "crm" else "customer",
+        key=uuid4().hex,
+        id=saved["id"],
+        version=saved["version"],
+        name=saved["name"],
+        phone="11000000001",
+    )
+    call(route, user, data, 409)
+    assert call("crm", user)["customers"] == [saved]
+    data.update(phone="+55 (11) 00000-0000", preferences="Somente no sábado")
+    call(route, user, data)
+    (reformatted,) = call("crm", user)["customers"]
+    assert reformatted["preferences"] == "Somente no sábado"
+    assert reformatted["conversation"] == body["conversation"]
+    assert not line.sent
+
+
+@pytest.mark.parametrize("route", ["crm", "agenda"])
+def test_promotion_needs_current_contact_and_cannot_override_a_stop(line, route):
+    key, user = line.setup()
+    call = line.web.request
+    line.emit(key)
+
+    def promotion():
+        (row,) = call("crm", user)["customers"]
+        data = dict(
+            key=uuid4().hex,
+            name="Ana Exemplo",
+            phone=row["phone"],
+            verified=True,
+            threadRevision=row["threadRevision"],
+        )
+        if route == "agenda":
+            return data | dict(
+                op="customer",
+                conversation=row["conversation"],
+                sourceId=row["id"],
+                sourceVersion=row["version"],
+            )
+        return data | dict(op="profile", id=row["id"], version=row["version"])
+
+    original = promotion()
+    call(route, user, original | dict(verified=False), 409)
+    line.emit(key, "Falta uma coisa")
+    call(route, user, original, 409)
+    pending = promotion()
+    line.emit(key, "PARE")
+    call(route, user, pending, 409)
+    call(route, user, promotion(), 409)
+    (row,) = call("crm", user)["customers"]
+    assert row["provisional"] and row["contactStopped"] and not call("agenda", user)["customers"]
     assert not line.sent

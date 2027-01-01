@@ -504,6 +504,8 @@ def test_identity_correction_invalidates_confirmation_and_team_queue(line, phase
                     id=person["id"],
                     version=person["version"],
                     name=name,
+                    verified=True,
+                    threadRevision=person.get("threadRevision"),
                 ),
             )
 

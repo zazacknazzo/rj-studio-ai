@@ -4,7 +4,6 @@ A plan is an untrusted suggestion. Only the current participant's explicit answe
 to a delivered proposal can submit a booking or a request for human review.
 """
 
-import re
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from hashlib import sha256
@@ -17,7 +16,7 @@ from pydantic import Field
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.livia_pg import agenda, crm
 from rj_studio_ai.livia_pg.agenda_catalog import offers
-from rj_studio_ai.livia_pg.agenda_forms import Day, Minute, Ref
+from rj_studio_ai.livia_pg.agenda_forms import Day, Minute, Ref, standard_phone
 from rj_studio_ai.livia_pg.crm_values import _plain
 from rj_studio_ai.livia_pg.identity import Form
 
@@ -98,11 +97,7 @@ def spoken_day(day):
 
 
 def same_phone(a, b):
-    def standard(x):
-        digits = re.sub("[^0-9]", "", x)
-        return "55" + digits if len(digits) in (10, 11) and not x.startswith("+") else digits
-
-    return standard(a) == standard(b)
+    return standard_phone(a) == standard_phone(b)
 
 
 def person(v, t):
