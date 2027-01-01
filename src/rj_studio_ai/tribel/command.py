@@ -57,14 +57,15 @@ def preflight(path, *protected):
     check(os.access(path.parent, os.W_OK | os.X_OK))
 
 
+def encoded(value):
+    return json.dumps(
+        value, default=timestamp, allow_nan=False, sort_keys=True, ensure_ascii=True
+    ).encode()
+
+
 def export(path, value):
     preflight(path)
-    archive_data.durable(
-        path,
-        json.dumps(
-            value, default=timestamp, allow_nan=False, sort_keys=True, ensure_ascii=True
-        ).encode(),
-    )
+    archive_data.durable(path, encoded(value))
     maintenance.sync(path.parent)
     return {"saved": True}
 

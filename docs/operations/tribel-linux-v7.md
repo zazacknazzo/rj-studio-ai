@@ -112,16 +112,24 @@ escritores da origem, conferir o congelamento e impedir seu reinício.
 Nunca usar uma cópia antiga para cortar o atendimento. Uma instalação
 restaurada não observa alterações posteriores na original.
 
-1. Com os escritores parados e o PostgreSQL antigo ainda disponível
-   apenas ao responsável, obter uma cópia física completa verificada, com
-   os registros de transação incluídos, conforme a [decisão 0067](../decisions/0067-migracao-da-agenda.md).
-   Selar os arquivos correspondentes e o instante da captura em custódia
-   separada. Deter o banco antigo e manter a origem congelada. Garantir
-   espaço para a entrada, sua réplica temporária e o destino.
-2. Na pasta protegida do novo projeto, instalar apenas essa cópia de
-   PostgreSQL 17 em `source-data` com dono 999, modo 0700. Instalar
-   `origin/access`, `origin/profile` e `origin/channels` com os arquivos
-   correspondentes e `linked.json` como irmão de `origin`. Dono 10001,
+1. Depois de parar os escritores, desligar de forma limpa também o
+   PostgreSQL 17 antigo. Preservar os contêineres parados e a trava do
+   gerenciador. No host original, com Python 3.12 e o pacote conferido,
+   executar `sudo python3 -I witness.py ESTADO_V2 PROJETO_V2 --cold SELO`.
+   Informar o estado e o projeto Compose da instalação original. Usar
+   caminhos absolutos e saída nova fora da instalação em pasta 0700 de
+   root. Registrar a procedência, a hora e o selo em custódia separada.
+   A ferramenta só lê a origem. Garantir espaço para a cópia, sua réplica
+   temporária e o destino.
+2. Mantendo a origem desligada, transportar de forma protegida o diretório
+   `db` completo, inclusive WAL e diretórios vazios, conforme a
+   [decisão 0067](../decisions/0067-migracao-da-agenda.md). No novo projeto,
+   instalar a cópia como `source-data` com dono 999, modo 0700. Só nessa
+   cópia, instalar a saída SELO como `source-data/tribel.sha256`, dono 999
+   e modo 0600. Usar cópias byte a byte dos três diretórios de `linked`
+   em `origin/access`, `origin/profile` e `origin/channels`. Copiar
+   `agenda.json` exatamente como está para `linked.json` ao lado de
+   `origin`. Não reformatar esse arquivo. Dono 10001,
    diretórios 0700 e arquivos 0600. Não misturar com a pasta `db`.
    A origem contém credenciais e informações privadas. Não anexar a
    comandos, Git, imagem, fluxo público ou relatório.
@@ -130,7 +138,9 @@ restaurada não observa alterações posteriores na original.
    Manter somente o banco do destino em execução. Usar o gerenciador
    para `import --out /transfer/report.json` e `cut-request --operation
    preview --out /transfer/request.json`. A cada comando, uma réplica
-   temporária sem rede verifica a cópia e oferece um socket para leitura.
+   temporária sem rede confere todos os arquivos, o selo e o estado de
+   encerramento antes de abrir um socket para leitura. Uma cópia gerada
+   com o servidor ligado não atende a esse procedimento.
 4. Seguir a [revisão e assinatura na estação](tribel-v7.md#receber-a-agenda-conectada).
    Executar `cut-apply --decision /transfer/signed.json`. A prévia
    autorizada permite `thaw` e então `start` em ambiente privado. Conferir

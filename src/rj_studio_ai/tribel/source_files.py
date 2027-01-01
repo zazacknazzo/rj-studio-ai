@@ -43,27 +43,67 @@ def identity(st):
     )
 
 
-def record(digest, path, label, *, stability=None):
+def record(digest, path, label, *, stability=None, tree=None):
     before = path.lstat()
     tag = identity(before)
     if stability is not None:
         put(stability, [label, tag])
     if stat.S_ISDIR(before.st_mode):
         put(digest, ["directory", label])
+        if tree is not None:
+            tree[os.fsencode(label)] = None
         for item in sorted(path.iterdir()):
-            record(digest, item, label + "/" + item.name, stability=stability)
+            record(digest, item, label + "/" + item.name, stability=stability, tree=tree)
     else:
         require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1)
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
             require(identity(os.fstat(stream.fileno())) == tag)
-            put(digest, ["file", label, hashlib.file_digest(stream, "sha256").hexdigest()])
+            value = hashlib.file_digest(stream, "sha256").hexdigest()
+            put(digest, ["file", label, value])
+            if tree is not None:
+                tree[os.fsencode(label)] = value.encode("ascii")
             require(identity(os.fstat(stream.fileno())) == tag)
     require(identity(path.lstat()) == tag)
 
 
-def package(access, profile, channels, installation, *, stability=None):
+def cold_digest(db, *, stability=None):
+    """Portable tree format shared with the networkless Linux reader, including empty dirs."""
+    require(db.resolve() == db and db.is_dir())
+    for name in (
+        "postmaster.pid",
+        "backup_manifest",
+        "backup_label",
+        "recovery.signal",
+        "standby.signal",
+        "tribel.sha256",
+        "reader.hba",
+    ):
+        require(not os.path.lexists(db / name))
+    require(stat.S_ISDIR((db / "pg_tblspc").lstat().st_mode))
+    require(not any((db / "pg_tblspc").iterdir()))
+    tree = {}
+    record(hashlib.sha256(), db, ".", stability=stability, tree=tree)
+    digest = hashlib.sha256()
+    for path in sorted(tree):
+        if tree[path] is None:
+            digest.update(path + b"\0")
+    digest.update(b"\0")
+    for path in sorted(tree):
+        if tree[path] is not None:
+            digest.update(tree[path] + b"  " + path + b"\0")
+    return digest.hexdigest()
+
+
+def delivery(image, config):
+    require(re.fullmatch("[a-f0-9]{64}", image))
     h = hashlib.sha256()
-    put(h, ["Tribel V7 / sealed V2 files", installation])
+    put(h, ["Tribel V7 / cold delivery", image, hashlib.sha256(config).hexdigest()])
+    return h.hexdigest()
+
+
+def package(access, profile, channels, installation, *, stability=None, physical=None):
+    h = hashlib.sha256()
+    put(h, ["Tribel V7 / sealed V2 files", installation, physical])
     for name, folder in zip(
         ("access", "profile", "channels"), (access, profile, channels), strict=True
     ):
@@ -136,7 +176,7 @@ def private(path):
     return path.read_bytes()
 
 
-def fingerprint(root, project, req):
+def stopped(root, project):
     require(re.fullmatch(r"/[A-Za-z0-9_/-]+", str(root)) and root.resolve() == root)
     require(root.is_dir() and not root.stat().st_mode & 0o077)
     require(not os.path.lexists(root / "RESTORED") and not os.path.lexists(root / "online"))
@@ -154,26 +194,40 @@ def fingerprint(root, project, req):
     require(stat.S_ISREG((db / "global" / "pg_control").lstat().st_mode))
     require(stat.S_ISDIR((linked / "access").lstat().st_mode))
     require(stat.S_ISREG((linked / "access" / "FREEZE").lstat().st_mode))
-    before = containers(root, project, revision)
+    return revision, containers(root, project, revision)
+
+
+def capture(root, project):
+    revision, before = stopped(root, project)
+    image = cold_digest(root / "db")
+    require((revision, before) == stopped(root, project))
+    return image
+
+
+def fingerprint(root, project, req):
+    revision, before = stopped(root, project)
+    linked = root / "linked"
     stability = hashlib.sha256()
     put(
         stability,
         ["Tribel V7 / stopped V2", req["installation"], str(root), project, revision, before],
     )
+    live = hashlib.sha256()
+    for name in ("agenda.json", "REVISION"):
+        record(live, root / name, name, stability=stability)
+    config = private(root / "agenda.json")
+    image = cold_digest(root / "db", stability=stability)
     files = package(
         linked / "access",
         linked / "profile",
         linked / "channels",
         req["installation"],
         stability=stability,
+        physical=delivery(image, config),
     )
     require(files == req["files"])
-    live = hashlib.sha256()
-    for name in ("agenda.json", "REVISION", "db"):
-        record(live, root / name, name, stability=stability)
-    require(
-        not os.path.lexists(db / "postmaster.pid") and before == containers(root, project, revision)
-    )
+    require(config == private(root / "agenda.json"))
+    require((revision, before) == stopped(root, project))
     put(stability, [files, live.hexdigest()])
     return revision, stability.hexdigest()
 
@@ -214,7 +268,7 @@ def run(state, project, request, output):
     )
     root = Path(state)
     source, dest = Path(request), Path(output)
-    for path in (source, dest):
+    for path in (dest,) if request == "--cold" else (source, dest):
         require(path.is_absolute() and path.resolve() == path and not path.is_relative_to(root))
     require(root.lstat().st_uid == 0 and dest.parent.lstat().st_uid == 0)
     require(not dest.parent.lstat().st_mode & 0o077)
@@ -224,10 +278,14 @@ def run(state, project, request, output):
         st = os.fstat(stream.fileno())
         require(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and st.st_nlink == 1)
         fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        report = evidence(root, project, json.loads(private(source)))
+        if request == "--cold":
+            result = capture(root, project) + "\n"
+        else:
+            report = evidence(root, project, json.loads(private(source)))
+            result = json.dumps(report, sort_keys=True)
         require(os.path.samestat(st, lock.lstat()))
         with dest.open("x") as out:
-            json.dump(report, out, sort_keys=True)
+            out.write(result)
             out.flush()
             os.fsync(out.fileno())
 

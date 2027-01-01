@@ -1113,3 +1113,27 @@ parecer. Sem ativação de serviços no piloto.
   Repetir no pacote com contêineres descartáveis e diretório de origem
   parado. Em seguida testar avanço da estrutura entre edições. Nenhuma
   coleta na instalação real, emissão de convite ou liberação de canal.
+
+## CP32b · Ligar a primeira leitura da origem à cópia recebida
+
+Revisão de 1165be0 encontrou uma lacuna antes da primeira observação.
+O pacote recebe somente uma imagem completa do PostgreSQL encerrado de
+forma limpa. O leitor compara a árvore temporária com o selo inicial e
+devolve o resultado ao gerenciador. Cada fase incorpora esse resumo e os
+bytes da configuração à identidade da cópia. O responsável na origem
+recalcula o conjunto do servidor antigo a cada pedido. A assinatura e a
+aplicação também exigem o SHA-256 da serialização integral da importação.
+O ensaio de distribuição passa a produzir um host fictício parado a partir
+de uma restauração e a recusar uma mudança anterior à primeira observação.
+Ver decisões 0067 e 0072. A autoridade na estação e o bloqueio contínuo
+no provedor e na origem continuam indispensáveis.
+
+O pacote anterior passou no Linux 53112077177. Para estas mudanças passaram
+10 testes do gerenciador, 5 cenários de assinatura e decisão, uma cópia
+física nativa entre dois PostgreSQL 17 com recusa de banco ou configuração
+diferente, os dois planos Compose, sintaxe e Ruff. A seleção completa de
+migração está em execução. Próximo comando na branch exclusiva
+`gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.
+Revalidar no Linux, conferir serviços opcionais encerrados e tornar as
+medidas de simultaneidade e ordem de atendimento mais rigorosas. Sem
+instalação real, liberação ou transferência de dados privados.

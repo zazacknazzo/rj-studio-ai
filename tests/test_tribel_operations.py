@@ -224,7 +224,10 @@ def test_personal_release_confirmation_is_bound_to_the_observed_source_and_prior
         **{k: observed[k] for k in ("command", "ticket", "files")},
     )
     report, tmp, transfer = tmp_path / "measured", tmp_path / "req", tmp_path / "origin"
-    command.export(report, dict(proof=req["ticket"], tenant=req["tenant"]))
+    command.export(
+        report, dict(proof=req["ticket"], tenant=req["tenant"], counts={"visits": 2}, used=120000)
+    )
+    req["report"] = hashlib.sha256(private(report)).hexdigest()
     command.export(tmp, req)
     command.export(transfer, observed)
     approval = dict(

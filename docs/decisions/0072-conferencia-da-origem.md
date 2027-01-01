@@ -16,8 +16,9 @@ final um comprovante individual de conferência da origem pelo responsável.
 
 1. Cumprir a retirada contínua do sistema antigo. Suspender os provedores,
    impedir acesso aos processos de escrita e novas partidas, conciliar
-   efeitos, congelar os arquivos e verificar a cópia física final segundo
-   [0067](0067-migracao-da-agenda.md). Desligar também o PostgreSQL antigo.
+   efeitos, congelar os arquivos e desligar também o PostgreSQL antigo.
+   Somente então medir o agrupamento, produzir a cópia final segundo
+   [0067](0067-migracao-da-agenda.md) e manter a origem sob controle.
    Guardar a autoridade do corte em estação distinta. Nenhuma dessas ações
    é efetuada pela coleta de evidência.
 2. Em cada pedido, ler o estado original com a
@@ -26,14 +27,16 @@ final um comprovante individual de conferência da origem pelo responsável.
    montagens, identificadores e horários de parada dos contêineres,
    encerramento do PostgreSQL, marcador de congelamento, edição antiga e
    arquivos de acesso, perfil e canal. Do lado do leitor V7, comparar o
-   conteúdo integral desses três diretórios com a origem. O nome da pasta
+   conteúdo integral desses três diretórios, da configuração e dos
+   arquivos do banco com a origem. O nome da pasta
    pai e os donos do transporte podem mudar. As informações da instalação
    original incluem também metadados de arquivos, configuração e o conteúdo
    de todo o diretório do PostgreSQL desligado. A observação requer leitura
    local de disco. Não abre sessão SQL ou inicia processo de atendimento.
 3. Produzir somente o resumo privado vinculado ao pedido e à instalação.
    A estação verifica a edição antiga conferida pelo responsável, a operação,
-   o relatório, o resumo de arquivos, o horário, o identificador único do
+   o resumo do relatório integral recalculado pelo destino, o resumo de
+   arquivos, o horário, o identificador único do
    pedido e a prova da cópia. Na decisão final requer também a confirmação
    explícita da retirada do escritor antigo e a mesma impressão de origem.
    O pedido vence em dez minutos. A instalação confere a assinatura e a
@@ -43,6 +46,26 @@ final um comprovante individual de conferência da origem pelo responsável.
    histórico e prévias isoladas. Uma prévia sem essa informação bloqueia
    a liberação, mesmo quando existem provas de backup e recuperação.
    A decisão final não liga o WhatsApp.
+
+## Vínculo desde a primeira cópia
+
+Duas observações iguais após a transferência ainda poderiam ocultar
+uma conta desativada entre a captura e a parada. A primeira observação
+precisa coincidir também com a imagem realmente importada. O selo obtido
+na origem cobre os nomes dos diretórios, inclusive os vazios, e cada
+caminho e conteúdo de arquivo. Os nomes são ordenados por bytes e
+separados por octetos nulos. Arquivos especiais, links e tablespaces
+externos são recusados.
+
+O leitor isolado refaz o cálculo no volume temporário, compara com o selo
+recebido, confere o encerramento limpo por
+[pg_controldata](https://www.postgresql.org/docs/17/app-pgcontroldata.html)
+e somente então inicia o banco. O gerenciador obtém o resultado desse
+leitor para a importação. A prova de origem inclui esse resultado e os
+bytes exatos da configuração. Cada novo pedido e aplicação repetem a
+leitura. A estação recusa inclusive um relatório com totais modificados
+que conserve o identificador original. Os arquivos de decisão de versões
+anteriores precisam ser refeitos em novo ensaio.
 
 ## Garantias e limites
 
@@ -67,6 +90,7 @@ de desastre, com suas próprias restrições.
 Apontar a V7 ao banco de produção durante a revisão reabriria o caminho
 entre as instalações. Confiar só no relatório de uma cópia anterior perderia
 toda mudança posterior. A conferência escolhida aumenta o tempo da janela
-e requer duas leituras do disco antigo. O pedido de reversão continua
+e requer uma leitura inicial do disco antigo e mais uma a cada observação.
+O pedido de reversão continua
 disponível sem liberar gravações. Preservar as provas, a quarentena e a
 interrupção no provedor até a equipe decidir o retorno.

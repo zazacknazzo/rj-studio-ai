@@ -34,6 +34,7 @@ class Request(Form):
     issued: int = Field(gt=0)
     files: Digest
     baseline: Digest | None
+    report: Digest
 
 
 class Observation(Form):
@@ -92,6 +93,7 @@ def sign(seed, packet, *, instance, tenant, operation, evidence, source=None, re
         and packet.operation == operation
     )
     check(operation in STATES[packet.prior])
+    check(packet.report == evidence)
     signature = key.sign(material(packet, evidence, source, retired)).signature
     return Consent(
         request=packet, source=source, retired=retired, evidence=evidence, signature=signature.hex()
@@ -119,6 +121,8 @@ def custody(store, db, staged, tenant):
 
 
 def condition(store, db, snap, operation, origin):
+    from .command import encoded
+
     result = migration.staged(store, db, snap, allow_create=False)
     history = db.execute(
         """SELECT state,operation,proof,origin_seal FROM transition_events
@@ -168,7 +172,14 @@ def condition(store, db, snap, operation, origin):
         operation=operation,
         prior=previous,
         ticket=result["proof"],
-        files=source_files.package(origin.access, origin.profile, origin.channels, store.instance),
+        report=hashlib.sha256(encoded(result)).hexdigest(),
+        files=source_files.package(
+            origin.access,
+            origin.profile,
+            origin.channels,
+            store.instance,
+            physical=snap.seals.get("physical"),
+        ),
         baseline=baseline,
         operator=private(store.root / "transition.pub").decode(),
         state=store.digest("v7-transfer", canonical([history, subjects, proof])),
@@ -198,6 +209,7 @@ def verify_decision(store, decision):
     VerifyKey(bytes.fromhex(pinned)).verify(
         material(form, decision.evidence, decision.source, decision.retired), signature
     )
+    check(form.report == decision.evidence)
     return pinned, signature
 
 

@@ -16,7 +16,7 @@ py="$GITHUB_WORKSPACE/work/venv/bin/python"
 for location in "$STATE" "$input" "$station" "$GITHUB_WORKSPACE/.local" "$original" "$checks" "/run/lock/livia-$sender.lock"; do
   [[ ! -e $location && ! -L $location ]]
 done
-for target in "$sender" "$sender-app"; do
+for target in "$sender" "$sender-app" "$sender-db"; do
   if docker inspect "$target" >/dev/null 2>&1; then exit 1; fi
 done
 mkdir -m 700 "$input" "$station"
@@ -39,7 +39,7 @@ cleanup() {
     echo "Failure in $stage"
     compose --profile '*' ps -a --format '{{.Service}} {{.State}} {{.Health}}' || true
   fi
-  docker rm -fv "$sender" "$sender-app" >/dev/null 2>&1 || true
+  docker rm -fv "$sender" "$sender-app" "$sender-db" >/dev/null 2>&1 || true
   compose --profile '*' down -v >/dev/null 2>&1 || true
   exit "$rc"
 }
@@ -68,8 +68,6 @@ sudo install -m 600 -o 0 -g 0 /dev/null "/run/lock/livia-$sender.lock"
 export PYTHONPATH=src:tests:checks/livia LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_COMPOSE=0
 export LIVIA_PG_PORT=56472
 docker run -d --name "$sender" --label "org.tribel.fixture=$TRIBEL_REVISION" \
-  --label "com.docker.compose.project=$sender" --label com.docker.compose.service=postgres \
-  -v "$original/db:/var/lib/postgresql/data" \
   -p "127.0.0.1:$LIVIA_PG_PORT:5432" -e POSTGRES_PASSWORD_FILE=/run/secrets/owner \
   -e 'POSTGRES_INITDB_ARGS=--locale=C --encoding=UTF8 --auth-host=scram-sha-256 --auth-local=trust' \
   -v "$input/owner:/run/secrets/owner:ro" -v "$input/source-data:/physical" "$pgimage" >/dev/null
@@ -82,6 +80,21 @@ TRIBEL_LAB_SOURCE=1 "$py" -m pytest -o addopts='' -q --tb=short checks/livia/see
 sudo test -s "$input/source-data/backup_manifest"
 docker stop "$sender" >/dev/null
 mv .local/pg-owner "$input/retired"
+# Materialize the fictional databases before taking the final, cold image.
+# Fixture teardown already removed them from the disposable seed container.
+stage=old-host
+sudo mv "$input/source-data/backup_manifest" "$checks/backup_manifest"
+sudo cp -a "$input/source-data/." "$original/db/"
+docker run -d --network none --name "$sender-db" --user 999:999 --entrypoint postgres \
+  --label "com.docker.compose.project=$sender" --label com.docker.compose.service=postgres \
+  -v "$original/db:/var/lib/postgresql/data" "$pgimage" -D /var/lib/postgresql/data \
+  -h '' -k /tmp >/dev/null
+for i in {1..60}; do
+  if docker exec "$sender-db" pg_isready -q -U postgres -h /tmp; then break; fi
+  sleep 1
+done
+docker exec "$sender-db" pg_isready -q -U postgres -h /tmp
+docker stop --timeout 90 "$sender-db" >/dev/null
 sudo cp -a "$input/origin" "$original/linked"
 sudo cp -a "$input/linked.json" "$original/agenda.json"
 # A stopped container with the same mount contract, never an actual V2 service.
@@ -89,7 +102,10 @@ docker run --network none --name "$sender-app" --entrypoint /bin/true \
   --label "com.docker.compose.project=$sender" --label com.docker.compose.service=agenda \
   --label "org.opencontainers.image.revision=$TRIBEL_REVISION" \
   -v "$original/linked:/app/.local/linked:ro" -v "$original/agenda.json:/run/secrets/agenda.json:ro" "$pgimage"
-sudo cp -a "$input/"{source-data,origin,linked.json} "$STATE/"
+sudo python3 -I "$package/witness.py" "$original" "$sender" --cold "$checks/tribel.sha256"
+sudo cp -a "$original/db" "$STATE/source-data"
+sudo install -m 600 -o 999 -g 999 "$checks/tribel.sha256" "$STATE/source-data/tribel.sha256"
+sudo cp -a "$input/"{origin,linked.json} "$STATE/"
 sudo chown -R 10001:10001 "$STATE/origin" "$STATE/linked.json"
 echo "Fictional connected source prepared and stopped."
 
@@ -110,10 +126,14 @@ give bundle/server/transition.pub transition.pub
 manage pin --public /transfer/transition.pub
 
 stage=invalid-copy
-sudo mv "$STATE/source-data/backup_manifest" "$STATE/missing"
+sudo mv "$STATE/source-data/tribel.sha256" "$STATE/missing"
 refuse manage import --out /transfer/invalid.json
 sudo test ! -e "$STATE/transfer/invalid.json"
-sudo mv "$STATE/missing" "$STATE/source-data/backup_manifest"
+sudo mv "$STATE/missing" "$STATE/source-data/tribel.sha256"
+sudo install -m 600 -o 999 -g 999 /dev/null "$STATE/source-data/changed-fixture"
+refuse manage import --out /transfer/modified.json
+sudo test ! -e "$STATE/transfer/modified.json"
+sudo mv "$STATE/source-data/changed-fixture" "$checks/changed-fixture"
 sudo test ! -e "$STATE/source-socket/.s.PGSQL.5432"
 
 stage=transfer
@@ -125,6 +145,10 @@ manage cut-request --operation preview --out /transfer/request.json
 pick report.json
 pick request.json
 stage=continuity
+sudo mv "$checks/changed-fixture" "$original/db/changed-fixture"
+refuse sudo python3 -I "$package/witness.py" "$original" "$sender" "$station/request.json" "$checks/refused.json"
+sudo test ! -e "$checks/refused.json"
+sudo mv "$original/db/changed-fixture" "$checks/withdrawn-fixture"
 sudo python3 -I "$package/witness.py" "$original" "$sender" "$station/request.json" "$checks/anchor.json"
 sudo cat "$checks/anchor.json" > "$station/anchor.json"
 "$py" - "$station" "$TRIBEL_REVISION" <<'PY'
@@ -139,6 +163,7 @@ assert counts['revocations']==1 and counts['active']==4
 assert result['used']>=result['estimated']>0
 request=json.loads((folder/'request.json').read_bytes())
 assert request['ticket']==result['proof'] and request['tenant']==result['tenant']
+assert request['report']==hashlib.sha256(raw).hexdigest()
 assert request['operation']=='preview'
 form={k:request[k] for k in ('tenant','installation','command','operation','state','ticket')}
 form["evidence"]=hashlib.sha256(raw).hexdigest()
@@ -162,7 +187,10 @@ manage cut-status --decision /transfer/signed.json | grep -F '"applied": true, "
 sudo mv "$STATE/withheld" "$STATE/origin"
 sudo test ! -e "$STATE/source-socket/.s.PGSQL.5432"
 sudo test -e "$STATE/origin/access/FREEZE"
-sudo diff -qr "$input/source-data" "$STATE/source-data" >/dev/null
+sudo mv "$STATE/source-data/tribel.sha256" "$checks/accepted.sha256"
+sudo cmp "$checks/accepted.sha256" "$checks/tribel.sha256"
+sudo diff -qr "$original/db" "$STATE/source-data" >/dev/null
+sudo mv "$checks/accepted.sha256" "$STATE/source-data/tribel.sha256"
 sudo diff -qr "$input/origin" "$STATE/origin" >/dev/null
 manage thaw
 manage start

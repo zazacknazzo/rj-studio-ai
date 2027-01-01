@@ -131,12 +131,20 @@ A primeira abordagem de laboratório usava um único agrupamento com papéis
 diferentes. Isso exigiria transportar os bancos antigos para a instalação
 nova ou criar a nova no servidor existente. Escolhemos manter o agrupamento
 novo limpo e disponibilizar à transferência apenas uma cópia do anterior.
-Usar [pg_basebackup](https://www.postgresql.org/docs/17/app-pgbasebackup.html)
+Para o corte usar a [cópia de arquivos com o servidor desligado](https://www.postgresql.org/docs/17/backup-file.html),
+sempre do agrupamento inteiro. O PostgreSQL fica desligado durante toda
+a conferência. O [procedimento 0072](0072-conferencia-da-origem.md)
+compara diretamente essa imagem com a instalação original, antes de
+aceitar a primeira decisão. A pasta de origem jamais é aberta pela V7.
+
+Ensaios isolados podem partir de um [pg_basebackup](https://www.postgresql.org/docs/17/app-pgbasebackup.html)
 em formato de diretório com WAL completo e somas SHA-256. Guardar a autenticação
 da procedência em custódia separada. O
 [pg_verifybackup](https://www.postgresql.org/docs/17/app-pgverifybackup.html)
-verifica arquivos e WAL. Não comprova procedência nem substitui a inicialização
-e a conferência dos registros. Exigir a mesma família de PostgreSQL 17,
+verifica arquivos e WAL. A cópia obtida com o servidor ligado não é uma
+imagem exata do último estado desligado. Nos testes ela é restaurada como
+instalação fictícia e encerrada antes de gerar a imagem para o pacote.
+Exigir a mesma família de PostgreSQL 17,
 arquitetura, extensões e ambiente de ordenação compatíveis. Origem confiável,
 sem tablespaces externos, links, instruções de recuperação ou opções locais
 pendentes de análise. Nunca iniciar um arquivo de origem desconhecida.

@@ -29,7 +29,7 @@ from rj_studio_ai.waha_monthly_budget import period
 from rj_studio_ai.ycloud_live import channel_scope
 from rj_studio_ai.ycloud_policy import YCloudJournal
 
-from . import archive_data
+from . import archive_data, source_files
 from .archive_data import check
 from .storage import directory, private
 
@@ -41,6 +41,7 @@ class Origin:
     channels: Path
     config: linked_online.LinkedConfig
     socket: Path | None = None
+    config_path: Path | None = None
 
     @classmethod
     def read(cls, root, config, *, socket=None):
@@ -54,6 +55,7 @@ class Origin:
             root / "channels",
             linked_online.LinkedConfig.read(config),
             socket,
+            config,
         )
 
 
@@ -290,6 +292,11 @@ def inspect(origin, settings, j, access, profile, linked, guard):
         canonical([people, access_rows, cfg.admin, cfg.installation_id, cfg.origin]).encode()
     ).hexdigest()
     seals = dict(access=identity_proof, profile=version, channel=digest, journal=j.head)
+    if os.getenv("TRIBEL_PACKAGED") == "1":
+        check(origin.socket is not None and origin.config_path is not None)
+        raw = private(origin.config_path)
+        check(linked_online.LinkedConfig.model_validate_json(raw) == origin.config)
+        seals["physical"] = source_files.delivery(os.getenv("TRIBEL_SOURCE_DIGEST", ""), raw)
     return Snapshot(
         access,
         profile,
@@ -330,6 +337,8 @@ def open_source(origin):
             origin.profile / ("witness-" + cfg.company_key),
             line / "db-channel",
         ]
+        if origin.config_path is not None:
+            watch.append(origin.config_path)
         fixed = [private(f) for f in watch]
         lease(stack, origin.access / "operator.lock")
         settings = gateway._settings(line)

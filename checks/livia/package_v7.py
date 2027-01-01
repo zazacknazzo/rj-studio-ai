@@ -38,6 +38,7 @@ class Host(unittest.TestCase):
                 linked / "channels",
                 db,
                 db / "global",
+                db / "pg_tblspc",
             ):
                 path.mkdir(mode=0o700)
             (access / "FREEZE").touch()
@@ -45,11 +46,17 @@ class Host(unittest.TestCase):
             (root / "REVISION").write_text(revision)
             (root / "REVISION").chmod(0o600)
             (root / "agenda.json").write_text("private-placeholder")
+            (root / "agenda.json").chmod(0o600)
             (db / "PG_VERSION").write_text("17")
             control = db / "global" / "pg_control"
             control.write_bytes(b"fixture")
             key = "1" * 64
-            files = source.package(access, linked / "profile", linked / "channels", key)
+            with patch.object(source, "containers", return_value=["old"]):
+                image = source.capture(root, "agenda")
+            physical = source.delivery(image, source.private(root / "agenda.json"))
+            files = source.package(
+                access, linked / "profile", linked / "channels", key, physical=physical
+            )
             req = dict(
                 installation=key,
                 tenant="2" * 32,
@@ -64,6 +71,15 @@ class Host(unittest.TestCase):
                 with patch.object(source, "containers", return_value=["old"]):
                     return source.evidence(root, "agenda", req | changes)
 
+            # Even a change before the first observation invalidates the staged copy.
+            control.write_bytes(b"permission-changed-before-stop")
+            with self.assertRaises(ValueError):
+                observe(req)
+            control.write_bytes(b"fixture")
+            (root / "agenda.json").write_text("config-changed-before-stop")
+            with self.assertRaises(ValueError):
+                observe(req)
+            (root / "agenda.json").write_text("private-placeholder")
             first = observe(req)
             assert "private-placeholder" not in str(first)
             baseline = hashlib.sha256(
@@ -273,6 +289,7 @@ class Host(unittest.TestCase):
                         side_effect=[
                             "true",
                             "",
+                            "d" * 64,
                             tool.subprocess.CalledProcessError(1, "stop"),
                             cid,
                         ],

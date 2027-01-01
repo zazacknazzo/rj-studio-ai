@@ -225,7 +225,7 @@ def decide(store, source, key, operation):
         instance=store.instance,
         tenant=source.config.company_key,
         operation=operation,
-        evidence=secrets.token_hex(32),
+        evidence=packet.report,
     )
 
 
@@ -340,7 +340,7 @@ def test_transition_requires_exact_independent_fresh_decision(source, tmp_path):
             instance=store.instance,
             tenant=source.config.company_key,
             operation="preview",
-            evidence="e" * 64,
+            evidence=late.report,
         )
         with pytest.raises(ValueError):
             transition.apply(store, source, stale)
@@ -777,6 +777,14 @@ def test_workstation_can_approve_only_the_private_preview_requested(source, tmp_
         command.export(substituted, read(planned) | {"proof": "1" * 64})
         with pytest.raises(ValueError):
             local(*(substituted if f == planned else f for f in sign), "--form", ok)
+        changed_total = tmp_path / "altered-report"
+        command.export(changed_total, read(planned) | dict(used=0))
+        rehashed = tmp_path / "altered-form"
+        command.export(
+            rehashed, decision | dict(evidence=hashlib.sha256(private(changed_total)).hexdigest())
+        )
+        with pytest.raises(ValueError):
+            local(*(changed_total if f == planned else f for f in sign), "--form", rehashed)
         assert not signed.exists()
         assert local(*sign, "--form", ok) == dict(saved=True)
         assert read(signed)["evidence"] == decision["evidence"]
@@ -825,7 +833,9 @@ def test_release_needs_new_original_measurement_even_if_the_mounted_copy_is_unch
             source_files.package(source.access, source.profile, source.channels, store.instance)
             == packet.files
         )
-        args = dict(instance=store.instance, tenant=tenant, operation="released", evidence="1" * 64)
+        args = dict(
+            instance=store.instance, tenant=tenant, operation="released", evidence=packet.report
+        )
         with pytest.raises(ValueError):
             transition.sign(key.encode(), packet, **args, source=original)
         for change in (
@@ -863,7 +873,7 @@ def test_preview_without_witness_can_be_reverted_but_never_promoted(source, tmp_
             instance=store.instance,
             tenant=req.tenant,
             operation="preview",
-            evidence="1" * 64,
+            evidence=req.report,
         )
         assert not transition.apply(store, source, display)["traffic"]
         maintenance.thaw(store)

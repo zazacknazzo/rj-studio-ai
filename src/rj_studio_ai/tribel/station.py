@@ -110,7 +110,7 @@ def generate(plan, target):
 
 def seal(trust, seed, req, decision, evidence, origin=None):
     check(public_id(seed) == trust.transfer)
-    check(hashlib.sha256(evidence).hexdigest() == decision.evidence)
+    check(hashlib.sha256(evidence).hexdigest() == decision.evidence == req.report)
     check(req.installation == decision.installation == trust.installation)
     check(
         (req.command, req.state, req.ticket) == (decision.command, decision.state, decision.ticket)

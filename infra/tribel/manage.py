@@ -409,7 +409,7 @@ class ReaderCleanup(RuntimeError):
 
 @contextmanager
 def reader(state, compose):
-    """Use an offline, temporary cluster from a checked PostgreSQL 17 base backup."""
+    """Use an ephemeral cluster from the exact bytes of the stopped PostgreSQL 17."""
     private(state / "origin", folder=True)
     private(state / "linked.json")
     private(state / "source-data", DB, folder=True)
@@ -451,7 +451,9 @@ def reader(state, compose):
                 except subprocess.CalledProcessError:
                     pass
                 else:
-                    yield
+                    digest = call("exec", cid, "cat", "/tmp/checked.digest", capture=True)
+                    require(re.fullmatch("[a-f0-9]{64}", digest))
+                    yield digest
                     completed = True
                     return
             time.sleep(0.5)
@@ -624,8 +626,22 @@ def handle(state, rev, task, args):
         run("operate", task, *args)
     elif task in ("import", "cut-request", "cut-apply"):
         require(current == {"postgres"})
-        with reader(state, compose):
-            run("migrate", task, "--origin", "/origin", "--source-socket", "/source", *args)
+        with reader(state, compose) as digest:
+            compose(
+                "run",
+                "--rm",
+                "--no-deps",
+                "-T",
+                "-e",
+                "TRIBEL_SOURCE_DIGEST=" + digest,
+                "migrate",
+                task,
+                "--origin",
+                "/origin",
+                "--source-socket",
+                "/source",
+                *args,
+            )
     elif task in ("pending", "stage-effect", "apply-effect", "retire-drain"):
         require(online)
         if task == "retire-drain":

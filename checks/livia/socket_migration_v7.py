@@ -34,7 +34,7 @@ from tribel_lab import platform
 
 from rj_studio_ai.livia_pg import cluster
 from rj_studio_ai.tribel import legacy_source as legacy
-from rj_studio_ai.tribel import maintenance, migration
+from rj_studio_ai.tribel import maintenance, migration, source_files
 from rj_studio_ai.tribel.archive_data import durable
 
 pytestmark = pytest.mark.skipif(
@@ -97,18 +97,34 @@ def replica(folder, origin):
         durable(hba, b"local sameuser all scram-sha-256\n")
         opts = f"-p 5432 -h '' -k {sockets} -c hba_file={hba} -c default_transaction_read_only=on"
         postgres = ["pg_ctl", "-D", copy]
+        (copy / "backup_manifest").rename(folder / "backup_manifest")
+        # The disposable base backup first becomes a completely stopped, recovered host.
+        subprocess.run([*postgres, "-l", folder / "db.log", "-o", opts, "start", "-w"], check=True)
+        subprocess.run([*postgres, "-m", "fast", "stop", "-w"], check=True)
+        image = source_files.cold_digest(copy)
         subprocess.run([*postgres, "-l", folder / "db.log", "-o", opts, "start", "-w"], check=True)
         try:
-            yield replace(origin, socket=sockets)
+            yield replace(origin, socket=sockets), image
         finally:
             subprocess.run([*postgres, "-m", "fast", "stop", "-w"], check=True)
 
 
 @pytest.mark.parametrize("salon", ["internal"], indirect=True)
 def test_import_via_an_independent_physical_copy(source, tmp_path, monkeypatch):
-    with replica(tmp_path, source) as other, platform(tmp_path, samples=False) as store:
+    with replica(tmp_path, source) as pair, platform(tmp_path, samples=False) as store:
+        other, image = pair
         maintenance.freeze(store)
+        from fixture_migration_v7 import include
+
+        duplicate = tmp_path / "input"
+        duplicate.mkdir(mode=0o700)
+        include(duplicate, other)
+        other = replace(other, config_path=duplicate / "linked.json")
         monkeypatch.setenv("TRIBEL_PACKAGED", "1")
+        monkeypatch.delenv("TRIBEL_SOURCE_DIGEST", raising=False)
+        with pytest.raises(ValueError), legacy.open_source(other):
+            pytest.fail("A packaged import must have the checked image digest")
+        monkeypatch.setenv("TRIBEL_SOURCE_DIGEST", image)
         with pytest.raises(ValueError), legacy.open_source(source):
             pytest.fail("Source socket was mandatory")
         for key in ("PGHOSTADDR", "PGSERVICE"):
@@ -126,17 +142,21 @@ def test_import_via_an_independent_physical_copy(source, tmp_path, monkeypatch):
             assert snap.linked.execute(
                 "SELECT count(*) FROM agenda_records WHERE kind='visits'"
             ).fetchone() == (2,)
-        from fixture_migration_v7 import include
-
-        duplicate = tmp_path / "input"
-        duplicate.mkdir(mode=0o700)
-        include(duplicate, other)
         mounted = legacy.Origin.read(
             duplicate / "origin", duplicate / "linked.json", socket=other.socket
         )
         first = migration.stage(store, mounted)
         assert first["counts"]["visits"] == 2 and first["counts"]["revocations"] == 1
         assert migration.stage(store, other) == first
+        with monkeypatch.context() as context:
+            context.setenv("TRIBEL_SOURCE_DIGEST", "a" * 64)
+            with pytest.raises(ValueError):
+                migration.stage(store, mounted)
+        previous = mounted.config_path.read_bytes()
+        mounted.config_path.write_bytes(previous + b" ")
+        with pytest.raises(ValueError):
+            migration.stage(store, mounted)
+        mounted.config_path.write_bytes(previous)
         assert not store.available() and (other.access / "FREEZE").exists()
         # If a new source session appears, the import must not proceed.
         user, password = cluster.credentials(other.access, "control")
