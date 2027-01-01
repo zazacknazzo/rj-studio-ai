@@ -60,3 +60,38 @@ lacunas que aparecem no painel. Para pausar a rotina, aguardar a saída limpa
 do processo. Durante a pausa as estatísticas perdem validade e a manutenção
 de contas deixa de ocorrer. Para trocar a estrutura consultar a
 [decisão 0068](0068-manutencao-da-plataforma.md).
+
+## Ritmo de avisos
+
+O emissor opcional usa SMTP com validação do certificado e transporte cifrado
+desde a conexão ou antes da autenticação. A [biblioteca de envio](https://docs.python.org/3.12/library/smtplib.html)
+informa a aceitação pelo servidor. A chegada à caixa do responsável precisa
+de confirmação independente. Uma falha depois de transmitir pode ter efeito
+incerto. Não há promessa de entrega exatamente uma vez.
+
+1. Diante de uma leitura válida, normalizar os incidentes em grupos fechados.
+   A saída tem um destinatário fixo. O e-mail nunca recebe o identificador
+   da instalação, o código original de erro ou conteúdo de empresa. Excluir
+   avisos do próprio transporte para evitar notificações circulares.
+2. Tratar sinal estranho, adulterado, futuro, atrasado ou vencido como
+   falha de supervisão. O primeiro início sem arquivo espera até 150 segundos.
+   Uma leitura recusada por horário futuro não vira válida pelo decurso do
+   prazo. A recuperação exige duas coletas limpas com horários distintos,
+   separadas por pelo menos 25 segundos.
+3. Registrar a tentativa em arquivo privado antes de chamar o transporte.
+   Guardar o resultado local e a última aceitação. Uma interrupção entre
+   envio e registro mantém a tentativa sob dúvida. Aguardar 15 minutos
+   antes de reavaliar um aviso incerto. Não reenviar automaticamente o
+   teste do responsável. Uma falha prolongada pode atrasar outros avisos.
+4. Por padrão, até 12 tentativas em 24 horas corridas. Duas posições finais
+   ficam reservadas a casos críticos. Intervalo mínimo de um minuto. Uma
+   gravidade maior ou um novo grupo crítico podem usar a próxima posição.
+   Demais mudanças aguardam cinco minutos. Quando o quadro não muda, repetir
+   após seis horas nos críticos e um dia nos avisos de menor gravidade.
+   O objetivo é conter repetição e custos de transporte. Medir os limites
+   do serviço contratado antes de ativar.
+
+O estado local protege a janela entre reinícios. Nunca apagar o histórico
+para forçar reenvio ou migrar um livro para um destinatário diferente.
+Uma reversão de relógio, troca de destinatário ou arquivo inválido exige
+conferência. Os testes usam um receptor em laço local e credenciais efêmeras.

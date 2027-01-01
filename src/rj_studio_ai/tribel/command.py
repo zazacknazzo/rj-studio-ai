@@ -104,6 +104,17 @@ def parser():
     sub.add_argument("--hook-sockets", type=Path, default=SOCKETS / "hooks")
     sub.add_argument("--alert-status", type=Path)
     sub.add_argument("--once", action="store_true")
+    sub = subs.add_parser(
+        "alerts", help="Verificar o sinal agregado e avisar apenas o responsável configurado"
+    )
+    sub.add_argument("--config", type=Path, required=True)
+    sub.add_argument("--feed", type=Path, default=FEED)
+    sub.add_argument("--state", type=Path, default=NOTICES)
+    mode = sub.add_mutually_exclusive_group()
+    mode.add_argument("--once", action="store_true", help="Um ciclo com possibilidade de envio")
+    mode.add_argument(
+        "--test", action="store_true", help="Solicitar um e-mail de teste para o responsável"
+    )
     sub = subs.add_parser("worker", help="Executar somente concessões novas e verificadas")
     sub.add_argument("--authority", type=Path, default=PRIVATE / "authority.json")
     sub.add_argument("--api-file", type=Path, default=PRIVATE / "model")
@@ -221,6 +232,16 @@ def execute(args):
     if task in ("return-admit", "return-thaw"):
         operation = reversal.admit if task == "return-admit" else reversal.release
         return operation(args.escrow, args.target, args.receipt, socket=args.socket, port=args.port)
+    if task == "alerts":
+        from . import notice
+
+        check(not os.path.lexists(args.root / "key"))
+        for path in (args.config, args.feed, args.state):
+            archive_data.outside(path, args.root)
+        with runtime.shutdown_event() as stop:
+            return notice.run(
+                args.config, args.feed, args.state, stop, once=args.once, test=args.test
+            )
     if task == "probe":
         return runtime.probe(args.sockets, args.role)
     if task == "init":

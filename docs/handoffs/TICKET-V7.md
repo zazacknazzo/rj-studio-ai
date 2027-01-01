@@ -931,3 +931,25 @@ Ficam em execução as suítes integradas do novo esquema e o Linux sobre
 Próximo comando `python -m pytest -q tests/test_tribel_notice.py`. Implementar
 o emissor isolado com envio explícito sob configuração, proteção de repetição
 e tratamento da perda de sinal.
+
+## CP26b · Emissor separado, sem credenciais da plataforma
+
+O processo opcional recebe categorias e contagens e guarda a tentativa
+antes do SMTP. Rejeita a montagem da instalação e a troca do destinatário
+no mesmo histórico. Limita repetições entre reinícios, espera evidência de
+recuperação e acompanha o coletor mesmo se o banco parar. O painel distingue
+o teste de transporte do recebimento confirmado por uma pessoa.
+
+Um caso entre 14 falhou inicialmente porque a leitura futura podia se tornar
+válida sem uma coleta nova. O emissor passou a reter também a impressão
+recusada. Passaram 29/29 casos de aviso, acesso e supervisão, 22/22 na
+repetição com retorno de estado ao painel e um ensaio de SMTP local com
+STARTTLS, certificado sem confiança recusado e entrega em caixa efêmera
+após fixar o certificado de laboratório. Sem relay ou transmissão externa.
+Passaram 15/15 ensaios de custódia com o esquema 011. A rodada Linux em
+20b3048 fechou o conjunto V7 com 225/225, inclusive a transferência.
+
+A execução integrada local segue em curso. Próximo comando de validação
+do pacote isolado `bash infra/tribel/release HEAD DIRETORIO_NOVO` no Linux
+após implementação. Pendentes distribuição, conferência de carga e novo
+parecer. Sem ativação de serviços no piloto.

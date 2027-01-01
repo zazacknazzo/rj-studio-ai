@@ -28,15 +28,20 @@ class SMTP(Form):
         return self
 
     def deliver(self, email, code):
+        self.send(
+            email,
+            "Seu código de acesso à Lívia",
+            f"Seu código é {code}. Ele vale por 10 minutos.\n\n"
+            "Digite-o apenas na aba em que pediu o acesso. Não o compartilhe.\n"
+            "Se você não fez o pedido, ignore esta mensagem.",
+        )
+
+    def send(self, email, subject, body):
         message = EmailMessage()
         message["From"] = self.sender
         message["To"] = Mail(email=email).email
-        message["Subject"] = "Seu código de acesso à Lívia"
-        message.set_content(
-            f"Seu código é {code}. Ele vale por 10 minutos.\n\n"
-            "Digite-o apenas na aba em que pediu o acesso. Não o compartilhe.\n"
-            "Se você não fez o pedido, ignore esta mensagem."
-        )
+        message["Subject"] = subject
+        message.set_content(body)
         context = ssl.create_default_context()
         if self.port == 465:
             client = smtplib.SMTP_SSL(self.host, self.port, timeout=8, context=context)

@@ -15,6 +15,7 @@ from .transition import Digest
 
 Group = Literal[
     "system",
+    "monitor",
     "calendar",
     "registration",
     "custody",
@@ -93,11 +94,19 @@ def replace(path, raw):
             os.unlink(name)
 
 
-def read(folder, model, instance, now):
+def raw(folder, model):
     directory(folder)
     check(folder.is_absolute() and folder.resolve() == folder)
     name = {Pulse: "pulse.json", Status: "status.json"}[model]
-    result = model.model_validate_json(private(folder / name))
+    return private(folder / name)
+
+
+def read(folder, model, instance, now):
+    return decode(raw(folder, model), model, instance, now)
+
+
+def decode(packet, model, instance, now):
+    result = model.model_validate_json(packet)
     check(result.installation == instance and 0 <= now - result.at <= 150)
     if model == Status:
         check(all(not t or t <= result.at for t in (result.last_accepted, result.test_accepted)))

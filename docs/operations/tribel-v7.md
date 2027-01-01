@@ -23,6 +23,7 @@ caminho novo e diretório existente do operador.
 | `web` | Interface, login, cadastro, equipe e operação | `web.json` |
 | `hooks` | Eventos assinados do WhatsApp | `hooks.json` |
 | `probe web` ou `probe hooks` | Confirma acesso ao serviço e ao banco | Diretório do respectivo socket |
+| `alerts` | Avisa um único responsável por totais de incidentes | SMTP próprio, leitura de sinais e escrita no diretório de avisos |
 | `observe` | Sondas, estatísticas, incidentes, limpeza de credenciais vencidas e virada das assinaturas | Leitura dos dois sockets e escrita nos sinais |
 | `worker` | Um executor por instalação com oito posições por padrão | `authority.json` e arquivo `model` |
 | `drain` | Fecha ativações e lê as baixas de canais | Escrita local |
@@ -278,3 +279,29 @@ credenciais vencidas e movimentação de mensalidades internas devidas.
 - Enquanto a rotina de avisos estiver desligada, manter a indicação de teste
   pendente. Para acompanhá-la, montar a pasta de estado dessa rotina para
   leitura e informar `--alert-status ESTADO`. O coletor nunca chama SMTP.
+
+### Ativar avisos depois de autorizados
+
+1. Preparar em ambiente separado, sem bancos, pasta da plataforma ou chave de
+   provedor, um arquivo privado de configuração com `installation`, `mode`
+   igual a `aggregate`, `recipient`, `smtp` e, se necessário, `daily_limit`
+   entre 4 e 24. Conferir o endereço individual e o teto de envio. Usar a
+   mesma estrutura dos campos SMTP do login com uma credencial exclusiva.
+2. Montar os sinais apenas para leitura. Usar outro volume local persistente
+   por instalação e destinatário para os avisos. O comando
+   `alerts --config CONFIG --feed SINAIS --state ESTADO` pode enviar mensagens.
+   Com `--test` solicita um único aviso de teste e encerra. Com `--once`
+   executa um ciclo completo e também pode enviar. Não há teste externo
+   automático ao instalar o pacote.
+3. Confirmar `transport` igual a `accepted` e conferir a chegada com o
+   responsável. Em `deferred` ou `limited`, observar o intervalo e a cota.
+   Em `unconfirmed`, não repetir imediatamente. Conferir a conta, o
+   servidor, os registros externos e os destinatários. O operador pode
+   acompanhar a saúde local com `observe --alert-status ESTADO`. A data de
+   teste apresentada corresponde à aceitação pelo servidor de e-mail.
+4. Após autorização, executar o processo contínuo sem essas duas opções.
+   Para simular ausência de sinais, usar uma instalação descartável e um
+   capturador local. Parar o emissor antes da manutenção programada e
+   retomá-lo após a primeira coleta. Acompanhar a indisponibilidade de toda
+   a máquina por uma verificação independente. Ver os
+   [limites e critérios de repetição](../decisions/0070-supervisao-da-plataforma.md).
