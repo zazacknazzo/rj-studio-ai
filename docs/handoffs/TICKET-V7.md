@@ -679,3 +679,19 @@ tempo limite. Separar os grupos e tornar obrigatória a prova de migração.
 Reprodução em cluster descartável com navegadores já instalados,
 `PYTHONPATH=src:tests:checks/livia LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_BROWSER54=1 LIVIA_WORKER_TEST=1 python -m pytest -q checks/livia/migration_v7.py`.
 Sem decisão de campo. Seguem a revisão independente e a distribuição.
+
+## CP23c — verificação separada em Linux
+
+Os 3488 casos anteriores executaram em 42 min 15 s no mesmo grupo. Agora a
+Agenda original e a V7 têm clusters descartáveis e resultados independentes.
+A V7 inclui as onze provas de migração, com navegador e sem tolerar pulos.
+YAML e sintaxe dos dois scripts conferidos. Passaram os onze ensaios de
+cópia e recuperação em PostgreSQL separado com Restic local. A validação
+remota desta mudança ainda precisa rodar em `telnyx-offline.yml`.
+
+A revisão da migração identificou quatro casos adicionais. Conferir o
+congelamento antes do commit, preservar o mês da captura, manter o vínculo
+da conversa ao reconectar a linha e respeitar a limitação ao reativar uma
+conta. Sem promoção. Próximo comando focado no laboratório preparado
+`PYTHONPATH=src:tests:checks/livia bash scripts/ci_agenda.sh python v7`
+com `LIVIA_BROWSER54=1` e porta de PostgreSQL descartável.

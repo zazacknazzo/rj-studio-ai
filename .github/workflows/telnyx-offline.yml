@@ -97,7 +97,41 @@ jobs:
           retention-days: 14
   agenda-postgres:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "26.10.0"
+          cache: npm
+          cache-dependency-path: infra/waha-authority/package-lock.json
+      - name: Install the pilot driver and local Worker fixtures
+        run: |
+          python -m venv work/venv
+          work/venv/bin/python -m pip install --no-deps -r requirements/ci.lock
+          work/venv/bin/python -m pip install -r requirements/pilot.txt
+          work/venv/bin/python -m pip install --no-deps --no-build-isolation -e .
+          npm ci --prefix infra/waha-authority --no-fund --no-audit
+      - name: Run agenda and conversation suites on disposable PostgreSQL
+        env:
+          LIVIA_PG_PORT: "56446"
+        run: |
+          work/venv/bin/python -m pip install -r requirements/memory.txt
+          bash scripts/ci_pg_fixture.sh core
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: agenda-postgres
+          path: work/agenda.xml
+          retention-days: 14
+  tribel-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 36
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -121,31 +155,15 @@ jobs:
         run: |
           work/venv/bin/python -m pip install playwright==1.66.1
           work/venv/bin/python -m playwright install --with-deps --only-shell chromium webkit
-      - name: Run agenda and conversation suites on disposable PostgreSQL
+      - name: Run V7 platform and cold migration on disposable PostgreSQL
         env:
-          LIVIA_PG_PORT: "56446"
+          LIVIA_PG_PORT: "56447"
           LIVIA_BROWSER54: "1"
         run: |
-          set -euo pipefail
-          umask 077
-          mkdir -m 700 .local
-          openssl rand -hex 32 > .local/pg-owner
-          export POSTGRES_PASSWORD="$(cat .local/pg-owner)"
-          docker run -d --rm --name agenda-ci -p "127.0.0.1:$LIVIA_PG_PORT:5432" \
-            -e POSTGRES_PASSWORD pgvector/pgvector:0.8.2-pg17-bookworm
-          unset POSTGRES_PASSWORD
-          trap 'docker stop agenda-ci' EXIT
-          for attempt in {1..60}; do
-            if docker exec agenda-ci pg_isready -h 127.0.0.1 -U postgres; then break; fi
-            sleep 1
-          done
-          work/venv/bin/python -m pip install -r requirements/memory.txt
-          work/venv/bin/python scripts/livia_memory_model.py
-          export LIVIA_SEMANTIC_TEST=1
-          bash scripts/ci_agenda.sh work/venv/bin/python
+          bash scripts/ci_pg_fixture.sh v7
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: agenda-postgres
+          name: tribel-postgres
           path: work/agenda.xml
           retention-days: 14
