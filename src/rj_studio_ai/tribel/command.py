@@ -19,6 +19,8 @@ HOME = Path("/var/lib/tribel")
 PRIVATE = Path("/run/tribel")
 SOCKETS = Path("/run/edge")
 SPOOL = Path("/var/lib/spool")
+FEED = Path("/var/lib/observations")
+NOTICES = Path("/var/lib/notice")
 OWNER = {
     "init",
     "prepare",
@@ -93,6 +95,14 @@ def parser():
     sub.add_argument("role", choices=("web", "hooks"))
     sub.add_argument("--sockets", type=Path, default=SOCKETS)
     sub = subs.add_parser("prepare", help="Preparar cadastros verificados")
+    sub.add_argument("--once", action="store_true")
+    sub = subs.add_parser(
+        "observe", help="Acompanhar serviços e contas e gravar somente sinais agregados"
+    )
+    sub.add_argument("--feed", type=Path, default=FEED)
+    sub.add_argument("--web-sockets", type=Path, default=SOCKETS / "web")
+    sub.add_argument("--hook-sockets", type=Path, default=SOCKETS / "hooks")
+    sub.add_argument("--alert-status", type=Path)
     sub.add_argument("--once", action="store_true")
     sub = subs.add_parser("worker", help="Executar somente concessões novas e verificadas")
     sub.add_argument("--authority", type=Path, default=PRIVATE / "authority.json")
@@ -250,6 +260,19 @@ def execute(args):
             return export(args.out, {"installation": store.instance})
         if task in ("web", "hooks"):
             return runtime.serve(store, task, args.config, args.sockets)
+        if task == "observe":
+            from . import supervisor
+
+            with runtime.shutdown_event() as stop:
+                return supervisor.run(
+                    store,
+                    stop,
+                    feed=args.feed,
+                    web_sockets=args.web_sockets,
+                    hook_sockets=args.hook_sockets,
+                    receiver=args.alert_status,
+                    once=args.once,
+                )
         if task == "prepare":
             with runtime.shutdown_event() as stop:
                 return runtime.prepare(store, stop, once=args.once)

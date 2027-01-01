@@ -911,3 +911,23 @@ custódia ainda estão em execução. Nenhuma cópia externa ou envio real.
 
 Em andamento a passagem de sinais agregados para um processo de aviso
 isolado. Próximo comando `python -m pytest -q tests/test_tribel_monitor.py`.
+
+## CP26a · Supervisão pelo comando de operação
+
+A rotina `observe` resolve a lacuna apontada na revisão. Executa a coleta
+dos serviços, renovação e manutenção de acesso da instalação, publica sinais
+agregados e verifica também as empresas cobertas pelas provas. A estrutura
+011 registra amostras por minuto com falhas e lacunas distintas. O painel
+mostra as últimas 24 horas e os meses com leitura. Conferida a capacidade do
+banco também para usuários diferentes. Ver [0070](../decisions/0070-supervisao-da-plataforma.md).
+
+Passaram 64/64 casos de manutenção, operação, monitoramento, custo,
+assinaturas, armazenamento e ativação. Após acrescentar a linha do tempo
+passaram 12/12 de supervisão e administração, incluindo Chromium e WebKit.
+Conferi as duas larguras. A suíte anterior de custódia passou em 15/15.
+Ficam em execução as suítes integradas do novo esquema e o Linux sobre
+20b3048. Nenhum e-mail, débito ou rotina real.
+
+Próximo comando `python -m pytest -q tests/test_tribel_notice.py`. Implementar
+o emissor isolado com envio explícito sob configuração, proteção de repetição
+e tratamento da perda de sinal.

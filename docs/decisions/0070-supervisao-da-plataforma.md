@@ -1,0 +1,62 @@
+# 0070 · Supervisão e avisos de operação
+
+## Escolha
+
+Separar a coleta das telas e do executor. O serviço de supervisão usa
+o acesso comum à plataforma para testar o aplicativo e a entrada assinada,
+ler as estatísticas de cada empresa e registrar incidentes. O envio de
+avisos recebe apenas contagens por categoria. Assim pode identificar uma
+coleta vencida mesmo com o banco parado. Uma rotina dentro do servidor web
+teria o mesmo destino da aplicação em uma falha. Um serviço externo completo
+exigiria outra instalação, conectividade e aprovação dos custos.
+
+### Medição
+
+- Consultar os dois sockets com o mesmo caminho local de prontidão. Medir
+  no máximo uma observação por minuto para cada serviço. Se a leitura falha
+  e se recupera no mesmo minuto, conservar a falha. Um minuto sem leitura
+  não entra no número de minutos verificados. Preservar o mês de Brasília
+  atual e o imediatamente anterior. A primeira implantação pode começar
+  no meio do mês.
+- As barras de 24 horas agrupam blocos consecutivos de 60 minutos até
+  o minuto da leitura, inclusive. Exibir separadamente falha, cobertura
+  completa, cobertura parcial e ausência de amostra. A sonda mede o caminho
+  local até o banco de controle. A falha de uma base de empresa também abre
+  incidente próprio. Verificar o domínio, o provedor e a experiência externa
+  de forma independente antes de comunicar disponibilidade.
+- Medir pressão de conexões com reserva para administração, incluindo
+  clientes de outros papéis cujo tipo pode estar oculto. Ver os
+  [limites de conexão](https://www.postgresql.org/docs/17/runtime-config-connection.html)
+  e os [campos de atividade visíveis](https://www.postgresql.org/docs/17/monitoring-stats.html).
+  O espaço livre é o do volume da aplicação. Verificar também os volumes
+  de PostgreSQL e da transferência se estiverem em discos diferentes.
+- O comando executa manutenção de credenciais expiradas e virada de plano
+  ou mensalidade no livro interno. É uma rotina de escrita, sem débito
+  externo. Observar validade de tarifas, consumo, entrega, respostas lentas,
+  recuperação de efeitos e credenciais, atrasos e provas de custódia.
+  Uma cópia válida anterior ao cadastro não cobre a empresa nova.
+
+### Privacidade e indisponibilidade
+
+O processo publica um arquivo local por substituição atômica, em pasta
+privada. Usar identificador de instalação apenas para validar o vínculo
+entre processos. Os totais são agrupados por gravidade e família de serviço.
+Códigos desconhecidos viram uma contagem geral. Nenhuma autorização, conversa,
+nome ou endereço do cliente, rastro de exceção, trecho de resposta ou prova
+privada segue para o processo de aviso. Conceder apenas leitura desta pasta
+ao emissor. A credencial de envio fica separada da aplicação.
+
+A indisponibilidade da máquina inteira, da rede ou do servidor SMTP pode
+impedir o aviso. Acompanhar o serviço externamente e ensaiar o recebimento
+com o responsável antes de promover. Não abrir tráfego por causa de um
+resultado de saúde ou de uma confirmação de transporte.
+
+### Custo e reversão
+
+A estrutura 011 armazena dois booleanos por minuto e o identificador do
+minuto. As consultas de agregação usam o banco de cada empresa em sequência.
+Medir uma volta com a população esperada. Uma execução demorada pode deixar
+lacunas que aparecem no painel. Para pausar a rotina, aguardar a saída limpa
+do processo. Durante a pausa as estatísticas perdem validade e a manutenção
+de contas deixa de ocorrer. Para trocar a estrutura consultar a
+[decisão 0068](0068-manutencao-da-plataforma.md).

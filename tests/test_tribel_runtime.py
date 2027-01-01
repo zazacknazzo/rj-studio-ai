@@ -128,6 +128,7 @@ def launched(store, role, config):
                     timeout=5,
                     event_hooks={"request": [terminate_tls]},
                 ) as client:
+                    client.sockets = folder
                     yield client
             finally:
                 if server.poll() is None:

@@ -54,12 +54,25 @@ def test_from_new_account_to_plan_receipt_suspend_resume(web, engine, width):
     profile(web, owner)
     pro = staff(web, owner)
     web.request("agenda", owner, visit(owner, web, pro))
+    import time
+
+    from rj_studio_ai.tribel import supervisor
+
+    with web.store.control() as db:
+        now = int(time.time())
+        supervisor.readings(db, now - 120, False, True)
+        supervisor.readings(db, now, True, True)
     assert not observe.monitor(web.store)
     with browser(web.store, engine, width, web=web) as b:
         p = enter(web, b)
         b.expect(p.locator("main")).not_to_contain_text("Pessoa de exemplo")
         b.expect(p.locator("main")).not_to_contain_text("@")
         b.capture("admin")
+        p.locator("main details summary").filter(has_text="Aplicativo").click()
+        b.expect(p.locator("main details[open]")).to_contain_text("Sem leitura")
+        b.expect(p.locator("main details[open]")).to_contain_text("Com falha")
+        p.get_by_role("heading", name="Disponibilidade interna").scroll_into_view_if_needed()
+        b.capture("monitor")
         b.navigate("planos")
         make_plan(p, "Jardim", "jardim", "123,45")
         make_plan(p, "Jardim Mais", "jardim-mais", "230")

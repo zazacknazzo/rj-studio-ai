@@ -45,6 +45,8 @@ import { metric, seconds } from "./reports.js";
 
 const serviceName = {
   observer: "Monitoramento",
+  provisioner: "Cadastros",
+  alerts: "Avisos por e-mail",
   worker: "Atendimento",
   backup: "Cópia de segurança",
   restore: "Restauração verificada",
@@ -79,6 +81,17 @@ const notes = {
   "provision.failed": "Falha ao preparar uma empresa",
   "database.unavailable": "Banco da empresa indisponível",
   "storage.low": "Pouco espaço em disco",
+  "edge.web": "O aplicativo não respondeu à verificação",
+  "edge.hooks": "A entrada do WhatsApp não respondeu",
+  "alert.offline": "O serviço de avisos precisa de atenção",
+  "alert.unconfirmed": "Teste de envio dos avisos pendente",
+  "provision.offline": "O serviço de cadastros parou de responder",
+  "backup.incomplete": "Há empresas fora da última cópia",
+  "restore.incomplete": "Há empresas sem teste de recuperação",
+  "worker.restarted": "Atendimento reiniciado. Revise a autorização",
+  "worker.failure": "Falha no atendimento",
+  "channel.verification": "Verifique os dados do canal",
+  "channel.period": "Confira o período de atendimento",
   "database.capacity": "Limite de conexões próximo",
   "restore.unproven": "Restauração completa sem comprovação recente",
   "backup.failed": "Última cópia falhou",
@@ -341,20 +354,82 @@ function audit(d) {
   bind({ refresh });
 }
 
+function historyOf(health) {
+  const all = new Map(health.map((x) => [x.component, x]));
+  const items = ["web", "hooks"]
+    .map((k) => [serviceName[k], all.get(k)?.metrics])
+    .filter(([, m]) => m?.minutes && m?.day?.hours?.length === 24);
+  if (!items.length) return "";
+  const units = (n) => Number(n).toLocaleString("pt-BR");
+  const counts = (period) =>
+    rows({
+      "Minutos verificados": units(period.sampled),
+      "Com falha": units(period.failed),
+      "Sem leitura": units(period.unobserved),
+    });
+  const monthLabel = (period) =>
+    new Date(period.month + "-01T12:00:00").toLocaleString("pt-BR", {
+      month: "long",
+      year: "numeric",
+    });
+  const timeLabel = (n) =>
+    new Date(n * 60000).toLocaleString("pt-BR", {
+      timeZone: "America/Sao_Paulo",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  const section = ([title, m]) => {
+    const { first, hours } = m.day;
+    const failed = hours.reduce((n, x) => n + x[1], 0);
+    const seen = hours.reduce((n, x) => n + x[0], 0);
+    const label = failed
+      ? units(failed) + " min com falha"
+      : seen === 1440
+        ? "Sem falhas"
+        : "Leitura parcial";
+    const state = failed ? "danger" : seen === 1440 ? "success" : "gold";
+    const periods = hours
+      .map(([sampled, errors], index) => {
+        const start = Number(first) + index * 60;
+        const desc = `${timeLabel(start)}–${timeLabel(start + 59)} · ${sampled} min verificados · ${errors} min com falha`;
+        const style = errors ? "failed" : sampled === 60 ? "good" : sampled ? "partial" : "blank";
+        return `<span class="${style}" title="${s(desc)}"></span>`;
+      })
+      .join("");
+    const alt = `${title} nas últimas 24 horas. ${units(seen)} minutos verificados, ${units(failed)} com falha e ${units(1440 - seen)} sem leitura.`;
+    return `<details><summary><span class="time-title"><strong>${s(title)}</strong>${pill(label, state)}</span>
+       <span class="time-grid" role="img" aria-label="${s(alt)}">${periods}</span>
+       <small>${s(units(seen))} de 1.440 min verificados</small></summary>
+       <div class="month-detail"><strong>${s(monthLabel(m))}</strong>${counts(m)}
+       ${m.previous?.sampled ? `<strong>${s(monthLabel(m.previous))}</strong>${counts(m.previous)}` : ""}</div>
+    </details>`;
+  };
+  return `<section class="panel observations"><h2>Disponibilidade interna</h2>
+ <small>Últimas 24 horas até ${s(observed(all.get("web")?.observed_at))}</small>
+ ${items.map(section).join("")}
+ <div class="legend"><span class="good">Verificado</span><span class="partial">Parcial</span><span class="failed">Com falha</span><span class="blank">Sem leitura</span></div>
+ <small>Cada barra representa uma hora. Abra um serviço para ver o mês. A verificação local inclui o banco. O acesso público e a entrega das mensagens exigem conferência separada.</small></section>`;
+}
+
 function health(d) {
   const all = new Map(d.health.map((x) => [x.component, x]));
   const data = all.get("observer")?.metrics;
   const systems = new Set(["observer", "worker", "backup", "restore", ...all.keys()]);
+  const mailbox = all.get("alerts")?.metrics;
+  const accepted = mailbox?.test_accepted
+    ? observed(Number(mailbox.test_accepted) * 1000)
+    : "Pendente";
   return `<section class="panel"><h2>Serviços</h2>
        <div class="row-list">${[...systems]
          .map((code) => {
            const x = all.get(code);
            return `<div class="item"><span><strong>${s(serviceName[code] || code)}</strong><small>${observed(x?.observed_at)}</small></span>
-           ${pill(healthName[x?.health] || "Sem leitura", x?.health === "ok" ? "success" : x?.health === "stopped" ? "danger" : "gold")}</div>`;
+           ${pill(code === "alerts" && x?.metrics?.configured === false ? "Desativado" : healthName[x?.health] || "Sem leitura", x?.health === "ok" ? "success" : x?.health === "stopped" ? "danger" : "gold")}</div>`;
          })
          .join("")}</div>
        ${data ? rows({ "Empresas verificadas": data.checked + " de " + data.expected, "Espaço livre": size(data.free_bytes), "Carga em 1 min": data.load_1m, Processadores: data.processors, "Validade da tarifa": observed(data.tariff_until) }) : ""}
        ${data?.maximum ? metric("Conexões ao banco", data.sessions, data.maximum) : ""}
+       ${mailbox?.configured ? rows({ "Teste aceito para envio": accepted }) : ""}
        <small>Os sinais refletem a última coleta. Confira a data antes de tomar decisões.</small>
        </section>`;
 }
@@ -365,13 +440,16 @@ function summary(d) {
   );
   const counts = (k) => d.companies.filter((x) => x.state === k).length;
   const high = issues.filter((x) => x.level === "critical").length;
+  const measured = d.health.some(
+    (x) => x.component === "observer" && ["ok", "degraded"].includes(x.health),
+  );
   main.innerHTML =
     top("Visão geral", link("empresas", "Empresas", "empresas", "primary")) +
     `<div class="kpis">
         ${stat("Empresas", d.companies.length, "empresas", "Limite configurado de " + d.limit)}
         ${stat("Ativas", counts("active"), "check", counts("trial") + " em demonstração")}
         ${stat("Canais ativos", d.channels.filter((x) => x.state === "active").length, "conexoes", "Estado registrado")}
-        ${stat("Alertas críticos", high, "alert", issues.length + " em aberto")}
+        ${stat("Alertas críticos", measured || high ? high : "—", "alert", measured ? issues.length + " em aberto" : "Sem leitura recente")}
         </div>
         ${finances(d)}
         <div class="split"><div class="stack">
@@ -383,7 +461,7 @@ function summary(d) {
         </section>
         <section class="panel"><div class="section-title"><h2>IA no mês</h2>${link("consumo", "Detalhes", "arrow", "text-link")}</div>
          ${rows({ Comprometido: precision(sum(d.usage, "committed_microbrl")), "Custo conferido": precision(sum(d.usage, "settled_microbrl")), Chamadas: sum(d.usage, "calls"), "A conferir": sum(d.usage, "waiting") })}
-        </section></div>
+        </section>${historyOf(d.health)}</div>
         <aside class="stack">${health(d)}</aside></div>`;
   alertList(
     d,

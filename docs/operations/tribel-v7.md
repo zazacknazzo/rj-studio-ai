@@ -23,6 +23,7 @@ caminho novo e diretório existente do operador.
 | `web` | Interface, login, cadastro, equipe e operação | `web.json` |
 | `hooks` | Eventos assinados do WhatsApp | `hooks.json` |
 | `probe web` ou `probe hooks` | Confirma acesso ao serviço e ao banco | Diretório do respectivo socket |
+| `observe` | Sondas, estatísticas, incidentes, limpeza de credenciais vencidas e virada das assinaturas | Leitura dos dois sockets e escrita nos sinais |
 | `worker` | Um executor por instalação com oito posições por padrão | `authority.json` e arquivo `model` |
 | `drain` | Fecha ativações e lê as baixas de canais | Escrita local |
 | `freeze` | Barreira após a saída dos processos | Escrita local |
@@ -255,3 +256,25 @@ do provedor. Veja o [critério de retorno](../decisions/0069-retorno-a-frio.md).
    sessão. Renovar cópia e prova de recuperação, conferir efeitos e verificar
    cada canal antes de pedir outra ativação. Nenhum comando deste procedimento
    troca o roteamento público.
+
+## Supervisão sem acesso de proprietário
+
+Executar um serviço de coleta por instalação. O comando
+`observe --feed SINAIS --web-sockets WEB --hook-sockets HOOKS` roda em
+intervalos de 30 segundos, sem sobrepor a volta anterior. Os diretórios
+de sockets correspondem aos de `web` e `hooks`. Montá-los para leitura.
+Dar ao coletor escrita somente no diretório de sinais e o acesso usual à
+plataforma. Não montar senha do proprietário, SMTP ou chaves de provedor.
+O teste local `observe --once` executa a volta inteira, inclusive baixa de
+credenciais vencidas e movimentação de mensalidades internas devidas.
+
+- Conferir a data do último ciclo, incidentes, cadastros, acesso aos bancos
+  e sinais do canal. A saída avulsa contém contagens de ocorrências abertas
+  por gravidade. A contagem de minutos sem leitura tem significado próprio
+  no [painel](../decisions/0070-supervisao-da-plataforma.md).
+- Ao incluir um negócio, verificar a cobertura da cópia e do ensaio de
+  recuperação. Uma prova anterior pode continuar apta para as empresas que
+  já estavam cobertas. O painel sinaliza isso como cobertura incompleta.
+- Enquanto a rotina de avisos estiver desligada, manter a indicação de teste
+  pendente. Para acompanhá-la, montar a pasta de estado dessa rotina para
+  leitura e informar `--alert-status ESTADO`. O coletor nunca chama SMTP.

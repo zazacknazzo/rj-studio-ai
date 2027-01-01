@@ -1,6 +1,7 @@
 """Synthetic-safe aggregate health. Never copy operational content to the directory."""
 
 import os
+from datetime import datetime
 from shutil import disk_usage
 from uuid import uuid4
 
@@ -122,12 +123,30 @@ def heartbeat(db, component, state, metrics):
     )
 
 
+def coverage_gaps(db, store, records):
+    expected = {
+        store.digest("custody.company", item["id"]): item["provisioned_at"]
+        for item in db.execute("SELECT id,provisioned_at FROM tenants WHERE state<>'pending'")
+    }
+    for name in ("backup", "restore"):
+        record = records.get(name, {})
+        missing = 0
+        if record.get("health") == "ok":
+            proofs = set(record["metrics"]["coverage"])
+            start = datetime.fromisoformat(record["metrics"]["started"])
+            missing = sum(
+                1 for key, at in expected.items() if not at or at > start or key not in proofs
+            )
+        yield name, missing
+
+
 def snapshot(db, store=None, *, attestation=False):
     from .archive import verified_health
 
     rows = db.execute("""SELECT component,observed_at,metrics,
         CASE WHEN observed_at<clock_timestamp()-CASE WHEN component='backup' THEN interval '15 min'
-             WHEN component='worker' THEN interval '60 s'
+             WHEN component IN ('worker','provisioner') THEN interval '60 s'
+             WHEN component IN ('web','hooks','observer','alerts') THEN interval '150 s'
              WHEN component='restore' THEN interval '7 days'
              ELSE interval '5 min' END THEN 'stale' ELSE health END AS health
         FROM heartbeat ORDER BY component""").fetchall()
@@ -140,9 +159,6 @@ def snapshot(db, store=None, *, attestation=False):
             row["health"] = "degraded"
         if not isinstance(row["metrics"], dict):
             row["metrics"] = {}
-        if not attestation:
-            for hidden in ("auth", "instance", "coverage"):
-                row["metrics"].pop(hidden, None)
     restore, backup = status.get("restore"), status.get("backup")
     if (
         restore
@@ -154,6 +170,16 @@ def snapshot(db, store=None, *, attestation=False):
         )
     ):
         restore["health"] = "degraded"
+    if not attestation:
+        if store:
+            for name, missing in coverage_gaps(db, store, status):
+                if missing:
+                    status[name]["health"] = "degraded"
+                    status[name]["metrics"]["missing_companies"] = missing
+        for reported in (backup, restore):
+            if reported:
+                for hidden in ("auth", "instance", "coverage"):
+                    reported["metrics"].pop(hidden, None)
     return rows
 
 
@@ -222,11 +248,14 @@ def monitor(store):
         used = disk_usage(store.root)
         free = used.free * 100 // used.total
         db_load = db.execute("""SELECT count(*) AS sessions,
-             current_setting('max_connections')::int AS maximum FROM pg_stat_activity
-              WHERE backend_type='client backend'""").fetchone()
+             current_setting('max_connections')::int -
+             current_setting('superuser_reserved_connections')::int -
+             current_setting('reserved_connections')::int AS maximum FROM pg_stat_activity
+              WHERE backend_type='client backend'
+                  OR (backend_type IS NULL AND usesysid IS NOT NULL)""").fetchone()
         signal(db, "storage.low", issue=free <= 20)
         signal(db, "database.capacity", issue=db_load["sessions"] * 10 >= db_load["maximum"] * 8)
-        signals = {s["component"]: s for s in snapshot(db, store)}
+        signals = {s["component"]: s for s in snapshot(db, store, attestation=True)}
         backup = signals.get("backup", {})
         restored = signals.get("restore", {})
         signal(
@@ -239,6 +268,8 @@ def monitor(store):
             "restore.unproven",
             issue=restored.get("health") != "ok",
         )
+        for name, missing in coverage_gaps(db, store, signals):
+            signal(db, name + ".incomplete", issue=bool(missing))
         signal(
             db,
             "worker.offline",
