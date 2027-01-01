@@ -412,3 +412,66 @@ def test_owner_reviews_exact_delivery_outside_latest_history(line):
         assert not p.locator('[data-command="reply"]').count()
         b.expect(p.locator("main")).to_contain_text("pausado")
     assert not line.sent
+
+
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
+@pytest.mark.skipif(os.getenv("LIVIA_WORKER_TEST") != "1", reason="local worker")
+def test_waiting_pages_recheck_changed_conversations_and_recover_from_empty_tail(
+    line, engine, width
+):
+    from tribel_lab import operating, switch
+
+    with operating(line) as (key, user, _, lab, run):
+        call = line.web.request
+        mail = "gestora@primavera.test"
+        call("team", user, dict(email=mail, role="manager"))
+
+        def arrivals(first, last):
+            for i in range(first, last + 1):
+                line.emit(key, text=f"Consulta {i:02d}", peer=f"+15550003{i:03d}")
+
+        arrivals(1, 60)
+        with browser(line.store, engine, width, web=line.web) as b:
+            p = enter(b, mail)
+            p.locator('a[href="#conversas/fila"]').click()
+            rows = p.locator("#threads .thread-item")
+            queue = p.locator("#queue")
+            older = p.locator('[data-command="older"]')
+            previous = p.locator('[data-command="previous"]')
+            b.expect(rows).to_have_count(40)
+            b.expect(rows.first).to_contain_text("Consulta 01")
+            b.expect(queue).to_contain_text("60 conversas na fila")
+            for t in call("inbox/search", user, dict(mode="waiting", limit=20))["items"]:
+                call(
+                    "inbox/control",
+                    user,
+                    dict(
+                        thread=t["id"], revision=t["revision"], operation=uuid4().hex, resume=False
+                    ),
+                )
+            older.click()
+            b.expect(queue).to_contain_text("40 conversas na fila")
+            b.expect(rows).to_have_count(40)
+            b.expect(rows.first).to_contain_text("Consulta 21")
+            b.expect(rows.last).to_contain_text("Consulta 60")
+            assert not older.count() and not previous.count()
+            arrivals(61, 80)
+            p.locator('[data-command="refresh"]').click()
+            b.expect(queue).to_contain_text("60 conversas na fila")
+            older.click()
+            b.expect(rows).to_have_count(20)
+            b.expect(rows.first).to_contain_text("Consulta 61")
+            b.expect(rows.last).to_contain_text("Consulta 80")
+            b.capture("waiting-page")
+            # A periodic refresh on page two must re-read this page, not jump back.
+            with p.expect_response("**/api/inbox/search"):
+                p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            b.expect(rows.first).to_contain_text("Consulta 61")
+            previous.click()
+            b.expect(rows.first).to_contain_text("Consulta 21")
+            switch(line, user, "pause")
+            older.click()
+            p.get_by_text("Fila em dia").wait_for()
+            assert not rows.count() and not older.count() and not previous.count()
+            b.expect(queue).to_be_hidden()
+            assert not line.sent

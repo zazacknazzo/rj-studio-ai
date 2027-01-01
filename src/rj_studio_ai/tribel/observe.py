@@ -6,6 +6,7 @@ from shutil import disk_usage
 from uuid import uuid4
 
 from fastapi import Request
+from psycopg.errors import LockNotAvailable
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
@@ -18,15 +19,17 @@ from .desk import open_view
 def signal(db, code, *, tenant=None, issue=True, level="critical"):
     if not issue:
         db.execute(
-            """UPDATE incidents SET resolved_at=now()
+            """UPDATE incidents SET resolved_at=clock_timestamp()
             WHERE tenant IS NOT DISTINCT FROM %s AND code=%s AND resolved_at IS NULL""",
             (tenant, code),
         )
         return
     db.execute(
-        """INSERT INTO incidents(id,tenant,code,level) VALUES (%s,%s,%s,%s)
+        """INSERT INTO incidents(id,tenant,code,level,last_seen)
+        VALUES (%s,%s,%s,%s,clock_timestamp())
         ON CONFLICT (coalesce(tenant,''),code) WHERE resolved_at IS NULL
-        DO UPDATE SET last_seen=now(),occurrences=incidents.occurrences+1,
+        DO UPDATE SET last_seen=greatest(incidents.last_seen,clock_timestamp()),
+                      occurrences=incidents.occurrences+1,
                       level=excluded.level""",
         (uuid4().hex, tenant, code, level),
     )
@@ -47,7 +50,7 @@ def totals(db):
               NOT coalesce((body->>'superseded')::boolean,false)
               AND NOT coalesce((body->>'withdrawn')::boolean,false)
           )
-          SELECT clock_timestamp() AS observed_at, month,
+          SELECT transaction_timestamp() AS observed_at, month,
             (SELECT count(*) FROM agenda_records WHERE kind='customers')
              +(SELECT count(*) FROM crm_contacts) AS contacts,
             (SELECT count(*) FROM conversations) AS conversations,
@@ -62,20 +65,29 @@ def totals(db):
 
 def scan_business(store, key):
     try:
-        with store.company(key) as db:
-            data = totals(db)
-            service = metrics.service(db)
-            data["service"] = Jsonb(service)
-            clear_before = db.execute("""SELECT transaction_timestamp()
-                WHERE NOT EXISTS(SELECT FROM whatsapp_attempts WHERE settled_at IS NULL)
-                """).fetchone()
-    except Exception:
         with store.control() as db:
-            signal(db, "database.unavailable", tenant=key)
+            # Serialize only observers of this business. Acquire before
+            # opening the repeatable-read snapshot and hold until publication.
+            db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,728))", (key,))
+            return _scan(store, key, db)
+    except LockNotAvailable:
         return False
-    with store.control() as db:
-        updated = db.execute(
-            """INSERT INTO statistics AS s(tenant,observed_at,month,contacts,conversations,
+
+
+def _scan(store, key, db):
+    try:
+        with store.company(key) as source:
+            data = totals(source)
+            service = metrics.service(source)
+            data["service"] = Jsonb(service)
+            clear = source.execute("""SELECT NOT EXISTS(
+                SELECT FROM whatsapp_attempts WHERE settled_at IS NULL)
+                """).fetchone()[0]
+    except Exception:
+        signal(db, "database.unavailable", tenant=key)
+        return False
+    updated = db.execute(
+        """INSERT INTO statistics AS s(tenant,observed_at,month,contacts,conversations,
                    visits,opportunities,conversions,requests,open_tasks,storage_bytes,service)
           VALUES (%(id)s,%(observed_at)s,%(month)s,%(contacts)s,%(conversations)s,%(visits)s,
               %(opportunities)s,%(conversions)s,%(requests)s,%(open_tasks)s,%(storage_bytes)s,%(service)s)
@@ -85,42 +97,40 @@ def scan_business(store, key):
             requests=excluded.requests,open_tasks=excluded.open_tasks,
             storage_bytes=excluded.storage_bytes,service=excluded.service
             WHERE s.observed_at<=excluded.observed_at""",
-            data | {"id": key},
-        )
-        # A slower, older scan cannot close a more recent queue incident.
-        if not updated.rowcount:
-            return True
-        signal(db, "database.unavailable", issue=False, tenant=key)
-        if clear_before:
-            # Recovery can crash after both ledgers agree and before the
-            # alert is closed. Never dismiss a newer effect on an older scan.
-            db.execute(
-                """UPDATE incidents SET resolved_at=clock_timestamp()
-                       WHERE tenant=%s AND code='effect.unknown' AND resolved_at IS NULL
-                         AND last_seen<=%s""",
-                (key, clear_before[0]),
-            )
-        for code, issue in (
-            ("delivery.conflict", service["conflicts"] > 0),
-            ("delivery.uncertain", service["uncertain"] > 0),
-            ("effect.pending", service["unsettled"] > 0),
-            ("queue.delayed", service["late"] > 0),
-        ):
-            signal(db, code, tenant=key, issue=issue)
-        signal(
-            db,
-            "queue.pressure",
-            tenant=key,
-            level="warning",
-            issue=service["pressure"] and not service["late"],
-        )
-        signal(
-            db,
-            "service.slow",
-            tenant=key,
-            level="warning",
-            issue=service["sample"] >= 20 and service["p95_ms"] >= 8000,
-        )
+        data | {"id": key},
+    )
+    # A slower, older scan cannot close a more recent queue incident.
+    if not updated.rowcount:
+        return True
+    # Operations outside this scan can signal either incident while
+    # the snapshot is open. Only resolve evidence visible before it.
+    db.execute(
+        """UPDATE incidents SET resolved_at=clock_timestamp()
+             WHERE tenant=%s AND resolved_at IS NULL AND last_seen<=%s
+               AND (code='database.unavailable' OR (%s AND code='effect.unknown'))""",
+        (key, data["observed_at"], clear),
+    )
+    for code, issue in (
+        ("delivery.conflict", service["conflicts"] > 0),
+        ("delivery.uncertain", service["uncertain"] > 0),
+        ("effect.pending", service["unsettled"] > 0),
+        ("queue.delayed", service["late"] > 0),
+    ):
+        signal(db, code, tenant=key, issue=issue)
+    signal(
+        db,
+        "queue.pressure",
+        tenant=key,
+        level="warning",
+        issue=service["pressure"] and not service["late"],
+    )
+    signal(
+        db,
+        "service.slow",
+        tenant=key,
+        level="warning",
+        issue=service["sample"] >= 20 and service["p95_ms"] >= 8000,
+    )
     return True
 
 

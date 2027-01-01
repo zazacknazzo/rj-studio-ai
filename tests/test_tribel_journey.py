@@ -129,9 +129,10 @@ def wait_for(pool, key, expected):
     while monotonic() < until:
         for company, output in pool.step().items():
             assert company == key
-            if output != "idle":
-                assert output == expected
-                return
+            if output == "idle" and expected != "idle":
+                continue
+            assert output == expected
+            return
         pool.wait()
     pytest.fail("No expected scheduler result")
 
@@ -187,19 +188,18 @@ def schedule(b, line, key, worker, service):
         p.locator("#modal [type=submit]").click()
         p.locator('[data-command="resume"]').wait_for()
         calls = len(model.seen)
+        assert calls == 5
         question = "Posso pegar aquele produto na hora do corte?"
         line.emit(key, question, wamid="pickup")
         p.locator('[data-command="refresh"]').click()
         b.expect(p.locator("#entries")).to_contain_text(question)
         b.expect(p.locator("main")).to_contain_text("Com a equipe")
         b.capture("first-human")
-        assert set(pool.step().values()) <= {"idle"}
-        with line.store.company(key) as db:
-            assert db.execute(
-                "SELECT state, job FROM whatsapp_entries WHERE actor='peer' AND body=%s",
-                (question,),
-            ).fetchall() == [("held", None)]
-        assert len(line.sent) == 2 and len(model.seen) == calls
+        # Force the normal safety sweep and join it. An empty step may only
+        # mean that a new task has just been scheduled.
+        with line.store.control() as db:
+            db.execute("UPDATE channels SET last_scan=NULL WHERE tenant=%s", (key,))
+        wait_for(pool, key, "idle")
         b.navigate("agenda")
         p.locator("#ag-next").click()
         b.expect(p.locator("#ag-daylist")).to_have_text("1 visita")
@@ -212,6 +212,12 @@ def schedule(b, line, key, worker, service):
                 "SELECT count(*) FROM whatsapp_attempts WHERE settled_at IS NOT NULL"
             ).fetchone() == (7,)
         assert service.runtime.command(key, "status")["committed"] == 900
+    assert len(line.sent) == 2 and len(model.seen) == calls
+    with line.store.company(key) as db:
+        assert db.execute(
+            "SELECT state, job FROM whatsapp_entries WHERE actor='peer' AND body=%s",
+            (question,),
+        ).fetchall() == [("held", None)]
 
 
 @pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])

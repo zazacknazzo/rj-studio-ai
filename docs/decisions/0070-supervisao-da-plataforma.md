@@ -102,3 +102,31 @@ O estado local protege a janela entre reinícios. Nunca apagar o histórico
 para forçar reenvio ou migrar um livro para um destinatário diferente.
 Uma reversão de relógio, troca de destinatário ou arquivo inválido exige
 conferência. Os testes usam um receptor em laço local e credenciais efêmeras.
+
+## Ordem das leituras e fila em movimento
+
+O supervisor regular continua com execução única e ciclo de 30 segundos.
+Uma espera de oito segundos pode disparar aviso se a coleta observar a
+pressão. Uma fila que surge e termina entre duas leituras pode passar sem
+aviso. Os percentis mensais e a fila no painel têm objetivos diferentes.
+
+Uma coleta independente não deve encerrar a ocorrência de uma amostra
+mais recente da mesma empresa. Reservar a observação no controle, por
+empresa, antes de abrir a transação de leitura. Manter a reserva até a
+gravação conjunta da estatística e dos incidentes. Uma leitura concorrente
+aguarda dentro do limite de bloqueio já configurado. Se esse tempo expirar,
+a coleta fica incompleta. O custo adicional é manter uma conexão de
+controle enquanto a conexão da empresa coleta os totais. A trava não é a
+da Agenda, dos envios ou da manutenção.
+
+Usar o início da transação da empresa como limite conservador da amostra.
+Comparar a última ocorrência de falha de banco ou efeito desconhecido com
+esse limite antes de encerrar o alerta. Acontecendo uma falha durante
+a consulta, aguardar uma nova verificação. Usar a hora efetiva ao registrar
+a ocorrência, inclusive se a operação começou antes do observador.
+
+Na lista de conversas, cada página traz no máximo 40 linhas junto com a
+contagem do mesmo instante. Ler novamente ao mudar de página e atualizar
+a página atual sem acumular linhas de coletas anteriores. Se uma pausa ou
+o fim dos atendimentos eliminar aquela parte da fila, voltar ao início.
+A leitura não toma posse da conversa.

@@ -113,7 +113,7 @@ export async function messages(ctx, live, id) {
     `<div class="filters searchbar">${inputSearch("Nome ou telefone")}
            ${select("mode", "Atendimento", { all: "Todos", waiting: "Na fila", ...modeNames }, initial)}</div>
          <div id="queue" hidden></div>
-         <section class="panel index-list"><div class="section-title"><h2 id="thread-title">Recentes</h2>
+         <section class="panel index-list"><div class="section-title"><h2 id="thread-title" tabindex="-1">Recentes</h2>
          <small data-status role="status"></small></div>
          <div id="threads" class="row-list"></div>
          <div id="next" class="actions"></div></section>`;
@@ -124,24 +124,35 @@ export async function messages(ctx, live, id) {
     more = $("#next"),
     info = $("[data-status]");
   q.maxLength = 90;
-  let next,
+  const pageSize = 40;
+  let trail = [],
     seq = 0,
     timer,
     active = false;
   function setError(m) {
     info.textContent = m;
   }
-  async function load(extend = false, poll = false) {
+  async function load(cursors = [], poll = false, changePage = false) {
     const v = ++seq;
     if (!poll) setError("Buscando…");
     active = true;
     try {
-      const page = await request("inbox/search", {
-        term: q.value,
-        mode: mode.value,
-        before: extend ? next : null,
-      });
+      const read = (before) =>
+        request("inbox/search", { term: q.value, mode: mode.value, before, limit: pageSize });
+      let page = await read(cursors.at(-1) || null);
       if (!live() || v !== seq) return;
+      // The tail may disappear between pages. Return to a fresh first page
+      // so that the banner and every row refer to the same database snapshot.
+      if (
+        cursors.length &&
+        (!page.items.length ||
+          (mode.value === "waiting" && page.queue.waiting_threads <= cursors.length * pageSize))
+      ) {
+        page = await read(null);
+        if (!live() || v !== seq) return;
+        cursors = [];
+      }
+      trail = cursors;
       const waiting = mode.value === "waiting";
       $("#thread-title").textContent = waiting ? "Maior espera primeiro" : "Recentes";
       queue.innerHTML = queueBanner(
@@ -160,13 +171,7 @@ export async function messages(ctx, live, id) {
         },
         queue,
       );
-      next = page.more;
-      if (!extend) box.replaceChildren();
-      const exist = new Set(
-        [...box.querySelectorAll("a")].map((a) => a.getAttribute("href").split("/").pop()),
-      );
-      const fresh = page.items.filter((x) => !exist.has(x.id));
-      box.insertAdjacentHTML("beforeend", fresh.map(line).join(""));
+      box.innerHTML = page.items.map(line).join("");
       if (!box.children.length)
         box.innerHTML = empty(
           waiting && !q.value ? "Fila em dia" : "Nenhuma conversa",
@@ -176,11 +181,25 @@ export async function messages(ctx, live, id) {
               ? "Experimente outro filtro."
               : "As novas mensagens recebidas aparecerão aqui.",
         );
-      more.innerHTML = next
-        ? cmd("older", waiting ? "Mostrar mais" : "Mostrar anteriores", "history")
-        : "";
-      bind({ older: () => load(true) }, more);
-      setError(box.querySelectorAll("a").length + " na tela");
+      more.innerHTML =
+        (trail.length ? cmd("previous", "Anterior", "back") : "") +
+        (page.more ? cmd("older", "Próxima", "right") : "");
+      bind(
+        {
+          previous: () => load(trail.slice(0, -1), false, true),
+          older: () => load([...trail, page.more], false, true),
+        },
+        more,
+      );
+      setError(
+        (trail.length ? "Página " + (trail.length + 1) + " · " : "") +
+          page.items.length +
+          " na tela",
+      );
+      if (changePage) {
+        window.scrollTo(0, 0);
+        $("#thread-title").focus({ preventScroll: true });
+      }
     } catch (err) {
       if (live() && v === seq) setError(explain(err));
     } finally {
@@ -191,7 +210,7 @@ export async function messages(ctx, live, id) {
     clearTimeout(timer);
     ++seq;
     active = true;
-    next = null;
+    trail = [];
     box.replaceChildren();
     queue.hidden = true;
     more.replaceChildren();
@@ -208,12 +227,12 @@ export async function messages(ctx, live, id) {
       if (
         !active &&
         !dialog.open &&
-        box.querySelectorAll("a").length <= 40 &&
+        !more.contains(document.activeElement) &&
         !box.contains(document.activeElement) &&
         !queue.contains(document.activeElement) &&
         window.scrollY < 60
       )
-        await load(false, true);
+        await load(trail, true);
     },
     () => setError(failure()),
   );

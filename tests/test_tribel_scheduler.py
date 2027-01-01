@@ -453,3 +453,64 @@ def test_batch_quiet_time_starts_at_insert_after_waiting_for_the_writer(line):
         assert engine.process(key) == "accepted"
         assert len(line.sent) == 1
         assert json.loads(model.seen[0]["input"])["messages"] == ["Primeira", "Segunda", "Terceira"]
+
+
+def test_older_snapshot_cannot_close_alerts_from_a_later_check(line, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor, wait
+
+    with operating(line) as (key, _, admin, lab, run):
+        captured = threading.Event()
+        resume = threading.Event()
+        totals = observe.totals
+
+        def held(db):
+            if not captured.is_set():
+                captured.set()
+                assert resume.wait(6)
+            return totals(db)
+
+        monkeypatch.setattr(observe, "totals", held)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(observe.scan_business, line.store, key)
+            try:
+                assert captured.wait(3)
+                line.emit(key, "Ainda na fila")
+                with line.store.company(key, write=True) as db:
+                    db.execute("""UPDATE whatsapp_entries SET seen_at=now()-interval '2 minutes'
+                    WHERE state='queued'""")
+                second = pool.submit(observe.scan_business, line.store, key)
+                wait([second], timeout=0.6)
+            finally:
+                resume.set()
+            assert first.result(timeout=5) and second.result(timeout=5)
+        panel = line.web.request("tribel", admin)
+        assert panel["statistics"][0]["service"]["late"] == 1
+        assert any(
+            row["code"] == "queue.delayed" and not row["resolved_at"] for row in panel["incidents"]
+        )
+
+
+def test_health_snapshot_cannot_dismiss_a_newer_failure(line, monkeypatch):
+    with operating(line) as (key, _, admin, lab, run):
+        totals = observe.totals
+
+        def fail_after_snapshot(db):
+            with line.store.control() as live:
+                observe.signal(live, "database.unavailable", tenant=key)
+                observe.signal(live, "effect.unknown", tenant=key)
+            return totals(db)
+
+        def unresolved():
+            return {
+                r["code"]
+                for r in line.web.request("tribel", admin)["incidents"]
+                if not r["resolved_at"]
+            }
+
+        with monkeypatch.context() as m:
+            m.setattr(observe, "totals", fail_after_snapshot)
+            assert observe.scan_business(line.store, key)
+        codes = {"database.unavailable", "effect.unknown"}
+        assert unresolved() >= codes
+        assert observe.scan_business(line.store, key)
+        assert not (codes & unresolved())

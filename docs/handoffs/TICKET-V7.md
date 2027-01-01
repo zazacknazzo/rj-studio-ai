@@ -1263,3 +1263,29 @@ a revisão publicada `gh workflow run telnyx-offline.yml --ref codex/tribel-fund
 e o mesmo para `agenda-release.yml`, se o repositório continuar público
 e sem cobrança. Repetir o parecer independente e avaliar o perfil de
 carga com histórico e catálogo maiores.
+
+## CP36a · Consistência entre a fila apresentada e os alertas
+
+A revisão estática de a421dd8 a 8c0beb1 não encontrou bloqueador e apontou
+duas falhas de acompanhamento que reproduzimos, além de lacunas de prova.
+Em uma fila com 60 conversas, a tela continuava exibindo 60 após a saída
+das primeiras 20. A primeira correção ficou apenas com as últimas 20.
+Agora troca a página inteira com o total obtido na mesma leitura e volta
+ao início quando a fila encolhe. As quatro provas da tela passaram em
+Chromium e WebKit, com retorno, atualização, busca e pausa entre páginas.
+
+Reproduzimos também duas falhas ao intercalar uma coleta independente com
+outra coleta ou com um incidente externo. O supervisor regular já tinha
+exclusão de processo. Serializamos também as leituras individuais por
+empresa e protegemos alertas de falha posteriores à amostra. Passaram
+31 testes do agendador, custos e monitor. Repetimos seis casos após
+ajustar o horário de encerramento. A jornada da primeira visita passou
+nos dois navegadores com varredura forçada após intervenção e conferência
+das cinco chamadas fictícias e dos dois envios após encerrar o executor.
+Os limites da observação periódica constam no ADR 0070.
+
+A instalação Linux do CP35 passou em [53116247386](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53116247386).
+A execução maior ainda está em curso. Próximo comando no laboratório de
+recuperação `TRIBEL_LAB_UPGRADE=1 python -m pytest -q -s checks/livia/upgrade_v7.py`.
+Ampliar a conferência dos recibos antigos no controle. Exercitar o
+vínculo de cliente existente pelo navegador e medir o catálogo maior.
