@@ -32,19 +32,39 @@ def duplicate(store, db, line, event, provider_id, aliases):
     )
 
 
+def remember(store, db, line, credentials):
+    check(line.get("verified_at") and line.get("credentials"))
+    binding = line_id(store, line["tenant"], credentials.number, credentials.waba)
+    origin = db.execute("SELECT line FROM origin_proof").fetchone()
+    check(not origin or origin[0] == binding)
+    db.execute(
+        """INSERT INTO whatsapp_accounts(channel,binding)
+                 VALUES (%s,%s) ON CONFLICT DO NOTHING""",
+        (line["id"], binding),
+    )
+    check(
+        db.execute(
+            "SELECT binding FROM whatsapp_accounts WHERE channel=%s", (line["id"],)
+        ).fetchone()
+        == (binding,)
+    )
+
+
+def series(db, channel):
+    rows = db.execute(
+        """SELECT channel FROM whatsapp_accounts WHERE binding=(
+                     SELECT binding FROM whatsapp_accounts WHERE channel=%s)""",
+        (channel,),
+    ).fetchall()
+    return [r[0] for r in rows] or [channel]
+
+
 def existing_thread(store, db, line, peer):
-    # Only an authenticated webhook on the same YCloud business and number
-    # can associate new activity with the historical card. Simulation has no credentials.
+    # Only authenticated, verified YCloud bindings can continue the same conversation.
+    # A rehearsal cannot access a real customer, even with the same synthetic phone.
     if not line.get("verified_at") or not line.get("credentials"):
         return None
-    origin = db.execute("SELECT line,channel FROM origin_proof").fetchone()
-    if not origin:
-        return None
-    from . import channels
-
     tenant = line["tenant"]
-    cfg = channels.secret(store, line)
-    check(line_id(store, tenant, cfg.number, cfg.waba) == origin[0])
     participant = store.digest("participant:" + tenant, peer)
     if db.execute(
         "SELECT 1 FROM inherited_revocations WHERE digest=%s",
@@ -54,22 +74,30 @@ def existing_thread(store, db, line, peer):
             "INSERT INTO whatsapp_stops(participant) VALUES (%s) ON CONFLICT DO NOTHING",
             (participant,),
         )
+    # Preserve the card, an old stop and human review. A new route cannot inherit
+    # a confirmation, a reply window or an in-progress operation.
     return db.execute(
-        """UPDATE whatsapp_threads SET channel=%s,revision=revision+1
-                WHERE channel=%s AND peer=%s AND participant=%s RETURNING id""",
-        (line["id"], origin[1], peer, participant),
+        """UPDATE whatsapp_threads t SET channel=%s,revision=revision+1,pending=NULL,
+               last_inbound=NULL,history_after=coalesce((
+                    SELECT max(id) FROM whatsapp_entries WHERE thread=t.id),0)
+             WHERE channel=ANY(%s) AND peer=%s AND participant=%s RETURNING id""",
+        (line["id"], series(db, line["id"]), peer, participant),
     ).fetchone()
 
 
 def history(db, store, snap, archive_channel):
     tenant = snap.key
+    db.execute(
+        "INSERT INTO whatsapp_accounts(channel,binding) VALUES(%s,%s)",
+        (archive_channel, line_id(store, tenant, snap.phone, snap.waba)),
+    )
     for prior in snap.stops:
         db.execute(
             "INSERT INTO inherited_revocations(digest) VALUES (%s)",
             (deny_token(store, tenant, prior),),
         )
     for email, account in snap.members.items():
-        if account["role"] == "agenda" and account["enabled"]:
+        if account["role"] == "agenda":
             db.execute("INSERT INTO inherited_calendar(actor) VALUES (%s)", (email,))
     for channel, event, identifier, aliases in db.execute("""SELECT channel_id,event_id,
                      provider_message_id,aliases_json FROM inbound_event_receipts""").fetchall():

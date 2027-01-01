@@ -90,6 +90,12 @@ def catalogue(db, actor, form):
             ),
         ).fetchone()["revision"]
     else:
+        if db.execute(
+            """SELECT 1 FROM tenants t JOIN pending_imports i ON i.tenant=t.id
+                  WHERE t.vertical=%s LIMIT 1""",
+            (code,),
+        ).fetchone():
+            raise HTTPException(409, "Aguarde a conclusão da conferência desta Agenda.")
         safeguards = set(form.safeguards)
         required = set(before["safeguards"]) if before else set()
         if code in VERTICALS:
@@ -195,7 +201,7 @@ def dashboard(directory, token):
                   SELECT id FROM incidents WHERE resolved_at IS NOT NULL
                   ORDER BY resolved_at DESC,id DESC LIMIT 200)
                 ORDER BY (resolved_at IS NULL) DESC,last_seen DESC,id""").fetchall(),
-            health=observe.snapshot(db),
+            health=observe.snapshot(db, directory.store),
             usage=costs.stats(db),
             audit=db.execute("""SELECT seq,at,tenant,event,revision FROM admin_events
                 WHERE event NOT LIKE 'login.%' AND event<>'company.open'

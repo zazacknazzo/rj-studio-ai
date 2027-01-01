@@ -654,3 +654,28 @@ def flush(line, tenant):
         db.execute(
             """UPDATE channels SET wake_at=now() WHERE tenant=%s AND wake_at>now()""", (tenant,)
         )
+
+
+def custody_reports(store, db, *, signed=True):
+    """Fabricated external receipts in a disposable database. No filesystem or network vault."""
+    from rj_studio_ai.tribel import archive, observe
+
+    assert os.getenv("LIVIA_PG_TEST") == "1" and cluster.LOCAL["host"] == "127.0.0.1"
+    now = db.execute("SELECT now() AS stamp").fetchone()["stamp"].isoformat()
+    base = dict(
+        external=True,
+        repository="e" * 64,
+        schema=archive.schema_id(),
+        started=now,
+        companies=1,
+        snapshot="5" * 64,
+        seconds=0.25,
+        format=archive.FORMAT,
+        instance=store.instance,
+    )
+    key, _ = archive.custody(store.root / "key")
+    backup = dict(base, bytes=800, added_bytes=400)
+    restore = dict(base, verified_at=now, partial=False, quarantined=True, rows=6)
+    for kind, payload in (("backup", backup), ("restore", restore)):
+        info = archive.attested(key, kind, payload) if signed else payload
+        observe.heartbeat(db, kind, "ok", info)

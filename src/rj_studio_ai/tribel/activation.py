@@ -82,6 +82,23 @@ def candidate(store, db, tenant, worker=None):
     return row
 
 
+def covered(store, db, tenant):
+    """A new external activation requires a current capture and a full recovery drill."""
+    records = {
+        r["component"]: r
+        for r in observe.snapshot(db, store)
+        if r["component"] in ("backup", "restore") and r["health"] == "ok"
+    }
+    require(len(records) == 2, "custody.unproven")
+    timepoint = records["backup"]["observed_at"]
+    require(
+        db.execute(
+            "SELECT 1 FROM tenants WHERE id=%s AND provisioned_at<=%s", (tenant, timepoint)
+        ).fetchone(),
+        "custody.missing_business",
+    )
+
+
 def request_packet(store, tenant, *, expires_ms, cap, sends, calls):
     """Safe to carry to a separate workstation. No private key on the web host."""
     with store.control() as db:
@@ -282,6 +299,8 @@ class Run:
         require(self._lock and not self._lock.closed)
         with self.store.control() as db:
             row = candidate(self.store, db, key, self.boot)
+            if not self.lab:
+                covered(self.store, db, key)
         state = self.runtime.command(key, "status")
         if not state["active"] or state["epoch"] != row["epoch"]:
             return False
@@ -331,6 +350,8 @@ class Run:
         )
         with self.store.control() as db:
             other = candidate(self.store, db, key, self.boot)
+            if not self.lab:
+                covered(self.store, db, key)
             require(row["id"] == other["id"] and row["revision"] == other["revision"])
             with self.store.company(key, write=True) as company:
                 require(

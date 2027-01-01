@@ -122,8 +122,8 @@ def heartbeat(db, component, state, metrics):
     )
 
 
-def snapshot(db):
-    from .archive import schema_id
+def snapshot(db, store=None, *, attestation=False):
+    from .archive import verified_health
 
     rows = db.execute("""SELECT component,observed_at,metrics,
         CASE WHEN observed_at<now()-CASE WHEN component='backup' THEN interval '15 min'
@@ -132,20 +132,28 @@ def snapshot(db):
              ELSE interval '5 min' END THEN 'stale' ELSE health END AS health
         FROM heartbeat ORDER BY component""").fetchall()
     status = {s["component"]: s for s in rows}
-    current = schema_id()
-    location = status.get("backup", {}).get("metrics", {}).get("repository")
     for component in ("backup", "restore"):
         row = status.get(component)
-        if not row or row["health"] != "ok":
+        if not row:
             continue
-        proof = row["metrics"]
-        if (
-            not location
-            or proof.get("repository") != location
-            or proof.get("external") is not True
-            or proof.get("schema") != current
-        ):
+        if row["health"] == "ok" and not verified_health(store, row):
             row["health"] = "degraded"
+        if not isinstance(row["metrics"], dict):
+            row["metrics"] = {}
+        if not attestation:
+            for hidden in ("auth", "instance"):
+                row["metrics"].pop(hidden, None)
+    restore, backup = status.get("restore"), status.get("backup")
+    if (
+        restore
+        and restore["health"] == "ok"
+        and (
+            not backup
+            or backup["health"] != "ok"
+            or restore["metrics"].get("repository") != backup["metrics"].get("repository")
+        )
+    ):
+        restore["health"] = "degraded"
     return rows
 
 
@@ -218,7 +226,7 @@ def monitor(store):
               WHERE backend_type='client backend'""").fetchone()
         signal(db, "storage.low", issue=free <= 20)
         signal(db, "database.capacity", issue=db_load["sessions"] * 10 >= db_load["maximum"] * 8)
-        signals = {s["component"]: s for s in snapshot(db)}
+        signals = {s["component"]: s for s in snapshot(db, store)}
         backup = signals.get("backup", {})
         restored = signals.get("restore", {})
         signal(

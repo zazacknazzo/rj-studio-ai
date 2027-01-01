@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 
 pytest.importorskip("psycopg")
+from psycopg.types.json import Jsonb
 from tribel_lab import isolated, live_plan, profile, staff, visit, web_fixture  # noqa: F401
 
 from rj_studio_ai.generation import GenerationMetric
@@ -149,12 +150,25 @@ def test_observer_has_no_customer_content_and_never_invents_health(web):
         "restore",
     }
     with web.store.control() as db:
-        witness["schema"] = archive.schema_id()
-        observe.heartbeat(db, "backup", "ok", witness)
-        observe.heartbeat(db, "restore", "ok", witness)
-    assert observe.monitor(web.store)
+        from tribel_lab import custody_reports
+
+        custody_reports(web.store, db, signed=False)
+    assert not observe.monitor(web.store)
     with web.store.control() as db:
-        observe.heartbeat(db, "restore", "ok", witness | dict(repository="another"))
+        custody_reports(web.store, db)
+    assert observe.monitor(web.store)
+    panel = web.request("tribel", admin)
+    assert all("auth" not in item["metrics"] for item in panel["health"])
+    with web.store.control() as db:
+        witness = db.execute("SELECT metrics FROM heartbeat WHERE component='restore'").fetchone()[
+            "metrics"
+        ]
+        witness["repository"] = "c" * 64
+        witness.pop("auth")
+        material, _ = archive.custody(web.store.root / "key")
+        witness = archive.attested(material, "restore", witness)
+    with web.store.control() as db:
+        db.execute("UPDATE heartbeat SET metrics=%s WHERE component='restore'", (Jsonb(witness),))
     assert not observe.monitor(web.store)
     report = web.request("tribel", admin)
     assert any(s["component"] == "restore" and s["health"] == "degraded" for s in report["health"])
@@ -206,3 +220,25 @@ def test_all_open_incidents_remain_visible_even_when_more_than_two_hundred(web):
     panel = web.request("tribel", token)
     assert len([x for x in panel["incidents"] if x["resolved_at"] is None]) == 312
     assert len([x for x in panel["incidents"] if x["resolved_at"]]) == 1
+
+
+def test_external_activation_requires_signed_proof_covering_this_business(web):
+    from tribel_lab import custody_reports
+
+    from rj_studio_ai.tribel import activation
+
+    key, _ = web.signup()
+    with web.store.control() as db:
+        custody_reports(web.store, db, signed=False)
+        with pytest.raises(activation.Blocked, match="custody"):
+            activation.covered(web.store, db, key)
+        custody_reports(web.store, db)
+        activation.covered(web.store, db, key)
+        db.execute("""UPDATE heartbeat SET metrics=jsonb_set(metrics,'{companies}','2'::jsonb)
+                 WHERE component='restore'""")
+        with pytest.raises(activation.Blocked, match="custody"):
+            activation.covered(web.store, db, key)
+        custody_reports(web.store, db)
+    later, _ = web.signup("depois@solar.test", "Teste posterior")
+    with web.store.control() as db, pytest.raises(activation.Blocked, match="missing_business"):
+        activation.covered(web.store, db, later)

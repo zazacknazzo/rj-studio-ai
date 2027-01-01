@@ -16,7 +16,7 @@ from rj_studio_ai.providers.base import (
 )
 from rj_studio_ai.providers.ycloud import YCloudAdapter
 
-from . import business, channels, inbox
+from . import business, channels, heritage, inbox
 from .directory import membership
 
 
@@ -105,6 +105,7 @@ def process(store, route, body, signature):
             return 204
         boot = active_boot(db)
         with store.company(target["tenant"], write=True) as company:
+            heritage.remember(store, company, row, keys)
             live = m is not None and eligible(store, row, m, company, boot)
             wake = False
             for msg in batch.events:

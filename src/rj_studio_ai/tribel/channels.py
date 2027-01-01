@@ -241,11 +241,15 @@ def operate(directory, token, form):
             ).fetchone()
             retain(store, db, line)
         elif form.action == "disconnect":
+            from . import heritage
+
             if line["state"] in ("active", "requested"):
                 invalid("Pause o canal primeiro.")
             with store.company(m.tenant, write=True) as company:
                 if interrupted(company, line["id"]):
                     raise HTTPException(409, "Concilie os atendimentos pendentes primeiro.")
+                if line.get("verified_at"):
+                    heritage.remember(store, company, line, secret(store, line))
                 inbox.hold_queue(company, line, "channel.closed")
             retire(db, line, m.actor)
             return show(directory.settings, None)

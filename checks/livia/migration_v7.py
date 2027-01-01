@@ -244,6 +244,14 @@ def test_preview_restricted_by_role_and_safe_return(source, tmp_path):
         for path in ("crm", "business", "inbox", "team", "subscription", "channel", "reports"):
             call(path, user, status=403)
         call("agenda", user, {"op": "visit"}, 403)
+        admin = web.admin()
+        before = next(v for v in call("tribel", admin)["verticals"] if v["code"] == "beleza")
+        call(
+            "tribel/vertical",
+            admin,
+            dict(before, name="Outra instrução", operation=uuid4().hex),
+            409,
+        )
         call("team", user, dict(email="mais@agenda.test", role="manager"), 403)
         for email in (DESK, PRO):
             person = web.enter(web.login(email), who)
@@ -261,6 +269,7 @@ def test_preview_restricted_by_role_and_safe_return(source, tmp_path):
             403,
         )
         assert not line.sent
+        rehearsal_reports(store, signed=False)
         write(store.root / "FREEZE", b"maintenance\n")
         with pytest.raises(ValueError):
             decide(store, source, key, "released")
@@ -327,23 +336,11 @@ def test_transition_requires_exact_independent_fresh_decision(source, tmp_path):
             assert not db.execute("SELECT 1 FROM transition_events").fetchall()
 
 
-def rehearsal_reports(store):
-    # Synthetic receipts for testing the branch. Never contact an external vault here.
-
-    from rj_studio_ai.tribel import archive, observe
+def rehearsal_reports(store, *, signed=True):
+    from tribel_lab import custody_reports
 
     with store.control() as db:
-        now = db.execute("SELECT now() AS stamp").fetchone()["stamp"]
-        proof = dict(
-            external=True,
-            repository="e" * 64,
-            schema=archive.schema_id(),
-            started=now.isoformat(),
-            companies=1,
-            snapshot="5" * 64,
-        )
-        observe.heartbeat(db, "backup", "ok", proof)
-        observe.heartbeat(db, "restore", "ok", proof)
+        custody_reports(store, db, signed=signed)
 
 
 def released(store, source):
@@ -410,6 +407,35 @@ def test_released_calendar_has_exact_grants_and_no_replay(source, tmp_path):
         now = call("inbox/" + thread["id"], owner)
         assert len(now["messages"]) == 5 and now["messages"][-1]["state"] == "held"
         assert now["mode"] == "human" and not now["canReply"]
+        # Replace the verified route twice. Keep the prior review and customer card.
+        from tribel_lab import switch
+
+        for n in range(2):
+            switch(line, owner, "disconnect")
+            cfg = line.lines[tenant] = call("channel/register", owner, creds)
+            line.emit(tenant, text=cfg["challenge"], peer=creds["verifier"])
+            line.emit(tenant, text="Mensagem seguinte", peer=info["peer"])
+            assert len(call("inbox", owner)) == 1
+            same = call("inbox/" + thread["id"], owner)
+            assert (same["mode"], same["customer"]) == ("human", info["customer"])
+            assert len(same["messages"]) == 6 + n
+        line.emit(
+            tenant,
+            kind="message.updated",
+            identity="out-1",
+            peer=info["peer"],
+            changes={"status": "read"},
+        )
+        line.emit(
+            tenant,
+            kind="message.updated",
+            identity="out-1",
+            peer=info["peer"],
+            changes={"status": "failed"},
+        )
+        later = call("inbox/" + thread["id"], owner)
+        assert later["messages"][1]["state"] == "read" and len(later["conflicts"]) == 1
+        assert not later["canReply"]
         line.emit(tenant, peer=STOP, text="Olá")
         assert sorted(t["mode"] for t in call("inbox", owner)) == ["human", "stopped"]
         assert not line.sent
@@ -490,3 +516,92 @@ def test_browser_preview_has_no_edit_or_admin_controls(source, tmp_path, engine,
             assert visits.count() >= 2
             assert not p.locator(".ag-scroll [data-visit][draggable=true]").count()
             b.capture("preview-schedule")
+
+
+def test_withdrawal_of_freeze_prevents_final_commit(source, tmp_path, monkeypatch):
+    with platform(tmp_path, samples=False) as store:
+        line, tenant, user, key = preview(store, source)
+        line.web.request("agenda", user)
+        rehearsal_reports(store)
+        write(store.root / "FREEZE", b"maintenance\n")
+        approval = decide(store, source, key, "released")
+        original = migration.operator_record
+
+        def lose_marker(control, company, operation):
+            original(control, company, operation)
+            (source.access / "FREEZE").unlink()
+
+        monkeypatch.setattr(migration, "operator_record", lose_marker)
+        with pytest.raises(ValueError):
+            transition.apply(store, source, approval)
+        assert not store.available()
+        name, _ = cluster.credentials(*store.location("control"))
+        with cluster.owner(name) as db:
+            assert db.execute("SELECT state FROM transition_events").fetchall() == [("preview",)]
+            assert db.execute("SELECT state,revision FROM tenants").fetchall() == [("trial", 2)]
+            assert db.execute(
+                "SELECT count(*) FROM sessions WHERE tenant=%s", (tenant,)
+            ).fetchone() == (1,)
+            assert not db.execute(
+                "SELECT 1 FROM admin_events WHERE event='migration.released'"
+            ).fetchall()
+
+
+@pytest.mark.parametrize("decision", ["reverted", "released"])
+def test_captured_month_is_stable_and_clock_cannot_move_backwards(
+    source, tmp_path, monkeypatch, decision
+):
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    zone = ZoneInfo("America/Sao_Paulo")
+    now = datetime.now(zone)
+    next_month = (now.replace(day=26) + timedelta(days=7)).replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0
+    )
+    boundary = int(next_month.timestamp() * 1000)
+    with platform(tmp_path, samples=False) as store:
+        last = max(legacy.now_ms(), boundary - 60000)
+        monkeypatch.setattr(legacy, "now_ms", lambda: last)
+        line, tenant, owner, key = preview(store, source)
+        line.web.request("agenda", owner)
+        rehearsal_reports(store)
+        with store.control() as db:
+            prior = db.execute("SELECT period,used,estimated,proof FROM origin_imports").fetchone()
+            assert prior["used"] > 0 and prior["period"].month == now.month
+        write(store.root / "FREEZE", b"maintenance\n")
+        monkeypatch.setattr(legacy, "now_ms", lambda: boundary - 62 * 86400 * 1000)
+        with pytest.raises(ValueError):
+            decide(store, source, key, decision)
+        monkeypatch.setattr(legacy, "now_ms", lambda: boundary + 60000)
+        with legacy.open_source(source) as snap:
+            assert snap.used == snap.estimated == 0
+        packet = decide(store, source, key, decision)
+        assert packet.request.ticket == prior["proof"]
+        assert not transition.apply(store, source, packet)["traffic"]
+        name, _ = cluster.credentials(*store.location("control"))
+        with cluster.owner(name) as db:
+            assert db.execute(
+                "SELECT period,used,estimated,proof FROM origin_imports"
+            ).fetchone() == tuple(prior.values())
+
+
+def test_reenabling_an_imported_person_never_grants_more_staff(source, tmp_path):
+    name, _ = cluster.credentials(source.access, "control")
+    with cluster.owner(name) as db:
+        db.execute("UPDATE accounts SET active=false WHERE email=%s", (PRO,))
+    with platform(tmp_path, samples=False) as store:
+        line, tenant, owner = released(store, source)
+        web = line.web
+        for email in (PRO, "semdireitos@agenda.test"):
+            person = web.login(email)
+            assert not web.request("account", person)["companies"]
+            entry = next(t for t in web.request("team", owner) if t["email"] == email)
+            web.request("team", owner, dict(entry, enabled=True))
+            user = web.enter(person, tenant)
+            staff = web.request("agenda", user)["staff"]
+            if email == PRO:
+                assert len(staff) == 1 and staff[0]["name"] == "Sol Melo" and not staff[0]["write"]
+            else:
+                assert not staff
+            web.request("business", user, status=403)

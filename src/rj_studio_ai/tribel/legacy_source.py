@@ -6,8 +6,9 @@ import os
 import re
 import stat
 import time
+from collections.abc import Callable
 from contextlib import ExitStack, closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import psycopg
@@ -24,6 +25,7 @@ from rj_studio_ai.livia_pg import (
     studio,
     ycloud,
 )
+from rj_studio_ai.waha_monthly_budget import period
 from rj_studio_ai.ycloud_live import channel_scope
 from rj_studio_ai.ycloud_policy import YCloudJournal
 
@@ -68,6 +70,19 @@ class Snapshot:
     cap: int
     seals: dict
     counts: dict
+    ledger: dict
+    guard: Callable
+
+    def captured(self, month):
+        check(isinstance(month, str) and re.fullmatch(r"[0-9]{4}-(?:0[1-9]|1[0-2])", month))
+        check(month <= self.month)
+        used, estimated = self.ledger.get(month, (0, 0))
+        check(0 <= estimated <= used <= self.cap)
+        return replace(self, month=month, used=used, estimated=estimated)
+
+
+def now_ms():
+    return time.time_ns() // 1_000_000
 
 
 def lease(stack, path):
@@ -179,7 +194,7 @@ def roster(cfg, settings, access, linked):
     return result
 
 
-def inspect(origin, settings, j, access, profile, linked):
+def inspect(origin, settings, j, access, profile, linked, guard):
     cfg = origin.config
     source_identity(origin, cfg, settings, j, access, profile, linked)
     j.refresh()
@@ -210,12 +225,19 @@ def inspect(origin, settings, j, access, profile, linked):
     )
     budget = j.monthly_budget_status()
     check(budget and not budget["pending_usage_settlements"])
+    check(
+        budget["block_reason"] != "monthly_budget_clock_rollback" and now_ms() >= j.budget_last_at
+    )
+    ledger = {month: [total, 0] for month, total in j.budget_months.items()}
+    for item in j.credits.values():
+        ledger[item["period"]][1] += item["actual_microbrl"]
     used = budget["reserved_microbrl"]
     estimated = budget["confirmed_estimated_microbrl"]
     (configured,) = profile.execute("SELECT brl FROM company_budget").fetchone()
     check(type(configured) is int and 0 < configured <= settings.monthly_brl)
     cap = min(configured * 1_000_000, budget["limit_microbrl"])
     check(0 <= estimated <= used <= cap)
+    check(ledger.get(budget["period"], [0, 0]) == [used, estimated])
     digest, counts = ycloud.seal(linked, ycloud.seal_query(linked))
     check(digest == j.db_digest)
     people = roster(cfg, settings, access, linked)
@@ -246,6 +268,8 @@ def inspect(origin, settings, j, access, profile, linked):
         cap,
         seals,
         counts,
+        ledger,
+        guard,
     )
 
 
@@ -260,6 +284,15 @@ def open_source(origin):
             directory(root)
         freeze = origin.access / "FREEZE"
         check(freeze.is_file() and not freeze.is_symlink())
+        frozen_marker = freeze.stat()
+        watch = [
+            line / "channel.json",
+            origin.access / "db-control",
+            origin.profile / ("db-" + cfg.company_key),
+            origin.profile / ("witness-" + cfg.company_key),
+            line / "db-channel",
+        ]
+        fixed = [private(f) for f in watch]
         lease(stack, origin.access / "operator.lock")
         settings = gateway._settings(line)
         check(
@@ -283,18 +316,30 @@ def open_source(origin):
                     continuous_required=True,
                     read_only=True,
                     # A time label for a cold report only. This reader cannot authorize costs.
-                    budget_clock=lambda: time.time_ns() // 1_000_000,
+                    budget_clock=now_ms,
                 )
             )
         )
         access = connection(stack, origin.access, "control")
         profile = connection(stack, origin.profile, cfg.company_key)
         linked = connection(stack, line, "channel")
-        snapshot = inspect(origin, settings, journal, access, profile, linked)
+
+        def verify():
+            journal.refresh()
+            check(
+                journal.head == snapshot.seals["journal"]
+                and now_ms() >= journal.budget_last_at
+                and period(now_ms()) >= snapshot.month
+                and freeze.is_file()
+                and not freeze.is_symlink()
+                and os.path.samestat(frozen_marker, freeze.stat())
+                and freeze.stat().st_ctime_ns == frozen_marker.st_ctime_ns
+                and [private(f) for f in watch] == fixed
+                and not os.path.lexists(origin.profile / ("pending-" + cfg.company_key))
+            )
+
+        snapshot = inspect(origin, settings, journal, access, profile, linked, verify)
+        verify()
+        # The writer calls guard under these leases immediately before each
+        # commit. A post-commit check must not report a false rollback.
         yield snapshot
-        journal.refresh()
-        check(
-            journal.head == snapshot.seals["journal"]
-            and freeze.is_file()
-            and not freeze.is_symlink()
-        )

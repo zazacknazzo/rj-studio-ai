@@ -58,6 +58,7 @@ def target(store, key, snap):
             check(driver.current_schema(db) and identity_guard(db))
         yield db
         frozen(store)
+        snap.guard()
 
 
 def source_id(store, snap):
@@ -149,6 +150,7 @@ def copy_company(store, db, snap, token, line):
             ),
         )
         proof = dict(
+            month=snap.month,
             counts=counts,
             copy=store.digest(
                 "v7-copied:" + snap.key, canonical([metadata, seq, token, line, channel])
@@ -273,7 +275,6 @@ def register(control, report):
 
 def staged(store, control, snap, *, allow_create):
     key = snap.key
-    token = source_id(store, snap)
     line = heritage.line_id(store, key, snap.phone, snap.waba)
     folder, _ = store.location(key)
     first = not os.path.lexists(folder)
@@ -292,10 +293,14 @@ def staged(store, control, snap, *, allow_create):
     with target(store, key, snap) as db:
         path = folder / "staged"
         if first:
+            token = source_id(store, snap)
             counts = copy_company(store, db, snap, token, line)
         else:
             row = db.execute("SELECT source,line,evidence FROM origin_proof").fetchone()
-            check(row and row[:2] == (token, line))
+            check(row)
+            snap = snap.captured(row[2].get("month"))
+            token = source_id(store, snap)
+            check(row[:2] == (token, line))
             counts = row[2]["counts"]
         snapshot = inventory(store, db, key)
         if first:

@@ -66,13 +66,13 @@ def sign(seed, packet, *, instance, tenant, operation, evidence):
     return Consent(request=packet, evidence=evidence, signature=signature.hex())
 
 
-def custody(db, staged):
+def custody(store, db, staged):
     # A local capture, an extracted tenant or a recovery predating the import
     # cannot qualify as the proof of recovery of this destination.
     with db.cursor(row_factory=dict_row) as cur:
         verified = {
             item["component"]: item
-            for item in observe.snapshot(cur)
+            for item in observe.snapshot(cur, store, attestation=True)
             if item["component"] in {"restore", "backup"}
         }
     check(set(verified) == {"restore", "backup"})
@@ -126,7 +126,7 @@ def condition(store, db, snap, operation):
                 (snap.key, row[1], row[4]),
             ).fetchone()
         )
-        proof = custody(db, row[4])
+        proof = custody(store, db, row[4])
     return dict(
         installation=store.instance,
         tenant=snap.key,

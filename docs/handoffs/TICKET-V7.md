@@ -695,3 +695,21 @@ da conversa ao reconectar a linha e respeitar a limitação ao reativar uma
 conta. Sem promoção. Próximo comando focado no laboratório preparado
 `PYTHONPATH=src:tests:checks/livia bash scripts/ci_agenda.sh python v7`
 com `LIVIA_BROWSER54=1` e porta de PostgreSQL descartável.
+
+## CP23d — custódia, continuidade e revisão independente
+
+Tratados os sete pontos da revisão de a89b195. Congelamento e testemunha
+são conferidos antes da confirmação, o saldo respeita o período selado,
+a reativação mantém as restrições originais e a edição do segmento aguarda
+o fim da migração. A mesma conta empresarial reconectada preserva bloqueios,
+recibos e deduplicação da conversa. As provas externas de cópia e exercício
+passam por autenticação na captura, na aprovação e na liberação.
+
+Laboratório isolado com PostgreSQL 17. Onze cenários anteriores e novos
+casos totalizaram 15/15 de migração. Mais 38/38 de canais e custos, um
+caso adicional de duas reconexões, 11/11 de cópia e restauração em
+cluster separado. A bateria V7 anterior à revisão passou 186/186. Sem
+atualização do RJ. Repetir as suítes completas com a revisão consolidada.
+Próximo ensaio local com `python -m pytest tests/test_tribel_maintenance.py`
+no ambiente de testes. Faltam empacotar a operação e comprovar uma atualização
+interrompida. Cópia externa real permanece adiada.

@@ -92,3 +92,24 @@ As decisões terminais não têm retorno automático. Antes de devolver qualquer
 agenda que recebeu alterações após a liberação, conciliar essas escritas,
 os saldos e as mensagens em um ensaio próprio. Nunca descartar a instalação
 nova ou desativar o congelamento da antiga para resolver uma divergência.
+
+## Continuidade da custódia
+
+A última leitura do diário, do selo de suspensão, da testemunha, das
+credenciais e das pendências acontece dentro da transação de destino,
+antes de liberar as travas. Vale o mês civil de São Paulo selado na
+captura. Se o ensaio atravessar uma virada de mês, reconstruir o saldo do
+período selado pelo diário. Recusar relógio anterior à última reserva.
+
+Preservar o limite de edição original inclusive para membros inativos.
+O canal tem um histórico de linhas verificadas por empresa. A mesma
+linha na mesma conta empresarial recupera a conversa, o impedimento
+de resposta automática e os recibos anteriores mesmo após várias
+reconexões. A reconexão encerra propostas e janelas de envio antigas.
+Troca de conta empresarial rompe essa continuidade.
+
+Bloquear edição do segmento durante a conferência. Assinar a comprovação
+de cópia externa e restauração com a chave privada local da instalação.
+Recusar registros sem autenticação, expirados ou de outra instalação.
+Exigir cobertura da empresa na ativação inicial e na concessão final.
+O painel mostra estado e horário, sem material de validação.

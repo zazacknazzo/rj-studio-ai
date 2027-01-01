@@ -158,32 +158,40 @@ def intervene(db, identity, reason, *, stop=False, except_job=None):
 
 
 def reconcile_receipts(db, channel, peer, external_id):
-    row = db.execute(
+    sources = heritage.series(db, channel)
+    rows = db.execute(
         """SELECT e.id,e.thread,e.state FROM whatsapp_entries e
         JOIN whatsapp_threads t ON t.id=e.thread
-        WHERE e.channel=%s AND e.external_id=%s AND t.peer=%s
+        WHERE e.channel=ANY(%s) AND e.external_id=%s AND t.peer=%s
                 AND e.actor IN ('team','assistant')""",
-        (channel, external_id, peer),
-    ).fetchone()
-    if not row:
+        (sources, external_id, peer),
+    ).fetchall()
+    if len(rows) != 1:
+        for entry, thread_id, _ in rows:
+            conflict(db, thread_id, entry, "delivery.ambiguous")
         return
+    row = rows[0]
     statuses = {
         s
         for (s,) in db.execute(
             """SELECT state FROM whatsapp_receipts
-             WHERE channel=%s AND delivery=%s AND peer=%s""",
-            (channel, external_id, peer),
+             WHERE channel=ANY(%s) AND delivery=%s AND peer=%s""",
+            (sources, external_id, peer),
         )
     }
     if not statuses:
         return
+    # An old provider receipt can arrive after retirement. It must not erase
+    # stronger evidence in the historical row or confirm a later offer.
+    if row[2] in {"sent", "delivered", "read", "failed"}:
+        statuses.add(row[2])
     if statuses.intersection({"delivered", "read"}):
         db.execute(
-            """UPDATE whatsapp_entries SET delivery_evidence_at=(
+            """UPDATE whatsapp_entries SET delivery_evidence_at=least(delivery_evidence_at,(
           SELECT min(seen_at) FROM whatsapp_receipts
-          WHERE channel=%s AND delivery=%s AND peer=%s AND state IN ('delivered','read'))
+          WHERE channel=ANY(%s) AND delivery=%s AND peer=%s AND state IN ('delivered','read')))
           WHERE id=%s""",
-            (channel, external_id, peer, row[0]),
+            (sources, external_id, peer, row[0]),
         )
     if "failed" in statuses and statuses.intersection({"delivered", "read"}):
         conflict(db, row[1], row[0], "read.failed" if "read" in statuses else "delivered.failed")
@@ -233,6 +241,18 @@ def receive(store, db, line, message, *, live):
     peer = message.customer_address
     event = meta.event_id
     provider_id = message.provider_message_id
+    sources = heritage.series(db, key)
+    if (
+        len(sources) > 1
+        and db.execute(
+            """SELECT 1 FROM whatsapp_events
+              WHERE channel=ANY(%s) AND event_key=%s LIMIT 1""",
+            (sources, event),
+        ).fetchone()
+    ):
+        if not echo and not status and is_waha_opt_out(message.body):
+            return restricted(store, db, line, message)
+        return False
     if not db.execute(
         """INSERT INTO whatsapp_events(channel,event_key,kind,provider_key,at)
         VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING 1""",
@@ -256,18 +276,17 @@ def receive(store, db, line, message, *, live):
         row[0]
         for ns, alias in aliases
         for row in db.execute(
-            """SELECT entry FROM whatsapp_aliases WHERE channel=%s AND origin=%s
+            """SELECT entry FROM whatsapp_aliases WHERE channel=ANY(%s) AND origin=%s
                   AND namespace=%s AND alias=%s""",
-            (key, actor, ns, alias),
+            (sources, actor, ns, alias),
         )
     }
     exact = db.execute(
-        """SELECT id FROM whatsapp_entries WHERE channel=%s AND actor=%s
+        """SELECT id FROM whatsapp_entries WHERE channel=ANY(%s) AND actor=%s
                 AND identity=%s""",
-        (key, actor, provider_id),
-    ).fetchone()
-    if exact:
-        seen.add(exact[0])
+        (sources, actor, provider_id),
+    ).fetchall()
+    seen.update(row[0] for row in exact)
     if seen:
         if len(seen) != 1:
             quarantine(db, seen)
@@ -293,9 +312,9 @@ def receive(store, db, line, message, *, live):
     if echo:
         outbound = db.execute(
             """SELECT e.id,t.id,t.peer FROM whatsapp_entries e
-             JOIN whatsapp_threads t ON t.id=e.thread WHERE e.channel=%s
+             JOIN whatsapp_threads t ON t.id=e.thread WHERE e.channel=ANY(%s)
                AND e.external_id=%s""",
-            (key, provider_id),
+            (sources, provider_id),
         ).fetchone()
         if outbound:
             if outbound[2] == peer:

@@ -55,6 +55,41 @@ def custody(path):
     return key, hmac.digest(key, b"instance\0v7", "sha256").hex()
 
 
+def attested(key, component, metrics):
+    check(component in {"backup", "restore"})
+    return dict(metrics, auth=signature(key, component, metrics))
+
+
+def verified_health(store, row):
+    """Authenticate the exact capture or the original complete restoration receipt."""
+    if store is None:
+        return False
+    try:
+        key, instance = custody(store.root / "key")
+        data = dict(row["metrics"])
+        component = row["component"]
+        token = data.pop("auth")
+        check(component in {"backup", "restore"})
+        check(hmac.compare_digest(signature(key, component, data), token))
+        check(data["instance"] == store.instance == instance and data["format"] == FORMAT)
+        check(data["schema"] == schema_id() and data["external"] is True)
+        reference(data["repository"])
+        reference(data["snapshot"])
+        start = datetime.fromisoformat(data["started"])
+        at = row["observed_at"]
+        check(start <= at <= datetime.now(UTC))
+        if component == "restore":
+            check(data["quarantined"] is True and data["partial"] is False)
+            check(
+                at == datetime.fromisoformat(data["verified_at"]) and 0 <= data["seconds"] <= 7200
+            )
+        else:
+            check(at == start and 0 <= data["seconds"] <= 900)
+        return True
+    except (KeyError, TypeError, ValueError, OSError, OverflowError):
+        return False
+
+
 def snapshot(store, folder):
     start = datetime.now(UTC)
     private_key, instance = custody(store.root / "key")
@@ -121,6 +156,8 @@ def capture_and_save(store, vault, spool):
         check(seconds >= 0)
         summary = dict(
             **stats,
+            instance=store.instance,
+            format=FORMAT,
             companies=len(index["databases"]) - 1,
             seconds=round(seconds, 3),
             started=index["started"],
@@ -138,7 +175,7 @@ def capture_and_save(store, vault, spool):
                 WHERE h.observed_at<=excluded.observed_at""",
                 (
                     "ok" if vault.external and seconds <= 900 else "degraded",
-                    Jsonb(summary),
+                    Jsonb(attested(custody(store.root / "key")[0], "backup", summary)),
                     started,
                 ),
             )
@@ -228,7 +265,11 @@ def record_drill(store, vault, receipt, spool):
                  VALUES('restore',%s,%s,%s) ON CONFLICT(component) DO UPDATE SET
                  health=excluded.health,metrics=excluded.metrics,observed_at=excluded.observed_at
                  WHERE h.observed_at<excluded.observed_at""",
-            ("ok" if external else "degraded", Jsonb(measured), verified),
+            (
+                "ok" if external else "degraded",
+                Jsonb(attested(material, "restore", data)),
+                verified,
+            ),
         )
     return measured
 

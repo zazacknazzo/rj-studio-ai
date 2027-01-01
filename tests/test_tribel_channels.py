@@ -351,3 +351,46 @@ def test_stop_closes_pending_human_action_even_after_late_event(line, first):
     assert m["reviews"] == m["human"] == 0
     assert call("inbox", user)[0]["mode"] == "stopped"
     assert not line.sent
+
+
+def test_verified_reconnection_keeps_the_conversation_and_its_history(line):
+    from tribel_lab import switch
+
+    tenant, user = line.setup()
+    call = line.web.request
+    line.emit(tenant, text="Contato inicial", identity="previous", wamid="wamid.first")
+    (item,) = call("inbox", user)
+    thread_id = item["id"]
+    call(
+        "inbox/control",
+        user,
+        dict(operation=uuid4().hex, thread=thread_id, revision=item["revision"], resume=False),
+    )
+
+    def reconnect():
+        switch(line, user, "disconnect")
+        data = line.keys[tenant]
+        new = line.lines[tenant] = call("channel/register", user, data)
+        line.emit(tenant, peer=data["verifier"], text=new["challenge"])
+        assert call("channel", user)["state"] == "verified"
+
+    before = call("inbox/" + thread_id, user)
+    reconnect()
+    line.emit(tenant, text="Contato inicial", identity="previous", wamid="wamid.first")
+    assert len(call("inbox/" + thread_id, user)["messages"]) == 1
+    line.emit(tenant, text="Aguardando")
+    after = call("inbox/" + thread_id, user)
+    assert before["customer"] == after["customer"] and not after["canReply"]
+    assert len(after["messages"]) == 2 and after["mode"] == "human"
+    assert len(call("inbox", user)) == 1
+
+    # A different business account on the same phone never inherits a private transcript.
+    line.keys[tenant]["waba"] = "800003"
+    reconnect()
+    line.emit(tenant, text="Outro contexto", identity="previous", wamid="wamid.first")
+    both = call("inbox", user)
+    assert len(both) == 2
+    other = next(t["id"] for t in both if t["id"] != thread_id)
+    card = call("inbox/" + other, user)
+    assert card["customer"] != before["customer"] and len(card["messages"]) == 1
+    assert not line.sent
