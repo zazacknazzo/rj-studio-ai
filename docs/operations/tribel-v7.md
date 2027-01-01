@@ -380,3 +380,13 @@ confira os dois retornos prometidos e os prazos. Só encerre o que
 efetivamente tiver sido resolvido. Reabra a conferência e confirme o
 vínculo. A ficha definitiva conserva a oportunidade restante, as
 decisões anteriores e o histórico de pendências.
+
+### Recusas após troca de número
+
+Um pedido de interrupção vale para o mesmo contato em todas as linhas da
+empresa, inclusive uma linha já retirada. Uma recusa não altera os contatos
+de outra empresa. A revisão 016 concilia o estado das conversas antigas que
+tinham o envio bloqueado mas ainda apareciam com a equipe. Mensagens já
+submetidas e entregas incertas exigem a mesma conciliação de antes. A
+troca de número não libera novo contato nem autoriza transferir o histórico
+para outra conta empresarial.

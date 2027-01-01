@@ -122,15 +122,17 @@ def locate(store, db, line, peer, at):
 
 def intervene(db, identity, reason, *, stop=False, except_job=None):
     if stop:
-        db.execute(
-            """INSERT INTO whatsapp_stops(participant)
-           SELECT participant FROM whatsapp_threads WHERE id=%s ON CONFLICT DO NOTHING""",
-            (identity,),
-        )
+        stop_participant(db, thread(db, identity)["participant"])
+        return
+    _hold(db, identity, reason, stop=False, except_job=except_job)
+
+
+def _hold(db, identity, reason, *, stop, except_job=None):
     mode = db.execute(
         """UPDATE whatsapp_threads SET revision=revision+1,updated_at=now(),
          mode=CASE WHEN %s OR mode='stopped' THEN 'stopped' ELSE 'human' END,
-         reason=%s,pending=NULL,stopped_at=CASE WHEN %s THEN now() ELSE stopped_at END
+         reason=CASE WHEN mode='stopped' THEN 'stop' ELSE %s END,
+         pending=NULL,stopped_at=CASE WHEN %s THEN coalesce(stopped_at,now()) ELSE stopped_at END
          WHERE id=%s RETURNING mode""",
         (stop, reason, stop, identity),
     ).fetchone()[0]
@@ -223,23 +225,30 @@ def earlier_receipt(store, db, line, message):
         receive(store, db, line, message, live=False)
 
 
+def stop_participant(db, participant):
+    # A refusal applies to the participant in this business, including a
+    # retired number. A duplicate event may still have a stale thread to fix.
+    inserted = db.execute(
+        """INSERT INTO whatsapp_stops(participant) VALUES (%s)
+             ON CONFLICT DO NOTHING RETURNING 1""",
+        (participant,),
+    ).fetchone()
+    changed = bool(inserted)
+    for (identity,) in db.execute(
+        "SELECT id FROM whatsapp_threads WHERE participant=%s AND mode<>'stopped'", (participant,)
+    ):
+        _hold(db, identity, "stop", stop=True)
+        changed = True
+    return changed
+
+
 def restricted(store, db, line, message):
     if isinstance(message, DeliveryStatusReceived):
         return receive(store, db, line, message, live=False)
     if isinstance(message, HumanMessageObserved) or not is_waha_opt_out(message.body):
         return False
     participant = store.digest("participant:" + line["tenant"], message.customer_address)
-    if not db.execute(
-        """INSERT INTO whatsapp_stops(participant) VALUES (%s)
-             ON CONFLICT DO NOTHING RETURNING 1""",
-        (participant,),
-    ).fetchone():
-        return False
-    for (identity,) in db.execute(
-        "SELECT id FROM whatsapp_threads WHERE participant=%s AND mode<>'stopped'", (participant,)
-    ):
-        intervene(db, identity, "stop", stop=True)
-    return True
+    return stop_participant(db, participant)
 
 
 def receive(store, db, line, message, *, live):
@@ -320,7 +329,7 @@ def receive(store, db, line, message, *, live):
                     ON CONFLICT DO NOTHING""",
                 (key, actor, ns, alias, existing),
             )
-        return False
+        return restricted(store, db, line, message)
     if echo:
         outbound = db.execute(
             """SELECT e.id,t.id,t.peer FROM whatsapp_entries e
@@ -386,7 +395,7 @@ def receive(store, db, line, message, *, live):
         (echo, at, at, tid),
     )
     if optout:
-        intervene(db, tid, "stop", stop=True)
+        stop_participant(db, item["participant"])
     elif echo or unsupported:
         intervene(db, tid, "operator" if echo else "media")
     elif not current or (live and not ready and item["mode"] == "auto"):
@@ -412,7 +421,12 @@ def takeover(v, form):
         row = thread(v.db, form.thread)
         if not row or row["revision"] != form.revision:
             stale()
-        if row["mode"] == "stopped":
+        if (
+            row["mode"] == "stopped"
+            or v.db.execute(
+                "SELECT 1 FROM whatsapp_stops WHERE participant=%s", (row["participant"],)
+            ).fetchone()
+        ):
             raise HTTPException(409, "Respeite o pedido de interrupção.")
         if form.resume:
             if (

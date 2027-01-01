@@ -666,3 +666,97 @@ def test_promotion_needs_current_contact_and_cannot_override_a_stop(line, route)
     (row,) = call("crm", user)["customers"]
     assert row["provisional"] and row["contactStopped"] and not call("agenda", user)["customers"]
     assert not line.sent
+
+
+def second_line(line):
+    from tribel_lab import switch
+
+    tenant, user = line.setup()
+    call = line.web.request
+    line.emit(tenant, "Mensagem na primeira linha")
+    (item,) = call("inbox", user)
+    call(
+        "inbox/control",
+        user,
+        dict(operation=uuid4().hex, thread=item["id"], revision=item["revision"], resume=False),
+    )
+    switch(line, user, "disconnect")
+    data = line.keys[tenant]
+    data.update(number="+15550001999", waba="800001")
+    new = line.lines[tenant] = call("channel/register", user, data)
+    line.emit(tenant, peer=data["verifier"], text=new["challenge"])
+    assert call("channel", user)["state"] == "verified"
+    return tenant, user, item["id"]
+
+
+def test_stop_follows_participant_across_verified_numbers_in_one_company(line):
+    tenant, user, first = second_line(line)
+    other, another = line.setup(2)
+    call = line.web.request
+    line.emit(other)
+    line.emit(tenant, "PARE", identity="stop-now", event="event-stop-now")
+    rows = call("inbox", user)
+    assert len(rows) == 2
+    previous = call("inbox/" + first, user)
+    call(
+        "inbox/control",
+        user,
+        dict(
+            operation=uuid4().hex,
+            thread=first,
+            revision=previous["revision"],
+            resume=True,
+            reviewed=True,
+        ),
+        409,
+    )
+    assert all(row["mode"] == "stopped" for row in rows)
+    assert call("reports", user)["service"]["reviews"] == 0
+    assert all(c["contactStopped"] for c in call("crm", user)["customers"])
+    assert call("inbox", another)[0]["mode"] == "auto"
+    assert not line.sent
+    # Replayed webhooks must also repair a pre-fix human thread.
+    with line.store.company(tenant, write=True) as db:
+        db.execute("UPDATE whatsapp_threads SET mode='human' WHERE id=%s", (first,))
+    call(
+        "inbox/control",
+        user,
+        dict(
+            operation=uuid4().hex,
+            thread=first,
+            revision=previous["revision"],
+            resume=True,
+            reviewed=True,
+        ),
+        409,
+    )
+    line.emit(tenant, "PARE", identity="stop-now", event="event-stop-now")
+    with line.store.company(tenant) as db:
+        assert db.execute(
+            "SELECT count(*) FROM whatsapp_threads WHERE mode='stopped'"
+        ).fetchone() == (2,)
+        assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (1,)
+        assert db.execute("SELECT count(*) FROM whatsapp_entries").fetchone() == (2,)
+
+
+def test_upgrade_stops_unaligned_threads_without_reopening_or_replay(line):
+    tenant, user, first = second_line(line)
+    line.emit(tenant, "PARE")
+    from rj_studio_ai.livia_pg import cluster
+    from rj_studio_ai.tribel.storage import revisions
+
+    name, _ = cluster.credentials(*line.store.location(tenant))
+    with cluster.owner(name) as db:
+        db.execute("UPDATE whatsapp_threads SET mode='human' WHERE id=%s", (first,))
+        db.execute(
+            "INSERT INTO whatsapp_reviews(id,thread,reason) VALUES(%s,%s,'operator') "
+            "ON CONFLICT DO NOTHING",
+            (uuid4().hex, first),
+        )
+        for _ in range(2):
+            db.execute(revisions("company")[15][2])
+        assert db.execute(
+            "SELECT count(*) FROM whatsapp_reviews WHERE closed_at IS NULL"
+        ).fetchone() == (0,)
+    assert [t["mode"] for t in line.web.request("inbox", user)] == ["stopped", "stopped"]
+    assert not line.sent

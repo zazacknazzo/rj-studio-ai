@@ -1,19 +1,15 @@
 """Signed, synthetic identities. A local mailbox cannot be installed on a live domain."""
 
 import secrets
-import time
 from concurrent.futures import ThreadPoolExecutor
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
 pytest.importorskip("psycopg")
 pytest.importorskip("jwt")
-import jwt
-from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import HTTPException
-from tribel_lab import ADMIN, CLIENT, Web, isolated, platform_fixture, web_fixture  # noqa: F401
+from tribel_lab import ADMIN, Web, google_fixture, isolated, platform_fixture, web_fixture  # noqa: F401
 
 from rj_studio_ai.tribel import auth, provision
 from rj_studio_ai.tribel.directory import Directory
@@ -142,33 +138,7 @@ def test_platform_key_cannot_read_company(web):
 
 
 def test_google_nonce_issuer_subject_and_domain(store):
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    keys = SimpleNamespace(get_signing_key=lambda _: SimpleNamespace(key=key.public_key()))
-    web = Web(store, google_client_id=CLIENT, keys=keys)
-
-    def issue(status=401, **kwargs):
-        challenge = web.request("login/nonce", body={})
-        now = int(time.time())
-        claims = (
-            dict(
-                email="pessoa@studio.test",
-                email_verified=True,
-                hd="studio.test",
-                iat=now,
-                iss="https://accounts.google.com",
-                exp=now + 600,
-                sub="123",
-                aud=CLIENT,
-                nonce=challenge["nonce"],
-            )
-            | kwargs
-        )
-        credential = jwt.encode(claims, key, algorithm="RS256", headers={"kid": "local"})
-        data = dict(nonce=challenge["nonce"], credential=credential)
-        result = web.request("login/google", body=data, status=status)
-        web.request("login/google", body=data, status=401)
-        return result
-
+    web, issue = google_fixture(store)
     user = issue(200)["token"]
     assert web.request("account", user)["email"] == "pessoa@studio.test"
     issue(200)

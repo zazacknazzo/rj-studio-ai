@@ -1362,3 +1362,33 @@ Próxima verificação `python -m pytest -q tests/test_tribel_channels.py`
 em agrupamento descartável. Pendentes a ficha ausente no histórico,
 a leitura incompleta de saúde, a identidade do número no ensaio de
 atualização e o dimensionamento do catálogo.
+
+## CP37c · Recusa por empresa nas linhas sucessivas e atualização 016
+
+A retomada da conversa em linha anterior respondeu 200 no ensaio inicial,
+mesmo com o envio bloqueado. Um único procedimento agora trata a recusa
+em todas as linhas da empresa e também concilia uma repetição do evento.
+A retomada verifica o registro de interrupção mesmo quando um cadastro
+anterior aparenta permitir revisão. A migração por empresa 016 trata as
+projeções antigas sem reenviar mensagens ou resolver entregas incertas.
+Passaram 15 casos focados e 64 de canal e despacho. O outro negócio com o
+mesmo participante continuou independente. Passaram 39 regressões do
+núcleo de Agenda e CRM anteriores à revisão de histórico e seus dois casos
+focados após a mudança.
+
+O teste entre versões agora usa a identidade real da linha fictícia,
+derivada de empresa, telefone e conta empresarial. A primeira comparação
+falhou nos dois bancos pois o ensaio comparava o próprio histórico de
+migrações como imutável. Agora conferimos separadamente os bytes completos
+das 15 e 16 linhas esperadas, as 15 revisões comuns e todos os demais
+arquivos e sequências sem ajuste. A passagem de versão interrompida,
+reiniciada e repetida passou em 22,61 s. A prova inclui acesso do titular
+por credencial local de teste, recusa de duas trocas e continuidade da
+conversa com a linha verificada. Oito testes de acesso também passaram.
+Nenhum contato ou armazenamento externo.
+
+A retenção de um bloqueio na tabela de estatísticas reproduziu estado
+saudável em coleta parcial. Correção em teste. Próximo comando
+`python -m pytest -q tests/test_tribel_monitor.py -k blocked_statistics`.
+Depois, conferir a recuperação manual de conversas históricas sem ficha e
+o dimensionamento para interpretação do catálogo.

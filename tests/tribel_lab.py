@@ -682,3 +682,42 @@ def custody_reports(store, db, *, signed=True):
     for kind, payload in (("backup", backup), ("restore", restore)):
         info = archive.attested(key, kind, payload) if signed else payload
         observe.heartbeat(db, kind, "ok", info)
+
+
+def google_fixture(store, factory=Web):
+    """Issue a locally signed login with a fresh challenge and check no replay."""
+    import time
+    from types import SimpleNamespace
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    keys = SimpleNamespace(get_signing_key=lambda _: SimpleNamespace(key=key.public_key()))
+    client = factory(store, google_client_id=CLIENT, keys=keys)
+    web = client.web if isinstance(client, Line) else client
+
+    def issue(status=401, **kwargs):
+        challenge = web.request("login/nonce", body={})
+        now = int(time.time())
+        claims = (
+            dict(
+                email="pessoa@studio.test",
+                email_verified=True,
+                hd="studio.test",
+                iat=now,
+                iss="https://accounts.google.com",
+                exp=now + 600,
+                sub="123",
+                aud=CLIENT,
+                nonce=challenge["nonce"],
+            )
+            | kwargs
+        )
+        credential = jwt.encode(claims, key, algorithm="RS256", headers={"kid": "local"})
+        data = dict(nonce=challenge["nonce"], credential=credential)
+        result = web.request("login/google", body=data, status=status)
+        web.request("login/google", body=data, status=401)
+        return result
+
+    return client, issue

@@ -30,7 +30,7 @@ from rj_studio_ai.tribel import (
     provision,
     transition,
 )
-from rj_studio_ai.tribel.storage import CONTROL, Storage, private
+from rj_studio_ai.tribel.storage import CONTROL, Storage, private, stamp
 
 PRIOR = "9c5724cfc6015369b5f4ec19bf54d74ede545788"
 pytestmark = [
@@ -49,8 +49,21 @@ def companies(store, directory):
     for tenant in ids:
         with store.company(tenant) as db:
             data = archive_data.capture(db, tenant, directory / tenant)
+            # An upgrade must append the exact expected installation stamps.
+            # Compare the COPY bytes of the ledger separately and the bytes
+            # of every other table and sequence without any normalization.
+            ledger = (
+                (directory / tenant / "tribel_schema.copy").read_bytes().splitlines(keepends=True)
+            )
+            expected = [
+                f"{n}\t{digest}\t{store.instance}\t{tenant}\n".encode()
+                for n, digest in stamp("company")
+            ]
+            assert len(expected) == (15 if os.getenv("TRIBEL_PRIOR_RUN") else 16)
+            assert sorted(ledger) == sorted(expected)
+            del data["tables"]["tribel_schema"]
             proof[tenant] = hashlib.sha256(
-                archive.canonical([data["tables"], data["sequences"]])
+                archive.canonical([data["tables"], data["sequences"], data["revision"][:15]])
             ).hexdigest()
     return proof
 
@@ -61,7 +74,7 @@ def historical_control(s):
     from tribel_lab import offer, subscribe
 
     from rj_studio_ai.livia_pg import cluster
-    from rj_studio_ai.tribel import inbox
+    from rj_studio_ai.tribel import heritage, inbox
 
     admin = s.web.admin()
     s.web.request("tribel/plan", admin, offer())
@@ -76,7 +89,9 @@ def historical_control(s):
         ).fetchone()["can"]
     name = cluster.credentials(*s.store.location(CONTROL))[0]
     with cluster.owner(name) as owner, owner.cursor(row_factory=dict_row) as db:
-        row = db.execute("SELECT id,phone_key FROM channels WHERE tenant=%s", (s.a,)).fetchone()
+        row = db.execute("SELECT id FROM channels WHERE tenant=%s", (s.a,)).fetchone()
+        details = s.line.keys[s.a]
+        binding = heritage.line_id(s.store, s.a, details["number"], details["waba"])
         # A historical import already released by the old application. These
         # synthetic references are fixtures only, never instructions to authorize.
         db.execute(
@@ -84,7 +99,7 @@ def historical_control(s):
              (tenant,origin,proof,edition,snapshot,contract,line,cap,period,used,estimated,counts)
              VALUES (%s,%s,%s,%s,%s,%s,%s,100000,
                 date_trunc('month',now() AT TIME ZONE 'America/Sao_Paulo')::date,7500,5200,'{}')""",
-            (s.a, uuid4().hex, *[secrets.token_hex(32) for _ in range(4)], row["phone_key"]),
+            (s.a, uuid4().hex, *[secrets.token_hex(32) for _ in range(4)], binding),
         )
         for state in ("preview", "released"):
             db.execute(
@@ -297,6 +312,38 @@ def produce(base, revision):
     return only.parent
 
 
+def reconnect(store, company):
+    from tribel_lab import Line, google_fixture, switch
+
+    from rj_studio_ai.tribel import channels
+
+    line, issue = google_fixture(store, Line)
+    call = line.web.request
+    owner = issue(200, email="equipe1@loja.test", hd="loja.test")["token"]
+    user = line.web.enter(owner, company)
+    with store.control(snapshot=True) as db:
+        prior = channels.secret(store, channels.current(db, company))
+    switch(line, user, "disconnect")
+    details = line.keys[company] = dict(
+        number=prior.number,
+        waba=prior.waba,
+        verifier=prior.verifier,
+        api=secrets.token_hex(18),
+        secret=secrets.token_hex(18),
+    )
+    call("channel/register", user, dict(details, number="+15550009765"), 409)
+    call("channel/register", user, dict(details, waba="800003"), 409)
+    current = line.lines[company] = call("channel/register", user, details)
+    line.emit(company, text=current["challenge"], peer=details["verifier"])
+    assert call("channel", user)["state"] == "verified"
+    (before,) = call("inbox", user)
+    line.emit(company, text="Mensagem após a atualização")
+    (after,) = call("inbox", user)
+    assert before["id"] == after["id"] and before["revision"] < after["revision"]
+    assert after["preview"] == "Mensagem após a atualização"
+    assert not line.sent
+
+
 def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
     from rj_studio_ai.livia_pg import cluster
 
@@ -362,6 +409,7 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
             assert len(web.request("agenda", user)["visits"]) == 1
         else:
             assert thread["mode"] == "stopped"
+    reconnect(store, summary["first"])
     fresh_key, third = web.signup(email="terceira@loja.test", name="Nova")
     assert fresh_key not in summary["companies"] and not web.request("inbox", third)
     print(
