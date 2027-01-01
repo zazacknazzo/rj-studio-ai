@@ -474,7 +474,12 @@ def _sync(db, people, chats, now, *, capture=False, modules=None, complete=True)
             ("lead:", "chat:", "in:", "out:")
         ):
             row["status"] = "cancelled"
-            _save(db, row, "Contato recusado", now)
+            event = (
+                "Retorno suspenso por restrição no número"
+                if people[row["customer"]].get("destinationStopped")
+                else "Contato recusado"
+            )
+            _save(db, row, event, now)
             continue
         if not complete and source.startswith(("chat:", "in:", "out:")):
             # An absent integration is not evidence of a resolved conversation.

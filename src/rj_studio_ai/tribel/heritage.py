@@ -14,6 +14,31 @@ def deny_token(store, tenant, prior):
     return store.digest("import-stop:" + tenant, prior)
 
 
+def contact_restrictions(store, tenant):
+    """Check a destination within a single transaction. Never use it as a customer ID."""
+
+    def load(db):
+        stopped = {r[0] for r in db.execute("SELECT participant FROM whatsapp_stops")}
+        imported = {r[0] for r in db.execute("SELECT digest FROM inherited_revocations")}
+        if not stopped and not imported:
+            return None
+
+        def restricted(digits):
+            if not digits:
+                return False
+            peer = "+" + digits
+            if stopped and store.digest("participant:" + tenant, peer) in stopped:
+                return True
+            return (
+                bool(imported)
+                and deny_token(store, tenant, hashlib.sha256(peer.encode()).hexdigest()) in imported
+            )
+
+        return restricted
+
+    return load
+
+
 def token(store, tenant, kind, *args):
     return store.digest(
         "import-receipt:" + tenant, json.dumps([kind, *args], separators=(",", ":"))

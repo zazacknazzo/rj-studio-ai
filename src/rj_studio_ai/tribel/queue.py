@@ -8,7 +8,7 @@ from uuid import uuid4
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import assistant, channels, inbox, ingress, language
+from . import assistant, channels, heritage, inbox, ingress, language
 from .activation import Blocked, eligible_grant, from_line, require
 from .desk import Desk, View, managers
 
@@ -124,7 +124,15 @@ def scope(run, tenant, task=None, phase="working"):
                 operators=list(team),
                 manager_versions=team,
             )
-            desk = Desk(company, m.tenant, m.name, team, modules=m.entitlements, automated=True)
+            desk = Desk(
+                company,
+                m.tenant,
+                m.name,
+                team,
+                modules=m.entitlements,
+                restrictions=heritage.contact_restrictions(store, m.tenant),
+                automated=True,
+            )
             s = Scope(db, View(replace(m, actor="assistente"), desk, member), line, grant)
             if task:
                 validate(s, task, phase)

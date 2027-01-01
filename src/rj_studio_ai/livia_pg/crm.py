@@ -15,7 +15,7 @@ from rj_studio_ai.providers.waha import is_waha_opt_out
 from . import agenda, crm_leads, crm_turn
 from .agenda_catalog import offers
 from .agenda_chat import _identity, _plain
-from .agenda_forms import Contact, Customer, Link, Operation, Ref
+from .agenda_forms import Contact, Customer, Link, Operation, Ref, standard_phone
 from .agenda_rules import conflict, require
 from .crm_fields import Definition, Value, current_values, define, fields, manual_values
 from .crm_turn import resolve as resolve
@@ -472,6 +472,7 @@ def _cards(book):
     )
     threads = {}
     if book.modules is not None:
+        restricted = book.contact_restrictions(book.db)
         threads = {
             key: (revision, stopped)
             for key, revision, stopped in book.db.execute("""SELECT t.id,t.revision,
@@ -496,8 +497,15 @@ def _cards(book):
         )
         if book.modules is not None:
             revision, stopped = threads.get(row["conversation"], (None, False))
-            row["contactStopped"] = stopped
-            if "inbox" in book.modules and row["provisional"] and revision:
+            row["destinationStopped"] = (
+                not stopped and restricted is not None and restricted(standard_phone(row["phone"]))
+            )
+            row["contactStopped"] = stopped or row["destinationStopped"]
+            if (
+                "inbox" in book.modules
+                and (row["provisional"] or row["identityReview"])
+                and revision
+            ):
                 row["threadRevision"] = revision
         if (
             book.own_agenda
@@ -528,7 +536,14 @@ def _cards(book):
                 if status:
                     lead["priority"] = status
             if data[key].get("contactStopped"):
-                lead.update(action="", priority="Contato recusado")
+                lead.update(
+                    returnBlocked=bool(lead["action"] or lead["stage"] == "requested"),
+                    action="",
+                    due=None,
+                    priority="Número com restrição"
+                    if data[key]["destinationStopped"]
+                    else "Contato recusado",
+                )
             data[key]["leads"].append(lead)
     return data
 
@@ -592,7 +607,19 @@ def _save_profile(book, form, row):
     updated = dict(row, **form.model_dump(exclude_unset=True))
     profile = _profile(db, form.id)
     definitions = {f["id"]: f for f in fields(db)}
+    if book.modules is not None and form.threadRevision is not None and "inbox" not in book.modules:
+        conflict("O acesso a Conversas mudou. Atualize a ficha antes de continuar.")
     if row["identityReview"]:
+        if (
+            book.modules is not None
+            and row["conversation"]
+            and (
+                row["contactStopped"]
+                or not row.get("threadRevision")
+                or form.threadRevision != row["threadRevision"]
+            )
+        ):
+            conflict("Atualize e confira a conversa antes de confirmar a identidade.")
         require(
             form.verified and _plain(updated["name"]) == _plain(row["name"]),
             "Confirme a identidade da titular antes de liberar a conversa.",
@@ -680,6 +707,19 @@ def execute(store, member, payload):
                 db.execute("UPDATE agenda_control SET revision=revision+1")
             else:
                 agenda.allowed(row["kind"] == "customer")
+                if (
+                    row.get("contactStopped")
+                    and form.stage != "lost"
+                    and (
+                        form.action
+                        or form.due
+                        or form.stage == "requested"
+                        or any(
+                            lead["id"] == key and lead.get("returnBlocked") for lead in row["leads"]
+                        )
+                    )
+                ):
+                    conflict("Este número tem uma restrição de contato. Não programe um retorno.")
                 crm_leads.edit(book, form, key)
         db.execute("INSERT INTO crm_receipts VALUES(?,?,?,?)", (book.actor, form.key, digest, key))
         return dict(snapshot(store, member), result={"id": key})

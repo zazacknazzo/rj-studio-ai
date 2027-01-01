@@ -129,6 +129,7 @@ class Book:
         self.db = db
         self.own_agenda = getattr(store, "own_agenda", True)
         self.modules = getattr(store, "enabled_modules", None)
+        self.contact_restrictions = getattr(store, "contact_restrictions", None)
         self.connected = hasattr(store, "company_key")
         self.profile = store.profile
         self.state = {group: {} for group in GROUPS}

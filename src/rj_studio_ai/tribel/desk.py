@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.livia_pg import driver, studio
 
+from . import heritage
 from .contracts import forbidden, stale
 from .storage import refuse
 
@@ -41,7 +42,18 @@ class Current(studio.Published):
 
 
 class Desk:
-    def __init__(self, db, tenant, name, managers, *, modules, calendar_only=None, automated=False):
+    def __init__(
+        self,
+        db,
+        tenant,
+        name,
+        managers,
+        *,
+        modules,
+        restrictions,
+        calendar_only=None,
+        automated=False,
+    ):
         if not managers or [tuple(x) for x in db.execute("SELECT manager FROM agenda_control")] != [
             (next(iter(managers)),)
         ]:
@@ -59,6 +71,7 @@ class Desk:
             ).fetchone()
         )
         self.enabled_modules = frozenset(modules)
+        self.contact_restrictions = restrictions
         self.own_agenda = "agenda" in self.enabled_modules
         self.manual_only = not automated
         self.paused = not automated
@@ -150,6 +163,7 @@ def open_view(directory, token, module=None, *, write=False, owner=False):
                 team,
                 calendar_only=m.email if m.role == "agenda" else None,
                 modules=m.entitlements,
+                restrictions=heritage.contact_restrictions(directory.store, m.tenant),
             )
             member = dict(
                 company=m.tenant,

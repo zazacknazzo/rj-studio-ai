@@ -71,7 +71,7 @@ function create(data, p) {
     "Nova pendência",
     `
       <div><strong>${s(name(p))}</strong><small>${s(contactPhone(p.phone))}</small></div>
-      ${p.contactStopped ? notice("O contato recusou mensagens. Registre apenas tarefas internas.", "hand") : ""}
+      ${p.contactStopped ? notice("Não contate este número. Registre apenas tarefas internas.", "hand") : ""}
       ${field("reason", "O que a equipe precisa fazer?", "", 'required maxlength="240"')}
       ${field("due", "Para quando?", data.today, `type="date" min="${s(data.today)}" required`)}
       ${choose(data)}
@@ -100,11 +100,11 @@ function detail(data, row, p) {
   modal(
     describe(p, row),
     `<div class="stack">
-      <strong>${s(name(p))}</strong><p class="multiline">${s(row.action)}</p>
-      ${p?.contactStopped ? notice("O contato recusou mensagens. Respeite a decisão ao revisar esta tarefa.", "hand") : ""}
+      <strong>${s(name(p))}</strong>${row.status === "cancelled" ? "" : `<p class="multiline">${s(row.action)}</p>`}
+      ${p?.contactStopped ? notice("Este número tem uma restrição de contato. Não envie mensagens.", "hand") : ""}
       ${rows({ Situação: moment(row, data.today), Data: date(row.due), Responsável: owner(row), Urgente: row.urgent ? "Sim" : "Não" })}
       <div class="actions">${links}</div>
-      <details><summary>Histórico</summary><div class="row-list">${row.history
+      <details><summary>Histórico</summary>${row.status === "cancelled" && row.action ? `<p class="multiline">Ação cancelada · ${s(row.action)}</p>` : ""}<div class="row-list">${row.history
         .slice()
         .reverse()
         .map(
@@ -237,7 +237,7 @@ export async function tasks(ctx, live, id) {
       return `<button class="item" data-task="${i}" type="button">
             <span class="bullet ${x.urgent && x.status === "open" ? "priority" : ""}">${icon(x.status === "cancelled" ? "close" : x.status !== "open" ? "check" : x.urgent ? "alert" : "pendencias")}</span>
             <span><strong>${s(describe(p, x))}</strong><small>${s(name(p))} · ${s(owner(x))}</small>
-              ${x.action && x.kind !== "manual" ? `<small>${s(x.action)}</small>` : ""}</span>
+              ${x.action && x.kind !== "manual" && x.status !== "cancelled" ? `<small>${s(x.action)}</small>` : ""}</span>
             ${pill(moment(x, today), tone)}${icon("right")}</button>`;
     };
     pageList(

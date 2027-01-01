@@ -630,7 +630,8 @@ def test_customer_withdraws_while_manager_is_reviewing_the_two_cards(line):
         p.locator("#modal [type=submit]").click()
         b.expect(p.locator("#modal .error")).to_contain_text("interrompido")
         cards = call("crm", user)["customers"]
-        assert len(cards) == 2 and sum(c["contactStopped"] for c in cards) == 1
+        assert len(cards) == 2 and all(c["contactStopped"] for c in cards)
+        assert all(c["destinationStopped"] is (not c["provisional"]) for c in cards)
         assert all(not c["conversation"] or c["provisional"] for c in cards)
         assert call("inbox", user)[0]["mode"] == "stopped"
         p.reload()
@@ -705,3 +706,68 @@ def test_service_terms_and_variant_price_survive_the_publication(web, engine, wi
             b.expect(variants.nth(i).locator("[name=vterms]")).to_have_value(item[2])
         assert p.locator("#modal").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
         b.capture("service-conditions")
+
+
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
+def test_contact_restriction_cancels_return_in_funnel_and_queue_without_linking(
+    line, engine, width
+):
+    key, user = line.setup()
+    web = line.web
+    call = web.request
+    profile(web, user)
+    manager = "plantao@exemplo.test"
+    call("team", user, dict(email=manager, role="manager"))
+    call(
+        "contacts",
+        user,
+        dict(op="customer", key=uuid4().hex, name="Ana Exemplo", phone="11000000000"),
+    )
+    (person,) = call("crm", user)["customers"]
+    lead = dict(
+        op="lead",
+        customer=person["id"],
+        service="ret",
+        stage="requested",
+        action="Ligar à tarde",
+        due=call("crm", user)["today"],
+        key=uuid4().hex,
+    )
+    call("crm", user, lead)
+    assert call("tasks", user)["items"][0]["status"] == "open"
+    line.emit(key, "PARE", peer="+5511000000000")
+    with browser(line.store, engine, width, web=web) as b:
+        p = enter(b, manager)
+        b.navigate("pendencias")
+        p.locator(".searchbar [name=status]").select_option("cancelled")
+        b.expect(p.locator("#queue .pill")).to_have_text("Cancelada")
+        b.expect(p.locator("#queue")).not_to_contain_text(lead["action"])
+        p.locator("#queue [data-task]").click()
+        b.expect(p.locator("#modal")).to_contain_text("Não envie mensagens")
+        p.locator("#modal summary").click()
+        b.expect(p.locator("#modal details")).to_contain_text("Ação cancelada · Ligar à tarde")
+        p.locator("#modal a[href^='#clientes/']").click()
+        p.get_by_role("heading", name="Ana Exemplo").wait_for()
+        b.expect(p.locator("main")).to_contain_text("Número com restrição")
+        b.expect(p.get_by_role("link", name="Abrir conversa")).to_have_count(0)
+        p.locator('[data-command="lead"]').click()
+        b.expect(p.locator('#modal option[value="requested"]')).to_be_disabled()
+        b.expect(p.locator("#modal [name=action]")).to_be_hidden()
+        p.locator('#modal form [data-action="close"]').click()
+        b.navigate("funil")
+        card = p.locator(".lead-card").filter(has_text="Ana Exemplo")
+        b.expect(card).to_contain_text("Número com restrição")
+        b.expect(card).not_to_contain_text(lead["action"])
+        card.locator("[data-edit]").click()
+        b.expect(p.locator("#modal")).to_contain_text("O retorno foi cancelado")
+        stage = p.locator("#modal [name=stage]")
+        b.expect(stage).to_have_value("")
+        p.locator("#modal [type=submit]").click()
+        b.expect(p.locator("#modal")).to_be_visible()
+        stage.select_option("lost")
+        save(p)
+        b.expect(card).to_contain_text("Encerrada")
+        saved = next(c for c in call("crm", user)["customers"] if c["id"] == person["id"])
+        assert not saved["conversation"] and saved["leads"][0]["stage"] == "lost"
+        assert call("tasks", user)["items"][0]["status"] == "cancelled"
+        assert not line.sent

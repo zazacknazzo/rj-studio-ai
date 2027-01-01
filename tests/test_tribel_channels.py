@@ -257,12 +257,29 @@ def test_downgrade_preserves_identity_and_right_to_disconnect(line):
     call = line.web.request
     line.emit(tenant)
     before = call("crm", user)["customers"][0]
+    line.emit(tenant, "Mudança de nome")
     admin = line.web.admin()
     call("tribel/plan", admin, offer(modules=["agenda", "crm"]))
     subscribe(line.web, admin, tenant)
     call("inbox", user, status=403)
     assert not call("channel", user)["url"]
     link = before["conversation"]
+    call(
+        "crm",
+        user,
+        dict(
+            op="profile",
+            key=uuid4().hex,
+            id=before["id"],
+            version=before["version"],
+            verified=True,
+            threadRevision=before["threadRevision"],
+            name="Sol Silva",
+        ),
+        409,
+    )
+    (fresh,) = call("crm", user)["customers"]
+    assert fresh["provisional"] and "threadRevision" not in fresh
     row = call(
         "crm",
         user,
@@ -270,7 +287,7 @@ def test_downgrade_preserves_identity_and_right_to_disconnect(line):
             op="profile",
             id=before["id"],
             key=uuid4().hex,
-            version=before["version"],
+            version=fresh["version"],
             name="Sol Silva",
         ),
     )["customers"]
@@ -759,4 +776,186 @@ def test_upgrade_stops_unaligned_threads_without_reopening_or_replay(line):
             "SELECT count(*) FROM whatsapp_reviews WHERE closed_at IS NULL"
         ).fetchone() == (0,)
     assert [t["mode"] for t in line.web.request("inbox", user)] == ["stopped", "stopped"]
+    assert not line.sent
+
+
+@pytest.mark.parametrize("promoted", [True, False])
+def test_clearing_an_identity_alert_also_requires_the_current_thread(line, promoted):
+    key, user, body = pair(line)
+    call = line.web.request
+    if promoted:
+        call("crm", user, body)
+    person = body["id"] if promoted else body["sourceId"]
+    with line.store.company(key, write=True) as db:
+        db.execute(
+            """INSERT INTO crm_profiles(id,body) VALUES(%s,'{"identityReview":true}')""", (person,)
+        )
+
+    def get():
+        return next(p for p in call("crm", user)["customers"] if p["id"] == person)
+
+    first = get()
+    assert first["identityReview"]
+    old = call("inbox/" + body["conversation"], user)
+    data = dict(
+        op="profile",
+        key=uuid4().hex,
+        id=person,
+        version=first["version"],
+        note="Conferência manual",
+        verified=True,
+        threadRevision=old["revision"],
+    )
+    line.emit(key, "Nova mensagem de outra pessoa", peer="+5511000000000")
+    call("crm", user, data, 409)
+    current = get()
+    assert current["identityReview"] and not current["note"]
+    assert current["threadRevision"] > data["threadRevision"]
+    call("crm", user, data | dict(threadRevision=current["threadRevision"]))
+    after = get()
+    assert after["note"] == "Conferência manual" and not after["identityReview"]
+    assert after["provisional"] is not promoted and not line.sent
+
+
+def test_same_destination_stops_returns_without_assigning_any_identity(line):
+    from tribel_lab import profile
+
+    key, user, body = pair(line, True)
+    call = line.web.request
+    other, second = line.setup(2)
+    profile(line.web, second)
+    call(
+        "contacts",
+        second,
+        dict(op="customer", key=uuid4().hex, name="Bia Exemplo", phone="(11) 00000-0000"),
+    )
+    (another,) = call("crm", second)["customers"]
+    for token, who in [(user, body["id"]), (second, another["id"])]:
+        call(
+            "crm",
+            token,
+            dict(
+                op="lead",
+                key=uuid4().hex,
+                customer=who,
+                service="ret",
+                stage="requested",
+                action="Retornar pelo WhatsApp",
+            ),
+        )
+        assert any(
+            t["status"] == "open" and t["kind"] == "return" for t in call("tasks", token)["items"]
+        )
+    line.emit(key, "PARE", peer="+5511000000000")
+    cards = call("crm", user)["customers"]
+    assert len(cards) == 2
+    (record,) = [p for p in cards if p["id"] == body["id"]]
+    assert not record["conversation"] and record["contactStopped"] and record["destinationStopped"]
+    assert record["name"] == "Ana Exemplo" and not record["leads"][0]["action"]
+    (lead,) = record["leads"]
+    assert lead["returnBlocked"] and not lead["due"]
+    call(
+        "crm",
+        user,
+        dict(
+            op="lead",
+            key=uuid4().hex,
+            customer=body["id"],
+            id=lead["id"],
+            version=lead["version"],
+            service=lead["service"],
+            stage="quoted",
+        ),
+        409,
+    )
+    call(
+        "crm",
+        user,
+        dict(
+            op="lead",
+            customer=body["id"],
+            key=uuid4().hex,
+            service="av1",
+            stage="requested",
+            action="Retornar",
+        ),
+        409,
+    )
+    (saved,) = [t for t in call("tasks", user)["items"] if t["kind"] == "return"]
+    assert saved["status"] == "cancelled" and saved["customer"] == body["id"]
+    assert len(saved["history"]) >= 2
+    with line.store.company(key) as db:
+        assert db.execute("SELECT body->>'action' FROM crm_leads").fetchone() == (
+            "Retornar pelo WhatsApp",
+        )
+    (unchanged,) = call("crm", second)["customers"]
+    assert not unchanged["contactStopped"] and unchanged["leads"][0]["action"]
+    assert any(t["status"] == "open" for t in call("tasks", second)["items"])
+    assert key != other and not line.sent
+
+
+@pytest.mark.parametrize("reason", ["suspended", "legacy"])
+def test_contact_restriction_without_visible_conversation_preserves_internal_tasks(line, reason):
+    import hashlib
+
+    from tribel_lab import profile, subscribe
+
+    from rj_studio_ai.tribel import heritage
+
+    key, user = line.setup()
+    call = line.web.request
+    profile(line.web, user)
+    peer = "+5511000000000"
+    call(
+        "contacts",
+        user,
+        dict(op="customer", key=uuid4().hex, name="Outra Pessoa", phone="(11) 00000-0000"),
+    )
+    (p,) = call("crm", user)["customers"]
+    call(
+        "crm",
+        user,
+        dict(
+            op="lead",
+            key=uuid4().hex,
+            customer=p["id"],
+            service="ret",
+            stage="requested",
+            action="Retornar pelo WhatsApp",
+        ),
+    )
+    call(
+        "tasks",
+        user,
+        dict(
+            op="create",
+            key=uuid4().hex,
+            customer=p["id"],
+            reason="Conferir material",
+            due=call("crm", user)["today"],
+        ),
+    )
+    assert len([i for i in call("tasks", user)["items"] if i["status"] == "open"]) == 2
+    if reason == "suspended":
+        admin = line.web.admin()
+        call("team", user, dict(email="plantao@exemplo.test", role="manager"))
+        subscribe(line.web, admin, key, action="suspend")
+        line.emit(key, "PARE", peer=peer)
+        subscribe(line.web, admin, key, revision=3, action="resume")
+        call("crm", user, status=401)
+        user = line.web.enter(line.web.login("plantao@exemplo.test"), key)
+    else:
+        from rj_studio_ai.livia_pg import cluster
+
+        token = heritage.deny_token(line.store, key, hashlib.sha256(peer.encode()).hexdigest())
+        name, _ = cluster.credentials(*line.store.location(key))
+        with cluster.owner(name) as db:
+            db.execute("INSERT INTO inherited_revocations VALUES(%s)", (token,))
+    assert not call("inbox", user)
+    (contact,) = call("crm", user)["customers"]
+    assert contact["destinationStopped"] and not contact["conversation"]
+    assert {i["kind"]: i["status"] for i in call("tasks", user)["items"]} == {
+        "manual": "open",
+        "return": "cancelled",
+    }
     assert not line.sent

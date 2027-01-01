@@ -58,7 +58,9 @@ const active = (p) => p.leads.filter((x) => !x.withdrawn && !x.superseded);
 const open = (x) => !x.visit && x.stage !== "lost";
 const targetLabel = (p) =>
   p.contactStopped
-    ? "Contato recusado"
+    ? p.destinationStopped
+      ? "Número com restrição"
+      : "Contato recusado"
     : p.identityReview
       ? "Conferir identidade"
       : p.provisional
@@ -163,7 +165,7 @@ function detail(ctx, crm, p) {
         (book ? link("agenda/marcar/" + p.id, "Agendar", "agenda", "primary") : ""),
     ) +
     `
-      ${p.contactStopped ? notice("Este contato recusou mensagens. A preferência de não receber contato continua ativa.", "hand") : p.identityReview ? notice("Confira a identidade na ficha antes de liberar o atendimento.", "alert") : p.provisional ? notice("Contato provisório. Confira o nome e o telefone antes de confirmar o cadastro.", "usuarios") : ""}
+      ${p.destinationStopped ? notice("Não entre em contato por este número. A restrição vale para o telefone e não identifica a titular da ficha.", "hand") : p.contactStopped ? notice("Este contato recusou mensagens. A preferência de não receber contato continua ativa.", "hand") : p.identityReview ? notice("Confira a identidade na ficha antes de liberar o atendimento.", "alert") : p.provisional ? notice("Contato provisório. Confira o nome e o telefone antes de confirmar o cadastro.", "usuarios") : ""}
       <div class="split rev">
         <div class="stack">
          <section class="panel stack"><div class="section-title"><h2>Contato</h2>${token(p)}</div>
@@ -235,7 +237,7 @@ export async function people(ctx, live, id) {
     `
       <div class="filters searchbar">
         ${inputSearch("Pesquisar por nome, telefone ou origem")}
-        ${select("mode", "Exibir", { "": "Todos os contatos", ...kinds, review: "Para conferir", stopped: "Contato recusado" })}
+        ${select("mode", "Exibir", { "": "Todos os contatos", ...kinds, review: "Para conferir", stopped: "Com restrição de contato" })}
       </div>
       ${listing("customers", "Contatos")}`;
   const input = $(".search-field input"),
@@ -352,7 +354,7 @@ export async function pipeline(ctx, live) {
                   <a class="item" href="${ref(p)}">${avatar(p.name)}<strong>${s(display(p))}</strong>${icon("right")}</a>
                   <p>${s(x.name)}</p><div class="section-title"><b>${x.cents != null ? money(x.cents) : "Sem valor"}</b>${pill(stages[x.stage])}</div>
                   ${x.action ? `<small>${s(x.action)}</small>` : ""}
-                  ${p.contactStopped ? pill("Contato recusado", "danger") : x.due ? pill(date(x.due), x.due <= crm.today ? "gold" : "") : ""}
+                  ${p.contactStopped ? token(p) : x.due ? pill(date(x.due), x.due <= crm.today ? "gold" : "") : ""}
                   ${x.visit ? link("agenda/visita/" + x.visit, "Ver visita", "agenda", "text-link") : `<button type="button" class="text-link" data-edit="${j}">${icon("edit")}Editar oportunidade</button>`}
                  </article>`;
       const zone = $("#lane-" + i);

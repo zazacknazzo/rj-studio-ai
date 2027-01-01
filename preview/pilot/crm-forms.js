@@ -345,18 +345,21 @@ export function editLead(ctx, person, lead) {
     lead ? "Editar oportunidade" : "Nova oportunidade",
     `
     <p class="wide">${safe(person.name || person.phone)}</p>
+    ${person.contactStopped ? '<p class="wide">Número com restrição de contato. Não programe retorno.</p>' : ""}
+    ${draft.returnBlocked ? '<p class="wide">O retorno foi cancelado. Para encerrar a oportunidade, escolha Encerrada e salve. Para manter o registro como está, clique em Cancelar.</p>' : ""}
     ${select("service", "Serviço de interesse", [["", "Escolher serviço"], ...services], draft.service, "autofocus required", true)}
     ${select(
       "stage",
       "Etapa",
-      [
+      draft.returnBlocked ? [["", "Escolher etapa"], ["lost", "Encerrada"]] : [
         ["interest", "Demonstrou interesse"],
         ["quoted", "Recebeu orçamento"],
         ["requested", "Pediu retorno"],
         ["maintenance", "Manutenção a avaliar"],
         ["lost", "Encerrada"],
       ],
-      draft.stage,
+      draft.returnBlocked ? "" : draft.stage,
+      "required",
     )}
     ${input("amount", "Orçamento em R$", amount, 'inputmode="decimal" placeholder="Ex. 180,00" pattern="[0-9]{1,7}([,.][0-9]{1,2})?"')}
     ${input("origin", "Origem", draft.origin || person.origin || "Recepção", 'maxlength="120" required', true)}
@@ -387,7 +390,10 @@ export function editLead(ctx, person, lead) {
     }),
   );
   function update() {
-    const closed = form.elements.stage.value === "lost";
+    const closed = form.elements.stage.value === "lost" || !!person.contactStopped;
+    if (person.contactStopped && !draft.returnBlocked) {
+      form.elements.stage.querySelector('[value="requested"]').disabled = true;
+    }
     for (const key of ["action", "due"]) {
       const control = form.elements.namedItem(key);
       control.disabled = closed;

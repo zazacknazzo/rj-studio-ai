@@ -73,7 +73,13 @@ def automated(v):
     """Internal only. This never selects an owner, company or role from client input."""
     m = v.company
     assistant = Desk(
-        v.db, m.tenant, m.name, v.member["manager_versions"], modules=m.entitlements, automated=True
+        v.db,
+        m.tenant,
+        m.name,
+        v.member["manager_versions"],
+        modules=m.entitlements,
+        restrictions=v.desk.contact_restrictions,
+        automated=True,
     )
     return View(replace(m, actor="assistente"), assistant, v.member)
 

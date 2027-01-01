@@ -1448,3 +1448,23 @@ correções até efc89ed. Apontou ainda revisão ao mudar plano, um alerta legad
 um retorno manual para o mesmo destino e um ensaio com intervenção entre
 as empresas. Próximo comando `python -m pytest -q tests/test_tribel_channels.py
 -k 'downgrade or clearing_an_identity or same_destination'` em banco descartável.
+
+## CP38b · Conferência atual e restrição de destino
+
+A revisão encontrou a possibilidade de salvar uma conferência antiga após
+uma mensagem ou perda do módulo de conversas. Reproduzi os dois casos em
+ficha provisória e definitiva. A versão da conversa, a decisão da equipe
+e o acesso atual são verificados juntos. Uma recusa também protege o mesmo
+número nas fichas sem vínculo da empresa. O teste abrange a recusa durante
+suspensão e uma recusa herdada. Uma empresa independente continua livre.
+A restrição é do destino e jamais identifica a pessoa.
+
+O retorno automático deixou de aparecer como tarefa ou ação disponível.
+A tela de histórico mantém a ação cancelada. Tarefa interna continua válida
+com aviso. A edição exige encerramento explícito para um retorno bloqueado.
+As primeiras execuções identificaram quatro falhas de comportamento e
+premissas antigas sobre o acesso após suspensão e a quantidade de fichas
+restritas. Atualizei os cenários e confirmei 117 testes em PostgreSQL,
+Worker, Chromium e WebKit, inclusive uma recusa durante a conferência.
+Próximo comando `TRIBEL_LAB_UPGRADE=1 python -m pytest -q
+checks/livia/upgrade_v7.py` em laboratório de recuperação a frio.

@@ -11,6 +11,7 @@ from rj_studio_ai.livia_pg.identity import Form, Key
 from . import channels, inbox, ingress
 from .contracts import Revision, forbidden, stale, text
 from .desk import Desk, View, managers
+from .heritage import contact_restrictions
 
 
 class Reply(Form):
@@ -31,7 +32,18 @@ def access(directory, token, *, write, editing=False):
         row = channels.current(control, m.tenant, editing=editing)
         boot = ingress.active_boot(control)
         with store.company(m.tenant, write=write) as db:
-            view = View(m, Desk(db, m.tenant, m.name, team, modules=m.entitlements), {})
+            view = View(
+                m,
+                Desk(
+                    db,
+                    m.tenant,
+                    m.name,
+                    team,
+                    modules=m.entitlements,
+                    restrictions=contact_restrictions(store, m.tenant),
+                ),
+                {},
+            )
 
             def blocked(t):
                 if t["mode"] != "human":
