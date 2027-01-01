@@ -50,3 +50,20 @@ comprovantes de armazenamento fictícios e bancos descartáveis. A
 [conferência da migração](../../checks/livia/migration_v7.py) exercita a
 mesma barreira entre a prévia e a decisão final. Testar também o ambiente
 Linux e a custódia real antes de qualquer uso comercial.
+
+## Provas adicionais de exclusão
+
+O acesso normal a cada transação, a um executor ou a um efeito também
+adquire a trava. Uma instância criada fora do comando de serviço não pode
+gravar durante a cópia final. Somente a instância e a linha de execução que
+detêm a exclusividade podem emprestá-la à captura. O caminho comum de
+inicialização recusa mudança de versão em bases existentes.
+
+Preparar os marcadores em arquivo exclusivo no mesmo diretório, sincronizar
+e publicar o arquivo completo sem substituir o anterior. Usar
+[renameat2 com RENAME_NOREPLACE no Linux](https://man7.org/linux/man-pages/man2/rename.2.html)
+e a operação exclusiva correspondente no laboratório macOS. Interromper
+em sistema de arquivos incompatível. Temporários abandonados não valem
+como permissão. A validade da prova considera o
+[relógio corrente do PostgreSQL](https://www.postgresql.org/docs/17/functions-datetime.html)
+até a decisão final, inclusive em transação longa.

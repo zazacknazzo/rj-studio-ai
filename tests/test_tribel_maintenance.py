@@ -52,6 +52,9 @@ def sealed(store, monkeypatch, *, fail=False):
         assert subject is store and repository.external
         with pytest.raises(BlockingIOError), cold.lease(store):
             pass
+        # An unwrapped writer in an unrelated application must be fenced too.
+        with pytest.raises(HTTPException), storage.Storage(store.root).control():
+            pass
         with store.control() as db:
             custody_reports(store, db)
             data = db.execute("SELECT metrics FROM heartbeat WHERE component='backup'").fetchone()[
@@ -76,7 +79,7 @@ def test_barrier_excludes_packages_and_refuses_an_unready_database(store):
     with pytest.raises(ValueError):
         cold.freeze(store)
     assert provision.provision_one(store)
-    with store.company(key), pytest.raises(ValueError):
+    with store.company(key), pytest.raises(BlockingIOError):
         cold.freeze(store)
     assert cold.freeze(store)["companies"] == 1 and not store.available()
     with pytest.raises(ValueError), cold.lease(store):
@@ -133,11 +136,11 @@ def test_partial_upgrade_cannot_open_on_either_build_and_resumes_exactly_once(we
     first = provision.prepare
     seen = []
 
-    def interrupt(subject, member):
+    def interrupt(subject, member, **kw):
         seen.append(member)
         if member == key:
             raise OSError
-        return first(subject, member)
+        return first(subject, member, **kw)
 
     with monkeypatch.context() as future:
         new = advance(future)
@@ -206,7 +209,7 @@ def test_drain_preserves_ingress_without_reopening_or_sending_old_jobs(line):
             403,
         )
         line.emit(key, text="Segunda mensagem")
-        with pytest.raises(ValueError):
+        with pytest.raises(BlockingIOError):
             cold.freeze(store)
         assert run.flush_revocations() == 1
         assert cold.drain(store)["retirements"] == 0
@@ -281,3 +284,58 @@ def test_service_locks_use_read_only_state(line):
             pytest.fail("Uma segunda operação simultânea entrou na mesma empresa")
         assert not (folder / "effect.lock").exists()
         assert not (line.store.root / "dispatch.lock").exists()
+
+
+def test_bootstrap_is_not_an_upgrade_even_with_operator_access(web, monkeypatch):
+    key, _ = web.signup()
+    store = web.store
+    before = archive.schema_id()
+    with monkeypatch.context() as future:
+        advance(future)
+        with pytest.raises(ValueError):
+            provision.bootstrap(store.root)
+        with pytest.raises(ValueError):
+            provision.prepare(store, key)
+    assert cold.freeze(store)["schema"] == before
+    with pytest.raises(ValueError):
+        provision.bootstrap(store.root)
+    assert cold.thaw(store)["schema"] == before
+
+
+def test_failed_publication_does_not_leave_an_empty_or_replaceable_barrier(store, monkeypatch):
+    from rj_studio_ai.tribel import archive_data
+
+    barrier = store.root / "FREEZE"
+
+    def fail(source, target):
+        assert source.read_bytes() == b"maintenance\n" and not target.exists()
+        raise InterruptedError
+
+    with monkeypatch.context() as p:
+        p.setattr(archive_data, "publish", fail)
+        with pytest.raises(InterruptedError):
+            cold.freeze(store)
+    assert not barrier.exists() and store.available()
+    assert cold.freeze(store)["frozen"]
+    with pytest.raises(FileExistsError):
+        archive_data.durable(barrier, b"replacement")
+    assert barrier.read_bytes() == b"maintenance\n"
+    assert not cold.thaw(store)["frozen"]
+
+
+def test_failed_permission_publication_can_thaw_the_unmodified_build(web, monkeypatch):
+    from rj_studio_ai.tribel import archive_data
+
+    web.signup()
+    original = archive_data.publish
+
+    def fail(source, target):
+        if target.name == "upgrade.json":
+            raise InterruptedError
+        return original(source, target)
+
+    monkeypatch.setattr(archive_data, "publish", fail)
+    with pytest.raises(InterruptedError):
+        sealed(web.store, monkeypatch)
+    assert not web.store.available() and not (web.store.root / "upgrade.json").exists()
+    assert cold.thaw(web.store)["companies"] == 1

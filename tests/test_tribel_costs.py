@@ -242,3 +242,48 @@ def test_external_activation_requires_signed_proof_covering_this_business(web):
     later, _ = web.signup("depois@solar.test", "Teste posterior")
     with web.store.control() as db, pytest.raises(activation.Blocked, match="missing_business"):
         activation.covered(web.store, db, later)
+    with web.store.control() as db:
+        # A newer capture is not evidence that the second company was restored.
+        prior = db.execute("SELECT * FROM heartbeat WHERE component='restore'").fetchone()
+        custody_reports(web.store, db)
+        db.execute(
+            """UPDATE heartbeat SET metrics=%s,observed_at=%s
+            WHERE component='restore'""",
+            (Jsonb(prior["metrics"]), prior["observed_at"]),
+        )
+        activation.covered(web.store, db, key)
+        with pytest.raises(activation.Blocked, match="missing_business"):
+            activation.covered(web.store, db, later)
+        custody_reports(web.store, db)
+        activation.covered(web.store, db, later)
+
+
+def test_expiry_is_observed_inside_an_open_transaction(web):
+    from datetime import UTC, datetime, timedelta
+
+    from tribel_lab import custody_reports
+
+    from rj_studio_ai.tribel import activation, archive
+
+    key, _ = web.signup()
+    with web.store.control() as db:
+        custody_reports(web.store, db)
+        metrics = db.execute("SELECT metrics FROM heartbeat WHERE component='backup'").fetchone()[
+            "metrics"
+        ]
+        metrics.pop("auth")
+        at = datetime.now(UTC) - timedelta(minutes=15) + timedelta(milliseconds=450)
+        metrics["started"] = at.isoformat()
+        proof = archive.attested(archive.custody(web.store.root / "key")[0], "backup", metrics)
+        db.execute(
+            "UPDATE heartbeat SET observed_at=%s, metrics=%s WHERE component='backup'",
+            (at, Jsonb(proof)),
+        )
+        # Position the synthetic registration before this capture.
+        db.execute(
+            "UPDATE tenants SET provisioned_at=%s WHERE id=%s", (at - timedelta(minutes=1), key)
+        )
+        activation.covered(web.store, db, key)
+        db.execute("SELECT pg_sleep(0.50)")
+        with pytest.raises(activation.Blocked, match="custody"):
+            activation.covered(web.store, db, key)

@@ -307,7 +307,7 @@ def staged(store, control, snap, *, allow_create):
         if first:
             # Durable before the separate company transaction commits. Without
             # both proofs a retry must refuse, never truncate an existing table.
-            data.write(path, snapshot.encode())
+            data.durable(path, snapshot.encode())
         check(private(path) == snapshot.encode())
     if fresh:
         population(control, snap)

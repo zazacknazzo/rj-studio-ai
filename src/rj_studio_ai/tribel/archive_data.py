@@ -35,6 +35,54 @@ def write(path, data):
         os.fsync(stream.fileno())
 
 
+def publish(staged, path):
+    """Exclusive same-directory rename. Never replace an existing marker or symlink."""
+    import ctypes
+    import sys
+
+    check(staged.parent == path.parent and path.is_absolute())
+    library = ctypes.CDLL(None, use_errno=True)
+    old, new = os.fsencode(staged), os.fsencode(path)
+    check(b"\x00" not in old and b"\x00" not in new)
+    num, name, flag = ctypes.c_int, ctypes.c_char_p, ctypes.c_uint
+    if sys.platform == "linux":
+        move = library.renameat2
+        move.argtypes = [num, name, num, name, flag]
+        # AT_FDCWD, RENAME_NOREPLACE
+        rc = move(-100, old, -100, new, 1)
+    elif sys.platform == "darwin":
+        move = library.renamex_np
+        move.argtypes = [name, name, flag]
+        rc = move(old, new, 4)  # RENAME_EXCL
+    else:
+        raise OSError("Ambiente sem publicação atômica de marcadores.")
+    if rc != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+
+
+def durable(path, data):
+    """A crash can leave an unreferenced temporary, never a partial final file."""
+    from tempfile import mkstemp
+
+    directory(path.parent)
+    fd, tmp = mkstemp(dir=path.parent, prefix=".tribel-")
+    staged = Path(tmp)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        publish(staged, path)
+        folder = os.open(path.parent, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def identifier(name):
     check(re.fullmatch("[a-z_][a-z_0-9]{0,62}", name))
     return sql.Identifier("public", name)

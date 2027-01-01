@@ -59,6 +59,22 @@ def series(db, channel):
     return [r[0] for r in rows] or [channel]
 
 
+def ambiguous(db, channel):
+    # A retired line without a verifiable business account cannot grant a
+    # new owner the right to reply automatically to an old conversation.
+    return bool(
+        db.execute(
+            """SELECT 1 FROM whatsapp_threads t
+        LEFT JOIN whatsapp_accounts a ON a.channel=t.channel
+        WHERE a.binding IS NULL AND t.channel<>%s
+        UNION ALL SELECT 1 FROM whatsapp_threads t
+          JOIN whatsapp_accounts a ON a.channel=t.channel
+          GROUP BY a.binding,t.participant HAVING count(*)>1 LIMIT 1""",
+            (channel,),
+        ).fetchone()
+    )
+
+
 def existing_thread(store, db, line, peer):
     # Only authenticated, verified YCloud bindings can continue the same conversation.
     # A rehearsal cannot access a real customer, even with the same synthetic phone.
@@ -80,7 +96,9 @@ def existing_thread(store, db, line, peer):
         """UPDATE whatsapp_threads t SET channel=%s,revision=revision+1,pending=NULL,
                last_inbound=NULL,history_after=coalesce((
                     SELECT max(id) FROM whatsapp_entries WHERE thread=t.id),0)
-             WHERE channel=ANY(%s) AND peer=%s AND participant=%s RETURNING id""",
+             WHERE id=(SELECT id FROM whatsapp_threads WHERE channel=ANY(%s)
+                 AND peer=%s AND participant=%s ORDER BY updated_at DESC,id LIMIT 1)
+             RETURNING id""",
         (line["id"], series(db, line["id"]), peer, participant),
     ).fetchone()
 

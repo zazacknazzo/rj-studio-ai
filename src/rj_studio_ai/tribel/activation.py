@@ -3,6 +3,7 @@
 import fcntl
 import os
 import time
+from contextlib import ExitStack
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -10,7 +11,7 @@ from uuid import uuid4
 from rj_studio_ai.providers.ycloud import YCloudAPI
 from rj_studio_ai.ycloud_policy import PRICE_REVIEW, REVIEW_AT
 
-from . import authority, business, channels, inbox, ingress, lab, observe
+from . import authority, business, channels, heritage, inbox, ingress, lab, observe
 
 
 class Blocked(RuntimeError):
@@ -67,6 +68,7 @@ def candidate(store, db, tenant, worker=None):
         "model.pending",
     )
     with store.company(tenant) as company:
+        require(not heritage.ambiguous(company, row["id"]), "channel.history")
         cfg = business.current(company)
         require(
             business.checked(cfg, member)
@@ -87,13 +89,15 @@ def covered(store, db, tenant):
     """A new external activation requires a current capture and a full recovery drill."""
     records = {
         r["component"]: r
-        for r in observe.snapshot(db, store)
+        for r in observe.snapshot(db, store, attestation=True)
         if r["component"] in ("backup", "restore") and r["health"] == "ok"
     }
     require(len(records) == 2, "custody.unproven")
-    timepoint = records["backup"]["observed_at"]
+    timepoint = min(datetime.fromisoformat(row["metrics"]["started"]) for row in records.values())
+    fingerprint = store.digest("custody.company", tenant)
     require(
-        db.execute(
+        all(fingerprint in row["metrics"]["coverage"] for row in records.values())
+        and db.execute(
             "SELECT 1 FROM tenants WHERE id=%s AND provisioned_at<=%s", (tenant, timepoint)
         ).fetchone(),
         "custody.missing_business",
@@ -160,6 +164,7 @@ class Run:
         self.store = store
         self.runtime = runtime
         self.boot = uuid4().hex
+        self._service = ExitStack()
         self._lock = None
 
     def __enter__(self):
@@ -171,6 +176,7 @@ class Run:
             os.open(self.store.root / "db-control", os.O_NOFOLLOW | os.O_RDONLY), "rb"
         )
         try:
+            self._service.enter_context(self.store.serving())
             fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             # Drain any request using the previous lease before scanning
             # channels. During recovery no new owner request can acquire it.
@@ -220,6 +226,12 @@ class Run:
             observe.heartbeat(db, "worker", "ok", metrics or {})
 
     def close(self):
+        try:
+            self._finish()
+        finally:
+            self._service.close()
+
+    def _finish(self):
         if self._lock:
             try:
                 if self.store.available():
@@ -361,6 +373,8 @@ class Run:
                 )
                 inbox.hold_queue(company, row, "channel.replacement")
             eligible_grant(grant, min(row["cap"], self.runtime.global_limit))
+            if not self.lab:
+                covered(self.store, db, key)
             active = db.execute(
                 """UPDATE channels SET state='active',expires_at=%s,
                  activated_at=clock_timestamp(),revision=revision+1,wake_at=NULL,
@@ -382,7 +396,10 @@ class Run:
                 "worker.restarted",
                 "channel.period",
                 "channel.closed",
+                "custody.unproven",
+                "custody.missing_business",
                 "channel.policy",
+                "channel.history",
                 "worker.failure",
             ):
                 observe.signal(db, issue, tenant=key, issue=False)

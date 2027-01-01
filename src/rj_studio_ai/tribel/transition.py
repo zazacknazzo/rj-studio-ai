@@ -44,7 +44,7 @@ def pin(store, public):
     migration.frozen(store)
     check(re.fullmatch(r"[0-9a-f]{64}", public))
     with provision.operator(store.root):
-        archive_data.write(store.root / "transition.pub", public.encode())
+        archive_data.durable(store.root / "transition.pub", public.encode())
 
 
 def material(packet, digest):
@@ -66,7 +66,7 @@ def sign(seed, packet, *, instance, tenant, operation, evidence):
     return Consent(request=packet, evidence=evidence, signature=signature.hex())
 
 
-def custody(store, db, staged):
+def custody(store, db, staged, tenant):
     # A local capture, an extracted tenant or a recovery predating the import
     # cannot qualify as the proof of recovery of this destination.
     with db.cursor(row_factory=dict_row) as cur:
@@ -81,6 +81,7 @@ def custody(store, db, staged):
         m = item["metrics"]
         check(item["health"] == "ok" and staged <= item["observed_at"] <= now)
         check(m.get("companies") == 1 and re.fullmatch(r"[0-9a-f]{64}", m.get("snapshot", "")))
+        check(m["coverage"] == [store.digest("custody.company", tenant)])
         check(staged <= datetime.fromisoformat(m["started"]) <= item["observed_at"])
     return {k: v["metrics"] for k, v in verified.items()}
 
@@ -126,7 +127,7 @@ def condition(store, db, snap, operation):
                 (snap.key, row[1], row[4]),
             ).fetchone()
         )
-        proof = custody(store, db, row[4])
+        proof = custody(store, db, row[4], snap.key)
     return dict(
         installation=store.instance,
         tenant=snap.key,
@@ -184,4 +185,10 @@ def apply(store, origin, decision):
             (next_state, form.operation == "released", snap.key),
         )
         migration.operator_record(db, snap.key, form.operation)
+        if form.operation == "released":
+            at = db.execute(
+                "SELECT staged_at FROM origin_imports WHERE tenant=%s", (snap.key,)
+            ).fetchone()[0]
+            custody(store, db, at, snap.key)
+        check(0 <= seconds(db) - form.issued <= 600)
         return dict(operation=form.operation, state=next_state, traffic=False)

@@ -126,7 +126,7 @@ def snapshot(db, store=None, *, attestation=False):
     from .archive import verified_health
 
     rows = db.execute("""SELECT component,observed_at,metrics,
-        CASE WHEN observed_at<now()-CASE WHEN component='backup' THEN interval '15 min'
+        CASE WHEN observed_at<clock_timestamp()-CASE WHEN component='backup' THEN interval '15 min'
              WHEN component='worker' THEN interval '60 s'
              WHEN component='restore' THEN interval '7 days'
              ELSE interval '5 min' END THEN 'stale' ELSE health END AS health
@@ -141,7 +141,7 @@ def snapshot(db, store=None, *, attestation=False):
         if not isinstance(row["metrics"], dict):
             row["metrics"] = {}
         if not attestation:
-            for hidden in ("auth", "instance"):
+            for hidden in ("auth", "instance", "coverage"):
                 row["metrics"].pop(hidden, None)
     restore, backup = status.get("restore"), status.get("backup")
     if (

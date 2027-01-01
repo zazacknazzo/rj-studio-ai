@@ -55,6 +55,10 @@ def custody(path):
     return key, hmac.digest(key, b"instance\0v7", "sha256").hex()
 
 
+def coverage(store, keys):
+    return sorted(store.digest("custody.company", key) for key in keys if key != CONTROL)
+
+
 def attested(key, component, metrics):
     check(component in {"backup", "restore"})
     return dict(metrics, auth=signature(key, component, metrics))
@@ -75,6 +79,13 @@ def verified_health(store, row):
         check(data["schema"] == schema_id() and data["external"] is True)
         reference(data["repository"])
         reference(data["snapshot"])
+        fingerprint = data["coverage"]
+        check(
+            type(fingerprint) is list
+            and len(fingerprint) == data["companies"]
+            and len(fingerprint) <= 10000
+        )
+        check(all(reference(v) for v in fingerprint) and fingerprint == sorted(set(fingerprint)))
         start = datetime.fromisoformat(data["started"])
         at = row["observed_at"]
         check(start <= at <= datetime.now(UTC))
@@ -159,6 +170,7 @@ def capture_and_save(store, vault, spool):
             instance=store.instance,
             format=FORMAT,
             companies=len(index["databases"]) - 1,
+            coverage=coverage(store, index["databases"]),
             seconds=round(seconds, 3),
             started=index["started"],
             external=vault.external,

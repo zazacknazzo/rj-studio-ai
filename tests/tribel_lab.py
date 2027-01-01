@@ -662,12 +662,14 @@ def custody_reports(store, db, *, signed=True):
 
     assert os.getenv("LIVIA_PG_TEST") == "1" and cluster.LOCAL["host"] == "127.0.0.1"
     now = db.execute("SELECT now() AS stamp").fetchone()["stamp"].isoformat()
+    keys = [r["id"] for r in db.execute("SELECT id FROM tenants WHERE state<>'pending'")]
     base = dict(
         external=True,
+        coverage=archive.coverage(store, keys),
         repository="e" * 64,
         schema=archive.schema_id(),
         started=now,
-        companies=1,
+        companies=len(keys),
         snapshot="5" * 64,
         seconds=0.25,
         format=archive.FORMAT,

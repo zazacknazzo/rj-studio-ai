@@ -113,3 +113,13 @@ de cópia externa e restauração com a chave privada local da instalação.
 Recusar registros sem autenticação, expirados ou de outra instalação.
 Exigir cobertura da empresa na ativação inicial e na concessão final.
 O painel mostra estado e horário, sem material de validação.
+
+### Recibos e versões antigas
+
+A edição empresarial 015 recupera o vínculo de uma rota antiga pela
+mensagem histórica da origem na mesma conversa. Um telefone por si só
+não prova que a conta é a mesma. Havendo ambiguidade, manter revisão.
+Receber também a atualização cujo horário de envio é anterior à validação
+da linha, desde que a conta empresarial verificada, o destinatário e o
+identificador do envio correspondam. A atualização nunca abre uma janela
+para responder nem associa um recibo órfão a um envio futuro.

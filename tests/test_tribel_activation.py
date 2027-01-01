@@ -224,3 +224,31 @@ def test_failed_retention_cannot_strand_queued_messages_on_line_change(line, mon
         with line.store.company(key) as db:
             assert db.execute("SELECT state FROM whatsapp_entries").fetchall() == [("held",)]
         assert not line.sent
+
+
+def test_new_request_after_recovery_clears_closed_custody_incidents(line):
+    from tribel_lab import custody_reports
+
+    from rj_studio_ai.tribel import observe
+
+    key, user, _ = signed_business(line)
+    with (
+        authority(line.store.instance) as lab,
+        activation.Run(line.store, lab.runtime, client=line.client) as run,
+    ):
+        switch(line, user)
+        with line.store.control() as db:
+            activation.pause(db, key, "custody.unproven")
+            observe.signal(db, "custody.missing_business", tenant=key)
+            custody_reports(line.store, db)
+            activation.covered(line.store, db, key)
+        assert run.flush_revocations() == 1
+        switch(line, user)
+        permit(line, key, lab)
+        assert run.activate(key)
+        with line.store.control() as db:
+            rows = db.execute(
+                "SELECT resolved_at FROM incidents WHERE tenant=%s AND code LIKE 'custody.%%'",
+                (key,),
+            ).fetchall()
+            assert len(rows) == 2 and all(row["resolved_at"] for row in rows)

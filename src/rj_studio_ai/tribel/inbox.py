@@ -211,6 +211,17 @@ def quarantine(db, seen):
         intervene(db, identity, "identity_conflict")
 
 
+def earlier_receipt(store, db, line, message):
+    """An update may carry the original send time from a retired route."""
+    if db.execute(
+        """SELECT 1 FROM whatsapp_entries e JOIN whatsapp_threads t ON t.id=e.thread
+        WHERE e.channel=ANY(%s) AND e.external_id=%s AND t.peer=%s
+        AND e.actor IN ('team','assistant') LIMIT 1""",
+        (heritage.series(db, line["id"]), message.provider_message_id, message.customer_address),
+    ).fetchone():
+        receive(store, db, line, message, live=False)
+
+
 def restricted(store, db, line, message):
     if isinstance(message, DeliveryStatusReceived):
         return receive(store, db, line, message, live=False)
@@ -322,6 +333,17 @@ def receive(store, db, line, message, *, live):
             conflict(db, outbound[1], outbound[0], "echo.peer")
     item = locate(store, db, line, peer, at)
     tid = item["id"]
+    possible = db.execute(
+        """SELECT t.id FROM whatsapp_threads t
+        LEFT JOIN whatsapp_accounts a ON a.channel=t.channel
+        WHERE t.participant=%s AND t.id<>%s AND (a.binding IS NULL OR t.channel=ANY(%s))""",
+        (item["participant"], tid, sources),
+    ).fetchall()
+    if possible:
+        for (other,) in possible:
+            intervene(db, other, "identity_conflict")
+        intervene(db, tid, "identity_conflict")
+        item = thread(db, tid)
     optout = not echo and is_waha_opt_out(message.body)
     unsupported = isinstance(message, UnsupportedInbound)
     now = datetime.now(UTC)

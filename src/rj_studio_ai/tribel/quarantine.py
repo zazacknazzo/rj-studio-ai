@@ -121,6 +121,7 @@ def restore(vault, snapshot_id, escrow, spool, target, *, tenant=None):
             repository=archive.repository_id(store, vault, folder),
             external=vault.external,
             companies=len(plan) - int(CONTROL in plan),
+            coverage=archive.coverage(store, plan),
             started=index["started"],
             verified_at=datetime.now(UTC).isoformat(),
             seconds=round(monotonic() - tick, 3),

@@ -733,3 +733,22 @@ bateria são fictícias. A revisão anterior bb96b95 está no Linux em 530996323
 Em andamento o empacotamento de serviços e comandos administrativos. Próxima
 verificação local, em PostgreSQL descartável, `python -m pytest -q tests/test_tribel_runtime.py`.
 Sem acesso novo ao servidor, instalação, cadastro de serviços ou envio.
+
+## CP24b — proteção em profundidade após revisão de fa6f1c3
+
+Antes de corrigir, quatro casos reproduziram gravação sem trava de serviço,
+atualização por retomada comum, ativação posterior à cópia recuperada e
+descarte de um comprovante tardio. Os quatro passaram depois das mudanças.
+Cada transação e o executor adquirem proteção própria. A ativação e a troca
+exigem prova individual da empresa nas duas operações. A hora é lida durante
+a decisão. Corrigidos também os alertas residuais, a publicação de marcadores
+e a continuidade de conversas já deslocadas antes da edição 014. O banco
+empresarial 015 vincula apenas trajetórias com prova de origem.
+
+Passaram 73/73 na bateria de ativação, pausa, armazenamento, empresa, custos
+e manutenção, inclusive interrupção da publicação de arquivos, vencimento na
+mesma transação e indisponibilidade da prova. Mais 15/15 na migração, incluindo
+histórico na estrutura anterior. Onze ensaios de recuperação local passaram
+com o novo inventário assinado antes da edição 015. Repetir após integrar a
+distribuição. Sem dados ou custódia de campo. Próximo comando na base
+descartável `python -m pytest -q tests/test_tribel_runtime.py`.

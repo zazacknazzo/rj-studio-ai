@@ -415,6 +415,20 @@ def test_released_calendar_has_exact_grants_and_no_replay(source, tmp_path):
 
         for n in range(2):
             switch(line, owner, "disconnect")
+            if n == 0:
+                # Recreate the older pre-014 layout on this synthetic DB only:
+                # the imported thread already moved to a retired verified route.
+                from rj_studio_ai.tribel.storage import revisions
+
+                name, _ = cluster.credentials(*store.location(tenant))
+                with cluster.owner(name) as db:
+                    db.execute(
+                        "DELETE FROM whatsapp_accounts WHERE channel NOT IN "
+                        "(SELECT channel FROM origin_proof)"
+                    )
+                    assert db.execute("SELECT count(*) FROM whatsapp_accounts").fetchone() == (1,)
+                    db.execute(revisions("company")[14][2])
+                    assert db.execute("SELECT count(*) FROM whatsapp_accounts").fetchone() == (2,)
             cfg = line.lines[tenant] = call("channel/register", owner, creds)
             line.emit(tenant, text=cfg["challenge"], peer=creds["verifier"])
             line.emit(tenant, text="Mensagem seguinte", peer=info["peer"])
@@ -422,10 +436,37 @@ def test_released_calendar_has_exact_grants_and_no_replay(source, tmp_path):
             same = call("inbox/" + thread["id"], owner)
             assert (same["mode"], same["customer"]) == ("human", info["customer"])
             assert len(same["messages"]) == 6 + n
+        with store.company(tenant) as db:
+            old = (
+                db.execute("SELECT happened_at FROM whatsapp_entries WHERE external_id='out-1'")
+                .fetchone()[0]
+                .isoformat()
+            )
         line.emit(
             tenant,
             kind="message.updated",
             identity="out-1",
+            when=old,
+            peer="+15550005555",
+            changes={"status": "failed"},
+        )
+        line.emit(
+            tenant,
+            kind="message.updated",
+            identity="unknown-id",
+            when=old,
+            peer=info["peer"],
+            changes={"status": "read"},
+        )
+        with store.company(tenant) as db:
+            assert not db.execute(
+                "SELECT 1 FROM whatsapp_receipts WHERE peer='+15550005555' OR delivery='unknown-id'"
+            ).fetchall()
+        line.emit(
+            tenant,
+            kind="message.updated",
+            identity="out-1",
+            when=old,
             peer=info["peer"],
             changes={"status": "read"},
         )
@@ -433,6 +474,7 @@ def test_released_calendar_has_exact_grants_and_no_replay(source, tmp_path):
             tenant,
             kind="message.updated",
             identity="out-1",
+            when=old,
             peer=info["peer"],
             changes={"status": "failed"},
         )

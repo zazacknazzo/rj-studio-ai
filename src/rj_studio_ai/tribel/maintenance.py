@@ -44,7 +44,7 @@ def lease(store, *, exclusive=False):
         fcntl.flock(handle, mode | fcntl.LOCK_NB)
         check(os.path.samestat(os.fstat(handle.fileno()), marker.stat()))
         check(exclusive or store.available())
-        yield
+        yield handle
 
 
 @contextmanager
@@ -118,9 +118,14 @@ def covered(store, db, *, backup=None):
         meta.pop("auth")
         check(meta == backup)
         at = rows["backup"]["observed_at"]
+        started = min(at, datetime.fromisoformat(rows["restore"]["metrics"]["started"]))
+        keys = [item["id"] for item in db.execute("SELECT id FROM tenants")]
+        expected = archive.coverage(store, keys)
+        check(all(r["metrics"]["coverage"] == expected for r in rows.values()))
         check(
             not db.execute(
-                "SELECT 1 FROM tenants WHERE provisioned_at>%s LIMIT 1", (at,)
+                "SELECT 1 FROM tenants WHERE provisioned_at IS NULL OR provisioned_at>%s LIMIT 1",
+                (started,),
             ).fetchone()
         )
         return min(at + timedelta(minutes=15), rows["restore"]["observed_at"] + timedelta(days=7))
@@ -168,7 +173,7 @@ def drain(store):
     with lease(store):
         mark = store.root / "DRAIN"
         if not os.path.lexists(mark):
-            archive_data.write(mark, b"pausing\n")
+            archive_data.durable(mark, b"pausing\n")
             sync(store.root)
         check(private(mark) == b"pausing\n")
         with store.control() as db:
@@ -194,7 +199,7 @@ def editions():
 
 
 def freeze(store, *, target=None, vault=None, spool=None):
-    with lease(store, exclusive=True):
+    with lease(store, exclusive=True) as handle:
         check(store.available())
         if target is not None:
             check(re.fullmatch(r"[0-9a-f]{64}", target) and target != archive.schema_id())
@@ -206,14 +211,18 @@ def freeze(store, *, target=None, vault=None, spool=None):
         if target:
             # A prior heartbeat is not enough. The entire backup must run while
             # no service can acquire a lease, after the final app transaction.
-            proof = archive.backup(store, vault, spool)
+            store._thread.capture = handle
+            try:
+                proof = archive.backup(store, vault, spool)
+            finally:
+                del store._thread.capture
         with provision.operator(store.root):
             if target:
                 check(keys == inventory(store, target=target))
                 with inspect(store, CONTROL) as db:
                     until = covered(store, db, backup=proof)
                 check(proof["companies"] == len(keys))
-            archive_data.write(store.root / "FREEZE", b"maintenance\n")
+            archive_data.durable(store.root / "FREEZE", b"maintenance\n")
             if target:
                 acceptance = dict(
                     instance=store.instance,
@@ -226,7 +235,7 @@ def freeze(store, *, target=None, vault=None, spool=None):
                     snapshot=proof["snapshot"],
                     until=until.isoformat(),
                 )
-                archive_data.write(
+                archive_data.durable(
                     permit, archive.signed(private(store.root / "key"), "maintenance", acceptance)
                 )
             sync(store.root)
@@ -246,7 +255,7 @@ def prefix(ticket):
 
 
 def upgrade(store):
-    with lease(store, exclusive=True), provision.operator(store.root):
+    with lease(store, exclusive=True) as handle, provision.operator(store.root):
         snapshot = barrier(store)
         ticket = archive.verify(
             private(store.root / "key"), "maintenance", store.root / "upgrade.json"
@@ -268,7 +277,7 @@ def upgrade(store):
         # Individual migrations are atomic. An interruption leaves the barrier intact.
         for key in [CONTROL, *keys]:
             check(barrier(store) == snapshot)
-            provision.prepare(store, key)
+            provision.prepare(store, key, upgrade=handle)
         check(inventory(store) == keys and barrier(store) == snapshot)
         return dict(frozen=True, companies=len(keys), schema=archive.schema_id())
 

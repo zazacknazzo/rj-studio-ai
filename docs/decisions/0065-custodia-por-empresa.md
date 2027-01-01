@@ -80,3 +80,13 @@ Monitorar a duração da captura e o consumo de armazenamento. Se a janela
 entre coletas mais a demora da gravação for maior que a meta de perda,
 reavaliar o intervalo ou adotar arquivamento contínuo de WAL com outra
 estratégia de restauração. Não excluir versões automaticamente nesta etapa.
+
+## Cobertura da empresa
+
+Os dois comprovantes autenticados carregam um resumo por empresa do
+inventário realmente copiado e restaurado. A presença e o início de ambas
+as capturas precisam cobrir a empresa antes da ativação. Um cadastro
+posterior exige nova cópia e novo ensaio para aquela empresa. A troca de
+estrutura exige cobertura de todas. Ocultar os resumos e a autenticação no
+painel. Os comprovantes de versões anteriores sem inventário perdem a
+validade de operação. Para atualizá-los repetir a captura e a restauração.

@@ -9,7 +9,7 @@ import stat
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
-from threading import BoundedSemaphore, Lock
+from threading import BoundedSemaphore, Lock, local
 
 import psycopg
 from fastapi import HTTPException
@@ -88,10 +88,47 @@ class Storage:
         self.active = {CONTROL: 0, "company": 0}
         self.peak = dict(self.active)
         self._sessions = {}
+        self._thread = local()
+
+    @contextmanager
+    def serving(self):
+        # Acquire on every transaction, even outside of a packaged process.
+        # Only a cold capture may borrow the operator lock on this same thread.
+        if not self.available():
+            refuse()
+        exclusive = getattr(self._thread, "capture", None)
+        if exclusive is not None:
+            if exclusive.closed or not os.path.samestat(
+                os.fstat(exclusive.fileno()), (self.root / "initialized").stat()
+            ):
+                refuse()
+            yield
+            return
+        try:
+            marker = self.root / "initialized"
+            handle = os.fdopen(os.open(marker, os.O_NOFOLLOW | os.O_RDONLY), "rb")
+        except OSError:
+            refuse()
+        with handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                if (
+                    not os.path.samestat(os.fstat(handle.fileno()), marker.stat())
+                    or not self.available()
+                ):
+                    refuse()
+            except OSError:
+                refuse()
+            yield
 
     @contextmanager
     def reuse(self):
         """One bounded collection for each database kind in this service process."""
+        with self.serving(), self._pool() as ledgers:
+            yield ledgers
+
+    @contextmanager
+    def _pool(self):
         with self._guard:
             if self._sessions or any(self.active.values()) or not self.available():
                 refuse()
@@ -148,12 +185,20 @@ class Storage:
         if kind == CONTROL:
             refuse()
         self.verify(key)
-        with os.fdopen(os.open(folder / "initialized", os.O_NOFOLLOW | os.O_RDONLY), "rb") as lock:
+        with (
+            self.serving(),
+            os.fdopen(os.open(folder / "initialized", os.O_NOFOLLOW | os.O_RDONLY), "rb") as lock,
+        ):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             yield
 
     @contextmanager
     def _open(self, key, *, write=False, snapshot=False):
+        with self.serving(), self._transaction(key, write=write, snapshot=snapshot) as db:
+            yield db
+
+    @contextmanager
+    def _transaction(self, key, *, write, snapshot):
         if not self.available():
             refuse()
         path, kind = self.location(key)

@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
-from rj_studio_ai.domain import InboundMessageReceived
+from rj_studio_ai.domain import DeliveryStatusReceived, InboundMessageReceived
 from rj_studio_ai.providers.base import (
     InvalidWebhookPayload,
     InvalidWebhookSignature,
@@ -115,6 +115,8 @@ def process(store, route, body, signature):
                     # explicit stop still protects against re-enrolment.
                     if isinstance(msg, InboundMessageReceived):
                         wake = inbox.restricted(store, company, row, msg) or wake
+                    elif isinstance(msg, DeliveryStatusReceived):
+                        inbox.earlier_receipt(store, company, row, msg)
                     continue
                 if m is not None:
                     wake = inbox.receive(store, company, row, msg, live=live) or wake

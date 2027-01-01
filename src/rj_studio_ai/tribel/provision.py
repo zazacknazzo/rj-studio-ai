@@ -11,6 +11,7 @@ from psycopg import sql
 
 from rj_studio_ai.livia_pg import agenda, agenda_chat, cluster, crm, driver, memory, tasks, turn
 
+from .archive_data import durable
 from .policy import seed
 from .storage import CONTROL, Storage, directory, event, revisions, stamp
 
@@ -25,7 +26,7 @@ def operator(root):
         yield
 
 
-def _schema(db, store, key, kind, email, create):
+def _schema(db, store, key, kind, email, create, upgrade):
     has_stamp = db.execute("SELECT to_regclass('public.tribel_schema')").fetchone()[0]
     if not has_stamp:
         if not create:
@@ -55,6 +56,12 @@ def _schema(db, store, key, kind, email, create):
         (n, d, store.instance, key) for n, d in expected[: len(before)]
     ]:
         raise ValueError("Outra plataforma, empresa ou revisão.")
+    if (
+        has_stamp
+        and not upgrade
+        and (len(before) != len(expected) or (kind != CONTROL and not driver.current_schema(db)))
+    ):
+        raise ValueError("Estrutura divergente. Use a atualização em manutenção.")
     for number, digest, script in revisions(kind)[len(before) :]:
         db.execute(script)
         db.execute(
@@ -63,13 +70,34 @@ def _schema(db, store, key, kind, email, create):
     if kind == CONTROL:
         seed(db)
     else:
-        if has_stamp:
+        if has_stamp and upgrade:
             driver.migrate(db)
         if not driver.current_schema(db):
             raise ValueError("Estrutura de operação divergente. Recuperação necessária.")
 
 
-def prepare(store, key, email=None, *, initial=False, restore=None, quarantine=None):
+def prepare(store, key, email=None, *, initial=False, restore=None, quarantine=None, upgrade=None):
+    if upgrade is not None:
+        from . import archive, maintenance
+        from .archive_data import check
+        from .storage import private
+
+        check(
+            not initial
+            and not upgrade.closed
+            and os.path.samestat(os.fstat(upgrade.fileno()), (store.root / "initialized").stat())
+        )
+        ticket = archive.verify(
+            private(store.root / "key"), "maintenance", store.root / "upgrade.json"
+        )
+        check(
+            ticket["instance"] == store.instance
+            and ticket["barrier"] == maintenance.barrier(store)
+            and ticket["target"] == archive.schema_id()
+            and (key == CONTROL or key in ticket["companies"])
+        )
+    elif not initial and not store.available():
+        raise ValueError("Instalação em manutenção.")
     if (restore is None) != (quarantine is None):
         raise ValueError("A restauração exige reserva do cluster.")
     folder, kind = store.location(key)
@@ -90,7 +118,7 @@ def prepare(store, key, email=None, *, initial=False, restore=None, quarantine=N
             ).fetchone()
         ):
             raise ValueError("A recuperação exige outro banco, vazio e em quarentena.")
-        _schema(db, store, key, kind, email, create)
+        _schema(db, store, key, kind, email, create, upgrade is not None)
         if restore is not None:
             restore(db)
 
@@ -140,10 +168,7 @@ def prepare(store, key, email=None, *, initial=False, restore=None, quarantine=N
         quarantine=quarantine,
     )
     if create:
-        with os.fdopen(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as f:
-            f.write(store.marker(key))
-            f.flush()
-            os.fsync(f.fileno())
+        durable(marker, store.marker(key))
     store.verify(key)
 
 
@@ -156,12 +181,7 @@ def bootstrap(root: Path, slots=12, *, fresh=False):
         if initial:
             if any(p.name != "provision.lock" for p in root.iterdir()):
                 raise ValueError("Não recriar a chave sobre uma instalação.")
-            with os.fdopen(
-                os.open(root / "key", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
-            ) as f:
-                f.write(secrets.token_bytes(Aead.KEY_SIZE))
-                f.flush()
-                os.fsync(f.fileno())
+            durable(root / "key", secrets.token_bytes(Aead.KEY_SIZE))
             (root / "companies").mkdir(mode=0o700)
         store = Storage(root, slots)
         prepare(store, CONTROL, initial=initial)
