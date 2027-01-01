@@ -1468,3 +1468,19 @@ restritas. Atualizei os cenários e confirmei 117 testes em PostgreSQL,
 Worker, Chromium e WebKit, inclusive uma recusa durante a conferência.
 Próximo comando `TRIBEL_LAB_UPGRADE=1 python -m pytest -q
 checks/livia/upgrade_v7.py` em laboratório de recuperação a frio.
+
+## CP38c · Queda entre duas empresas
+
+O ensaio entre a versão 9c5724c e esta agora cria um retorno pendente,
+uma revisão aberta e um recibo junto de uma recusa ainda não refletida
+na conversa. A empresa com esse desvio é sempre a primeira atualizada.
+Interrompi depois do controle e depois da primeira empresa, com reinício
+a frio do PostgreSQL e tentativa de reabrir em cada parada. Ambas foram
+recusadas. No segundo reinício, uma empresa já estava em 016 e a outra
+ainda em 015. A 016 encerrou a revisão, retirou a proposta e adicionou uma
+única revisão à conversa. A repetição manteve até os instantes exatos.
+Todas as demais tabelas de negócio, sequências e recibos preservados.
+
+O ensaio passou duas vezes em 23 s com dados fictícios e Restic local
+simulando o atestado externo. Próximo comando `python -m pytest -q
+tests/test_tribel_language.py tests/test_tribel_simulation.py` no laboratório.

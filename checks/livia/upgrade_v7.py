@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -39,6 +40,33 @@ pytestmark = [
 ]
 
 
+def repaired_rows(db, *, old):
+    """Expected 016 changes for the sole misaligned thread of the first migrated DB."""
+    [(thread,)] = db.execute("SELECT to_jsonb(t) FROM whatsapp_threads t").fetchall()
+    [(review,)] = db.execute("SELECT to_jsonb(r) FROM whatsapp_reviews r").fetchall()
+    [(stop,)] = db.execute("SELECT to_jsonb(s) FROM whatsapp_stops s").fetchall()
+    assert review["thread"] == thread["id"] and stop["participant"] == thread["participant"]
+    assert db.execute("SELECT count(*) FROM whatsapp_receipts").fetchone() == (1,)
+    if old:
+        assert thread["mode"] == "human" and thread["stopped_at"] is None and thread["pending"]
+        assert not review["closed_at"] and not review["closed_by"]
+        thread.update(
+            mode="stopped",
+            reason="stop",
+            revision=thread["revision"] + 1,
+            stopped_at=stop["stopped_at"],
+            pending=None,
+        )
+        review.update(closed_by="contact.stop")
+    else:
+        assert db.execute("""SELECT t.updated_at >= t.stopped_at AND r.closed_at >= t.updated_at
+                  AND r.closed_at <= clock_timestamp() FROM whatsapp_threads t
+                  JOIN whatsapp_reviews r ON t.id = r.thread""").fetchone() == (True,)
+    # Both wall-clock values are compared byte-for-byte across retries below.
+    del thread["updated_at"], review["closed_at"]
+    return thread, review
+
+
 def companies(store, directory):
     """Compare every exported tenant table and sequence before any user signs back in."""
     directory.mkdir(mode=0o700)
@@ -62,6 +90,11 @@ def companies(store, directory):
             assert len(expected) == (15 if os.getenv("TRIBEL_PRIOR_RUN") else 16)
             assert sorted(ledger) == sorted(expected)
             del data["tables"]["tribel_schema"]
+            if tenant == ids[0]:
+                # Only these two rows have a planned transformation. Match all
+                # their fields against the expected result and all other COPYs exactly.
+                thread, review = repaired_rows(db, old=bool(os.getenv("TRIBEL_PRIOR_RUN")))
+                data["tables"].update(whatsapp_threads=thread, whatsapp_reviews=review)
             proof[tenant] = hashlib.sha256(
                 archive.canonical([data["tables"], data["sequences"], data["revision"][:15]])
             ).hexdigest()
@@ -79,9 +112,13 @@ def historical_control(s):
     admin = s.web.admin()
     s.web.request("tribel/plan", admin, offer())
     subscribe(s.web, admin, s.a)
+    s.line.emit(s.b, kind="message.updated", changes={"status": "read"})
     with s.store.company(s.b, write=True) as db:
         (thread,) = db.execute("SELECT id FROM whatsapp_threads").fetchone()
-        inbox.intervene(db, thread, "stop", stop=True)
+        inbox.intervene(db, thread, "operator")
+        db.execute("""UPDATE whatsapp_threads SET pending='{"type":"draft"}'::jsonb""")
+        db.execute("""INSERT INTO whatsapp_stops(participant)
+                     SELECT participant FROM whatsapp_threads""")
         assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (1,)
     with s.store.control(snapshot=True) as db:
         assert not db.execute(
@@ -349,8 +386,17 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
 
     assert not os.getenv("TRIBEL_PACKAGED")
     if os.getenv("TRIBEL_PRIOR_RUN"):
+        from rj_studio_ai.tribel import directory
+
         assert Path(__file__).resolve().parents[2].name == "prior"
-        earlier(request.getfixturevalue("lab"), os.environ["TRIBEL_LAB_NEW_SCHEMA"])
+        # Allocate exactly two ordinary UUIDs in descending order so the DB
+        # that needs repair always commits before the second interruption.
+        pair = iter(sorted([uuid4(), uuid4()], reverse=True))
+        with monkeypatch.context() as p:
+            p.setattr(directory, "uuid4", lambda: next(pair))
+            before = request.getfixturevalue("lab")
+        assert before.b < before.a
+        earlier(before, os.environ["TRIBEL_LAB_NEW_SCHEMA"])
         return
     target = archive.schema_id()
     cold()
@@ -372,20 +418,37 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
         invoke("thaw")
     real = provision.prepare
 
-    def interrupt(subject, member, **kw):
-        if member != CONTROL:
-            raise OSError("Simulated stop after control database")
+    def interrupt(stopping_before, subject, member, **kw):
+        if member == stopping_before:
+            raise OSError("Simulated stop between databases")
         return real(subject, member, **kw)
 
-    with monkeypatch.context() as p:
-        p.setattr(provision, "prepare", interrupt)
-        with pytest.raises(OSError, match="Simulated stop"):
-            invoke("upgrade")
-    assert not store.available()
-    cold()
-    cold(source)
+    def inspect_company(key, expected):
+        name = cluster.credentials(*store.location(key))[0]
+        with cluster.owner(name) as db:
+            assert db.execute("SELECT max(version) FROM tribel_schema").fetchone() == (expected,)
+            if key == summary["second"]:
+                repaired_rows(db, old=expected == 15)
+                return db.execute("""SELECT to_jsonb(t), to_jsonb(r) FROM whatsapp_threads t
+                    JOIN whatsapp_reviews r ON r.thread=t.id""").fetchall()
+
+    for i, stopping_before in enumerate((summary["second"], summary["first"])):
+        with monkeypatch.context() as p:
+            p.setattr(provision, "prepare", partial(interrupt, stopping_before))
+            with pytest.raises(OSError, match="Simulated stop"):
+                invoke("upgrade")
+        assert not store.available()
+        cold()
+        cold(source)
+        midway = inspect_company(summary["second"], 15 + i)
+        inspect_company(summary["first"], 15)
+        with pytest.raises(ValueError):
+            invoke("thaw")
+        assert not store.available()
     assert invoke("upgrade") == dict(frozen=True, companies=2, schema=target)
     assert invoke("upgrade") == dict(frozen=True, companies=2, schema=target)
+    assert inspect_company(summary["second"], 16) == midway
+    inspect_company(summary["first"], 16)
     assert invoke("thaw") == dict(frozen=False, companies=2, schema=target)
     with pytest.raises((ValueError, FileNotFoundError)):
         invoke("upgrade")
@@ -415,5 +478,6 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
     print(
         "UPGRADE",
         len(maintenance.editions()[CONTROL]),
-        "2 businesses, 9 control tables, 1 new business. External flag simulated.",
+        "2 interruptions, 1 repaired stop, 2 businesses, 9 control tables,",
+        "1 new business. External flag simulated.",
     )
