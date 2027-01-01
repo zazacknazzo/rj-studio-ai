@@ -768,3 +768,19 @@ origem HTTPS preservada. Passaram os dois casos e os 20/20 de entrada,
 configuração e painel em laboratório. Ainda falta validar o proxy com o
 pacote Linux. Próximo ensaio `python -m pytest -q checks/livia/restore_company_v7.py`
 em dois clusters locais com Restic. Sem verificação ou alteração em campo.
+
+## CP25b — passagem isolada da cópia
+
+Separada a retirada de um snapshot com Restic da restauração no PostgreSQL
+sem rede. A transferência tem manifesto autenticado por instalação, repositório,
+empresa selecionada e snapshot. Revalidar os arquivos antes de abrir o banco.
+A captura periódica é um comando explícito do pacote, sem agendamento ou
+execução real. Revisar duração, operações e custo antes de autorizar.
+
+Passaram 13/13 exercícios em clusters isolados. Incluídas restauração
+individual e completa pelo comando, proibição de chamadas externas ao cofre
+na carga, alteração do manifesto, chave e empresa divergentes, tentativa de
+reutilização da saída e devolução da prova. Os dados decifrados existem só
+no espaço privado de ensaio. Continua pendente o teste externo, adiado pelo
+titular. Em andamento a estação de decisão. Próximo comando
+`python -m pytest -q tests/test_tribel_operations.py` com o Worker local.

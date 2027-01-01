@@ -19,7 +19,7 @@ from rj_studio_ai.livia_pg import driver
 from . import archive_data as content
 from . import observe, provision
 from .archive_data import check, regular, write
-from .storage import CONTROL, directory, private, stamp
+from .storage import CONTROL, derive, directory, private, stamp
 from .vault import reference
 
 FORMAT = 2
@@ -145,9 +145,7 @@ def snapshot(store, folder):
 def backup(store, vault, spool):
     # Keep a second backup from taking over the proof while an older upload
     # is still outstanding. Do not block tenant creation during network I/O.
-    with os.fdopen(
-        os.open(store.root / "backup.lock", os.O_NOFOLLOW | os.O_RDWR | os.O_CREAT, 0o600), "r+b"
-    ) as lock:
+    with os.fdopen(os.open(store.root / "key", os.O_NOFOLLOW | os.O_RDONLY), "rb") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return capture_and_save(store, vault, spool)
 
@@ -292,5 +290,9 @@ def schema_id():
 
 
 def repository_id(store, vault, cwd):
+    return repository_seal(private(store.root / "key"), vault, cwd)
+
+
+def repository_seal(key, vault, cwd):
     data = json.loads(vault._run("cat", "config", cwd=cwd, timeout=120))
-    return store.digest("repository", vault.repository + "\0" + reference(data["id"]))
+    return derive(key, "repository", vault.repository + "\0" + reference(data["id"]))

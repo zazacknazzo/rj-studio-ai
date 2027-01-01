@@ -10,16 +10,16 @@ from pathlib import Path
 
 from rj_studio_ai.livia_pg import cluster
 
-from . import archive, archive_data, maintenance, runtime
+from . import archive, archive_data, handover, maintenance, runtime
 from .archive_data import check
-from .storage import Storage, directory
+from .storage import Storage, directory, private
 from .vault import Vault
 
 HOME = Path("/var/lib/tribel")
 PRIVATE = Path("/run/tribel")
 SOCKETS = Path("/run/edge")
 SPOOL = Path("/var/lib/spool")
-OWNER = {"init", "prepare", "upgrade"}
+OWNER = {"init", "prepare", "upgrade", "restore"}
 
 
 class Parser(argparse.ArgumentParser):
@@ -49,9 +49,10 @@ def export(path, value):
     return {"saved": True}
 
 
-def vault_options(sub):
+def vault_options(sub, *, staging=True):
     sub.add_argument("--vault", type=Path, default=PRIVATE / "vault.json")
-    sub.add_argument("--spool", type=Path, default=SPOOL)
+    if staging:
+        sub.add_argument("--spool", type=Path, default=SPOOL)
 
 
 def parser():
@@ -87,6 +88,28 @@ def parser():
     vault_options(sub)
     subs.add_parser("upgrade", help="Atualizar ou retomar pelo mesmo pacote sob a barreira")
     subs.add_parser("thaw", help="Reabrir a aplicação depois de conferir todas as bases")
+    sub = subs.add_parser("backup", help="Criar uma cópia ou executar o serviço periódico")
+    vault_options(sub)
+    every = sub.add_mutually_exclusive_group()
+    every.add_argument("--out", type=Path)
+    every.add_argument("--interval", type=int, help="Intervalo de 60 a 600 segundos entre capturas")
+    sub = subs.add_parser("record-drill", help="Verificar comprovante de recuperação integral")
+    vault_options(sub)
+    sub.add_argument("--proof", type=Path, required=True)
+    for op, label in (
+        ("fetch", "Preparar cópia para transferência privada"),
+        ("restore", "Recuperar sem acesso ao cofre nem à rede"),
+    ):
+        sub = subs.add_parser(op, help=label)
+        sub.add_argument("--choice", type=Path, required=True)
+        sub.add_argument("--escrow", type=Path, required=True)
+        sub.add_argument("--exchange", type=Path, required=True)
+        if op == "fetch":
+            vault_options(sub, staging=False)
+        else:
+            sub.add_argument("--target", type=Path, required=True)
+            sub.add_argument("--socket", type=Path, required=True)
+            sub.add_argument("--port", type=int, default=5432)
     return p
 
 
@@ -101,11 +124,54 @@ def role_check(task):
         check(not os.path.lexists(cluster.ROOT / "pg-owner"))
 
 
+def backup(store, args):
+    import time
+
+    vault = Vault.read(args.vault)
+    if args.interval is not None:
+        check(vault.external and 60 <= args.interval <= 600)
+        with runtime.shutdown_event() as stop:
+            while not stop.is_set():
+                start = time.monotonic()
+                archive.backup(store, vault, args.spool)
+                stop.wait(max(15, args.interval - (time.monotonic() - start)))
+        return
+    if args.out:
+        check(not os.path.lexists(args.out))
+        directory(args.out.parent)
+        vault.separate(args.out)
+    result = archive.backup(store, vault, args.spool)
+    if args.out:
+        export(
+            args.out,
+            handover.Selection(
+                installation=store.instance, snapshot=result["snapshot"]
+            ).model_dump(),
+        )
+    return {
+        name: result[name] for name in ("companies", "external", "bytes", "added_bytes", "seconds")
+    }
+
+
+def exchange(args):
+    choice = handover.Selection.model_validate_json(private(args.choice))
+    if args.task == "fetch":
+        return handover.fetch(Vault.read(args.vault), choice, args.escrow, args.exchange)
+    result = handover.recover(
+        choice, args.escrow, args.exchange, args.target, socket=args.socket, port=args.port
+    )
+    return {
+        name: result[name] for name in ("companies", "partial", "rows", "quarantined", "seconds")
+    }
+
+
 def execute(args):
     task = args.task
     role_check(task)
     if task == "schema":
         return {"schema": archive.schema_id()}
+    if task in ("fetch", "restore"):
+        return exchange(args)
     if task == "probe":
         return runtime.probe(args.sockets, args.role)
     if task == "init":
@@ -123,6 +189,11 @@ def execute(args):
         }[task](store)
 
     with maintenance.lease(store):
+        if task == "backup":
+            return backup(store, args)
+        if task == "record-drill":
+            result = archive.record_drill(store, Vault.read(args.vault), args.proof, args.spool)
+            return {name: result[name] for name in ("companies", "external", "seconds")}
         if task == "identity":
             runtime.check_database(store)
             return export(args.out, {"installation": store.instance})

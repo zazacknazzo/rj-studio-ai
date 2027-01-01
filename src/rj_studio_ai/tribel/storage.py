@@ -68,6 +68,10 @@ def stamp(kind):
     return [(n, digest) for n, digest, _ in revisions(kind)]
 
 
+def derive(key, purpose, value):
+    return hmac.digest(key, (purpose + "\0" + value).encode(), "sha256").hex()
+
+
 class Storage:
     def __init__(self, root: Path, slots: int = 12, *, quarantine_key=None):
         if not 1 <= slots <= 32 or not root.is_absolute():
@@ -143,7 +147,7 @@ class Storage:
                 self._sessions = {}
 
     def digest(self, purpose, value):
-        return hmac.digest(self._key, (purpose + "\0" + value).encode(), "sha256").hex()
+        return derive(self._key, purpose, value)
 
     def seal(self, context, plaintext):
         return bytes(Aead(self._key).encrypt(plaintext.encode(), aad=context.encode()))

@@ -75,3 +75,42 @@ o mesmo endereço público para painel e webhooks.
    Revalidar cópia e recuperação após alteração de esquema. Conciliar
    novas entradas, saldo, revogações, consentimentos e destinatários.
    Abertura de uma empresa requer seu pedido e uma decisão independente.
+
+## Cópias e restauração separadas
+
+Antes de cadastrar o primeiro cliente, criar repositório exclusivo e
+transferir a chave da instalação e a senha do Restic para custódia
+independente. Conferir a recuperação antes de depender dessa custódia.
+A [decisão 0065](../decisions/0065-custodia-por-empresa.md) define o
+alcance da extração, os limites e os dados sensíveis.
+
+1. Configurar `vault.json` com `repository`, `password_file` absoluto e,
+   para R2, `access` e `secret` exclusivos. O diretório `--spool` precisa
+   estar fora da instalação e do repositório. O serviço não cria bucket,
+   reinicializa cofre ou remove versões.
+2. Executar `backup --out ESCOLHA` para uma captura com referência de
+   recuperação. A escolha é privada e contém `installation`, o identificador
+   completo `snapshot` e `tenant` nulo. Para extrair uma empresa, usar uma
+   escolha privada separada contendo o identificador dessa empresa. A opção
+   periódica `backup --interval 300` exige cofre externo e autorização de
+   custo. Medir duração, espaço, operações do provedor e idade da última
+   cópia concluída. Ajustar a frequência ao consumo real.
+3. Em um ambiente de recuperação com Restic, sem banco nem aplicação,
+   usar `fetch --choice ESCOLHA --escrow CHAVE --exchange SAIDA`.
+   A saída nova é **privada e decifrada**. Usar armazenamento temporário
+   protegido e cifrado. Se a operação falhar, descartar a área incompleta
+   de acordo com o procedimento de custódia e usar outro destino. Apenas
+   um índice conferido recebe a autorização de transferência.
+4. Montar a saída para leitura no ambiente de recuperação sem rede e
+   sem acesso ao cofre. Disponibilizar a escolha e a chave por custódia
+   independente. Usar PostgreSQL 17 compatível, vazio, sem escuta TCP e
+   com socket privado. Executar `restore --choice ESCOLHA --escrow CHAVE
+   --exchange ENTRADA --socket DIRETORIO --target PASTA_NOVA`. Conferir
+   que o resultado está em quarentena e que nenhum papel restaurado pode
+   fazer login. A duração considera a retirada, a transferência e a carga.
+5. Devolver apenas `proof.json` da restauração completa à instalação para
+   `record-drill --proof ARQUIVO`. Verificar no painel a saúde e a idade
+   das duas provas. A extração parcial não vale como teste de recuperação
+   geral. Reconciliar as diferenças privadas e documentar a decisão de
+   recuperação antes de permitir qualquer uso dos dados restaurados.
+   Retirar os arquivos de trabalho com o procedimento de custódia autorizado.

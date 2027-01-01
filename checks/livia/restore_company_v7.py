@@ -494,3 +494,93 @@ def test_exactly_one_in_flight_backup_can_publish_health(lab, monkeypatch, fail_
         with pytest.raises(FileNotFoundError):
             archive.backup(s.store, s.vault, s.tmp_path / "missing")
     assert failed() == int(not fail_first)
+
+
+@pytest.mark.parametrize("one", [True, False])
+def test_private_handover_without_vault_or_outbound_connection(lab, monkeypatch, one):
+    import json
+
+    from rj_studio_ai.tribel import command, handover
+
+    s = lab
+    v = s.tmp_path / "vault.json"
+    archive_data.write(v, s.vault.model_dump_json().encode())
+    choice = s.tmp_path / "choice.json"
+
+    def invoke(*args):
+        return command.execute(command.parser().parse_args([str(x) for x in args]))
+
+    args = ("--root", s.store.root)
+    params = ("--vault", v, "--spool", s.spool)
+    report = invoke(*args, "backup", *params, "--out", choice)
+    assert set(report) == {"companies", "external", "bytes", "added_bytes", "seconds"}
+    assert not report["external"] and report["companies"] == 2
+    with pytest.raises(ValueError):
+        invoke(*args, "backup", *params, "--interval", "300")
+    selected = json.loads(choice.read_bytes())
+    if one:
+        selected["tenant"] = s.a
+        choice.write_text(json.dumps(selected))
+    stage = s.tmp_path / "transfer"
+    common = ("--choice", choice, "--escrow", s.escrow, "--exchange", stage)
+    ready = invoke("fetch", *common, "--vault", v)
+    assert ready == dict(databases=1 if one else 3, partial=one, prepared=True)
+    with pytest.raises(ValueError):
+        invoke("fetch", *common, "--vault", v)
+    assert (stage / "restored" / s.b).exists() != one
+    selection = handover.Selection(**selected)
+    with pytest.raises(ValueError):
+        handover.verify(stage, selection.model_copy(update={"snapshot": "a" * 64}), s.escrow)
+    with pytest.raises(ValueError):
+        handover.verify(stage, selection.model_copy(update={"tenant": s.b}), s.escrow)
+    bad = s.tmp_path / "different"
+    archive_data.write(bad, secrets.token_bytes(32))
+    with pytest.raises(ValueError):
+        handover.verify(stage, selection, bad)
+    marker = stage / "ready.json"
+    raw = marker.read_bytes()
+    marker.write_bytes(raw.replace(b'"external":false', b'"external":true'))
+    with pytest.raises(ValueError):
+        handover.verify(stage, selection, s.escrow)
+    marker.write_bytes(raw)
+    source = cluster.ROOT
+    second = s.tmp_path / "receiver"
+    fresh(second)
+    s.cold(second)
+    target = s.tmp_path / "quarantine"
+    sock = Path(cluster.LOCAL["host"]).resolve()
+
+    def denied(*args, **kwargs):
+        pytest.fail("A restauração não pode invocar o repositório nem executar um programa externo")
+
+    with monkeypatch.context() as p:
+        p.setattr(Vault, "_run", denied)
+        p.setattr(subprocess, "run", denied)
+        result = invoke(
+            "restore",
+            *common,
+            "--target",
+            target,
+            "--socket",
+            sock,
+            "--port",
+            cluster.LOCAL["port"],
+        )
+    assert result["quarantined"] and result["partial"] == one
+    assert result["companies"] == (1 if one else 2)
+    assert not (target / "key").exists()
+    proof = target / "proof.json"
+    assert archive.verify(s.escrow.read_bytes(), "restore", proof)["coverage"] == archive.coverage(
+        s.store, [s.a] if one else [s.a, s.b]
+    )
+    s.cold(source)
+
+    def record():
+        return invoke(*args, "record-drill", *params, "--proof", proof)
+
+    if one:
+        with pytest.raises(ValueError):
+            record()
+    else:
+        assert record()["companies"] == 2
+    assert not s.line.sent

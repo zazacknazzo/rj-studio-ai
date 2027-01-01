@@ -79,24 +79,47 @@ def rebuild(store, key, folder, meta, reservation):
     return sum(t["rows"] for t in meta["tables"].values())
 
 
-def restore(vault, snapshot_id, escrow, spool, target, *, tenant=None):
-    tick = monotonic()
+def destination(target):
     target = Path(target)
     check(target.is_absolute() and target == target.resolve() and not os.path.lexists(target))
     directory(target.parent)
     check(Path(cluster.LOCAL["host"]).is_absolute())
-    vault.separate(target)
     with cluster.owner() as probe:
         inventory(probe, set())
-    with (
-        archive.download(vault, snapshot_id, escrow, spool, tenant=tenant) as (
+    return target
+
+
+def restore(vault, snapshot_id, escrow, spool, target, *, tenant=None):
+    """Compatibility entry for the local lab. Remote storage must pass through handover."""
+    check(not vault.external)
+    tick = monotonic()
+    target = destination(target)
+    vault.separate(target)
+    with archive.download(vault, snapshot_id, escrow, spool, tenant=tenant) as (
+        folder,
+        key,
+        index,
+        plan,
+    ):
+        repository = archive.repository_seal(key, vault, folder)
+        return rebuild_cluster(
+            target,
             folder,
             key,
             index,
             plan,
-        ),
-        cluster.owner() as reservation,
-    ):
+            dict(
+                snapshot=snapshot_id,
+                partial=tenant is not None,
+                repository=repository,
+                external=False,
+            ),
+            tick,
+        )
+
+
+def rebuild_cluster(target, folder, key, index, plan, source, tick):
+    with cluster.owner() as reservation:
         check(reservation.execute("SELECT pg_try_advisory_lock(261725)").fetchone()[0])
         inventory(reservation, set())
         target.mkdir(mode=0o700)
@@ -115,11 +138,11 @@ def restore(vault, snapshot_id, escrow, spool, target, *, tenant=None):
         result = dict(
             format=archive.FORMAT,
             instance=store.instance,
-            snapshot=snapshot_id,
-            partial=tenant is not None,
+            snapshot=source["snapshot"],
+            partial=source["partial"],
             schema=archive.schema_id(),
-            repository=archive.repository_id(store, vault, folder),
-            external=vault.external,
+            repository=source["repository"],
+            external=source["external"],
             companies=len(plan) - int(CONTROL in plan),
             coverage=archive.coverage(store, plan),
             started=index["started"],
@@ -128,5 +151,5 @@ def restore(vault, snapshot_id, escrow, spool, target, *, tenant=None):
             rows=rows,
             quarantined=True,
         )
-        write(target / "proof.json", archive.signed(key, "restore", result))
+        archive_data.durable(target / "proof.json", archive.signed(key, "restore", result))
         return result

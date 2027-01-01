@@ -19,9 +19,9 @@ from .storage import CONTROL, Storage, directory, event, revisions, stamp
 @contextmanager
 def operator(root):
     directory(root)
-    with os.fdopen(
-        os.open(root / "provision.lock", os.O_NOFOLLOW | os.O_CREAT | os.O_RDWR, 0o600), "r+b"
-    ) as lock:
+    path = root / "provision.lock"
+    create = 0 if os.path.lexists(path) else os.O_CREAT | os.O_EXCL
+    with os.fdopen(os.open(path, os.O_NOFOLLOW | os.O_RDONLY | create, 0o600), "rb") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
 
