@@ -121,7 +121,13 @@ refuse manage backup
 refuse manage test-alert
 refuse compose run --no-deps --rm -T setup schema
 manage start
-manage check
+manage check | grep -F '"excluded": ["alerts", "backup", "worker"]'
+# Simulate a requested but missing service without enabling network effects.
+printf 'requested\n' > "$RUNNER_TEMP/expected-fixture"
+sudo install -m 600 -o root -g root "$RUNNER_TEMP/expected-fixture" "$STATE/expect-worker"
+refuse manage check
+manage stop-extra worker
+manage check | grep -F '"missing": []'
 refuse compose exec -T observe python -m rj_studio_ai.tribel.started prepare
 refuse compose exec -T prepare python -m rj_studio_ai.tribel.started worker
 [[ $(compose --profile '*' ps --status running --services | sort | xargs) == "edge hooks observe postgres prepare web" ]]

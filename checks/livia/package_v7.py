@@ -208,6 +208,29 @@ class Host(unittest.TestCase):
             docker.assert_not_called()
             self.assertEqual(check.call_count, 6)
 
+    def test_expected_worker_is_required_until_explicitly_stopped(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tool, "private"):
+            state = Path(tmp)
+            core = set(tool.CORE) | {"postgres"}
+            self.assertEqual(tool.coverage(state, core)["excluded"], sorted(tool.OPTIONAL))
+            tool.expectation(state, "worker", True)
+            self.assertEqual(tool.coverage(state, core | {"worker"})["missing"], [])
+            self.assertEqual(tool.coverage(state, core)["missing"], ["worker"])
+            self.assertNotIn("worker", tool.coverage(state, core)["excluded"])
+            info = dict(path=str(state), project="tribel-" + "f" * 24, mode="connected")
+            (state / "layout.json").write_text(tool.json.dumps(info))
+            with patch.object(tool, "local_control") as local:
+                tool.handle(state, None, "stop", [])
+                self.assertEqual(tool.coverage(state, core)["missing"], ["worker"])
+                local.side_effect = ValueError
+                with self.assertRaises(ValueError):
+                    tool.handle(state, None, "stop-extra", ["worker"])
+                self.assertEqual(tool.coverage(state, core)["missing"], ["worker"])
+                local.side_effect = None
+                tool.handle(state, None, "stop-extra", ["worker"])
+            self.assertEqual(tool.coverage(state, core)["missing"], [])
+            self.assertIn("worker", tool.coverage(state, core)["excluded"])
+
     def test_extra_stop_repeats_inventory_when_an_ephemeral_capture_just_exited(self):
         project = "tribel-" + "e" * 24
         worker, temporary = "1" * 64, "2" * 64

@@ -195,3 +195,27 @@ respostas em oito segundos para uma campanha que concentre contatos em
 um número. Para uma expansão assim, rever primeiro a reserva individual
 de efeitos na autoridade, a concorrência da agenda e os limites reais
 do provedor. Aumentar o número de executores por si só não altera esse limite.
+
+### Correção de medição por operação
+
+Uma revisão independente identificou que a janela entre a primeira e
+a última operação poderia incluir tempo sem atividade e que a ordenação
+de resultados coletados pelo agendador podia diferir da ordem dos envios.
+As janelas da tabela anterior descrevem a duração dos lotes. Desconsiderar
+essas três interseções para fins de comprovação de simultaneidade.
+
+O teste agora toma cada intervalo da primeira entrega do webhook,
+sem incluir a repetição, e de cada processamento que terminou em aceite.
+Calcula a união das interseções desses intervalos com a chamada efetiva de
+captura que teve sucesso. Exige que pelo menos uma medição de conexões
+tenha começado e terminado dentro dessa união. Há amostras periódicas e
+também sob estímulo de entrada. Um intervalo ocioso ou duas operações
+sobrepostas do mesmo tipo não aumentam o tempo contabilizado. A ordem
+entre empresas passa a ser a que o transporte fictício registrou.
+
+Na primeira repetição com 100 empresas, uma entrada por empresa a cada
+500 ms e atraso de 1.500 ms em cada chamada, houve 31 leituras em
+1,27 s de interseção, pico de 42 sessões nessa interseção, 100 aceites,
+P95 de fila de 2,37 s e P95 de aceite de 5,54 s. P95 medido desde a
+chegada programada de 5,66 s. A preparação dividiu a máquina com parte
+dos testes da migração. Nenhuma medição envolve a VPS do cliente.

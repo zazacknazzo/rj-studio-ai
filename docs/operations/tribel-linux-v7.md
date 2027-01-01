@@ -51,7 +51,10 @@ Não guardar segredos em parâmetros ou no arquivo de ambiente do Compose.
 5. `status` mostra serviços, estado e imagem. `check` exige a composição
    essencial em execução, confere a revisão efetiva e testa os dois sockets.
    Verifica também o sinal de inicialização de preparo, observação e dos
-   serviços opcionais em execução. Para os serviços opcionais, a partida
+   serviços opcionais em execução. A saída lista serviços conferidos
+   em `checked`, opcionais fora do teste em `excluded` e ausências
+   inesperadas em `missing`. Uma ausência inesperada reprova o comando.
+   Para os serviços opcionais, a partida
    aguarda o sinal do processo atual. Em erro ou demora, consultar primeiro
    `status`. A falha da espera não garante que o serviço tenha parado.
    O sinal local não comprova entrega de e-mail, comunicação com a autoridade
@@ -84,7 +87,14 @@ Não guardar segredos em parâmetros ou no arquivo de ambiente do Compose.
 - `worker` inicia o executor. Conferir os limites, contas e autorização do
   canal antes de executar. Não há concessão nova por reinício ou cadastro.
   `stop-extra` seguido de `worker`, `alerts` ou `backup` para apenas o serviço
-  escolhido. O verbo `stop` para os serviços, preservando PostgreSQL e dados.
+  escolhido. Quando essa parada for confirmada, o serviço deixa de ser
+  obrigatório para `check`. O verbo `stop` para os serviços, preservando
+  PostgreSQL, dados e a lista dos serviços esperados. O gerenciador grava
+  essa intenção antes de cada partida opcional e a mantém em caso de erro.
+  A lista vale para partidas feitas nesta versão do gerenciador.
+  Depois de uma atualização, conferir `excluded` contra o plano aprovado.
+  Reiniciar cada opcional exigido somente após as conferências de segurança.
+  Em nenhuma circunstância a lista religa serviços por conta própria.
   A parada local não revoga sozinha a permissão do provedor.
 
 ## Procedimento de atualização

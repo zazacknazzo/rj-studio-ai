@@ -27,6 +27,31 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+def send_positions(sent, hot):
+    positions = []
+    accepted = 0
+    for item in sent:
+        if item["from"] == hot:
+            accepted += 1
+        else:
+            positions.append(accepted)
+    return positions
+
+
+def test_provider_order_is_independent_of_how_completed_futures_were_collected():
+    from concurrent.futures import Future
+
+    jobs = {"hot": Future(), "other": Future()}
+    sent = []
+    for who in ("other", "hot"):
+        sent.append({"from": who})
+        jobs[who].set_result("accepted")
+    collected = [k for k, value in jobs.items() if value.result() == "accepted"]
+    assert collected == ["hot", "other"]
+    assert send_positions(sent, "hot") == [0]
+    assert send_positions([*sent, *sent], "hot") == [0, 1]
+
+
 def challenge(line, seats, run, service):
     hot, *others = seats
     burst = 24
@@ -59,8 +84,6 @@ def challenge(line, seats, run, service):
             )
 
     accepted = Counter()
-    first = last = None
-    completed = []
     engine = dispatch.Dispatcher(run, fixture=httpx.MockTransport(predict_once))
     with scheduler.Scheduler(engine, 8) as pool, ThreadPoolExecutor(1) as client:
         task = client.submit(add_others)
@@ -68,19 +91,16 @@ def challenge(line, seats, run, service):
             if task.done():
                 task.result()
             for key, action in pool.step().items():
-                assert action in ("accepted", "idle"), (action, len(completed))
+                assert action in ("accepted", "idle"), (action, sum(accepted.values()))
                 if action == "accepted":
                     accepted[key] += 1
-                    if key != hot:
-                        completed.append(accepted[hot])
-                        first = first or time.monotonic()
-                        last = time.monotonic()
             assert time.monotonic() - start < 180
             if sum(accepted.values()) < burst + clients:
                 pool.wait()
         task.result()
     assert accepted == Counter({key: burst if key == hot else 1 for key in seats})
-    assert min(completed) < burst and first and last
+    completed = send_positions(line.sent, line.keys[hot]["number"])
+    assert len(completed) == clients and min(completed) < burst
     if clients == 99 and interval == 500 and os.getenv("TRIBEL_LAB_MODEL_MS") == "1500":
         assert max(completed) < burst
     assert len(line.sent) == burst + clients

@@ -124,13 +124,18 @@ def register(line, count, admin):
 
 def work(line, seats, run, workers, *, windows=None):
     web = line.web
-    inference = []
+    accepted = {}
 
-    def model(request):
-        inference.append(time.monotonic())
-        return predict(request)
+    class Measured(dispatch.Dispatcher):
+        def process(self, key, *, epoch=None):
+            began = time.monotonic()
+            result = super().process(key, epoch=epoch)
+            if result == "accepted":
+                assert key not in accepted
+                accepted[key] = (began, time.monotonic())
+            return result
 
-    engine = dispatch.Dispatcher(run, fixture=httpx.MockTransport(model))
+    engine = Measured(run, fixture=httpx.MockTransport(predict))
     posted = {}
     replay = {}
     planned = {}
@@ -165,6 +170,8 @@ def work(line, seats, run, workers, *, windows=None):
         posted[key] = time.monotonic()
         for label in ("hook", "duplicate"):
             t = time.monotonic()
+            if label == "hook" and windows is not None:
+                windows["pulse"].set()
             line.emit(
                 key,
                 incoming(f"Loja {i}"),
@@ -189,7 +196,7 @@ def work(line, seats, run, workers, *, windows=None):
                 assert result in {"accepted", "idle"}, (result, seen)
                 if result == "accepted":
                     assert key not in sent
-                    sent[key] = time.monotonic()
+                    sent[key] = accepted[key][1]
             assert time.monotonic() - start < 180, (seen, len(posted))
             if len(sent) < len(seats):
                 pool.wait()
@@ -199,8 +206,8 @@ def work(line, seats, run, workers, *, windows=None):
         drain = time.monotonic() - start
     if windows is not None:
         windows.update(
-            admission=(min(posted.values()), max(replay.values())),
-            dispatch=(min(inference), max(sent.values())),
+            admission=[(posted[k], first_hook[k]) for k in seats],
+            dispatch=list(accepted.values()),
         )
     assert len(line.sent) == len(seats)
     expected = {line.keys[k]["number"]: answer(f"Loja {i}") for k, (i, _) in seats.items()}
@@ -290,7 +297,8 @@ def background(root, folder, report):
     stop = Event()
     samples = []
     reserved = []
-    windows = {}
+    pulse = Event()
+    windows = {"pulse": pulse}
     sub = folder / "overlap"
     sub.mkdir(mode=0o700)
 
@@ -314,9 +322,11 @@ def background(root, folder, report):
         observer = Storage(root, slots=1)
         with observer.reuse():
             while not stop.is_set():
+                pulse.clear()
+                began = time.monotonic()
                 observed = recorder(observer)
-                reserved.append((time.monotonic(), observed))
-                stop.wait(0.5)
+                reserved.append((began, time.monotonic(), observed))
+                pulse.wait(0.5)
 
     def snapshot():
         return custody(sub, saved, copies=1, windows=windows)
@@ -345,10 +355,11 @@ def background(root, folder, report):
             "SELECT 1 FROM observed_minutes WHERE NOT web OR NOT hooks"
         ).fetchone()
         assert db.execute("SELECT 1 FROM observed_minutes").fetchone()
+    windows.pop("pulse")
     report["overlap"] = dict(
         monitor_ms=distribution(samples),
         connection_samples=len(reserved),
-        peak_sessions=max(n for _, n in reserved),
+        peak_sessions=max(n for _, _, n in reserved),
         **simultaneous(windows, reserved),
         snapshot=proof[0],
     )
@@ -357,26 +368,54 @@ def background(root, folder, report):
 
 def simultaneous(windows, samples):
     assert set(windows) == {"admission", "dispatch", "backup"}
-    start = max(x for x, _ in windows.values())
-    end = min(y for _, y in windows.values())
-    shared = [count for tick, count in samples if start <= tick < end]
-    assert end > start and shared, "No measured overlap between intake, dispatch and backup"
+    # Only actual intake and completed worker invocations count. Gaps, retries
+    # and time spent waiting to collect futures are outside the intersection.
+    lo, hi = windows["backup"]
+    overlap = sorted(
+        (max(lo, a, x), min(hi, b, y))
+        for a, b in windows["admission"]
+        for x, y in windows["dispatch"]
+        if max(lo, a, x) < min(hi, b, y)
+    )
+    merged = []
+    for a, b in overlap:
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    shared = [
+        count for begin, end, count in samples if any(a <= begin <= end < b for a, b in merged)
+    ]
+    assert shared, "No measured overlap between intake, dispatch and backup"
     return dict(
-        shared_ms=round((end - start) * 1000, 1),
+        shared_ms=round(sum(b - a for a, b in merged) * 1000, 1),
         shared_samples=len(shared),
         shared_peak=max(shared),
     )
 
 
 def test_cold_repository_start_does_not_count_as_a_concurrent_capture():
-    loading = dict(admission=(1, 8), dispatch=(3, 12))
-    samples = [(2, 50), (5, 15), (9, 32)]
+    loading = dict(admission=[(1, 8)], dispatch=[(3, 12)])
+    samples = [(2, 2.2, 50), (5, 5.1, 15), (9, 9.1, 32)]
     with pytest.raises(AssertionError):
         simultaneous(dict(**loading, backup=(13, 18)), samples)
     with pytest.raises(AssertionError):
         simultaneous(dict(**loading, backup=(6, 9)), samples)
     assert simultaneous(dict(**loading, backup=(4, 10)), samples) == dict(
         shared_ms=4000.0, shared_samples=1, shared_peak=15
+    )
+
+
+def test_gaps_and_partially_observed_queries_never_count_twice():
+    sets = dict(admission=[(0, 4), (2, 5), (8, 11)], dispatch=[(1, 4), (3, 5), (9, 12)])
+    samples = [(3, 3.1, 20), (4.9, 5.1, 21), (6, 6.2, 40), (10, 10.2, 17)]
+    for key in ("admission", "dispatch"):
+        with pytest.raises(AssertionError):
+            simultaneous(sets | {key: [(1, 10)], "backup": (5, 8)}, samples)
+    with pytest.raises(AssertionError):
+        simultaneous(dict(**sets, backup=(1, 11)), samples[1:3])
+    assert simultaneous(dict(**sets, backup=(2, 11)), samples) == dict(
+        shared_ms=5000.0, shared_samples=2, shared_peak=20
     )
 
 

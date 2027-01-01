@@ -316,6 +316,45 @@ def running(project):
     return [row for row in inventory(project) if row["status"] not in ("created", "exited")]
 
 
+def requested(state, name):
+    require(name in OPTIONAL)
+    path = state / ("expect-" + name)
+    if not os.path.lexists(path):
+        return False
+    private(path, 0)
+    require(path.read_bytes() == b"requested\n")
+    return True
+
+
+def expectation(state, name, enabled):
+    """Record intent under the host lock, never start an optional service implicitly."""
+    if requested(state, name) == enabled:
+        return
+    path = state / ("expect-" + name)
+    if enabled:
+        with path.open("xb") as output:
+            output.write(b"requested\n")
+            output.flush()
+            os.fsync(output.fileno())
+        private(path, 0)
+    else:
+        path.unlink()
+    fd = os.open(state, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def coverage(state, seen):
+    required = {name for name in OPTIONAL if requested(state, name)}
+    return dict(
+        checked=sorted(seen),
+        excluded=sorted(set(OPTIONAL) - required - seen),
+        missing=sorted(required - seen),
+    )
+
+
 def local_control(project, task, args):
     """A lost tag or a broken credential must not disable a local stop."""
     items = inventory(project)
@@ -492,6 +531,8 @@ def handle(state, rev, task, args):
     require(re.fullmatch("tribel-[0-9a-f]{24}", project))
     if task in EMERGENCY:
         local_control(project, task, args)
+        if task == "stop-extra":
+            expectation(state, args[0], False)
         return
     online = mode == "connected"
     if task in ("backup", "backup-once", "record-drill") or task == "freeze" and args:
@@ -593,6 +634,7 @@ def handle(state, rev, task, args):
         if task == "alerts":
             require((state / "watch-enabled").exists())
         require(task not in current)
+        expectation(state, task, True)
         compose("up", "--no-deps", "--wait", "--wait-timeout", "150", "-d", task)
         require(task in active(True))
     elif task == "test-alert":
@@ -608,6 +650,10 @@ def handle(state, rev, task, args):
                 )
         for service in ("web", "hooks"):
             compose("exec", "-T", service, "python", "-m", "rj_studio_ai.tribel", "probe", service)
+        require(current == active(True))
+        report = coverage(state, current)
+        print(json.dumps(report))
+        require(not report["missing"])
     elif task == "prepare-once":
         private(state / "home" / "DRAIN")
         require((state / "home" / "DRAIN").read_bytes() == b"pausing\n")

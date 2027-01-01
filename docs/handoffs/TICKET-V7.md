@@ -1137,3 +1137,23 @@ migração está em execução. Próximo comando na branch exclusiva
 Revalidar no Linux, conferir serviços opcionais encerrados e tornar as
 medidas de simultaneidade e ordem de atendimento mais rigorosas. Sem
 instalação real, liberação ou transferência de dados privados.
+
+## CP32c · Cobertura do gerenciador e medições com concorrência
+
+21 casos de migração e operação passaram, assim como os dois trabalhos
+Linux de 0ad72e6 em 53113084128. A distribuição recusou alterações entre
+a origem, o leitor e a primeira observação. O gerenciador grava agora a
+intenção antes de partir opcionais. Uma saída inesperada reprova a
+checagem até recuperação ou parada seletiva confirmada. Não há partida
+automática. Passaram 11 testes do gerenciador e as conferências de sintaxe.
+
+O ensaio de carga considera intervalos efetivos e a sequência do
+transporte. Quatro testes de medição passaram, inclusive o intervalo
+ocioso e duas tarefas coletadas em ordem inversa. Primeira rodada com
+100 empresas, P95 de aceite de 5,54 s e cópia de laboratório concorrente
+com 31 amostras. Ver 0066 para limites e correção das leituras anteriores.
+A rajada está em curso. A observação de fila e o filtro seguem em
+desenvolvimento separado, três testes locais direcionados passaram.
+Próximo comando para o pacote `python3 -I checks/livia/package_v7.py` e
+nova rodada de Linux após integração dos indicadores. Sem uso de canal
+ou credenciais de produção.
