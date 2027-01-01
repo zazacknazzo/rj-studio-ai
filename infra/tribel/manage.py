@@ -174,6 +174,7 @@ OPTIONS = {
     "import": ("--out",),
     "cut-request": ("--operation", "--out"),
     "cut-apply": ("--decision",),
+    "cut-status": ("--decision",),
     "grant-request": ("--form", "--out"),
     "pending": ("--form", "--out"),
     "stage-effect": ("--form",),
@@ -399,6 +400,12 @@ def initializing(state, project, revision):
                 os.close(fd)
 
 
+class ReaderCleanup(RuntimeError):
+    def __init__(self, completed):
+        self.completed = completed
+        super().__init__("Falha ao conferir a parada do leitor")
+
+
 @contextmanager
 def reader(state, compose):
     """Use an offline, temporary cluster from a checked PostgreSQL 17 base backup."""
@@ -417,6 +424,7 @@ def reader(state, compose):
     point = state / "source-socket" / ".s.PGSQL.5432"
     cid = compose("run", "--no-deps", "--rm", "--detach", "-T", "reader", capture=True)
     require(re.fullmatch("[0-9a-f]{64}", cid))
+    completed = False
     try:
         deadline = time.monotonic() + 300
         while time.monotonic() < deadline:
@@ -443,17 +451,22 @@ def reader(state, compose):
                     pass
                 else:
                     yield
+                    completed = True
                     return
             time.sleep(0.5)
         raise TimeoutError
     finally:
         try:
             call("container", "stop", "--timeout", "60", cid, capture=True)
-        except subprocess.CalledProcessError:
+        except (OSError, subprocess.SubprocessError):
             # --rm may already have reaped a reader that refused the backup.
-            require(
-                cid not in call("container", "ls", "--no-trunc", "-q", capture=True).splitlines()
-            )
+            try:
+                require(
+                    cid
+                    not in call("container", "ls", "--no-trunc", "-q", capture=True).splitlines()
+                )
+            except (OSError, ValueError, subprocess.SubprocessError):
+                raise ReaderCleanup(completed) from None
 
 
 def handle(state, rev, task, args):
@@ -527,7 +540,10 @@ def handle(state, rev, task, args):
     images = {k: v["image"] for k, v in plan["services"].items()}
 
     def active(ready=False):
-        return compatible(running(project), rev, expected, images, ready=ready, watch=watch)
+        rows = running(project)
+        if task == "cut-status":
+            rows = [row for row in rows if row["name"] != "reader"]
+        return compatible(rows, rev, expected, images, ready=ready, watch=watch)
 
     current = active(task in ("check", "worker", "alerts", "backup"))
     if task in ("init", "init-db", "database", "upgrade", "start", "prepare-once"):
@@ -574,7 +590,7 @@ def handle(state, rev, task, args):
         if task == "alerts":
             require((state / "watch-enabled").exists())
         require(task not in current)
-        compose("up", "--no-deps", "-d", task)
+        compose("up", "--no-deps", "--wait", "--wait-timeout", "150", "-d", task)
         require(task in active(True))
     elif task == "test-alert":
         require(online and not args)
@@ -582,6 +598,11 @@ def handle(state, rev, task, args):
         run("alerts", "alerts", "--config", "/run/tribel/alerts.json", "--test")
     elif task == "check":
         require(not args)
+        for service in ["observe", "prepare", *OPTIONAL]:
+            if service in current:
+                compose(
+                    "exec", "-T", service, "python", "-m", "rj_studio_ai.tribel.started", service
+                )
         for service in ("web", "hooks"):
             compose("exec", "-T", service, "python", "-m", "rj_studio_ai.tribel", "probe", service)
     elif task == "prepare-once":
@@ -597,6 +618,9 @@ def handle(state, rev, task, args):
     elif task in ("backup-once", "record-drill"):
         require(online)
         run("capture", "backup" if task == "backup-once" else task, *args)
+    elif task == "cut-status":
+        require(current == {"postgres"})
+        run("operate", task, *args)
     elif task in ("import", "cut-request", "cut-apply"):
         require(current == {"postgres"})
         with reader(state, compose):
@@ -657,7 +681,17 @@ def main(checksum, path, task, *args):
 if __name__ == "__main__":
     try:
         main(*sys.argv[1:])
+    except ReaderCleanup as error:
+        state = "Comando concluído." if error.completed else "Resultado incerto."
+        sys.exit(
+            state
+            + " Parada do leitor não confirmada. Mantenha a barreira e confira status e cut-status."
+        )
     except Exception as exc:
+        if len(sys.argv) > 3 and sys.argv[3] == "cut-apply":
+            sys.exit(
+                "Resultado incerto. Mantenha a barreira e consulte cut-status antes de repetir."
+            )
         sys.exit(
             "Operação V7 recusada (" + type(exc).__name__ + "). Confira pacote, tarefa e estado."
         )

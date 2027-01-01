@@ -768,11 +768,19 @@ def test_workstation_can_approve_only_the_private_preview_requested(source, tmp_
         assert not signed.exists()
         assert local(*sign, "--form", ok) == dict(saved=True)
         assert read(signed)["evidence"] == decision["evidence"]
+        receipt = (*shared, "cut-status", "--decision", signed)
+        assert remote(*receipt) == dict(applied=False, operation="preview", latest=False)
         assert remote(*shared, "cut-apply", *origin, "--decision", signed) == dict(
             operation="preview", state="trial", traffic=False
         )
+        assert remote(*receipt) == dict(applied=True, operation="preview", latest=True)
         with pytest.raises(ValueError):
             remote(*shared, "cut-apply", *origin, "--decision", signed)
+        assert remote(*receipt) == dict(applied=True, operation="preview", latest=True)
+        fake = tmp_path / "fake"
+        command.export(fake, read(signed) | {"evidence": "1" * 64})
+        with pytest.raises(BadSignatureError):
+            remote(*shared, "cut-status", "--decision", fake)
         assert remote(*shared, "thaw")["companies"] == 1
         with store.control() as db:
             assert not db.execute("SELECT 1 FROM channels").fetchone()

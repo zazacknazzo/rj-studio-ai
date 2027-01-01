@@ -50,6 +50,12 @@ Não guardar segredos em parâmetros ou no arquivo de ambiente do Compose.
    certificados. Conferir antes a autorização de rede e as configurações.
 5. `status` mostra serviços, estado e imagem. `check` exige a composição
    essencial em execução, confere a revisão efetiva e testa os dois sockets.
+   Verifica também o sinal de inicialização de preparo, observação e dos
+   serviços opcionais em execução. Para os serviços opcionais, a partida
+   aguarda o sinal do processo atual. Em erro ou demora, consultar primeiro
+   `status`. A falha da espera não garante que o serviço tenha parado.
+   O sinal local não comprova entrega de e-mail, comunicação com a autoridade
+   ou sucesso da cópia. Conferir os comprovantes correspondentes.
    Conferir também os endereços HTTPS, login, grade e relatório. O resultado
    não autoriza nenhuma conversa nova.
 
@@ -130,6 +136,12 @@ restaurada não observa alterações posteriores na original.
    autorizada permite `thaw` e então `start` em ambiente privado. Conferir
    a Agenda e os históricos. O canal permanece sem permissão de envio.
    Usar relatórios e arquivos de decisão novos para qualquer novo pedido.
+   Em caso de resultado incerto ou falha ao parar o leitor, manter a barreira
+   e usar `status` e `cut-status --decision /transfer/signed.json`. Essa
+   consulta valida a assinatura e confere o registro da operação somente no
+   banco do destino. `applied` indica confirmação dessa decisão e `latest`
+   indica se ela é a decisão mais recente. Não repetir uma decisão gravada.
+   Não retirar a barreira enquanto houver processo auxiliar ativo.
 5. Qualquer dúvida sobre a origem, intervalo sem captura, consumo ou
    tráfego exige nova conciliação antes de prosseguir. Se a operação
    for interrompida, conferir a parada do leitor e do importador, o

@@ -1069,3 +1069,16 @@ parecer. Sem ativação de serviços no piloto.
   o tratamento de parada incompleta do leitor. Pendentes prova final da
   origem, início de opcionais e nova medição da sobreposição em carga.
   Não usar a prévia como autorização de corte.
+
+## CP31b · Distinguir inicialização, decisão gravada e término
+
+- Revisão 15. A consulta `cut-status` verifica o comando assinado gravado,
+  inclusive depois de uma repetição recusada. A parada incerta do leitor
+  recebe indicação separada. Na partida, o gerenciador aguarda o sinal da
+  execução atual. A existência de um arquivo antigo não é suficiente.
+- Passaram 38 testes de operação, observação e avisos, o teste da estação
+  com assinatura e conferência da prévia e oito controles do host. Duas
+  composições validadas sem execução no Mac. A implantação requer conferência
+  externa independente dos serviços.
+- Próximo comando `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.
+  Continuar prova de origem e carga. A versão operacional permanece intacta.

@@ -74,6 +74,8 @@ for plan in ('local','internet'):
     for name,service in services.items():
         assert (name=='edge')==bool(service.get('ports'))
         assert set(service['cap_drop'])=={'ALL'}
+        if name in ('prepare','observe','worker','backup','alerts'):
+            assert service['healthcheck']['test']==['CMD','python','-m','rj_studio_ai.tribel.started',name]
         if name=='postgres':
             continue
         if name=='reader':
@@ -120,6 +122,8 @@ refuse manage test-alert
 refuse compose run --no-deps --rm -T setup schema
 manage start
 manage check
+refuse compose exec -T observe python -m rj_studio_ai.tribel.started prepare
+refuse compose exec -T prepare python -m rj_studio_ai.tribel.started worker
 [[ $(compose --profile '*' ps --status running --services | sort | xargs) == "edge hooks observe postgres prepare web" ]]
 refuse manage freeze
 sudo test ! -e "$STATE/home/FREEZE"

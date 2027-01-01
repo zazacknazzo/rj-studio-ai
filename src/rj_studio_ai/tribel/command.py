@@ -310,7 +310,8 @@ def execute(args):
                     once=args.once,
                 )
         if task == "prepare":
-            with runtime.shutdown_event() as stop:
+            runtime.check_database(store)
+            with runtime.shutdown_event() as stop, runtime.started.service("prepare"):
                 return runtime.prepare(store, stop, once=args.once)
         if task == "worker":
             return runtime.work(

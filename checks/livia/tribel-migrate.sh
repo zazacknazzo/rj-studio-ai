@@ -132,8 +132,12 @@ stage=review
   --request "$station/request.json" --evidence "$station/report.json" --form "$station/check.json" \
   --out "$station/signed.json"
 give signed.json signed.json
+manage cut-status --decision /transfer/signed.json | grep -F '"applied": false'
 manage cut-apply --decision /transfer/signed.json | grep -F '"traffic": false'
 refuse manage cut-apply --decision /transfer/signed.json
+sudo mv "$STATE/origin" "$STATE/withheld"
+manage cut-status --decision /transfer/signed.json | grep -F '"applied": true, "latest": true'
+sudo mv "$STATE/withheld" "$STATE/origin"
 sudo test ! -e "$STATE/source-socket/.s.PGSQL.5432"
 sudo test -e "$STATE/origin/access/FREEZE"
 sudo diff -qr "$input/source-data" "$STATE/source-data" >/dev/null

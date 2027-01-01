@@ -11,7 +11,7 @@ from . import activation, legacy_source, maintenance, migration, recovery, runti
 from .archive_data import check
 from .storage import private
 
-COLD = {"pin", "import", "cut-request", "cut-apply"}
+COLD = {"pin", "import", "cut-request", "cut-apply", "cut-status"}
 GRANTS = {"grant-request", "pending", "stage-effect", "apply-effect"}
 
 
@@ -30,6 +30,8 @@ class Order(Account):
 def options(subs, base):
     sub = subs.add_parser("pin", help="Fixar uma única chave pública de decisão de migração")
     sub.add_argument("--public", type=Path, required=True)
+    sub = subs.add_parser("cut-status", help="Conferir o recibo de uma decisão de migração")
+    sub.add_argument("--decision", type=Path, required=True)
     for name, help_text in (
         ("import", "Receber uma instalação conectada já congelada"),
         ("cut-request", "Exportar pedido de decisão sobre uma migração"),
@@ -68,6 +70,9 @@ def transfer(store, args):
 
     with maintenance.lease(store, exclusive=True):
         migration.frozen(store)
+        if args.task == "cut-status":
+            form = transition.Consent.model_validate_json(private(args.decision))
+            return transition.receipt(store, form)
         if args.task == "pin":
             transition.pin(store, private(args.public).decode("ascii"))
             return {"pinned": True}

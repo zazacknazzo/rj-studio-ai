@@ -22,7 +22,18 @@ from starlette.concurrency import run_in_threadpool
 
 from rj_studio_ai.livia_pg.identity import Form
 
-from . import activation, archive, authority, dispatch, http, ingress, observe, provision, scheduler
+from . import (
+    activation,
+    archive,
+    authority,
+    dispatch,
+    http,
+    ingress,
+    observe,
+    provision,
+    scheduler,
+    started,
+)
 from .archive_data import check
 from .settings import Settings
 from .storage import directory, private
@@ -226,6 +237,7 @@ def work(store, *, authority_file, api_file, workers):
         store.reuse(),
         activation.Run(store, target) as running,
         scheduler.Scheduler(dispatch.Dispatcher(running, api_key=key), workers=workers) as pool,
+        started.service("worker"),
     ):
         pool.loop(stop)
 
@@ -278,7 +290,7 @@ def single(folder):
 
 def snapshots(store, vault, spool, interval, stop):
     check(vault.external and 60 <= interval <= 600)
-    with single(spool):
+    with single(spool), started.service("backup"):
         _periodic_capture(store, vault, spool, interval, stop)
 
 

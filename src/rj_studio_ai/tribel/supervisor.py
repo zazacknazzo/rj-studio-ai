@@ -120,7 +120,12 @@ def run(store, stop, *, feed, web_sockets, hook_sockets, receiver=None, once=Fal
     if receiver is not None:
         outside(receiver, store.root, feed, web_sockets, hook_sockets)
     # Two different feed directories must not allow two observers for the same installation.
-    with runtime.single(store.root), runtime.single(feed), store.reuse():
+    with (
+        runtime.single(store.root),
+        runtime.single(feed),
+        store.reuse(),
+        runtime.started.service("observe"),
+    ):
         while not stop.is_set():
             start = time.monotonic()
             try:

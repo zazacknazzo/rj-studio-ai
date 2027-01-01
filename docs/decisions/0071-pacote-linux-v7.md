@@ -95,3 +95,22 @@ armazenamento privado e criptografado e respeitar a retenção da operação.
 A [prova Linux](../../checks/livia/tribel-migrate.sh) usa somente dados
 inventados. O teste também simula a estação no executor efêmero. A custódia
 dos aprovadores reais precisa ser separada do servidor.
+
+## Partida e término observáveis
+
+O processo do contêiner pode existir durante a leitura das credenciais.
+Aguardar com [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/)
+e uma [verificação de saúde](https://docs.docker.com/reference/compose-file/services/#healthcheck).
+Preparo, observador, executor, cópia e aviso mantêm uma
+[trava de processo](https://man7.org/linux/man-pages/man2/flock.2.html)
+em área temporária exclusiva do contêiner após carregar sua configuração.
+A saída libera a trava. O arquivo remanescente sozinho nunca passa.
+Conferir separadamente o desempenho e o último resultado de cada serviço.
+A verificação local não chama provedores nem provoca efeitos no cliente.
+
+Se o leitor temporário não parar depois de aplicada uma decisão, comunicar
+a falha de limpeza separadamente. Com o destino ainda congelado e somente o
+banco em operação, permitir consulta do comprovante pelo comando assinado.
+Comparar empresa, comando, operação e resumo da assinatura com a gravação
+da transação. Essa consulta independe do banco de origem, não repete a
+decisão e informa se já houve decisão posterior.

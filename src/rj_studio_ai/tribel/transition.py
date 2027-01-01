@@ -155,13 +155,41 @@ def request(store, origin, operation):
         return Request(**context, command=uuid4().hex, issued=seconds(db))
 
 
-def apply(store, origin, decision):
+def verify_decision(store, decision):
     check(type(decision) is Consent)
     form = decision.request
     pinned = private(store.root / "transition.pub").decode()
     check(pinned == form.operator and form.installation == store.instance)
     signature = bytes.fromhex(decision.signature)
     VerifyKey(bytes.fromhex(pinned)).verify(material(form, decision.evidence), signature)
+    return pinned, signature
+
+
+def receipt(store, decision):
+    """Check a signed command after an uncertain CLI result. Never repeat an operation."""
+    from .maintenance import inspect
+
+    _, signature = verify_decision(store, decision)
+    form = decision.request
+    with inspect(store, CONTROL) as db:
+        row = db.execute(
+            """SELECT tenant,state,proof, id=(SELECT max(id)
+                   FROM transition_events WHERE tenant=%s) AS latest
+                   FROM transition_events WHERE operation=%s""",
+            (form.tenant, form.command),
+        ).fetchone()
+        if row:
+            check(
+                row["tenant"] == form.tenant
+                and row["state"] == form.operation
+                and row["proof"] == hashlib.sha256(signature).hexdigest()
+            )
+        return dict(applied=bool(row), latest=bool(row and row["latest"]), operation=form.operation)
+
+
+def apply(store, origin, decision):
+    pinned, signature = verify_decision(store, decision)
+    form = decision.request
     with (
         provision.operator(store.root),
         legacy_source.open_source(origin) as snap,

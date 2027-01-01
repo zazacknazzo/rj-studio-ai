@@ -349,3 +349,39 @@ def test_timer_retries_only_unstarted_contention_and_never_repeats_uncertain_upl
     with store.control() as db:
         assert not db.execute("SELECT 1 FROM incidents WHERE resolved_at IS NULL").fetchone()
     assert not any(spool.iterdir())
+
+
+def test_service_initialization_is_bound_to_one_live_process(tmp_path, monkeypatch):
+    from rj_studio_ai.tribel import started
+
+    monkeypatch.setattr(started, "ROOT", tmp_path)
+    monkeypatch.setenv("TRIBEL_PACKAGED", "1")
+    with pytest.raises(FileNotFoundError):
+        started.initialized("worker")
+    for name in started.SERVICES:
+        with started.service(name):
+            assert started.initialized(name)
+            with pytest.raises(BlockingIOError), started.service(name):
+                pytest.fail("duplicate process")
+        assert not started.initialized(name)
+    (tmp_path / "tribel-started-extra").touch()
+    with pytest.raises(ValueError):
+        started.initialized("extra")
+    command = """import sys,time
+from pathlib import Path
+from rj_studio_ai.tribel import started
+started.ROOT=Path(sys.argv[1])
+with started.service('backup'):
+    print('ready',flush=True)
+    time.sleep(20)
+"""
+    with subprocess.Popen(
+        [sys.executable, "-c", command, str(tmp_path)], stdout=subprocess.PIPE, text=True
+    ) as child:
+        try:
+            assert child.stdout.readline() == "ready\n"
+            assert started.initialized("backup") and not started.initialized("worker")
+        finally:
+            child.kill()
+            child.wait(5)
+    assert not started.initialized("backup")

@@ -241,7 +241,7 @@ def run(config, feed, folder, stop, *, once=False, test=False):
     outside(folder, feed)
     outside(feed)
     options = Options.model_validate_json(private(config))
-    with runtime.single(folder):
+    with runtime.single(folder), runtime.started.service("alerts"):
         while not stop.is_set():
             result = cycle(options, feed, folder, int(time.time()), test=test)
             if test or once:

@@ -135,6 +135,49 @@ class Host(unittest.TestCase):
             with patch.object(tool, "private"), self.assertRaises(ValueError):
                 tool.vault(root)
 
+    def test_cleanup_failure_distinguishes_a_completed_command_and_an_unknown_result(self):
+        import socket
+
+        with (
+            tempfile.TemporaryDirectory(dir="/tmp") as tmp,
+            patch.object(tool, "private"),
+            patch.object(tool, "DB", tool.os.getuid()),
+        ):
+            state = Path(tmp)
+            for folder in ("home", "db", "source-data", "source-socket", "source-client"):
+                (state / folder).mkdir()
+            (state / "home" / "FREEZE").write_bytes(b"maintenance\n")
+            (state / "source-client" / ".s.PGSQL.5432").touch()
+            point = state / "source-socket" / ".s.PGSQL.5432"
+            cid = "f" * 64
+            for completed in (True, False):
+                with (
+                    socket.socket(socket.AF_UNIX) as sock,
+                    patch.object(
+                        tool,
+                        "call",
+                        side_effect=[
+                            "true",
+                            "",
+                            tool.subprocess.CalledProcessError(1, "stop"),
+                            cid,
+                        ],
+                    ),
+                ):
+
+                    def compose(*args, **kwargs):
+                        sock.bind(str(point))
+                        return cid
+
+                    with (
+                        self.assertRaises(tool.ReaderCleanup) as problem,
+                        tool.reader(state, compose),
+                    ):
+                        if not completed:
+                            raise ValueError
+                    self.assertEqual(problem.exception.completed, completed)
+                point.unlink()
+
     def test_reader_refuses_an_occupied_socket_and_always_stops_its_own_container(self):
         with (
             tempfile.TemporaryDirectory() as tmp,

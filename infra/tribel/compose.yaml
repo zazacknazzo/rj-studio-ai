@@ -76,6 +76,9 @@ services:
     volumes: [*edit, *owner]
   prepare:
     <<: *app
+    healthcheck:
+      <<: *socket
+      test: ["CMD","python","-m","rj_studio_ai.tribel.started","prepare"]
     restart: unless-stopped
     command: ["prepare"]
     volumes: [*edit, *owner]
@@ -156,6 +159,9 @@ services:
       - {<<: *rw, source: "${STATE:?}/caddy", target: /config}
   observe:
     <<: *app
+    healthcheck:
+      <<: *socket
+      test: ["CMD","python","-m","rj_studio_ai.tribel.started","observe"]
     restart: unless-stopped
     command: ["observe"]
     depends_on: *ready
@@ -167,6 +173,9 @@ services:
       - {<<: *ro, source: "${STATE:?}/notice", target: /var/lib/notice}
   alerts:
     <<: *locked
+    healthcheck:
+      <<: *socket
+      test: ["CMD","python","-m","rj_studio_ai.tribel.started","alerts"]
     image: tribel:${REVISION:?}
     pull_policy: never
     profiles: [notifications]
@@ -178,6 +187,9 @@ services:
       - {<<: *ro, source: "${STATE:?}/alerts.json", target: /run/tribel/alerts.json}
   worker:
     <<: *app
+    healthcheck:
+      <<: *socket
+      test: ["CMD","python","-m","rj_studio_ai.tribel.started","worker"]
     profiles: [messaging]
     command: ["worker"]
     stop_grace_period: 180s
@@ -192,6 +204,9 @@ services:
     volumes: [*home, *out, *remote]
   backup:
     <<: *app
+    healthcheck:
+      <<: *socket
+      test: ["CMD","python","-m","rj_studio_ai.tribel.started","backup"]
     profiles: [custody]
     command: ["backup","--interval","300"]
     stop_grace_period: 10m
