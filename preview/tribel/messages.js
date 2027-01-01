@@ -10,6 +10,8 @@ import {
   refresh,
   pill,
   avatar,
+  elapsed,
+  queueBanner,
   icon,
   inputSearch,
   select,
@@ -100,23 +102,25 @@ function line(x) {
         : (authors[x.actor] || "Equipe") + " · ";
   return `<a href="#conversas/${s(x.id)}" class="item thread-item">${face(x.name)}
     <span><strong>${s(x.name)}</strong><small dir="auto">${s(tag + (x.preview || ""))}</small></span>
-    <div>${badge(x.mode)}<small>${s(date(x.updated_at, true))}</small></div>${icon("right")}</a>`;
+    <div>${badge(x.mode)}<small>${s(x.wait_ms == null ? date(x.updated_at, true) : "Na fila · " + elapsed(x.wait_ms))}</small></div>${icon("right")}</a>`;
 }
 const failure = () => "Conexão interrompida. Atualize para conferir as novidades.";
 export async function messages(ctx, live, id) {
   if (id && /^[0-9a-f]{32}$/.test(id)) return detail(ctx, live, id);
-  const initial = id === "equipe" ? "human" : "all";
+  const initial = id === "equipe" ? "human" : id === "fila" ? "waiting" : "all";
   main.innerHTML =
     header("WhatsApp", "Conversas", cmd("refresh", "Atualizar", "repeat")) +
     `<div class="filters searchbar">${inputSearch("Nome ou telefone")}
-           ${select("mode", "Atendimento", { all: "Todos", ...modeNames }, initial)}</div>
-         <section class="panel index-list"><div class="section-title"><h2>Recentes</h2>
+           ${select("mode", "Atendimento", { all: "Todos", waiting: "Na fila", ...modeNames }, initial)}</div>
+         <div id="queue" hidden></div>
+         <section class="panel index-list"><div class="section-title"><h2 id="thread-title">Recentes</h2>
          <small data-status role="status"></small></div>
          <div id="threads" class="row-list"></div>
          <div id="next" class="actions"></div></section>`;
   const q = $(".search-field input"),
     mode = $("[name=mode]"),
     box = $("#threads"),
+    queue = $("#queue"),
     more = $("#next"),
     info = $("[data-status]");
   q.maxLength = 90;
@@ -138,6 +142,24 @@ export async function messages(ctx, live, id) {
         before: extend ? next : null,
       });
       if (!live() || v !== seq) return;
+      const waiting = mode.value === "waiting";
+      $("#thread-title").textContent = waiting ? "Maior espera primeiro" : "Recentes";
+      queue.innerHTML = queueBanner(
+        page.queue,
+        waiting ? "" : cmd("show-queue", "Ver fila", "right", "text-link"),
+      );
+      queue.hidden = !queue.children.length;
+      bind(
+        {
+          "show-queue": () => {
+            q.value = "";
+            mode.value = "waiting";
+            mode.focus();
+            filter({ target: mode });
+          },
+        },
+        queue,
+      );
       next = page.more;
       if (!extend) box.replaceChildren();
       const exist = new Set(
@@ -147,12 +169,16 @@ export async function messages(ctx, live, id) {
       box.insertAdjacentHTML("beforeend", fresh.map(line).join(""));
       if (!box.children.length)
         box.innerHTML = empty(
-          "Nenhuma conversa",
-          q.value || mode.value !== "all"
-            ? "Experimente outro filtro."
-            : "As novas mensagens recebidas aparecerão aqui.",
+          waiting && !q.value ? "Fila em dia" : "Nenhuma conversa",
+          waiting && !q.value
+            ? "Nenhuma mensagem aguardando atendimento."
+            : q.value || mode.value !== "all"
+              ? "Experimente outro filtro."
+              : "As novas mensagens recebidas aparecerão aqui.",
         );
-      more.innerHTML = next ? cmd("older", "Mostrar anteriores", "history") : "";
+      more.innerHTML = next
+        ? cmd("older", waiting ? "Mostrar mais" : "Mostrar anteriores", "history")
+        : "";
       bind({ older: () => load(true) }, more);
       setError(box.querySelectorAll("a").length + " na tela");
     } catch (err) {
@@ -167,6 +193,7 @@ export async function messages(ctx, live, id) {
     active = true;
     next = null;
     box.replaceChildren();
+    queue.hidden = true;
     more.replaceChildren();
     setError("Buscando…");
     timer = setTimeout(() => load(), e.target === mode ? 0 : 280);
@@ -183,6 +210,7 @@ export async function messages(ctx, live, id) {
         !dialog.open &&
         box.querySelectorAll("a").length <= 40 &&
         !box.contains(document.activeElement) &&
+        !queue.contains(document.activeElement) &&
         window.scrollY < 60
       )
         await load(false, true);

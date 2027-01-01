@@ -1,5 +1,6 @@
 import {
   main,
+  elapsed,
   header,
   link,
   stat,
@@ -37,7 +38,8 @@ function service(m) {
     </section>
     <section class="panel">
       <div class="section-title"><h2>Fila agora</h2>${link("conversas/equipe", "Ver equipe", "hand", "text-link")}</div>
-      ${rows({ "Com a equipe": m.human, "Revisões abertas": m.reviews, "Em espera": m.waiting, "Há mais de 1 minuto": m.late, "Envios incertos": m.uncertain, "Conflitos em aberto": m.conflicts, "Tentativas a conferir": m.unsettled })}
+      ${rows({ "Com a equipe": m.human, "Revisões abertas": m.reviews, "Conversas na fila": m.waiting_threads, "Mensagens na fila": m.waiting, "Maior espera": elapsed(m.oldest_ms), "Há mais de 1 minuto": m.late, "Envios incertos": m.uncertain, "Conflitos em aberto": m.conflicts, "Tentativas a conferir": m.unsettled })}
+      ${m.waiting ? link("conversas/fila", "Ver fila", "right", "text-link") : ""}
       <small>A mesma conversa pode pedir mais de uma conferência.</small>
     </section>`;
 }

@@ -126,6 +126,82 @@ def test_lost_wake_recovery_and_remote_pause_without_new_traffic(line):
             assert len(line.sent) == 1
 
 
+def test_backlog_counts_contacts_and_paginates_oldest_first_under_ties(line):
+    with operating(line) as (key, user, admin, lab, run):
+        web = line.web
+        call = web.request
+        _, other = line.setup(2)
+        email = "agenda@solar.test"
+        call("team", user, dict(email=email, role="agenda"))
+        desk = web.enter(web.login(email), key)
+        form = dict(mode="waiting", limit=1)
+        call("inbox/search", desk, form, 403)
+        call("reports", desk, status=403)
+        line.emit(key, text="Primeira mensagem privada")
+        line.emit(key, text="Complemento")
+        line.emit(key, peer="+15550003002")
+        with line.store.company(key, write=True) as db:
+            db.execute("""UPDATE whatsapp_entries SET seen_at=now()-interval '12 seconds'
+                  WHERE state='queued'""")
+        second = call("inbox/search", user, form)["queue"]
+        assert second["waiting"] == 3 and second["waiting_threads"] == 2 and not second["pressure"]
+        line.emit(key, peer="+15550003003")
+        expected = sorted(x["id"] for x in call("inbox", user) if "3003" not in x["name"])
+        third = call("inbox/search", user, dict(mode="waiting", term="3003"))
+        assert len(third["items"]) == 1
+        expected.append(third["items"][0]["id"])
+        assert len(expected) == 3
+        more = None
+        for i, item in enumerate(expected):
+            page = call("inbox/search", user, form | dict(before=more))
+            assert [row["id"] for row in page["items"]] == [item]
+            if i < 2:
+                assert page["items"][0]["wait_ms"] == page["queue"]["oldest_ms"] >= 12000
+            more = page["more"]
+            assert bool(more) == (i < 2)
+            foreign = call("inbox/search", other, form | dict(before=more))
+            assert not foreign["items"] and foreign["queue"] == dict(
+                waiting=0, waiting_threads=0, late=0, oldest_ms=None, pressure=False
+            )
+        assert page["queue"]["waiting"] == 4 and page["queue"]["waiting_threads"] == 3
+        assert page["queue"]["pressure"] and not page["queue"]["late"]
+        assert observe.scan_business(line.store, key)
+
+        def incidents():
+            panel = call("tribel", admin)
+            assert "Primeira mensagem privada" not in str(panel) and "+15550003001" not in str(
+                panel
+            )
+            return {
+                i["code"]: i["level"]
+                for i in panel["incidents"]
+                if i["code"].startswith("queue.") and not i["resolved_at"]
+            }
+
+        assert incidents() == {"queue.pressure": "warning"}
+        with line.store.company(key, write=True) as db:
+            db.execute("""UPDATE whatsapp_entries SET seen_at=now()-interval '61 seconds'
+                  WHERE state='queued'""")
+        assert observe.scan_business(line.store, key)
+        assert incidents() == {"queue.delayed": "critical"}
+        switch(line, user, "pause")
+        with line.store.control() as db:
+            db.execute(
+                "UPDATE statistics SET observed_at=now()+interval '1 hour' WHERE tenant=%s", (key,)
+            )
+        assert observe.scan_business(line.store, key)
+        assert incidents() == {"queue.delayed": "critical"}
+        with line.store.control() as db:
+            db.execute(
+                "UPDATE statistics SET observed_at=now()-interval '1 hour' WHERE tenant=%s", (key,)
+            )
+        assert observe.scan_business(line.store, key)
+        assert not incidents()
+        assert not call("inbox/search", user, form)["items"]
+        assert call("reports", user)["service"]["oldest_ms"] is None
+        assert not line.sent
+
+
 def test_private_aggregates_separate_receipts_from_acceptance_and_mark_latency(line):
     with operating(line) as (key, user, admin, lab, run):
         model = Model()

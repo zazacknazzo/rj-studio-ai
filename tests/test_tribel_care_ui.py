@@ -248,6 +248,85 @@ def test_workspace_contact_to_human_review_and_stop(line, engine, width):
             assert len(line.sent) == 1 and not model.seen
 
 
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
+@pytest.mark.skipif(os.getenv("LIVIA_WORKER_TEST") != "1", reason="local worker")
+def test_whatsapp_queue_reaches_the_oldest_waiting_conversation_without_taking_over(
+    line, engine, width
+):
+    from tribel_lab import operating, switch
+
+    with operating(line) as (key, user, _, lab, run):
+        mail = "equipe@primavera.test"
+        line.web.request("team", user, dict(email=mail, role="manager"))
+        for i, text in enumerate(
+            [
+                "Oi! Tem horário no sábado?",
+                "Pode ser de manhã?",
+                "Vocês abrem na segunda?",
+                "Quero marcar um corte.",
+            ]
+        ):
+            line.emit(key, text=text, peer=f"+1555000300{max(1, i)}")
+        with line.store.company(key, write=True) as db:
+            db.execute("""UPDATE whatsapp_entries e SET seen_at=seen_at-
+                          CASE right(t.peer,1) WHEN '1' THEN interval '36 seconds'
+                              WHEN '2' THEN interval '19 seconds' ELSE interval '6 seconds' END
+                          FROM whatsapp_threads t WHERE e.thread=t.id AND e.state='queued'""")
+        with browser(line.store, engine, width, web=line.web) as b:
+            p = enter(b, mail)
+            p.locator('a[href="#conversas/fila"]').click()
+            b.expect(p.locator("#thread-title")).to_have_text("Maior espera primeiro")
+            b.expect(p.locator("[name=mode]")).to_have_value("waiting")
+            b.expect(p.locator("#queue")).to_contain_text("3 conversas na fila")
+            b.expect(p.locator("#queue")).to_contain_text("4 mensagens")
+            rows = p.locator("#threads .thread-item")
+            b.expect(rows).to_have_count(3)
+            b.expect(rows.first).to_contain_text("Pode ser de manhã?")
+            b.expect(rows.nth(2)).to_contain_text("Quero marcar um corte.")
+            b.capture("waiting")
+            p.locator("[name=mode]").select_option("all")
+            p.locator('[data-command="show-queue"]').click()
+            b.expect(p.locator("[name=mode]")).to_have_value("waiting")
+            p.locator(".search-field input").fill("3002")
+            b.expect(rows).to_have_count(1)
+            b.expect(rows.first).to_contain_text("na segunda?")
+            b.navigate("relatorios")
+            p.locator('a[href="#conversas/fila"]').click()
+            b.expect(rows).to_have_count(3)
+            switch(line, user, "pause")
+            p.locator('[data-command="refresh"]').click()
+            p.get_by_text("Fila em dia").wait_for()
+            b.expect(p.locator("#queue")).to_be_hidden()
+            assert not line.sent
+
+
+@pytest.mark.skipif(os.getenv("LIVIA_WORKER_TEST") != "1", reason="local worker")
+def test_admin_queue_is_an_aggregate_without_a_transcript_link(line):
+    from tribel_lab import operating
+
+    from rj_studio_ai.tribel import observe
+
+    with operating(line) as (key, user, admin, lab, run):
+        for peer in ("+15550003001", "+15550003002", "+15550003003"):
+            line.emit(key, text="Anotação da cliente", peer=peer)
+        with line.store.company(key, write=True) as db:
+            db.execute("""UPDATE whatsapp_entries SET seen_at=now()-interval '11 seconds'
+                          WHERE state='queued'""")
+        assert observe.scan_business(line.store, key)
+        with browser(line.store, "webkit", 390, web=line.web) as b:
+            p = b.resume_admin(admin)
+            b.navigate("empresas")
+            p.locator("#businesses .firm").click()
+            b.expect(p.locator("main")).to_contain_text("Conversas na fila")
+            b.expect(p.locator("main")).to_contain_text("Maior espera")
+            b.expect(p.locator("main")).not_to_contain_text("Anotação da cliente")
+            b.expect(p.locator("main")).not_to_contain_text("+15550003001")
+            assert not p.locator('a[href^="#conversas"]').count()
+            p.locator('main a[href^="#incidentes/"]').click()
+            b.expect(p.locator("#alerts")).to_contain_text("Conversas acumulando na fila")
+            b.capture("pressure")
+
+
 def test_stopped_contact_shows_cancelled_not_completed_followup(line):
     key, user = line.setup()
     web = line.web

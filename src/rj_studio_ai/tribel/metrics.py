@@ -3,9 +3,22 @@
 from psycopg.rows import dict_row
 
 
+def backlog(db):
+    """Only pending inbound messages. Time begins at the local receipt, including across months."""
+    with db.cursor(row_factory=dict_row) as cur:
+        return cur.execute("""SELECT count(*) AS waiting,
+            count(DISTINCT thread) AS waiting_threads,
+            count(*) FILTER (WHERE seen_at<now()-interval '1 minute') AS late,
+            CASE WHEN count(*)>0 THEN greatest(0,
+                floor(extract(epoch FROM now()-min(seen_at))*1000)::bigint) END AS oldest_ms,
+            count(DISTINCT thread)>=3 AND min(seen_at)<=now()-interval '8 seconds' AS pressure
+            FROM whatsapp_entries WHERE state='queued'""").fetchone()
+
+
 def service(db):
     with db.cursor(row_factory=dict_row) as cur:
-        return cur.execute("""WITH period AS (
+        return (
+            cur.execute("""WITH period AS (
             SELECT date_trunc('month',now() AT TIME ZONE zone) AT TIME ZONE zone AS since
             FROM agenda_control
           ), recent AS MATERIALIZED (
@@ -31,10 +44,9 @@ def service(db):
             (SELECT count(*) FROM whatsapp_attempts WHERE settled_at IS NULL
                 AND (evidence='unknown' OR at<now()-interval '2 minutes')) AS unsettled,
             (SELECT count(*) FROM whatsapp_jobs WHERE state='unknown') AS uncertain,
-            (SELECT count(*) FROM whatsapp_entries WHERE state='queued') AS waiting,
-            (SELECT count(*) FROM whatsapp_entries WHERE state='queued'
-                AND seen_at<now()-interval '1 minute') AS late,
             count(ms) AS sample,
             count(ms) FILTER(WHERE ms<8000) AS under_eight_seconds,
             percentile_disc(0.50) WITHIN GROUP (ORDER BY ms) AS median_ms,
             percentile_disc(0.95) WITHIN GROUP (ORDER BY ms) AS p95_ms FROM latency""").fetchone()
+            | backlog(db)
+        )

@@ -85,6 +85,20 @@ def browser(store, engine="chromium", width=1366, *, web=None, height=None, work
                 page.locator("#code").fill(web.codes[email])
                 page.locator("#auth button[type=submit]").click()
 
+            def resume_admin(token):
+                # Use the administrator's already verified local session. This
+                # fixture must not request another OTP during its cooldown.
+                page.goto(origin)
+                page.evaluate(
+                    """token=>sessionStorage.setItem('tribel.tab.v7',JSON.stringify({
+                       token,scope:"tribel",expires:new Date(Date.now()+600000).toISOString()
+                     }))""",
+                    token,
+                )
+                page.reload()
+                page.locator("#risks").wait_for()
+                return page
+
             def navigate(route):
                 selector = f'a[href="#{route}"]'
                 if width <= 759 and not page.locator(".mobile-nav " + selector).count():
@@ -115,6 +129,7 @@ def browser(store, engine="chromium", width=1366, *, web=None, height=None, work
                     web=web,
                     origin=origin,
                     enter=enter,
+                    resume_admin=resume_admin,
                     capture=capture,
                     errors=errors,
                     expect=pw.expect,

@@ -69,6 +69,31 @@ export function icon(name) {
 export const mark = `<svg class="livia-sign" viewBox="0 0 60 54" aria-hidden="true"><path d="M5 42C31 34 55 1 39 1 24 1 9 40 22 50 32 58 49 44 55 29 44 45 33 51 27 47 17 40 29 4 39 4 49 4 29 32 4 40Z"/><circle cx="53" cy="19" r="3.6"/></svg>`;
 export const brand = `<span class="tribel-brand"><svg viewBox="0 0 25 29" aria-hidden="true"><path d="M0 9A9 9 0 019 0h16a9 9 0 01-9 9zm12 3h10v7a10 10 0 01-10 10zM0 12h9v8a9 9 0 01-9-8z"/></svg>Tribel</span>`;
 export const uid = () => crypto.randomUUID().replaceAll("-", "");
+export function elapsed(ms) {
+  if (ms == null || !Number.isFinite(ms)) return "—";
+  const n = Math.max(0, Math.floor(ms / 1000));
+  if (n < 1) return "< 1 s";
+  if (n < 60) return n + " s";
+  const m = Math.floor(n / 60),
+    h = Math.floor(m / 60);
+  if (h) return h + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
+  return m + " min" + (n % 60 ? " " + (n % 60) + " s" : "");
+}
+
+export function queueBanner(q, button = "") {
+  if (!q?.waiting_threads) return "";
+  const title =
+    q.waiting_threads === 1
+      ? "1 conversa na fila"
+      : q.waiting_threads.toLocaleString("pt-BR") + " conversas na fila";
+  const detail = q.waiting === 1 ? "1 mensagem" : q.waiting.toLocaleString("pt-BR") + " mensagens";
+  const flag = q.late ? "late" : q.pressure ? "busy" : "";
+  return `<div class="queue-strip ${flag}">
+     <span aria-hidden="true">${icon(flag ? "alert" : "history")}</span>
+     <div><strong>${safe(title)}</strong><small>${safe(detail)} · Maior espera de ${safe(elapsed(q.oldest_ms))}</small></div>
+     ${button}
+    </div>`;
+}
 export const money = (value, scale = 100) =>
   value === null || value === undefined
     ? "—"

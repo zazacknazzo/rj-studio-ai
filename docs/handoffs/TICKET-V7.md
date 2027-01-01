@@ -1174,3 +1174,25 @@ de reaplicação. Sem migração real. Próximo comando para repetir
 `python -m pytest -q checks/livia/migration_v7.py -k 'older_decision or workstation'`
 no ambiente isolado. Reexecutar o pacote Linux após incorporar as mudanças
 da fila em desenvolvimento. Repetir a revisão sobre a edição final.
+
+## CP33 · Mostrar conversas esperando e antecipar acúmulo de fila
+
+Visão geral, relatório e Conversas separam mensagens e conversas aguardando.
+O filtro abre a primeira entrada ainda pendente de cada contato em ordem
+crescente de recebimento. O aviso inicial de três conversas e oito segundos
+de espera cede lugar ao incidente crítico de um minuto. O painel central
+mostra apenas os agregados da coleta. Uma leitura antiga não encerra um
+incidente novo. Sem mudança de conversa, permissões ou velocidade do canal.
+
+Passaram os testes de fila, paginação com empate, empresa distinta, acesso
+Somente Agenda, resolução, consulta anterior, visualização em Chromium e
+WebKit e navegação da administração sem acesso a conversas. O primeiro
+teste do painel pediu outro código durante a espera obrigatória. O cenário
+corrigido reaproveita a sessão já verificada do laboratório e passou junto
+com a conferência de custos. Ver 0066 para os três ensaios de cem empresas
+e a rodada mista de 123 respostas. No último, aviso confirmado enquanto
+havia 20 conversas em fila. A lentidão concentrada continua relevante.
+
+Próximo comando `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.
+Prosseguir com comparação de concorrência entre empresas e atualização de
+uma edição anterior em PostgreSQL descartável. Não aplicar no piloto.

@@ -18,6 +18,7 @@ import {
   state,
   safe as s,
   mark,
+  queueBanner,
   field,
   area,
   select,
@@ -138,6 +139,7 @@ export async function overview(ctx, live) {
        <div class="hero-art" aria-hidden="true">${mark}</div>
        <div class="hero-info"><span class="eyebrow">${s(ctx.segment)}</span><h1>${title}</h1><p>${s(next ? b.guidance : suggestion(ctx))}</p>${link(to, primaryAction, "arrow", "primary")}</div>
        </section>
+       ${has(ctx, "inbox") ? queueBanner(rep?.service, link("conversas/fila", "Ver fila", "right", "text-link")) : ""}
        ${next ? "" : volume(rep)}
        <div class="split">
         ${

@@ -74,7 +74,7 @@ def scan_business(store, key):
             signal(db, "database.unavailable", tenant=key)
         return False
     with store.control() as db:
-        db.execute(
+        updated = db.execute(
             """INSERT INTO statistics AS s(tenant,observed_at,month,contacts,conversations,
                    visits,opportunities,conversions,requests,open_tasks,storage_bytes,service)
           VALUES (%(id)s,%(observed_at)s,%(month)s,%(contacts)s,%(conversations)s,%(visits)s,
@@ -87,6 +87,9 @@ def scan_business(store, key):
             WHERE s.observed_at<=excluded.observed_at""",
             data | {"id": key},
         )
+        # A slower, older scan cannot close a more recent queue incident.
+        if not updated.rowcount:
+            return True
         signal(db, "database.unavailable", issue=False, tenant=key)
         if clear_before:
             # Recovery can crash after both ledgers agree and before the
@@ -104,6 +107,13 @@ def scan_business(store, key):
             ("queue.delayed", service["late"] > 0),
         ):
             signal(db, code, tenant=key, issue=issue)
+        signal(
+            db,
+            "queue.pressure",
+            tenant=key,
+            level="warning",
+            issue=service["pressure"] and not service["late"],
+        )
         signal(
             db,
             "service.slow",

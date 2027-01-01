@@ -6,6 +6,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException, Path, Request
+from psycopg import sql
 from psycopg.rows import dict_row
 from pydantic import Field
 
@@ -14,7 +15,7 @@ from rj_studio_ai.livia_pg.identity import Form, Key
 from rj_studio_ai.providers.waha import is_waha_opt_out
 from rj_studio_ai.providers.ycloud import UnsupportedInbound
 
-from . import heritage
+from . import heritage, metrics
 from .contracts import Revision, stale, text
 from .desk import open_view
 
@@ -445,7 +446,7 @@ class Cursor(Form):
 
 class Search(Form):
     term: text(90, 0) = ""
-    mode: Literal["all", "auto", "human", "stopped"] = "all"
+    mode: Literal["all", "auto", "human", "stopped", "waiting"] = "all"
     before: Cursor | None = None
     limit: int = Field(ge=1, le=100, default=40)
 
@@ -458,24 +459,37 @@ def search(db, form):
         if form.before
         else None
     )
-    with db.cursor(row_factory=dict_row) as cur:
-        rows = cur.execute(
-            """SELECT t.id,t.mode,t.reason,t.revision,t.updated_at,
-             (extract(epoch FROM t.updated_at)*1000000)::bigint AS micros,
+    waiting = form.mode == "waiting"
+    query = sql.SQL("""WITH q AS (
+                 SELECT thread,min(seen_at) AS oldest FROM whatsapp_entries
+                 WHERE state='queued' GROUP BY thread
+             ) SELECT t.id,t.mode,t.reason,t.revision,t.updated_at,
+             (extract(epoch FROM {point})*1000000)::bigint AS micros,
+             CASE WHEN q.oldest IS NOT NULL THEN greatest(0,
+                 floor(extract(epoch FROM now()-q.oldest)*1000)::bigint) END AS wait_ms,
              coalesce(nullif(a.body->>'name',''),nullif(p.name,''),t.peer) AS name,
              coalesce(a.id,p.id) AS customer,e.preview,e.actor,e.state
              FROM whatsapp_threads t LEFT JOIN crm_contacts p ON p.conversation=t.id
+             LEFT JOIN q ON q.thread=t.id
              LEFT JOIN agenda_records a ON a.kind='customers' AND a.body->>'conversation'=t.id
              LEFT JOIN LATERAL (SELECT left(body,150) AS preview, actor,state
                  FROM whatsapp_entries WHERE thread=t.id ORDER BY id DESC LIMIT 1) e ON true
-             WHERE (%s='all' OR t.mode=%s)
-             AND (%s::timestamptz IS NULL OR (t.updated_at,t.id)<(%s::timestamptz,%s))
+             WHERE (%s='all' OR t.mode=%s OR (%s AND q.oldest IS NOT NULL))
+             AND (%s::timestamptz IS NULL OR ({point},t.id){compare}(%s::timestamptz,%s))
              AND (%s='' OR position(lower(%s) IN
                     lower(concat_ws(' ',a.body->>'name',p.name,t.peer)))>0)
-             ORDER BY t.updated_at DESC,t.id DESC LIMIT %s""",
+             ORDER BY {point} {order},t.id {order} LIMIT %s""").format(
+        point=sql.SQL("q.oldest" if waiting else "t.updated_at"),
+        compare=sql.SQL(">" if waiting else "<"),
+        order=sql.SQL("ASC" if waiting else "DESC"),
+    )
+    with db.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(
+            query,
             (
                 form.mode,
                 form.mode,
+                waiting,
                 cut,
                 cut,
                 form.before.id if form.before else "",
@@ -488,7 +502,7 @@ def search(db, form):
     more = dict(at=items[-1]["micros"], id=items[-1]["id"]) if len(rows) > form.limit else None
     for row in items:
         del row["micros"]
-    return dict(items=items, more=more)
+    return dict(items=items, more=more, queue=metrics.backlog(db))
 
 
 def activity(c, identity, reason):

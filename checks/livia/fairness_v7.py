@@ -84,6 +84,7 @@ def challenge(line, seats, run, service):
             )
 
     accepted = Counter()
+    early = None
     engine = dispatch.Dispatcher(run, fixture=httpx.MockTransport(predict_once))
     with scheduler.Scheduler(engine, 8) as pool, ThreadPoolExecutor(1) as client:
         task = client.submit(add_others)
@@ -94,6 +95,28 @@ def challenge(line, seats, run, service):
                 assert action in ("accepted", "idle"), (action, sum(accepted.values()))
                 if action == "accepted":
                     accepted[key] += 1
+            if accepted[hot] >= 4 and early is None:
+                assert observe.scan_business(line.store, hot)
+                with line.store.control(snapshot=True) as db:
+                    q = db.execute(
+                        "SELECT service FROM statistics WHERE tenant=%s", (hot,)
+                    ).fetchone()["service"]
+                    early = dict(
+                        threads=q["waiting_threads"],
+                        oldest_ms=q["oldest_ms"],
+                        accepted=q["sample"],
+                        late=q["late"],
+                        warned=bool(
+                            db.execute(
+                                "SELECT 1 FROM incidents WHERE tenant=%s AND code='queue.pressure' "
+                                "AND level='warning' AND resolved_at IS NULL",
+                                (hot,),
+                            ).fetchone()
+                        ),
+                    )
+                    assert early["warned"] == bool(q["pressure"] and not early["late"])
+                    if os.getenv("TRIBEL_LAB_MODEL_MS") == "1500":
+                        assert early["warned"] and early["accepted"] < 20 and not early["late"]
             assert time.monotonic() - start < 180
             if sum(accepted.values()) < burst + clients:
                 pool.wait()
@@ -121,6 +144,7 @@ def challenge(line, seats, run, service):
         before_last=sum(n < burst for n in completed),
         first_other_at_hot=completed[0],
         last_other_at_hot=completed[-1],
+        early=early,
         elapsed_seconds=round(time.monotonic() - start, 3),
     )
     normal = []
@@ -152,6 +176,11 @@ def challenge(line, seats, run, service):
         ).fetchone()
         assert bool(warning) == (result["hot"]["p95"] >= 8000)
         result["warning"] = bool(warning)
+        assert not db.execute(
+            "SELECT 1 FROM incidents WHERE tenant=%s AND code LIKE 'queue.%%' "
+            "AND resolved_at IS NULL",
+            (hot,),
+        ).fetchone()
     return result
 
 

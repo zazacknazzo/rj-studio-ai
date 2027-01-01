@@ -167,16 +167,7 @@ def test_admin_separates_unsettled_from_accounted_usage(web):
         assert costs.settle(db, pending, None, 380) is None
     assert not observe.monitor(web.store)
     with browser(web.store, "webkit", 390, web=web) as b:
-        p = b.page
-        p.goto(b.origin)
-        p.evaluate(
-            """token=>sessionStorage.setItem('tribel.tab.v7',JSON.stringify({
-                   token,scope:"tribel",expires:new Date(Date.now()+600000).toISOString()
-                 }))""",
-            admin,
-        )
-        p.reload()
-        p.locator("#risks").wait_for()
+        p = b.resume_admin(admin)
         b.navigate("consumo")
         b.expect(p.locator("#totals")).to_contain_text("0,00618")
         b.expect(p.locator("#totals")).to_contain_text("0,00018")

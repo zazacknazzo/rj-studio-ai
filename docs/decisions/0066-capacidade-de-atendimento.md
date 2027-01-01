@@ -219,3 +219,36 @@ Na primeira repetição com 100 empresas, uma entrada por empresa a cada
 P95 de fila de 2,37 s e P95 de aceite de 5,54 s. P95 medido desde a
 chegada programada de 5,66 s. A preparação dividiu a máquina com parte
 dos testes da migração. Nenhuma medição envolve a VPS do cliente.
+
+Repetimos também as duas condições de estresse com oito vagas. As três
+rodadas utilizaram oito clientes enviando requisições e cem empresas.
+Para cada empresa conferimos a repetição da reserva, o reenvio do evento,
+os dois pedidos de IA e o envio único ao destinatário esperado.
+
+| Entrada e atraso em cada pedido de IA | Interseção efetiva | Consultas completas | Pico amostrado na interseção | P95 da fila | P95 do aceite | P95 desde o instante planejado |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A cada 500 ms, atraso de 1.500 ms | 1,27 s | 31 | 42 | 2,37 s | 5,54 s | 5,66 s |
+| Juntas, sem atraso injetado | 2,02 s | 35 | 59 | 7,26 s | 7,76 s | 12,95 s |
+| A cada 100 ms, atraso de 1.500 ms | 2,95 s | 78 | 45 | 29,97 s | 33,25 s | 33,32 s |
+
+A segunda rodada admitiu 18,77 entradas por segundo e a terceira 10.
+Uma rodada isolada abaixo de oito segundos na rajada sem atraso não
+elimina a variação já medida. O ensaio mais representativo da sobrecarga
+inclui o tempo de inferência. Os processos e o agendamento são locais.
+
+### Acompanhar a fila por empresa
+
+Na repetição com o registro de ordem do provedor fictício, a última das
+outras 99 empresas foi atendida quando a primeira tinha 16 respostas
+de 24. As 99 tiveram P95 de 5,55 s, máximo de 6,01 s. A primeira teve
+mediana de 40,75 s e P95 de 75,53 s. Medimos o estado após quatro aceites
+e encontramos 20 conversas aguardando. A mensagem mais antiga aguardava
+14,73 s. O aviso antecipado estava aberto, foi encerrado após o processamento
+e o indicador mensal de lentidão permaneceu. Esse ponto foi coletado pelo
+teste e não corresponde a uma promessa de intervalo de aviso do monitor.
+
+Contar uma conversa para várias mensagens do mesmo contato. Ordenar pela
+primeira entrada ainda em fila. Essa consulta não muda a ordem efetiva
+dos envios, não assume uma conversa e não antecipa mensagens de um contato.
+Os limites iniciais do aviso são operacionais e podem ser reavaliados com
+o comportamento observado em ambiente autorizado.

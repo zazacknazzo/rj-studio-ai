@@ -300,6 +300,29 @@ credenciais vencidas e movimentação de mensalidades internas devidas.
   pendente. Para acompanhá-la, montar a pasta de estado dessa rotina para
   leitura e informar `--alert-status ESTADO`. O coletor nunca chama SMTP.
 
+### Conferir a fila de uma empresa
+
+Em Conversas, escolher **Na fila** para ver primeiro as conversas com maior
+tempo de espera. O tempo começa no recebimento pela plataforma. Mensagens
+em análise, retidas e tentativas de entrega têm indicadores próprios.
+O resumo é do negócio inteiro, mesmo ao pesquisar um nome ou telefone.
+O filtro não assume nem responde uma conversa. A consulta se repete a
+cada 15 segundos com a primeira página ativa perto do topo, sem caixa
+de diálogo nem foco na lista. Usar **Atualizar** ao revisar outras páginas.
+
+O aviso `queue.pressure` corresponde a pelo menos três conversas na fila
+com a mais antiga esperando oito segundos ou mais. Se uma mensagem superar
+um minuto, o alerta crítico `queue.delayed` substitui o aviso. O observador
+procura repetir a coleta a cada 30 segundos. Uma passagem curta pela fila
+pode não aparecer no painel central. A empresa vê também a situação na hora
+da consulta. O painel central recebe apenas contagens e tempos agregados.
+
+Na ocorrência, conferir o instante da coleta, a execução do atendimento,
+os limites e os recibos. Tratar entregas incertas pelo procedimento próprio.
+O aviso não autoriza reenvio, aumento do teto ou remoção da fila. Conferir
+o encerramento em uma leitura nova. O indicador mensal `service.slow`
+permanece independente da fila atual.
+
 ### Ativar avisos depois de autorizados
 
 1. Preparar em ambiente separado, sem bancos, pasta da plataforma ou chave de

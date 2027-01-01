@@ -7,6 +7,7 @@ import {
   link,
   pill,
   money,
+  elapsed,
   rows,
   cmd,
   bind,
@@ -73,6 +74,7 @@ const notes = {
   "effect.pending": "Conferir tentativas pendentes",
   "effect.unknown": "Operação sem confirmação",
   "queue.delayed": "Fila com atraso",
+  "queue.pressure": "Conversas acumulando na fila",
   "service.slow": "Tempo de resposta elevado",
   "tariff.review": "Revisar a validade dos preços de IA",
   "channel.expiry": "A autorização do canal vence em breve ou expirou",
@@ -182,7 +184,8 @@ function companyView(d, x) {
         }
         ${
           m
-            ? `<section class="panel"><h2>Atendimento</h2>${rows({ "Entradas no mês": m.incoming, "Falhas de envio": m.failed, "Com a equipe": m.human, "Envios incertos": m.uncertain, "Respostas cronometradas": m.sample, Mediana: seconds(m.median_ms), "Percentil 95": seconds(m.p95_ms) })}
+            ? `<section class="panel"><h2>Atendimento</h2>${rows({ "Entradas no mês": m.incoming, "Falhas de envio": m.failed, "Com a equipe": m.human, "Conversas na fila": m.waiting_threads ?? "—", "Mensagens na fila": m.waiting, "Maior espera": elapsed(m.oldest_ms), "Envios incertos": m.uncertain, "Respostas cronometradas": m.sample, Mediana: seconds(m.median_ms), "Percentil 95": seconds(m.p95_ms) })}
+         <small>Fila na coleta de ${observed(obs.observed_at)}</small>
          ${metric("Entregas confirmadas entre as aceitas", m.delivered, m.accepted)}
          <small>Tempo até a aceitação das respostas automáticas, sem incluir conciliações posteriores.</small></section>`
             : ""
