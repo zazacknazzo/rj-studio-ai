@@ -34,6 +34,7 @@ from rj_studio_ai.tribel import (
 from rj_studio_ai.tribel.storage import CONTROL, Storage, private, stamp
 
 PRIOR = "9c5724cfc6015369b5f4ec19bf54d74ede545788"
+CURRENT_COMPANY = 19
 pytestmark = [
     restore_only,
     pytest.mark.skipif(os.getenv("TRIBEL_LAB_UPGRADE") != "1", reason="release lab only"),
@@ -87,7 +88,7 @@ def companies(store, directory):
                 f"{n}\t{digest}\t{store.instance}\t{tenant}\n".encode()
                 for n, digest in stamp("company")
             ]
-            assert len(expected) == (15 if os.getenv("TRIBEL_PRIOR_RUN") else 18)
+            assert len(expected) == (15 if os.getenv("TRIBEL_PRIOR_RUN") else CURRENT_COMPANY)
             assert sorted(ledger) == sorted(expected)
             del data["tables"]["tribel_schema"]
             if tenant == ids[0]:
@@ -440,15 +441,15 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
         assert not store.available()
         cold()
         cold(source)
-        midway = inspect_company(summary["second"], 15 if i == 0 else 18)
+        midway = inspect_company(summary["second"], 15 if i == 0 else CURRENT_COMPANY)
         inspect_company(summary["first"], 15)
         with pytest.raises(ValueError):
             invoke("thaw")
         assert not store.available()
     assert invoke("upgrade") == dict(frozen=True, companies=2, schema=target)
     assert invoke("upgrade") == dict(frozen=True, companies=2, schema=target)
-    assert inspect_company(summary["second"], 18) == midway
-    inspect_company(summary["first"], 18)
+    assert inspect_company(summary["second"], CURRENT_COMPANY) == midway
+    inspect_company(summary["first"], CURRENT_COMPANY)
     assert invoke("thaw") == dict(frozen=False, companies=2, schema=target)
     with pytest.raises((ValueError, FileNotFoundError)):
         invoke("upgrade")

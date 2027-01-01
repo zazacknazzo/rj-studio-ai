@@ -28,7 +28,37 @@ export function metric(label, n, d) {
   return `<div class="metric"><div><strong>${s(label)}</strong><span>${s(share)}</span></div>
     <progress value="${Number(n)}" max="${Number(d) || 1}" aria-label="${s(label)}"></progress><small>${s(count(n))} de ${s(count(d))}</small></div>`;
 }
+const classes = {
+  information: "Conversa e informações",
+  request: "Agenda e pedidos",
+  decision: "Decisão sobre a proposta",
+  unclassified: "Histórico sem categoria",
+};
+
+function responseClasses(m) {
+  const parts = Object.entries(classes)
+    .filter(([key]) => m?.by_class?.[key]?.sample)
+    .map(([key, name]) => {
+      const item = m.by_class[key];
+      return `<section class="response-kind">
+        <h3>${s(name)}</h3>
+        ${rows({ Mediana: seconds(item.median_ms), "Percentil 95": seconds(item.p95_ms) })}
+        ${metric("Abaixo de 8 segundos", item.under_eight_seconds, item.sample)}
+      </section>`;
+    });
+  if (!parts.length) return "";
+  return `<details class="response-classes">
+    <summary>Tempo por tipo de resposta</summary>
+    ${parts.join("")}
+    <small>Conversa inclui perguntas, orientações e preços. Agenda e pedidos incluem consultas e propostas. Uma decisão aceita ou recusa uma proposta. Contamos cada resposta uma vez, antes de arredondar os tempos.</small>
+  </details>`;
+}
+
 export function responseTiming(m) {
+  return responseClasses(m) + timeParts(m);
+}
+
+function timeParts(m) {
   const t = m?.timing;
   if (!t?.sample) return "";
   const n = t.sample === 1 ? "1 resposta" : count(t.sample) + " respostas";

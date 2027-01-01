@@ -203,6 +203,9 @@ def verify(line, key, i, row, service):
         )
         report = metrics.service(db)
         assert report["incoming"] == 2 and report["read"] == 1
+        assert {k: v["sample"] for k, v in report["by_class"].items()} == (
+            {"request": 1, "decision": 1} if success else {"request": 1}
+        )
         assert (
             report["accepted"] == report["sample"] == report["timing"]["sample"] == 1 + int(success)
         )

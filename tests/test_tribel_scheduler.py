@@ -215,6 +215,11 @@ def test_private_aggregates_separate_receipts_from_acceptance_and_mark_latency(l
         assert data["sample"] == data["incoming"] == data["accepted"] == 1
         assert data["delivered"] == data["read"] == data["failed"] == 0
         assert 0 <= data["median_ms"] == data["p95_ms"]
+        assert data["by_class"] == {
+            "information": {
+                k: data[k] for k in ("sample", "under_eight_seconds", "median_ms", "p95_ms")
+            }
+        }
         line.emit(key, kind="message.updated", identity=line.last, changes={"status": "read"})
         line.emit(key, "Outra mensagem")
         with line.store.company(key, write=True) as db:
@@ -224,6 +229,7 @@ def test_private_aggregates_separate_receipts_from_acceptance_and_mark_latency(l
         panel = web("tribel", admin)
         observed = panel["statistics"][0]["service"]
         assert observed["delivered"] == observed["read"] == 1
+        assert observed["by_class"] == data["by_class"]
         assert observed["waiting"] == observed["late"] == 1
         assert any(i["code"] == "queue.delayed" for i in panel["incidents"])
         assert "Mensagem sigilosa" not in str(panel)
@@ -582,6 +588,7 @@ def test_automatic_time_breakdown_uses_one_complete_cohort_including_the_burst(l
             db.execute("UPDATE whatsapp_jobs SET reconciled_delivery=true")
         repaired = call("reports", user)["service"]
         assert repaired["sample"] == repaired["timing"]["sample"] == 0
+        assert repaired["by_class"] == {}
 
 
 def test_acceptance_precedes_recording_and_defines_the_outbound_month(line, monkeypatch):
@@ -634,3 +641,59 @@ def test_acceptance_precedes_recording_and_defines_the_outbound_month(line, monk
         legacy = request("reports", user)["service"]
         assert legacy["sample"] == legacy["timing"]["sample"] == 0
         assert legacy["accepted"] == legacy["read"] == 1
+
+
+def test_slow_warning_uses_exact_percentile_before_rounding(line):
+    # The panel displays 8.000 s for both 7.999999 s and 8 s. Only the
+    # second value misses the target. Keep the same month of provider receipt.
+    with operating(line) as (key, user, admin, lab, run):
+        model = Model()
+        model.say()
+        line.emit(key)
+        flush(line, key)
+        assert dispatch.Dispatcher(run, fixture=model.transport).process(key) == "accepted"
+        with line.store.company(key, write=True) as db:
+            db.execute("""WITH peers AS (
+                INSERT INTO whatsapp_entries(thread,channel,actor,identity,happened_at,
+                          body,epoch,state,seen_at)
+                SELECT thread,channel,'peer','sample-'||n,now()-interval '8 seconds','Oi',
+                          epoch,'answered',now()-interval '8 seconds'
+                FROM whatsapp_entries CROSS JOIN generate_series(1,19) AS n
+                WHERE actor='peer' RETURNING id,identity,thread,channel,epoch)
+                INSERT INTO whatsapp_jobs(id,thread,revision,channel,epoch,leader,state,
+                                          token,started_at,finished_at,accepted_at)
+                SELECT identity,thread,1,channel,epoch,id,'sent',identity,
+                       now()-interval '6 seconds',now(),now() FROM peers""")
+            db.execute("""UPDATE whatsapp_entries e SET job=j.id,
+                seen_at=j.accepted_at-interval '7999999 microseconds'
+                FROM whatsapp_jobs j WHERE e.id=j.leader""")
+            db.execute("""WITH replies AS (
+                INSERT INTO whatsapp_entries(thread,channel,actor,identity,happened_at,
+                          body,epoch,state,seen_at,job)
+                SELECT thread,channel,'assistant',id,accepted_at,'Exemplo',epoch,'accepted',
+                       accepted_at,id FROM whatsapp_jobs WHERE prepared IS NULL
+                RETURNING id,job)
+                UPDATE whatsapp_jobs j SET prepared=r.id FROM replies r WHERE j.id=r.job""")
+
+        def check(misses):
+            with line.store.company(key, write=True) as db:
+                db.execute(
+                    """UPDATE whatsapp_entries e SET
+                    seen_at=j.accepted_at-interval '8 seconds'
+                    FROM whatsapp_jobs j WHERE j.id=%s AND e.id=j.leader""",
+                    (f"sample-{misses}",),
+                )
+            assert observe.scan_business(line.store, key)
+            d = line.web.request("tribel", admin)
+            s = d["statistics"][0]["service"]
+            assert s["sample"] == s["accepted"] == 20
+            assert s["under_eight_seconds"] == 20 - misses and s["p95_ms"] == 8000
+            return any(x["code"] == "service.slow" and not x["resolved_at"] for x in d["incidents"])
+
+        assert not check(1)
+        assert check(2)
+        data = line.web.request("reports", user)["service"]
+        assert data["by_class"]["unclassified"]["sample"] == 19
+        assert data["by_class"]["information"]["sample"] == 1
+        assert data["by_class"]["unclassified"]["under_eight_seconds"] == 17
+        assert data["by_class"]["unclassified"]["p95_ms"] == 8000

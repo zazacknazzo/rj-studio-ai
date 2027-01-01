@@ -129,7 +129,10 @@ def _scan(store, key, db):
         "service.slow",
         tenant=key,
         level="warning",
-        issue=service["sample"] >= 20 and service["p95_ms"] >= 8000,
+        # P95 is the first duration covering at least 95% of the sample.
+        # The rounded millisecond display cannot establish that 8s was missed.
+        issue=service["sample"] >= 20
+        and 100 * service["under_eight_seconds"] < 95 * service["sample"],
     )
     return True
 

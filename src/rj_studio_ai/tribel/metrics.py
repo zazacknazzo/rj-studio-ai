@@ -31,7 +31,8 @@ def service(db):
           ), latency AS MATERIALIZED (
             -- The completed reply belongs to this month. Include its entire
             -- burst even if its first message arrived just before midnight.
-            SELECT j.id,bool_or(earlier.id IS NOT NULL) AS regrouped,
+            SELECT j.id, coalesce(j.response_class,'unclassified') AS response_class,
+                bool_or(earlier.id IS NOT NULL) AS regrouped,
                 (extract(epoch FROM (j.accepted_at-min(e.seen_at)))*1000000)::bigint AS total_us,
                 (extract(epoch FROM (j.started_at-min(e.seen_at)))*1000000)::bigint AS queue_us
             FROM whatsapp_jobs j JOIN whatsapp_entries e ON e.job=j.id
@@ -40,6 +41,14 @@ def service(db):
             WHERE j.source='assistant' AND j.state='sent' AND e.actor='peer'
               AND NOT j.reconciled_delivery AND j.accepted_at>=since AND j.accepted_at<=now()
             GROUP BY j.id,j.started_at,j.accepted_at HAVING max(e.seen_at)<=j.accepted_at
+          ), categories AS (
+            SELECT grouping(response_class) AS overall, response_class, count(*) AS sample,
+                count(*) FILTER(WHERE total_us<8000000) AS under_eight_seconds,
+                round((percentile_disc(0.50) WITHIN GROUP (ORDER BY total_us))/1000.0)::bigint
+                    AS median_ms,
+                round((percentile_disc(0.95) WITHIN GROUP (ORDER BY total_us))/1000.0)::bigint
+                    AS p95_ms
+            FROM latency GROUP BY GROUPING SETS ((), (response_class))
           ), calls AS (
             -- Settlement of a send follows acceptance, outside the customer-facing interval.
             SELECT a.job, sum(a.authorize_us) +
@@ -87,9 +96,9 @@ def service(db):
                 AND (evidence='unknown' OR at<now()-interval '2 minutes')) AS unsettled,
             (SELECT count(*) FROM whatsapp_jobs WHERE state='unknown') AS uncertain,
             (SELECT parts FROM timing) AS timing,
-            count(*) AS sample,
-            count(*) FILTER(WHERE total_us<8000000) AS under_eight_seconds,
-            round((percentile_disc(0.50) WITHIN GROUP (ORDER BY total_us))/1000.0)::bigint
-                AS median_ms,
-            round((percentile_disc(0.95) WITHIN GROUP (ORDER BY total_us))/1000.0)::bigint
-                AS p95_ms FROM latency""").fetchone() | backlog(db)
+            (SELECT coalesce(jsonb_object_agg(response_class, jsonb_build_object(
+                'sample',sample, 'under_eight_seconds',under_eight_seconds,
+                'median_ms',median_ms,'p95_ms',p95_ms)), '{}')
+              FROM categories WHERE overall=0) AS by_class,
+            sample, under_eight_seconds, median_ms, p95_ms
+            FROM categories WHERE overall=1""").fetchone() | backlog(db)

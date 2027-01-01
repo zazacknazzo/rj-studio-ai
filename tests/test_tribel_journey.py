@@ -205,9 +205,19 @@ def schedule(b, line, key, worker, service):
         b.expect(p.locator("#ag-daylist")).to_have_text("1 visita")
         b.capture("first-result")
         b.navigate("relatorios")
+        info = p.locator(".response-classes")
+        info.locator("summary").click()
+        b.expect(info.locator(".response-kind h3")).to_have_text(
+            ["Agenda e pedidos", "Decisão sobre a proposta"]
+        )
+        b.expect(info.locator("progress")).to_have_count(2)
+        info.evaluate("el => el.scrollIntoView({block:'center'})")
+        b.capture("first-types")
+        info.locator("summary").click()
         p.locator(".response-timing summary").click()
         b.expect(p.locator(".response-timing")).to_contain_text("2 respostas com todas as etapas")
         b.expect(p.locator(".response-timing")).to_contain_text("Chamadas de IA")
+        p.locator(".response-timing").evaluate("el => el.scrollIntoView({block:'center'})")
         b.capture("first-latency")
         with line.store.company(key) as db:
             assert db.execute(
@@ -249,9 +259,24 @@ def test_owner_to_real_calendar_in_a_single_fictional_business(tmp_path, engine,
                 assert observe.scan_business(store, key)
                 data = line.web.request("tribel", admin)
                 assert data["usage"][0]["settled_microbrl"] == 900
-                assert data["statistics"][0]["service"]["accepted"] == 2
+                aggregate = data["statistics"][0]["service"]
+                assert aggregate["accepted"] == 2
+                assert set(aggregate["by_class"]) == {"request", "decision"}
                 assert "Lua Monte" not in str(data) and "Combinado, Lua" not in str(data)
                 assert "aquele produto" not in str(data)
+        with browser(store, engine, width, web=line.web) as b:
+            p = b.resume_admin(admin)
+            b.navigate("empresas")
+            p.locator("#businesses .firm").click()
+            info = p.locator(".response-classes")
+            info.locator("summary").click()
+            b.expect(info.locator(".response-kind h3")).to_have_text(
+                ["Agenda e pedidos", "Decisão sobre a proposta"]
+            )
+            b.expect(info.locator("progress")).to_have_count(2)
+            b.expect(p.locator("main")).not_to_contain_text("Lua Monte")
+            info.evaluate("el => el.scrollIntoView({block:'center'})")
+            b.capture("first-admin-types")
         with browser(store, engine, width, web=line.web) as b:
             p = b.page
             p.goto(b.origin)

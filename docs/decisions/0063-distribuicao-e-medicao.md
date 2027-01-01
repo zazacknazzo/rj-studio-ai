@@ -99,3 +99,33 @@ fazer mais de uma chamada no mesmo turno. Não enviar eventos individuais
 ao controle. Para reverter, manter o aplicativo anterior junto de seu
 banco anterior enquanto não houver escritas posteriores. Depois disso,
 seguir a conciliação de atualização da instalação.
+
+## Tempo por tipo de resposta
+
+A edição 019 registra uma de três categorias no trabalho automático
+preparado. Usar a ação validada pelo aplicativo. A operação de decidir
+sobre uma proposta também pode ser uma negativa, e uma pergunta sobre
+preço pode exigir três chamadas ao modelo. Por isso nem o efeito final
+nem o número de chamadas indicam qual era o tipo de resposta.
+
+| Categoria apresentada | Critério |
+| --- | --- |
+| Conversa e informações | Resposta direta, pedido de esclarecimento, orientação publicada ou preço |
+| Agenda e pedidos | Disponibilidade, alternativas e preparação de uma proposta |
+| Decisão sobre a proposta | Aceitar ou recusar a oferta anterior |
+| Histórico sem categoria | Resposta com relógio válido anterior à classificação |
+
+Calcular sobre a mesma população do total, sem inferir a intenção a
+partir do histórico. Não gravar assunto, texto ou dado da cliente na
+categoria. A administração só recebe contagens e tempos agregados.
+Comparar as classes separadamente e conservar a população inteira.
+Não estimar o P95 do total pelos P95 dos grupos. A primeira categoria
+serve de referência para respostas usuais. Sua classificação operacional
+não é uma avaliação humana da conversa.
+
+Manter o aviso de lentidão de todas as respostas, com amostra mínima
+de vinte. O P95 discreto fica abaixo de oito segundos se ao menos 95%
+das observações ficaram abaixo desse limite. Comparar inteiros antes do
+arredondamento. Em vinte amostras, uma fora da meta ainda permite
+cumpri-la, duas não. O tempo exibido pode arredondar para oito segundos
+mesmo com 7.999.999 microssegundos.

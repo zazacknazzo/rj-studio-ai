@@ -1730,3 +1730,26 @@ A integração contínua passa a exigir um grupo de dez no trabalho V7.
 Sem garantia de desempenho no executor compartilhado. Em curso a
 separação dos tipos de resposta. Próximo comando `python -m pytest -q
 tests/test_tribel_scheduler.py -k slow_warning` no laboratório.
+
+## CP43 · Medir as respostas usuais sem misturar as operações
+
+A classificação local na edição 019 distingue conversa e informações,
+consulta ou proposta e decisão da cliente. O tempo total permanece
+visível, inclusive histórico com aceite conhecido e sem categoria.
+O painel de cada empresa e o da Tribel mostram quantidades e tempos
+por grupo. A operação não adiciona texto à administração nem muda a
+fala do modelo. O aviso para vinte ou mais respostas usa a fração
+exata abaixo de oito segundos, eliminando o falso aviso reproduzido
+em 7.999.999 microssegundos com P95 arredondado.
+
+Após quatro falhas de referência, passaram os quatro casos, a recusa
+seguida de preço, as duas jornadas Chromium e WebKit com a terceira
+sessão administrativa, o ensaio de dez empresas e a atualização com
+duas interrupções de 015 até 019. A conferência dos dois perfis Compose
+e a compilação sem publicação do Worker passaram. Continuam regressões,
+recuperação, revisão externa do código e revalidação no Linux.
+
+Próximos comandos na branch autorizada, sem segredos ou instalação real,
+`gh workflow run agenda-release.yml --ref codex/tribel-fundacao` e
+`gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao`.
+Não promover ou migrar com base somente nesses ensaios.

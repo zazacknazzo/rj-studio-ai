@@ -344,13 +344,22 @@ def prepare(run, task, frame, choice, tested, body):
         if draft:
             finish_review(s.db, task, turn.reason or "draft")
             return None
+        # Classify the verified operation. Never store a copy of the request or
+        # infer a category from the outgoing words or the number of model calls.
+        if confirm:
+            category = "decision"
+        elif choice.action in {"say", "clarify", "fact", "price"}:
+            category = "information"
+        else:
+            category = "request"
         s.db.execute(
             """UPDATE whatsapp_jobs SET prepared=%s,state='prepared',
-                updated_at=clock_timestamp(),effect=%s,proposal=%s WHERE id=%s""",
+                updated_at=clock_timestamp(),effect=%s,proposal=%s,response_class=%s WHERE id=%s""",
             (
                 entry,
                 Jsonb(effect) if effect else None,
                 Jsonb(proposal) if proposal else None,
+                category,
                 task.job,
             ),
         )

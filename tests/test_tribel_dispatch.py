@@ -105,6 +105,10 @@ def test_verified_offer_then_one_actual_booking_and_usage_proof(line):
                 "SELECT count(*) FROM whatsapp_attempts WHERE settled_at IS NOT NULL"
             ).fetchone() == (7,)
         assert lab.runtime.command(key, "status")["committed"] == 900
+        grouped = line.web.request("reports", user)["service"]["by_class"]
+        assert set(grouped) == {"request", "decision"}
+        for stats in grouped.values():
+            assert stats["sample"] == 1 and stats["median_ms"] == stats["p95_ms"]
 
 
 @pytest.mark.parametrize("receipt,ok", [(False, True), (True, False)])
@@ -894,3 +898,30 @@ def test_expiry_after_review_cannot_persist_a_local_confirmation(line, monkeypat
                 """SELECT 1 FROM company_events WHERE event='assistant.book'"""
             ).fetchone()
         assert not lab.runtime.command(key, "status")["pending"]
+
+
+def test_response_groups_use_actions_even_when_customer_declines(line):
+    with operating(line) as (key, user, admin, lab, run):
+        model, engine = turn(line, run)
+        booking(line, key, user, model, engine)
+        line.emit(key, kind="message.updated", identity=line.last, changes={"status": "read"})
+        model.write("Tudo bem, não reservei esse horário.")
+        assert incoming(line, key, engine, "Não") == "accepted"
+        line.emit(key, kind="message.updated", identity=line.last, changes={"status": "read"})
+        model.plan("price", service="s1")
+        model.write("A avaliação custa R$ 120,00.")
+        assert incoming(line, key, engine, "Quanto custa a avaliação mesmo?") == "accepted"
+        assert len(model.seen) == 8 and not model.actions
+        assert not line.web.request("agenda", user)["visits"]
+        service = line.web.request("reports", user)["service"]
+        assert service["sample"] == 3
+        assert {k: v["sample"] for k, v in service["by_class"].items()} == {
+            "information": 1,
+            "request": 1,
+            "decision": 1,
+        }
+        assert (
+            sum(x["under_eight_seconds"] for x in service["by_class"].values())
+            == service["under_eight_seconds"]
+        )
+        assert "avaliação" not in str(service)

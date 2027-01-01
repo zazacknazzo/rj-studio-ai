@@ -367,6 +367,24 @@
   background: #13725d;
   border-radius: 50px;
 }
+.response-kind {
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  margin: 16px 0;
+  padding-top: 16px;
+}
+.response-kind h3 {
+  color: var(--pine);
+  font: 650 15px/1.4 var(--font);
+  margin: 0;
+}
+.response-kind .pairs {
+  margin: 0;
+}
+.response-classes small {
+  line-height: 1.5;
+}
 .report-grid .panel details p {
   font-size: 14px;
   margin-top: 12px;
