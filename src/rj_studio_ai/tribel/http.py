@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from rj_studio_ai.livia_pg.google_login import Credential
 from rj_studio_ai.livia_pg.identity import Mail
 
-from . import cases, platform, workspace
+from . import cases, observe, platform, workspace
 from .auth import Login
 from .contracts import Access, PlatformKey, Select, Signup, Verify, deny
 from .directory import Directory
@@ -223,4 +223,5 @@ def create_app(store, settings, *, deliver=None, keys=None):
     workspace.install(app, directory, token)
     cases.install(app, directory, token)
     platform.install(app, directory, token)
+    observe.install(app, directory, token)
     return app

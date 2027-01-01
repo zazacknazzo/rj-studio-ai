@@ -10,7 +10,7 @@ from pydantic import Field, model_validator
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.livia_pg.identity import Form, Key
 
-from . import billing
+from . import billing, costs, observe
 from .contracts import Code, Name, Revision, forbidden, invalid, stale, text
 from .policy import MODULES, VERTICALS
 from .storage import event
@@ -182,7 +182,8 @@ def dashboard(directory, token):
             incidents=db.execute("""SELECT id,tenant,code,level,first_seen,last_seen,
                 occurrences,acknowledged_at,resolved_at FROM incidents
                 ORDER BY (resolved_at IS NULL) DESC,last_seen DESC LIMIT 200""").fetchall(),
-            health=db.execute("SELECT * FROM heartbeat ORDER BY component").fetchall(),
+            health=observe.snapshot(db),
+            usage=costs.stats(db),
             audit=db.execute("""SELECT seq,at,tenant,event,revision FROM admin_events
                 WHERE event NOT LIKE 'login.%' AND event<>'company.open'
                 ORDER BY seq DESC LIMIT 100""").fetchall(),
@@ -224,4 +225,8 @@ def install(app, directory, token):
                 LEFT JOIN plans n ON n.code=t.next_plan WHERE t.id=%s""",
                 (m.tenant,),
             ).fetchone()
-            return dict(subscription=sub, invoices=billing.balances(db, m.tenant))
+            return dict(
+                subscription=sub,
+                invoices=billing.balances(db, m.tenant),
+                usage=costs.stats(db, m.tenant),
+            )

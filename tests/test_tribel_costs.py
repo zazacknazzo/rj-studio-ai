@@ -1,0 +1,139 @@
+"""No inference. Metered fixture usage and a provider interruption."""
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from uuid import uuid4
+
+import pytest
+
+pytest.importorskip("psycopg")
+from tribel_lab import isolated, live_plan, profile, staff, visit, web_fixture  # noqa: F401
+
+from rj_studio_ai.generation import GenerationMetric
+from rj_studio_ai.tribel import costs, observe
+from rj_studio_ai.waha_monthly_budget import MODEL
+
+pytestmark = isolated
+METRIC = GenerationMetric(
+    provider="openai",
+    model=MODEL,
+    configuration="effort=low;tier=default;test",
+    latency_ms=123,
+    input_tokens=100,
+    output_tokens=10,
+    total_tokens=110,
+    estimated_cost_microusd=None,
+    outcome="success",
+    error_code=None,
+    cached_input_tokens=0,
+    cache_write_tokens=0,
+    response_status="completed",
+)
+
+
+def claim(web, key, **kwargs):
+    with web.store.control() as db:
+        return costs.reserve(
+            db,
+            key,
+            3,
+            "a" * 32,
+            web.store.digest("run", kwargs.pop("id", uuid4().hex)),
+            **(
+                dict(purpose="answer", inputs=1000, outputs=500, ceiling=50000, global_limit=50000)
+                | kwargs
+            ),
+        )
+
+
+def test_no_free_retry_and_real_operation_identity(web):
+    admin, key, user = live_plan(web)
+    hold = claim(web, key, id="once")
+    assert hold.maximum == 6000
+    with web.store.control() as db:
+        assert costs.settle(db, hold, METRIC, 215) == 180
+    with web.store.control() as db:
+        assert costs.settle(db, hold, METRIC, 216) == 180
+    with pytest.raises(costs.Closed), web.store.control() as db:
+        costs.settle(db, hold, None, 0)
+    with pytest.raises(costs.Closed):
+        claim(web, key, id="once")
+    with pytest.raises(costs.Closed), web.store.control() as db:
+        costs.settle(db, replace(hold, tenant=uuid4().hex), METRIC, 200)
+    other = claim(web, key)
+    with web.store.control() as db:
+        assert costs.settle(db, other, None, 5000) is None
+    with pytest.raises(costs.Closed, match="unknown"):
+        claim(web, key)
+    usage = web.request("subscription", user)["usage"][0]
+    assert usage["committed_microbrl"] == 6180 and usage["settled_microbrl"] == 180
+    assert usage["p95_ms"] == 215 and usage["calls"] == 2 and usage["waiting"] == 1
+    assert web.request("tribel", admin)["usage"] == [usage]
+    with web.store.control() as db:
+        costs.reconcile(db, other.id, key, 900, "fixture")
+    assert claim(web, key)
+    assert costs.evaluate(hold, replace(METRIC, total_tokens=109))[0] == "unknown"
+
+
+def test_no_monthly_overrun_when_ten_requests_compete(web):
+    _, tenant, user = live_plan(web, cap_microbrl=12000)
+
+    def request(_):
+        try:
+            return claim(web, tenant)
+        except costs.Closed as e:
+            assert str(e) == "model.budget"
+            return None
+
+    with ThreadPoolExecutor(10) as pool:
+        assert sum(h is not None for h in pool.map(request, range(10))) == 2
+    usage = web.request("subscription", user)["usage"][0]
+    assert usage["waiting"] == 2 and usage["committed_microbrl"] == 12000
+
+
+def test_platform_limit_spans_companies_and_uses_no_trial_money(web):
+    from tribel_lab import subscribe
+
+    admin, a, _ = live_plan(web)
+    b, other = web.signup("outra@solar.test", "Outra")
+    with pytest.raises(costs.Closed, match="not_authorized"):
+        claim(web, b)
+    subscribe(web, admin, b)
+    claim(web, a)
+    with pytest.raises(costs.Closed, match="budget"):
+        claim(web, b, global_limit=11999)
+    assert web.request("subscription", other)["usage"] == []
+    claim(web, b, global_limit=12000)
+    assert len(web.request("tribel", admin)["usage"]) == 2
+
+
+def test_observer_has_no_customer_content_and_never_invents_health(web):
+    admin, key, user = live_plan(web)
+    profile(web, user)
+    pro = staff(web, user)
+    web.request("agenda", user, visit(user, web, pro))
+    assert web.request("reports", user)["contacts"] == 1
+    assert not observe.monitor(web.store)
+    panel = web.request("tribel", admin)
+    assert panel["statistics"][0]["contacts"] == 1
+    assert "Pessoa de exemplo" not in str(panel)
+    warning = next(i for i in panel["incidents"] if i["code"] == "backup.unproven")
+    web.request("tribel/acknowledge", admin, {"id": warning["id"], "operation": uuid4().hex})
+    with web.store.control() as db:
+        observe.heartbeat(db, "backup", "ok", {})
+        observe.heartbeat(db, "worker", "ok", {})
+    assert observe.monitor(web.store)
+    with web.store.control() as db:
+        db.execute("UPDATE heartbeat SET observed_at=now()-interval '20 minutes'")
+    assert not observe.monitor(web.store)
+    folder, _ = web.store.location(key)
+    marker = folder / "initialized"
+    marker.rename(folder / "archived")
+    try:
+        assert not observe.scan_business(web.store, key)
+        assert any(
+            i["code"] == "database.unavailable" for i in web.request("tribel", admin)["incidents"]
+        )
+    finally:
+        (folder / "archived").rename(marker)
+    assert observe.scan_business(web.store, key)

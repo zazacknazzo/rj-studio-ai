@@ -316,3 +316,28 @@ gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao
 gh workflow run agenda-release.yml --ref codex/tribel-fundacao
 python -m pytest -q tests/test_tribel_*.py
 ```
+
+### CP9 · custo por operação e sinais de saúde
+
+O saldo mensal de cada empresa e o teto global da plataforma são reservados
+atomicamente antes da chamada. O registro persiste após interrupção. A
+estimativa usa o perfil de cálculo do núcleo e uso confirmado pelo provedor.
+Valor desconhecido mantém a reserva e exige conciliação. A validação
+independente de tarifa e de consumo fora da instalação é outra condição
+para liberar uma chamada. Nenhum gasto nessa execução.
+
+O observador expira sessões e desafios, reconcilia vencimentos e lê apenas
+contagens por empresa. A contagem de conversões representa oportunidades
+associadas a visitas válidas com data no mês local. Não é uma taxa de
+aquisição. Um incidente pode ser reconhecido sem desaparecer. A ausência de
+evidência de cópia ou de processo ativo produz alerta, inclusive quando a
+última leitura é antiga. Falta conectar ao processo e testar o aviso externo.
+
+Na primeira execução a liquidação tentou bloquear para edição uma reserva
+imutável. Corrigido por trava da operação sem ampliar a permissão. 36 testes
+V7 passaram, incluindo dez solicitações simultâneas para duas reservas,
+consumo desconhecido e concorrência entre empresas. O [pacote do piloto em
+79a9a2a](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53081021628)
+passou em Linux com restauração isolada. Acompanhar
+`gh run view 53081016679`. Próximo passo, autoridade de saída, canal e
+simulação. Rodar `python -m pytest -q tests/test_tribel_*.py` no laboratório.

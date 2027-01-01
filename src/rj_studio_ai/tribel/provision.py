@@ -88,9 +88,11 @@ def prepare(store, key, email=None, *, initial=False):
             db.execute(
                 sql.SQL(
                     "REVOKE UPDATE, DELETE ON platform_receipts, reconciliations, "
-                    "commercial_history FROM {}"
+                    "commercial_history, model_reservations, model_results, model_adjustments "
+                    "FROM {}"
                 ).format(role)
             )
+            db.execute(sql.SQL("REVOKE INSERT, UPDATE, DELETE ON model_costs FROM {}").format(role))
         else:
             db.execute(
                 sql.SQL(

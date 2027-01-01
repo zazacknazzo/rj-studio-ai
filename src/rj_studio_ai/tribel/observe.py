@@ -1,0 +1,188 @@
+"""Synthetic-safe aggregate health. Never copy operational content to the directory."""
+
+from shutil import disk_usage
+from uuid import uuid4
+
+from fastapi import Request
+from psycopg.rows import dict_row
+
+from . import auth, billing, costs
+from .desk import open_view
+
+
+def signal(db, code, *, tenant=None, issue=True, level="critical"):
+    if not issue:
+        db.execute(
+            """UPDATE incidents SET resolved_at=now()
+            WHERE tenant IS NOT DISTINCT FROM %s AND code=%s AND resolved_at IS NULL""",
+            (tenant, code),
+        )
+        return
+    db.execute(
+        """INSERT INTO incidents(id,tenant,code,level) VALUES (%s,%s,%s,%s)
+        ON CONFLICT (coalesce(tenant,''),code) WHERE resolved_at IS NULL
+        DO UPDATE SET last_seen=now(),occurrences=incidents.occurrences+1,
+                      level=excluded.level""",
+        (uuid4().hex, tenant, code, level),
+    )
+
+
+def totals(db):
+    """Monthly scheduled visits by local day, stock measures for CRM and workload."""
+    with db.cursor(row_factory=dict_row) as cur:
+        return cur.execute("""WITH moment AS (
+            SELECT date_trunc('month',now() AT TIME ZONE zone)::date AS month FROM agenda_control
+          ), bookings AS (
+            SELECT id, body->>'customer' AS customer FROM agenda_records, moment
+            WHERE kind='visits' AND body->>'status' NOT IN ('missed','cancelled')
+              AND (body->>'day')::date>=month
+              AND (body->>'day')::date<month+interval '1 month'
+          ), leads AS (
+            SELECT body->>'visit' AS visit FROM crm_leads WHERE
+              NOT coalesce((body->>'superseded')::boolean,false)
+              AND NOT coalesce((body->>'withdrawn')::boolean,false)
+          )
+          SELECT clock_timestamp() AS observed_at, month,
+            (SELECT count(*) FROM agenda_records WHERE kind='customers')
+             +(SELECT count(*) FROM crm_contacts) AS contacts,
+            (SELECT count(*) FROM conversations) AS conversations,
+            (SELECT count(*) FROM bookings) AS visits,
+            (SELECT count(*) FROM leads) AS opportunities,
+            (SELECT count(*) FROM leads JOIN bookings ON bookings.id=leads.visit) AS conversions,
+            (SELECT count(*) FROM cases WHERE closed_at IS NULL) AS requests,
+            (SELECT count(*) FROM care_tasks WHERE body->>'status'='open') AS open_tasks,
+            pg_database_size(current_database()) AS storage_bytes
+            FROM moment""").fetchone()
+
+
+def scan_business(store, key):
+    try:
+        with store.company(key) as db:
+            data = totals(db)
+    except Exception:
+        with store.control() as db:
+            signal(db, "database.unavailable", tenant=key)
+        return False
+    with store.control() as db:
+        db.execute(
+            """INSERT INTO statistics AS s(tenant,observed_at,month,contacts,conversations,
+                   visits,opportunities,conversions,requests,open_tasks,storage_bytes)
+          VALUES (%(id)s,%(observed_at)s,%(month)s,%(contacts)s,%(conversations)s,%(visits)s,
+              %(opportunities)s,%(conversions)s,%(requests)s,%(open_tasks)s,%(storage_bytes)s)
+          ON CONFLICT(tenant) DO UPDATE SET observed_at=excluded.observed_at,month=excluded.month,
+            contacts=excluded.contacts,conversations=excluded.conversations,visits=excluded.visits,
+            opportunities=excluded.opportunities,conversions=excluded.conversions,
+            requests=excluded.requests,open_tasks=excluded.open_tasks,
+            storage_bytes=excluded.storage_bytes WHERE s.observed_at<=excluded.observed_at""",
+            data | {"id": key},
+        )
+        signal(db, "database.unavailable", issue=False, tenant=key)
+    return True
+
+
+def heartbeat(db, component, state, metrics):
+    from psycopg.types.json import Jsonb
+
+    db.execute(
+        """INSERT INTO heartbeat(component,health,metrics) VALUES(%s,%s,%s)
+                 ON CONFLICT(component) DO UPDATE SET observed_at=now(),
+                    health=excluded.health,metrics=excluded.metrics""",
+        (component, state, Jsonb(metrics)),
+    )
+
+
+def snapshot(db):
+    return db.execute("""SELECT component,observed_at,metrics,
+        CASE WHEN observed_at<now()-CASE WHEN component='backup' THEN interval '15 min'
+             ELSE interval '5 min' END THEN 'stale' ELSE health END AS health
+        FROM heartbeat ORDER BY component""").fetchall()
+
+
+def monitor(store):
+    auth.prune(store)
+    renewed = billing.roll(store)
+    with store.control() as db:
+        tenants = db.execute("""SELECT t.id,t.state,t.failures,p.cap_microbrl
+                     FROM tenants t JOIN plans p ON p.code=t.plan ORDER BY t.id""").fetchall()
+        balances = {r["tenant"]: r for r in costs.stats(db)}
+        unknown = {
+            r["tenant"]
+            for r in db.execute("""SELECT DISTINCT tenant FROM model_costs
+          WHERE settled IS NULL AND (outcome='unknown' OR created_at<now()-interval '2 min')""")
+        }
+        for row in tenants:
+            key = row["id"]
+            signal(db, "model.unknown", tenant=key, issue=key in unknown)
+            signal(
+                db,
+                "provision.failed",
+                tenant=key,
+                issue=row["state"] == "pending" and row["failures"] > 0,
+            )
+            spent = balances.get(key, {}).get("committed_microbrl", 0)
+            signal(
+                db,
+                "model.near_limit",
+                tenant=key,
+                level="warning",
+                issue=(
+                    row["state"] == "active"
+                    and row["cap_microbrl"] > 0
+                    and spent * 10 >= row["cap_microbrl"] * 9
+                ),
+            )
+        active = [t["id"] for t in tenants if t["state"] in ("active", "trial")]
+    done = sum(scan_business(store, k) for k in active)
+    with store.control() as db:
+        used = disk_usage(store.root)
+        free = used.free * 100 // used.total
+        db_load = db.execute("""SELECT count(*) AS sessions,
+             current_setting('max_connections')::int AS maximum FROM pg_stat_activity
+              WHERE backend_type='client backend'""").fetchone()
+        signal(db, "storage.low", issue=free <= 20)
+        signal(db, "database.capacity", issue=db_load["sessions"] * 10 >= db_load["maximum"] * 8)
+        signals = {s["component"]: s for s in snapshot(db)}
+        backup = signals.get("backup", {})
+        signal(db, "backup.unproven", issue=backup.get("health") != "ok")
+        signal(
+            db,
+            "worker.offline",
+            issue=any(t["state"] == "active" for t in tenants)
+            and signals.get("worker", {}).get("health") != "ok",
+        )
+        open_count = db.execute("""SELECT count(*) n FROM incidents WHERE level='critical'
+                                 AND resolved_at IS NULL""").fetchone()["n"]
+        heartbeat(
+            db,
+            "observer",
+            "degraded" if open_count else "ok",
+            dict(
+                checked=done,
+                expected=len(active),
+                free_percent=free,
+                **db_load,
+                critical=open_count,
+                renewed=renewed,
+            ),
+        )
+    return open_count == 0
+
+
+def install(app, directory, token):
+    @app.get("/api/reports")
+    def report(req: Request):
+        with open_view(directory, token(req), "reports") as view:
+            row = totals(view.db)
+            if "agenda" not in view.company.modules:
+                row.pop("visits")
+                row.pop("conversions")
+            if "pipeline" not in view.company.modules:
+                row.pop("opportunities")
+                row.pop("conversions", None)
+            if "tasks" not in view.company.modules:
+                row.pop("open_tasks")
+            if "inbox" not in view.company.modules:
+                row.pop("conversations")
+            if "intake" not in view.company.modules:
+                row.pop("requests")
+            return row
