@@ -1666,3 +1666,20 @@ fictícia e a ativação com 101 recusas. O primeiro lote deixa uma pendente
 e o segundo pode ativar. Nenhum envio. Seguem locais os ajustes de relógio
 e o ensaio de confirmação em escala. Próximo comando `python -m pytest -q
 tests/test_tribel_dispatch.py -k expiry_after_review` em banco descartável.
+
+## CP41b · Hora do aceite, competência e reagrupamento
+
+O relógio media até a gravação posterior à resposta do provedor. Reproduzi
+com espera artificial de 80 ms. A edição 018 registra o instante validado
+antes dessa espera. O mês dos envios parte do aceite mesmo com preparação
+anterior. Respostas antigas ainda são contadas, sem inventar precisão.
+Quando a empresa descarta uma geração para reunir mensagens, considerar
+o lote inteiro no tempo total e excluí-lo da decomposição por etapa.
+
+Passaram três verificações do relógio, quatro com reagrupamento, 137
+testes de integração na primeira correção e a atualização interrompida de
+015 para 018. Outras 61 provas de navegador passaram antes do ajuste de
+data da leitura concorrente. A data agora é amanhã, com mais duas provas
+em Chromium e WebKit. Seguem locais os limites durante a gravação e a
+carga de reservas. Próximo comando `python -m pytest -q
+tests/test_tribel_dispatch.py -k expiry_after_review` em banco descartável.

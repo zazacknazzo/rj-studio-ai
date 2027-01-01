@@ -57,7 +57,8 @@ function service(m) {
       <div class="section-title"><h2>Tempo de resposta</h2>${pill(m.sample === 1 ? "1 resposta" : count(m.sample) + " respostas")}</div>
       ${m.sample ? rows({ Mediana: seconds(m.median_ms), "Percentil 95": seconds(m.p95_ms) }) + metric("Abaixo de 8 segundos", m.under_eight_seconds, m.sample) : "<p>Assim que houver respostas automáticas com tempo registrado neste mês, os indicadores aparecerão aqui.</p>"}
       ${responseTiming(m)}
-      <details><summary>Como medimos</summary><p>Contamos as respostas automáticas aceitas neste mês, desde a primeira mensagem de cada grupo até o aceite pelo provedor. Excluímos envios conciliados posteriormente. O percentil 95 indica o tempo em que pelo menos 95% dessas respostas foram aceitas.</p></details>
+      <details><summary>Como medimos</summary><p>Contamos as respostas automáticas com hora de aceite registrada neste mês, desde a primeira mensagem de cada grupo até o aceite pelo provedor. Excluímos envios conciliados posteriormente. O percentil 95 indica o tempo em que pelo menos 95% dessas respostas foram aceitas.</p>
+      <p>Se outra mensagem chegou durante o processamento e mudou o grupo, contamos o tempo total. Para as médias por etapa usamos apenas grupos sem reprocessamento e com medições completas.</p></details>
     </section>
     <section class="panel">
       <div class="section-title"><h2>Fila agora</h2>${link("conversas/equipe", "Ver equipe", "hand", "text-link")}</div>

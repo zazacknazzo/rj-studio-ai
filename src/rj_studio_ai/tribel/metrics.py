@@ -21,17 +21,25 @@ def service(db):
             SELECT date_trunc('month',now() AT TIME ZONE zone) AT TIME ZONE zone AS since
             FROM agenda_control
           ), recent AS MATERIALIZED (
-            SELECT state,actor,job,seen_at FROM whatsapp_entries,period WHERE seen_at>=since
+            SELECT e.state,e.actor FROM whatsapp_entries e,period
+            WHERE (e.actor='peer' OR e.job IS NULL) AND e.seen_at>=since
+            UNION ALL
+            SELECT e.state,e.actor FROM whatsapp_jobs j
+            JOIN whatsapp_entries e ON e.id=j.prepared AND e.job=j.id CROSS JOIN period
+            WHERE j.prepared IS NOT NULL AND coalesce(j.accepted_at,j.finished_at)>=since
+              AND e.actor IN ('assistant','team')
           ), latency AS MATERIALIZED (
             -- The completed reply belongs to this month. Include its entire
             -- burst even if its first message arrived just before midnight.
-            SELECT j.id,
-                (extract(epoch FROM (j.finished_at-min(e.seen_at)))*1000000)::bigint AS total_us,
+            SELECT j.id,bool_or(earlier.id IS NOT NULL) AS regrouped,
+                (extract(epoch FROM (j.accepted_at-min(e.seen_at)))*1000000)::bigint AS total_us,
                 (extract(epoch FROM (j.started_at-min(e.seen_at)))*1000000)::bigint AS queue_us
-            FROM whatsapp_jobs j JOIN whatsapp_entries e ON e.job=j.id CROSS JOIN period
+            FROM whatsapp_jobs j JOIN whatsapp_entries e ON e.job=j.id
+            LEFT JOIN whatsapp_jobs earlier ON earlier.leader=e.id AND earlier.id<>j.id
+            CROSS JOIN period
             WHERE j.source='assistant' AND j.state='sent' AND e.actor='peer'
-              AND NOT j.reconciled_delivery AND j.finished_at>=since AND j.finished_at<=now()
-            GROUP BY j.id,j.started_at,j.finished_at HAVING max(e.seen_at)<=j.finished_at
+              AND NOT j.reconciled_delivery AND j.accepted_at>=since AND j.accepted_at<=now()
+            GROUP BY j.id,j.started_at,j.accepted_at HAVING max(e.seen_at)<=j.accepted_at
           ), calls AS (
             -- Settlement of a send follows acceptance, outside the customer-facing interval.
             SELECT a.job, sum(a.authorize_us) +
@@ -49,7 +57,10 @@ def service(db):
             SELECT l.*, a.authorization_us, a.model_us, a.transport_us,
                 total_us-queue_us-authorization_us-model_us-transport_us AS platform_us
             FROM latency l JOIN calls a ON l.id=a.job
-            WHERE queue_us>=0 AND queue_us+authorization_us+model_us+transport_us<=total_us
+            -- Regrouping can change the job on a peer's messages after an
+            -- earlier inference. Its time is real, but not all queue time.
+            WHERE NOT regrouped AND queue_us>=0
+                AND queue_us+authorization_us+model_us+transport_us<=total_us
           ), timing AS (
             SELECT jsonb_build_object(
                 'sample',count(*),

@@ -1,6 +1,7 @@
 """One-use transfer from a durable prepared job to the existing YCloud adapter."""
 
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from hashlib import sha256
 from types import SimpleNamespace
 
@@ -65,6 +66,7 @@ class Submission:
         self.task = task
         self.prepared = prepared
         self.timing = effects.Durations()
+        self.accepted_at = None
         self.used = self.started = False
         self.witnessed = None
         self.claim = None
@@ -143,11 +145,13 @@ class Submission:
                 ("held" if result == "not_started" else result, external, job["prepared"]),
             )
             db.execute(
-                """UPDATE whatsapp_jobs SET state=%s,reason=%s,finished_at=clock_timestamp()
+                """UPDATE whatsapp_jobs SET state=%s,reason=%s,accepted_at=%s,
+                     finished_at=clock_timestamp()
                      WHERE id=%s""",
                 (
                     {"accepted": "sent", "not_started": "cancelled"}.get(result, result),
                     None if success else "delivery." + result,
+                    self.accepted_at if success else None,
                     task.job,
                 ),
             )
@@ -187,6 +191,7 @@ def submit(run, task, prepared=None):
     try:
         sender = YCloudSender(tx.api, store=tx)
         accepted = sender.send(tx.expected, timeout_seconds=4)
+        tx.accepted_at = datetime.now(UTC)
         external = accepted.provider_message_id
         result = "accepted"
     except OutboundPermanentError:

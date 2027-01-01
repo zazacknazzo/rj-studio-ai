@@ -146,6 +146,10 @@ def test_follow_up_during_generation_batches_originals_and_supersedes_first(line
             "Na verdade quinta.",
         ]
         assert len(line.sent) == 1 and "Quinta" in line.sent[0]["text"]["body"]
+        service = line.web.request("reports", user)["service"]
+        assert service["incoming"] == 2 and service["accepted"] == service["sample"] == 1
+        assert service["timing"]["sample"] == 0
+        assert service["timing"]["queue_ms"] is None
 
 
 @pytest.mark.parametrize("late", ["stop", "pause", "taken", "arrival"])

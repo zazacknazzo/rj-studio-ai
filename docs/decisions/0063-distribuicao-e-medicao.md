@@ -23,8 +23,9 @@ exigem prova, sem repetição automática.
 
 ## Medição
 
-- A competência das mensagens usa a hora de entrada local no mês da empresa.
-  A competência do custo segue Brasília. Entrega e leitura são subconjuntos
+- As entradas contam no mês de recebimento e as respostas no mês do aceite,
+  no fuso da empresa. A competência do custo segue Brasília.
+  Entrega e leitura são subconjuntos
   das aceitações, que também podem evoluir para falha. Um veto local anterior
   ao envio não é uma rejeição do provedor.
 - O tempo do atendimento automático usa a primeira entrada do lote até a
@@ -60,6 +61,14 @@ e sua conciliação. A medição não altera a assinatura, os valores reservados
 a prova da entrega ou a decisão de repetir uma operação. Colunas nulas
 preservam o significado do histórico e das interrupções.
 
+A edição 018 separa o instante de aceite do fechamento do trabalho. Capturar
+a hora logo que o adaptador valida o recibo positivo, antes da gravação e
+da conciliação. A preparação pode ocorrer no fim do mês anterior. Uma leitura
+posterior não muda a data do aceite. Para contar respostas anteriores à
+018 ou conciliadas, usar a conclusão registrada. Para importações sem trabalho
+local, usar a hora disponível no histórico. Essas aproximações não entram na
+amostra de latência.
+
 O mês da latência é o do aceite automático registrado. Usar toda a rajada,
 inclusive se a primeira entrada ocorreu no mês anterior. A contagem das
 mensagens recebidas continua no respectivo mês de entrada. Comparar com
@@ -78,6 +87,9 @@ posteriores nem respostas humanas no tempo automático.
 Exibir médias das cinco parcelas para a mesma população de respostas com
 medições completas, junto do seu tamanho e da amostra total. Excluir da
 decomposição intervalos impossíveis, inclusive por correção do relógio.
+Uma rajada reagrupada após o início de uma tentativa anterior conta no tempo
+total. Excluí-la das médias por etapa, pois atribuir todo o intervalo anterior
+à fila incluiria uma chamada ao modelo que não pertence ao último trabalho.
 Não somar percentis de etapas. Um tempo medido de menos de 10 ms aparece
 como `< 0,01 s`. Os números do laboratório incluem provedores fictícios.
 Um aceite não prova que a pessoa recebeu ou leu a mensagem.

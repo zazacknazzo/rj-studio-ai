@@ -152,7 +152,7 @@ def challenge(line, seats, run, service):
         status = service.runtime.command(key, "status")
         assert status["active"] and status["pending"] is None and status["committed"] == 360 * n
         with line.store.company(key) as db:
-            rows = db.execute("""SELECT extract(epoch FROM j.finished_at-e.seen_at)
+            rows = db.execute("""SELECT extract(epoch FROM j.accepted_at-e.seen_at)
              FROM whatsapp_jobs j
              JOIN whatsapp_entries e ON e.id=j.leader WHERE j.state='sent'""").fetchall()
             assert len(rows) == n and db.execute(

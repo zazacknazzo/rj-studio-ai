@@ -504,8 +504,8 @@ def test_previous_calendar_reader_cannot_release_a_newer_get(web, engine, width)
         p.locator(".hero").wait_for()
         b.navigate("agenda")
         b.expect(p.locator("body")).to_have_attribute("data-got-2", "200")
+        # Tomorrow remains valid regardless of the wall time during this test.
         form = visit(owner, web, pro, at=840)
-        form.update(day=web.request("agenda", owner)["today"])
         web.request("agenda", owner, form)
         total = p.evaluate("""async () => {
            window.finishRead1();
@@ -517,6 +517,7 @@ def test_previous_calendar_reader_cannot_release_a_newer_get(web, engine, width)
         assert p.locator("#ag-new").count() == 0
         p.evaluate("window.finishRead2()")
         p.locator("#ag-new").wait_for()
+        p.locator("#ag-next").click()
         p.evaluate("document.dispatchEvent(new Event('livia:retry'))")
         p.locator("[data-visit]").first.wait_for()
         b.expect(p.locator("#ag-daylist")).to_have_text("1 visita")

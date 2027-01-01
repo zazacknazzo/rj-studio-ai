@@ -582,3 +582,55 @@ def test_automatic_time_breakdown_uses_one_complete_cohort_including_the_burst(l
             db.execute("UPDATE whatsapp_jobs SET reconciled_delivery=true")
         repaired = call("reports", user)["service"]
         assert repaired["sample"] == repaired["timing"]["sample"] == 0
+
+
+def test_acceptance_precedes_recording_and_defines_the_outbound_month(line, monkeypatch):
+    import time
+    from datetime import UTC, datetime
+
+    from rj_studio_ai.tribel import delivery
+
+    with operating(line) as (key, user, _, lab, run):
+        model = Model()
+        model.say()
+        engine = dispatch.Dispatcher(run, fixture=model.transport)
+        began = []
+        record = delivery.Submission.record
+
+        def stalled(tx, outcome, external):
+            assert outcome == "accepted"
+            began.append(datetime.now(UTC))
+            time.sleep(0.08)
+            record(tx, outcome, external)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(delivery.Submission, "record", stalled)
+            line.emit(key)
+            flush(line, key)
+            assert engine.process(key) == "accepted"
+        with line.store.company(key, write=True) as db:
+            seen, done = db.execute("""SELECT e.seen_at,j.finished_at FROM whatsapp_jobs j
+                     JOIN whatsapp_entries e ON e.id=j.leader""").fetchone()
+            assert (done - began[0]).total_seconds() >= 0.075
+            db.execute("""UPDATE whatsapp_entries SET seen_at=(SELECT
+                    (date_trunc('month',now() AT TIME ZONE zone) AT TIME ZONE zone)
+                    - interval '10 seconds' FROM agenda_control)
+                    WHERE actor='assistant'""")
+        request = line.web.request
+        monthly = request("reports", user)["service"]
+        assert monthly["median_ms"] <= 1 + round((began[0] - seen).total_seconds() * 1000)
+        assert monthly["accepted"] == monthly["sample"] == monthly["timing"]["sample"] == 1
+        with line.store.company(key) as db:
+            (accepted,) = db.execute("SELECT accepted_at FROM whatsapp_jobs").fetchone()
+        assert seen <= accepted <= began[0]
+        line.emit(key, kind="message.updated", identity=line.last, changes={"status": "read"})
+        later = request("reports", user)["service"]
+        assert later["read"] == later["accepted"] == 1
+        assert later["timing"] == monthly["timing"]
+        assert later["median_ms"] == monthly["median_ms"]
+        with line.store.company(key, write=True) as db:
+            db.execute("UPDATE whatsapp_jobs SET accepted_at=NULL")
+        # Older accepted records and manual reconciliations do not have the clock.
+        legacy = request("reports", user)["service"]
+        assert legacy["sample"] == legacy["timing"]["sample"] == 0
+        assert legacy["accepted"] == legacy["read"] == 1

@@ -225,8 +225,8 @@ def work(line, seats, run, workers, *, windows=None):
         with line.store.company(key) as db:
             (durations,) = db.execute("""
                    SELECT extract(epoch FROM j.started_at-e.seen_at),
-                          extract(epoch FROM j.finished_at-j.started_at),
-                          extract(epoch FROM j.finished_at-e.seen_at)
+                          extract(epoch FROM j.accepted_at-j.started_at),
+                          extract(epoch FROM j.accepted_at-e.seen_at)
                    FROM whatsapp_jobs j JOIN whatsapp_entries e ON j.leader=e.id
                    WHERE j.state='sent' AND j.source='assistant'""").fetchall()
             wait, execution, total = durations
