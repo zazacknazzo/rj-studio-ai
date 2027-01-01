@@ -133,3 +133,18 @@ def test_unapproved_not_exported_and_check_contact_again(web):
           VALUES ('pending','opaque','11000000001','Provisório')""")
     web.request("cases/review", u, review(pending), 422)
     web.request("cases", u, p | dict(customer="pending", operation=uuid4().hex), 422)
+
+
+def test_project_removed_from_tasks_and_reports_with_module(web):
+    user, data = sample(web)
+    web.request("cases", user, data)
+    task = web.request("tasks", user)["items"][0]
+    assert "Lançamento" in str(task)
+    report = web.request("reports", user)
+    assert report["open_tasks"] == report["requests"] == 1
+    with web.store.control() as db:
+        db.execute("UPDATE plans SET modules=array_remove(modules,'projects')")
+    assert not web.request("cases", user)["items"]
+    assert "Lançamento" not in str(web.request("tasks", user))
+    report = web.request("reports", user)
+    assert report["open_tasks"] == report["requests"] == 0

@@ -9,6 +9,15 @@ from .contracts import forbidden
 from .desk import open_view
 
 
+def calendar_fields(view, result):
+    if isinstance(result, dict) and "grants" in result:
+        result.update(grants=[], accounts=[])
+        if "inbox" not in view.company.modules:
+            for customer in result.get("customers", ()):
+                customer.pop("conversation", None)
+    return result
+
+
 def install(app, directory, token):
     def scope(req, module=None, *, write=False):
         return open_view(directory, token(req), module, write=write)
@@ -26,23 +35,21 @@ def install(app, directory, token):
     @app.get("/api/agenda")
     def schedule(req: Request):
         with scope(req, "agenda") as v:
-            result = agenda.snapshot(v.desk, v.member)
-            result.update(grants=[], accounts=[])
-            return result
+            return calendar_fields(v, agenda.snapshot(v.desk, v.member))
 
     @app.post("/api/agenda")
     def calendar(req: Request, payload: dict):
         with scope(req, "agenda", write=True) as v:
             if payload.get("op") == "grant":
                 forbidden()
+            if payload.get("op") == "link" or "conversation" in payload:
+                v.company.require("inbox")
             result = agenda.execute(v.desk, v.member, payload)
             if v.desk.tx.changed:
                 if payload["op"] in ("pairs", "staff"):
                     v.desk.invalidate()
                 v.record("calendar." + payload["op"])
-            if isinstance(result, dict) and "grants" in result:
-                result.update(grants=[], accounts=[])
-            return result
+            return calendar_fields(v, result)
 
     @app.get("/api/crm")
     def customers(req: Request):
@@ -64,6 +71,8 @@ def install(app, directory, token):
         with scope(req, "crm", write=True) as v:
             if payload.get("op") == "lead":
                 v.company.require("pipeline")
+            if payload.get("op") == "link" or "conversation" in payload:
+                v.company.require("inbox")
             result = crm.execute(v.desk, v.member, payload)
             if v.desk.tx.changed:
                 v.record("crm.update")

@@ -12,7 +12,7 @@ from rj_studio_ai.livia_pg.identity import Form, Key
 from rj_studio_ai.providers.waha import is_waha_opt_out
 from rj_studio_ai.providers.ycloud import UnsupportedInbound
 
-from .contracts import Revision, stale
+from .contracts import Revision, stale, text
 from .desk import open_view
 
 
@@ -22,6 +22,23 @@ class Takeover(Form):
     revision: Revision
     resume: bool
     reviewed: bool = Field(default=False)
+
+
+class Resolve(Form):
+    operation: Key
+    id: Key
+    thread: Key
+    revision: Revision
+    resolution: text(300, 12)
+
+
+def conflict(db, tid, entry, evidence):
+    if db.execute(
+        """INSERT INTO whatsapp_conflicts(id,thread,entry,evidence)
+                 VALUES(%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id""",
+        (uuid4().hex, tid, entry, evidence),
+    ).fetchone():
+        intervene(db, tid, "delivery.conflict")
 
 
 def thread(db, identity):
@@ -112,9 +129,11 @@ def reconcile_receipts(db, channel, peer, external_id):
     }
     if not statuses:
         return
-    if "failed" in statuses and row[2] != "failed":
+    if "failed" in statuses and statuses.intersection({"delivered", "read"}):
+        conflict(db, row[1], row[0], "read.failed" if "read" in statuses else "delivered.failed")
+    elif "failed" in statuses and row[2] != "failed":
         intervene(db, row[1], "delivery.failed")
-    target = next((s for s in ("failed", "read", "delivered", "sent") if s in statuses), None)
+    target = next((s for s in ("read", "delivered", "failed", "sent") if s in statuses), None)
     if target and row[2] != target:
         db.execute(
             "UPDATE whatsapp_entries SET state=%s,outcome_at=now() WHERE id=%s", (target, row[0])
@@ -163,6 +182,8 @@ def receive(store, db, line, message, *, live):
         VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING 1""",
         (key, event, actor, provider_id, at),
     ).fetchone():
+        if not status and not echo and is_waha_opt_out(message.body):
+            return restricted(store, db, line, message)
         return False
     if status:
         db.execute(
@@ -192,7 +213,7 @@ def receive(store, db, line, message, *, live):
     if seen:
         if len(seen) != 1:
             quarantine(db, seen)
-            return False
+            return restricted(store, db, line, message)
         existing = next(iter(seen))
         match = db.execute(
             """SELECT t.peer,e.body FROM whatsapp_entries e
@@ -211,15 +232,17 @@ def receive(store, db, line, message, *, live):
                 (key, actor, ns, alias, existing),
             )
         return False
-    if (
-        echo
-        and db.execute(
-            """SELECT 1 FROM whatsapp_entries WHERE channel=%s
-                    AND external_id=%s""",
+    if echo:
+        outbound = db.execute(
+            """SELECT e.id,t.id,t.peer FROM whatsapp_entries e
+             JOIN whatsapp_threads t ON t.id=e.thread WHERE e.channel=%s
+               AND e.external_id=%s""",
             (key, provider_id),
         ).fetchone()
-    ):
-        return False
+        if outbound:
+            if outbound[2] == peer:
+                return False
+            conflict(db, outbound[1], outbound[0], "echo.peer")
     item = locate(store, db, line, peer, at)
     tid = item["id"]
     optout = not echo and is_waha_opt_out(message.body)
@@ -284,6 +307,11 @@ def takeover(v, form):
                 not form.reviewed
                 or row["mode"] != "human"
                 or v.db.execute(
+                    """SELECT 1 FROM whatsapp_conflicts WHERE thread=%s
+                    AND resolution IS NULL""",
+                    (row["id"],),
+                ).fetchone()
+                or v.db.execute(
                     """SELECT 1
                   FROM whatsapp_jobs WHERE thread=%s AND state IN ('submitting','unknown')""",
                     (row["id"],),
@@ -341,7 +369,34 @@ def install(app, directory, token):
                 peer=data["peer"],
                 revision=data["revision"],
                 messages=list(reversed(rows)),
+                conflicts=c.execute(
+                    """SELECT id,entry,evidence FROM whatsapp_conflicts
+                    WHERE thread=%s AND resolution IS NULL""",
+                    (identity,),
+                ).fetchall(),
             )
+
+    @app.post("/api/inbox/reconcile")
+    def resolve(req: Request, form: Resolve):
+        with open_view(directory, token(req), "inbox", owner=True, write=True) as v:
+
+            def apply():
+                row = thread(v.db, form.thread)
+                if not row or row["revision"] != form.revision:
+                    stale()
+                if not v.db.execute(
+                    """UPDATE whatsapp_conflicts SET resolution=%s,
+                  resolved_at=now(),resolved_by=%s WHERE thread=%s AND id=%s
+                  AND resolution IS NULL RETURNING id""",
+                    (form.resolution, v.company.actor, form.thread, form.id),
+                ).fetchone():
+                    stale()
+                v.db.execute(
+                    "UPDATE whatsapp_threads SET revision=revision+1 WHERE id=%s", (form.thread,)
+                )
+                return dict(id=form.id)
+
+            return v.once("inbox.reconcile", form, apply)
 
     @app.post("/api/inbox/control")
     def control(req: Request, form: Takeover):

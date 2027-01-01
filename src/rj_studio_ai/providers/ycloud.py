@@ -32,7 +32,7 @@ from rj_studio_ai.providers.base import (
     ProviderAcceptance,
     ProviderWebhookResponse,
 )
-from rj_studio_ai.providers.waha import _unique_object
+from rj_studio_ai.providers.waha import _unique_object, is_waha_opt_out
 
 
 def phone(value):
@@ -68,12 +68,14 @@ class YCloudAdapter(InboundWebhookAdapter):
         direct_only=False,
         created_events=False,
         handoff_media=False,
+        honor_late_stops=False,
     ):
         self._secret, self.sender, self.waba_id, self.clock = secret, phone(sender), waba_id, clock
         self.participants = frozenset(phone(p) for p in participants)
         self.direct_only = direct_only
         self.created_events = created_events
         self.handoff_media = handoff_media
+        self.honor_late_stops = honor_late_stops
         self.customer_allowed = customer_allowed or (lambda customer: customer in self.participants)
         self.audio_enabled = audio_enabled or (lambda: False)
         if not secret or not waba_id or not self.participants or sender in self.participants:
@@ -164,7 +166,15 @@ class YCloudAdapter(InboundWebhookAdapter):
             metadata = ProviderEventMetadata(event_id, origin, occurred, aliases, sent)
             if inbound:
                 # Old history/replayed source events never reopen Meta's service window.
-                if not 0 <= self.clock() - sent.timestamp() <= 86400:
+                age = self.clock() - sent.timestamp()
+                late_stop = (
+                    self.honor_late_stops
+                    and age > 86400
+                    and item.get("type") == "text"
+                    and isinstance(item["text"]["body"], str)
+                    and is_waha_opt_out(item["text"]["body"])
+                )
+                if not late_stop and not 0 <= age <= 86400:
                     return empty
                 audio = item.get("type") == "audio" and self.audio_enabled()
                 unsupported = item.get("type") != "text" and not audio

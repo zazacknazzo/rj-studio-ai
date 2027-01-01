@@ -158,6 +158,8 @@ def _channel_stop(chat):
 def _signals(person, chat, now, policy=None):
     """Only explicit requests and observed states. A quote by itself is not a reminder."""
     cid = person["id"]
+    if person.get("contactStopped"):
+        return
     if chat and (chat.get("draft_revision") or _channel_stop(chat)):
         return
     if person.get("identityReview"):
@@ -416,12 +418,17 @@ def _sync(db, people, chats, now, *, capture=False, modules=None, complete=True)
             for task in _signals(person, chat, now, crm_turn.policy(policies, person)):
                 wanted[task["source"]] = task
     if modules is not None:
+        allowed_cases = {
+            case
+            for case, kind in db.execute("SELECT id,kind FROM cases")
+            if kind == "intake" or "projects" in modules
+        }
 
         def visible(source):
             if source.startswith("lead:"):
                 return "pipeline" in modules
             if source.startswith("case:"):
-                return "intake" in modules
+                return "intake" in modules and source.split(":")[1] in allowed_cases
             if source.startswith(("chat:", "in:", "out:")):
                 return "inbox" in modules
             return True
@@ -462,6 +469,12 @@ def _sync(db, people, chats, now, *, capture=False, modules=None, complete=True)
                 _save(db, row, event, now)
     for source, row in rows.items():
         if row["status"] != "open" or row["kind"] in ("manual", "technical") or source in wanted:
+            continue
+        if people.get(row["customer"], {}).get("contactStopped") and source.startswith(
+            ("lead:", "chat:", "in:", "out:")
+        ):
+            row["status"] = "cancelled"
+            _save(db, row, "Contato recusado", now)
             continue
         if not complete and source.startswith(("chat:", "in:", "out:")):
             # An absent integration is not evidence of a resolved conversation.

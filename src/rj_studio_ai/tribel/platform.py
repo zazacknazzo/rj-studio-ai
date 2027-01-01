@@ -119,6 +119,13 @@ def catalogue(db, actor, form):
                 form.enabled,
             ),
         ).fetchone()["revision"]
+        if before:
+            db.execute(
+                """UPDATE channels SET state='paused',revision=revision+1,wake_at=NULL
+                   WHERE state IN ('active','requested') AND tenant IN
+                   (SELECT id FROM tenants WHERE vertical=%s)""",
+                (code,),
+            )
     event(db, actor, "plan.save" if plan else "vertical.save", target=code, revision=rev)
     return dict(id=code, revision=rev)
 
@@ -206,6 +213,11 @@ def install(app, directory, token):
     @app.post("/api/tribel/subscription")
     def subscription(req: Request, form: billing.Subscription):
         return command(directory, token(req), form, billing.subscribe)
+
+    @app.post("/api/tribel/invoices")
+    def bills(req: Request, form: billing.Ledger):
+        with directory.session(token(req), "tribel") as (db, user):
+            return billing.page(db, form)
 
     @app.post("/api/tribel/reconcile")
     def reconcile(req: Request, form: billing.Reconcile):

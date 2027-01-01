@@ -87,6 +87,7 @@ def process(store, route, body, signature):
             direct_only=True,
             created_events=True,
             handoff_media=True,
+            honor_late_stops=True,
         )
         batch = adapter.receive(
             ProviderWebhookRequest(
@@ -108,6 +109,10 @@ def process(store, route, body, signature):
             wake = False
             for msg in batch.events:
                 if msg.metadata.message_occurred_at < row["verified_at"]:
+                    # A historical import must never trigger new traffic. An
+                    # explicit stop still protects against re-enrolment.
+                    if isinstance(msg, InboundMessageReceived):
+                        wake = inbox.restricted(store, company, row, msg) or wake
                     continue
                 if m is not None:
                     wake = inbox.receive(store, company, row, msg, live=live) or wake

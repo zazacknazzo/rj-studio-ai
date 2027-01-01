@@ -73,17 +73,25 @@ def issue(db, tenant, plan, day):
 def persist(db, actor, row, action):
     row["revision"] += 1
     key = row["id"]
+    if action not in ("plan", "cancel_change"):
+        row["effective_revision"] = row["revision"]
+        db.execute(
+            """UPDATE channels SET state='paused',revision=revision+1,wake_at=NULL
+             WHERE tenant=%s AND state IN ('requested','active')""",
+            (key,),
+        )
     db.execute(
-        """UPDATE tenants SET state=%(state)s,plan=%(plan)s,revision=%(revision)s,
+        """UPDATE tenants SET effective_revision=%(effective_revision)s,
+          state=%(state)s,plan=%(plan)s,revision=%(revision)s,
           billing_anchor=%(billing_anchor)s,next_plan=%(next_plan)s,
           paused_at=CASE WHEN %(state)s='suspended' THEN now() ELSE NULL END
           WHERE id=%(id)s""",
         row,
     )
     db.execute(
-        """INSERT INTO commercial_history(actor,tenant,state,plan,revision)
-            VALUES (%s,%s,%s,%s,%s)""",
-        (actor, key, row["state"], row["plan"], row["revision"]),
+        """INSERT INTO commercial_history(actor,tenant,state,plan,revision,next_plan,action)
+            VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+        (actor, key, row["state"], row["plan"], row["revision"], row["next_plan"], action),
     )
     event(
         db,
@@ -133,20 +141,14 @@ def subscribe(db, actor, form):
     day = today(db)
     if row["state"] == "active":
         renew(db, row, day)
-        if row["revision"] != form.revision:
-            # Defer the transition until the billing worker reconciles this boundary.
-            stale()
+        # The expected revision was checked under the tenant lock. Keep both
+        # financial entries and the requested administrative action atomic.
     if form.plan and form.action not in ("activate", "plan"):
         invalid()
     if form.action == "suspend" and row["state"] in ("active", "trial"):
         row["state"] = "suspended"
         # A resume must not resurrect any token or channel approval.
         db.execute("UPDATE memberships SET revision=revision+1 WHERE tenant=%s", (form.company,))
-        db.execute(
-            """UPDATE channels SET state='paused',revision=revision+1,wake_at=NULL
-             WHERE tenant=%s AND state IN ('requested','active')""",
-            (form.company,),
-        )
     elif form.action == "resume" and row["state"] == "suspended":
         row["state"] = "trial" if row["plan"] == "sandbox" else "active"
         if row["state"] == "active":
@@ -201,6 +203,42 @@ def reconcile(db, actor, form):
         revision=revision,
     )
     return dict(id=row["id"], revision=revision, paid=form.paid)
+
+
+class Ledger(Form):
+    company: Key | None = None
+    after: Key | None = None
+    unpaid: bool = False
+
+
+def page(db, form):
+    cursor = None
+    if form.after:
+        cursor = db.execute(
+            """SELECT due FROM invoices WHERE id=%s AND
+                     (%s::text IS NULL OR tenant=%s)""",
+            (form.after, form.company, form.company),
+        ).fetchone()
+        if not cursor:
+            stale()
+    invoices = db.execute(
+        """SELECT id,tenant,plan,due,monthly_cents,revision,paid_at,
+        CASE WHEN paid_at IS NOT NULL THEN 'paid'
+             WHEN due<(now() AT TIME ZONE 'America/Sao_Paulo')::date THEN 'overdue'
+             ELSE 'open' END AS status FROM invoices
+        WHERE (%s::text IS NULL OR tenant=%s) AND (NOT %s OR paid_at IS NULL)
+        AND (%s::text IS NULL OR (due,id)<(%s::date,%s))
+        ORDER BY due DESC,id DESC LIMIT 101""",
+        (
+            form.company,
+            form.company,
+            form.unpaid,
+            form.after,
+            (cursor or {}).get("due"),
+            form.after,
+        ),
+    ).fetchall()
+    return dict(invoices=invoices[:100], after=invoices[99]["id"] if len(invoices) > 100 else None)
 
 
 def balances(db, tenant=None):

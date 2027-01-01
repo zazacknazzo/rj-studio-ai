@@ -31,13 +31,25 @@ METRIC = GenerationMetric(
 )
 
 
+def active(web, key):
+    with web.store.control() as db:
+        db.execute(
+            """INSERT INTO channels(id,tenant,position,state,route,phone_key,suffix,
+        credentials,verified_at,epoch,worker,policy,config_revision,tenant_revision,cap,
+        activated_at,expires_at)
+        VALUES (%s,%s,1,'active',%s,%s,'0000','',now(),'epoch','worker','policy',1,3,
+             50000,now(),now()+interval '1 hour')""",
+            (key, key, key, key),
+        )
+
+
 def claim(web, key, **kwargs):
     with web.store.control() as db:
         return costs.reserve(
             db,
             key,
             3,
-            "a" * 32,
+            kwargs.pop("channel", key),
             web.store.digest("run", kwargs.pop("id", uuid4().hex)),
             **(
                 dict(purpose="answer", inputs=1000, outputs=500, ceiling=50000, global_limit=50000)
@@ -48,6 +60,7 @@ def claim(web, key, **kwargs):
 
 def test_no_free_retry_and_real_operation_identity(web):
     admin, key, user = live_plan(web)
+    active(web, key)
     hold = claim(web, key, id="once")
     assert hold.maximum == 6000
     with web.store.control() as db:
@@ -77,6 +90,7 @@ def test_no_free_retry_and_real_operation_identity(web):
 
 def test_no_monthly_overrun_when_ten_requests_compete(web):
     _, tenant, user = live_plan(web, cap_microbrl=12000)
+    active(web, tenant)
 
     def request(_):
         try:
@@ -99,6 +113,10 @@ def test_platform_limit_spans_companies_and_uses_no_trial_money(web):
     with pytest.raises(costs.Closed, match="not_authorized"):
         claim(web, b)
     subscribe(web, admin, b)
+    active(web, a)
+    active(web, b)
+    with pytest.raises(costs.Closed, match="not_authorized"):
+        claim(web, a, channel=b)
     claim(web, a)
     with pytest.raises(costs.Closed, match="budget"):
         claim(web, b, global_limit=11999)
@@ -137,3 +155,20 @@ def test_observer_has_no_customer_content_and_never_invents_health(web):
     finally:
         (folder / "archived").rename(marker)
     assert observe.scan_business(web.store, key)
+
+
+def test_expiration_does_not_reprice_a_previous_receipt(web, monkeypatch):
+    _, tenant, _ = live_plan(web)
+    active(web, tenant)
+    hold = claim(web, tenant)
+    monkeypatch.setitem(costs.PRICE_REVIEW, "valid_until", 0)
+    with pytest.raises(costs.Closed, match="review"):
+        claim(web, tenant)
+    with web.store.control() as db:
+        assert costs.settle(db, hold, METRIC, 125) == 180
+    with pytest.raises(costs.Closed), web.store.control() as db:
+        costs.settle(db, replace(hold, tariff="unknown"), METRIC, 125)
+    with web.store.control() as db:
+        db.execute("UPDATE channels SET state='retired'")
+    with pytest.raises(costs.Closed, match="not_authorized"):
+        claim(web, tenant)

@@ -45,7 +45,7 @@ class Membership:
 
 def membership(db, user, key):
     record = db.execute(
-        """SELECT t.id,t.name,t.state,t.revision,t.plan,t.vertical,m.role,
+        """SELECT t.id,t.name,t.state,t.effective_revision AS revision,t.plan,t.vertical,m.role,
         m.revision AS version,v.name AS vertical_name,p.name AS plan_name,
         p.cap_microbrl,p.modules AS allowed,v.modules,v.guidance,v.safeguards,
         p.revision AS plan_revision,v.revision AS vertical_revision
@@ -181,7 +181,8 @@ class Directory:
             if (
                 db.execute(
                     """SELECT FROM tenants WHERE creator=%s
-                    AND state IN ('pending','trial') LIMIT 1""",
+                    AND (state IN ('pending','trial') OR (state='suspended' AND plan='sandbox'))
+                    LIMIT 1""",
                     (actor,),
                 ).fetchone()
                 is not None

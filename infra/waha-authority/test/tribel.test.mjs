@@ -89,3 +89,13 @@ test("V7 tenant and global holds remain effective after rotation",async t=>{
   assert((await r("consume",{...model,cost:30000},"runtime",other)).ok);
   assert.equal((await r("status",{})).state.committed,70000);
 });
+
+test("V7 a refusal consumes the challenge even before activation",async t=>{
+  const {request:r,grant:g,send:s}=await session(t);
+  const packet={at:Date.now(),nonce:nonce()};
+  assert.equal((await r("consume",s,"runtime",packet)).reason,"closed");
+  assert((await r("approve",g,"operator")).ok);
+  assert.equal((await r("consume",s,"runtime",packet)).reason,"replay");
+  assert.equal((await r("status",{})).state.pending,null);
+  assert((await r("consume",s)).ok);
+});

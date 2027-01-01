@@ -428,6 +428,14 @@ def _cards(book):
         if memory
         else {}
     )
+    stops = set()
+    if book.modules is not None:
+        stops = {
+            key
+            for (key,) in book.db.execute("""SELECT t.id FROM whatsapp_threads t
+               LEFT JOIN whatsapp_stops s USING(participant)
+               WHERE t.mode='stopped' OR s.participant IS NOT NULL""")
+        }
     for key, row in data.items():
         p = profiles.get(key, {})
         if row["provisional"]:
@@ -444,8 +452,8 @@ def _cards(book):
             leads=[],
             values={**structured, **current_values(manual, definitions)},
         )
-        if book.modules is not None and "inbox" not in book.modules:
-            row["conversation"] = None
+        if book.modules is not None:
+            row["contactStopped"] = row["conversation"] in stops
         if (
             book.own_agenda
             and row["conversation"]
@@ -474,6 +482,8 @@ def _cards(book):
                 )
                 if status:
                     lead["priority"] = status
+            if data[key].get("contactStopped"):
+                lead.update(action="", priority="Contato recusado")
             data[key]["leads"].append(lead)
     return data
 
@@ -482,8 +492,12 @@ def snapshot(store, member):
     with store._connect() as db:
         book = agenda.Book(store, db, member)
         agenda.allowed(book.care)
+        customers = list(_cards(book).values())
+        if book.modules is not None and "inbox" not in book.modules:
+            for row in customers:
+                row["conversation"] = None
         return dict(
-            customers=list(_cards(book).values()),
+            customers=customers,
             canBook=book.own_agenda and any(book.can(k, "write") for k in book.state["staff"]),
             fields=fields(db),
             services=list(book.services.values()),

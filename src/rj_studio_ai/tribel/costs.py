@@ -8,6 +8,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from rj_studio_ai.waha_monthly_budget import MODEL, microbrl, reservation_cost
+from rj_studio_ai.ycloud_policy import PRICE_REVIEW, REVIEW_AT
 from rj_studio_ai.ycloud_usage import USAGE_PROFILE, confirmed_usage, usage_cost
 
 from .storage import event
@@ -26,6 +27,8 @@ class Hold:
     maximum: int
     input_ceiling: int
     output_ceiling: int
+    tariff: str
+    channel: str
 
 
 def reserve(
@@ -46,10 +49,13 @@ def reserve(
         raise Closed("model.configuration")
     company = db.execute(
         """SELECT p.cap_microbrl FROM tenants t JOIN plans p ON t.plan=p.code
-        JOIN verticals v ON v.code=t.vertical WHERE t.id=%s AND t.revision=%s
+        JOIN verticals v ON v.code=t.vertical JOIN channels c ON c.tenant=t.id
+        WHERE c.id=%s AND c.state='active' AND c.tenant_revision=t.effective_revision
+        AND c.verified_at IS NOT NULL AND c.activated_at<=clock_timestamp()
+        AND c.expires_at>clock_timestamp() AND t.id=%s AND t.effective_revision=%s
         AND t.state='active' AND p.enabled AND v.enabled AND 'inbox'=ANY(p.modules)
-        AND 'inbox'=ANY(v.modules) FOR SHARE OF t,p,v""",
-        (tenant, revision),
+        AND 'inbox'=ANY(v.modules) FOR SHARE OF t,p,v,c""",
+        (channel, tenant, revision),
     ).fetchone()
     if not company:
         raise Closed("model.not_authorized")
@@ -57,7 +63,10 @@ def reserve(
     db.execute("SELECT pg_advisory_xact_lock(722108)")
     bounds = db.execute("""SELECT date_trunc('month',clock_timestamp() AT TIME ZONE
                        'America/Sao_Paulo')::date AS month,
+              floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS stamp,
               (SELECT max(month) FROM model_reservations) AS last""").fetchone()
+    if not REVIEW_AT <= bounds["stamp"] < PRICE_REVIEW["valid_until"]:
+        raise Closed("model.review")
     month = bounds["month"]
     if bounds["last"] and bounds["last"] > month:
         raise Closed("model.clock")
@@ -83,7 +92,9 @@ def reserve(
         or totals["total"] + maximum > global_limit
     ):
         raise Closed("model.budget")
-    hold = Hold(uuid4().hex, tenant, operation, month, maximum, inputs, outputs)
+    hold = Hold(
+        uuid4().hex, tenant, operation, month, maximum, inputs, outputs, USAGE_PROFILE, channel
+    )
     db.execute(
         """INSERT INTO model_reservations(id,tenant,operation,channel,purpose,model,
                     tariff,month,input_ceiling,output_ceiling,max_microbrl)
@@ -109,8 +120,15 @@ def evaluate(hold, metric, *, not_started=False):
     if not_started and metric is None:
         return ("not_started", 0, None, None)
     try:
+        if hold.tariff != USAGE_PROFILE:
+            raise ValueError()
         usage = confirmed_usage(metric)
-        amount = usage_cost(usage, input_bound=hold.input_ceiling, output_bound=hold.output_ceiling)
+        amount = usage_cost(
+            usage,
+            profile=hold.tariff,
+            input_bound=hold.input_ceiling,
+            output_bound=hold.output_ceiling,
+        )
         if amount > hold.maximum:
             raise ValueError()
         outcome = "ok" if metric.outcome == "success" and not metric.error_code else "failed"
@@ -124,7 +142,7 @@ def settle(db, hold, metric, elapsed, *, not_started=False):
     # serialize duplicate receipts without granting UPDATE on the ledger.
     db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,724))", (hold.id,))
     row = db.execute(
-        """SELECT tenant,operation,month,max_microbrl,input_ceiling,output_ceiling
+        """SELECT tenant,operation,month,max_microbrl,input_ceiling,output_ceiling,tariff,channel
              FROM model_reservations WHERE id=%s""",
         (hold.id,),
     ).fetchone()
@@ -138,6 +156,8 @@ def settle(db, hold, metric, elapsed, *, not_started=False):
             row["max_microbrl"],
             row["input_ceiling"],
             row["output_ceiling"],
+            row["tariff"],
+            row["channel"],
         )
         != hold
     ):

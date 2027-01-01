@@ -187,7 +187,7 @@ def policy(store, m, row, settings, boot):
 def operate(directory, token, form):
     store = directory.store
     with directory.access(token) as (db, m):
-        m.require("inbox", owner=True)
+        m.require("inbox" if form.action == "request" else None, owner=True)
         line = current(db, m.tenant, editing=True)
         if not line or line["revision"] != form.revision:
             stale()
@@ -291,8 +291,11 @@ def install(app, directory, token, transport=None):
     @app.get("/api/channel")
     def status(req: Request):
         with directory.access(token(req)) as (db, m):
-            m.require("inbox", owner=True)
-            return show(directory.settings, current(db, m.tenant))
+            m.require(owner=True)
+            result = show(directory.settings, current(db, m.tenant))
+            if "inbox" not in m.modules:
+                result.update(enabled=False, url=None)
+            return result
 
     @app.post("/api/channel/register")
     def setup(req: Request, form: Registration):

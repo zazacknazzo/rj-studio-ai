@@ -173,6 +173,27 @@ def install(app, directory, token):
     def report(req: Request):
         with open_view(directory, token(req), "reports") as view:
             row = totals(view.db)
+            modules = view.company.modules
+            if "intake" in modules and "projects" not in modules:
+                row["requests"] = view.db.execute("""SELECT count(*) FROM cases WHERE
+                             closed_at IS NULL AND kind='intake'""").fetchone()[0]
+            if "tasks" in modules:
+                row["open_tasks"] = view.db.execute(
+                    """SELECT count(*) FROM care_tasks t
+                     WHERE body->>'status'='open'
+                     AND CASE split_part(t.source,':',1)
+                        WHEN 'lead' THEN %s
+                        WHEN 'case' THEN %s AND EXISTS(SELECT FROM cases c WHERE
+                             c.id=split_part(t.source,':',2) AND (c.kind='intake' OR %s))
+                        ELSE (split_part(t.source,':',1) NOT IN ('chat','in','out') OR %s)
+                     END""",
+                    (
+                        "pipeline" in modules,
+                        "intake" in modules,
+                        "projects" in modules,
+                        "inbox" in modules,
+                    ),
+                ).fetchone()[0]
             if "agenda" not in view.company.modules:
                 row.pop("visits")
                 row.pop("conversions")

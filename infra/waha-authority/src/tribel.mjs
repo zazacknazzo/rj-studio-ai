@@ -83,15 +83,17 @@ export class TribelLedger extends DurableObject {
     const response={v:7,installation:this.env.INSTANCE,nonce:data.nonce,at:now,tenant:data.tenant,
       action:data.action};
     try {
-      const state=this.ctx.storage.transactionSync(()=>{
+      this.ctx.storage.transactionSync(()=>{
         check(data.installation===this.env.INSTANCE && Math.abs(now-data.at)<=15000,"clock");
         this.db.exec("INSERT OR IGNORE INTO installation VALUES(1,?)",this.env.INSTANCE);
         check(this.row("SELECT value FROM installation WHERE id=1").value===this.env.INSTANCE,"scope");
         this.db.exec("DELETE FROM challenges WHERE at<?",now-60000);
         check(!this.row("SELECT 1 FROM challenges WHERE nonce=?",data.nonce),"replay");
         this.db.exec("INSERT INTO challenges VALUES(?,?)",data.nonce,now);
-        return this.change(data,now);
       });
+      // A rejected authorization is still a spent challenge. Commit that mark
+      // separately, then atomically apply (or roll back) all business effects.
+      const state=this.ctx.storage.transactionSync(()=>this.change(data,now));
       return {...response,ok:true,state};
     } catch (e) {
       if (!(e instanceof Rejected)) throw e;

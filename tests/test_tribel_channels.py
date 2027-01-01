@@ -141,3 +141,151 @@ def test_conflicting_provider_aliases_hold_both_threads(line):
     rows = line.web.request("inbox", user)
     assert len(rows) == 2 and {r["reason"] for r in rows} == {"identity_conflict"}
     assert not line.sent
+
+
+def test_conflicting_alias_and_old_stop_override_human_review(line):
+    tenant, user = line.setup()
+    line.emit(tenant, identity="left", wamid="aa")
+    line.emit(tenant, identity="right", wamid="bb", peer="+15550003333")
+    line.emit(tenant, "PARE", identity="right", wamid="aa")
+    line.emit(
+        tenant,
+        "PARE",
+        peer="+15550003333",
+        when=(datetime.now(UTC) - timedelta(days=2)).isoformat(),
+    )
+    call = line.web.request
+    rows = call("inbox", user)
+    assert len(rows) == 2 and {x["mode"] for x in rows} == {"stopped"}
+    for row in rows:
+        call(
+            "inbox/control",
+            user,
+            dict(
+                thread=row["id"],
+                revision=row["revision"],
+                operation=uuid4().hex,
+                resume=True,
+                reviewed=True,
+            ),
+            409,
+        )
+    with line.store.company(tenant) as db:
+        assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (2,)
+
+
+@pytest.mark.parametrize("order", [["failed", "read"], ["read", "failed"]])
+def test_receipt_before_mapping_conflict_and_wrong_echo(line, order):
+    from rj_studio_ai.tribel import inbox
+
+    tenant, user = line.setup()
+    line.emit(tenant)
+    call = line.web.request
+    tid = call("inbox", user)[0]["id"]
+    line.emit(tenant, identity="out", kind="message.updated", changes={"status": order[0]})
+    with line.store.company(tenant, write=True) as db:
+        t = inbox.thread(db, tid)
+        db.execute(
+            """INSERT INTO whatsapp_entries(thread,channel,actor,identity,
+                  happened_at,body,state,external_id)
+                  VALUES(%s,%s,'assistant','test',now(),'Exemplo','sent','out')""",
+            (tid, t["channel"]),
+        )
+        inbox.reconcile_receipts(db, t["channel"], t["peer"], "out")
+    assert call("inbox/" + tid, user)["messages"][-1]["state"] == order[0]
+    line.emit(tenant, identity="out", kind="message.updated", changes={"status": order[1]})
+    data = call("inbox/" + tid, user)
+    assert data["mode"] == "human" and data["messages"][-1]["state"] == "read"
+    assert len(data["conflicts"]) == 1
+    form = dict(
+        thread=tid, revision=data["revision"], operation=uuid4().hex, resume=True, reviewed=True
+    )
+    call("inbox/control", user, form, 409)
+    call(
+        "inbox/reconcile",
+        user,
+        dict(
+            id=data["conflicts"][0]["id"],
+            thread=tid,
+            revision=form["revision"],
+            operation=uuid4().hex,
+            resolution="Provedor conferido sem outro envio.",
+        ),
+    )
+    call("inbox/control", user, form | dict(revision=form["revision"] + 1))
+    line.emit(tenant, identity="out", kind="smb.message.echoes", peer="+15550003333")
+    assert call("inbox/" + tid, user)["conflicts"][0]["evidence"] == "echo.peer"
+    assert not line.sent
+
+
+def test_opt_out_stops_promised_return_and_preserves_history(line):
+    from tribel_lab import profile
+
+    tenant, user = line.setup()
+    call = line.web.request
+    profile(line.web, user)
+    line.emit(tenant)
+    contact = call("crm", user)["customers"][0]
+    call(
+        "crm",
+        user,
+        dict(
+            op="lead",
+            key=uuid4().hex,
+            customer=contact["id"],
+            service="ret",
+            stage="requested",
+            action="Retornar pelo WhatsApp",
+        ),
+    )
+    assert any(
+        t["source"].startswith("lead:") and t["status"] == "open"
+        for t in call("tasks", user)["items"]
+    )
+    line.emit(tenant, "PARE")
+    data = call("crm", user)["customers"][0]
+    assert data["contactStopped"] and not data["leads"][0]["action"]
+    assert all(t["status"] != "open" for t in call("tasks", user)["items"])
+    with line.store.company(tenant) as db:
+        assert db.execute("SELECT body->>'status' FROM care_tasks").fetchone() == ("cancelled",)
+
+
+def test_downgrade_preserves_identity_and_right_to_disconnect(line):
+    from tribel_lab import offer, subscribe
+
+    tenant, user = line.setup()
+    call = line.web.request
+    line.emit(tenant)
+    before = call("crm", user)["customers"][0]
+    admin = line.web.admin()
+    call("tribel/plan", admin, offer(modules=["agenda", "crm"]))
+    subscribe(line.web, admin, tenant)
+    call("inbox", user, status=403)
+    assert not call("channel", user)["url"]
+    link = before["conversation"]
+    row = call(
+        "crm",
+        user,
+        dict(
+            op="profile",
+            id=before["id"],
+            key=uuid4().hex,
+            version=before["version"],
+            name="Sol Silva",
+        ),
+    )["customers"]
+    assert len(row) == 1 and row[0]["id"] == before["id"] and not row[0]["conversation"]
+    assert link not in str(call("agenda", user))
+    with line.store.company(tenant) as db:
+        assert db.execute("SELECT count(*) FROM crm_contacts").fetchone() == (0,)
+        assert db.execute(
+            "SELECT id,body->>'conversation' FROM agenda_records WHERE kind='customers'"
+        ).fetchone() == (before["id"], link)
+    call("agenda", user, dict(op="link", conversation=link), 403)
+    call("crm", user, dict(op="link", conversation=link), 403)
+    call(
+        "channel/control",
+        user,
+        dict(revision=call("channel", user)["revision"], action="disconnect"),
+    )
+    assert call("channel", user)["state"] == "empty"

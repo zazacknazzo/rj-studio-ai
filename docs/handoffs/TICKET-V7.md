@@ -383,3 +383,26 @@ Nova execução Linux necessária. Nenhum envio ou instalação.
 
 Próxima prova, exercitar os comandos de simulação com as quatro verticais em
 `python -m pytest -q tests/test_tribel_*.py` com PostgreSQL descartável.
+
+### CP11b · revisão independente do recebimento e autorização
+
+Revisão estática de 4144e27 a 98ed3ee. Corrigidos os doze grupos apontados.
+A programação de plano não muda a autorização vigente. A virada comercial
+efetiva pausa a linha. Suspensão concilia ciclos vencidos mesmo sem o monitor.
+Retirada de módulo não impede desconexão nem cria outra ficha na promoção
+de um contato. Há uma única demonstração inclusive durante suspensão, histórico
+de próxima oferta e conciliação paginada. As reservas de IA exigem linha ativa
+da empresa e revisão de tarifa vigente, com conferência na liquidação.
+
+A autoridade separada consome desafios inclusive quando nega o pedido.
+Interrupções prevalecem em eventos antigos ou conflitantes e alcançam o CRM e
+a fila. Evidências de leitura e falha simultâneas são preservadas e exigem
+conciliação. Um eco de outro participante não fecha a entrega. As permissões
+sobre projetos também valem nas tarefas e nos totais acessíveis à empresa.
+
+41 provas locais no Worker e 53 no conjunto da V7 passaram. A primeira prova
+da unicidade de demonstração esbarrou no limite legítimo de novos códigos.
+Ela agora usa a sessão já verificada. Regressão do piloto ainda em execução.
+Próxima prova, `python -m pytest -q tests/test_tribel_simulation.py` em
+PostgreSQL descartável após integrar o ensaio e os comandos da assistente.
+Aguardam-se ainda as validações da saída e das condições comerciais.

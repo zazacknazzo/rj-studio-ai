@@ -128,3 +128,65 @@ def test_verticals_guardrails_and_no_customer_details(web):
     web.request("crm", admin, status=403)
     assert tenant in str(web.request("tribel", admin))
     assert "Privado" not in str(web.request("tribel", admin))
+
+
+def test_effective_grant_survives_schedule_and_cancel_and_boundary_suspension(web, monkeypatch):
+    from rj_studio_ai.tribel.ingress import context
+
+    now = date(2026, 12, 1)
+    monkeypatch.setattr(billing, "today", lambda _: now)
+    admin, key, _ = live_plan(web)
+    web.request("tribel/plan", admin, offer("ouro"))
+    subscribe(web, admin, key, 3, "plan", plan="ouro")
+    with web.store.control() as db:
+        assert context(db, key).revision == 3
+        history = db.execute("SELECT * FROM commercial_history WHERE revision=4").fetchone()
+        assert history["next_plan"] == "ouro" and history["action"] == "plan"
+    subscribe(web, admin, key, 4, "cancel_change")
+    with web.store.control() as db:
+        assert context(db, key).revision == 3
+    subscribe(web, admin, key, 5, "plan", plan="ouro")
+    now = date(2027, 1, 1)
+    subscribe(web, admin, key, 6, "suspend")
+    panel = web.request("tribel", admin)
+    assert len(panel["invoices"]) == 2 and panel["invoices"][0]["plan"] == "ouro"
+    assert panel["companies"][0]["state"] == "suspended"
+    assert panel["companies"][0]["revision"] == 8
+    assert not billing.roll(web.store)
+
+
+def test_demo_suspension_preserves_uniqueness(web):
+    from rj_studio_ai.tribel import provision
+
+    user = web.login("dona@solar.test")
+    tenant = web.request(
+        "account/signup", user, dict(name="Inicial", vertical="beleza", operation=uuid4().hex)
+    )["id"]
+    assert provision.provision_one(web.store)
+    admin = web.admin()
+    subscribe(web, admin, tenant, 2, "suspend")
+    web.request(
+        "account/signup", user, dict(name="Dupla", vertical="beleza", operation=uuid4().hex), 409
+    )
+    subscribe(web, admin, tenant, 3, "resume")
+    assert len(web.request("tribel", admin)["companies"]) == 1
+
+
+def test_history_cursor_has_no_500_invoice_ceiling(web):
+    admin, key, member = live_plan(web)
+    web.request("tribel/invoices", member, {}, 403)
+    with web.store.control() as db:
+        db.execute(
+            """INSERT INTO invoices(id,tenant,plan,due,monthly_cents)
+          SELECT replace(gen_random_uuid()::text,'-',''),%s,'essencial',current_date-i-3,12345
+             FROM generate_series(1,501) i""",
+            (key,),
+        )
+    seen = set()
+    cursor = None
+    for n in range(6):
+        data = web.request("tribel/invoices", admin, dict(after=cursor, unpaid=True))
+        cursor = data["after"]
+        assert bool(cursor) == (n < 5)
+        seen.update(i["id"] for i in data["invoices"])
+    assert len(seen) == 502
