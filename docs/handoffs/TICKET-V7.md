@@ -1638,3 +1638,16 @@ Passaram 11 provas iniciais, três com bloqueio e relógio da equipe e
 95 testes incluindo a redação livre, agendamento, alternativas e autorização.
 Não houve uso pago. Próximo comando `python -m pytest -q
 tests/test_tribel_surface.py -k previous_calendar_reader` nas telas localizadas.
+
+## CP40d · Visita anterior da tela não libera a leitura seguinte
+
+Reproduzi no Chromium e no WebKit uma terceira requisição indevida após
+sair e voltar à Agenda com a consulta anterior pendente. Cada leitura
+agora tem uma sequência própria. Uma resposta antiga não redesenha a
+tela nem libera o controle da nova leitura. A gravação invalida a leitura
+anterior. Passaram as quatro verificações de concorrência, mudança real
+de visita e relógio nos dois navegadores após as duas reproduções com falha.
+
+Continuam em laboratório a regressão das telas e a recuperação. Próximo
+comando `python -I checks/livia/package_v7.py` na revisão integrada antes
+de repetir as provas de capacidade, Linux e PostgreSQL. Sem promoção.

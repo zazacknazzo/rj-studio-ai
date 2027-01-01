@@ -38,7 +38,7 @@ function calendar(chats, scope = () => ({})) {
     gen = 0,
     selected,
     back,
-    loading = false,
+    loading = 0,
     focusKey;
   const $ = (s) => main.querySelector(s);
   const frozenNote = "Agenda em consulta. Alterações pela equipe estão em pausa.";
@@ -145,6 +145,7 @@ function calendar(chats, scope = () => ({})) {
     if (pending?.hash !== hash) pending = { hash, key: crypto.randomUUID() };
     busy = true;
     gen++;
+    loading = 0;
     root.inert = true;
     root.setAttribute("aria-busy", "true");
     try {
@@ -336,8 +337,10 @@ function calendar(chats, scope = () => ({})) {
   }
   async function refresh(forced = false) {
     if (!active || (forced !== true && (loading || busy || drag || document.hidden))) return;
-    const seq = gen;
-    loading = true;
+    // A previous view can finish after this one. Only the latest GET
+    // owns the right to redraw or allow another automatic poll.
+    const seq = ++gen;
+    loading = seq;
     try {
       // Only a currently displayed, successful GET can validate a poll.
       const poll = await request("agenda", undefined, {
@@ -441,7 +444,7 @@ function calendar(chats, scope = () => ({})) {
         '<div class="ag-loading">Não foi possível abrir a agenda. <button>Tentar novamente</button></div>';
       $("button").onclick = refresh;
     } finally {
-      loading = false;
+      if (loading === seq) loading = 0;
     }
   }
   function showCurrentTime() {
@@ -805,7 +808,7 @@ function calendar(chats, scope = () => ({})) {
       if (!active) return;
       capture();
       gen++;
-      loading = false;
+      loading = 0;
       active = false;
       root.close();
       main.classList.remove("ag-main");

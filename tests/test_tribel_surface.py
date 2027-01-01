@@ -463,3 +463,61 @@ def test_agenda_poll_moves_clock_then_renders_new_visit(web, engine, width, monk
         p.locator("[data-visit]").first.wait_for(timeout=11000)
         assert (200, True) in observed
         assert (200, False) in observed
+
+
+@browser_only
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
+def test_previous_calendar_reader_cannot_release_a_newer_get(web, engine, width):
+    from tribel_lab import visit
+
+    _, owner = web.signup()
+    profile(web, owner)
+    pro = staff(web, owner)
+    who = "manager@solar.test"
+    web.request("team", owner, dict(email=who, role="manager"))
+    with browser(web.store, engine, width, web=web) as b:
+        p = b.page
+        p.goto(b.origin)
+        b.enter(who)
+        p.locator(".hero").wait_for()
+        # Delay two completed GETs in two successive displays. Finishing A
+        # must neither paint nor release B's in-flight guard.
+        p.evaluate("""() => {
+            const real = window.fetch;
+            window.countReads = 0;
+            window.fetch = async (...args) => {
+                if(args[0] !== "/api/agenda" || args[1]?.method === "POST")
+                    return real(...args);
+                const i = ++window.countReads;
+                const result = await real(...args);
+                if(i <= 2) {
+                    await result.clone().arrayBuffer();
+                    document.body.setAttribute("data-got-"+i, result.status);
+                    await new Promise(ok => window["finishRead"+i] = ok);
+                }
+                return result;
+            };
+        }""")
+        b.navigate("agenda")
+        b.expect(p.locator("body")).to_have_attribute("data-got-1", "200")
+        b.navigate("inicio")
+        p.locator(".hero").wait_for()
+        b.navigate("agenda")
+        b.expect(p.locator("body")).to_have_attribute("data-got-2", "200")
+        form = visit(owner, web, pro, at=840)
+        form.update(day=web.request("agenda", owner)["today"])
+        web.request("agenda", owner, form)
+        total = p.evaluate("""async () => {
+           window.finishRead1();
+           await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
+           document.dispatchEvent(new Event('livia:retry'));
+           return window.countReads;
+        }""")
+        assert total == 2
+        assert p.locator("#ag-new").count() == 0
+        p.evaluate("window.finishRead2()")
+        p.locator("#ag-new").wait_for()
+        p.evaluate("document.dispatchEvent(new Event('livia:retry'))")
+        p.locator("[data-visit]").first.wait_for()
+        b.expect(p.locator("#ag-daylist")).to_have_text("1 visita")
+        assert p.evaluate("window.countReads") >= 3
