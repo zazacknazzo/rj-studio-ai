@@ -61,7 +61,7 @@ def options(subs, base):
 
 
 def transfer(store, args):
-    from .command import export
+    from .command import export, preflight
 
     with maintenance.lease(store, exclusive=True):
         migration.frozen(store)
@@ -69,9 +69,13 @@ def transfer(store, args):
             transition.pin(store, private(args.public).decode("ascii"))
             return {"pinned": True}
         check(
-            not store.root.is_relative_to(args.origin)
+            args.origin.is_absolute()
+            and args.origin.resolve() == args.origin
+            and not store.root.is_relative_to(args.origin)
             and not args.origin.is_relative_to(store.root)
         )
+        if args.task in ("import", "cut-request"):
+            preflight(args.out, store.root, args.origin)
         origin = legacy_source.Origin.read(args.origin, args.config)
         if args.task == "import":
             return export(args.out, migration.stage(store, origin))

@@ -17,6 +17,22 @@ def check(ok):
         raise ValueError("Cópia incompatível ou incompleta. Mantenha a quarentena.")
 
 
+def outside(path, *protected):
+    """Refuse staging or private output inside a live home even if --root was omitted."""
+    check(path.is_absolute() and path == path.resolve())
+    for base in protected:
+        other = base.resolve()
+        check(not path.is_relative_to(other) and not other.is_relative_to(path))
+    for parent in path.parents:
+        check(
+            not any(
+                os.path.lexists(parent / name)
+                for name in (".git", "db-control", "db-company", "provision.lock", "initialized")
+            )
+        )
+        check(not all(os.path.lexists(parent / name) for name in ("access", "profile", "channels")))
+
+
 def idle(db, *, wait=False):
     """Wait only before taking the snapshot. Never ignore another client at commit."""
     import time

@@ -193,7 +193,9 @@ Não desconectar outras sessões à força.
 - Obter pedido com `cut-request --origin DIRETORIO --config CONFIG
   --operation preview --out PEDIDO`. Conferir instalação, empresa, operação,
   identificador de comando, estado e prova. A decisão independente contém
-  `installation`, `tenant`, `operation`, `command`, `state` e `ticket`.
+  `installation`, `tenant`, `operation`, `command`, `state`, `ticket` e
+  `evidence` (SHA-256 do relatório privado conferido). Usar saídas novas
+  em pasta privada distinta de ambas as instalações, sem links.
 - Na estação usar `sign-cut --station PASTA --form DECISAO --request PEDIDO
   --evidence RELATORIO --out CONSENTIMENTO`. No destino usar `cut-apply
   --origin DIRETORIO --config CONFIG --decision CONSENTIMENTO`. Se expirar

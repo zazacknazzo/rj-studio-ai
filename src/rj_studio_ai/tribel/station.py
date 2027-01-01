@@ -52,6 +52,7 @@ class Return(reversal.Review):
 class Decision(operations.Account):
     ticket: transition.Digest
     state: transition.Digest
+    evidence: transition.Digest
     command: Key
     operation: Literal["preview", "released", "reverted"]
 
@@ -104,6 +105,7 @@ def generate(plan, target):
 
 def seal(trust, seed, req, decision, evidence):
     check(public_id(seed) == trust.transfer)
+    check(hashlib.sha256(evidence).hexdigest() == decision.evidence)
     check(req.installation == decision.installation == trust.installation)
     check(
         (req.command, req.state, req.ticket) == (decision.command, decision.state, decision.ticket)
@@ -114,7 +116,7 @@ def seal(trust, seed, req, decision, evidence):
         instance=trust.installation,
         tenant=decision.tenant,
         operation=decision.operation,
-        evidence=hashlib.sha256(evidence).hexdigest(),
+        evidence=decision.evidence,
     )
 
 

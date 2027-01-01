@@ -656,6 +656,7 @@ def test_reenabling_an_imported_person_never_grants_more_staff(source, tmp_path)
 
 
 def test_workstation_can_approve_only_the_private_preview_requested(source, tmp_path, monkeypatch):
+    import hashlib
     import json
     from contextlib import ExitStack
 
@@ -705,6 +706,31 @@ def test_workstation_can_approve_only_the_private_preview_requested(source, tmp_
         assert remote(*shared, "pin", "--public", bundle / "server" / "transition.pub") == dict(
             pinned=True
         )
+        alias = tmp_path / "alias"
+        alias.symlink_to(tmp_path, target_is_directory=True)
+        occupied = private(plan)
+        with monkeypatch.context() as p:
+
+            def no_transfer(*args, **kwargs):
+                pytest.fail("Um caminho de saída inválido iniciou uma transferência")
+
+            p.setattr(migration, "stage", no_transfer)
+            p.setattr(transition, "request", no_transfer)
+            for task in ("import", "cut-request"):
+                extra = ["--operation", "preview"] if task == "cut-request" else []
+                for bad in (
+                    root / "blocked",
+                    root / "profile" / "blocked",
+                    store.root / "blocked",
+                    plan,
+                    alias / "blocked",
+                    tmp_path / "gone" / "blocked",
+                ):
+                    with pytest.raises((ValueError, FileExistsError, FileNotFoundError)):
+                        remote(*shared, task, *origin, *extra, "--out", bad)
+        assert private(plan) == occupied
+        assert not any((store.root / "companies").iterdir())
+        assert not any(f.name == "blocked" for f in root.rglob("*"))
         assert remote(*shared, "import", *origin, "--out", planned) == dict(saved=True)
         req = tmp_path / "request"
         remote(*shared, "cut-request", *origin, "--operation", "preview", "--out", req)
@@ -714,6 +740,7 @@ def test_workstation_can_approve_only_the_private_preview_requested(source, tmp_
             name: request[name]
             for name in ("tenant", "installation", "command", "operation", "state", "ticket")
         }
+        decision["evidence"] = hashlib.sha256(private(planned)).hexdigest()
         ok = tmp_path / "checked"
         command.export(ok, decision)
         changed = tmp_path / "changed"
@@ -732,7 +759,13 @@ def test_workstation_can_approve_only_the_private_preview_requested(source, tmp_
         )
         with pytest.raises(ValueError):
             local(*sign, "--form", changed)
+        substituted = tmp_path / "substituted"
+        command.export(substituted, read(planned) | {"proof": "1" * 64})
+        with pytest.raises(ValueError):
+            local(*(substituted if f == planned else f for f in sign), "--form", ok)
+        assert not signed.exists()
         assert local(*sign, "--form", ok) == dict(saved=True)
+        assert read(signed)["evidence"] == decision["evidence"]
         assert remote(*shared, "cut-apply", *origin, "--decision", signed) == dict(
             operation="preview", state="trial", traffic=False
         )

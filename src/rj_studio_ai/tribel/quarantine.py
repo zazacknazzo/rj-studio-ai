@@ -80,7 +80,10 @@ def rebuild(store, key, folder, meta, reservation, *, containment=contain):
 
 
 def destination(target):
+    from .archive_data import outside
+
     target = Path(target)
+    outside(target)
     check(target.is_absolute() and target == target.resolve() and not os.path.lexists(target))
     directory(target.parent)
     check(Path(cluster.LOCAL["host"]).is_absolute())

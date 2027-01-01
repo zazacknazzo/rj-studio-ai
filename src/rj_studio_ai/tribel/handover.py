@@ -11,7 +11,7 @@ from rj_studio_ai.livia_pg import cluster
 from rj_studio_ai.livia_pg.identity import Form, Key
 
 from . import archive, quarantine
-from .archive_data import check, durable
+from .archive_data import check, durable, outside
 from .storage import directory
 from .transition import Digest
 from .vault import reference
@@ -26,6 +26,7 @@ class Selection(Form):
 def fetch(vault, choice, escrow, exchange):
     """Never run in the working installation. The private exchange holds decoded data."""
     start = datetime.now(UTC)
+    outside(exchange)
     check(
         exchange.is_absolute() and exchange.resolve() == exchange and not os.path.lexists(exchange)
     )
@@ -50,6 +51,7 @@ def fetch(vault, choice, escrow, exchange):
 
 
 def verify(exchange, choice, escrow):
+    outside(exchange)
     check(exchange.is_absolute() and exchange.resolve() == exchange)
     directory(exchange)
     check({p.name for p in exchange.iterdir()} == {"restored", "ready.json"})

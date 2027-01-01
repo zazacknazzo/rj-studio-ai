@@ -831,3 +831,22 @@ Em andamento a suíte completa de custódia e a CI Linux 53103053818 no
 checkpoint anterior. Nenhum cofre, mensagem, migração ou alteração real.
 Próximo comando de laboratório `python -m pytest -q checks/livia/restore_company_v7.py`.
 Seguem avisos operacionais, empacotamento e nova conferência independente.
+
+## CP25e · Conferência das saídas e da evidência independente
+
+A revisão estática de 3c0c269 confirmou oito correções anteriores e
+identificou lacunas adicionais. Antes de transferir, conferir caminho real
+e disponibilidade da saída. Recusar diretórios de ambas as instalações
+e ascendentes com marcas de estado, inclusive em extração sem raiz explícita.
+A decisão de migração exige a impressão do relatório aprovado. O teste novo
+primeiro expôs a ausência do campo no formulário. Passou com substituição
+do arquivo e operação divergente recusadas, além de saídas sobre links,
+arquivos existentes e áreas protegidas. Foram 1/1 teste de transferência
+selecionado, 7/7 de operação e serviço e 3/3 de restauração selecionados.
+A suíte anterior de custódia encerrou com 14/14.
+
+Pendentes da revisão a conferência de permissões no retorno, o último
+trecho pelo socket em processo novo, a retomada após perda da confirmação,
+contenção entre rotinas periódicas e a supervisão pelo comando instalado.
+Próximo comando `python -m pytest -q checks/livia/restore_company_v7.py -k rollback`.
+Nenhuma alteração na instalação conectada ou em provedor.

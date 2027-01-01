@@ -522,6 +522,24 @@ def test_private_handover_without_vault_or_outbound_connection(lab, monkeypatch,
         selected["tenant"] = s.a
         choice.write_text(json.dumps(selected))
     stage = s.tmp_path / "transfer"
+    for prohibited, extra in [
+        (s.store.root / "companies" / "exchange", ()),
+        (s.tmp_path / "untouched", ("--root", s.tmp_path / "untouched")),
+    ]:
+        with pytest.raises(ValueError):
+            invoke(
+                *extra,
+                "fetch",
+                "--choice",
+                choice,
+                "--escrow",
+                s.escrow,
+                "--exchange",
+                prohibited,
+                "--vault",
+                v,
+            )
+        assert not prohibited.exists()
     common = ("--choice", choice, "--escrow", s.escrow, "--exchange", stage)
     ready = invoke("fetch", *common, "--vault", v)
     assert ready == dict(databases=1 if one else 3, partial=one, prepared=True)
@@ -734,7 +752,7 @@ def test_rollback_requires_the_exact_cold_copy_a_single_destination_and_a_retire
     s.cold(source)
     receipt = base / "receipt"
     retirement = (*command_base, "return-retire", "--decision", decision, "--out")
-    with pytest.raises(ValueError):
+    with pytest.raises(FileExistsError):
         invoke(*retirement, decision)
     assert not (original.root / "retired.json").exists()
     from datetime import datetime, timedelta

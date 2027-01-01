@@ -46,9 +46,16 @@ def timestamp(value):
     raise ValueError
 
 
-def export(path, value):
-    check(path.is_absolute() and path.resolve() == path)
+def preflight(path, *protected):
+    archive_data.outside(path, *protected)
     directory(path.parent)
+    if os.path.lexists(path):
+        raise FileExistsError
+    check(os.access(path.parent, os.W_OK | os.X_OK))
+
+
+def export(path, value):
+    preflight(path)
     archive_data.durable(
         path,
         json.dumps(
@@ -163,8 +170,6 @@ def backup(store, args):
                 stop.wait(max(15, args.interval - (time.monotonic() - start)))
         return
     if args.out:
-        check(not os.path.lexists(args.out))
-        directory(args.out.parent)
         vault.separate(args.out)
     result = archive.backup(store, vault, args.spool)
     if args.out:
@@ -196,6 +201,10 @@ def execute(args):
     role_check(task)
     if task == "schema":
         return {"schema": archive.schema_id()}
+    if task in ("fetch", "restore", "return-prepare", "return-admit"):
+        for field in ("target", "exchange", "escrow"):
+            if hasattr(args, field):
+                archive_data.outside(getattr(args, field), args.root)
     if task in ("fetch", "restore"):
         return exchange(args)
     if task == "return-prepare":
@@ -213,16 +222,10 @@ def execute(args):
         return {"initialized": True, "schema": archive.schema_id()}
     store = store_for(args)
     if getattr(args, "out", None):
-        check(not args.out.resolve().is_relative_to(store.root))
+        preflight(args.out, store.root)
     if task == "return-choice":
         return export(args.out, reversal.selection(store).model_dump())
     if task == "return-retire":
-        check(
-            args.out.is_absolute()
-            and args.out.resolve() == args.out
-            and not os.path.lexists(args.out)
-        )
-        directory(args.out.parent)
         consent = reversal.Authority.model_validate_json(private(args.decision))
         receipt = reversal.retire(store, consent)
         return export(args.out, json.loads(receipt))
