@@ -23,7 +23,7 @@ from test_luna87_channel import sessions as sessions
 from test_pg_pilot_restore import cold as cold
 from test_pg_pilot_restore import hashes
 
-from rj_studio_ai.livia_pg import cluster
+from rj_studio_ai.livia_pg import cluster, recovery
 from rj_studio_ai.livia_pg.ycloud import seal_query
 
 pytestmark = [
@@ -59,7 +59,9 @@ def proof(names):
     return result
 
 
-def test_physical_recovery_into_empty_quarantine(cold, salon, sessions, offer, tmp_path):
+def test_physical_recovery_into_empty_quarantine(
+    cold, salon, sessions, offer, tmp_path, monkeypatch
+):
     assert book(salon, offer)["completed"] == "book"
     assert len(salon.sent) == 2
     assert len(get(sessions[0])["visits"]) == 2
@@ -115,6 +117,11 @@ def test_physical_recovery_into_empty_quarantine(cold, salon, sessions, offer, t
         run("pg_verifybackup", "--quiet", stage / "db", env=env)
         assert expected == proof(names)
         files = hashes(stage)
+        assert recovery.installation_matches(salon.state.store)
+        assert salon.proof.is_file() and salon.proof.name not in {f.name for f in files}
+        with monkeypatch.context() as guard:
+            guard.setattr(recovery, "Path", lambda _: stage / "approvals")
+            assert not recovery.installation_matches(salon.state.store)
         result = run("restic", "backup", "--json", "--tag", "synthetic", ".", env=vault, cwd=stage)
         (summary,) = [
             event
@@ -153,6 +160,8 @@ def test_physical_recovery_into_empty_quarantine(cold, salon, sessions, offer, t
             run("restic", "restore", snapshot["id"], "--verify", "--target", target, env=vault)
             assert hashes(target) == files
             assert not (target / "approvals").exists()
+            assert not (target / "proof").exists()
+            assert (target / "channels" / key / "channel.json").is_file()
             (target / "RESTORED").touch()
             (target / "accounts" / "FREEZE").touch()
             run("pg_verifybackup", "--quiet", target / "db", env=env)

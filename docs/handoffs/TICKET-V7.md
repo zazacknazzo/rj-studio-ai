@@ -164,3 +164,24 @@ de empresas. Conferir também as execuções abertas
 gh run view 53076954704
 PYTHONPATH=src:tests LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 python -m pytest -q -s checks/livia/footprint_v7.py
 ```
+
+### CP4b · parecer independente sobre o núcleo
+
+O revisor leu as mudanças e os testes sintéticos sem executar ações no RJ.
+Corrigidos o denominador de mensagens em lote atendidas pela mensagem líder,
+inclusive entre períodos, a contagem de visitas vigentes e o estado de
+prontidão com teto esgotado ou entrega incerta. A observação distingue uma
+reserva em andamento de uma nova autorização para gastar. Delimitada a
+cobertura de custos. A recuperação desafia agora a prova de canal da
+instalação anterior e não recebe autorização por ter restaurado os arquivos.
+
+- 24 testes com PostgreSQL descartável em `test_luna87_metrics`,
+  `test_luna87_budget`, `test_luna87_online`, `test_ycloud_operational_states` e
+  `test_ycloud_commercial`. Repetição de `checks/livia/restore_v7.py` passou.
+- Linux offline e Worker passaram em
+  [53076954704](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53076954704).
+  PostgreSQL amplo continua em acompanhamento. A execução local longa da base
+  antiga tem falhas a separar por ambiente antes do fechamento.
+- Próximo passo em laboratório, criar bancos e autenticar sessões com novos
+  testes `python -m pytest -q tests/test_tribel_*.py`. A revisão final da
+  plataforma continua obrigatória. Nenhuma alteração de produção.

@@ -11,6 +11,7 @@ from test_luna87_channel import offer as offered
 from test_luna87_channel import salon as isolated
 from test_luna87_channel import sessions as team_sessions
 
+from rj_studio_ai.livia_pg import linked_online
 from rj_studio_ai.livia_pg.desk import ChannelDesk
 from rj_studio_ai.ycloud_policy import call_key, logical_identity
 
@@ -38,8 +39,61 @@ class TestFinalGrant:
         assert book(salon, offer)["completed"] == "book"
         assert not four_left()["available"]
         assert len(salon.calls) == 8 and len(salon.sent) == 2
+        live = salon.ops.get("/ready").json()
+        assert "ai_budget_unavailable" in live["commercial_blockers"]
+        monkeypatch.setattr(linked_online, "_probe", lambda _: live)
+        assert not linked_online._dispatchable(salon.state.store.settings)
         (visit,) = get(sessions[1])["visits"]
         assert visit["status"] == "confirmed"
+
+    def test_readiness_respects_unresolved_manual_receipt(self, salon, monkeypatch):
+        from rj_studio_ai.livia_pg import recovery
+
+        original = recovery.manual_blocked
+
+        def missing(db, journal):
+            return original(
+                db, SimpleNamespace(manual_attempts={"unconfirmed": {}}, manual_accepted={})
+            )
+
+        monkeypatch.setattr(recovery, "manual_blocked", missing)
+        live = salon.ops.get("/ready").json()
+        assert live["generation_queue_blocked"] and not live["commercial_ready"]
+        assert "delivery_review" in live["commercial_blockers"]
+        monkeypatch.setattr(linked_online, "_probe", lambda _: live)
+        assert not linked_online._dispatchable(salon.state.store.settings)
+        assert not salon.sent
+
+
+def test_observer_waits_for_inflight_without_assuming_permission(monkeypatch):
+    config = SimpleNamespace(general_inbound=True)
+    ready = dict(
+        egress=True,
+        audience="customer_initiated",
+        paused=False,
+        openai_configured=True,
+        continuous_policy_ready=True,
+        operational_failure=False,
+        uncertain_deliveries=0,
+        generation_queue_blocked=False,
+        monthly_ai_budget={"available": True},
+    )
+    busy = dict(ready, egress=False, generation_in_progress=True, unresolved_model_call=True)
+    replies = iter(
+        [
+            busy,
+            ready,
+            busy,
+            dict(busy, generation_in_progress=False),
+            dict(busy, paused=True),
+            dict(ready, monthly_ai_budget=None),
+        ]
+    )
+    monkeypatch.setattr(linked_online, "_probe", lambda _: next(replies))
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    assert linked_online._dispatchable(config)
+    for _ in range(4):
+        assert not linked_online._dispatchable(config, remaining=0)
 
 
 def test_preview_needs_two_calls_and_only_current_paid_review_can_finish():

@@ -1136,12 +1136,20 @@ def create_ycloud_app(
             "commercial_ready": bool(
                 customer_initiated
                 and policy_ready
+                and monthly.get("available")
+                and not observed["generation_queue_blocked"]
                 and not observed["operational_failure"]
                 and not observed["uncertain_deliveries"]
             ),
             "commercial_blockers": (
                 ([] if policy_ready else [policy_blocker])
                 + ([] if customer_initiated else ["audience_limited_to_authorized_contacts"])
+                + (["delivery_review"] if observed["generation_queue_blocked"] else [])
+                + (
+                    ["ai_budget_unavailable"]
+                    if policy_ready and not monthly.get("available")
+                    else []
+                )
                 + (["operational_failure"] if observed["operational_failure"] else [])
                 + (
                     ["unknown_delivery_requires_reconciliation"]

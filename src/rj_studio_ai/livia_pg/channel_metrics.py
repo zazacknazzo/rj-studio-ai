@@ -19,7 +19,10 @@ incoming AS (
          OR coalesce(h.released_at::timestamptz>=i.arrived,false) AS reviewed
  FROM incoming i LEFT JOIN conversation_automation_controls a USING(conversation_id)
  LEFT JOIN conversation_handoffs h USING(conversation_id)
- WHERE i.state='suppressed' AND NOT EXISTS (
+ JOIN messages leader ON leader.id=coalesce(i.leader_id,i.id)
+    AND leader.direction='inbound' AND leader.conversation_id=i.conversation_id
+ JOIN message_processing turn ON turn.inbound_message_id=leader.id
+ WHERE turn.state='suppressed' AND NOT EXISTS (
    SELECT FROM messages n WHERE n.conversation_id=i.conversation_id AND n.id>i.id
      AND n.direction='inbound'
  )
@@ -90,7 +93,8 @@ SELECT
  (SELECT jsonb_build_object(
     'bookings',count(*),'cancelled',count(*) FILTER(WHERE status='cancelled'),
     'whatsapp_bookings',count(*) FILTER(WHERE source='WhatsApp'),
-    'whatsapp_active',count(*) FILTER(WHERE source='WhatsApp' AND status<>'cancelled')
+    'whatsapp_active',count(*) FILTER(WHERE source='WhatsApp'
+                        AND status IN ('pending','booked','confirmed','active'))
  ) FROM bookings)
 """
 

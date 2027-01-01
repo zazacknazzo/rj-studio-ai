@@ -16,7 +16,7 @@ instalação real, seus identificadores, dados ou diagnósticos privados.
 | Agenda, CRM e memória | `test_luna87_channel`, `test_memory*` e `test_agenda_team53` | O canal conectado possui a única Agenda operacional. A perda da confirmação final deve reverter a transação antes do envio |
 | Interface | `browser53*`, `browser54*`, `browser_grid54`, `browser_sequence`, `browser_*52` | Verificar teclado, toque, grade, agrupamento, escopo, revogação e preenchimento. Usar Chrome e WebKit |
 | Distribuição | [Pacote Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53075520999) e `test_agenda_monitor_v7` | Cópia, integridade, partida com Google declarado, congelamento, TLS local, retorno em quarentena. Testar alerta real em separado |
-| Custódia | `checks/livia/restore_v7.py` valida captura física com atendimento fictício em andamento e uma alteração posterior | Iniciar uma restauração sem aplicação e sem credencial de autorização. Comparar os três bancos e o diário com a autoridade independente antes de decidir o corte |
+| Custódia | `checks/livia/restore_v7.py` valida captura física com atendimento fictício em andamento e uma alteração posterior | A cópia contém credenciais privadas. A restauração não inclui a aprovação local necessária ao envio. Manter sem aplicação e sem saída de rede até conciliar os três bancos e o diário com a autoridade independente |
 | Medição | `test_luna87_metrics` aplica uma janela com fuso explícito e uma entrada durante a pausa | Nenhum telefone, mensagem ou identificador de cliente no resumo. Contar cobrança desconhecida separadamente e nunca interpretar supressão como sucesso |
 
 ## Carga da base
@@ -61,6 +61,13 @@ LIVIA_SEMANTIC_TEST=1 bash scripts/ci_agenda.sh "$(command -v python)"
 ```
 
 ## Parecer e promoção
+
+`known_microbrl` e `reply_microbrl` somam apenas etapas rastreadas no
+recorte. Sugestões pagas e interrupções sem rastreio podem ficar de fora.
+Para fechar o orçamento conferir também o valor reservado, a estimativa
+liquidada (`confirmed_estimated_microbrl`) e as pendências de liquidação
+(`pending_usage_settlements`) da sonda da instalação. Nunca tratar um
+valor ausente como custo zero.
 
 Não usar o volume de testes como escore de naturalidade. São necessárias
 jornadas autorizadas, denominadores, amostra de qualidade por segmento e

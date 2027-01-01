@@ -53,10 +53,12 @@ def test_totals_without_text_and_unknowns_are_not_zeros(salon, sessions, offer):
         ):
             with pytest.raises(ValueError):
                 report(db, begin, until)
+        check_batch(db, start, end, now, answered=True)
         assert salon.ops.post("/ops/pause").status_code == 200
         assert post(salon, A, "paused-inspection", "Mais uma dúvida") == 204
         paused = report(db, start, end)
         assert paused["last_suppressed_check"] == 1
+        check_batch(db, start, end, now, answered=False)
         # Exercise alternative operator states only in an uncommitted transaction.
         with db.transaction(force_rollback=True):
             db.execute(
@@ -74,4 +76,34 @@ def test_totals_without_text_and_unknowns_are_not_zeros(salon, sessions, offer):
             db.execute("""UPDATE livia_channel_traces
                        SET payload=(payload::jsonb #- '{stages,0,cost_microbrl}')::text""")
             assert report(db, start, end)["unknown_cost_stages"] == 2
+            for state in ("missed", "done", "cancelled"):
+                db.execute(
+                    """UPDATE agenda_records SET body=jsonb_set(body,'{status}',to_jsonb(%s::text))
+                              WHERE kind='visits' AND body->>'origin'='WhatsApp'""",
+                    (state,),
+                )
+                assert report(db, start, end)["whatsapp_active"] == 0
         assert report(db, start, end) == paused
+
+
+def check_batch(db, start, end, now, *, answered):
+    # The fragment may be in a later reporting window than its leader.
+    with db.transaction(force_rollback=True):
+        boundary = now + timedelta(minutes=2)
+        (leader,) = db.execute("SELECT max(id) FROM messages WHERE direction='inbound'").fetchone()
+        (member,) = db.execute(
+            """INSERT INTO messages(conversation_id,provider,provider_message_id,
+                       direction,body,created_at,recipient_address)
+                       SELECT conversation_id,provider,'fragment','inbound','Mais tarde',%s,
+                       recipient_address FROM messages WHERE id=%s RETURNING id""",
+            (boundary.isoformat(), leader),
+        ).fetchone()
+        db.execute(
+            "UPDATE message_processing SET state='suppressed' WHERE inbound_message_id=%s",
+            (member,),
+        )
+        db.execute("INSERT INTO waha_message_batches VALUES(%s,%s,1)", (leader, member))
+        assert report(db, start, end)["last_suppressed_check"] == int(not answered)
+        later = report(db, boundary, end)
+        assert later["inbound"] == later["grouped_suppressed"] == 1
+        assert later["last_suppressed_check"] == int(not answered)

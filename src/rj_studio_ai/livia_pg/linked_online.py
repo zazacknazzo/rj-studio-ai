@@ -177,16 +177,10 @@ def runtime(profile_root, channels, access, config, *, initialize=False):
     return application
 
 
-def check_channel(root, config):
-    """Report local dispatch separately. No provider calls, redirects or proxy."""
+def _probe(settings):
     import json
     from http.client import HTTPConnection
 
-    from . import pilot
-
-    settings = gateway._settings(root / "channels" / config.company_key)
-    if not gateway._valid(settings) or settings.installation_id != config.installation_id:
-        raise ValueError("Canal divergente.")
     connection = HTTPConnection("127.0.0.1", 4186, timeout=6)
     try:
         auth = {"Authorization": "Bearer " + settings.waha_operator_token}
@@ -194,22 +188,58 @@ def check_channel(root, config):
         response = connection.getresponse()
         if response.status != 200:
             raise ValueError("Estado indisponível.")
-        report = json.loads(response.read())
+        return json.loads(response.read())
     finally:
         connection.close()
+
+
+def _dispatchable(settings, *, remaining=55):
+    """Only observe. A concurrent paid call may hold the exclusive grant."""
+    import time
+
+    from . import pilot
+
     general = pilot.general(settings)
-    if report["audience"] != ("customer_initiated" if general else "allowlist"):
-        raise ValueError("Público divergente.")
-    print("Público configurado para entrada geral." if general else "Público limitado à lista.")
-    if (
-        report["paused"] is not False
-        or report["egress"] is not True
-        or report["operational_failure"]
-        or report["uncertain_deliveries"]
-        or not report["openai_configured"]
-        or not report["continuous_policy_ready"]
-    ):
+    deadline = time.monotonic() + remaining
+    while True:
+        report = _probe(settings)
+        if report["audience"] != ("customer_initiated" if general else "allowlist"):
+            raise ValueError("Público divergente.")
+        if (
+            report["paused"] is not False
+            or report["operational_failure"]
+            or report["uncertain_deliveries"]
+            or report.get("generation_queue_blocked") is not False
+            or not report["openai_configured"]
+            or not report["continuous_policy_ready"]
+            or (report.get("monthly_ai_budget") or {}).get("available") is not True
+        ):
+            return False
+        if report["egress"] is True:
+            return True
+        if not (
+            report.get("generation_in_progress")
+            and report.get("unresolved_model_call")
+            and time.monotonic() < deadline
+        ):
+            return False
+        time.sleep(1)
+
+
+def check_channel(root, config):
+    """Report local dispatch separately. No provider calls, redirects or proxy."""
+    from . import pilot
+
+    settings = gateway._settings(root / "channels" / config.company_key)
+    if not gateway._valid(settings) or settings.installation_id != config.installation_id:
+        raise ValueError("Canal divergente.")
+    if not _dispatchable(settings):
         raise SystemExit("Atendimento pausado ou bloqueado. Confira o canal antes de retomar.")
+    print(
+        "Público configurado para entrada geral."
+        if pilot.general(settings)
+        else "Público limitado à lista."
+    )
     print("Atendimento habilitado localmente. A entrega externa exige verificação própria.")
 
 

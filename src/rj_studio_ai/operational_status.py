@@ -34,8 +34,11 @@ class ObservedGenerator:
 
 
 def ycloud_status(store, generator, monthly, *, connection_lost=False, executors=None):
+    from .livia_pg import pilot
+
     journal = store.journal
     with store._connect() as c:
+        queue_blocked = pilot.supervised(store.settings) and pilot.blocked(c, journal)
         delivery = dict(
             c.execute(
                 "SELECT state,COUNT(*) FROM outbound_deliveries WHERE provider='ycloud' "
@@ -88,6 +91,7 @@ def ycloud_status(store, generator, monthly, *, connection_lost=False, executors
     return {
         "operational_state": state,
         "generation_in_progress": generating,
+        "generation_queue_blocked": queue_blocked,
         "generation_count": generator.in_flight,
         "manual_paused": journal.paused,
         "operational_failure": operational_failure,
