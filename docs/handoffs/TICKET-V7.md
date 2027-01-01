@@ -1604,3 +1604,22 @@ A exibição de tempos menores que um centésimo foi refinada após a captura.
 O ensaio associado ao consentimento e a nova revisão de concorrência seguem
 à parte. Próximo comando `python -m pytest -q tests/test_tribel_channels.py
 -k 'stop or opt_out or suspension_receives'` no laboratório descartável.
+
+## CP40b · Interrupção de contato em mensagem composta
+
+Nove falhas reproduzidas, incluindo agradecimento separado do comando de
+parada, variação de espaços e evento tardio. Uma verificação comum atende
+canal, CRM, retomada e retornos. A conferência em atualização V7 lê só
+mensagens de clientes. A migração mantém as revogações do diário e
+considera também o histórico de entrada. Não interpreta falas de terceiros
+como autorização ou pedido de retomada.
+
+Passaram 15 verificações direcionadas, 177 testes dos canais e CRM,
+três ensaios de importação e duas verificações entre linhas. No ensaio do
+banco congelado usei a inspeção de manutenção após uma leitura comum ser
+recusada como previsto. Corrigi o preparo de uma conversa na segunda linha.
+A atualização entre versões também passou com essa conferência. Próximo
+comando `python -m pytest -q tests/test_tribel_dispatch.py -k
+'last_authority or window_must'` no laboratório. A revisão ainda apontou
+a versão da visita original, o prazo no envio e duas leituras concorrentes
+da tela.

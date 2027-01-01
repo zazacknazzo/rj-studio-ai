@@ -391,6 +391,19 @@ submetidas e entregas incertas exigem a mesma conciliação de antes. A
 troca de número não libera novo contato nem autoriza transferir o histórico
 para outra conta empresarial.
 
+Uma ordem completa em linha própria, como “PARE” seguida de outra linha
+com um agradecimento, interrompe o contato. Isso também vale quando a
+empresa está suspensa, a mensagem chegou atrasada ou o evento já foi
+registrado. Cancelar uma visita não equivale a interromper mensagens.
+
+Durante a migração a leitura de origem combina as recusas do diário com
+as mensagens de entrada ainda disponíveis. Na atualização de uma base V7
+a conferência cobre também o texto histórico dos clientes. Não usar
+mensagens da equipe ou da assistente como pedidos da pessoa. A conferência
+não consegue inferir pedidos que nunca chegaram ou não foram conservados.
+Se a equipe souber de outra recusa, mantenha o contato bloqueado e confira
+a origem antes de reativar o canal.
+
 ### Empresas que ficaram fora de uma leitura
 
 `observer.incomplete` é uma ocorrência crítica da instalação. Na seção de

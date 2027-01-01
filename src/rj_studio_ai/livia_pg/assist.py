@@ -266,12 +266,7 @@ def decorate(store, member, chats, *, refresh=False):
                 mode = "blocked"
             elif now >= until:
                 mode = "window"
-            elif any(
-                is_waha_opt_out(line)
-                for m in messages
-                if m["author"] == "Cliente"
-                for line in m["text"].splitlines()
-            ):
+            elif any(is_waha_opt_out(m["text"]) for m in messages if m["author"] == "Cliente"):
                 mode = "optout"
                 if chat["action"] == "release":
                     chat["action"] = None

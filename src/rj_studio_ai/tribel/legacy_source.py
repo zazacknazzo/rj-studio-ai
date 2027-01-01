@@ -25,6 +25,7 @@ from rj_studio_ai.livia_pg import (
     studio,
     ycloud,
 )
+from rj_studio_ai.providers.waha import is_waha_opt_out
 from rj_studio_ai.waha_monthly_budget import period
 from rj_studio_ai.ycloud_live import channel_scope
 from rj_studio_ai.ycloud_policy import YCloudJournal
@@ -89,6 +90,18 @@ class Snapshot:
 
 def now_ms():
     return time.time_ns() // 1_000_000
+
+
+def revocations(linked, journal):
+    """Older installations could miss an explicit refusal on its own line."""
+    stops = set(journal.revoked)
+    with linked.cursor(name="source_refusals") as cur:
+        cur.execute("""SELECT c.customer_address,m.body FROM conversations c
+            JOIN messages m ON m.conversation_id=c.id WHERE m.direction='inbound'""")
+        for peer, body in cur:
+            if is_waha_opt_out(body):
+                stops.add(hashlib.sha256(peer.encode()).hexdigest())
+    return frozenset(stops)
 
 
 def lease(stack, path):
@@ -306,7 +319,7 @@ def inspect(origin, settings, j, access, profile, linked, guard):
         people,
         settings.ycloud_phone,
         settings.ycloud_waba_id,
-        frozenset(j.revoked),
+        revocations(linked, j),
         budget["period"],
         used,
         estimated,

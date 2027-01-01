@@ -148,7 +148,7 @@ def booking(result, context):
 
 def required(body):
     """Channel opt-outs precede inference. Contextual risk uses handoff or suspend."""
-    if any(is_waha_opt_out(line) for line in body.splitlines()):
+    if is_waha_opt_out(body):
         return HandoffReason.EXPLICIT_HUMAN_REQUEST
     if interpret.mode() == "contextual":
         return None

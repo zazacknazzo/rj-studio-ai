@@ -110,7 +110,8 @@ def test_disconnect_and_verified_number_ownership(line):
         assert db.execute("SELECT credentials FROM channels").fetchone()["credentials"] == b""
 
 
-def test_suspension_receives_stops_and_receipts_without_intake(line):
+@pytest.mark.parametrize("refusal", ["PARE", "PARE\nObrigada."])
+def test_suspension_receives_stops_and_receipts_without_intake(line, refusal):
     from tribel_lab import subscribe
 
     tenant, user = line.setup()
@@ -118,8 +119,8 @@ def test_suspension_receives_stops_and_receipts_without_intake(line):
     admin = line.web.admin()
     subscribe(line.web, admin, tenant, action="suspend")
     line.emit(tenant, text="Pedido comum")
-    line.emit(tenant, text="PARE")
-    line.emit(tenant, text="PARE", peer="+15550003333")
+    line.emit(tenant, text=refusal)
+    line.emit(tenant, text=refusal, peer="+15550003333")
     line.emit(tenant, kind="message.updated", changes={"status": "read"})
     with line.store.company(tenant) as db:
         for table, count in {
@@ -143,14 +144,15 @@ def test_conflicting_provider_aliases_hold_both_threads(line):
     assert not line.sent
 
 
-def test_conflicting_alias_and_old_stop_override_human_review(line):
+@pytest.mark.parametrize("refusal", ["PARE", "Não quero mais receber mensagens.\nObrigada."])
+def test_conflicting_alias_and_old_stop_override_human_review(line, refusal):
     tenant, user = line.setup()
     line.emit(tenant, identity="left", wamid="aa")
     line.emit(tenant, identity="right", wamid="bb", peer="+15550003333")
-    line.emit(tenant, "PARE", identity="right", wamid="aa")
+    line.emit(tenant, refusal, identity="right", wamid="aa")
     line.emit(
         tenant,
-        "PARE",
+        refusal,
         peer="+15550003333",
         when=(datetime.now(UTC) - timedelta(days=2)).isoformat(),
     )
@@ -218,7 +220,8 @@ def test_receipt_before_mapping_conflict_and_wrong_echo(line, order):
     assert not line.sent
 
 
-def test_opt_out_stops_promised_return_and_preserves_history(line):
+@pytest.mark.parametrize("refusal", ["PARE", "Boa noite.\nPARE\nObrigada!"])
+def test_opt_out_stops_promised_return_and_preserves_history(line, refusal):
     from tribel_lab import profile
 
     tenant, user = line.setup()
@@ -243,7 +246,7 @@ def test_opt_out_stops_promised_return_and_preserves_history(line):
         t["source"].startswith("lead:") and t["status"] == "open"
         for t in call("tasks", user)["items"]
     )
-    line.emit(tenant, "PARE")
+    line.emit(tenant, refusal)
     data = call("crm", user)["customers"][0]
     assert data["contactStopped"] and not data["leads"][0]["action"]
     assert all(t["status"] != "open" for t in call("tasks", user)["items"])
@@ -1100,3 +1103,37 @@ def test_destination_switch_preserves_the_unread_action_as_cancelled_history(lin
     assert task["status"] == "cancelled" and task["action"] == data["action"]
     assert len(task["history"]) == 1 and "troca de telefone" in task["history"][0]["event"]
     assert not line.sent
+
+
+def test_offline_upgrade_recovers_a_missed_stop_once_without_interpreting_the_team(line):
+    from rj_studio_ai.tribel.provision import reconcile_refusals
+
+    tenant, user, first = second_line(line)
+    line.emit(tenant, "Outra mensagem na linha nova")
+    peer = "+15550003333"
+    line.emit(tenant, "Bom dia", peer=peer)
+    line.emit(tenant, "PARE\nObrigada", kind="smb.message.created", peer=peer)
+    with line.store.company(tenant, write=True) as db:
+        # Reproduce an earlier version that stored the peer's full text
+        # but failed to register the directive on its own line.
+        assert db.execute(
+            """UPDATE whatsapp_entries SET body=%s WHERE thread=%s
+            AND actor='peer'""",
+            ("PARE\nObrigada", first),
+        ).rowcount
+        assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (0,)
+        assert reconcile_refusals(db) == 1
+        revisions = db.execute(
+            "SELECT id,mode,revision FROM whatsapp_threads ORDER BY id"
+        ).fetchall()
+        assert sorted(r[1] for r in revisions) == ["human", "stopped", "stopped"]
+        assert db.execute(
+            "SELECT mode FROM whatsapp_threads WHERE peer=%s", (peer,)
+        ).fetchone() == ("human",)
+        assert reconcile_refusals(db) == 0
+        assert (
+            db.execute("SELECT id,mode,revision FROM whatsapp_threads ORDER BY id").fetchall()
+            == revisions
+        )
+    assert not line.sent
+    assert len(line.web.request("inbox", user)) == 3

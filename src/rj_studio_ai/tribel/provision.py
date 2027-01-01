@@ -35,6 +35,26 @@ def operator(root):
         yield
 
 
+def reconcile_refusals(db):
+    """Recheck original inbound text offline. Do not interpret team or assistant output."""
+    from rj_studio_ai.providers.waha import is_waha_opt_out
+
+    from .inbox import stop_participant
+
+    missing = set()
+    with db.cursor(name="prior_refusals") as cur:
+        cur.execute("""SELECT t.participant,e.body FROM whatsapp_entries e
+               JOIN whatsapp_threads t ON e.thread=t.id
+               WHERE e.actor='peer' AND NOT EXISTS
+                   (SELECT FROM whatsapp_stops s WHERE s.participant=t.participant)""")
+        for participant, body in cur:
+            if participant not in missing and is_waha_opt_out(body):
+                missing.add(participant)
+    for participant in sorted(missing):
+        stop_participant(db, participant)
+    return len(missing)
+
+
 def _schema(db, store, key, kind, email, create, upgrade):
     has_stamp = db.execute("SELECT to_regclass('public.tribel_schema')").fetchone()[0]
     if not has_stamp:
@@ -81,6 +101,7 @@ def _schema(db, store, key, kind, email, create, upgrade):
     else:
         if has_stamp and upgrade:
             driver.migrate(db)
+            reconcile_refusals(db)
         if not driver.current_schema(db):
             raise ValueError("Estrutura de operação divergente. Recuperação necessária.")
 

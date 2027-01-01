@@ -68,7 +68,7 @@ def source(salon, sessions, offer, fresh, mailbox, tmp_path, request):
             assert c.post("/api/admin/user", json=data).json()["invited"]
             enrolled(c, email, mailbox[email][0])
     salon.state.journal.change("revoke", participant=STOP)
-    if getattr(request, "param", None) == "unassigned":
+    if getattr(request, "param", None) in {"unassigned", "refused"}:
         # A historical inbound after the original CRM bootstrap. No explicit
         # link and no provisional profile have ever existed for this peer.
         at = "2026-01-01T09:00:00+00:00"
@@ -81,7 +81,12 @@ def source(salon, sessions, offer, fresh, mailbox, tmp_path, request):
             db.execute(
                 "INSERT INTO messages(conversation_id,provider,direction,body,created_at,"
                 "recipient_address) VALUES(?,'ycloud','inbound',?,?,?)",
-                (identity, "Conversa antiga sem nome", at, settings.ycloud_phone),
+                (
+                    identity,
+                    "PARE\nObrigada." if request.param == "refused" else "Conversa antiga sem nome",
+                    at,
+                    settings.ycloud_phone,
+                ),
             )
     (root / "FREEZE").touch(mode=0o600)
     assert salon.ops.post("/ops/pause").status_code == 200
@@ -964,6 +969,26 @@ def test_preview_without_witness_can_be_reverted_but_never_promoted(source, tmp_
         assert transition.receipt(store, display) == dict(
             applied=True, latest=False, operation="preview"
         )
+
+
+@pytest.mark.parametrize("source", ["refused"], indirect=True)
+def test_legacy_multiline_refusal_not_in_journal_survives_cold_stage(source, tmp_path):
+    import hashlib
+
+    with platform(tmp_path, samples=False) as store:
+        write(store.root / "FREEZE", b"maintenance\n")
+        result = migration.stage(store, source)
+        assert result["counts"]["revocations"] == 2
+        assert migration.stage(store, source) == result
+        with legacy.open_source(source) as snap:
+            assert hashlib.sha256(UNASSIGNED.encode()).hexdigest() in snap.stops
+        with maintenance.inspect(store, result["tenant"]) as db:
+            assert db.execute(
+                """SELECT mode, pending,last_inbound FROM whatsapp_threads
+                WHERE peer=%s""",
+                (UNASSIGNED,),
+            ).fetchone() == ("stopped", None, None)
+            assert db.execute("SELECT count(*) FROM inherited_revocations").fetchone() == (2,)
 
 
 def previous_contact(source, store):

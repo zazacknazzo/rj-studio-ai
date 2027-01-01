@@ -147,12 +147,7 @@ def _return_action(action, preference):
 
 def _channel_stop(chat):
     """Use the same channel control for new and already materialized tasks."""
-    return any(
-        is_waha_opt_out(line)
-        for m in chat["messages"]
-        if m["author"] == "Cliente"
-        for line in m["text"].splitlines()
-    )
+    return any(is_waha_opt_out(m["text"]) for m in chat["messages"] if m["author"] == "Cliente")
 
 
 def _lead_task(cid, lead, *, urgent=False):

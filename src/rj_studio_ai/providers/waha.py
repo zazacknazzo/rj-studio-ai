@@ -40,15 +40,20 @@ WAHA_CONTACT_TIMEOUT_SECONDS = 40
 
 
 def is_waha_opt_out(body):
-    text = (
-        "".join(
-            c
-            for c in unicodedata.normalize("NFKD", body.casefold())
-            if not unicodedata.combining(c)
-        )
-        .strip()
-        .rstrip(".! ")
+    """Match a complete request or a standalone line, never a keyword within a sentence."""
+    plain = "".join(
+        c for c in unicodedata.normalize("NFKD", body.casefold()) if not unicodedata.combining(c)
     )
+    lines = [" ".join(line.split()) for line in plain.splitlines() if line.strip()]
+    return any(_stop_request(line) for line in lines) or (
+        len(lines) > 1 and _stop_request(" ".join(lines))
+    )
+
+
+def _stop_request(line):
+    text = line.rstrip(".! ")
+    text = re.sub(r"^por favor[, ]+", "", text)
+    text = re.sub(r"(?:, ?| )por favor$", "", text).rstrip(".! ")
     return text in {
         "pare",
         "parar",
@@ -58,7 +63,7 @@ def is_waha_opt_out(body):
         "nao me envie mensagens",
     } or bool(
         re.fullmatch(
-            r"(?:por favor[, ]+)?(?:nao quero (?:mais )?receber (?:suas? )?mensagens|"
+            r"(?:nao quero (?:mais )?receber (?:suas? )?mensagens|"
             r"pare de (?:me )?(?:mandar|enviar) mensagens|me (?:remova|tire) (?:da |dessa )lista)",
             text,
         )

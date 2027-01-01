@@ -123,11 +123,21 @@ def test_own_protocol_event_is_not_a_human_response_or_pause(batching):
         "não quero mais receber mensagens",
         "Pare de me enviar mensagens!",
         "Por favor, me tire da lista.",
+        "PARE\nObrigada",
+        "Bom dia\r\n NÃO QUERO MAIS RECEBER MENSAGENS. \r\nObrigada.",
+        "Por favor,\u00a0  pare de enviar mensagens!\u2028Grata.",
+        "Oi\nSTOP!\n",
+        "Não quero mais\nreceber mensagens.",
+        "Cancelar mensagens, por favor!",
     ],
 )
 def test_natural_opt_out_is_recognized_without_treating_appointment_change_as_opt_out(body):
     assert is_waha_opt_out(body)
     assert not is_waha_opt_out("não quero agendar agora")
+    assert not is_waha_opt_out("Parece bom.\nPreciso cancelar minha visita.")
+    assert not is_waha_opt_out("Não quero parar\npode seguir")
+    assert not is_waha_opt_out("Qual é o comando PARE?\nQuero remarcar.")
+    assert not is_waha_opt_out("Oi\nQuero sair mais cedo")
 
 
 def test_global_resume_does_not_release_human_conversation_pause(batching):
