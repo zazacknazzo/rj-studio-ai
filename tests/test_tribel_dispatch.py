@@ -292,7 +292,8 @@ def test_team_approval_is_scoped_and_rechecked_before_transmission(line, revoke)
         assert engine.process(key) == "idle"
 
 
-def test_stop_in_last_authority_round_trip_fences_submission(line, monkeypatch):
+@pytest.mark.parametrize("refusal", ["PARE", "Não quero mais receber mensagens.\nObrigada."])
+def test_stop_in_last_authority_round_trip_fences_submission(line, monkeypatch, refusal):
     with operating(line) as (key, user, _, lab, run):
         model, engine = turn(line, run)
         actual = lab.runtime.consume
@@ -300,7 +301,7 @@ def test_stop_in_last_authority_round_trip_fences_submission(line, monkeypatch):
         def gate(grant, claim):
             actual(grant, claim)
             if claim.kind == "send":
-                line.emit(key, "PARE")
+                line.emit(key, refusal)
 
         monkeypatch.setattr(lab.runtime, "consume", gate)
         model.say()
@@ -630,7 +631,8 @@ def test_availability_is_still_current_after_last_authority_grant(
         assert state["active"] and not state["pending"]
 
 
-def test_last_authority_grant_rechecks_alternatives_for_existing_visit(line, monkeypatch):
+@pytest.mark.parametrize("race", ["competing", "original", "same-facts"])
+def test_last_authority_grant_rechecks_alternatives_for_existing_visit(line, monkeypatch, race):
     from tribel_lab import visit
 
     with operating(line) as (key, user, _, lab, run):
@@ -647,12 +649,24 @@ def test_last_authority_grant_rechecks_alternatives_for_existing_visit(line, mon
         model.plan(
             "move", day=other["day"], visit="v1", items=[dict(staff="p1", service="s1", start=480)]
         )
-        model.write("E se fosse às 9h depois de amanhã?")
+        model.write("Sua visita de amanhã às 9h pode passar para depois de amanhã às 9h?")
         actual = lab.runtime.consume
 
         def gate(grant, claim):
             actual(grant, claim)
             if claim.kind == "send":
+                if race != "competing":
+                    other.update(
+                        day=before["day"],
+                        id=before["id"],
+                        version=before["version"],
+                        customer=before["customer"],
+                        sender=before["sender"],
+                        status=before["status"],
+                        note="Alteração da equipe",
+                    )
+                    if race == "original":
+                        other["items"][0]["start"] = 660
                 call("agenda", user, other)
 
         monkeypatch.setattr(lab.runtime, "consume", gate)
@@ -661,7 +675,12 @@ def test_last_authority_grant_rechecks_alternatives_for_existing_visit(line, mon
         assert len(line.sent) == 2
         assert conversation(line, user)["reason"] == "delivery.not_started"
         visits = call("agenda", user)["visits"]
-        assert len(visits) == 2 and before in visits
+        if race == "competing":
+            assert len(visits) == 2 and before in visits
+        else:
+            assert len(visits) == 1 and visits[0]["id"] == before["id"]
+            assert visits[0]["version"] == before["version"] + 1
+            assert visits[0]["start"] == (660 if race == "original" else 540)
         assert not lab.runtime.command(key, "status")["pending"]
 
 
@@ -703,3 +722,97 @@ def test_last_authority_grant_cannot_say_fully_booked_after_cancellation(line, m
         assert call("agenda", user)["visits"][0]["status"] == "cancelled"
         assert conversation(line, user)["reason"] == "delivery.not_started"
         assert not lab.runtime.command(key, "status")["pending"]
+
+
+@pytest.mark.parametrize("expires", ["grant", "inbound"])
+def test_window_must_survive_the_last_availability_read(line, monkeypatch, expires):
+    from datetime import datetime
+
+    from rj_studio_ai.tribel import activation, assistant, delivery, queue
+
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        data = line.web.request("agenda", user)
+        next_day = (date.fromisoformat(data["today"]) + timedelta(days=1)).isoformat()
+        model.plan("slots", day=next_day, items=[dict(staff="p1", service="s1", start=540)])
+        model.write("Uma opção para amanhã é às 9h. Funciona?")
+        consume = lab.runtime.consume
+        plan = assistant.plan
+        after = []
+        advanced = []
+
+        class Later(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return super().now(tz) + timedelta(minutes=5)
+
+        def gate(grant, claim):
+            consume(grant, claim)
+            if claim.kind == "send":
+                after.append(grant)
+
+        def stalled(*args, **kwargs):
+            result = plan(*args, **kwargs)
+            if after:
+                advanced.append(True)
+                if expires == "grant":
+                    for module in [activation, delivery]:
+                        patch.setattr(module, "now_ms", lambda: after[0].expires_ms)
+                else:
+                    patch.setattr(queue, "datetime", Later)
+            return result
+
+        with monkeypatch.context() as patch:
+            patch.setattr(lab.runtime, "consume", gate)
+            patch.setattr(assistant, "plan", stalled)
+            outcome = incoming(line, key, engine, "O que tem amanhã?")
+        assert advanced and outcome in {"paused", "review"}
+        assert not line.sent and not model.actions
+        assert conversation(line, user)["mode"] == "human"
+        assert not lab.runtime.command(key, "status")["pending"]
+
+
+def test_team_message_clock_is_checked_at_the_post_boundary(line, monkeypatch):
+    from datetime import datetime
+    from uuid import uuid4
+
+    from rj_studio_ai.tribel import delivery, queue
+
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        call = line.web.request
+        line.emit(key)
+        t = conversation(line, user)
+        form = dict(thread=t["id"], revision=t["revision"], operation=uuid4().hex, resume=False)
+        manual = call("inbox/control", user, form)
+        call(
+            "inbox/reply",
+            user,
+            dict(
+                thread=t["id"],
+                operation=uuid4().hex,
+                revision=manual["revision"],
+                body="Resposta da equipe",
+            ),
+        )
+        latest = delivery.message
+        advanced = []
+
+        class Later(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return super().now(tz) + timedelta(hours=23, minutes=59)
+
+        def delayed(run, s, task, prepared):
+            msg = latest(run, s, task, prepared)
+            if s.job["state"] == "submitting":
+                advanced.append(True)
+                patch.setattr(queue, "datetime", Later)
+            return msg
+
+        with monkeypatch.context() as patch:
+            patch.setattr(delivery, "message", delayed)
+            assert engine.process(key) == "review"
+        assert advanced and not model.seen and not line.sent
+        assert not lab.runtime.command(key, "status")["pending"]
+        assert conversation(line, user)["reason"] == "delivery.not_started"

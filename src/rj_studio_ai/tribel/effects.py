@@ -134,6 +134,8 @@ def model(run, task, provider, phase, wire):
         with queue.scope(run, task.tenant, task) as current:
             require(current.grant == cfg and claim.month == period(now_ms()))
         # Release every lease, transaction and advisory lock before inference.
+        queue.current_time_grant(run, current, task)
+        require(claim.month == period(now_ms()), "model.clock")
         started = True
         with timing.measure("external_us"):
             content, metric = provider.infer(wire, remaining_budget=35)

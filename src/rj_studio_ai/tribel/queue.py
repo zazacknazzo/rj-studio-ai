@@ -35,6 +35,7 @@ class Prepared:
     digest: str
     availability: assistant.Choice | None
     facts: str
+    context: str
 
 
 @dataclass
@@ -98,6 +99,12 @@ def validate(s, task, phase):
             (task.tenant, job["initiated_by"]),
         ).fetchone()
         require(grant and grant["revision"] == job["initiator_revision"], "job.revoked")
+    s.thread, s.job = t, job
+    within_window(s, task)
+
+
+def within_window(s, task):
+    t = s.thread
     now = datetime.now(UTC)
     require(
         t["last_inbound"]
@@ -106,7 +113,13 @@ def validate(s, task, phase):
         < (timedelta(hours=23, minutes=59) if task.source == "team" else timedelta(minutes=5)),
         "job.late",
     )
-    s.thread, s.job = t, job
+
+
+def current_time_grant(run, s, task):
+    # The peer, policy and membership were fenced at entry. Time can
+    # advance while rebuilding the final evidence, even under the lock.
+    eligible_grant(s.grant, min(s.view.company.cap, run.runtime.global_limit))
+    within_window(s, task)
 
 
 @contextmanager
@@ -259,7 +272,17 @@ def fingerprint(snap):
     data = snap.content.copy()
     data["local"] = data["local"][:10]
     data["previous"] = [(r["author"], r["message"]) for r in data["previous"]]
-    return assistant.tag(data)
+    # References are private, but reassigning a public alias to another
+    # visit or person is a change even if the rendered text is identical.
+    return assistant.tag(
+        [data, snap.visits, snap.visit_versions, snap.workers, snap.projects, snap.services]
+    )
+
+
+def delivery_context(s):
+    # After any confirmed operation and consumption of the pending proposal.
+    # The conversation revision already covers intervening messages.
+    return fingerprint(language.snapshot(s.view, dict(s.thread, pending=None), [], []))
 
 
 def evidence(s, effect):
@@ -336,7 +359,12 @@ def prepare(run, task, frame, choice, tested, body):
         if not proposal and not effect and choice and choice.action in {"slots", "book", "move"}:
             availability = choice.model_copy(deep=True)
         return Prepared(
-            task, entry, assistant.tag(body), availability, assistant.tag(language.proof(turn))
+            task,
+            entry,
+            assistant.tag(body),
+            availability,
+            assistant.tag(language.proof(turn)),
+            delivery_context(s),
         )
 
 

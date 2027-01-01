@@ -28,6 +28,7 @@ class Snapshot:
     workers: dict
     projects: dict
     services: dict
+    visit_versions: dict
 
 
 def referral(texts, safeguards):
@@ -78,7 +79,7 @@ def snapshot(v, t, texts, history):
     modules = v.company.modules
     now = cases.local(v)
     customer = dict(identified=bool(person))
-    visits, workers, projects, services = {}, {}, {}, {}
+    visits, workers, projects, services, visit_versions = {}, {}, {}, {}, {}
     info = dict(
         company=v.company.name,
         segment=v.company.vertical_name,
@@ -127,6 +128,7 @@ def snapshot(v, t, texts, history):
         for i, (key, row) in enumerate(calendar.visits.items()):
             ref = f"v{i + 1}"
             visits[ref] = key
+            visit_versions[ref] = row["version"]
             customer["visits"][ref] = dict(
                 day=row["day"],
                 status=row["status"],
@@ -154,7 +156,7 @@ def snapshot(v, t, texts, history):
                 customer["requests"][f"r{i + 1}"] = title
     if t.get("pending"):
         info["last_proposal"] = t["pending"]["summary"]
-    return Snapshot(info, visits, workers, projects, services)
+    return Snapshot(info, visits, workers, projects, services, visit_versions)
 
 
 def shape(**fields):

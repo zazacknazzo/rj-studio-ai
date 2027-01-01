@@ -35,3 +35,23 @@ e conferência do [atendimento integrado](0055-atendimento-integrado.md)
 para a linguagem em campo, sem compor a fala do provedor a partir dos textos
 do roteiro de ensaio. Se o ensaio falhar, manter o canal em preparação, revisar
 o caso e repetir após a correção. A aprovação por si só não libera nenhuma linha.
+
+## Validade até o último instante
+
+Conservar as identidades e versões das visitas consultadas somente no
+processo de atendimento. O modelo continua recebendo referências curtas.
+O resumo privado dos dados releva a passagem de um minuto para o próximo,
+mas identifica mudança de dia, troca de profissional, versão de visita,
+catálogo e referência de cliente. Conferir uma vez antes de efetivar e
+novamente depois da autorização externa. Na segunda leitura comparar
+com o contexto que já inclui o efeito correto da própria confirmação.
+Uma remarcação pode alterar o horário original e manter iguais todas as
+opções futuras. Conferir também as opções atuais, inclusive resposta de
+indisponibilidade, sob a trava de escrita da empresa.
+
+Rever a validade da autorização, da janela de resposta e do período logo
+antes de iniciar a interação externa. Se o prazo da conversa ou os dados
+deixarem de valer, não enviar. A equipe deve conferir se a operação já
+foi lançada antes de prosseguir. Um pedido de parada do contato prevalece.
+Uma mensagem em trânsito já entregue ao transporte pode exigir conciliação.
+Não reescrever automaticamente a fala nem reutilizar uma preparação antiga.

@@ -1623,3 +1623,18 @@ comando `python -m pytest -q tests/test_tribel_dispatch.py -k
 'last_authority or window_must'` no laboratório. A revisão ainda apontou
 a versão da visita original, o prazo no envio e duas leituras concorrentes
 da tela.
+
+## CP40c · Visita original e prazo durante a última leitura
+
+As opções para depois de amanhã podiam continuar iguais depois que a equipe
+moveu o horário de amanhã. Reproduzi isso e a troca apenas da versão original.
+Também consegui atrasar a leitura até o vencimento da autorização e da janela
+do contato. Nos quatro casos anteriores a resposta teria saído. Agora os
+quatro ficam retidos. Os identificadores e versões de consulta ficam fora
+do texto enviado ao modelo. A [decisão 0062](../decisions/0062-ensaio-e-confirmacao.md)
+descreve a comparação e os limites.
+
+Passaram 11 provas iniciais, três com bloqueio e relógio da equipe e
+95 testes incluindo a redação livre, agendamento, alternativas e autorização.
+Não houve uso pago. Próximo comando `python -m pytest -q
+tests/test_tribel_surface.py -k previous_calendar_reader` nas telas localizadas.

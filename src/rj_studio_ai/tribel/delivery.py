@@ -30,7 +30,10 @@ def message(run, s, task, prepared):
             and prepared.digest == assistant.tag(item[0]),
             "delivery.inconsistent",
         )
-        assistant.person(s.view, s.thread)
+        if s.job["state"] == "submitting":
+            require(queue.delivery_context(s) == prepared.context, "delivery.changed")
+        else:
+            assistant.person(s.view, s.thread)
         if prepared.availability:
             latest = assistant.plan(s.view, s.thread, prepared.availability, task.epoch)
             require(assistant.tag(language.proof(latest)) == prepared.facts, "delivery.changed")
@@ -115,10 +118,11 @@ class Submission:
             require(
                 s.grant == self.grant
                 and message(run, s, task, self.prepared) == outbound
-                and period(now_ms()) == claim.month
                 and run.store.available(),
                 "delivery.changed",
             )
+            queue.current_time_grant(run, s, task)
+            require(period(now_ms()) == claim.month, "delivery.changed")
             with self.timing.measure("external_us"):
                 self.started = True
                 yield
