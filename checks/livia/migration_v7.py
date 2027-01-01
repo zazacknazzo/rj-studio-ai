@@ -248,6 +248,65 @@ def preview(store, source):
     return line, who, user, key
 
 
+def test_older_decision_can_only_be_queried_never_reapplied(source, tmp_path):
+    import hashlib
+    import json
+
+    from rj_studio_ai.tribel import command
+    from rj_studio_ai.tribel.storage import CONTROL
+
+    with platform(tmp_path, samples=False) as store:
+        key = begin(store, source)
+        current = decide(store, source, key, "preview")
+        old = current.model_dump()
+        old["request"].pop("report")
+        previous = [old["request"], old["evidence"], old["source"], False]
+        value = json.dumps(previous, separators=(",", ":"), sort_keys=True).encode()
+        sig = key.sign(b"Tribel V7 / witnessed transfer\n" + value).signature
+        old["signature"] = sig.hex()
+        path = tmp_path / "historical"
+        command.export(path, old)
+        args = command.parser().parse_args(
+            ["--root", str(store.root), "cut-status", "--decision", str(path)]
+        )
+        assert command.execute(args) == dict(
+            applied=False, latest=False, operation="preview", previous_format=True
+        )
+        historical = transition.status_file(path)
+        with pytest.raises(ValueError):
+            transition.Consent.model_validate(old)
+        with pytest.raises(ValueError):
+            transition.apply(store, source, historical)
+        with pytest.raises(ValueError):
+            transition.sign(
+                key.encode(),
+                historical.request,
+                instance=store.instance,
+                tenant=current.request.tenant,
+                operation="preview",
+                evidence=current.evidence,
+            )
+        with legacy.open_source(source) as snap, migration.target(store, CONTROL, snap) as db:
+            assert not db.execute("SELECT 1 FROM transition_events").fetchone()
+            db.execute(
+                """INSERT INTO transition_events(tenant,operation,state,proof,origin_seal)
+                VALUES (%s,%s,'preview',%s,%s)""",
+                (
+                    snap.key,
+                    current.request.command,
+                    hashlib.sha256(sig).hexdigest(),
+                    current.source.seal(),
+                ),
+            )
+        assert command.execute(args) == dict(
+            applied=True, latest=True, operation="preview", previous_format=True
+        )
+        with pytest.raises(BadSignatureError):
+            transition.receipt(store, historical.model_copy(update={"evidence": "a" * 64}))
+        with pytest.raises(ValueError):
+            transition.receipt(store, current)
+
+
 def test_preview_restricted_by_role_and_safe_return(source, tmp_path):
     with platform(tmp_path, samples=False) as store:
         line, who, user, key = preview(store, source)

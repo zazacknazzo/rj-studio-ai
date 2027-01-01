@@ -193,6 +193,18 @@ class Host(unittest.TestCase):
         with self.assertRaises(ValueError):
             tool.compatible(rows, "r2", "live", images, ready=True)
 
+    def test_same_service_with_new_process_invalidates_previous_probe(self):
+        rows = [
+            dict(name="observe", cid="a" * 64, started="a", image="unchanged"),
+            dict(name="backup", cid="b" * 64, started="b", image="unchanged"),
+        ]
+        before = tool.processes(rows)
+        self.assertEqual(before, tool.processes(reversed(rows)))
+        for field in ("cid", "started"):
+            with self.subTest(field=field):
+                after = tool.processes([rows[0] | {field: "changed"}, rows[1]])
+                self.assertNotEqual(before, after)
+
     def test_status_and_stop_do_not_need_the_application_or_its_config(self):
         p = "tribel-" + "e" * 24
         info = {"path": "/example", "project": p, "mode": "local"}
@@ -235,7 +247,9 @@ class Host(unittest.TestCase):
         project = "tribel-" + "e" * 24
         worker, temporary = "1" * 64, "2" * 64
         listed = worker + "\n" + temporary
-        row = "|".join([worker, "running", "id", "worker", "revision", project, "reference", ""])
+        row = "|".join(
+            [worker, "running", "id", "worker", "revision", project, "reference", "", "time"]
+        )
         failed = tool.subprocess.CalledProcessError(1, "inspect")
         stop = ("container", "stop", "--timeout", "180", worker)
         with patch.object(

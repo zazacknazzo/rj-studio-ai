@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from nacl.signing import SigningKey, VerifyKey
 from psycopg.rows import dict_row
-from pydantic import Field
+from pydantic import Field, TypeAdapter
 
 from rj_studio_ai.livia_pg.identity import Form, Key
 
@@ -22,7 +22,7 @@ Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 STATES = {"staged": {"preview", "reverted"}, "preview": {"reverted", "released"}}
 
 
-class Request(Form):
+class HistoricalRequest(Form):
     installation: Digest
     tenant: Key
     command: Key
@@ -34,6 +34,9 @@ class Request(Form):
     issued: int = Field(gt=0)
     files: Digest
     baseline: Digest | None
+
+
+class Request(HistoricalRequest):
     report: Digest
 
 
@@ -49,12 +52,21 @@ class Observation(Form):
         return hashlib.sha256(canonical([self.revision, self.anchor]).encode()).hexdigest()
 
 
-class Consent(Form):
-    request: Request
+class HistoricalConsent(Form):
+    request: HistoricalRequest
     source: Observation | None
     retired: bool
     evidence: Digest
     signature: str = Field(pattern=r"^[a-f0-9]{128}$")
+
+
+class Consent(HistoricalConsent):
+    request: Request
+
+
+def status_file(path):
+    """A previous-format decision is evidence for status only, never a valid instruction."""
+    return TypeAdapter(Consent | HistoricalConsent).validate_json(private(path))
 
 
 def pin(store, public):
@@ -200,8 +212,11 @@ def request(store, origin, operation):
         return Request(**context, command=uuid4().hex, issued=seconds(db))
 
 
-def verify_decision(store, decision):
-    check(type(decision) is Consent)
+def verify_decision(store, decision, *, status=False):
+    historical = type(decision) is HistoricalConsent and type(decision.request) is HistoricalRequest
+    check(
+        (type(decision) is Consent and type(decision.request) is Request) or status and historical
+    )
     form = decision.request
     pinned = private(store.root / "transition.pub").decode()
     check(pinned == form.operator and form.installation == store.instance)
@@ -209,7 +224,8 @@ def verify_decision(store, decision):
     VerifyKey(bytes.fromhex(pinned)).verify(
         material(form, decision.evidence, decision.source, decision.retired), signature
     )
-    check(form.report == decision.evidence)
+    if not historical:
+        check(form.report == decision.evidence)
     return pinned, signature
 
 
@@ -217,7 +233,7 @@ def receipt(store, decision):
     """Check a signed command after an uncertain CLI result. Never repeat an operation."""
     from .maintenance import inspect
 
-    _, signature = verify_decision(store, decision)
+    _, signature = verify_decision(store, decision, status=True)
     form = decision.request
     with inspect(store, CONTROL) as db:
         row = db.execute(
@@ -232,7 +248,12 @@ def receipt(store, decision):
                 and row["state"] == form.operation
                 and row["proof"] == hashlib.sha256(signature).hexdigest()
             )
-        return dict(applied=bool(row), latest=bool(row and row["latest"]), operation=form.operation)
+        result = dict(
+            applied=bool(row), latest=bool(row and row["latest"]), operation=form.operation
+        )
+        if type(decision) is HistoricalConsent:
+            result["previous_format"] = True
+        return result
 
 
 def apply(store, origin, decision):

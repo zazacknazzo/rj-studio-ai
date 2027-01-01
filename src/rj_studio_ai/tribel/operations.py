@@ -71,7 +71,7 @@ def transfer(store, args):
     with maintenance.lease(store, exclusive=True):
         migration.frozen(store)
         if args.task == "cut-status":
-            form = transition.Consent.model_validate_json(private(args.decision))
+            form = transition.status_file(args.decision)
             return transition.receipt(store, form)
         if args.task == "pin":
             transition.pin(store, private(args.public).decode("ascii"))

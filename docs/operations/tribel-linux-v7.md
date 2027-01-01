@@ -54,6 +54,8 @@ Não guardar segredos em parâmetros ou no arquivo de ambiente do Compose.
    serviços opcionais em execução. A saída lista serviços conferidos
    em `checked`, opcionais fora do teste em `excluded` e ausências
    inesperadas em `missing`. Uma ausência inesperada reprova o comando.
+   A verificação também confere se cada contêiner e seu horário de início
+   permanecem iguais entre as duas leituras. Um reinício exige nova leitura.
    Para os serviços opcionais, a partida
    aguarda o sinal do processo atual. Em erro ou demora, consultar primeiro
    `status`. A falha da espera não garante que o serviço tenha parado.
@@ -169,6 +171,15 @@ restaurada não observa alterações posteriores na original.
    a retenção das cópias privadas ao final da janela.
 
 ### Testemunho de continuidade para promoção
+
+Usar o mesmo pacote aprovado e a mesma estação durante toda a transferência,
+mesmo se o número de versão da estrutura do banco continuar igual.
+Com a estrutura de controle 012, `cut-status` também reconhece o formato
+assinado anterior à inclusão do resumo do relatório. Quando a saída inclui
+`previous_format`, a consulta é apenas histórica. Não aplicar a decisão.
+Manter a pausa e consultar o pacote original para reverter a prévia
+anterior, depois refazer a transferência em novo destino com o pacote
+atual. Nunca promover uma cópia sem vínculo com a imagem fria.
 
 Uma prévia sem este passo permite apenas demonstração e reversão. Para
 promover, exigir autorização, cópia atual verificada, retirada contínua da

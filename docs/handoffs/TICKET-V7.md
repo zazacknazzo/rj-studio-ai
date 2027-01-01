@@ -1157,3 +1157,20 @@ desenvolvimento separado, três testes locais direcionados passaram.
 Próximo comando para o pacote `python3 -I checks/livia/package_v7.py` e
 nova rodada de Linux após integração dos indicadores. Sem uso de canal
 ou credenciais de produção.
+
+## CP32d · Consultar um recibo anterior e invalidar sondas de processos trocados
+
+A revisão de a421dd8 confirmou os quatro ajustes anteriores e apontou
+duas condições adicionais. A consulta de recibos agora reconhece a
+assinatura anterior a 0ad72e6 na revisão 012 e informa
+`previous_format`. É somente leitura. Assinar ou aplicar esse formato
+é recusado. Uma prévia antiga deve ser revertida com a edição original
+antes de iniciar novo ensaio. O gerenciador compara também identificador
+e instante de início dos contêineres antes e depois das sondas.
+
+Passaram 12 testes do gerenciador e dois casos em PostgreSQL descartável
+com estação, assinatura anterior e atual, adulteração, consulta e recusa
+de reaplicação. Sem migração real. Próximo comando para repetir
+`python -m pytest -q checks/livia/migration_v7.py -k 'older_decision or workstation'`
+no ambiente isolado. Reexecutar o pacote Linux após incorporar as mudanças
+da fila em desenvolvimento. Repetir a revisão sobre a edição final.

@@ -274,6 +274,7 @@ def inventory(project):
         'index .Config.Labels "com.docker.compose.project"',
         ".Config.Image",
         'index .Config.Labels "org.tribel.watch"',
+        ".State.StartedAt",
     ]
     template = "|".join("{{" + f + "}}" for f in fields)
     for attempt in range(3):
@@ -292,8 +293,9 @@ def inventory(project):
             items = current
     result = []
     for line in entries.splitlines():
-        cid, status, image, name, revision, label, requested, watch = line.split("|")
+        cid, status, image, name, revision, label, requested, watch, started = line.split("|")
         require(label == project and cid in items and re.fullmatch("[a-z0-9_-]+", name))
+        require(started and started != "<no value>")
         require(
             status in ("created", "running", "paused", "restarting", "removing", "exited", "dead")
         )
@@ -306,6 +308,7 @@ def inventory(project):
                 revision=revision,
                 reference=requested,
                 watch=watch == "enabled",
+                started=started,
             )
         )
     require(len(result) == len(items) and {row["cid"] for row in result} == set(items))
@@ -314,6 +317,11 @@ def inventory(project):
 
 def running(project):
     return [row for row in inventory(project) if row["status"] not in ("created", "exited")]
+
+
+def processes(rows):
+    """Both replacement and restart invalidate checks performed on a previous instance."""
+    return {(row["name"], row["cid"], row["started"]) for row in rows}
 
 
 def requested(state, name):
@@ -587,9 +595,9 @@ def handle(state, rev, task, args):
         rows = running(project)
         if task == "cut-status":
             rows = [row for row in rows if row["name"] != "reader"]
-        return compatible(rows, rev, expected, images, ready=ready, watch=watch)
+        return compatible(rows, rev, expected, images, ready=ready, watch=watch), processes(rows)
 
-    current = active(task in ("check", "worker", "alerts", "backup"))
+    current, before = active(task in ("check", "worker", "alerts", "backup"))
     if task in ("init", "init-db", "database", "upgrade", "start", "prepare-once"):
         require(current <= {"postgres"})
     if task in ("init", "init-db"):
@@ -636,7 +644,7 @@ def handle(state, rev, task, args):
         require(task not in current)
         expectation(state, task, True)
         compose("up", "--no-deps", "--wait", "--wait-timeout", "150", "-d", task)
-        require(task in active(True))
+        require(task in active(True)[0])
     elif task == "test-alert":
         require(online and not args)
         private(state / "alerts.json")
@@ -650,7 +658,7 @@ def handle(state, rev, task, args):
                 )
         for service in ("web", "hooks"):
             compose("exec", "-T", service, "python", "-m", "rj_studio_ai.tribel", "probe", service)
-        require(current == active(True))
+        require((current, before) == active(True))
         report = coverage(state, current)
         print(json.dumps(report))
         require(not report["missing"])
