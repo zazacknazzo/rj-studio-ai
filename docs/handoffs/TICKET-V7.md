@@ -2000,3 +2000,21 @@ retorno e contatos sem reenvio. Ruff e diff conferidos. Pendente Linux desta
 revisão e passagem de campo. Não houve interrupção, envio nem mudança de dados
 nessa etapa. Próximo comando na branch exclusiva
 `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.
+
+## CP53 · Piloto sem cobrança
+
+O titular escolheu o piloto gratuito, com o limite de IA preservado. O termo
+assinado do CP52 foi substituído por um escopo explícito de piloto gratuito.
+Na mesma transação da promoção conferida, somente com esse termo válido, cria
+o plano reservado sem mensalidade e ativa a empresa sem emitir fatura. Não
+está disponível à venda. Suspender continua possível. A retomada não cria
+fatura nem concessão de envio. A migração comum continua em demonstração.
+O pedido da empresa e a decisão independente do canal continuam necessários.
+
+Passaram três casos locais em PostgreSQL cobrindo a migração comum, o piloto
+gratuito com virada sem faturas e a assinatura paga com recibos e retomada.
+Ruff e diff sem erros. Pacote Linux anterior validado, novo destino ainda vazio
+e congelado em infraestrutura separada. Sem alteração de tráfego até aqui.
+Pendentes distribuição desta revisão, conferência pela titular, corte,
+simulação e validação do canal. Próximo comando em branch exclusiva
+`gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.

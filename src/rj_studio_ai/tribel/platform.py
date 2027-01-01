@@ -65,7 +65,7 @@ def catalogue(db, actor, form):
     if (before and before["revision"] != form.revision) or (not before and form.revision):
         stale()
     if plan:
-        if code == "sandbox":
+        if code in ("sandbox", "piloto-rj"):
             forbidden()
         if (
             before

@@ -24,7 +24,7 @@ class Acceptance(Form):
     ticket: str = Field(pattern=r"^[0-9a-f]{64}$")
     line: str = Field(pattern=r"^[0-9a-f]{64}$")
     baseline: str = Field(pattern=r"^[0-9a-f]{64}$")
-    scope: Literal["legacy-release-and-first-line-without-recovery"]
+    scope: Literal["free-pilot-and-first-line-without-recovery"]
     issued: int = Field(gt=0)
     until: int = Field(gt=0)
 
@@ -87,3 +87,28 @@ def verify(store, db, tenant, *, releasing):
     if releasing:
         check(row["clock"] - a.issued <= 3600)
     return permit
+
+
+def activate_free(db, tenant):
+    """Only inside the signed release transaction. Never priced, sold or renewed."""
+    from .policy import MODULES
+
+    db.execute(
+        """INSERT INTO plans(code,name,monthly_cents,cap_microbrl,modules,enabled)
+        VALUES('piloto-rj','Piloto gratuito',NULL,%s,%s,true)""",
+        (LIMIT, sorted(MODULES)),
+    )
+    row = db.execute(
+        """UPDATE tenants SET state='active',plan='piloto-rj'
+        WHERE id=%s AND state='trial' AND plan='sandbox' AND billing_anchor IS NULL
+        AND next_plan IS NULL AND EXISTS(SELECT FROM transition_events
+            WHERE tenant=%s AND state='released' AND origin_seal IS NOT NULL)
+        RETURNING revision""",
+        (tenant, tenant),
+    ).fetchone()
+    check(row)
+    db.execute(
+        """INSERT INTO commercial_history(actor,tenant,state,plan,revision,action)
+         VALUES ('migration',%s,'active','piloto-rj',%s,'free_pilot')""",
+        (tenant, row[0]),
+    )

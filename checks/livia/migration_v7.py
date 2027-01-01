@@ -1130,7 +1130,7 @@ def test_specific_risk_acceptance_never_grants_traffic(source, tmp_path, monkeyp
             baseline=seal,
             issued=now - 1,
             until=now + 3600,
-            scope="legacy-release-and-first-line-without-recovery",
+            scope="free-pilot-and-first-line-without-recovery",
         )
         risk = store.root / "pilot-risk.json"
 
@@ -1161,7 +1161,14 @@ def test_specific_risk_acceptance_never_grants_traffic(source, tmp_path, monkeyp
         accept(a)
         assert not transition.apply(store, source, decision)["traffic"]
         maintenance.thaw(store)
+        from rj_studio_ai.tribel import billing
+
+        assert billing.roll(store) == 0
         with store.control() as db:
+            assert db.execute("SELECT plan,state FROM tenants").fetchall() == [
+                dict(plan="piloto-rj", state="active")
+            ]
+            assert not db.execute("SELECT 1 FROM invoices").fetchone()
             activation.covered(store, db, tenant)
             assert not pilot_exception.verify(store, db, uuid4().hex, releasing=False)
             assert not db.execute("SELECT 1 FROM channels").fetchone()

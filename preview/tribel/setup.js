@@ -665,14 +665,14 @@ export async function subscription(ctx, live) {
     `
       <div class="split">
       <section class="panel stack"><div class="section-title"><h2>${s(sub.name)}</h2>${pill(state[sub.state], sub.state === "active" ? "success" : "")}</div>
-       ${rows({ Mensalidade: sub.state === "trial" ? "Demonstração gratuita" : money(sub.monthly_cents), "Data-base da assinatura": date(sub.billing_anchor), ...(sub.next_plan ? { "Próximo plano": sub.next_plan } : {}) })}
-       <small>Os pagamentos são conferidos pela Tribel. Para alterar seu plano ou tirar dúvidas, fale com a equipe.</small>
+       ${rows({ Mensalidade: sub.state === "trial" ? "Demonstração gratuita" : sub.monthly_cents == null ? "Sem cobrança" : money(sub.monthly_cents), ...(sub.billing_anchor ? { "Data-base da assinatura": date(sub.billing_anchor) } : {}), ...(sub.next_plan ? { "Próximo plano": sub.next_plan } : {}) })}
+       ${sub.monthly_cents == null ? "" : "<small>Os pagamentos são conferidos pela Tribel. Para alterar seu plano ou tirar dúvidas, fale com a equipe.</small>"}
       </section>
       <section class="panel stack"><h2>Uso de IA no mês</h2>
        ${
          cap
            ? `<progress max="${cap}" value="${Math.min(cost, cap)}"></progress>${rows({ Limite: money(cap, 1e6), Comprometido: money(cost, 1e6), Confirmado: money(sum("settled_microbrl"), 1e6), "A conferir": sum("waiting") })}
-        <small>Valores operacionais, incluindo reservas de segurança. A mensalidade é fixa.</small>`
+        <small>Valores operacionais, incluindo reservas de segurança.</small>`
            : "<p>O atendimento com IA está desabilitado neste plano.</p>"
        }
       </section>

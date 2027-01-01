@@ -302,6 +302,11 @@ def apply(store, origin, decision):
             at = db.execute(
                 "SELECT staged_at FROM origin_imports WHERE tenant=%s", (snap.key,)
             ).fetchone()[0]
-            custody(store, db, at, snap.key)
+            proof = custody(store, db, at, snap.key)
+            if "no_recovery_accepted" in proof:
+                from . import pilot_exception
+
+                pilot_exception.activate_free(db, snap.key)
+                next_state = "active"
         check(0 <= seconds(db) - form.issued <= 600)
         return dict(operation=form.operation, state=next_state, traffic=False)

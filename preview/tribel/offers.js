@@ -56,7 +56,12 @@ const confirmRow = (label) =>
   `<label class="inline"><input type="checkbox" required>${s(label)}</label>`;
 const eligible = (d, x) =>
   d.plans.filter(
-    (p) => p.enabled && p.monthly_cents && p.code !== x.plan && p.code !== x.next_plan,
+    (p) =>
+      x.plan !== "piloto-rj" &&
+      p.enabled &&
+      p.monthly_cents &&
+      p.code !== x.plan &&
+      p.code !== x.next_plan,
   );
 function edit(d, plans, item) {
   const op = uid();

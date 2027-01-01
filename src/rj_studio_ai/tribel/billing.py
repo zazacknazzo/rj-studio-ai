@@ -121,6 +121,8 @@ def latest(db, key):
 
 
 def renew(db, row, day):
+    if row["plan"] == "piloto-rj":
+        return 0
     anchor = row["billing_anchor"]
     last = latest(db, row["id"])
     if not anchor or not last:
@@ -164,7 +166,7 @@ def subscribe(db, actor, form):
         db.execute("UPDATE memberships SET revision=revision+1 WHERE tenant=%s", (form.company,))
     elif form.action == "resume" and row["state"] == "suspended":
         row["state"] = "trial" if row["plan"] == "sandbox" else "active"
-        if row["state"] == "active":
+        if row["state"] == "active" and row["plan"] != "piloto-rj":
             last = latest(db, row["id"])
             if not last or not row["billing_anchor"]:
                 stale()
@@ -178,6 +180,8 @@ def subscribe(db, actor, form):
         row.update(state="active", billing_anchor=day, plan=plan["code"])
         issue(db, row["id"], plan, day)
     elif form.action == "plan" and row["state"] == "active":
+        if row["plan"] == "piloto-rj":
+            forbidden()
         if form.plan in (row["plan"], row["next_plan"]):
             invalid("Escolha outro plano para o próximo ciclo.")
         row["next_plan"] = sale(db, form.plan, form.plan_revision)["code"]
