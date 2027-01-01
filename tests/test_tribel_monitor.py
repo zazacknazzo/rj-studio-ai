@@ -394,3 +394,43 @@ def test_observer_is_unique_across_feeds_and_rejects_another_home(store, tmp_pat
 
         with pytest.raises(ValueError):
             archive.backup(store, None, other.root)
+
+
+def test_blocked_statistics_cannot_publish_a_successful_health_report(web, monkeypatch):
+    from contextlib import contextmanager
+
+    key, _ = web.signup()
+    store = web.store
+    with store.control() as db:
+        custody_reports(store, db)
+    assert observe.monitor(store)
+    original = store.control
+
+    @contextmanager
+    def impatient(**kwargs):
+        with original(**kwargs) as db:
+            db.execute("SET LOCAL lock_timeout='100ms'")
+            yield db
+
+    def read():
+        with original() as db:
+            row = db.execute(
+                "SELECT health, metrics FROM heartbeat WHERE component='observer'"
+            ).fetchone()
+            return (
+                row["health"],
+                row["metrics"]["checked"],
+                row["metrics"]["expected"],
+                signals.report(db, store.instance, int(time.time())).critical,
+            )
+
+    assert read() == ("ok", 1, 1, {})
+    with original() as busy:
+        busy.execute("SELECT 1 FROM statistics WHERE tenant=%s FOR UPDATE", (key,))
+        monkeypatch.setattr(store, "control", impatient)
+        assert not observe.monitor(store)
+        assert read() == ("degraded", 0, 1, {"system": 1})
+        assert not observe.monitor(store)
+        assert read() == ("degraded", 0, 1, {"system": 1})
+    assert observe.monitor(store)
+    assert read() == ("ok", 1, 1, {})

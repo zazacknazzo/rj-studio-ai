@@ -1392,3 +1392,16 @@ saudável em coleta parcial. Correção em teste. Próximo comando
 `python -m pytest -q tests/test_tribel_monitor.py -k blocked_statistics`.
 Depois, conferir a recuperação manual de conversas históricas sem ficha e
 o dimensionamento para interpretação do catálogo.
+
+## CP37d · Saúde com cobertura incompleta
+
+O ensaio com a linha de estatísticas bloqueada retornou saúde positiva
+antes do ajuste. O observador registra agora uma ocorrência crítica de
+cobertura em transação separada quando uma empresa fica sem leitura ou
+publicação. Ela entra no resumo anônimo, mantém a saúde degradada em
+coletas incompletas sucessivas e se resolve com leitura integral.
+Passaram 32 testes de monitor, agendador e custos. Nenhum alerta externo.
+
+Próxima verificação no agrupamento descartável
+`python -m pytest -q checks/livia/migration_v7.py -k released_calendar`.
+Tratar o caso de mensagem sem ficha na origem e depois retomar o catálogo.

@@ -390,3 +390,12 @@ tinham o envio bloqueado mas ainda apareciam com a equipe. Mensagens já
 submetidas e entregas incertas exigem a mesma conciliação de antes. A
 troca de número não libera novo contato nem autoriza transferir o histórico
 para outra conta empresarial.
+
+### Empresas que ficaram fora de uma leitura
+
+`observer.incomplete` é uma ocorrência crítica da instalação. Na seção de
+saúde, confira **Empresas verificadas**, a última atualização dos dados
+por empresa e eventuais alertas de banco. Enquanto a cobertura estiver
+incompleta não use o resumo anterior para concluir que não há atrasos.
+A primeira leitura integral resolve a ocorrência de cobertura. Atrasos
+e falhas individuais seguem a conferência própria.

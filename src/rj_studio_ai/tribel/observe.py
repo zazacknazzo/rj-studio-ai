@@ -266,6 +266,10 @@ def monitor(store):
         active = [t["id"] for t in tenants if t["state"] in ("active", "trial")]
     done = sum(scan_business(store, k) for k in active)
     with store.control() as db:
+        # A timed-out writer may have rolled back every incident from a
+        # business. Publish the gap in this independent transaction, before
+        # deriving aggregate health and the anonymous notification report.
+        signal(db, "observer.incomplete", issue=done != len(active))
         used = disk_usage(store.root)
         free = used.free * 100 // used.total
         db_load = db.execute("""SELECT count(*) AS sessions,

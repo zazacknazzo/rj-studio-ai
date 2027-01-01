@@ -82,6 +82,7 @@ const notes = {
   "model.near_limit": "Uso de IA atingiu 90% do limite",
   "provision.failed": "Falha ao preparar uma empresa",
   "database.unavailable": "Banco da empresa indisponível",
+  "observer.incomplete": "Nem todas as empresas puderam ser verificadas",
   "storage.low": "Pouco espaço em disco",
   "edge.web": "O aplicativo não respondeu à verificação",
   "edge.hooks": "A entrada do WhatsApp não respondeu",
