@@ -1036,3 +1036,19 @@ parecer. Sem ativação de serviços no piloto.
 - Próximo comando `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`
   para verificar a etapa no pacote Linux. Fixture e assinante de teste
   em executor descartável, sem despacho. Não houve transferência real.
+
+## CP30 · Recuperação conjunta das cem empresas
+
+- Dois ensaios em `checks/livia/scale_restore_v7.py`, com 3 e 100 empresas
+  sintéticas, passaram. Usar somente com binários locais de PostgreSQL 17,
+  pgvector, Restic, dependências de teste e Worker local, em cópia de
+  laboratório. [Resultados](../decisions/0065-custodia-por-empresa.md).
+- 101 bancos, 8.535 linhas e conferência após reinício em equipamento de
+  desenvolvimento. Nenhum login ou envio liberado. A classificação de
+  custódia local impediu a falsa aprovação de cobertura externa.
+- [Regressão](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53107269693)
+  em 29eb6f3 aprovada nas quatro trilhas, 3.310 testes na Agenda e 255 na V7.
+- Revisão 15 em andamento para recuperação da manutenção, atestado da
+  origem, parada, consulta de decisões, início dos serviços e sobreposição
+  de carga. Próximo comando `python3 -I checks/livia/package_v7.py`.
+  Manter o piloto intacto e sem uso de serviços externos.

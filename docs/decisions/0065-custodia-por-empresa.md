@@ -90,3 +90,23 @@ posterior exige nova cópia e novo ensaio para aquela empresa. A troca de
 estrutura exige cobertura de todas. Ocultar os resumos e a autenticação no
 painel. Os comprovantes de versões anteriores sem inventário perdem a
 validade de operação. Para atualizá-los repetir a captura e a restauração.
+
+## Recuperação em escala de laboratório
+
+O [ensaio integral de cem empresas](../../checks/livia/scale_restore_v7.py)
+usa PostgreSQL 17 apenas por socket, Restic local, Worker de teste e
+transportes de modelo e de mensagem em memória. Cada empresa tem uma
+reserva e uma pergunta com resposta e custo. Depois da captura, desligar o
+banco de origem, preparar outro vazio, restaurar e reiniciar. Conferir os
+101 bancos, titulares de banco sem login, mensagens de cada empresa, três
+tentativas conciliadas por empresa e bloqueios de retomada. Só depois
+reiniciar a origem e conferir nela o recibo do ensaio.
+
+Em 01/01/2027, 8.535 linhas e 4.700.202 bytes de cópia lógica. Captura
+em 13,598 s. Restauração em quarentena em 49,803 s. Do início da parada
+da origem até o fim das verificações após reinício, 61,257 s. PostgreSQL
+17.12 no Mac, pgvector 0.8.2 e Restic 0.20.0. A prova permanece classificada
+como local e a saúde da recuperação como degradada. A medição não inclui
+download de região externa, uma base histórica de produção, decisão de
+retomada, reconciliação com provedores ou retorno de clientes ao serviço.
+Não usar o tempo como garantia de recuperação para contrato.
