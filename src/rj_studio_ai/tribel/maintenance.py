@@ -25,6 +25,26 @@ def sync(folder):
         os.close(fd)
 
 
+def fresh_cluster(expected):
+    """A newly packaged deployment may resume only its own empty PostgreSQL."""
+    check(expected and re.fullmatch("tribel-[a-f0-9]{24}", expected))
+    with cluster.owner() as db:
+        check(
+            db.execute(
+                """SELECT current_setting('server_version_num')::int / 10000=17
+                  AND current_setting('cluster_name')=%s
+                  AND NOT EXISTS(SELECT FROM pg_database WHERE datname NOT IN
+                      ('postgres','template0','template1'))
+                  AND NOT EXISTS(SELECT FROM pg_roles WHERE rolname<>'postgres'
+                      AND left(rolname,3)<>'pg_')
+                  AND NOT EXISTS(SELECT FROM pg_class WHERE relnamespace='public'::regnamespace)
+                  """,
+                (expected,),
+            ).fetchone()
+            == (True,)
+        )
+
+
 def initialize(root: Path):
     # An already initialized home must use the explicit cold upgrade.
     check(root.is_absolute() and root.resolve() == root)
@@ -186,6 +206,9 @@ def drain(store):
             sync(store.root)
         check(private(mark) == b"pausing\n")
         with store.control() as db:
+            # Let any signup that already passed the second DRAIN check commit
+            # before reporting pending accounts. Later signups see the barrier.
+            db.execute("SELECT pg_advisory_xact_lock(722106)")
             # Wait for in-flight activation transactions, including on a verified line.
             db.execute("SELECT id FROM channels ORDER BY id FOR UPDATE").fetchall()
             changed = db.execute("""UPDATE channels SET state='paused',wake_at=NULL,

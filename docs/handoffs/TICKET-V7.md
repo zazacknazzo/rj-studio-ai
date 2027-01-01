@@ -989,3 +989,22 @@ parecer. Sem ativação de serviços no piloto.
   O ensaio constrói o pacote a partir do commit e roda só com dados fictícios.
   A imagem da Tribel e os volumes são temporários. Aceite Linux pendente.
   Manter o RJ fora do ensaio. Não liberar o executor, os avisos nem o cofre.
+
+## CP27b · Revisão de operação e repetição da restauração
+
+- [Primeiro ensaio](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53107875037)
+  na revisão 3797c70 passou em imagem, TLS privado, cadastro, supervisão,
+  congelamento, retomada e preparação da transferência. O processo do
+  receptor isolado não permaneceu ativo. O teste não reteve diagnóstico
+  suficiente para afirmar a causa. Inicializar explicitamente pelo binário
+  do PostgreSQL com seu UID e passar apenas o arquivo do socket ao receptor.
+- Revisão independente 14. Não misturar imagens, testar o observador ativo,
+  proteger o acesso ao cofre, montar origem para leitura e aceitar somente
+  campos fixos de operação. Consulta e parada independentes de configuração
+  danificada ou envio longo. Retomada do início precisa de prova de identidade
+  e catálogo vazio. Cadastro e drenagem sincronizados. Teste de aviso sem
+  aceitação não devolve código de sucesso. Cinco controles do host e 44
+  testes locais de manutenção, avisos, serviços e operação aprovados.
+- Próximo passo `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.
+  Pendente a recuperação no Linux e revisão final. Ensaio de carga simultânea
+  em andamento separado. O piloto e sua configuração permanecem intactos.

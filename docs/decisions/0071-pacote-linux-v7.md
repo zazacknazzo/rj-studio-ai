@@ -58,3 +58,22 @@ a retomada e a recuperação local. O ensaio conserva apenas resultados
 agregados. A configuração de internet é examinada sem ligar processos
 externos. Não equivale a aceite de DNS, certificado público, e-mail real,
 Google, cobrança, chamadas de IA ou WhatsApp.
+
+## Controle no host
+
+A [inspeção dos contêineres](https://docs.docker.com/reference/cli/docker/container/inspect/)
+compara a imagem carregada e a revisão dos processos em execução. Extrair
+somente campos de identificação e estado. Consulta e parada locais ainda
+dependem do gerenciador verificado e do registro de instalação protegido
+por root. Preservar essa informação em caso de incidente. Esses dois
+comandos toleram a falta da imagem ou de uma credencial e não aguardam uma
+transferência longa. Partida e parada continuam mutuamente exclusivas.
+
+A primeira criação fixa um nome aleatório do projeto no
+[preparo do PostgreSQL](https://www.postgresql.org/docs/17/app-initdb.html).
+O nome é uma verificação operacional de identidade. Só admitir uma criação
+interrompida com registro local de início, pastas correspondentes, autenticação
+do proprietário e catálogo vazio do mesmo agrupamento. A pasta da V7 deve
+estar vazia. Um preparo que já criou parte da instalação requer investigação.
+A drenagem obtém a mesma trava de transação do cadastro antes de contabilizar
+pendências. Ver o [procedimento no host](../operations/tribel-linux-v7.md).

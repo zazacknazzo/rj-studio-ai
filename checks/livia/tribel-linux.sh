@@ -79,6 +79,8 @@ for plan in ('local','internet'):
         assert service['read_only'] and service['user']=='10001:10001'
         mounts={m['target']:m for m in service['volumes']}
         assert ('/app/.local/pg-owner' in mounts)==(name in ('prepare','migrate','setup'))
+        if name=='migrate':
+            assert mounts['/origin']['read_only']
         if name in ('alerts','edge'):
             assert '/var/lib/tribel' not in mounts and 'data' not in service['networks']
         if name in ('web','hooks','worker','observe','control','backup'):
@@ -89,8 +91,17 @@ for plan in ('local','internet'):
 PY
 
 stage=initialization
+manage init-db
+# Resume between PostgreSQL preparation and application initialization.
+sudo mv "$STATE/initializing.json" "$STATE/withheld"
+refuse manage init
+sudo mv "$STATE/withheld" "$STATE/initializing.json"
+refuse compose run --no-deps --rm -T setup init --cluster tribel-111111111111111111111111
 manage init
 refuse manage init
+refuse manage prepare-once
+refuse manage backup-once --interval 60
+refuse manage import --origin /elsewhere --out /transfer/not-authorized.json
 refuse manage worker
 refuse manage alerts
 refuse manage backup
@@ -179,7 +190,16 @@ echo "Private TLS, app, verified fixture, provisioner, monitor and containment p
 
 stage=maintenance
 manage drain
+sudo mv "$STATE/web.json" "$STATE/web.paused"
+sudo mv "$STATE/pg-owner" "$STATE/owner.paused"
+mv tribel.tar.gz withheld.tar.gz
+refuse manage check
+manage status
 manage stop
+sudo mv "$STATE/web.paused" "$STATE/web.json"
+sudo mv "$STATE/owner.paused" "$STATE/pg-owner"
+mv withheld.tar.gz tribel.tar.gz
+manage prepare-once
 manage freeze
 refuse manage start
 refuse manage upgrade
@@ -199,21 +219,24 @@ from pathlib import Path
 import secrets,os,sys,json
 source,root=map(Path,sys.argv[1:])
 root.mkdir(mode=0o700)
-for name in ('repo','copies','inbox','socket','db','dest'):
+for name in ('repo','copies','inbox','socket','db','dest','client'):
     p=root/name
     p.mkdir(mode=0o700)
-    os.chown(p,10001,10001)
+    uid=999 if name in ('socket','db') else 10001
+    os.chown(p,uid,uid)
+password=secrets.token_hex(32).encode()
 for name,value in {
     'escrow':(source/'home/key').read_bytes(),
     'vault-pass':secrets.token_hex(32).encode(),
-    'pg-owner':secrets.token_hex(32).encode(),
+    'pg-owner':password,'pg-recovery':password,
     'vault.json':json.dumps(dict(repository='/vault',password_file='/run/tribel/vault-pass')).encode()
 }.items():
     p=root/name
     with p.open('xb') as f:
         f.write(value)
     p.chmod(0o600)
-    os.chown(p,10001,10001)
+    uid=999 if name=='pg-recovery' else 10001
+    os.chown(p,uid,uid)
 PY
 mounts=(-v "$fixture/repo:/vault" -v "$fixture/vault-pass:/run/tribel/vault-pass:ro"
         -v "$fixture/vault.json:/run/tribel/vault.json:ro")
@@ -231,18 +254,23 @@ sudo test -e "$fixture/inbox/entry/ready.json"
 
 stage=recovery
 pgimage=$(compose config --format json | python3 -Ic 'import json,sys;print(json.load(sys.stdin)["services"]["postgres"]["image"])')
-docker run -d --name "$project-cold" --user 10001:10001 --network none \
-  -v "$fixture/socket:/socket" -v "$fixture/db:/var/lib/postgresql/data" \
-  -v "$fixture/pg-owner:/run/secrets/owner:ro" -e POSTGRES_PASSWORD_FILE=/run/secrets/owner \
-  -e 'POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --locale=C --encoding=UTF8' \
-  -e PGHOST=/socket "$pgimage" postgres -c listen_addresses= -c unix_socket_directories=/socket >/dev/null
+pg=(--user 999:999 --network none -v "$fixture/db:/var/lib/postgresql/data" --cap-drop ALL)
+docker run --rm "${pg[@]}" -v "$fixture/pg-recovery:/run/secrets/owner:ro" \
+  --entrypoint initdb "$pgimage" -D /var/lib/postgresql/data --locale=C --encoding=UTF8 \
+  -U postgres -A scram-sha-256 --pwfile=/run/secrets/owner >/dev/null
+docker run -d --name "$project-cold" "${pg[@]}" -v "$fixture/socket:/socket" \
+  --entrypoint postgres "$pgimage" -D /var/lib/postgresql/data -c listen_addresses= \
+  -c unix_socket_directories=/socket -c log_min_messages=fatal -c log_min_error_statement=panic >/dev/null
 for i in $(seq 1 40); do
-  if docker exec "$project-cold" sh -c 'test "$(cat /proc/1/comm)" = postgres && pg_isready -q -U postgres -h /socket'; then break; fi
+  [[ $(docker inspect --format '{{.State.Running}}' "$project-cold") == true ]]
+  if docker exec "$project-cold" pg_isready -q -U postgres -h /socket; then break; fi
   sleep 1
 done
 docker exec "$project-cold" pg_isready -U postgres -h /socket
+# Only the socket file crosses into the private client directory, never PGDATA.
 docker run "${safe[@]}" --network none -e LIVIA_COMPOSE=0 "${choice[@]}" \
-  -v "$fixture/socket:/socket:ro" -v "$fixture/dest:/destination" \
+  -v "$fixture/client:/socket" -v "$fixture/socket/.s.PGSQL.5432:/socket/.s.PGSQL.5432:ro" \
+  -v "$fixture/dest:/destination" \
   -v "$fixture/pg-owner:/app/.local/pg-owner:ro" -v "$fixture/inbox:/inbox:ro" \
   "$image" restore "${shared[@]}" --socket /socket --target /destination/result | grep -F '"quarantined": true'
 sudo test ! -e "$fixture/dest/result/key"

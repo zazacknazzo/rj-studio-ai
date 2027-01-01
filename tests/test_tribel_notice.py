@@ -288,3 +288,10 @@ def test_uncertain_attempt_does_not_mask_a_new_critical_group(box, monkeypatch, 
     assert b.go(BASE + 61) == "accepted" and len(b.sent) == 1
     assert ("Monitor" in b.sent[0][1]) == missing
     assert b.go(BASE + 122) == "quiet"
+
+
+@pytest.mark.parametrize("transport", ["accepted", "unconfirmed", "deferred", "limited"])
+def test_test_command_reports_failure_unless_smtp_accepted(transport, monkeypatch, capsys):
+    monkeypatch.setattr(command, "execute", lambda _: dict(transport=transport, healthy=True))
+    assert command.main(["alerts", "--config", "/none", "--test"]) == int(transport != "accepted")
+    assert json.loads(capsys.readouterr().out)["transport"] == transport

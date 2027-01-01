@@ -410,3 +410,48 @@ def test_cold_inventory_checks_roles_outside_the_local_installation(store, tmp_p
             with cluster.owner(protected) as protected_db:
                 protected_db.execute(sql.SQL("REVOKE SELECT ON tenants FROM {}").format(role))
         assert not store.available() and not cold.thaw(store)["frozen"]
+
+
+def test_drain_waits_for_a_signup_that_passed_its_last_guard(web, monkeypatch):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from rj_studio_ai.tribel import directory
+
+    entered, release = Event(), Event()
+
+    def suspended():
+        entered.set()
+        assert release.wait(5)
+        return uuid4()
+
+    user = web.login("recepcao@somente.test")
+    form = dict(name="Atelie", vertical="beleza", operation=uuid4().hex)
+    monkeypatch.setattr(directory, "uuid4", suspended)
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(web.request, "account/signup", user, form)
+        try:
+            assert entered.wait(3)
+            second = pool.submit(cold.drain, web.store)
+            end = time.monotonic() + 3
+            while time.monotonic() < end:
+                with web.store.control() as db:
+                    waiting = db.execute("""SELECT 1 FROM pg_locks
+                         WHERE database=(SELECT oid FROM pg_database
+                            WHERE datname=current_database())
+                         AND locktype='advisory' AND objid=722106 AND NOT granted""").fetchone()
+                if waiting or second.done():
+                    break
+                time.sleep(0.01)
+            assert waiting and not second.done() and web.store.draining()
+        finally:
+            release.set()
+        assert first.result()["state"] == "pending"
+        assert second.result()["signups"] == 1
+    with pytest.raises(ValueError):
+        cold.freeze(web.store)
+    assert provision.provision_one(web.store)
+    assert cold.drain(web.store)["signups"] == 0
+    assert cold.freeze(web.store)["frozen"]
+    assert not cold.thaw(web.store)["frozen"]

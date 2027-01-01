@@ -83,7 +83,8 @@ def parser():
     p.add_argument("--root", type=Path, default=HOME)
     subs = p.add_subparsers(dest="task", required=True)
     subs.add_parser("schema", help="Obter a revisão da estrutura sem abrir a instalação")
-    subs.add_parser("init", help="Inicializar somente uma pasta nova")
+    sub = subs.add_parser("init", help="Inicializar somente uma pasta nova")
+    sub.add_argument("--cluster", help="Nome do agrupamento vazio preparado pelo pacote")
     subs.add_parser("identity", help="Guardar a identificação privada da instalação").add_argument(
         "--out", type=Path, required=True
     )
@@ -246,6 +247,8 @@ def execute(args):
     if task == "probe":
         return runtime.probe(store_for(args), args.sockets, args.role)
     if task == "init":
+        if args.cluster is not None or os.getenv("TRIBEL_PACKAGED") == "1":
+            maintenance.fresh_cluster(args.cluster)
         maintenance.initialize(args.root)
         return {"initialized": True, "schema": archive.schema_id()}
     store = store_for(args)
@@ -319,6 +322,8 @@ def run(options, handler, argv=None):
         data = handler(args)
         if data is not None:
             print(json.dumps(data, allow_nan=False, sort_keys=True), flush=True)
+            if args.task == "alerts" and args.test and data["transport"] != "accepted":
+                return 1
         return 0
     except Exception as error:
         print(

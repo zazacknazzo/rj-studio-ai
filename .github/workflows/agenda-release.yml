@@ -39,6 +39,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Check the host controls without starting Docker
+        run: python3 -I checks/livia/package_v7.py
       - name: Build Tribel from the tracked revision and fixed Linux wheels
         run: bash infra/tribel/release HEAD "$RUNNER_TEMP/tribel"
       - name: Test private startup, TLS, signup, restart and offline Restic recovery

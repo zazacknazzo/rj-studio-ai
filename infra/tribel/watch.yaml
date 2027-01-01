@@ -1,4 +1,5 @@
 # Apply only when the independent alert sender is configured.
 services:
   observe:
+    labels: {org.tribel.watch: "enabled"}
     command: ["observe", "--alert-status", "/var/lib/notice"]

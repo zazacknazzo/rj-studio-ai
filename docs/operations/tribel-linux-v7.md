@@ -1,0 +1,104 @@
+# Plataforma V7 · pacote Linux
+
+Usar uma máquina de confiança, Linux amd64, Python 3.12, Docker com
+BuildKit e Compose atual com suporte a `!override`. O procedimento usa
+o daemon local, sem contexto remoto. Restrito ao administrador do host.
+O pacote da V7 não substitui o procedimento nem a instalação do piloto.
+
+## Conferência antes de instalar
+
+Na raiz do repositório, em uma **revisão aprovada**, executar
+`bash infra/tribel/release COMMIT DIRETORIO_NOVO`. Guardar o SHA-256 de
+`SHA256SUMS` no registro independente da entrega. A pasta do pacote deve
+permanecer íntegra e fora do estado. Preservar a pasta anterior com seu
+resumo e as imagens referenciadas. Antes de executar qualquer código do
+pacote recebido, conferir o manifesto pelo valor independente e conferir
+cada arquivo em máquina de confiança. Não prosseguir com pacote de origem
+desconhecida ou gravação permitida a outros usuários.
+
+Nas etapas a seguir, o nome do comando representa a parte final da chamada
+`sudo python3 -I manage.py RESUMO DIRETORIO COMANDO` a partir do pacote,
+em que `RESUMO` é o SHA-256 do manifesto e `DIRETORIO` é o caminho
+absoluto do estado, por exemplo `/srv/tribel/ensaio`. Usar pasta exclusiva
+em sistema de arquivos local. Manter o caminho e o nome do projeto estáveis.
+Não guardar segredos em parâmetros ou no arquivo de ambiente do Compose.
+
+## Primeira instalação
+
+1. `layout-local` cria uma pasta nova, diretórios privados e credenciais
+   aleatórias de PostgreSQL. Nesse modo, usar apenas dados inventados e
+   endereços terminados em `.test`. Reservar `layout-connected` para um
+   servidor novo com autorização específica de publicação. Não converter
+   uma instalação de ensaio em produção.
+2. `load` importa a imagem conferida. Instalar `web.json` e `hooks.json`
+   conforme o [contrato de serviços](tribel-v7.md#contrato-dos-serviços),
+   no diretório de estado. Usar UID e GID 10001 e permissão 0600. Não usar
+   links. O endereço do webhook precisa coincidir nos dois arquivos. Em
+   ensaio manter a inscrição fechada, sem SMTP nem verificação de provedores.
+3. `init` prepara o PostgreSQL e cria uma única instalação. Se a operação
+   for interrompida entre as duas etapas, repetir `init` apenas com a edição
+   original. A pasta da aplicação precisa continuar vazia, o estado deve
+   ter o registro do preparo, e o banco deve estar vazio e vinculado ao
+   projeto. `init-db` termina após preparar o banco. Se encontrou credenciais
+   parciais, não as remova. Mantenha o conjunto isolado para recuperação.
+4. `start` só liga o painel, a entrada, o cadastro, a coleta e o proxy com
+   o PostgreSQL. Exige os outros processos parados. No ensaio o HTTPS usa
+   127.0.0.1 e porta 18443 com autoridade certificadora local. Não confiar
+   nessa autoridade no sistema. O [ensaio Linux](../../checks/livia/tribel-linux.sh)
+   usa o certificado público dela somente para as requisições ao loopback.
+   No modo conectado esse comando já publica os endereços e pode solicitar
+   certificados. Conferir antes a autorização de rede e as configurações.
+5. `status` mostra serviços, estado e imagem. `check` exige a composição
+   essencial em execução, confere a revisão efetiva e testa os dois sockets.
+   Conferir também os endereços HTTPS, login, grade e relatório. O resultado
+   não autoriza nenhuma conversa nova.
+
+## Efeitos com autorização separada
+
+- Caminhos de entrada e saída de operações são sempre `/transfer/NOME`,
+  correspondentes ao diretório `transfer` no estado. Usar um nome simples,
+  sem subpastas. Preparar cada entrada privada no mesmo UID do serviço.
+  Saídas devem ser novas. Retirar e proteger artefatos após cada operação.
+- `identity --out /transfer/id.json` cria o identificador privado. Usar
+  a [estação independente](tribel-v7.md#autoridade-e-estação-independente)
+  para decisões. `pin` fixa a chave pública durante a barreira. Aprovação
+  privada, segredos da autoridade e credenciais de IA têm custódias próprias.
+- `backup-once --out /transfer/selecao.json` e `record-drill --proof
+  /transfer/prova.json` exigem o cofre externo autorizado. A configuração
+  fica em `vault.json` e a senha em `vault-pass`. Usar
+  `/run/tribel/vault-pass` dentro do JSON. `backup` inicia as capturas
+  periódicas. Monitorar consumo e manter cópias em custódia independente.
+  Nunca montar o cofre de outra instalação.
+- `test-alert` pode enviar mensagem. Exigir autorização, `alerts.json`,
+  saída `accepted` e confirmação de recebimento pelo responsável. Depois,
+  com serviços parados, criar `watch-enabled` com proprietário root, modo
+  0600, texto `observed` e uma quebra de linha. Reiniciar a coleta com o
+  conjunto essencial. `alerts` exige que a coleta em execução já acompanhe
+  o emissor. Guardar um monitor externo para indisponibilidade total.
+- `worker` inicia o executor. Conferir os limites, contas e autorização do
+  canal antes de executar. Não há concessão nova por reinício ou cadastro.
+  `stop-extra` seguido de `worker`, `alerts` ou `backup` para apenas o serviço
+  escolhido. O verbo `stop` para os serviços, preservando PostgreSQL e dados.
+  A parada local não revoga sozinha a permissão do provedor.
+
+## Procedimento de atualização
+
+Seguir a [janela de manutenção](tribel-v7.md#janela-de-manutenção).
+`drain` identifica cadastros em andamento. Repetir a conferência antes
+de `stop`. Caso haja um cadastro pendente com os demais serviços já
+parados, usar `prepare-once` com a marca de drenagem presente. Não abrir
+tráfego para terminar o preparo. Conferir novamente as pendências.
+`freeze` instala a barreira. Uma atualização de estrutura exige
+`freeze --target NOVO_ESQUEMA` com prova de restauração válida e uma nova
+captura externa. Guardar a prova do corte, carregar o pacote aprovado e
+só então aplicar `upgrade`, `thaw`, `start` e `check` nos respectivos pontos
+de decisão. `database` serve para iniciar só o banco de uma instalação
+preparada. Voltar de estrutura exige o [procedimento de retorno a frio](tribel-v7.md#voltar-de-uma-atualização-de-estrutura-interrompida).
+
+A operação `import` pressupõe origem congelada e bancos antigos disponíveis
+no mesmo agrupamento PostgreSQL, com nomes e papéis próprios. A pasta
+`origin` é montada apenas para leitura e `linked.json` deve ser privado.
+Copiar apenas a pasta antiga não transfere os bancos. Antes de trazer uma
+origem real, comprovar a recuperação em ensaio e definir com a equipe um
+procedimento aprovado para aquele servidor. Não apontar a V7 nova diretamente
+para o agrupamento do piloto.
