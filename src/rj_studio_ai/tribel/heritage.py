@@ -3,6 +3,8 @@
 import hashlib
 import json
 
+from rj_studio_ai.ycloud_policy import logical_identity
+
 from .archive_data import check
 
 
@@ -48,6 +50,7 @@ def token(store, tenant, kind, *args):
 def duplicate(store, db, line, event, provider_id, aliases):
     t = line["tenant"]
     values = [token(store, t, "event", event), token(store, t, "inbound", provider_id)]
+    values.append(token(store, t, "retired", logical_identity(provider_id)))
     values.extend(token(store, t, "alias", ns, ref) for ns, ref in aliases)
     return (
         db.execute(
@@ -134,6 +137,11 @@ def history(db, store, snap, archive_channel):
         "INSERT INTO whatsapp_accounts(channel,binding) VALUES(%s,%s)",
         (archive_channel, line_id(store, tenant, snap.phone, snap.waba)),
     )
+    if snap.prior_seen:
+        db.execute(
+            "INSERT INTO inherited_receipts(digest) SELECT unnest(%s::text[])",
+            ([token(store, tenant, "retired", digest) for digest in snap.prior_seen],),
+        )
     for prior in snap.stops:
         db.execute(
             "INSERT INTO inherited_revocations(digest) VALUES (%s)",

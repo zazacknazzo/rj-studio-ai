@@ -78,6 +78,7 @@ class Snapshot:
     counts: dict
     ledger: dict
     guard: Callable
+    prior_seen: frozenset
 
     def captured(self, month):
         check(isinstance(month, str) and re.fullmatch(r"[0-9]{4}-(?:0[1-9]|1[0-2])", month))
@@ -254,6 +255,22 @@ def roster(cfg, settings, access, linked):
     return result
 
 
+def archived_receipts(j, linked):
+    """Only a closed personal workspace can contribute one-way replay guards."""
+    if not j.owner_archive:
+        check(not j.owner_seen)
+        return frozenset()
+    check(j.owner_persona is None and "source" not in j.owner_archive and j.owner_seen)
+    check(
+        j.owner_binding
+        and linked.execute("SELECT binding FROM livia_channel").fetchall() == [(j.owner_binding,)]
+    )
+    for item in j.owner_archive.values():
+        check(re.fullmatch("[0-9a-f]{64}", item["digest"]))
+    check(all(re.fullmatch("[0-9a-f]{64}", value) for value in j.owner_seen))
+    return frozenset(j.owner_seen)
+
+
 def inspect(origin, settings, j, access, profile, linked, guard):
     cfg = origin.config
     source_identity(origin, cfg, settings, j, access, profile, linked)
@@ -265,10 +282,9 @@ def inspect(origin, settings, j, access, profile, linked, guard):
         and not j.unresolved
         and not j.policy_revoked
         and j.persistent_policy
-        and not j.owner_persona
-        and not j.owner_archive
-        and not j.owner_seen
+        and j.owner_persona is None
     )
+    prior_seen = archived_receipts(j, linked)
     check(not pilot.blocked(driver.Transaction(linked), j))
     check(
         not linked.execute(
@@ -335,6 +351,7 @@ def inspect(origin, settings, j, access, profile, linked, guard):
         counts,
         ledger,
         guard,
+        prior_seen,
     )
 
 

@@ -2033,3 +2033,17 @@ bloqueio intrínseco. A verificação do número exige coordenação e conferên
 dos eventos pois o estado aguardando código não processa conversas comuns.
 A suíte longa ainda está em execução. Repetir com o ajuste do auxiliar via
 `gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao`.
+
+### CP55 — Histórico pessoal encerrado
+
+O leitor recusou uma origem com arquivos pessoais encerrados. A tentativa
+parou antes da importação e a operação anterior foi retomada. O leitor agora
+exige o vínculo do canal restaurado, ausência de persona ativa e marcas
+válidas do diário autenticado. Apenas as marcas de repetição passam para
+os recibos, protegidas por chave e empresa. Nenhuma conversa pessoal é
+reaberta. Permanecem os controles de pausa, incerteza, saldo e revogação.
+
+Ruff e quatro casos sintéticos em PostgreSQL passaram, incluindo recusa de
+vínculo divergente e repetição com novo evento. Leitura isolada passou.
+Ainda falta ensaiar a transferência integral e obter conferência da titular.
+Próximo comando: `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.

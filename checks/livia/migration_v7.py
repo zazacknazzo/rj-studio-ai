@@ -1172,3 +1172,44 @@ def test_specific_risk_acceptance_never_grants_traffic(source, tmp_path, monkeyp
             activation.covered(store, db, tenant)
             assert not pilot_exception.verify(store, db, uuid4().hex, releasing=False)
             assert not db.execute("SELECT 1 FROM channels").fetchone()
+
+
+def test_retired_workspace_only_blocks_replays(source, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from rj_studio_ai.tribel import heritage
+
+    digest = heritage.logical_identity("old-id")
+    original = legacy.archived_receipts
+
+    def closed(j, linked):
+        binding = linked.execute("SELECT binding FROM livia_channel").fetchone()[0]
+        state = dict(
+            owner_binding=binding,
+            owner_persona=None,
+            owner_seen={digest},
+            owner_archive={"old": {"digest": "a" * 64}},
+        )
+        for change in (
+            dict(owner_binding="foreign"),
+            dict(owner_persona="old"),
+            dict(owner_seen=set()),
+            dict(owner_seen={"bad"}),
+            dict(owner_archive={}),
+        ):
+            with pytest.raises(ValueError):
+                original(SimpleNamespace(**(state | change)), linked)
+        return original(SimpleNamespace(**state), linked)
+
+    monkeypatch.setattr(legacy, "archived_receipts", closed)
+    with platform(tmp_path, samples=False) as store:
+        write(store.root / "FREEZE", b"maintenance\n")
+        tenant = migration.stage(store, source)["tenant"]
+        (store.root / "FREEZE").unlink()
+        with store.company(tenant, write=True) as db:
+            line = {"tenant": tenant}
+            assert heritage.duplicate(store, db, line, "new-event", "old-id", [])
+            assert not heritage.duplicate(store, db, line, "new-event", "new-id", [])
+            assert not db.execute(
+                "SELECT 1 FROM inherited_receipts WHERE digest=%s", (digest,)
+            ).fetchone()
