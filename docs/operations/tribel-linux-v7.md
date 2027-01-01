@@ -147,3 +147,35 @@ restaurada não observa alterações posteriores na original.
    for interrompida, conferir a parada do leitor e do importador, o
    estado dos volumes e das duas barreiras. Preservar provas e decidir
    a retenção das cópias privadas ao final da janela.
+
+### Testemunho de continuidade para promoção
+
+Uma prévia sem este passo permite apenas demonstração e reversão. Para
+promover, exigir autorização, cópia atual verificada, retirada contínua da
+origem e [conferência independente](../decisions/0072-conferencia-da-origem.md).
+
+- Depois de emitir o pedido de prévia, transferir o pedido privado por via
+  autenticada ao responsável pela instalação original. Na máquina antiga
+  parada, usar o arquivo `witness.py` da distribuição V7 conferida. Não
+  instalar a V7 na pasta antiga nem iniciar o banco.
+- Em Linux com Python 3.12, executar `sudo python3 -I witness.py ESTADO_V2
+  PROJETO_V2 PEDIDO OBSERVACAO`. Informar o caminho absoluto original e o
+  nome do projeto Compose usado pelo gerenciador da V2. Usar arquivos
+  absolutos privados fora do estado e saída nova em diretório 0700 de root.
+  O projeto precisa preservar os contêineres antigos parados, a trava
+  original e as montagens. A ferramenta escreve só o resumo de observação.
+- Conferir a procedência e transferir o comprovante em privado à estação.
+  Acrescentar ao formulário `origin_evidence` com o SHA-256 do arquivo,
+  `origin_revision` com o commit completo conferido no servidor original e
+  `source_offline` verdadeiro após comprovar a parada e o controle da origem.
+  Em `sign-cut` incluir `--origin-check OBSERVACAO`.
+- Depois de conferir a prévia, a restauração e a cópia atual do destino,
+  congelá-lo novamente. Para o pedido `released`, gerar **nova** observação
+  do mesmo diretório antigo. O operador também deve comprovar a retirada
+  definitiva do escritor antigo e então declarar `previous_writer_retired`
+  verdadeiro no novo formulário. A evidência da prévia não vale para essa
+  segunda decisão. Manter a V2 desligada, bloqueada para escrita e sob
+  custódia. Toda mudança ou incerteza exige recusar o corte.
+- Uma operação `reverted` não exige observação do servidor antigo. Ela mantém
+  o novo destino bloqueado. Em nenhum caso apagar arquivos para tentar uma
+  segunda promoção.

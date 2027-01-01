@@ -184,3 +184,85 @@ def test_operator_and_server_files_through_real_local_ledger(line, tmp_path, mon
         assert local(*common, "apply-effect", *srv, "--form", form) == dict(reconciled=True)
         assert lab.runtime.command(tenant, "status")["committed"] == 1234
         assert not line.sent and line.web.request("channel", user)["state"] == "paused"
+
+
+def test_personal_release_confirmation_is_bound_to_the_observed_source_and_prior_preview(
+    tmp_path, monkeypatch
+):
+    from rj_studio_ai.tribel import transition
+
+    monkeypatch.setattr(cluster, "ROOT", tmp_path / "offline")
+    root = tmp_path / "keys"
+    plan = tmp_path / "plan"
+    instance = secrets.token_hex(32)
+    command.export(
+        plan,
+        dict(
+            installation=instance, endpoint="https://ledger.tribel.test/v7", global_microbrl=100000
+        ),
+    )
+    operator("generate", "--plan", plan, "--target", root)
+    key = (root / "server" / "transition.pub").read_text()
+    now = int(station.time.time())
+    observed = dict(
+        command=secrets.token_hex(16),
+        ticket=secrets.token_hex(32),
+        revision="7" * 40,
+        files=secrets.token_hex(32),
+        anchor=secrets.token_hex(32),
+        observed=now,
+    )
+    req = dict(
+        baseline=transition.Observation(**observed).seal(),
+        prior="preview",
+        operator=key,
+        issued=now - 1,
+        operation="released",
+        installation=instance,
+        tenant=secrets.token_hex(16),
+        state=secrets.token_hex(32),
+        **{k: observed[k] for k in ("command", "ticket", "files")},
+    )
+    report, tmp, transfer = tmp_path / "measured", tmp_path / "req", tmp_path / "origin"
+    command.export(report, dict(proof=req["ticket"], tenant=req["tenant"]))
+    command.export(tmp, req)
+    command.export(transfer, observed)
+    approval = dict(
+        previous_writer_retired=True,
+        source_offline=True,
+        origin_revision=observed["revision"],
+        origin_evidence=hashlib.sha256(private(transfer)).hexdigest(),
+        evidence=hashlib.sha256(private(report)).hexdigest(),
+        **{
+            k: req[k] for k in ("command", "ticket", "tenant", "state", "installation", "operation")
+        },
+    )
+    signed = tmp_path / "signed"
+    args = (
+        "sign-cut",
+        "--station",
+        root / "station",
+        "--request",
+        tmp,
+        "--evidence",
+        report,
+        "--out",
+        signed,
+    )
+    for i, changes in enumerate(
+        (
+            dict(previous_writer_retired=False),
+            dict(source_offline=False),
+            dict(origin_revision="2" * 40),
+            dict(origin_evidence="f" * 64),
+            dict(),
+        )
+    ):
+        path = tmp_path / ("check" + str(i))
+        command.export(path, approval | changes)
+        with pytest.raises(ValueError):
+            extra = ("--origin-check", transfer) if changes else ()
+            operator(*args, "--form", path, *extra)
+        assert not signed.exists()
+    operator(*args, "--form", path, "--origin-check", transfer)
+    assert read(signed)["retired"] and read(signed)["source"] == observed

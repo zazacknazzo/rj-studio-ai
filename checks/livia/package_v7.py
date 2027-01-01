@@ -13,7 +13,121 @@ tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
 
 
+origin_spec = importlib.util.spec_from_file_location(
+    "origin",
+    Path(__file__).resolve().parents[2] / "src" / "rj_studio_ai" / "tribel" / "source_files.py",
+)
+source = importlib.util.module_from_spec(origin_spec)
+origin_spec.loader.exec_module(source)
+
+
 class Host(unittest.TestCase):
+    def test_unchanged_transfer_does_not_prove_an_original_that_resumed(self):
+        import hashlib
+        import json
+
+        with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+            root = Path(folder).resolve()
+            linked = root / "linked"
+            access = linked / "access"
+            db = root / "db"
+            for path in (
+                linked,
+                access,
+                linked / "profile",
+                linked / "channels",
+                db,
+                db / "global",
+            ):
+                path.mkdir(mode=0o700)
+            (access / "FREEZE").touch()
+            revision = "c" * 40
+            (root / "REVISION").write_text(revision)
+            (root / "REVISION").chmod(0o600)
+            (root / "agenda.json").write_text("private-placeholder")
+            (db / "PG_VERSION").write_text("17")
+            control = db / "global" / "pg_control"
+            control.write_bytes(b"fixture")
+            key = "1" * 64
+            files = source.package(access, linked / "profile", linked / "channels", key)
+            req = dict(
+                installation=key,
+                tenant="2" * 32,
+                command="3" * 32,
+                ticket="4" * 64,
+                files=files,
+                operation="preview",
+                issued=int(tool.time.time()),
+            )
+
+            def observe(req, **changes):
+                with patch.object(source, "containers", return_value=["old"]):
+                    return source.evidence(root, "agenda", req | changes)
+
+            first = observe(req)
+            assert "private-placeholder" not in str(first)
+            baseline = hashlib.sha256(
+                json.dumps([revision, first["anchor"]], separators=(",", ":")).encode()
+            ).hexdigest()
+            end = req | dict(baseline=baseline, operation="released", command="5" * 32)
+            self.assertEqual(observe(end)["anchor"], first["anchor"])
+            for change in (
+                dict(issued=req["issued"] - 620),
+                dict(files="a" * 64),
+                dict(operation="reverted"),
+                dict(baseline="6" * 64),
+            ):
+                with self.assertRaises(ValueError):
+                    observe(end, **change)
+            with (
+                patch.object(source, "containers", side_effect=[["old"], ["new"]]),
+                self.assertRaises(ValueError),
+            ):
+                source.evidence(root, "agenda", end)
+            control.write_bytes(b"post-preview-visit")
+            with self.assertRaises(ValueError):
+                observe(end)
+            control.write_bytes(b"fixture")
+            (db / "postmaster.pid").touch()
+            with self.assertRaises(ValueError):
+                observe(req)
+            (db / "postmaster.pid").unlink()
+            (db / "alias").symlink_to(control)
+            with self.assertRaises(ValueError):
+                observe(req)
+            (db / "alias").unlink()
+            (access / "FREEZE").unlink()
+            with self.assertRaises(FileNotFoundError):
+                observe(req)
+
+    def test_origin_requires_known_stopped_services_with_matching_mounts(self):
+        state = Path("/state")
+        ids = ["a" * 64, "b" * 64]
+        revision = "c" * 40
+        rows = [
+            ids[0]
+            + "|agenda|exited|0|t|unless-stopped|sha256:1|"
+            + revision
+            + "||/state/linked|/state/agenda.json",
+            ids[1] + "|postgres|exited|0|t|no|sha256:2||/state/db||",
+        ]
+        with patch.object(source, "query", side_effect=[ids, rows]):
+            self.assertEqual(source.containers(state, "agenda", revision), rows)
+        for original, substitution in [
+            ("exited", "running"),
+            ("postgres|exited|0", "postgres|exited|1"),
+            ("unless-stopped", "always"),
+            ("state/db", "state/another"),
+            ("linked", "other"),
+            (revision, "d" * 40),
+        ]:
+            invalid = [row.replace(original, substitution) for row in rows]
+            with (
+                patch.object(source, "query", side_effect=[ids, invalid]),
+                self.assertRaises(ValueError),
+            ):
+                source.containers(state, "agenda", revision)
+
     def test_only_declared_parameters_and_transfer_files(self):
         invalid = [
             ("pending", ["--form", "/transfer/t", "--authority", "/other", "--out", "/transfer/s"]),

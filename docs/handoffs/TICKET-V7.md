@@ -1098,3 +1098,18 @@ parecer. Sem ativação de serviços no piloto.
   Próximo comando `python3 -I checks/livia/package_v7.py`. Avaliar aviso
   de fila em crescimento. Não usar esses dados para declarar capacidade
   real da VPS, SLA comercial ou autorização de corte.
+
+## CP32a · Prova da instalação congelada e aprovação independente
+
+- A revisão 15 encontrou risco de uma cópia antiga ser autorizada após a
+  origem voltar a operar. Implementado [0072](../decisions/0072-conferencia-da-origem.md)
+  com observação do host antigo e decisão final vinculada à prévia.
+  Controle 012. A prévia sem evidência agora só pode ser revertida.
+- Dez testes de host, 18 de estação e manutenção, sete de transição
+  incluindo mudança de mês e retirada da barreira e três verificações
+  adicionais da conferência, assinatura e data passaram. A prova exige
+  custódia real e separada e não comprova por si só tráfego do provedor.
+- Próximo comando `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.
+  Repetir no pacote com contêineres descartáveis e diretório de origem
+  parado. Em seguida testar avanço da estrutura entre edições. Nenhuma
+  coleta na instalação real, emissão de convite ou liberação de canal.

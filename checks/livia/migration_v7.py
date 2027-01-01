@@ -207,9 +207,21 @@ OWNER = "ana@aurora.test"
 
 def decide(store, source, key, operation):
     packet = transition.request(store, source, operation)
+    observation = None
+    if operation in ("preview", "released"):
+        observation = transition.Observation(
+            command=packet.command,
+            ticket=packet.ticket,
+            files=packet.files,
+            observed=packet.issued,
+            revision="2" * 40,
+            anchor="a" * 64,
+        )
     return transition.sign(
         key.encode(),
         packet,
+        source=observation,
+        retired=operation == "released",
         instance=store.instance,
         tenant=source.config.company_key,
         operation=operation,
@@ -787,3 +799,83 @@ def test_workstation_can_approve_only_the_private_preview_requested(source, tmp_
             assert (
                 db.execute("SELECT state FROM transition_events").fetchone()["state"] == "preview"
             )
+
+
+def test_release_needs_new_original_measurement_even_if_the_mounted_copy_is_unchanged(
+    source, tmp_path
+):
+    from rj_studio_ai.tribel import source_files
+
+    with platform(tmp_path, samples=False) as store:
+        line, tenant, owner, key = preview(store, source)
+        line.web.request("agenda", owner)
+        rehearsal_reports(store)
+        maintenance.freeze(store)
+        packet = transition.request(store, source, "released")
+        original = transition.Observation(
+            command=packet.command,
+            observed=packet.issued,
+            revision="2" * 40,
+            anchor="a" * 64,
+            files=packet.files,
+            ticket=packet.ticket,
+        )
+        assert original.seal() == packet.baseline
+        assert (
+            source_files.package(source.access, source.profile, source.channels, store.instance)
+            == packet.files
+        )
+        args = dict(instance=store.instance, tenant=tenant, operation="released", evidence="1" * 64)
+        with pytest.raises(ValueError):
+            transition.sign(key.encode(), packet, **args, source=original)
+        for change in (
+            None,
+            {"anchor": "b" * 64},
+            {"revision": "b" * 40},
+            {"files": "c" * 64},
+            {"command": uuid4().hex},
+            {"ticket": "d" * 64},
+            {"observed": packet.issued - 1},
+            {"observed": packet.issued + 601},
+        ):
+            altered = None if change is None else original.model_copy(update=change)
+            with pytest.raises(ValueError):
+                transition.sign(key.encode(), packet, **args, retired=True, source=altered)
+        ready = transition.sign(key.encode(), packet, **args, source=original, retired=True)
+        for change in ({"retired": False}, {"source": None}):
+            with pytest.raises(ValueError):
+                transition.apply(store, source, ready.model_copy(update=change))
+        with pytest.raises(BadSignatureError):
+            changed = original.model_copy(update={"observed": original.observed + 1})
+            transition.apply(store, source, ready.model_copy(update={"source": changed}))
+        assert transition.receipt(store, ready)["applied"] is False
+        assert transition.apply(store, source, ready)["traffic"] is False
+        assert transition.receipt(store, ready)["applied"] is True
+
+
+def test_preview_without_witness_can_be_reverted_but_never_promoted(source, tmp_path):
+    with platform(tmp_path, samples=False) as store:
+        key = begin(store, source)
+        req = transition.request(store, source, "preview")
+        display = transition.sign(
+            key.encode(),
+            req,
+            instance=store.instance,
+            tenant=req.tenant,
+            operation="preview",
+            evidence="1" * 64,
+        )
+        assert not transition.apply(store, source, display)["traffic"]
+        maintenance.thaw(store)
+        line = Line(store)
+        user = line.web.enter(line.web.login(OWNER), req.tenant)
+        line.web.request("agenda", user)
+        rehearsal_reports(store)
+        maintenance.freeze(store)
+        with pytest.raises(ValueError):
+            transition.request(store, source, "released")
+        cancel = decide(store, source, key, "reverted")
+        assert transition.apply(store, source, cancel)["state"] == "quarantine"
+        assert transition.receipt(store, display) == dict(
+            applied=True, latest=False, operation="preview"
+        )

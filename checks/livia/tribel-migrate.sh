@@ -10,11 +10,15 @@ export STATE="$RUNNER_TEMP/tribel-migration" TRIBEL_SITE=app.tribel.test TRIBEL_
 input="$RUNNER_TEMP/tribel-input"
 station="$RUNNER_TEMP/tribel-station"
 sender=tribel-v2-fixture
+original="$RUNNER_TEMP/tribel-old-host"
+checks="$RUNNER_TEMP/tribel-observations"
 py="$GITHUB_WORKSPACE/work/venv/bin/python"
-for location in "$STATE" "$input" "$station" "$GITHUB_WORKSPACE/.local"; do
+for location in "$STATE" "$input" "$station" "$GITHUB_WORKSPACE/.local" "$original" "$checks" "/run/lock/livia-$sender.lock"; do
   [[ ! -e $location && ! -L $location ]]
 done
-if docker inspect "$sender" >/dev/null 2>&1; then exit 1; fi
+for target in "$sender" "$sender-app"; do
+  if docker inspect "$target" >/dev/null 2>&1; then exit 1; fi
+done
 mkdir -m 700 "$input" "$station"
 cd "$package"
 export REVISION=$(cat REVISION)
@@ -35,7 +39,7 @@ cleanup() {
     echo "Failure in $stage"
     compose --profile '*' ps -a --format '{{.Service}} {{.State}} {{.Health}}' || true
   fi
-  docker rm -fv "$sender" >/dev/null 2>&1 || true
+  docker rm -fv "$sender" "$sender-app" >/dev/null 2>&1 || true
   compose --profile '*' down -v >/dev/null 2>&1 || true
   exit "$rc"
 }
@@ -57,10 +61,15 @@ cd "$GITHUB_WORKSPACE"
 mkdir -m 700 .local
 openssl rand -hex 32 > .local/pg-owner
 sudo install -m 600 -o 999 -g 999 .local/pg-owner "$input/owner"
-sudo install -d -m 700 -o 999 -g 999 "$input/source-data"
+sudo install -d -m 700 -o 0 -g 0 "$original" "$checks"
+sudo install -d -m 700 -o 999 -g 999 "$input/source-data" "$original/db"
+sudo install -m 600 -o 0 -g 0 "$package/REVISION" "$original/REVISION"
+sudo install -m 600 -o 0 -g 0 /dev/null "/run/lock/livia-$sender.lock"
 export PYTHONPATH=src:tests:checks/livia LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_COMPOSE=0
 export LIVIA_PG_PORT=56472
-docker run --rm -d --name "$sender" --label "org.tribel.fixture=$TRIBEL_REVISION" \
+docker run -d --name "$sender" --label "org.tribel.fixture=$TRIBEL_REVISION" \
+  --label "com.docker.compose.project=$sender" --label com.docker.compose.service=postgres \
+  -v "$original/db:/var/lib/postgresql/data" \
   -p "127.0.0.1:$LIVIA_PG_PORT:5432" -e POSTGRES_PASSWORD_FILE=/run/secrets/owner \
   -e 'POSTGRES_INITDB_ARGS=--locale=C --encoding=UTF8 --auth-host=scram-sha-256 --auth-local=trust' \
   -v "$input/owner:/run/secrets/owner:ro" -v "$input/source-data:/physical" "$pgimage" >/dev/null
@@ -73,6 +82,13 @@ TRIBEL_LAB_SOURCE=1 "$py" -m pytest -o addopts='' -q --tb=short checks/livia/see
 sudo test -s "$input/source-data/backup_manifest"
 docker stop "$sender" >/dev/null
 mv .local/pg-owner "$input/retired"
+sudo cp -a "$input/origin" "$original/linked"
+sudo cp -a "$input/linked.json" "$original/agenda.json"
+# A stopped container with the same mount contract, never an actual V2 service.
+docker run --network none --name "$sender-app" --entrypoint /bin/true \
+  --label "com.docker.compose.project=$sender" --label com.docker.compose.service=agenda \
+  --label "org.opencontainers.image.revision=$TRIBEL_REVISION" \
+  -v "$original/linked:/app/.local/linked:ro" -v "$original/agenda.json:/run/secrets/agenda.json:ro" "$pgimage"
 sudo cp -a "$input/"{source-data,origin,linked.json} "$STATE/"
 sudo chown -R 10001:10001 "$STATE/origin" "$STATE/linked.json"
 echo "Fictional connected source prepared and stopped."
@@ -108,7 +124,10 @@ sudo cmp "$STATE/transfer/report.json" "$STATE/transfer/second.json"
 manage cut-request --operation preview --out /transfer/request.json
 pick report.json
 pick request.json
-"$py" - "$station" <<'PY'
+stage=continuity
+sudo python3 -I "$package/witness.py" "$original" "$sender" "$station/request.json" "$checks/anchor.json"
+sudo cat "$checks/anchor.json" > "$station/anchor.json"
+"$py" - "$station" "$TRIBEL_REVISION" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
 folder=Path(sys.argv[1])
@@ -123,6 +142,9 @@ assert request['ticket']==result['proof'] and request['tenant']==result['tenant'
 assert request['operation']=='preview'
 form={k:request[k] for k in ('tenant','installation','command','operation','state','ticket')}
 form["evidence"]=hashlib.sha256(raw).hexdigest()
+form["origin_evidence"]=hashlib.sha256((folder/"anchor.json").read_bytes()).hexdigest()
+form["origin_revision"]=sys.argv[2]
+form["source_offline"]=True
 (folder/'check.json').write_text(json.dumps(form))
 PY
 echo "Repeated cold import with two visits, one block, transcript, costs and revocation passed."
@@ -130,7 +152,7 @@ echo "Repeated cold import with two visits, one block, transcript, costs and rev
 stage=review
 "$py" -m rj_studio_ai.tribel.station sign-cut --station "$station/bundle/station" \
   --request "$station/request.json" --evidence "$station/report.json" --form "$station/check.json" \
-  --out "$station/signed.json"
+  --origin-check "$station/anchor.json" --out "$station/signed.json"
 give signed.json signed.json
 manage cut-status --decision /transfer/signed.json | grep -F '"applied": false'
 manage cut-apply --decision /transfer/signed.json | grep -F '"traffic": false'
@@ -153,7 +175,7 @@ store=Storage(Path('/var/lib/tribel'))
 with store.control() as db:
     assert not db.execute("SELECT 1 FROM channels").fetchone()
     assert not db.execute("SELECT 1 FROM sessions").fetchone()
-    assert db.execute("SELECT state FROM transition_events").fetchall()==[dict(state="preview")]
+    assert db.execute("SELECT state FROM transition_events WHERE origin_seal IS NOT NULL").fetchall()==[dict(state="preview")]
     rows=db.execute("SELECT id,state FROM tenants").fetchall()
     assert len(rows)==1 and rows[0]['state']=='trial'
 with store.company(rows[0]['id']) as db:

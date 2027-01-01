@@ -208,6 +208,9 @@ Não desconectar outras sessões à força.
 
 - Congelar o destino V7 vazio e fixar a chave pública com `pin --public
   ARQUIVO`. Executar `import --origin DIRETORIO --config CONFIG --out PROVA`.
+- Para poder promover depois, executar a [conferência de origem](tribel-linux-v7.md#testemunho-de-continuidade-para-promoção)
+  tanto na prévia quanto na decisão final. Sem comprovação na prévia,
+  somente a reversão ficará disponível.
 - Obter pedido com `cut-request --origin DIRETORIO --config CONFIG
   --operation preview --out PEDIDO`. Conferir instalação, empresa, operação,
   identificador de comando, estado e prova. A decisão independente contém

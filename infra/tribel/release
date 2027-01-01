@@ -21,5 +21,6 @@ cd "$out"
 for name in compose.yaml connected.yaml watch.yaml Caddyfile private.caddy internet.caddy manage.py reader.sh; do
   install -m 644 "$tmp/$name" "$name"
 done
-sha256sum IMAGE REVISION SCHEMA.json tribel.tar.gz compose.yaml connected.yaml watch.yaml Caddyfile private.caddy internet.caddy manage.py reader.sh > SHA256SUMS
+install -m 644 "$tmp/source/src/rj_studio_ai/tribel/source_files.py" witness.py
+sha256sum IMAGE REVISION SCHEMA.json tribel.tar.gz compose.yaml connected.yaml watch.yaml Caddyfile private.caddy internet.caddy manage.py reader.sh witness.py > SHA256SUMS
 sha256sum SHA256SUMS

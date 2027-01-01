@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import secrets
+import time
 from contextlib import closing
 from pathlib import Path
 from typing import Literal
@@ -55,6 +56,10 @@ class Decision(operations.Account):
     evidence: transition.Digest
     command: Key
     operation: Literal["preview", "released", "reverted"]
+    origin_evidence: transition.Digest | None = None
+    origin_revision: str | None = Field(default=None, pattern="^[a-f0-9]{40}$")
+    source_offline: bool = False
+    previous_writer_retired: bool = False
 
 
 def generate(plan, target):
@@ -103,13 +108,31 @@ def generate(plan, target):
     return {"generated": True, "published": False}
 
 
-def seal(trust, seed, req, decision, evidence):
+def seal(trust, seed, req, decision, evidence, origin=None):
     check(public_id(seed) == trust.transfer)
     check(hashlib.sha256(evidence).hexdigest() == decision.evidence)
     check(req.installation == decision.installation == trust.installation)
     check(
         (req.command, req.state, req.ticket) == (decision.command, decision.state, decision.ticket)
     )
+    now = int(time.time())
+    check(0 <= now - req.issued <= 600)
+    report = json.loads(evidence)
+    check(report["proof"] == req.ticket and report["tenant"] == req.tenant)
+    if origin is not None:
+        check(
+            decision.source_offline
+            and hashlib.sha256(origin).hexdigest() == decision.origin_evidence
+        )
+        source = transition.Observation.model_validate_json(origin)
+        check(source.revision == decision.origin_revision and source.observed <= now)
+    else:
+        check(
+            not decision.source_offline
+            and not decision.origin_evidence
+            and not decision.origin_revision
+        )
+        source = None
     return transition.sign(
         seed,
         req,
@@ -117,6 +140,8 @@ def seal(trust, seed, req, decision, evidence):
         tenant=decision.tenant,
         operation=decision.operation,
         evidence=decision.evidence,
+        source=source,
+        retired=decision.previous_writer_retired,
     )
 
 
@@ -155,6 +180,8 @@ def options():
             p.add_argument("--request", type=Path, required=True)
         if task in ("resolve", "sign-cut", "sign-return"):
             p.add_argument("--evidence", type=Path, required=True)
+        if task == "sign-cut":
+            p.add_argument("--origin-check", type=Path)
     return parser
 
 
@@ -189,7 +216,12 @@ def execute(args):
     if args.task == "sign-cut":
         request = transition.Request.model_validate_json(private(args.request))
         result = seal(
-            trust, private(folder / "migration.key"), request, form, private(args.evidence)
+            trust,
+            private(folder / "migration.key"),
+            request,
+            form,
+            private(args.evidence),
+            private(args.origin_check) if args.origin_check else None,
         )
         return command.export(args.out, result.model_dump())
     key = private(folder / "operator.key")

@@ -36,6 +36,7 @@ FILES = {
     "internet.caddy",
     "manage.py",
     "reader.sh",
+    "witness.py",
 }
 
 

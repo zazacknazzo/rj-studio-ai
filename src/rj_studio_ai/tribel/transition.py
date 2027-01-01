@@ -13,7 +13,7 @@ from pydantic import Field
 
 from rj_studio_ai.livia_pg.identity import Form, Key
 
-from . import archive_data, legacy_source, migration, observe, provision
+from . import archive_data, legacy_source, migration, observe, provision, source_files
 from .archive_data import check
 from .authority import canonical
 from .storage import CONTROL, private
@@ -32,10 +32,26 @@ class Request(Form):
     state: Digest
     operator: Digest
     issued: int = Field(gt=0)
+    files: Digest
+    baseline: Digest | None
+
+
+class Observation(Form):
+    command: Key
+    ticket: Digest
+    revision: str = Field(pattern=r"^[a-f0-9]{40}$")
+    anchor: Digest
+    files: Digest
+    observed: int = Field(gt=0)
+
+    def seal(self):
+        return hashlib.sha256(canonical([self.revision, self.anchor]).encode()).hexdigest()
 
 
 class Consent(Form):
     request: Request
+    source: Observation | None
+    retired: bool
     evidence: Digest
     signature: str = Field(pattern=r"^[a-f0-9]{128}$")
 
@@ -49,12 +65,24 @@ def pin(store, public):
         archive_data.durable(store.root / "transition.pub", public.encode())
 
 
-def material(packet, digest):
+def material(packet, digest, source, retired):
     check(re.fullmatch(r"[0-9a-f]{64}", digest))
-    return b"Tribel V7 / cold transfer\n" + canonical([packet.model_dump(), digest]).encode()
+    check(type(retired) is bool and retired == (packet.operation == "released"))
+    if source is not None:
+        check(type(source) is Observation and packet.operation in {"preview", "released"})
+        check(
+            source.command == packet.command
+            and source.ticket == packet.ticket
+            and source.files == packet.files
+        )
+        check(0 <= source.observed - packet.issued <= 600)
+    if retired:
+        check(source is not None and source.seal() == packet.baseline)
+    data = [packet.model_dump(), digest, source.model_dump() if source else None, retired]
+    return b"Tribel V7 / witnessed transfer\n" + canonical(data).encode()
 
 
-def sign(seed, packet, *, instance, tenant, operation, evidence):
+def sign(seed, packet, *, instance, tenant, operation, evidence, source=None, retired=False):
     """Offline workstation. Check the exact installation and action against the operator's file."""
     key = SigningKey(seed)
     check(type(packet) is Request and key.verify_key.encode().hex() == packet.operator)
@@ -64,8 +92,10 @@ def sign(seed, packet, *, instance, tenant, operation, evidence):
         and packet.operation == operation
     )
     check(operation in STATES[packet.prior])
-    signature = key.sign(material(packet, evidence)).signature
-    return Consent(request=packet, evidence=evidence, signature=signature.hex())
+    signature = key.sign(material(packet, evidence, source, retired)).signature
+    return Consent(
+        request=packet, source=source, retired=retired, evidence=evidence, signature=signature.hex()
+    )
 
 
 def custody(store, db, staged, tenant):
@@ -88,10 +118,10 @@ def custody(store, db, staged, tenant):
     return {k: v["metrics"] for k, v in verified.items()}
 
 
-def condition(store, db, snap, operation):
+def condition(store, db, snap, operation, origin):
     result = migration.staged(store, db, snap, allow_create=False)
     history = db.execute(
-        """SELECT state,operation,proof FROM transition_events
+        """SELECT state,operation,proof,origin_seal FROM transition_events
                        WHERE tenant=%s ORDER BY id""",
         (snap.key,),
     ).fetchall()
@@ -120,7 +150,9 @@ def condition(store, db, snap, operation):
         (snap.key,),
     ).fetchall()
     proof = {}
+    baseline = history[-1][3] if history else None
     if operation == "released":
+        check(baseline is not None)
         check(
             row[5]
             and db.execute(
@@ -136,6 +168,8 @@ def condition(store, db, snap, operation):
         operation=operation,
         prior=previous,
         ticket=result["proof"],
+        files=source_files.package(origin.access, origin.profile, origin.channels, store.instance),
+        baseline=baseline,
         operator=private(store.root / "transition.pub").decode(),
         state=store.digest("v7-transfer", canonical([history, subjects, proof])),
     )
@@ -151,7 +185,7 @@ def request(store, origin, operation):
         legacy_source.open_source(origin) as snap,
         migration.target(store, CONTROL, snap) as db,
     ):
-        context = condition(store, db, snap, operation)
+        context = condition(store, db, snap, operation, origin)
         return Request(**context, command=uuid4().hex, issued=seconds(db))
 
 
@@ -161,7 +195,9 @@ def verify_decision(store, decision):
     pinned = private(store.root / "transition.pub").decode()
     check(pinned == form.operator and form.installation == store.instance)
     signature = bytes.fromhex(decision.signature)
-    VerifyKey(bytes.fromhex(pinned)).verify(material(form, decision.evidence), signature)
+    VerifyKey(bytes.fromhex(pinned)).verify(
+        material(form, decision.evidence, decision.source, decision.retired), signature
+    )
     return pinned, signature
 
 
@@ -195,17 +231,25 @@ def apply(store, origin, decision):
         legacy_source.open_source(origin) as snap,
         migration.target(store, CONTROL, snap) as db,
     ):
-        state = condition(store, db, snap, form.operation)
+        state = condition(store, db, snap, form.operation, origin)
         check(form.model_dump(exclude={"command", "issued"}) == state)
         check(0 <= seconds(db) - form.issued <= 600)
+        if decision.source:
+            check(decision.source.observed <= seconds(db))
         check(private(store.root / "transition.pub").decode() == pinned)
         # Reauthenticate everyone after viewing. Do not copy or prolong a challenge.
         db.execute("DELETE FROM sessions")
         db.execute("DELETE FROM challenges")
         db.execute(
-            """INSERT INTO transition_events(tenant,operation,state,proof)
-             VALUES (%s,%s,%s,%s)""",
-            (snap.key, form.command, form.operation, hashlib.sha256(signature).hexdigest()),
+            """INSERT INTO transition_events(tenant,operation,state,proof,origin_seal)
+             VALUES (%s,%s,%s,%s,%s)""",
+            (
+                snap.key,
+                form.command,
+                form.operation,
+                hashlib.sha256(signature).hexdigest(),
+                decision.source.seal() if decision.source else None,
+            ),
         )
         next_state = "quarantine" if form.operation == "reverted" else "trial"
         db.execute(
