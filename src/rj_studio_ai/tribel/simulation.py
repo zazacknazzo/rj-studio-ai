@@ -30,8 +30,8 @@ class Approve(Form):
 
 
 def first_visit(v, t):
-    calendar = assistant.book(v)
-    for staff, worker in calendar.state["staff"].items():
+    calendar = assistant.calendar_view(v)
+    for staff, worker in calendar.staff.items():
         for skill in worker["skills"]:
             key = skill["service"]
             if key not in calendar.services:

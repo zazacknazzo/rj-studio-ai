@@ -1520,3 +1520,20 @@ comercial e a confirmação. O caso extremo passou de 54.376 na entrada para
 testes de contexto e simulação passaram. Uma bateria ampliada segue em
 execução. Próximo comando `LIVIA_CAPACITY_TEST=1 python -m pytest -q -s
 checks/livia/volume_v7.py` em PostgreSQL descartável.
+
+## CP39a · Consultas com histórico de cinco mil visitas
+
+A rodada ampliada anterior aprovou 147 testes. Em uma empresa fictícia
+com 5.001 clientes e 5.001 visitas, consultar uma vaga antes carregava
+os cadastros e o histórico duas vezes. Separei as leituras da assistente
+das operações de escrita. A mediana de consulta caiu de 129,24 ms para
+6,24 ms no ensaio local descrito na [decisão 0066](../decisions/0066-capacidade-de-atendimento.md).
+
+Passaram 113 testes e mais duas comparações diretas com a Agenda completa.
+Corrigi uma expectativa do próprio ensaio sobre uma sessão que atravessava
+o almoço. A Agenda sempre preservou o intervalo. Os testes incluem a
+última data da busca, horário fora da grade de 15 minutos, reagendamento
+distante, reservas de terceiros, autorização, identidade e recibos.
+A verificação periódica repetida da tela ainda demorou 374,33 ms.
+Próximo comando `python -m pytest -q tests/test_tribel_surface.py -k etag`
+no laboratório antes de medir a atualização incremental.

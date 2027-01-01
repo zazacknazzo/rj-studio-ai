@@ -186,14 +186,17 @@ class Availability:
                     )
         return None
 
+    @staticmethod
+    def slot_days(day, now):
+        start = max(date.fromisoformat(day), now.date())
+        return [start + timedelta(days=offset) for offset in range(15)]
+
     def slots(self, day, items, now):
         reference = window(items)
         original = reference["start"]
         start = max(original, 0)
-        day = max(date.fromisoformat(day), now.date())
         alternatives = []
-        for offset in range(15):
-            target = day + timedelta(days=offset)
+        for offset, target in enumerate(self.slot_days(day, now)):
             minimum = max(self.staff[i["staff"]]["start"] - i["start"] + original for i in items)
             maximum = min(self.staff[i["staff"]]["end"] - i["end"] + original for i in items)
             if target == now.date():

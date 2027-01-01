@@ -291,3 +291,37 @@ saldos e repetição passaram. Três rodadas favoráveis com 16 vagas e uma
 mensagem por empresa não medem filas concentradas, tráfego contínuo,
 uma instalação com histórico longo ou provedores externos. Repetir com
 o tráfego esperado antes de mudar o limite operacional.
+
+## Uma empresa com histórico longo
+
+O [ensaio individual](../../checks/livia/volume_v7.py) inclui uma cliente
+com reserva confirmada, outras 5.000 fichas e 5.000 visitas passadas, 150
+serviços, três profissionais e 20 orientações. O banco descartável nasce
+no próprio ensaio. Executar com as mesmas precauções de isolamento do
+teste de capacidade e as variáveis `LIVIA_PG_TEST=1` e `LIVIA_CAPACITY_TEST=1`.
+
+Para ler o contexto, procurar a conversa e os possíveis telefones equivalentes
+no banco da empresa. Somente a linha vinculada pode fornecer o cadastro.
+A equivalência final dos números e a rejeição de outros titulares continuam
+no mesmo código usado para conferir identidade. Ler a equipe na ordem da
+Agenda e apenas as visitas futuras e próprias da pessoa. Não guardar
+essas leituras entre chamadas ou turnos.
+
+Na consulta de horários, manter a trava e o verificador de disponibilidade
+da Agenda. Carregar todos os bloqueios e ocupações da janela exata de busca,
+inclusive de outras pessoas. Acrescentar a visita original ao consultar uma
+remarcação e manter o vínculo com a conversa. A projeção aceita apenas a
+consulta que a originou. Confirmar continua a exigir a Agenda completa e
+uma nova conferência de todos os dados na transação de escrita.
+
+| Operação | Antes, mediana local | Após, mediana local | Pico Python antes e após |
+| --- | ---: | ---: | ---: |
+| Identidade | 21,29 ms | 2,13 ms | Sem medição |
+| Contexto com histórico | 74,68 ms | 6,81 ms | 23.921 e 337 KiB |
+| Consulta para propor horário | 129,24 ms | 6,24 ms | 48.119 e 431 KiB |
+
+Cinco repetições de cada leitura, PostgreSQL 17 local. Memória medida
+em outra repetição com `tracemalloc`. As cargas simultâneas do Mac podem
+variar. O tempo do modelo, a entrega ao WhatsApp, o navegador e a memória
+do PostgreSQL estão fora da tabela. Não extrapolar para o atendimento real
+ou para cem empresas simultâneas.

@@ -125,7 +125,7 @@ def span_label(visit):
 
 
 class Book:
-    def __init__(self, store, db, member, *, lock=False):
+    def __init__(self, store, db, member, *, lock=False, slot_query=None):
         self.db = db
         self.own_agenda = getattr(store, "own_agenda", True)
         self.modules = getattr(store, "enabled_modules", None)
@@ -144,7 +144,32 @@ class Book:
         self.state["pairs"] = {tuple(p) for p in pairs}
         self.now = datetime.now(ZoneInfo(zone))
         self.services = {s["id"]: s for s in offers(self.profile.edition)}
-        for group, key, body in db.execute("SELECT kind,id,body FROM agenda_records ORDER BY seq"):
+        self._slot_query = slot_query
+        if slot_query is None:
+            records = db.execute("SELECT kind,id,body FROM agenda_records ORDER BY seq")
+        else:
+            # A read for the automated V7 desk needs all conflicts over exactly
+            # the search window, including other clients and salon-wide blocks.
+            # A move also revalidates the original visit outside that window.
+            allowed(
+                lock
+                and member is None
+                and self.modules is not None
+                and isinstance(slot_query, forms.Visit)
+                and slot_query.op == "slots"
+                and slot_query.conversation
+            )
+            days = Availability.slot_days(slot_query.day, self.now)
+            records = db.execute(
+                """SELECT kind,id,body FROM agenda_records
+                WHERE kind='staff'
+                  OR (kind='customers' AND body->>'conversation'=?)
+                  OR (kind='visits' AND id=?)
+                  OR (kind IN ('blocks','visits') AND body->>'day' BETWEEN ? AND ?)
+                ORDER BY seq""",
+                (slot_query.conversation, slot_query.id, days[0].isoformat(), days[-1].isoformat()),
+            )
+        for group, key, body in records:
             self.state[group][key] = body
         self.ai = member is None
         if self.ai:
@@ -336,6 +361,7 @@ class Book:
         )
 
     def put(self, group, key, body):
+        allowed(self._slot_query is None)
         self.state[group][key] = body
         self.db.execute(
             "INSERT INTO agenda_records(kind,id,body) VALUES(?,?,?::jsonb) "
@@ -832,6 +858,8 @@ class Book:
 
     def apply(self, f):
         allowed(self.writable)
+        if self._slot_query is not None:
+            allowed(f is self._slot_query and f.op == "slots")
         if f.op == "lookup":
             return self.lookup(f)
         if self.schedule_only:
@@ -903,7 +931,10 @@ def execute(store, member, payload, *, ai=False):
     with store.journal.lock:
         allowed(not ai or not store.paused)
         with store._connect() as db:
-            book = Book(store, db, member, lock=True)
+            lookup = (
+                ai and form.op == "slots" and getattr(store, "enabled_modules", None) is not None
+            )
+            book = Book(store, db, member, lock=True, slot_query=form if lookup else None)
             result = book.apply(form)
         if book.publication:
             store.profile.apply(book.publication)

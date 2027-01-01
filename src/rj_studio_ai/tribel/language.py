@@ -108,9 +108,9 @@ def snapshot(v, t, texts, history):
     info.update(catalogue.unavailable(doc))
     reverse = {key: k for k, key in services.items()}
     if "agenda" in modules:
-        calendar = assistant.book(v)
+        calendar = assistant.calendar_view(v, person, now=now)
         staff = {}
-        for i, (key, worker) in enumerate(calendar.state["staff"].items()):
+        for i, (key, worker) in enumerate(calendar.staff.items()):
             ref = f"p{i + 1}"
             workers[ref] = key
             staff[ref] = dict(
@@ -124,7 +124,7 @@ def snapshot(v, t, texts, history):
             )
         info["team"] = staff
         customer["visits"] = {}
-        for i, (key, row) in enumerate(assistant.personal_visits(calendar, person).items()):
+        for i, (key, row) in enumerate(calendar.visits.items()):
             ref = f"v{i + 1}"
             visits[ref] = key
             customer["visits"][ref] = dict(
@@ -134,7 +134,7 @@ def snapshot(v, t, texts, history):
                     dict(
                         name=it["name"],
                         service=reverse.get(it["service"]),
-                        staff=calendar.state["staff"][it["staff"]]["name"],
+                        staff=calendar.staff[it["staff"]]["name"],
                         start=it["start"],
                     )
                     for it in row["items"]

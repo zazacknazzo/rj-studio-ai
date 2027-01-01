@@ -5,7 +5,7 @@ to a delivered proposal can submit a booking or a request for human review.
 """
 
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 from typing import Literal
 from uuid import uuid4
@@ -15,6 +15,7 @@ from pydantic import Field
 
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.livia_pg import agenda, crm
+from rj_studio_ai.livia_pg.agenda_catalog import offers
 from rj_studio_ai.livia_pg.agenda_forms import Day, Minute, Ref, standard_phone
 from rj_studio_ai.livia_pg.crm_values import _plain
 from rj_studio_ai.livia_pg.identity import Form
@@ -106,13 +107,26 @@ def same_phone(a, b):
 
 
 def person(v, t):
+    # Keep the conversation even when its stored phone was edited. The two
+    # candidate digit strings cover every match of standard_phone, including
+    # a Brazilian local number. Only the linked row may supply a profile.
+    number = standard_phone(t["peer"])
+    phones = [number]
+    if number.startswith("55") and len(number) in (12, 13):
+        phones.append(number[2:])
     customer = None
-    for (row,) in v.db.execute("SELECT body FROM agenda_records WHERE kind='customers'"):
-        if row["conversation"] == t["id"]:
+    for phone, row in v.db.execute(
+        """SELECT body->>'phone', CASE WHEN body->>'conversation'=%(thread)s THEN body END
+           FROM agenda_records WHERE kind='customers' AND (body->>'conversation'=%(thread)s
+              OR regexp_replace((body->>'phone') COLLATE "C", '[^0-9]', '', 'g')
+                   = ANY(%(phones)s))""",
+        dict(thread=t["id"], phones=phones),
+    ):
+        if row is not None:
             assert_safe(not customer and same_phone(row["phone"], t["peer"]), "identity")
             customer = row
-        elif row.get("phone"):
-            assert_safe(not same_phone(row["phone"], t["peer"]), "identity")
+        elif phone:
+            assert_safe(not same_phone(phone, t["peer"]), "identity")
     if customer:
         key = customer["id"]
     else:
@@ -130,23 +144,45 @@ def person(v, t):
     return customer
 
 
-def book(v):
-    v.company.require("agenda")
-    return agenda.Book(v.desk, v.desk.tx, None)
+@dataclass(frozen=True)
+class CalendarView:
+    """Read-only inputs to a proposal. Occupancy and all writes still go through Agenda."""
+
+    now: datetime
+    staff: dict
+    services: dict
+    visits: dict
 
 
-def personal_visits(calendar, customer):
+def personal_visits(v, customer, now):
     if not customer:
         return {}
-    now = calendar.now
+    day = now.date().isoformat()
     return {
         key: r
-        for key, r in calendar.state["visits"].items()
+        for key, r in v.db.execute(
+            """SELECT id, body FROM agenda_records WHERE kind='visits'
+                AND body->>'customer'=%s AND body->>'day'>=%s ORDER BY seq""",
+            (customer["id"], day),
+        )
         if r["customer"] == customer["id"]
         and r["sender"] in (None, customer["id"])
         and r["status"] in {"pending", "booked", "confirmed"}
-        and (r["day"], r["start"]) > (now.date().isoformat(), now.hour * 60 + now.minute)
+        and (r["day"], r["start"]) > (day, now.hour * 60 + now.minute)
     }
+
+
+def calendar_view(v, customer=None, *, now=None):
+    v.company.require("agenda")
+    agenda.allowed(not v.desk.manual_only)
+    now = now or cases.local(v)
+    staff = dict(v.db.execute("SELECT id,body FROM agenda_records WHERE kind='staff' ORDER BY seq"))
+    return CalendarView(
+        now,
+        staff,
+        {s["id"]: s for s in offers(v.desk.profile.edition)},
+        personal_visits(v, customer, now),
+    )
 
 
 def verify_day(now, day):
@@ -155,11 +191,11 @@ def verify_day(now, day):
 
 def request(v, t, c, customer):
     """Build an exact confirmed visit from current catalogue, permissions and versions."""
-    calendar = book(v)
+    calendar = calendar_view(v, customer if c.visit else None)
     surname = (customer or {}).get("name") or c.name
     previous = None
     if c.action in {"cancel", "remove", "move"} or c.visit:
-        previous = personal_visits(calendar, customer).get(c.visit)
+        previous = calendar.visits.get(c.visit)
         assert_safe(previous and c.action in {"slots", "cancel", "remove", "move"})
     old = {}
     notice = ""
@@ -190,7 +226,7 @@ def request(v, t, c, customer):
         )
     verify_day(calendar.now, c.day)
     assert_safe(c.items)
-    people = calendar.state["staff"]
+    people = calendar.staff
     items = []
     lines = []
     for part in c.items:
