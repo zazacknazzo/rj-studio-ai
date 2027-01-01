@@ -454,8 +454,9 @@ function result(data) {
     <div class="bubbles">${steps
       .map(
         (x) => `<div class="bubble"><small>Cliente</small>${s(x.customer)}</div>
-     ${x.body ? `<div class="bubble mine"><small>${s(who)}</small>${s(x.body)}</div>` : ""}
-     ${x.route === "handoff" ? notice("A equipe assume daqui em diante.", "hand") : ""}`,
+     ${x.body && x.route === "send" ? `<div class="bubble mine"><small>${s(who)}</small>${s(x.body)}</div>` : ""}
+     ${x.route === "draft" ? `<div class="bubble internal"><small>Sugestão interna · sem envio</small>${s(x.body)}</div>` : ""}
+     ${x.route === "handoff" ? notice("A equipe assume daqui em diante. Sem resposta automática.", "hand") : ""}`,
       )
       .join("")}</div>
      ${
@@ -610,7 +611,11 @@ export async function connection(ctx, live) {
       registered = status === "awaiting",
       working = ["active", "requested"].includes(status);
     const ask =
-      enabled && ["verified", "paused"].includes(status) && ctx.state === "active" && b?.simulated;
+      enabled &&
+      ["verified", "paused"].includes(status) &&
+      ctx.state === "active" &&
+      line.budget &&
+      b?.simulated;
     main.innerHTML =
       header(
         "WhatsApp empresarial",
@@ -622,6 +627,7 @@ export async function connection(ctx, live) {
            <div class="section-title"><h2>${emptyLine ? "Seu número" : "Final " + s(line.suffix)}</h2>${pill(channelState[status], status === "active" ? "success" : "")}</div>
            ${emptyLine ? "<p>Conecte uma linha empresarial própria com coexistência ativa na YCloud. Você vai precisar de outro telefone para confirmar a conexão.</p>" : rows({ Provedor: line.provider, Verificação: date(line.confirmed, true), ...(status === "active" ? { "Autorização até": date(line.expires, true) } : {}) })}
            ${!enabled ? notice("A conferência de números está indisponível. Fale com a Tribel antes de cadastrar sua linha.") : ""}
+           ${enabled && ctx.state === "active" && line.budget === false ? notice("Este plano não tem limite de IA disponível para ativação.", "wallet") : ""}
            ${status === "requested" ? notice("Aguardando a autorização operacional da Tribel. O atendimento ainda está em pausa.", "time") : ""}
            <div class="actions">
            ${enabled && (emptyLine || registered) ? `<button type="button" class="${registered ? "secondary" : "primary"}" data-register>${registered ? "Refazer conexão" : "Conectar número"} ${icon("conexoes")}</button>` : ""}
@@ -689,7 +695,7 @@ export async function subscription(ctx, live) {
     `
       <div class="split">
       <section class="panel stack"><div class="section-title"><h2>${s(sub.name)}</h2>${pill(state[sub.state], sub.state === "active" ? "success" : "")}</div>
-       ${rows({ Mensalidade: sub.state === "trial" ? "Demonstração gratuita" : money(sub.monthly_cents), "Início do ciclo": date(sub.billing_anchor), ...(sub.next_plan ? { "Próximo plano": sub.next_plan } : {}) })}
+       ${rows({ Mensalidade: sub.state === "trial" ? "Demonstração gratuita" : money(sub.monthly_cents), "Data-base da assinatura": date(sub.billing_anchor), ...(sub.next_plan ? { "Próximo plano": sub.next_plan } : {}) })}
        <small>Os pagamentos são conferidos pela Tribel. Para alterar seu plano ou tirar dúvidas, fale com a equipe.</small>
       </section>
       <section class="panel stack"><h2>Uso de IA no mês</h2>

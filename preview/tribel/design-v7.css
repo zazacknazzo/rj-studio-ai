@@ -1606,8 +1606,10 @@ code[data-check] {
   box-shadow: none;
   opacity: 0.8;
 }
-.covered > * {
+.covered body > * {
   visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 .covered:before {
   display: block;

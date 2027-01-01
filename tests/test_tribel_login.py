@@ -216,6 +216,7 @@ def test_registration_limit_disabled_actor_and_private_errors(store, monkeypatch
 
     with ThreadPoolExecutor(2) as pool:
         assert sorted(pool.map(signup, [a, b])) == [200, 409]
+    assert not any(web.request("account", who)["verticals"] for who in (a, b))
     with store.control() as db:
         db.execute("UPDATE principals SET enabled=false")
     web.request("account", b, status=401)

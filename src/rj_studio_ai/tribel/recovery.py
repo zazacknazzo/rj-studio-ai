@@ -114,6 +114,22 @@ def verify_delivery(store, runtime, form, client):
         raise ValueError("A entrega indicada não confere com o registro local.") from None
 
 
+def receipt_identity(store, db, form):
+    # Old checks are usable only under the exact proof that was validated.
+    # An external ID verified against WABA, sender, peer, command and body
+    # cannot later be denied or replaced via a new evidence reference.
+    key = store.digest("delivery:" + form.tenant + ":" + form.id, form.external or "")
+    for identity, proof in db.execute(
+        "SELECT DISTINCT delivery_key,proof FROM whatsapp_checks WHERE attempt=%s", (form.id,)
+    ):
+        require(
+            form.outcome == "accepted"
+            and (identity == key if identity is not None else proof == form.proof),
+            "delivery.conflict",
+        )
+    return key
+
+
 def write_local(store, form, state, *, trial=False):
     """Check both databases before signing. Replay the verified command after remote commit."""
     with store.control() as db, db.transaction(force_rollback=trial):
@@ -139,28 +155,35 @@ def write_local(store, form, state, *, trial=False):
             if form.kind == "model":
                 financial(db, form, item, state)
             elif not prior:
+                receipt_identity(store, company, form)
                 delivery(company, form, item)
                 if form.outcome == "accepted":
+                    # The provider's current status may be older than a status
+                    # established by an earlier verified lookup. Keep the first
+                    # observation of each distinct state for this exact decision.
                     historic = company.execute(
-                        """SELECT status,at FROM whatsapp_checks
-                       WHERE attempt=%s AND proof=%s ORDER BY id DESC LIMIT 1""",
-                        (form.id, form.proof),
-                    ).fetchone()
+                        """SELECT status,min(at) FROM whatsapp_checks
+                       WHERE attempt=%s GROUP BY status ORDER BY min(at)""",
+                        (form.id,),
+                    ).fetchall()
                     require(historic)
-                    if historic[0] != "accepted":
+                    for status, observed in historic:
+                        if status == "accepted":
+                            continue
                         company.execute(
                             """INSERT INTO whatsapp_receipts(channel,event_key,
-                          delivery,peer,state,at) VALUES(%s,%s,%s,%s,%s,%s)""",
+                          delivery,peer,state,at,seen_at) VALUES(%s,%s,%s,%s,%s,%s,%s)""",
                             (
                                 row["id"],
-                                "recovery:" + form.proof,
+                                "recovery:" + form.id + ":" + status,
                                 form.external,
                                 item["peer"],
-                                historic[0],
-                                historic[1],
+                                status,
+                                observed,
+                                observed,
                             ),
                         )
-                        inbox.reconcile_receipts(company, row["id"], item["peer"], form.external)
+                    inbox.reconcile_receipts(company, row["id"], item["peer"], form.external)
             if not prior:
                 company.execute(
                     """INSERT INTO whatsapp_resolutions(attempt,outcome,proof,charged)
@@ -178,12 +201,15 @@ def write_local(store, form, state, *, trial=False):
 
 def validate(store, runtime, form, state, client):
     if form.outcome == "accepted":
+        with store.company(form.tenant) as company:
+            receipt_identity(store, company, form)
         status = verify_delivery(store, runtime, form, client)
         with store.company(form.tenant, write=True) as company:
+            identity = receipt_identity(store, company, form)
             company.execute(
-                """INSERT INTO whatsapp_checks(attempt,proof,status)
-                              VALUES(%s,%s,%s)""",
-                (form.id, form.proof, status),
+                """INSERT INTO whatsapp_checks(attempt,proof,status,delivery_key)
+                              VALUES(%s,%s,%s,%s)""",
+                (form.id, form.proof, status, identity),
             )
     write_local(store, form, state, trial=True)
 

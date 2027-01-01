@@ -165,6 +165,7 @@ def test_demo_suspension_preserves_uniqueness(web):
     assert provision.provision_one(web.store)
     admin = web.admin()
     subscribe(web, admin, tenant, 2, "suspend")
+    assert not web.request("account", user)["verticals"]
     web.request(
         "account/signup", user, dict(name="Dupla", vertical="beleza", operation=uuid4().hex), 409
     )

@@ -116,6 +116,8 @@ def test_lost_wake_recovery_and_remote_pause_without_new_traffic(line):
             clock.step()
             assert clock.pending[key].result(10) == "paused"
             assert line.web.request("channel", user)["state"] == "paused"
+            tickets = line.web.request("tribel", admin)["incidents"]
+            assert next(i for i in tickets if i["code"] == "channel.policy")["occurrences"] == 1
             line.emit(key, "PARE")
             clock.step()
             assert clock.pending[key].result(10) == "held"
@@ -158,15 +160,18 @@ def test_private_aggregates_separate_receipts_from_acceptance_and_mark_latency(l
         )
 
 
-def test_stale_lease_does_not_cancel_new_request(line):
+@pytest.mark.parametrize("inspect", [True, False])
+def test_stale_lease_does_not_cancel_new_request(line, inspect):
     with operating(line) as (key, user, admin, lab, run):
         line.emit(key)
         row = scheduler.due(run, [], 1)[0]
         switch(line, user, "pause")
         switch(line, user, "request")
         engine = dispatch.Dispatcher(run, fixture=Model().transport)
-        assert scheduler.serve(engine, row) == "obsolete"
+        assert scheduler.serve(engine, dict(row, inspect=inspect)) == "obsolete"
         assert line.web.request("channel", user)["state"] == "requested"
+        tickets = line.web.request("tribel", admin)["incidents"]
+        assert not any(i["code"] in {"channel.policy", "channel.closed"} for i in tickets)
         assert not line.sent
 
 
@@ -265,6 +270,7 @@ def test_incident_closed_only_after_subsequent_acceptance(line):
                 if r["code"] == "delivery.rejected"
             )
 
+        assert ticket()["occurrences"] == 1
         ref = ticket()["id"]
         run.flush_revocations()
         switch(line, user)

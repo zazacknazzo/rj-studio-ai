@@ -268,3 +268,118 @@ def test_process_lost_before_consume_does_not_count_as_inference(line, monkeypat
         assert usage["calls"] == usage["waiting"] == usage["settled_microbrl"] == 0
         assert usage["not_started"] == 1 and not model.seen
         switch(line, user, "disconnect")
+
+
+@pytest.mark.parametrize(
+    ("initial", "final", "expected", "conflicts"),
+    [
+        ("read", "failed", "read", ["read.failed"]),
+        ("failed", "delivered", "delivered", ["delivered.failed"]),
+        ("delivered", "accepted", "delivered", []),
+        ("read", "sent", "read", []),
+        ("sent", "sent", "sent", []),
+    ],
+)
+def test_recovery_keeps_all_verified_delivery_states(line, initial, final, expected, conflicts):
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        line.behavior = "timeout"
+        model.say()
+        assert incoming(line, key, engine, "Oi") == "paused"
+        run.flush_revocations()
+        ref = token_hex(16)
+        form = resolution(line, run, key, outcome="accepted", external=ref, cost=0)
+        line.report = line.sent[0] | dict(id=ref, status=initial, wabaId=line.keys[key]["waba"])
+        recovery.stage(line.store, lab.runtime, form, client=line.client)
+        recovery.sign(lab.operator, form)
+        line.report["status"] = final
+        for _ in range(2):
+            assert recovery.apply(line.store, lab.runtime, form, client=line.client)["paused"]
+        chat = conversation(line, user)
+        assert chat["messages"][-1]["state"] == expected
+        assert [c["evidence"] for c in chat["conflicts"]] == conflicts
+        assert len(line.sent) == 1 and chat["mode"] == "human"
+        with line.store.company(key) as db:
+            observed = db.execute(
+                """SELECT state, seen_at FROM whatsapp_receipts
+               WHERE delivery=%s ORDER BY seen_at""",
+                (ref,),
+            ).fetchall()
+            assert [x[0] for x in observed] == list(
+                dict.fromkeys(x for x in (initial, final) if x != "accepted")
+            )
+            if expected in {"delivered", "read"}:
+                assert db.execute(
+                    """SELECT e.delivery_evidence_at=min(c.at)
+                   FROM whatsapp_entries e JOIN whatsapp_checks c ON c.attempt=%s
+                   WHERE e.external_id=%s AND c.status IN ('read','delivered')
+                   GROUP BY e.delivery_evidence_at""",
+                    (form.id, ref),
+                ).fetchone() == (True,)
+
+
+def test_verified_message_cannot_be_denied_or_replaced_by_an_edited_report(line):
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        line.behavior = "timeout"
+        model.say()
+        assert incoming(line, key, engine, "Oi") == "paused"
+        run.flush_revocations()
+        ref = token_hex(16)
+        form = resolution(line, run, key, outcome="accepted", external=ref, cost=0)
+        line.report = line.sent[0] | dict(id=ref, status="read", wabaId=line.keys[key]["waba"])
+        recovery.stage(line.store, lab.runtime, form, client=line.client)
+        for result in ("not_started", "rejected"):
+            changed = form.model_copy(update={"outcome": result, "external": None})
+            with pytest.raises(Blocked):
+                recovery.stage(line.store, lab.runtime, changed, client=line.client)
+        line.report["id"] = token_hex(16)
+        with pytest.raises(Blocked):
+            recovery.stage(
+                line.store,
+                lab.runtime,
+                form.model_copy(update={"external": line.report["id"]}),
+                client=line.client,
+            )
+        line.report.update(id=ref, status="failed")
+        corrected = form.model_copy(update={"evidence": token_hex(32)})
+        recovery.stage(line.store, lab.runtime, corrected, client=line.client)
+        recovery.sign(lab.operator, corrected)
+        recovery.apply(line.store, lab.runtime, corrected, client=line.client)
+        chat = conversation(line, user)
+        assert len(line.sent) == 1 and chat["messages"][-1]["state"] == "read"
+        assert [x["evidence"] for x in chat["conflicts"]] == ["read.failed"]
+
+
+def test_monitor_repairs_interrupted_incident_resolution(line, monkeypatch):
+    with operating(line) as (key, user, admin, lab, run):
+        model, engine = turn(line, run)
+        model.actions.append(("plan7", "timeout"))
+        assert incoming(line, key, engine, "Bom dia") == "paused"
+        r = resolution(line, run, key, outcome="consumed", cost=10)
+        run.flush_revocations()
+        recovery.stage(line.store, lab.runtime, r)
+        recovery.sign(lab.operator, r)
+        with monkeypatch.context() as patch:
+            original = recovery.observe.signal
+
+            def drop(db, code, **kw):
+                if code == "effect.unknown" and not kw.get("issue", True):
+                    raise ConnectionError()
+                return original(db, code, **kw)
+
+            patch.setattr(recovery.observe, "signal", drop)
+            with pytest.raises(ConnectionError):
+                recovery.apply(line.store, lab.runtime, r)
+
+        def status():
+            return next(
+                i
+                for i in line.web.request("tribel", admin)["incidents"]
+                if i["code"] == "effect.unknown"
+            )
+
+        assert not recovery.pending(line.store, lab.runtime, key)["attempts"]
+        assert not status()["resolved_at"]
+        assert recovery.observe.scan_business(line.store, key)
+        assert status()["resolved_at"] and status()["occurrences"] == 1

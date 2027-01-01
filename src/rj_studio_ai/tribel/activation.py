@@ -154,19 +154,23 @@ class Run:
         )
         try:
             fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # Drain any request using the previous lease before scanning
+            # channels. During recovery no new owner request can acquire it.
+            with self.store.control() as db:
+                db.execute("DELETE FROM dispatch_boot")
+                observe.heartbeat(db, "worker", "degraded", {"recovering": True})
             with self.store.control() as db:
                 for r in db.execute(
                     "SELECT tenant FROM channels WHERE state IN ('requested','active')"
                 ):
                     pause(db, r["tenant"], "worker.restarted")
+            self.recover()
+            with self.store.control() as db:
                 db.execute(
-                    """INSERT INTO dispatch_boot(id,seen_at) VALUES (%s,clock_timestamp())
-                         ON CONFLICT(singleton) DO UPDATE SET id=excluded.id,
-                         started_at=clock_timestamp(),seen_at=clock_timestamp()""",
+                    "INSERT INTO dispatch_boot(id,seen_at) VALUES (%s,clock_timestamp())",
                     (self.boot,),
                 )
                 observe.heartbeat(db, "worker", "ok", {})
-            self.recover()
             return self
         except BaseException:
             self.close()
@@ -183,7 +187,6 @@ class Run:
             except Exception:
                 with self.store.control() as db:
                     observe.signal(db, "database.unavailable", tenant=r["tenant"])
-        self.beat()
 
     def beat(self, metrics=None):
         require(self._lock and not self._lock.closed)

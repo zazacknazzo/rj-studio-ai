@@ -236,9 +236,10 @@ def operate(directory, token, form):
         elif form.action == "disconnect":
             if line["state"] in ("active", "requested"):
                 invalid("Pause o canal primeiro.")
-            with store.company(m.tenant) as company:
+            with store.company(m.tenant, write=True) as company:
                 if interrupted(company, line["id"]):
                     raise HTTPException(409, "Concilie os atendimentos pendentes primeiro.")
+                inbox.hold_queue(company, line, "channel.closed")
             retire(db, line, m.actor)
             return show(directory.settings, None)
         else:
@@ -253,12 +254,13 @@ def operate(directory, token, form):
                   seen_at>now()-interval '60 seconds' FOR KEY SHARE""").fetchone()
             if not runner:
                 raise HTTPException(409, "O serviço de atendimento ainda não está pronto.")
-            with store.company(m.tenant) as company:
+            with store.company(m.tenant, write=True) as company:
                 cfg = business.current(company)
                 if not business.checked(cfg, m):
                     raise HTTPException(409, "Valide uma simulação com a configuração atual.")
                 if interrupted(company, line["id"]):
                     raise HTTPException(409, "Concilie o atendimento anterior primeiro.")
+                inbox.hold_queue(company, line, "channel.closed")
             updated = db.execute(
                 """UPDATE channels SET state='requested',epoch=%s,worker=%s,
                  policy=%s,config_revision=%s,tenant_revision=%s,cap=%s,
@@ -324,6 +326,7 @@ def install(app, directory, token, transport=None):
         with directory.access(token(req)) as (db, m):
             m.require(owner=True)
             result = show(directory.settings, current(db, m.tenant))
+            result["budget"] = m.state == "active" and m.cap > 0
             if "inbox" not in m.modules:
                 result.update(enabled=False, url=None)
             return result

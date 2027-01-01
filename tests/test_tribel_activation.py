@@ -172,3 +172,55 @@ def test_real_clients_refused_and_revocation_during_account_check(line, monkeypa
         with pytest.raises(activation.Blocked, match="channel.policy"):
             runner.activate(key)
         assert line.web.request("channel", user)["state"] == "requested"
+
+
+def test_no_live_boot_or_owner_authorization_during_slow_recovery(line, monkeypatch):
+    key, user, _ = signed_business(line)
+    recover = activation.Run.recover
+    with line.store.control() as db:
+        db.execute(
+            """INSERT INTO dispatch_boot(id,seen_at)
+                VALUES(%s,clock_timestamp())""",
+            (uuid4().hex,),
+        )
+
+    def slow(runner):
+        with line.store.control() as db:
+            assert not activation.ingress.active_boot(db)
+        switch(line, user, status=409)
+        # Advance the age of any existing lease without waiting for real time.
+        with line.store.control() as db:
+            db.execute("UPDATE dispatch_boot SET seen_at=now()-interval '90 seconds'")
+        recover(runner)
+        with line.store.control() as db:
+            assert not activation.ingress.active_boot(db)
+
+    monkeypatch.setattr(activation.Run, "recover", slow)
+    with (
+        authority(line.store.instance) as lab,
+        activation.Run(line.store, lab.runtime, client=line.client) as runner,
+    ):
+        runner.beat()
+        assert switch(line, user)["state"] == "requested"
+        assert not runner.activate(key)
+        assert not line.sent
+
+
+@pytest.mark.parametrize("action", ["disconnect", "request"])
+def test_failed_retention_cannot_strand_queued_messages_on_line_change(line, monkeypatch, action):
+    with operating(line) as (key, user, _, lab, run):
+        line.emit(key, "Bom dia")
+        with monkeypatch.context() as patch:
+
+            def offline(*a, **kw):
+                raise ConnectionError()
+
+            patch.setattr(line.store, "company", offline)
+            assert switch(line, user, "pause")["state"] == "paused"
+        assert line.web.request("reports", user)["service"]["waiting"] == 1
+        switch(line, user, action)
+        assert run.flush_revocations() == 1
+        assert line.web.request("reports", user)["service"]["waiting"] == 0
+        with line.store.company(key) as db:
+            assert db.execute("SELECT state FROM whatsapp_entries").fetchall() == [("held",)]
+        assert not line.sent

@@ -592,3 +592,9 @@ comuns de clientes, funil, pendências e caixa de entrada, usando os contratos
 de `python -m pytest -q tests/test_tribel_workspace.py tests/test_tribel_channels.py`
 no mesmo ambiente. Administração, capacidade e recuperação por empresa ainda
 exigem integração. Sem envio externo, R2, migração ou mudança do piloto.
+
+## CP18b — evidência estável, retomada e sessão no navegador
+
+Revisão estática sobre e2c831f. A revogação reconsulta o estado depois de interrupções, a ativação espera o anúncio de início, a supervisão repara resultados incertos mesmo depois do último fechamento e impede incidentes duplicados por geração antiga. O histórico de entrega corrige a mesma evidência, preserva todas as consultas e trava retrocessos de aceitação ou troca de recibo. Migração company-010 guarda a chave de verificação por entrega. As linhas antigas precisam da evidência original. No navegador, invalidar também a montagem da sessão, verificações e navegação ao sair. Cadastro respeita a elegibilidade, limite zero fecha a ativação e o ensaio distingue resposta, rascunho e encaminhamento.
+
+Reprodução local com dados inventados. Falharam cinco casos iniciais de seis, mais três de três sobre recibo e pausa, e quatro de cinco sobre supervisão. Após as correções passaram os recortes de 57, 9, 5 e 96. No navegador passaram 31 e quatro precisaram de ajustes no próprio teste de CSP e importação. Os quatro passaram na repetição. Suíte V7 deste recorte com PostgreSQL 17, Worker local e navegadores passou 153/153 em 186 s. Sem operação externa ou mudança no RJ. Continuar as telas comuns com `LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_BROWSER54=1 LIVIA_COMPOSE=0 python -m pytest -q tests/test_tribel_care_ui.py tests/test_tribel_workspace.py` em cluster descartável. Revisão independente final, distribuição, carga integrada e recuperação individual ainda pendentes.

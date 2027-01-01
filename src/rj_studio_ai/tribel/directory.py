@@ -151,8 +151,15 @@ class Directory:
                 (user["principal"],),
             ).fetchall()
             verticals = (
-                db.execute("""SELECT code,name,modules FROM verticals WHERE enabled
-                   ORDER BY name""").fetchall()
+                db.execute(
+                    """SELECT code,name,modules FROM verticals WHERE enabled
+                   AND EXISTS(SELECT FROM plans WHERE code='sandbox' AND enabled)
+                   AND (SELECT count(*) FROM tenants)<%s
+                   AND NOT EXISTS(SELECT FROM tenants WHERE creator=%s AND
+                     (state IN ('pending','trial') OR (state='suspended' AND plan='sandbox')))
+                   ORDER BY name""",
+                    (self.settings.max_companies, user["principal"]),
+                ).fetchall()
                 if self.settings.registrations
                 else []
             )

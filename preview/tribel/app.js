@@ -21,38 +21,61 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
     .catch(() => {});
 }
 document.getElementById("skip").onclick = () => main.focus();
-let version = 0;
-let rights,
-  verifying,
-  checkedAt = 0;
-if (scope === "company" || scope === "tribel") {
-  const verify = async () => {
-    if (document.hidden || verifying) return;
-    const turn = version;
-    verifying = true;
+const page = document.documentElement;
+const path = { company: "context", identity: "account", tribel: "tribel" };
+let version = 0,
+  verification = 0,
+  checkedAt = 0,
+  rights,
+  building = 0;
+let leave = () => {};
+
+function cover() {
+  ++verification;
+  page.classList.add("covered");
+}
+function reveal() {
+  checkedAt = Date.now();
+  if (!document.hidden) page.classList.remove("covered");
+}
+function access(data) {
+  return scope === "tribel" ? "tribel" : JSON.stringify(data);
+}
+if (scope) {
+  async function verify() {
+    if (document.hidden) return;
+    if (!rights && !building) return refresh();
+    if (building) return;
+    const id = ++verification;
     try {
-      const info = await request(scope === "tribel" ? "tribel/access" : "context");
-      if (turn !== version) return;
-      if (scope === "company" && rights && JSON.stringify(info) !== rights) return refresh();
-      checkedAt = Date.now();
-      if (!document.hidden) document.body.classList.remove("covered");
+      const current = await request(scope === "tribel" ? "tribel/access" : path[scope]);
+      if (id !== verification || document.hidden) return;
+      if (access(current) !== rights) {
+        cover();
+        return refresh();
+      }
+      reveal();
     } catch {
-      if (Date.now() - checkedAt > 90000) document.body.classList.add("covered");
-    } finally {
-      verifying = false;
+      if (id === verification && Date.now() - checkedAt > 90000) cover();
     }
-  };
+  }
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) document.body.classList.add("covered");
-    else verify();
+    if (document.hidden) {
+      cover();
+      // A response started before this transition cannot unlock any screen.
+      if (building) {
+        ++version;
+        building = 0;
+        rights = undefined;
+      }
+    } else verify();
   });
   window.addEventListener("online", verify);
   setInterval(verify, 35000);
 }
-
-let leave = () => {};
 async function render() {
   const step = ++version;
+  ++verification;
   leave();
   leave = () => {};
   if (dialog.open) dialog.close();
@@ -60,27 +83,37 @@ async function render() {
   main.innerHTML = skeleton();
   main.focus({ preventScroll: true });
   window.scrollTo({ top: 0, behavior: "instant" });
+  if (scope && document.hidden) {
+    cover();
+    rights = undefined;
+    building = 0;
+    return;
+  }
   const live = () => step === version;
+  building = step;
   try {
     if (!scope) return await login();
-    if (scope === "identity") return await accounts();
-    const data = await request(scope === "tribel" ? "tribel" : "context");
+    const data = await request(path[scope]);
     if (!live()) return;
-    checkedAt = Date.now();
-    if (scope === "company") rights = JSON.stringify(data);
+    rights = access(data);
+    reveal();
+    if (scope === "identity") return await accounts(data);
     const cleanup = await workplace(data, live);
-    if (document.hidden) document.body.classList.add("covered");
     if (live()) leave = cleanup || leave;
     else cleanup?.();
   } catch (err) {
     if (!live()) return;
+    rights = undefined;
     document.body.className = "guest";
     nav.hidden = true;
     main.innerHTML = `<section class="chooser" role="alert">
-            <h1>Não conseguimos abrir.</h1><p>${safe(explain(err))}</p>
-            <div class="actions">${scope ? '<button type="button" data-exit>Sair</button>' : ""}<button type="button" class="primary" data-retry>${icon("repeat")}Tentar de novo</button></div></section>`;
+       <h1>Não conseguimos abrir.</h1><p>${safe(explain(err))}</p>
+       <div class="actions">${scope ? '<button type="button" data-exit>Sair</button>' : ""}<button type="button" class="primary" data-retry>${icon("repeat")}Tentar de novo</button></div></section>`;
     action("[data-retry]", refresh);
     action("[data-exit]", logout);
+    if (!document.hidden) page.classList.remove("covered");
+  } finally {
+    if (building === step) building = 0;
   }
 }
 window.addEventListener("tribel:reload", render);

@@ -65,6 +65,9 @@ def scan_business(store, key):
             data = totals(db)
             service = metrics.service(db)
             data["service"] = Jsonb(service)
+            clear_before = db.execute("""SELECT transaction_timestamp()
+                WHERE NOT EXISTS(SELECT FROM whatsapp_attempts WHERE settled_at IS NULL)
+                """).fetchone()
     except Exception:
         with store.control() as db:
             signal(db, "database.unavailable", tenant=key)
@@ -84,6 +87,15 @@ def scan_business(store, key):
             data | {"id": key},
         )
         signal(db, "database.unavailable", issue=False, tenant=key)
+        if clear_before:
+            # Recovery can crash after both ledgers agree and before the
+            # alert is closed. Never dismiss a newer effect on an older scan.
+            db.execute(
+                """UPDATE incidents SET resolved_at=clock_timestamp()
+                       WHERE tenant=%s AND code='effect.unknown' AND resolved_at IS NULL
+                         AND last_seen<=%s""",
+                (key, clear_before[0]),
+            )
         for code, issue in (
             ("delivery.conflict", service["conflicts"] > 0),
             ("delivery.uncertain", service["uncertain"] > 0),

@@ -11,7 +11,7 @@ pytest.importorskip("jwt")
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from tribel_browser import browser, browser_only
-from tribel_lab import CLIENT, Web, isolated, line_fixture, platform_fixture  # noqa: F401
+from tribel_lab import CLIENT, Web, isolated, line_fixture, platform_fixture, web_fixture  # noqa: F401
 
 pytestmark = [isolated, browser_only]
 
@@ -190,3 +190,65 @@ def test_google_in_local_frame(store):
         p.frame_locator("iframe[data-google]").get_by_text("Entrar no teste").click()
         p.locator("#create").wait_for()
         assert "novo@empresa.test" not in p.evaluate("JSON.stringify(sessionStorage)")
+
+
+@pytest.mark.parametrize(
+    ("mode", "count", "drafts"), [("draft", 0, 1), ("answer", 0, 0), ("confirm", 2, 0)]
+)
+def test_simulation_separates_suggestions_and_sent_examples(web, mode, count, drafts):
+    from tribel_lab import profile as publish
+    from tribel_lab import staff
+
+    _, owner = web.signup()
+    publish(web, owner, autonomy=mode)
+    staff(web, owner)
+    # Enter with the existing synthetic session so the same owner reviews the setup.
+    with browser(web.store, web=web) as b:
+        p = b.page
+        p.goto(b.origin)
+        p.evaluate(
+            """token=>sessionStorage.setItem('tribel.tab.v7',JSON.stringify({
+           token,scope:"company",expires:new Date(Date.now()+60000).toISOString()
+        }))""",
+            owner,
+        )
+        p.reload()
+        p.locator(".hero").wait_for()
+        b.navigate("ensaio")
+        p.locator("#scenario button").click()
+        p.locator("#review").wait_for()
+        assert p.locator(".bubble.mine").count() == count
+        assert p.locator(".bubble.internal").count() == drafts
+        if mode == "answer":
+            assert p.get_by_text("Sem resposta automática.", exact=False).count() == 2
+        if drafts:
+            p.get_by_text("Sugestão interna · sem envio").wait_for()
+        assert not web.request("agenda", owner)["visits"]
+
+
+def test_zero_limit_never_offers_activation(line):
+    from tribel_lab import check_business, offer, staff, subscribe
+    from tribel_lab import profile as publish
+
+    key, owner = line.setup()
+    web = line.web
+    admin = web.admin()
+    web.request("tribel/plan", admin, offer(cap_microbrl=0))
+    subscribe(web, admin, key)
+    publish(web, owner)
+    staff(web, owner)
+    check_business(web, owner)
+    with browser(web.store, web=web) as b:
+        p = b.page
+        p.goto(b.origin)
+        p.evaluate(
+            """token=>sessionStorage.setItem('tribel.tab.v7',JSON.stringify({
+           token,scope:"company",expires:new Date(Date.now()+60000).toISOString()
+        }))""",
+            owner,
+        )
+        p.reload()
+        p.locator(".hero").wait_for()
+        b.navigate("whatsapp")
+        p.get_by_text("não tem limite de IA", exact=False).wait_for()
+        assert not p.locator("[data-control=request]").count() and not line.sent

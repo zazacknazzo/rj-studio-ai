@@ -113,9 +113,17 @@ def serve(engine, row):
             "worker.hold code=%s type=%s", code, type(error).__name__
         )
         with run.store.control() as db:
-            if row["epoch"]:
-                activation.pause(db, key, code, row["epoch"])
-            observe.signal(db, code, tenant=key)
+            if row["state"] in {"requested", "active"}:
+                if not row["epoch"] or not activation.pause(db, key, code, row["epoch"]):
+                    return "obsolete"
+            elif db.execute(
+                """SELECT 1 FROM channels WHERE tenant=%s AND id=%s
+                     AND epoch IS NOT DISTINCT FROM %s AND state=%s FOR SHARE""",
+                (key, row["id"], row["epoch"], row["state"]),
+            ).fetchone():
+                observe.signal(db, code, tenant=key)
+            else:
+                return "obsolete"
         return "paused"
 
 

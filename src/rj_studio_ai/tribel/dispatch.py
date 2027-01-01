@@ -136,5 +136,18 @@ class Dispatcher:
                     done = activation.pause(db, key, code, task.epoch if task else epoch)
                     if not done and not task and epoch:
                         return "obsolete"
-                observe.signal(db, code, tenant=key, level="critical" if halt else "warning")
+                    if (
+                        not done
+                        and task
+                        and db.execute(
+                            """SELECT 1 FROM channels WHERE tenant=%s AND state='paused'
+                            AND epoch=%s""",
+                            (key, task.epoch),
+                        ).fetchone()
+                    ):
+                        # A parallel owner pause may have won the race. The
+                        # in-flight effect on this same epoch still matters.
+                        observe.signal(db, code, tenant=key)
+                else:
+                    observe.signal(db, code, tenant=key, level="warning")
         return "paused" if halt else "review"

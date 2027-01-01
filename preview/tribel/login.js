@@ -206,8 +206,7 @@ const segmentInfo = {
   escritorio: ["law", "Primeiro contato, reuniões e encaminhamento ao escritório."],
   agencia: ["agency", "Projetos, briefings e mudanças de escopo com aprovação."],
 };
-export async function accounts() {
-  const data = await request("account");
+export async function accounts(data) {
   const available = data.companies.filter((c) => c.available);
   async function enter(id) {
     move(await request("account/enter", { company: id }));
@@ -219,9 +218,7 @@ export async function accounts() {
     available.length === 1
   )
     return enter(available[0].id);
-  const mayCreate =
-    data.verticals.length &&
-    !data.companies.some((c) => c.role === "owner" && ["trial", "pending"].includes(c.state));
+  const mayCreate = data.verticals.length > 0;
   function choose() {
     document.title = "Suas empresas · Lívia";
     chrome(

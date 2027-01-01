@@ -89,7 +89,9 @@ def test_first_access_and_pwa(store, engine, width):
         b.capture("company")
         if engine == "chromium":
             p.evaluate("navigator.serviceWorker.ready")
-            p.wait_for_function("navigator.serviceWorker.controller!==null")
+            p.evaluate("""() => navigator.serviceWorker.controller ? true :
+                 new Promise(done=>navigator.serviceWorker.addEventListener(
+                     "controllerchange", ()=>done(true), {once:true}))""")
             urls = p.evaluate("""async()=> (await Promise.all((await caches.keys()).map(async key=>
                 (await (await caches.open(key)).keys()).map(r=>new URL(r.url).pathname)))).flat()
                 """)
@@ -189,3 +191,81 @@ def test_one_enabled_vertical_does_not_require_an_extra_choice(tmp_path):
         b.capture("business-signup")
         b.page.locator("#create button[type=submit]").click()
         b.page.locator("[data-check]").wait_for()
+
+
+@browser_only
+def test_old_check_never_unlocks_a_new_visibility_session(web):
+    _, owner = web.signup()
+    grant = dict(email="colega@solar.test", role="manager")
+    web.request("team", owner, grant)
+    with browser(web.store, web=web) as b:
+        p = b.page
+        p.goto(b.origin)
+        b.enter(grant["email"])
+        p.locator(".hero").wait_for()
+        # Delay the previous 200 and the next 403 independently. The cached
+        # authorization must not uncover content for even one rendering cycle.
+        p.evaluate("""() => {
+            const real=window.fetch;
+            window.calls=0;
+            window.fetch=async(...args)=>{
+                const result=await real(...args);
+                if(args[0]==="/api/context"){
+                    const pos=++window.calls;
+                    document.body.setAttribute("data-called-"+pos,result.status);
+                    await new Promise(resolve=>window['release'+pos]=resolve);
+                }
+                return result;
+            };
+            window.dispatchEvent(new Event('online'));
+        }""")
+        b.expect(p.locator("body")).to_have_attribute("data-called-1", "200")
+        p.evaluate("""()=>{
+           Object.defineProperty(document,'hidden',{configurable:true,value:true});
+           document.dispatchEvent(new Event("visibilitychange"));
+        }""")
+        web.request("team", owner, grant | dict(revision=1, enabled=False))
+        p.evaluate("""()=>{
+           delete document.hidden;
+           document.dispatchEvent(new Event("visibilitychange"));
+           window.release1();
+        }""")
+        b.expect(p.locator("body")).to_have_attribute("data-called-2", "403")
+        b.expect(p.locator(".hero")).to_be_hidden()
+        p.evaluate("window.release2()")
+        p.locator("#email").wait_for()
+
+
+@browser_only
+def test_identity_picker_is_rechecked_on_return(web):
+    from tribel_lab import ADMIN
+
+    _, owner = web.signup()
+    grant = dict(email=ADMIN, role="manager")
+    web.request("team", owner, grant)
+    with browser(web.store, web=web) as b:
+        p = b.page
+        p.goto(b.origin)
+        b.enter(ADMIN)
+        p.locator("[data-enter]").wait_for()
+        p.evaluate("""() => {
+          Object.defineProperty(document,"hidden",{value:true,configurable:true});
+          document.dispatchEvent(new Event("visibilitychange"));
+        }""")
+        b.expect(p.locator("[data-enter]")).to_be_hidden()
+        web.request("team", owner, grant | dict(revision=1, enabled=False))
+        p.evaluate("""() => {
+          delete document.hidden;
+          document.dispatchEvent(new Event("visibilitychange"));
+        }""")
+        b.expect(p.locator("[data-enter]")).to_have_count(0)
+        p.locator("[data-admin]").wait_for()
+        assert "Solar" not in p.locator("body").inner_text()
+
+
+def test_signup_form_tracks_disabled_sandbox_plan(web):
+    token = web.login("outro@solar.test")
+    assert web.request("account", token)["verticals"]
+    with web.store.control() as db:
+        db.execute("UPDATE plans SET enabled=false WHERE code='sandbox'")
+    assert not web.request("account", token)["verticals"]
