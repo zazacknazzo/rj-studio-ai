@@ -26,7 +26,7 @@ def deny():
     raise HTTPException(401, identity.DENIED)
 
 
-def validate(keys, client, form):
+def validate(keys, client, form, *, allow_workspace=False):
     try:
         token = form.credential
         header = jwt.get_unverified_header(token)
@@ -45,12 +45,20 @@ def validate(keys, client, form):
         )
         email = payload["email"]
         sub = payload["sub"]
+        hosted = payload.get("hd")
+        workspace = (
+            allow_workspace
+            and isinstance(hosted, str)
+            and bool(hosted)
+            and isinstance(email, str)
+            and email.lower().partition("@")[2] == hosted.lower()
+        )
         if (
             payload.get("email_verified") is not True
             or payload.get("azp", client) != client
             or payload["nonce"] != form.nonce
             or not isinstance(email, str)
-            or not email.lower().endswith("@gmail.com")
+            or not (email.lower().endswith("@gmail.com") or workspace)
             or not isinstance(sub, str)
             or not 1 <= len(sub) <= 255
         ):

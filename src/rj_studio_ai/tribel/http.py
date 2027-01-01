@@ -1,0 +1,216 @@
+"""One origin for people. Provider webhooks have a separate listener and trust root."""
+
+import logging
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from rj_studio_ai.livia_pg.google_login import Credential
+from rj_studio_ai.livia_pg.identity import Mail
+
+from .auth import Login
+from .contracts import Access, PlatformKey, Select, Signup, Verify, deny
+from .directory import Directory
+
+MAX_BODY = 256 * 1024
+POLICY = (
+    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
+    "object-src 'none'; form-action 'self'; script-src 'self'; "
+    "connect-src 'self'; frame-src 'self'; "
+    "img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "manifest-src 'self'; worker-src 'self'"
+)
+GOOGLE_POLICY = (
+    "default-src 'none'; base-uri 'none'; frame-ancestors 'self'; "
+    "script-src 'self' https://accounts.google.com/gsi/client; "
+    "frame-src https://accounts.google.com/gsi/; "
+    "connect-src 'self' https://accounts.google.com/gsi/; "
+    "style-src 'self' https://accounts.google.com/gsi/style 'unsafe-inline'; "
+    "img-src 'self' https://accounts.google.com data:; form-action 'none'"
+)
+
+
+def token(req):
+    auth = req.headers.getlist("authorization")
+    if len(auth) != 1 or not auth[0].startswith("Bearer ") or len(auth[0]) != 50:
+        deny()
+    return auth[0][7:]
+
+
+def ip(req):
+    return req.client.host if req.client else "local"
+
+
+def failure(status=503, detail="Serviço indisponível. Tente de novo em instantes."):
+    return JSONResponse(
+        {"detail": detail},
+        status_code=status,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+class BrowserPolicy:
+    def __init__(self, app, origin):
+        self.app = app
+        self.origin = origin
+        self.host = urlsplit(origin).netloc
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            if scope["type"] == "websocket":
+                return await send({"type": "websocket.close", "code": 1008})
+            return await self.app(scope, receive, send)
+        req = Request(scope)
+        post = req.method == "POST"
+        if (
+            req.headers.getlist("host") != [self.host]
+            or scope["query_string"]
+            or req.method not in {"GET", "POST", "HEAD"}
+            or req.headers.getlist("origin")
+            not in ([[self.origin]] if post else [[], [self.origin]])
+            or (
+                post and req.headers.get("content-type", "").partition(";")[0] != "application/json"
+            )
+            or req.headers.get("content-encoding")
+        ):
+            return await failure(403, "Origem ou formato inválido.")(scope, receive, send)
+        raw = bytearray()
+        while True:
+            msg = await receive()
+            if msg["type"] == "http.disconnect":
+                return
+            raw.extend(msg.get("body", b""))
+            if len(raw) > MAX_BODY or (raw and not post):
+                return await failure(413, "Pedido excede o limite.")(scope, receive, send)
+            if not msg.get("more_body", False):
+                break
+        received = False
+
+        async def body():
+            nonlocal received
+            if received:
+                return await receive()
+            received = True
+            return {"type": "http.request", "body": bytes(raw), "more_body": False}
+
+        started = False
+
+        async def reply(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                google = scope["path"] == "/entrar/google"
+                headers = [
+                    (b"referrer-policy", b"no-referrer"),
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-frame-options", b"SAMEORIGIN" if google else b"DENY"),
+                    (b"cross-origin-opener-policy", b"same-origin-allow-popups"),
+                    (b"content-security-policy", (GOOGLE_POLICY if google else POLICY).encode()),
+                    (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
+                ]
+                if not scope["path"].startswith("/assets/"):
+                    headers.append((b"cache-control", b"no-store"))
+                message["headers"].extend(headers)
+            await send(message)
+
+        try:
+            return await self.app(scope, body, reply)
+        except Exception as exc:
+            # Neither raw database exceptions nor SMTP/credential payloads in ASGI logs.
+            logging.getLogger("tribel").error("http.failure code=%s", type(exc).__name__)
+            if not started:
+                return await failure()(scope, receive, send)
+            raise RuntimeError("Interrupção após os cabeçalhos.") from None
+
+
+def create_app(store, settings, *, deliver=None, keys=None):
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
+    app.add_middleware(BrowserPolicy, origin=settings.origin)
+    login = Login(store, settings, deliver=deliver, keys=keys)
+    directory = Directory(store, settings)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(req, exc):
+        return failure(422, "Confira os campos e tente novamente.")
+
+    @app.exception_handler(HTTPException)
+    async def rejected(req, exc):
+        if isinstance(exc.detail, str):
+            return failure(exc.status_code, exc.detail)
+        return failure(exc.status_code, "Não foi possível concluir a operação.")
+
+    @app.get("/api/ready")
+    def ready():
+        with store.control() as db:
+            db.execute("SELECT 1")
+            return {"ready": True}
+
+    @app.get("/api/login")
+    def options():
+        return {"google": bool(settings.google_client_id), "email": bool(login.deliver)}
+
+    @app.post("/api/login/email")
+    def email(req: Request, form: Mail):
+        return login.begin(form.email, ip(req))
+
+    @app.post("/api/login/code")
+    def code(req: Request, form: Verify):
+        return login.finish(form, ip(req))
+
+    @app.post("/api/login/nonce")
+    def google_nonce(req: Request):
+        return login.google_nonce(ip(req))
+
+    @app.post("/api/login/google")
+    def google(req: Request, form: Credential):
+        return login.google(form, ip(req))
+
+    @app.post("/api/logout")
+    def logout(req: Request):
+        return directory.logout(token(req))
+
+    @app.get("/api/account")
+    def account(req: Request):
+        return directory.home(token(req))
+
+    @app.post("/api/account/signup")
+    def signup(req: Request, form: Signup):
+        return directory.signup(token(req), form)
+
+    @app.post("/api/account/enter")
+    def select(req: Request, form: Select):
+        return directory.select(token(req), form)
+
+    @app.post("/api/account/tribel")
+    def admin(req: Request, form: PlatformKey):
+        return directory.admin(token(req), form, ip(req))
+
+    @app.post("/api/leave")
+    def leave(req: Request):
+        return directory.leave(token(req))
+
+    @app.get("/api/team")
+    def team(req: Request):
+        return directory.team(token(req))
+
+    @app.post("/api/team")
+    def grant(req: Request, form: Access):
+        return directory.grant(token(req), form)
+
+    @app.get("/api/context")
+    def context(req: Request):
+        with directory.access(token(req)) as (_, member):
+            result = dict(
+                company=member.name,
+                role=member.role,
+                modules=sorted(member.modules),
+                vertical=member.vertical,
+                segment=member.vertical_name,
+            )
+            if member.role != "agenda":
+                result.update(plan=member.plan_name, state=member.state)
+            return result
+
+    return app

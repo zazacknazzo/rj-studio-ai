@@ -211,3 +211,28 @@ após normalizar o final dos arquivos SQL.
 Próximo passo, vincular identidade verificada a uma única empresa por sessão.
 Repetir no laboratório com `LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 python -m pytest -q
 tests/test_tribel_*.py`. A suíte também entra no fluxo Linux descartável.
+
+### CP6 · entrada, empresa e concessões
+
+Uma identidade por e-mail comprovado. Código aleatório de oito dígitos atado
+à solicitação, dez minutos, cinco tentativas e limites por origem, endereço
+e serviço. Google valida assinatura, emissor, público, nonce de uso único,
+verificação e identificador estável. Na V7 também aceita Workspace quando o
+domínio declarado e o e-mail concordam. O piloto preserva o padrão Gmail.
+Sessão de até 12 h. A troca de empresa substitui o token sem estender o prazo.
+A sessão Tribel exige também uma chave do operador, expira em até 30 min e
+não abre a operação privada. Não há convite automático ou disparo de teste.
+
+O cadastro nasce pendente, com limite de vagas no servidor, repetição por
+chave e demonstração sem saldo de IA. Concessões são validadas sob bloqueio
+até o fim de cada operação e conferidas sempre pela versão do vínculo.
+Recepção só entra quando Agenda está disponível. Cadastro público desativado
+por padrão. 13 testes com banco descartável passaram, incluindo o teste do
+login Google do piloto. Nenhum segredo ou mensagem real utilizado.
+
+A execução ampla local antiga também coincidiu com cinco minutos antes da
+virada de competência. A janela fictícia foi recusada corretamente na criação
+pelo orçamento. Repetir dentro de um único mês com `python -m pytest -q
+tests/test_luna_booking54.py -k test_return_answers_without_reusing`.
+Em seguida validar `tests/test_tribel_*.py` com Agenda e CRM reais do núcleo,
+em dados sintéticos.

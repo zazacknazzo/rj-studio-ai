@@ -55,3 +55,74 @@ def request_company(store, vertical="beleza"):
             (key, principal),
         )
     return key, email
+
+
+WEB = "https://app.tribel.test"
+ADMIN = "titular@tribel.test"
+CLIENT = "111-ficticio.apps.googleusercontent.com"
+
+
+class Web:
+    def __init__(self, store, **options):
+        import secrets
+
+        from fastapi.testclient import TestClient
+
+        from rj_studio_ai.tribel.http import create_app
+        from rj_studio_ai.tribel.settings import Settings
+
+        self.store = store
+        self.codes = {}
+        self.keys = options.pop("keys", None)
+        self.settings = Settings(
+            **(
+                dict(
+                    origin=WEB, admin=ADMIN, admin_key=secrets.token_urlsafe(32), registrations=True
+                )
+                | options
+            )
+        )
+        self.app = create_app(store, self.settings, deliver=self.codes.__setitem__, keys=self.keys)
+        self.client = TestClient(self.app, base_url=WEB, headers={"Origin": WEB})
+
+    def request(self, path, token=None, body=None, status=200):
+        headers = {"Authorization": "Bearer " + token} if token else {}
+        if body is not None:
+            response = self.client.post("/api/" + path, json=body, headers=headers)
+        else:
+            response = self.client.get("/api/" + path, headers=headers)
+        assert response.status_code == status, (path, response.status_code, response.text[:120])
+        assert "no-store" in response.headers.get("cache-control", "")
+        return response.json()
+
+    def mail(self, email):
+        challenge = self.request("login/email", body={"email": email})["challenge"]
+        return dict(code=self.codes[email.strip().lower()], challenge=challenge)
+
+    def login(self, email):
+        return self.request("login/code", body=self.mail(email))["token"]
+
+    def signup(self, email="dona@solar.test", name="Solar", vertical="beleza"):
+        user = self.login(email)
+        tenant = self.request(
+            "account/signup", user, dict(name=name, vertical=vertical, operation=uuid4().hex)
+        )["id"]
+        assert provision.provision_one(self.store)
+        return tenant, self.enter(user, tenant)
+
+    def enter(self, user, tenant):
+        return self.request("account/enter", user, dict(company=tenant))["token"]
+
+    def admin(self):
+        user = self.login(ADMIN)
+        return self.request(
+            "account/tribel", user, {"key": self.settings.admin_key.get_secret_value()}
+        )["token"]
+
+
+@pytest.fixture(name="web")
+def web_fixture(tmp_path):
+    with platform(tmp_path) as storage:
+        server = Web(storage)
+        with server.client:
+            yield server
