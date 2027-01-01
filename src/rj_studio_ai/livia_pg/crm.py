@@ -444,17 +444,28 @@ def _cards(book):
             leads=[],
             values={**structured, **current_values(manual, definitions)},
         )
-        if row["conversation"] and row["kind"] == "customer" and not row["provisional"]:
+        if book.modules is not None and "inbox" not in book.modules:
+            row["conversation"] = None
+        if (
+            book.own_agenda
+            and row["conversation"]
+            and row["kind"] == "customer"
+            and not row["provisional"]
+        ):
             if key in upcoming:
                 row["nextVisit"] = upcoming[key]
             elif key in cancelled:
                 row["cancelledVisit"] = cancelled[key]
+    if book.modules is not None and "pipeline" not in book.modules:
+        return data
     policies = crm_turn.policies(book.db)
     for key, item in book.db.execute("SELECT customer,body FROM crm_leads ORDER BY seq DESC"):
         if key in data and data[key]["kind"] == "customer":
             # A shared appointment can include services outside the employee's
             # columns. Project each lead only through its own visible item.
             if item["visit"] and (item["visit"], key, item["service"]) not in visible:
+                continue
+            if item["visit"] and book.modules is not None and not book.own_agenda:
                 continue
             lead = crm_leads.public(item, book.state["visits"])
             if lead["stage"] == "requested":

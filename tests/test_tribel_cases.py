@@ -107,3 +107,29 @@ def test_no_crossing_contacts_or_vertical_fields(web):
     assert web.request("cases", other)["items"] == []
     _, salon = web.signup("third@teste.test", "Studio", "beleza")
     web.request("cases", salon, status=403)
+
+
+def test_unapproved_not_exported_and_check_contact_again(web):
+    user, p = sample(web)
+    key = web.request("account", web.request("leave", user, {})["token"])["companies"][0]["id"]
+    with web.store.control() as db:
+        db.execute("DELETE FROM rate_windows")
+    u = web.enter(web.login("dona@solar.test"), key)
+    pending = web.request("cases", u, p)
+    failed = web.request("cases", u, p | dict(title="Recusada", operation=uuid4().hex))
+    web.request("cases/review", u, review(failed, False))
+    res = web.client.post("/api/cases/export", json={}, headers={"Authorization": "Bearer " + u})
+    assert len(res.text.splitlines()) == 1
+    email = "manager@solar.test"
+    web.request("team", u, {"email": email, "role": "manager"})
+    manager = web.enter(web.login(email), key)
+    web.request("cases/export", manager, {}, 403)
+    with web.store.company(key, write=True) as db:
+        db.execute(
+            """INSERT INTO crm_profiles(id,body) VALUES (%s,'{"kind":"supplier"}')""",
+            (p["customer"],),
+        )
+        db.execute("""INSERT INTO crm_contacts(id,conversation,phone,name)
+          VALUES ('pending','opaque','11000000001','Provisório')""")
+    web.request("cases/review", u, review(pending), 422)
+    web.request("cases", u, p | dict(customer="pending", operation=uuid4().hex), 422)

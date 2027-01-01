@@ -72,12 +72,20 @@ def install(app, directory, token):
     def queue(req, form=None):
         with scope(req, "tasks", write=True) as v:
             v.company.require("crm")
-            result = tasks.snapshot(v.desk, v.member, [], form)
+            already = (
+                form
+                and v.db.execute(
+                    "SELECT 1 FROM care_commands WHERE actor=%s AND operation=%s",
+                    (v.company.email, form.key),
+                ).fetchone()
+            )
+            result = tasks.snapshot(v.desk, v.member, None, form)
             if form:
-                v.record("tasks." + form.op)
+                if not already:
+                    v.record("tasks." + form.op)
                 # The legacy mutation returns its pre-insert snapshot. Reconcile
                 # once in this transaction so the new task and count agree.
-                return tasks.snapshot(v.desk, v.member, [])
+                return tasks.snapshot(v.desk, v.member, None)
             return result
 
     @app.get("/api/tasks")

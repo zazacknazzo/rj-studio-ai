@@ -19,7 +19,8 @@ mkdir -p work
   tests/test_integracao49.py tests/test_catalog52.py tests/test_crm52.py tests/test_crm.py tests/test_care_tasks.py tests/test_memory*.py \
   tests/test_agenda*.py tests/test_google_login.py tests/test_pg_identity.py tests/test_tribel_*.py \
   tests/test_luna_*.py tests/test_luna87*.py tests/test_turno54*.py tests/test_crm_booking60.py \
-  tests/test_pg_turn.py tests/test_pg_product.py tests/test_pg_catalog.py tests/test_pg_pilot.py::test_migrate_in_place
+  tests/test_pg_turn.py tests/test_pg_product.py tests/test_pg_catalog.py \
+  tests/test_pg_pilot.py::test_migrate_in_place tests/test_pg_pilot.py::test_fixture_respects_budget_rollover
 "$python" - <<'PY'
 from xml.etree import ElementTree
 cases = ElementTree.parse("work/agenda.xml").findall(".//testcase")

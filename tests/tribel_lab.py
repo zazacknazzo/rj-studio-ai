@@ -202,3 +202,38 @@ def visit(token, web, professional, *, op="visit", at=540, operation=None):
         items=[dict(staff=professional, service="av1", start=at, staffVersion=1)],
         publication=data["publication"],
     )
+
+
+def offer(code="essencial", **options):
+    from rj_studio_ai.tribel.policy import MODULES
+
+    return (
+        dict(
+            operation=uuid4().hex,
+            code=code,
+            name="Plano de teste",
+            monthly_cents=12345,
+            cap_microbrl=1000000,
+            modules=sorted(MODULES),
+        )
+        | options
+    )
+
+
+def subscribe(web, admin, company, revision=2, action="activate", **options):
+    defaults = {"plan": "essencial"} if action == "activate" else {}
+    return web.request(
+        "tribel/subscription",
+        admin,
+        dict(operation=uuid4().hex, company=company, revision=revision, action=action)
+        | defaults
+        | options,
+    )
+
+
+def live_plan(web, **options):
+    admin = web.admin()
+    tenant, user = web.signup()
+    web.request("tribel/plan", admin, offer(**options))
+    subscribe(web, admin, tenant)
+    return admin, tenant, user

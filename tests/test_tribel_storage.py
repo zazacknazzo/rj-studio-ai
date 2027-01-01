@@ -160,3 +160,60 @@ def test_resuming_never_recreates_a_missing_database(store, control):
             resume()
         with cluster.owner(name) as empty:
             assert not empty.execute("SELECT FROM pg_tables WHERE schemaname='public'").fetchall()
+
+
+def test_core_migration_drift_and_disabled_trigger(store):
+    from psycopg import sql
+
+    key, email = request_company(store)
+    assert provision.provision_one(store)
+    name, _ = cluster.credentials(*store.location(key))
+    with cluster.owner(name) as db:
+        table, trigger = db.execute("""SELECT relname,tgname FROM pg_trigger JOIN pg_class
+             ON pg_class.oid=tgrelid WHERE NOT tgisinternal AND tgenabled='O'
+             AND relnamespace='public'::regnamespace ORDER BY tgname LIMIT 1""").fetchone()
+        db.execute(
+            sql.SQL("ALTER TABLE {} DISABLE TRIGGER {}").format(
+                sql.Identifier(table), sql.Identifier(trigger)
+            )
+        )
+        with pytest.raises(HTTPException), store.company(key):
+            pytest.fail()
+        with pytest.raises(ValueError, match="Estrutura"):
+            provision.prepare(store, key, email)
+        db.execute(
+            sql.SQL("ALTER TABLE {} ENABLE TRIGGER {}").format(
+                sql.Identifier(table), sql.Identifier(trigger)
+            )
+        )
+        db.execute("UPDATE livia_schema SET digest='unknown' WHERE version=1")
+    with pytest.raises(HTTPException), store.company(key):
+        pytest.fail()
+
+
+def test_freeze_while_waiting_for_slot(tmp_path, monkeypatch):
+    from threading import Event
+
+    with platform(tmp_path, slots=1) as app:
+        key, _ = request_company(app)
+        assert provision.provision_one(app)
+        ready = Event()
+
+        def attempt():
+            with pytest.raises(HTTPException), app.company(key, write=True):
+                pytest.fail()
+
+        semaphore = app._capacity["company"]
+        acquire = semaphore.acquire
+
+        def wait(*a, **kw):
+            ready.set()
+            return acquire(*a, **kw)
+
+        with ThreadPoolExecutor(1) as pool:
+            with app.company(key):
+                monkeypatch.setattr(semaphore, "acquire", wait)
+                task = pool.submit(attempt)
+                assert ready.wait(2)
+                (app.root / "FREEZE").touch()
+            task.result(timeout=4)

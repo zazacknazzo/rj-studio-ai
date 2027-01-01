@@ -128,6 +128,7 @@ class Book:
     def __init__(self, store, db, member, *, lock=False):
         self.db = db
         self.own_agenda = getattr(store, "own_agenda", True)
+        self.modules = getattr(store, "enabled_modules", None)
         self.connected = hasattr(store, "company_key")
         self.profile = store.profile
         self.state = {group: {} for group in GROUPS}
@@ -552,6 +553,8 @@ class Book:
         old = self.state["visits"].get(f.id)
         if f.id:
             allowed(old and all(self.can(i["staff"], "write") for i in old["items"]))
+            if self.schedule_only:
+                allowed(old["status"] not in {"done", "missed", "cancelled"})
             if self.ai:
                 allowed(old["sender"] in (None, old["customer"]))
                 allowed(self.linked(f.conversation, old["customer"]))
@@ -578,7 +581,8 @@ class Book:
         visit["version"] += 1
         from . import crm_leads
 
-        crm_leads.scheduled(self.db, visit, old, removed_stage=removed_stage)
+        if self.modules is None or "pipeline" in self.modules:
+            crm_leads.scheduled(self.db, visit, old, removed_stage=removed_stage)
         return self.put("visits", visit["id"], visit)
 
     def status(self, f):
@@ -664,6 +668,10 @@ class Book:
             visible = self.bookable()
             if self.schedule_only:
                 allowed(not f.note and f.sender == (old or {}).get("sender"))
+                if old and f.op == "visit":
+                    allowed(f.customer == old["customer"])
+                if f.op == "visit":
+                    allowed(f.status in {"booked", "pending", "confirmed"})
             allowed(not isinstance(f.customer, str) or f.customer in visible)
             allowed(not f.sender or f.sender in visible)
 

@@ -392,7 +392,7 @@ def _answered_intervention(db, row, chat):
     )
 
 
-def _sync(db, people, chats, now, *, capture=False):
+def _sync(db, people, chats, now, *, capture=False, modules=None, complete=True):
     rows = {r["source"]: r for (r,) in db.execute("SELECT body FROM care_tasks")}
     policies = crm_turn.policies(db)
     wanted = {}
@@ -415,6 +415,19 @@ def _sync(db, people, chats, now, *, capture=False):
         if person["kind"] == "customer":
             for task in _signals(person, chat, now, crm_turn.policy(policies, person)):
                 wanted[task["source"]] = task
+    if modules is not None:
+
+        def visible(source):
+            if source.startswith("lead:"):
+                return "pipeline" in modules
+            if source.startswith("case:"):
+                return "intake" in modules
+            if source.startswith(("chat:", "in:", "out:")):
+                return "inbox" in modules
+            return True
+
+        rows = {k: v for k, v in rows.items() if visible(k)}
+        wanted = {k: v for k, v in wanted.items() if visible(k)}
     for source, task in wanted.items():
         if source not in rows:
             _save(db, task, "Criada", now)
@@ -449,6 +462,9 @@ def _sync(db, people, chats, now, *, capture=False):
                 _save(db, row, event, now)
     for source, row in rows.items():
         if row["status"] != "open" or row["kind"] in ("manual", "technical") or source in wanted:
+            continue
+        if not complete and source.startswith(("chat:", "in:", "out:")):
+            # An absent integration is not evidence of a resolved conversation.
             continue
         p = people.get(row["customer"])
         chat = p and chats.get(p["conversation"])
@@ -609,9 +625,11 @@ def snapshot(store, member, chats, form=None):
         rows = _sync(
             db,
             people,
-            {c["id"]: c for c in chats},
+            {c["id"]: c for c in chats or []},
             now,
             capture=getattr(store, "local_capture", False) or getattr(store, "manual_only", False),
+            modules=getattr(store, "enabled_modules", None),
+            complete=chats is not None,
         )
         for task in rows.values():
             if task["status"] != "open":

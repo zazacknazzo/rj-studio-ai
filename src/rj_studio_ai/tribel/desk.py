@@ -41,9 +41,7 @@ class Current(studio.Published):
 
 
 class Desk:
-    def __init__(
-        self, db, tenant, name, managers, *, calendar_only=None, agenda=True, automated=False
-    ):
+    def __init__(self, db, tenant, name, managers, *, modules, calendar_only=None, automated=False):
         if not managers or [tuple(x) for x in db.execute("SELECT manager FROM agenda_control")] != [
             (next(iter(managers)),)
         ]:
@@ -54,7 +52,8 @@ class Desk:
         self.channel = "tenant-" + tenant
         self.team_managers = tuple(managers)
         self.calendar_only_actor = calendar_only
-        self.own_agenda = agenda
+        self.enabled_modules = frozenset(modules)
+        self.own_agenda = "agenda" in self.enabled_modules
         self.manual_only = not automated
         self.paused = not automated
         self.journal = SimpleNamespace(lock=RLock())
@@ -142,7 +141,7 @@ def open_view(directory, token, module=None, *, write=False, owner=False):
                 m.name,
                 team,
                 calendar_only=m.email if m.role == "agenda" else None,
-                agenda="agenda" in m.modules,
+                modules=m.entitlements,
             )
             member = dict(
                 company=m.tenant,

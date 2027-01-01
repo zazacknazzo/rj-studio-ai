@@ -66,23 +66,29 @@ def checked(settings, company):
     )
 
 
+def weekly_capacity(view, doc):
+    services = {s["id"] for s in offers(doc)}
+    for (worker,) in view.db.execute("SELECT body FROM agenda_records WHERE kind='staff'"):
+        if not worker["days"]:
+            continue
+        cursor = worker["start"]
+        usable = 0
+        for pause in sorted(worker["breaks"], key=lambda r: r["start"]):
+            usable = max(usable, pause["start"] - cursor)
+            cursor = max(cursor, pause["end"])
+        usable = max(usable, worker["end"] - cursor)
+        if any(s["service"] in services and s["minutes"] <= usable for s in worker["skills"]):
+            return True
+    return False
+
+
 def onboarding(view):
     settings = current(view.db)
     cfg = settings["details"]
     m = view.company
     doc = view.desk.profile.edition
     needs_calendar = "agenda" in m.modules
-    has_skill = (
-        view.db.execute(
-            """SELECT EXISTS(SELECT FROM agenda_records r
-       CROSS JOIN LATERAL jsonb_array_elements(r.body->'skills') skill
-       WHERE r.kind='staff' AND jsonb_array_length(r.body->'days')>0
-       AND skill->>'service'=ANY(%s))""",
-            ([s["id"] for s in offers(doc)],),
-        ).fetchone()[0]
-        if needs_calendar
-        else True
-    )
+    has_skill = not needs_calendar or weekly_capacity(view, doc)
     complete = bool(settings["at"] and cfg.summary and cfg.hours and cfg.fallback and has_skill)
     return dict(
         revision=settings["revision"],

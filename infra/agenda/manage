@@ -315,8 +315,16 @@ case "${1:-}" in
     ;;
   monitor|status)
     current
+    observed_id=$(dc ps -q agenda)
     source ./observe
     observe "$1"
+    # Observe releases the maintenance lock before external I/O. Verify the
+    # same deployment again before declaring the observation successful.
+    exec 8>"/run/lock/livia-$project.lock"
+    flock -w 15 8
+    current
+    [[ -n $observed_id && $(dc ps -q agenda) == "$observed_id" ]]
+    exec 8>&-
     if [[ $1 == status ]]; then
       echo 'Serviço, acesso anônimo, disco, certificado e cópia recente conferidos.'
       exit 0

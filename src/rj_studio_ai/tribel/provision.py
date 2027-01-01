@@ -9,7 +9,7 @@ from pathlib import Path
 from nacl.secret import Aead
 from psycopg import sql
 
-from rj_studio_ai.livia_pg import agenda, agenda_chat, cluster, crm, memory, tasks, turn
+from rj_studio_ai.livia_pg import agenda, agenda_chat, cluster, crm, driver, memory, tasks, turn
 
 from .policy import seed
 from .storage import CONTROL, Storage, directory, event, revisions, stamp
@@ -62,6 +62,11 @@ def _schema(db, store, key, kind, email, create):
         )
     if kind == CONTROL:
         seed(db)
+    else:
+        if has_stamp:
+            driver.migrate(db)
+        if not driver.current_schema(db):
+            raise ValueError("Estrutura de operação divergente. Recuperação necessária.")
 
 
 def prepare(store, key, email=None, *, initial=False):

@@ -86,6 +86,18 @@ def active(view, key, revision):
         return row
 
 
+def verified_contact(view, customer):
+    people = crm.snapshot(view.desk, view.member)["customers"]
+    if not any(
+        c["id"] == customer
+        and c["kind"] == "customer"
+        and not c.get("identityReview")
+        and not c["provisional"]
+        for c in people
+    ):
+        invalid("Selecione um contato conferido.")
+
+
 def propose(view, form, *, automated=False):
     view.company.require("intake")
     view.company.require("crm")
@@ -101,12 +113,7 @@ def propose(view, form, *, automated=False):
         invalid("A data de origem não pode ser futura.")
 
     def apply():
-        people = crm.snapshot(view.desk, view.member)["customers"]
-        if not any(
-            c["id"] == form.customer and c["kind"] == "customer" and not c.get("identityReview")
-            for c in people
-        ):
-            invalid("Selecione um contato conferido.")
+        verified_contact(view, form.customer)
         kind = "project" if "projects" in view.company.modules else "intake"
         if form.id:
             row = active(view, form.id, form.revision)
@@ -179,6 +186,8 @@ def decide(view, form):
     def apply():
         now = local(view)
         row = active(view, form.id, form.revision)
+        if form.accept:
+            verified_contact(view, row["customer"])
         pending = view.db.execute(
             """SELECT p.based_on,p.task FROM case_proposals p LEFT JOIN
              case_decisions d USING(id,proposal) WHERE p.id=%s AND p.proposal=%s
@@ -288,6 +297,8 @@ def spreadsheet(data):
         ]
     )
     for r in data["items"]:
+        if not r["approved"]:
+            continue
         writer.writerow(
             [
                 r["id"],

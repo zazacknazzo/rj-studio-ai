@@ -26,6 +26,7 @@ class Membership:
     guidance: str
     safeguards: tuple
     modules: frozenset
+    entitlements: frozenset
     plan: str
     plan_name: str
     state: str
@@ -59,6 +60,10 @@ def membership(db, user, key):
     if user["scope"] == "company" and user["membership_revision"] != record["version"]:
         deny()
     allowed = MODULES.intersection(record["modules"], record["allowed"])
+    entitlements = allowed
+    if record["role"] != "agenda" and "crm" not in allowed:
+        # An inconsistent offering cannot fall back to unrestricted manager views.
+        forbidden()
     if record["role"] == "agenda":
         allowed = allowed.intersection({"agenda"})
         if not allowed:
@@ -78,6 +83,7 @@ def membership(db, user, key):
         record["guidance"],
         tuple(record["safeguards"]),
         allowed,
+        entitlements,
         record["plan"],
         record["plan_name"],
         record["state"],

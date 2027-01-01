@@ -27,9 +27,40 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+def wait_for_one_budget_period(instant):
+    """Local workerd and Python use wall time. Never backdate or skip an owner proof."""
+    from zoneinfo import ZoneInfo
+
+    local = instant.astimezone(ZoneInfo("America/Sao_Paulo"))
+    first = local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    rollover = (first + timedelta(days=32)).replace(day=1)
+    remaining = (rollover - local).total_seconds()
+    # The proof needs five minutes plus the disposable Worker setup.
+    return remaining + 2 if remaining < 360 else 0
+
+
+def test_fixture_respects_budget_rollover():
+    from rj_studio_ai.waha_monthly_budget import period
+
+    for year, month in [(2027, 1), (2028, 3), (2027, 5)]:
+        start = datetime(year, month, 1, 3, tzinfo=UTC)
+        assert not wait_for_one_budget_period(start)
+        assert not wait_for_one_budget_period(start - timedelta(minutes=7))
+        for seconds in (1, 60, 298, 359):
+            now = start - timedelta(seconds=seconds)
+            delay = wait_for_one_budget_period(now)
+            assert delay == seconds + 2
+            after = int((now.timestamp() + delay) * 1000)
+            assert period(after) == period(after + 360_000)
+
+
 @pytest.fixture
 def salon(tmp_path, monkeypatch, request):
     owner = getattr(request, "param", None) == "owner"
+    if owner and (delay := wait_for_one_budget_period(datetime.now(UTC))):
+        from time import sleep
+
+        sleep(delay)
     single = owner or getattr(request, "param", None) == "single"
     import socket
     from contextlib import ExitStack

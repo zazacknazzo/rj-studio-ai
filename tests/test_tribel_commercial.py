@@ -1,0 +1,130 @@
+"""Synthetic, manually reconciled subscriptions. No provider and no prices by default."""
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from uuid import uuid4
+
+import pytest
+
+pytest.importorskip("psycopg")
+from tribel_lab import isolated, live_plan, offer, subscribe, web_fixture  # noqa: F401
+
+from rj_studio_ai.tribel import billing
+
+pytestmark = isolated
+
+
+def test_plans_payment_receipts_and_resume(web):
+    tenant, user = web.signup()
+    admin = web.admin()
+    assert web.request("tribel", admin)["finance"]["monthly_recurring"] == 0
+    web.request("tribel", user, status=403)
+    assert web.request("subscription", user)["subscription"]["monthly_cents"] is None
+    web.request("subscription", admin, status=403)
+    form = offer()
+    web.request("tribel/plan", user, form, 403)
+    web.request("tribel/plan", admin, form | dict(cap_microbrl=-1), 422)
+    web.request("tribel/plan", admin, form | dict(modules=["agenda"]), 422)
+    web.request("tribel/plan", admin, form)
+    repeat = dict(
+        operation=uuid4().hex, action="activate", plan="essencial", revision=2, company=tenant
+    )
+    with ThreadPoolExecutor(2) as pool:
+        first, second = list(
+            pool.map(lambda _: web.request("tribel/subscription", admin, repeat), range(2))
+        )
+    assert first == second
+    web.request("tribel/plan", admin, offer(revision=1), 409)
+    panel = web.request("tribel", admin)
+    assert panel["finance"] == dict(
+        monthly_recurring=12345, outstanding=12345, overdue=0, receipts_this_month=0
+    )
+    assert len(panel["invoices"]) == 1
+    assert not any(
+        x in str(panel) for x in ["@solar.test", "@tribel.test", "google_sub", "customer"]
+    )
+    invoice = panel["invoices"][0]
+    settle = dict(operation=uuid4().hex, invoice=invoice["id"], revision=1, paid=True, cents=12345)
+    web.request("tribel/reconcile", admin, settle | dict(cents=0), 422)
+    web.request("tribel/reconcile", admin, settle | dict(cents=1), 409)
+    for _ in range(2):
+        web.request("tribel/reconcile", admin, settle)
+    assert web.request("subscription", user)["invoices"][0]["status"] == "paid"
+    assert web.request("tribel", admin)["finance"]["receipts_this_month"] == 12345
+    web.request("tribel/reconcile", admin, settle | dict(operation=uuid4().hex), 409)
+    web.request("tribel/reconcile", admin, settle | dict(revision=2, paid=False), 409)
+    web.request(
+        "tribel/reconcile", admin, settle | dict(revision=2, paid=False, operation=uuid4().hex)
+    )
+    subscribe(web, admin, tenant, 3, "suspend")
+    web.request("context", user, status=403)
+    assert web.request("tribel", admin)["finance"]["monthly_recurring"] == 0
+    subscribe(web, admin, tenant, 4, "resume")
+    web.request("context", user, status=401)
+    assert len(web.request("tribel", admin)["invoices"]) == 1
+    with web.store.control() as db:
+        assert db.execute("SELECT count(*) n FROM reconciliations").fetchone()["n"] == 2
+
+
+def test_anniversary_rollover_and_no_charges_while_suspended(web, monkeypatch):
+    now = date(2026, 1, 31)
+    monkeypatch.setattr(billing, "today", lambda _: now)
+    admin, tenant, user = live_plan(web)
+    web.request("tribel/plan", admin, offer("novo", monthly_cents=9999))
+    subscribe(web, admin, tenant, 3, "plan", plan="novo")
+    assert web.request("subscription", user)["subscription"]["monthly_cents"] == 12345
+    assert billing.roll(web.store) == 0
+    now = date(2026, 3, 31)
+    assert billing.roll(web.store) == 2
+    assert billing.roll(web.store) == 0
+    invoices = web.request("tribel", admin)["invoices"]
+    assert [(i["due"], i["monthly_cents"]) for i in invoices] == [
+        ("2026-03-31", 9999),
+        ("2026-02-28", 9999),
+        ("2026-01-31", 12345),
+    ]
+    subscribe(web, admin, tenant, 5, "suspend")
+    now = date(2026, 9, 8)
+    assert billing.roll(web.store) == 0
+    subscribe(web, admin, tenant, 6, "resume")
+    result = web.request("tribel", admin)
+    assert len(result["invoices"]) == 4 and result["invoices"][0]["due"] == "2026-09-08"
+    assert result["finance"]["overdue"] == 42342
+    assert billing.next_cycle(date(2028, 1, 31), date(2028, 1, 31)) == date(2028, 2, 29)
+
+
+def test_verticals_guardrails_and_no_customer_details(web):
+    admin = web.admin()
+    v = dict(
+        operation=uuid4().hex,
+        modules=["crm", "tasks", "intake", "projects"],
+        guidance="Somente triagem inicial",
+        code="estudio",
+        name="Novo Estúdio",
+        safeguards=[],
+    )
+    web.request("tribel/vertical", admin, v, 422)
+    v["safeguards"] = ["project"]
+    web.request("tribel/vertical", admin, v)
+    data = web.request("tribel", admin)
+    old = next(x for x in data["verticals"] if x["code"] == "escritorio")
+    web.request("tribel/vertical", admin, old | dict(operation=uuid4().hex, safeguards=[]), 422)
+    tenant, user = web.signup(vertical="estudio")
+    web.request(
+        "tribel/vertical", admin, v | dict(operation=uuid4().hex, enabled=False, revision=1), 409
+    )
+    assert web.request("context", user)["modules"] == sorted(v["modules"])
+    web.request(
+        "contacts",
+        user,
+        dict(
+            op="customer",
+            key=uuid4().hex,
+            name="Privado",
+            phone="11000000000",
+            preferences="Preferência interna",
+        ),
+    )
+    web.request("crm", admin, status=403)
+    assert tenant in str(web.request("tribel", admin))
+    assert "Privado" not in str(web.request("tribel", admin))

@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from nacl.secret import Aead
 from psycopg.rows import dict_row, tuple_row
 
-from rj_studio_ai.livia_pg import cluster
+from rj_studio_ai.livia_pg import cluster, driver
 
 CONTROL = "control"
 
@@ -123,6 +123,8 @@ class Storage:
             with self._guard:
                 self.active[kind] += 1
                 self.peak[kind] = max(self.peak[kind], self.active[kind])
+            if not self.available():
+                refuse()
             directory(path)
             try:
                 self.verify(key)
@@ -153,6 +155,10 @@ class Storage:
                     )
                     if cur.fetchall() != stamp(kind):
                         refuse()
+                if kind != CONTROL and not driver.current_schema(db):
+                    refuse()
+                if not self.available():
+                    refuse()
                 yield db
         finally:
             with self._guard:

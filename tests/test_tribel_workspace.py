@@ -153,3 +153,106 @@ def test_configuration_and_grant_replay(web):
               simulation_policy='beleza:1:sandbox:1',reviewed_at=now()""")
     staff(web, owner)
     assert not web.request("business", owner)["simulated"]
+
+
+def test_no_indirect_pipeline_and_do_not_cancel_inbox(web):
+    owner, user = web.signup()
+    profile(web, user)
+    pro = staff(web, user)
+    data = web.request("agenda", user, visit(user, web, pro))
+    contact = data["visits"][0]["customer"]
+    lead = dict(
+        op="lead",
+        key=uuid4().hex,
+        customer=contact,
+        service="ret",
+        stage="interest",
+        action="Proposta reservada",
+    )
+    web.request("crm", user, lead)
+    tasks = web.request("tasks", user)
+    assert any(item["source"].startswith("lead:") for item in tasks["items"])
+    task = dict(op="create", key=uuid4().hex, customer=contact, reason="Ligar", due=data["today"])
+    for _ in range(2):
+        web.request("tasks", user, task)
+    with web.store.company(owner, write=True) as db:
+        assert db.execute("""SELECT count(*) FROM company_events
+                    WHERE event='tasks.create'""").fetchone() == (1,)
+        db.execute("""UPDATE care_tasks SET source='chat:test',
+            body=body || '{"source":"chat:test","kind":"communication"}'
+             WHERE source LIKE 'manual:%%'""")
+    with web.store.control() as db:
+        db.execute("UPDATE plans SET modules=array_remove(modules,'pipeline')")
+    customers = web.request("crm", user)
+    assert customers["customers"][0]["leads"] == []
+    web.request("crm", user, lead, 403)
+    tasks = web.request("tasks", user)
+    assert tasks["crm"]["customers"][0]["leads"] == []
+    assert all(not t["source"].startswith("lead:") for t in tasks["items"])
+    assert any(t["source"] == "chat:test" and t["status"] == "open" for t in tasks["items"])
+    with web.store.company(owner) as db:
+        assert db.execute("""SELECT body->>'status' FROM care_tasks
+                WHERE source LIKE 'lead:%%'""").fetchone() == ("open",)
+    with web.store.control() as db:
+        db.execute("UPDATE plans SET modules=array_remove(modules,'crm')")
+    web.request("agenda", user, status=403)
+    web.request("tasks", user, status=403)
+
+
+def test_reception_cannot_transfer_or_reopen_closed_visit(web):
+    key, owner = web.signup()
+    profile(web, owner)
+    pro = staff(web, owner)
+    original = visit(owner, web, pro) | {"note": "Equipe somente"}
+    appt = web.request("agenda", owner, original)["visits"][0]
+    second = web.request(
+        "contacts", owner, dict(op="customer", key=uuid4().hex, name="Outra", phone="11000000001")
+    )["id"]
+    web.request("team", owner, {"email": "desk@solar.test", "role": "agenda"})
+    desk = web.enter(web.login("desk@solar.test"), key)
+    change = visit(desk, web, pro, at=840) | dict(
+        id=appt["id"], version=appt["version"], customer=second
+    )
+    web.request("agenda", desk, change, 403)
+    web.request(
+        "agenda", desk, change | {"customer": {"name": "Outra", "phone": "11000000001"}}, 403
+    )
+    change["customer"] = appt["customer"]
+    changed = web.request("agenda", desk, change)["visits"][0]
+    assert changed["start"] == 840
+    assert web.request("agenda", owner)["visits"][0]["note"] == "Equipe somente"
+    with web.store.company(key, write=True) as db:
+        db.execute("""UPDATE agenda_records SET body=body || '{"status":"done"}'
+                     WHERE kind='visits'""")
+    web.request("agenda", desk, change | dict(key=uuid4().hex, version=changed["version"]), 403)
+    web.request(
+        "agenda",
+        desk,
+        dict(
+            op="status", key=uuid4().hex, id=appt["id"], version=changed["version"], status="booked"
+        ),
+        403,
+    )
+
+
+def test_working_hours_must_fit_an_actual_service(web):
+    _, token = web.signup()
+    profile(web, token)
+    for minutes, breaks in [(30, []), (60, [dict(start=540, end=600)])]:
+        web.request(
+            "agenda",
+            token,
+            dict(
+                op="staff",
+                key=uuid4().hex,
+                name="Exemplo",
+                days=[1],
+                start=540,
+                end=540 + minutes,
+                breaks=breaks,
+                skills=[dict(service="av1", minutes=60)],
+            ),
+        )
+        assert not web.request("business", token)["staffReady"]
+    staff(web, token)
+    assert web.request("business", token)["staffReady"]

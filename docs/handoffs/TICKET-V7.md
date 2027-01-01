@@ -280,3 +280,39 @@ banco vazio do mesmo nome, tanto no controle quanto em uma empresa. A migração
 de controle acrescenta as tabelas de comprovantes, histórico comercial,
 faturas e saúde. Não há operação financeira ou troca de ambiente nesta etapa.
 Próximo comando no laboratório, `python -m pytest -q tests/test_tribel_*.py`.
+
+### CP8 · administração comercial, proteções e fechamento da base original
+
+[ADR 0060](../decisions/0060-assinaturas-e-acessos.md). A sessão Tribel
+configura planos e segmentos, ativa, suspende, retoma, muda a próxima
+mensalidade, confere e reabre faturas, sem ler fichas. A entrega desta
+fatia é API. Não há cobrança externa.
+
+- Corrigidos após revisão estática de CP7 o transporte indevido de histórico
+  ao remarcar, o acesso indireto a módulos, a perda de tarefas quando a fonte
+  de conversas está indisponível e a repetição de auditoria de tarefas.
+  A aprovação exige conferir a ficha de novo e a exportação só considera
+  versões aprovadas. O cadastro exige uma janela semanal que caiba no turno.
+- Abertura revalida congelamento depois da espera, revisão legada e gatilhos.
+  A sonda deixa livre o bloqueio de manutenção antes de esperar a chamada
+  paga e o proxy. A publicação do resultado volta a conferir o contêiner.
+- 32 testes V7 passaram. Os quatro testes da sonda usam um segundo processo
+  que precisa conseguir o bloqueio durante a leitura.
+- Execução longa da base antiga local em cluster descartável, 3.394 passaram,
+  9 falharam e 2 não rodaram. Os onze passaram juntos em repetição com porta
+  permitida, Playwright JS disponível, MiniLM e janela dentro de uma competência.
+  A execução Linux 53076954704 de c9547b3 passou no Worker e offline.
+  No grupo PostgreSQL 3.305 passaram e dois cenários de escolha coincidiram
+  com a mesma restrição de horário. A fixture agora adia só o início do ensaio
+  do titular nos últimos seis minutos do mês em São Paulo, antes de abrir o
+  Worker. Nenhum desvio do relógio ou da autorização real. Os cenários passaram
+  na repetição local de 24 testes de escolha, sonda e orçamento.
+
+Próximos passos, repetir Linux e pacote, incluir contabilidade por empresa,
+incidentes e limpeza periódica das sessões expiradas no operador V7.
+
+```sh
+gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao
+gh workflow run agenda-release.yml --ref codex/tribel-fundacao
+python -m pytest -q tests/test_tribel_*.py
+```

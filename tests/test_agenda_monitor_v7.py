@@ -52,12 +52,18 @@ def test_observer_separates_alerts_and_never_restarts_linked(tmp_path, mode):
 set -euo pipefail
 source "$1"
 freeze="$STATE/FREEZE"
+exec 8>"$STATE/maintenance"
+"$LOCK_PY" -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX)'
 data=linked
 dc() {
   echo "$*" >> "$STATE/calls"
   case "$1" in
     ps) echo "id";;
-    exec) [[ $CHANNEL == ok ]];;
+    exec)
+      "$LOCK_PY" -c 'import fcntl,sys
+with open(sys.argv[1]) as backup:
+    fcntl.flock(backup, fcntl.LOCK_EX | fcntl.LOCK_NB)' "$STATE/maintenance" || return 1
+      [[ $CHANNEL == ok ]];;
     *) exit 2;;
   esac
 }
@@ -76,7 +82,7 @@ openssl() { read -r certificate; [[ $certificate == cert ]]; }
 observe "$2"
 """
     env = dict(**SITE, HEALTH="healthy", CHANNEL="ok", BACKUP="fresh", LOGS="", PUBLIC="ok")
-    env.update(STATE=str(tmp_path), PATH=os.defpath)
+    env.update(STATE=str(tmp_path), PATH=os.defpath, LOCK_PY=sys.executable)
     for overrides in [
         {},
         {"HEALTH": "unhealthy"},

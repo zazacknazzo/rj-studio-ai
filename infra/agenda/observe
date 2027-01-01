@@ -17,6 +17,9 @@ observe() {
     fi
     failed=1
   fi
+  # The only possible write was the guarded restart above. The paid-call
+  # observation and public checks may take longer than a backup lock timeout.
+  exec 8>&-
   if [[ -e "$freeze" ]]; then echo 'Agenda congelada.'; fi
   if ! used=$(df -P "$STATE" | awk 'END {gsub(/%/,"",$5); print $5}') ||
       [[ ! $used =~ ^[0-9]+$ || $used -ge 80 ]]; then
