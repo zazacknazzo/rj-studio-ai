@@ -233,6 +233,7 @@ def test_opt_out_stops_promised_return_and_preserves_history(line):
             op="lead",
             key=uuid4().hex,
             customer=contact["id"],
+            customerVersion=contact["version"],
             service="ret",
             stage="requested",
             action="Retornar pelo WhatsApp",
@@ -582,6 +583,7 @@ def test_duplicate_funnel_activity_keeps_both_contacts_and_promised_follow_up(li
                 op="lead",
                 key=uuid4().hex,
                 customer=body[who],
+                customerVersion=body["sourceVersion" if who == "sourceId" else "version"],
                 service="ret",
                 stage="requested",
                 action="Avisar sobre o retorno",
@@ -838,6 +840,7 @@ def test_same_destination_stops_returns_without_assigning_any_identity(line):
                 op="lead",
                 key=uuid4().hex,
                 customer=who,
+                customerVersion=body["version"] if token == user else another["version"],
                 service="ret",
                 stage="requested",
                 action="Retornar pelo WhatsApp",
@@ -919,6 +922,7 @@ def test_contact_restriction_without_visible_conversation_preserves_internal_tas
             op="lead",
             key=uuid4().hex,
             customer=p["id"],
+            customerVersion=p["version"],
             service="ret",
             stage="requested",
             action="Retornar pelo WhatsApp",
@@ -958,4 +962,141 @@ def test_contact_restriction_without_visible_conversation_preserves_internal_tas
         "manual": "open",
         "return": "cancelled",
     }
+    assert not line.sent
+
+
+@pytest.mark.parametrize("route", ["crm", "contacts", "agenda"])
+@pytest.mark.parametrize("when", ["before", "after", "never"])
+def test_old_callback_cannot_follow_a_phone_correction(line, route, when):
+    key, user, body = pair(line, True)
+    call = line.web.request
+
+    def saved():
+        return next(p for p in call("crm", user)["customers"] if p["id"] == body["id"])
+
+    target = saved()
+    payload = dict(
+        op="lead",
+        key=uuid4().hex,
+        customer=body["id"],
+        service="ret",
+        stage="requested",
+        action="Confirmar interesse",
+        customerVersion=target["version"],
+    )
+    call("crm", user, payload)
+    call(
+        "tasks",
+        user,
+        dict(
+            op="create",
+            key=uuid4().hex,
+            customer=target["id"],
+            reason="Separar material",
+            due=call("crm", user)["today"],
+        ),
+    )
+    target = saved()
+    lead = target["leads"][0]
+
+    def edit(p, phone):
+        return call(
+            route,
+            user,
+            dict(
+                op="profile" if route == "crm" else "customer",
+                key=uuid4().hex,
+                id=p["id"],
+                name=p["name"],
+                phone=phone,
+                version=p["version"] if route == "crm" else p["agendaVersion"],
+            ),
+        )
+
+    edit(target, "+55 (11) 00000-0000")
+    assert saved()["leads"][0]["action"] == payload["action"]
+    if when != "never":
+        line.emit(key, "PARE", peer="+5511000000000")
+    if when == "before":
+        assert any(t["status"] == "cancelled" for t in call("tasks", user)["items"])
+    before = saved()
+    edit(before, "11000000001")
+    changed = saved()
+    assert not changed["contactStopped"] and not changed["conversation"]
+    (old,) = changed["leads"]
+    assert old["version"] > lead["version"] and not old["action"] and not old["due"]
+    assert old["stage"] == "interest"
+    call(
+        "crm",
+        user,
+        dict(payload, key=uuid4().hex, service="av1", customerVersion=before["version"]),
+        409,
+    )
+    call(
+        "crm",
+        user,
+        dict(
+            payload,
+            key=uuid4().hex,
+            id=old["id"],
+            version=lead["version"],
+            customerVersion=changed["version"],
+        ),
+        409,
+    )
+    items = call("tasks", user)["items"]
+    assert {i["kind"]: i["status"] for i in items if i["customer"] == target["id"]} == {
+        "manual": "open",
+        "return": "cancelled",
+    }
+    call(
+        "crm",
+        user,
+        dict(
+            payload,
+            key=uuid4().hex,
+            id=old["id"],
+            version=old["version"],
+            customerVersion=changed["version"],
+        ),
+    )
+    assert sorted(i["status"] for i in call("tasks", user)["items"] if i["kind"] == "return") == [
+        "cancelled",
+        "open",
+    ]
+    assert not line.sent
+
+
+def test_destination_switch_preserves_the_unread_action_as_cancelled_history(line):
+    key, user, body = pair(line, True)
+    call = line.web.request
+    target = next(c for c in call("crm", user)["customers"] if c["id"] == body["id"])
+    data = dict(
+        op="lead",
+        customer=target["id"],
+        service="ret",
+        stage="quoted",
+        cents=12345,
+        action="Perguntar se recebeu o orçamento",
+    )
+    call("crm", user, dict(data, key=uuid4().hex), 409)
+    call("crm", user, dict(data, key=uuid4().hex, customerVersion=target["version"]))
+    line.emit(key, "PARE", peer="+5511000000000")
+    with line.store.company(key) as db:
+        assert db.execute("SELECT count(*) FROM care_tasks").fetchone() == (0,)
+    command = dict(
+        op="profile",
+        key=uuid4().hex,
+        id=target["id"],
+        version=target["version"],
+        phone="11000000009",
+    )
+    for _ in range(2):
+        call("crm", user, command)
+    changed = next(c for c in call("crm", user)["customers"] if c["id"] == body["id"])
+    (estimate,) = changed["leads"]
+    assert estimate["stage"] == "quoted" and not estimate["action"] and estimate["cents"] == 12345
+    (task,) = [t for t in call("tasks", user)["items"] if t["customer"] == target["id"]]
+    assert task["status"] == "cancelled" and task["action"] == data["action"]
+    assert len(task["history"]) == 1 and "troca de telefone" in task["history"][0]["event"]
     assert not line.sent

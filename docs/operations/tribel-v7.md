@@ -448,3 +448,17 @@ Em uma conversa, `job.context` indica que chegaram muitas mensagens juntas.
 `model.context` indica que a entrada dessa etapa não coube. Confira o
 histórico e continue com a equipe. Não há repetição automática de uma
 reserva ou mensagem. Consulte a [decisão sobre o limite](../decisions/0073-contexto-do-atendimento.md).
+
+### Corrigir um telefone
+
+Trocar o número de uma ficha sem conversa vinculada cancela os retornos
+do número antigo em uma única operação. A fila mantém o histórico mesmo
+que ainda não tenha sido aberta. O orçamento, o interesse e as tarefas
+internas permanecem. Ajustar parênteses e espaços preserva o retorno.
+Antes de criar outro, confirme o destino com a cliente, atualize a ficha
+e registre nova ação. A permissão anterior não acompanha a troca.
+
+Ao conferir uma identidade em ficha provisória já nomeada, a primeira
+confirmação mantém a ficha provisória. Se a titular já estiver cadastrada,
+use **Vincular ficha** e confira a conversa atual e os dois cadastros.
+Para uma nova cliente, confirme o cadastro na Agenda separadamente.

@@ -552,6 +552,14 @@ class Book:
                 peer[0] if peer else old["phone"]
             ):
                 conflict("Este cadastro tem uma conversa vinculada. Mantenha o número da titular.")
+        if (
+            self.modules is not None
+            and old
+            and (forms.standard_phone(old["phone"]) != forms.standard_phone(f.phone))
+        ):
+            from . import tasks
+
+            tasks.changed_destination(self, f.id)
         key = f.id or uuid4().hex
         if conversation and not old:
             from . import crm

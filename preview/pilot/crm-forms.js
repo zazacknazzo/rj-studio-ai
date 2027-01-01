@@ -112,6 +112,9 @@ export function editProfile(ctx, person) {
   };
   const fields = ctx.crm.fields;
   const checkOwner = draft.provisional && draft.threadRevision && !draft.identityReview;
+  const reviewOnly = ctx.contactPath === "contacts" && draft.provisional && draft.identityReview;
+  const hasFollowup = ctx.contactPath === "contacts" && !draft.provisional &&
+    !draft.conversation && draft.leads?.some((item) => item.action || item.returnBlocked);
   const form = panel(
     ctx,
     person ? "Editar ficha" : "Nova cliente",
@@ -138,7 +141,8 @@ export function editProfile(ctx, person) {
     ${person ? note("summary", "Resumo do atendimento", draft.summary, 1200) : ""}
     ${person ? note("note", "Anotações internas", draft.note, 3000) : ""}
     ${person && fields.length ? `<h3 class="wide">Dados adicionais</h3>${fields.map((f) => custom(f, draft)).join("")}` : ""}
-    ${draft.provisional ? '<p class="wide" data-register>Confirme o nome e sobrenome da titular para liberar a ficha na Agenda. Se já houver cadastro, use Vincular ficha.</p>' : ""}
+    ${hasFollowup ? '<p class="wide">Se você trocar o número, os retornos do telefone anterior serão cancelados. Confirme com a cliente antes de programar um novo retorno.</p>' : ""}
+    ${draft.provisional ? `<p class="wide" data-register>${reviewOnly ? "Esta confirmação mantém a ficha provisória. Depois, use Vincular ficha se a cliente já estiver na Agenda." : "Confirme o nome e sobrenome da titular para liberar a ficha na Agenda. Se já houver cadastro, use Vincular ficha."}</p>` : ""}
     ${checkOwner ? `<div class="wide" data-confirm-owner>${check("verified", "Confirmei que o nome e o número pertencem à mesma pessoa", false, "")}</div>` : ""}
     ${draft.identityReview ? `<div class="wide"><p>A conversa trouxe outro nome. Confira a titular antes de liberar o atendimento.</p>${check("verified", "Confirmei a identidade da titular", false, "required")}</div>` : ""}
     <p class="wide" data-private hidden>Ao mudar o tipo de contato, as memórias deixam de ser usadas no atendimento.</p>
@@ -147,7 +151,7 @@ export function editProfile(ctx, person) {
     (data) => {
       if (!verify()) return;
       const base = {
-        name: data.get("name"),
+        ...(reviewOnly ? {} : { name: data.get("name") }),
         phone: person && data.get("phone") === contactPhone(person.phone)
           ? person.phone : data.get("phone"),
         preferences: data.get("preferences"),
@@ -195,6 +199,10 @@ export function editProfile(ctx, person) {
   });
   if (person) {
     const kind = form.elements.kind;
+    if (reviewOnly) {
+      form.elements.namedItem("name").readOnly = true;
+      form.elements.phone.readOnly = true;
+    }
     const confirmOwner = () => {
       if (!checkOwner) return;
       const needed = kind.value === "customer" && !!form.elements.namedItem("name").value.trim();
@@ -373,6 +381,7 @@ export function editLead(ctx, person, lead) {
       payload: {
         op: "lead",
         customer: person.id,
+        ...(ctx.contactPath === "contacts" ? { customerVersion: person.version } : {}),
         id: lead?.id,
         version: lead?.version,
         service: data.get("service"),

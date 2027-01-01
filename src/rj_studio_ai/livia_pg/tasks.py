@@ -155,6 +155,51 @@ def _channel_stop(chat):
     )
 
 
+def _lead_task(cid, lead, *, urgent=False):
+    call = lead["stage"] == "requested"
+    return _new(
+        "lead:" + lead["id"] + ":" + str(lead.get("actionVersion", lead["version"])),
+        cid,
+        lead["priority"] + " · " + lead["name"],
+        _return_action(lead["action"], lead.get("callbackPreferredTime"))
+        if call and lead.get("automatic")
+        else lead["action"],
+        lead["due"] or lead["at"][:10],
+        kind="return" if call else "lead",
+        urgent=urgent,
+    )
+
+
+def changed_destination(book, customer):
+    """A promise to one number must never move to another, even before the first queue read."""
+    db = book.db
+    for (lead,) in db.execute(
+        """SELECT body FROM crm_leads WHERE customer=?
+               AND body->>'visit' IS NULL AND body->>'stage'<>'lost'""",
+        (customer,),
+    ):
+        if not lead.get("action") and lead["stage"] != "requested":
+            continue
+        task = _lead_task(customer, crm_leads.public(lead, {}))
+        saved = db.execute(
+            "SELECT body FROM care_tasks WHERE source=?", (task["source"],)
+        ).fetchone()
+        if saved:
+            task = saved[0]
+        if task["status"] == "open":
+            task["status"] = "cancelled"
+            _save(db, task, "Retorno cancelado após troca de telefone", book.now, book.actor)
+        if lead["stage"] == "requested":
+            crm_leads.remove_callback(db, lead, book.now)
+        else:
+            crm_leads.put(
+                db,
+                dict(
+                    lead, action="", due=None, version=lead["version"] + 1, at=book.now.isoformat()
+                ),
+            )
+
+
 def _signals(person, chat, now, policy=None):
     """Only explicit requests and observed states. A quote by itself is not a reminder."""
     cid = person["id"]
@@ -202,17 +247,7 @@ def _signals(person, chat, now, policy=None):
         if same and issue.get("resolved"):
             continue
         requested |= bool(same)
-        task = _new(
-            "lead:" + lead["id"] + ":" + str(lead.get("actionVersion", lead["version"])),
-            cid,
-            lead["priority"] + " · " + lead["name"],
-            _return_action(lead["action"], lead.get("callbackPreferredTime"))
-            if call and lead.get("automatic")
-            else lead["action"],
-            lead["due"] or lead["at"][:10],
-            kind="return" if call else "lead",
-            urgent=bool(same and chat["pending"]),
-        )
+        task = _lead_task(cid, lead, urgent=bool(same and chat["pending"]))
         if call and policy and (policy.get("pending") or lead["service"] in policy.get("hold", [])):
             await_contact(task)
         yield task

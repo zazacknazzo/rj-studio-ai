@@ -34,6 +34,7 @@ REASONS = {
 class Lead(Edit):
     op: Literal["lead"]
     customer: Ref
+    customerVersion: int | None = Field(default=None, ge=1)
     service: Ref
     origin: str = Field(default="Recepção", min_length=1, max_length=120)
     stage: Literal["interest", "quoted", "requested", "maintenance", "lost"]
@@ -84,7 +85,7 @@ def edit(book, form, key):
         except ValueError:
             raise HTTPException(422, "Confira a data do retorno.") from None
     item = dict(
-        form.model_dump(exclude={"op", "key"}),
+        form.model_dump(exclude={"op", "key", "customerVersion"}),
         id=key,
         version=version,
         name=book.services[form.service]["name"],

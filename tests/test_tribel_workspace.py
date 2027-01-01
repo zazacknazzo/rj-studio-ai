@@ -170,6 +170,7 @@ def test_no_indirect_pipeline_and_do_not_cancel_inbox(web):
         op="lead",
         key=uuid4().hex,
         customer=contact,
+        customerVersion=web.request("crm", user)["customers"][0]["version"],
         service="ret",
         stage="interest",
         action="Proposta reservada",

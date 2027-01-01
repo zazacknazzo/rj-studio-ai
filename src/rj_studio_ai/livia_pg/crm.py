@@ -640,7 +640,10 @@ def _save_profile(book, form, row):
     saved.update(values=values, version=profile.get("version", 0) + 1)
     name, phone = updated["name"], updated["phone"]
     if row["provisional"] and (
-        not name or updated["kind"] != "customer" or "name" not in form.model_fields_set
+        not name
+        or updated["kind"] != "customer"
+        or "name" not in form.model_fields_set
+        or (book.modules is not None and row["identityReview"])
     ):
         require(phone == row["phone"], "O contato de uma conversa ainda não pode ser alterado.")
         saved.update(preferences=updated["preferences"])
@@ -720,6 +723,13 @@ def execute(store, member, payload):
                     )
                 ):
                     conflict("Este número tem uma restrição de contato. Não programe um retorno.")
+                if (
+                    book.modules is not None
+                    and form.stage != "lost"
+                    and (form.action or form.due or form.stage == "requested")
+                    and form.customerVersion != row["version"]
+                ):
+                    conflict("Atualize a ficha e confira o telefone antes de programar o retorno.")
                 crm_leads.edit(book, form, key)
         db.execute("INSERT INTO crm_receipts VALUES(?,?,?,?)", (book.actor, form.key, digest, key))
         return dict(snapshot(store, member), result={"id": key})

@@ -12,7 +12,11 @@ variação pretendida. Aumentar o teto eleva a reserva financeira por chamada.
 
 - Usar a mesma montagem de entrada para a interpretação, a resposta e a
   avaliação na operação e no ensaio. No ensaio, usar a fala de prova da
-  ferramenta como resposta proposta. Nenhuma chamada a um modelo.
+  ferramenta como resposta proposta. Medir ainda a confirmação do exemplo
+  e a maior prova entre as condições de cada variação disponível, horários,
+  resumo, endereço e informações públicas. Comparar o tamanho codificado
+  com caracteres especiais, aspas e quebras de linha. Nenhuma chamada a
+  um modelo.
 - Preservar a lista completa de dados públicos. Em catálogos extensos,
   representar os valores por linhas com colunas explícitas quando isso
   reduz o tamanho. Uma posição vazia significa campo ausente. Cada referência
@@ -38,6 +42,12 @@ manteve sua referência. A resposta e a avaliação usaram 54.743 e 54.558.
 Com 100 orientações de 490 caracteres, o ensaio recusou a configuração.
 No retorno a um cadastro menor, a aprovação voltou a ser possível. Um
 histórico excepcional ficou com a equipe sem nova cobrança ou envio.
+
+Outro cadastro deixou 54.376 unidades na primeira pergunta, mas passou a
+66.674 ao redigir o preço de uma variação com seis campos extensos. A
+verificação da maior prova recusou essa configuração antes da aprovação.
+O teste cobre também serviço sem profissional definido que ainda pode ser
+consultado por preço.
 
 Os [testes de linguagem](../../tests/test_tribel_language.py) verificam a
 reconstrução dos dados e o [teste de despacho](../../tests/test_tribel_dispatch.py)

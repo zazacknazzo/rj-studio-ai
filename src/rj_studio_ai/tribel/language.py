@@ -334,10 +334,31 @@ def reviewing(packet, body):
 
 def rehearsal_size(snap, choice, turn):
     packet = evidence(snap, choice, turn)
-    return max(
-        _input_bound(item)
-        for item in (planning(snap), writing(packet), reviewing(packet, turn.body))
+    packets = [writing(packet), reviewing(packet, turn.body)]
+    if choice is not None:
+        packets.append(planning(snap))
+    return max(_input_bound(item) for item in packets)
+
+
+def largest_public_proof(snap, doc, details):
+    # The tool result is serialized inside the request input. Rank by
+    # encoded contribution (including quotes, line breaks and UTF-8), not
+    # character count. No need to rebuild a large wire once per offer.
+    def published():
+        yield from (catalogue.terms(row) for _, row in catalogue.published(doc))
+        yield from (
+            item.statement for item in doc.items if item.category not in {"price", "service"}
+        )
+        yield from (details.hours, details.address, details.summary)
+
+    body = max(published(), key=lambda value: _input_bound(canonical(value)))
+    choice = assistant.Choice(action="price", risk="routine")
+    proof = (
+        assistant.Turn(body, "draft", "draft")
+        if details.autonomy == "draft"
+        else assistant.Turn(body)
     )
+    return rehearsal_size(snap, choice, proof)
 
 
 def compose(snap, choice, turn, call):

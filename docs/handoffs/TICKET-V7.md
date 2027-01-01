@@ -1502,3 +1502,21 @@ Histórico extremo reteve apenas a conversa afetada, sem despesa. Ainda
 precisamos de avaliação humana do modelo real. Próxima prova em laboratório
 `LIVIA_CAPACITY_TEST=1 python -m pytest -q -s checks/livia/volume_v7.py`
 após montar a empresa com muitos registros fictícios.
+
+## CP38e · Troca de telefone, conferência e valor da variação
+
+A revisão identificou um retorno que passava para o novo telefone se a
+equipe corrigisse a ficha antes de abrir a fila. Reproduzi nas duas ordens.
+Agora corrigir o número anula o retorno e preserva o histórico imediatamente.
+Uma ação nova exige a versão atual do contato. Dez testes cobrem CRM,
+Agenda, cadastro, reenvio do comando, formatação e primeira consulta da fila.
+
+Na tela, confirmar uma identidade com nome preenchido deixou de tentar
+um segundo cadastro que impedia o vínculo. A edição de preço conserva as quebras de
+linha das condições. Quatro falhas reproduzidas em Chromium e WebKit,
+seguidas de 24 testes focados aprovados. O ensaio também mede a maior prova
+comercial e a confirmação. O caso extremo passou de 54.376 na entrada para
+66.674 na redação sem histórico e foi recusado antes da aprovação. Oito
+testes de contexto e simulação passaram. Uma bateria ampliada segue em
+execução. Próximo comando `LIVIA_CAPACITY_TEST=1 python -m pytest -q -s
+checks/livia/volume_v7.py` em PostgreSQL descartável.

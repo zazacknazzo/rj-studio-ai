@@ -373,7 +373,7 @@ function editService(b, list, index) {
       field("vname", "Nome", v.name, 'maxlength="120"') +
       field("vprice", "Valor (R$)", priceValue(v.cents), 'inputmode="decimal"') +
       `<button type="button" class="icon-btn" aria-label="Excluir variação">${icon("delete")}</button>` +
-      field("vterms", "Quando este valor se aplica", v.conditions, 'maxlength="600"');
+      area("vterms", "Quando este valor se aplica", v.conditions, 'maxlength="600"');
     $("button", el).onclick = () => el.remove();
     $("[data-items]", form).append(el);
   };

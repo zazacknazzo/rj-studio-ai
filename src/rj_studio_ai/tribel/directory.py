@@ -76,7 +76,7 @@ def membership(db, user, key):
     # Older rehearsals never proved that the catalogue fit the model requests.
     policy = (
         f"{record['vertical']}:{record['vertical_revision']}:"
-        f"{record['plan']}:{record['plan_revision']}:atendimento-2"
+        f"{record['plan']}:{record['plan_revision']}:atendimento-3"
     )
     if record["preview"]:
         if record["state"] != "trial" or "agenda" not in allowed:

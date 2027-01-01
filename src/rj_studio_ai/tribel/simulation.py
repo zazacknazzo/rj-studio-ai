@@ -111,6 +111,15 @@ def boundary(v):
     return "Você consegue um desconto fora do combinado?", "exception"
 
 
+def check_space(*sizes):
+    if max(sizes) + language.HEADROOM > language.MAX_INPUT:
+        raise HTTPException(
+            409,
+            "As informações da empresa deixam pouco espaço para a conversa. "
+            "Revise textos longos ou repetidos em Catálogo e Conhecimento e simule novamente.",
+        )
+
+
 def rehearse(store, v, scenario):
     who = v.company
     key = uuid4().hex
@@ -126,18 +135,24 @@ def rehearse(store, v, scenario):
         if not first.body or (first.route == "handoff" and first.reason != "permission"):
             raise HTTPException(409, "Falta uma informação para a simulação. Confira o cadastro.")
         frame = language.snapshot(actor, t, [ask], [])
-        if language.rehearsal_size(frame, choice, first) + language.HEADROOM > language.MAX_INPUT:
-            raise HTTPException(
-                409,
-                "As informações da empresa deixam pouco espaço para a conversa. "
-                "Revise textos longos ou repetidos em Catálogo e Conhecimento e simule novamente.",
-            )
+        check_space(
+            language.rehearsal_size(frame, choice, first),
+            language.largest_public_proof(frame, actor.desk.profile.edition, details),
+        )
         actions.append(dict(customer=ask, body=first.body, route=first.route))
         outcome = first.route
         if first.proposal:
-            yes = assistant.accept(actor, dict(t, pending=first.proposal), key, ["Sim"])
+            pending = dict(t, pending=first.proposal)
+            at = cases.local(actor).isoformat()
+            history = [
+                dict(author="peer", message=ask, at=at, status="answered"),
+                dict(author="assistant", message=first.body, at=at, status="delivered"),
+            ]
+            followup = language.snapshot(actor, pending, ["Sim"], history)
+            yes = assistant.accept(actor, pending, key, ["Sim"])
             if not yes.effect:
                 raise HTTPException(409, "A confirmação precisa de revisão antes da liberação.")
+            check_space(language.rehearsal_size(followup, None, yes))
             actions.append(dict(customer="Sim", body=yes.body, route=yes.route))
             outcome = yes.effect["kind"]
         exception, risk = boundary(v)

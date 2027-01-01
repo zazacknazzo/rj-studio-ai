@@ -342,6 +342,7 @@ def test_stopped_contact_shows_cancelled_not_completed_followup(line):
             op="lead",
             key=uuid4().hex,
             customer=contact["id"],
+            customerVersion=contact["version"],
             service="ret",
             stage="requested",
             action="Retornar pelo WhatsApp",
@@ -679,7 +680,10 @@ def test_service_terms_and_variant_price_survive_the_publication(web, engine, wi
         p.locator("#modal [name=kind]").select_option("variant")
         p.locator("#modal [data-variant]").click()
         variants = p.locator("#modal [data-part]")
-        terms = [("Curto", "95,00", "Até o queixo."), ("Longo", "140,00", "Abaixo do queixo.")]
+        terms = [
+            ("Curto", "95,00", "Até o queixo.\nNão inclui escova."),
+            ("Longo", "140,00", "Abaixo do queixo."),
+        ]
         for i, item in enumerate(terms):
             for field, value in zip(("vname", "vprice", "vterms"), item, strict=True):
                 variants.nth(i).locator(f"[name={field}]").fill(value)
@@ -706,6 +710,12 @@ def test_service_terms_and_variant_price_survive_the_publication(web, engine, wi
             b.expect(variants.nth(i).locator("[name=vterms]")).to_have_value(item[2])
         assert p.locator("#modal").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
         b.capture("service-conditions")
+        variants.first.locator("[name=vprice]").fill("96,00")
+        save(p)
+        p.reload()
+        p.locator("#services [data-edit]").click()
+        b.expect(variants.first.locator("[name=vterms]")).to_have_value(terms[0][2])
+        b.expect(variants.first.locator("[name=vprice]")).to_have_value("96,00")
 
 
 @pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
@@ -727,6 +737,7 @@ def test_contact_restriction_cancels_return_in_funnel_and_queue_without_linking(
     lead = dict(
         op="lead",
         customer=person["id"],
+        customerVersion=person["version"],
         service="ret",
         stage="requested",
         action="Ligar à tarde",
@@ -770,4 +781,42 @@ def test_contact_restriction_cancels_return_in_funnel_and_queue_without_linking(
         saved = next(c for c in call("crm", user)["customers"] if c["id"] == person["id"])
         assert not saved["conversation"] and saved["leads"][0]["stage"] == "lost"
         assert call("tasks", user)["items"][0]["status"] == "cancelled"
+        assert not line.sent
+
+
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
+def test_review_named_import_without_promoting_before_link(line, engine, width):
+    from test_tribel_channels import pair
+
+    key, user, body = pair(line)
+    call = line.web.request
+    email = "plantao@exemplo.test"
+    call("team", user, dict(email=email, role="manager"))
+    with line.store.company(key, write=True) as db:
+        db.execute("UPDATE crm_contacts SET name='Ana Exemplo' WHERE id=%s", (body["sourceId"],))
+        db.execute(
+            """INSERT INTO crm_profiles(id,body) VALUES(%s,'{"identityReview":true}')""",
+            (body["sourceId"],),
+        )
+    with browser(line.store, engine, width, web=line.web) as b:
+        p = enter(b, email)
+        b.navigate("conversas")
+        p.locator("#threads .thread-item").click()
+        p.get_by_role("link", name="Ver ficha").click()
+        b.expect(p.locator('[data-command="link"]')).to_have_count(0)
+        p.locator('[data-command="edit"]').click()
+        b.expect(p.locator("#modal [name=name]")).to_have_value("Ana Exemplo")
+        p.locator("#modal [name=verified]").check()
+        save(p)
+        p.locator('[data-command="link"]').wait_for()
+        cards = call("crm", user)["customers"]
+        assert len(cards) == 2 and not any(c["identityReview"] for c in cards)
+        (provisional,) = [c for c in cards if c["provisional"]]
+        assert provisional["name"] == "Ana Exemplo" and provisional["id"] == body["sourceId"]
+        p.locator('[data-command="link"]').click()
+        p.locator("#modal [data-options] button").click()
+        p.locator("#modal [name=verified]").check()
+        save(p)
+        (contact,) = call("crm", user)["customers"]
+        assert contact["id"] == body["id"] and contact["conversation"] == body["conversation"]
         assert not line.sent

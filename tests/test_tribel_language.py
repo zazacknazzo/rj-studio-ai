@@ -361,3 +361,64 @@ def test_oversize_content_can_be_saved_and_revised_but_cannot_pass_a_rehearsal(w
             assert not db.execute("SELECT 1 FROM " + table).fetchone()
     catalogue(web, owner, facts=20, characters=130)
     assert check_business(web, owner)["canReview"]
+
+
+def test_simulation_checks_longest_terms_even_when_only_another_service_is_bookable(web):
+    from uuid import uuid4
+
+    from tribel_scale import catalogue, hire
+
+    from rj_studio_ai.luna_finance import _input_bound
+    from rj_studio_ai.tribel import simulation
+
+    key, owner = web.signup()
+    items = catalogue(web, owner, count=84, facts=29, characters=130)
+    cfg = web.request("business", owner)
+    doc = cfg["document"]
+    long = "🌷" * 600
+    doc["services"][-1].update(
+        price=dict(
+            kind="variant",
+            variants=[
+                dict(id="curto", name="Curto", cents=9500, conditions="Até o queixo."),
+                dict(id="longo", name="Longo", cents=14500, conditions=long),
+            ],
+        ),
+        description=long,
+        inclusions=long,
+        exclusions=long,
+        conditions=long,
+        restrictions=long,
+    )
+    web.request(
+        "business",
+        owner,
+        dict(
+            operation=uuid4().hex,
+            revision=cfg["revision"],
+            publication=cfg["publication"],
+            details=cfg["details"],
+            document=doc,
+        ),
+    )
+    hire(web, owner, items[:-1], 3)
+    with scene(web, owner) as view:
+        actor = assistant.automated(view)
+        t = turn(view, web)
+        ask, choice = simulation.example(actor, t, "standard")
+        first = assistant.plan(actor, t, choice, "demo")
+        frame = language.snapshot(actor, t, [ask], [])
+        simple = language.rehearsal_size(frame, choice, first)
+        query = assistant.Choice(action="price", risk="routine", service=items[-1]["id"] + ":longo")
+        quote = assistant.plan(actor, t, query, "demo")
+        assert quote.body.count(long) == 6
+        actual = _input_bound(language.writing(language.evidence(frame, query, quote)))
+        print("LONG", simple, actual)
+        assert simple + language.HEADROOM <= language.MAX_INPUT < actual
+    cfg = web.request("business", owner)
+    result = web.request(
+        "simulation", owner, dict(revision=cfg["revision"], operation=uuid4().hex), 409
+    )
+    assert "Catálogo" in result["detail"] and long not in str(result)
+    with web.store.company(key) as db:
+        assert db.execute("SELECT count(*) FROM rehearsals").fetchone() == (0,)

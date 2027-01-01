@@ -44,6 +44,10 @@ def evidence(doc, key):
     service = next((row for ref, row in published(doc) if ref == key), None)
     if not service:
         return ""
+    return terms(service)
+
+
+def terms(service):
     return "\n".join(
         [
             f"{service['name']} · {service['price']}",
