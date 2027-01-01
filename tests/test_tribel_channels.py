@@ -150,6 +150,8 @@ def test_conflicting_provider_aliases_hold_both_threads(line):
         "PARE",
         "Não quero mais receber mensagens.\nObrigada.",
         "Não quero mais\nreceber mensagens.\nObrigada.",
+        "Já respondi que não\nSTOP\nObrigada",
+        "Já falei que não\nPare de me enviar mensagens!",
     ],
 )
 def test_conflicting_alias_and_old_stop_override_human_review(line, refusal):
@@ -1112,7 +1114,14 @@ def test_destination_switch_preserves_the_unread_action_as_cancelled_history(lin
     assert not line.sent
 
 
-def test_offline_upgrade_recovers_a_missed_stop_once_without_interpreting_the_team(line):
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Não quero mais\nreceber mensagens.\nObrigada.",
+        "Já respondi que não\nSTOP\nObrigada",
+    ],
+)
+def test_offline_upgrade_recovers_a_missed_stop_once_without_interpreting_the_team(line, body):
     from rj_studio_ai.tribel.provision import reconcile_refusals
 
     tenant, user, first = second_line(line)
@@ -1126,7 +1135,7 @@ def test_offline_upgrade_recovers_a_missed_stop_once_without_interpreting_the_te
         assert db.execute(
             """UPDATE whatsapp_entries SET body=%s WHERE thread=%s
             AND actor='peer'""",
-            ("Não quero mais\nreceber mensagens.\nObrigada.", first),
+            (body, first),
         ).rowcount
         assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (0,)
         assert reconcile_refusals(db) == 1

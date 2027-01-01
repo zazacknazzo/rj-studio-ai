@@ -132,18 +132,58 @@ def test_own_protocol_event_is_not_a_human_response_or_pause(batching):
         "Não quero mais\nreceber mensagens.\nObrigada.",
         "Oi.\nPor favor,\nme tire\ndessa lista!\nObrigada",
         "Não\nquero\nmais\nreceber\nsuas\nmensagens\npor\nfavor\nGrata!",
+        "Já respondi que não\nSTOP\nObrigada",
+        "Já falei que não\nPare de me enviar mensagens!",
+        "Para o atendimento não\nPor favor,\nme tire dessa lista.",
+        "Não quero\nPARE!",
+        "Não quero\nSTOP",
+        "Não\nSTOP",
+        "Não\nNão quero mais\nreceber mensagens",
     ],
 )
-def test_natural_opt_out_is_recognized_without_treating_appointment_change_as_opt_out(body):
+def test_natural_opt_out_is_recognized(body):
     assert is_waha_opt_out(body)
-    assert not is_waha_opt_out("não quero agendar agora")
-    assert not is_waha_opt_out("Parece bom.\nPreciso cancelar minha visita.")
-    assert not is_waha_opt_out("Não quero parar\npode seguir")
-    assert not is_waha_opt_out("Qual é o comando PARE?\nQuero remarcar.")
-    assert not is_waha_opt_out("Oi\nQuero sair mais cedo")
-    assert not is_waha_opt_out("Não quero\nparar")
-    assert not is_waha_opt_out("Não\nquero\nparar\nObrigada.")
-    assert not is_waha_opt_out("Não quero\ncancelar mensagens.")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "não quero agendar agora",
+        "Parece bom.\nPreciso cancelar minha visita.",
+        "Não quero parar\npode seguir",
+        "Qual é o comando PARE?\nQuero remarcar.",
+        "Oi\nQuero sair mais cedo",
+        "Não quero\nparar",
+        "Não\nquero\nparar\nObrigada.",
+        "Não quero\ncancelar mensagens.",
+        "Por favor, não\npare de me enviar mensagens",
+        "Eu não gostaria\nde\nsair",
+        "Não\npare",
+        "Não vou\ncancelar mensagens.",
+    ],
+)
+def test_natural_opt_out_preserves_negation_and_changes_to_a_visit(body):
+    assert not is_waha_opt_out(body)
+
+
+def test_natural_opt_out_survives_every_wrapping_of_a_complete_request():
+    from itertools import product
+
+    words = [
+        "Por",
+        "favor,",
+        "não",
+        "quero",
+        "mais",
+        "receber",
+        "suas",
+        "mensagens",
+        "por",
+        "favor",
+    ]
+    for breaks in product((" ", "\n"), repeat=len(words) - 1):
+        middle = words[0] + "".join(sep + word for sep, word in zip(breaks, words[1:], strict=True))
+        assert is_waha_opt_out(f"Já falei que não\n{middle}.\nObrigada.")
 
 
 def test_global_resume_does_not_release_human_conversation_pause(batching):

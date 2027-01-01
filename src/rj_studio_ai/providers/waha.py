@@ -39,9 +39,21 @@ from rj_studio_ai.providers.base import (
 WAHA_CONTACT_TIMEOUT_SECONDS = 40
 
 
-_NEGATION_AT_BREAK = re.compile(
-    r"(?:^| )(?:nao(?: quero| desejo| precisa| deve| gostaria de| e para)?|nunca|nem)$"
+_NEGATED_INFINITIVE = re.compile(
+    r"(?:^| )nao (?:quero|desejo|precisa|deve|gostaria de|e para|vou|pretendo)$"
 )
+
+
+def _continues_negation(previous, last, line):
+    # "Já falei que não" is a complete clause. Its last word cannot veto
+    # a separate STOP or "Pare de me enviar mensagens" on the following line.
+    if re.match(r"^(?:stop|nao)\b", line):
+        return False
+    if re.fullmatch(r"(?:por favor[, ]+)?(?:nao|nunca|nem)", last):
+        return True
+    return bool(
+        re.match(r"^(?:parar|sair|cancelar)\b", line) and _NEGATED_INFINITIVE.search(previous)
+    )
 
 
 def is_waha_opt_out(body):
@@ -52,9 +64,9 @@ def is_waha_opt_out(body):
     lines = [" ".join(line.split()) for line in plain.splitlines() if line.strip()]
     previous = ""
     for i, line in enumerate(lines):
-        negated = _NEGATION_AT_BREAK.search(previous)
+        negated = i and _continues_negation(previous, lines[i - 1], line)
         previous = (previous + " " + line)[-80:]
-        if negated and not line.startswith("nao "):
+        if negated:
             continue
         if _stop_request(line):
             return True

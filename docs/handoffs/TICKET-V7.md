@@ -1699,3 +1699,18 @@ empresas, sem dados reais. Próximo comando no laboratório isolado
 `LIVIA_CAPACITY_TEST=1 TRIBEL_LAB_COUNT=100 python -m pytest -s -q
 checks/livia/booking_v7.py` com os requisitos de PostgreSQL local e Worker
 da seção de capacidade. O ensaio continua local até a validação.
+
+## CP41d · Comando independente após uma negativa
+
+Uma segunda revisão encontrou a regressão “Já respondi que não” seguida
+de “STOP”. A negação anterior agora só delimita uma continuação verbal,
+sem cancelar uma ordem independente. Reproduzi o problema e passei por
+43 casos focados, incluindo recuperação do histórico, conflitos de
+identidade, negações e as 512 distribuições de quebras entre dez palavras
+de um pedido. A expressão continua limitada a comandos reconhecidos,
+sem prometer interpretação universal de linguagem natural.
+
+A integração anterior passou em 176 testes e os prazos no formato final
+em nove. Seguem em trabalho o ensaio de reservas e a medição por operação.
+Próximo comando `LIVIA_CAPACITY_TEST=1 TRIBEL_LAB_COUNT=10 python -m pytest
+-q -s checks/livia/booking_v7.py` só no banco efêmero com Worker local.
