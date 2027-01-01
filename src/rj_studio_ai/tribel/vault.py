@@ -55,6 +55,17 @@ class Vault(Form):
             check(not self.access and not self.secret)
         return self
 
+    def separate(self, *paths):
+        for path in paths:
+            check(path.is_absolute() and path.resolve() == path)
+            if not self.external:
+                repo = Path(self.repository)
+                check(
+                    repo == repo.resolve()
+                    and not path.is_relative_to(repo)
+                    and not repo.is_relative_to(path)
+                )
+
     def _run(self, *args, cwd, timeout=1800):
         # No ambient proxy, hooks, alternate RESTIC binary or cloud credentials.
         env = dict(

@@ -5,28 +5,31 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 
-from psycopg import sql
 from psycopg.rows import tuple_row
 
-from rj_studio_ai.livia_pg import cluster
+from rj_studio_ai.livia_pg import cluster, driver
 
 from . import archive, archive_data, inbox, provision
 from .archive_data import check, write
-from .storage import CONTROL, Storage, directory, stamp
+from .storage import CONTROL, Storage, directory, identity_guard, stamp
 
 
-def empty_cluster():
-    check(Path(cluster.LOCAL["host"]).is_absolute())
-    with cluster.owner() as db:
-        check(
-            db.execute("SELECT inet_server_addr(),current_setting('listen_addresses')").fetchone()
-            == (None, "")
+def inventory(db, names):
+    check(
+        db.execute("SELECT inet_server_addr(),current_setting('listen_addresses')").fetchone()
+        == (None, "")
+    )
+    databases = {
+        name
+        for (name,) in db.execute(
+            "SELECT datname FROM pg_database WHERE NOT datistemplate AND datname<>'postgres'"
         )
-        check(
-            not db.execute("""SELECT 1 FROM pg_database WHERE NOT datistemplate
-             AND datname<>'postgres' UNION ALL SELECT 1 FROM pg_roles
-             WHERE rolname LIKE 'lv\\_%' LIMIT 1""").fetchone()
-        )
+    }
+    roles = dict(
+        db.execute("""SELECT rolname,rolcanlogin FROM pg_roles
+           WHERE rolname<>'postgres' AND left(rolname,3)<>'pg_'""").fetchall()
+    )
+    check(databases == names and roles == dict.fromkeys(names, False))
 
 
 def contain(db, key):
@@ -50,12 +53,13 @@ def contain(db, key):
         inbox.hold_queue(db, dict(id=channel), "recovery.review", recover=True)
     db.execute("""UPDATE whatsapp_threads SET pending=NULL,revision=revision+1,history_after=
         coalesce((SELECT max(id) FROM whatsapp_entries WHERE thread=whatsapp_threads.id),0)""")
-    db.execute("UPDATE company_settings SET simulation_revision=NULL")
+    db.execute("""UPDATE company_settings SET revision=revision+1,simulation_revision=NULL,
+           simulation_policy=NULL,reviewed_by=NULL,reviewed_at=NULL""")
     db.execute("""INSERT INTO company_events(actor,event)
                   VALUES('restore','recovery.quarantine')""")
 
 
-def rebuild(store, key, folder, meta):
+def rebuild(store, key, folder, meta, reservation):
     def restore(db):
         with db.cursor(row_factory=tuple_row) as c:
             archive_data.load(c, folder, meta)
@@ -65,14 +69,13 @@ def rebuild(store, key, folder, meta):
                        ORDER BY version""").fetchall()
                 == [(v, h, store.instance, key) for v, h in stamp(kind)]
             )
+            if key != CONTROL:
+                check(driver.current_schema(db) and identity_guard(db))
             contain(db, key)
 
-    provision.prepare(store, key, "recovery@invalid.test", initial=True, restore=restore)
-    name, _ = cluster.credentials(*store.location(key))
-    with cluster.owner() as db:
-        # Even if somebody copies the connection file away from FREEZE, its
-        # ordinary application role cannot log in to the recovered database.
-        db.execute(sql.SQL("ALTER ROLE {} NOLOGIN").format(sql.Identifier(name)))
+    provision.prepare(
+        store, key, "recovery@invalid.test", initial=True, restore=restore, quarantine=reservation
+    )
     return sum(t["rows"] for t in meta["tables"].values())
 
 
@@ -81,31 +84,42 @@ def restore(vault, snapshot_id, escrow, spool, target, *, tenant=None):
     target = Path(target)
     check(target.is_absolute() and target == target.resolve() and not os.path.lexists(target))
     directory(target.parent)
-    empty_cluster()
-    with archive.download(vault, snapshot_id, escrow, spool, tenant=tenant) as (
-        folder,
-        key,
-        index,
-        plan,
+    check(Path(cluster.LOCAL["host"]).is_absolute())
+    vault.separate(target)
+    with cluster.owner() as probe:
+        inventory(probe, set())
+    with (
+        archive.download(vault, snapshot_id, escrow, spool, tenant=tenant) as (
+            folder,
+            key,
+            index,
+            plan,
+        ),
+        cluster.owner() as reservation,
     ):
+        check(reservation.execute("SELECT pg_try_advisory_lock(261725)").fetchone()[0])
+        inventory(reservation, set())
         target.mkdir(mode=0o700)
         write(target / "FREEZE", b"restore\n")
         write(target / "QUARANTINE", b"reconciliation required\n")
-        write(target / "key", key)
         (target / "companies").mkdir(mode=0o700)
-        store = Storage(target)
+        store = Storage(target, quarantine_key=key)
         check(index["instance"] == store.instance)
         rows = 0
         with provision.operator(store.root):
-            empty_cluster()
             for part, meta in sorted(plan.items(), key=lambda item: item[0] == CONTROL):
-                rows += rebuild(store, part, folder / part / "data", meta)
+                rows += rebuild(store, part, folder / part / "data", meta, reservation)
+        names = {cluster.credentials(*store.location(part))[0] for part in plan}
+        check(len(names) == len(plan))
+        inventory(reservation, names)
         result = dict(
             format=archive.FORMAT,
             instance=store.instance,
             snapshot=snapshot_id,
             partial=tenant is not None,
             schema=archive.schema_id(),
+            repository=archive.repository_id(store, vault, folder),
+            external=vault.external,
             companies=len(plan) - int(CONTROL in plan),
             started=index["started"],
             verified_at=datetime.now(UTC).isoformat(),

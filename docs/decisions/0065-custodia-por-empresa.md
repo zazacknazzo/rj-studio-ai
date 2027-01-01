@@ -55,14 +55,22 @@ e [isolamento das transações](https://www.postgresql.org/docs/17/sql-set-trans
    Usar [restauração e filtros do Restic](https://restic.readthedocs.io/en/stable/050_restore.html).
 3. Exigir destino novo, cluster vazio com acesso apenas por socket local e
    rede de saída bloqueada pelo ambiente. O programa recusa uma base ocupada,
-   gera credenciais locais novas, registra os dois bloqueios em disco, retira
-   a permissão de login dos papéis da aplicação, invalida as sessões e pausa os
-   canais. Nenhuma cópia concede permissão de envio ou migra tráfego.
+   reserva o cluster inteiro até conferir o inventário final e emite papéis
+   sem login e sem senha desde a criação. Registra os dois bloqueios em disco,
+   invalida sessões, ensaios e aprovações e pausa os canais. A chave mestra
+   só entra na memória do processo de recuperação. Manter as pastas de
+   extração e quarentena fora do cofre. Nenhuma cópia concede permissão de
+   envio ou migra tráfego.
 4. O observador exige a cópia externa de até 15 minutos e, separadamente, um
    ensaio integral assinado da mesma custódia e esquema. Adotamos validade de
    sete dias para o ensaio e duração máxima de duas horas. Uma extração
    individual não atesta recuperação integral. Um ensaio local não atesta
-   disponibilidade de armazenamento externo.
+   disponibilidade de armazenamento externo. O formato 2 inclui as migrações
+   do núcleo e da plataforma e valida os gatilhos após importar. A prova
+   assinada contém o tipo de custódia e um identificador derivado do local e
+   da identidade interna do Restic. Trocar só o caminho, mesmo de uma cópia
+   integral do repositório, exige novo ensaio. O painel usa as mesmas regras
+   de saúde que os incidentes.
 5. Manter a origem intocada. O procedimento de recuperação termina em
    quarentena. A retomada de tráfego exige decisão separada e conferência
    da autoridade com o titular. Uma reversão após novas escritas exige

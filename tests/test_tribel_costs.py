@@ -10,7 +10,7 @@ pytest.importorskip("psycopg")
 from tribel_lab import isolated, live_plan, profile, staff, visit, web_fixture  # noqa: F401
 
 from rj_studio_ai.generation import GenerationMetric
-from rj_studio_ai.tribel import costs, observe
+from rj_studio_ai.tribel import archive, costs, observe
 from rj_studio_ai.waha_monthly_budget import MODEL
 
 pytestmark = isolated
@@ -142,10 +142,22 @@ def test_observer_has_no_customer_content_and_never_invents_health(web):
         observe.heartbeat(db, "backup", "ok", witness)
         observe.heartbeat(db, "restore", "ok", witness)
         observe.heartbeat(db, "worker", "ok", {})
+    assert not observe.monitor(web.store)
+    report = web.request("tribel", admin)
+    assert {s["component"] for s in report["health"] if s["health"] == "degraded"} >= {
+        "backup",
+        "restore",
+    }
+    with web.store.control() as db:
+        witness["schema"] = archive.schema_id()
+        observe.heartbeat(db, "backup", "ok", witness)
+        observe.heartbeat(db, "restore", "ok", witness)
     assert observe.monitor(web.store)
     with web.store.control() as db:
         observe.heartbeat(db, "restore", "ok", witness | dict(repository="another"))
     assert not observe.monitor(web.store)
+    report = web.request("tribel", admin)
+    assert any(s["component"] == "restore" and s["health"] == "degraded" for s in report["health"])
     with web.store.control() as db:
         observe.heartbeat(db, "restore", "ok", witness)
         db.execute(

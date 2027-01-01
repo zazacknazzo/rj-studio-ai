@@ -69,7 +69,9 @@ def _schema(db, store, key, kind, email, create):
             raise ValueError("Estrutura de operação divergente. Recuperação necessária.")
 
 
-def prepare(store, key, email=None, *, initial=False, restore=None):
+def prepare(store, key, email=None, *, initial=False, restore=None, quarantine=None):
+    if (restore is None) != (quarantine is None):
+        raise ValueError("A restauração exige reserva do cluster.")
     folder, kind = store.location(key)
     if initial:
         folder.mkdir(mode=0o700, exist_ok=True)
@@ -122,6 +124,7 @@ def prepare(store, key, email=None, *, initial=False, restore=None):
         initialize,
         permissions=restrict,
         create=create,
+        quarantine=quarantine,
     )
     if create:
         with os.fdopen(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as f:

@@ -3,6 +3,7 @@
 import os
 import re
 import secrets
+from contextlib import nullcontext
 from pathlib import Path
 
 import psycopg
@@ -56,13 +57,31 @@ def dsn_for(folder, key):
     return make_conninfo(**LOCAL, dbname=name, user=name, password=password)
 
 
-def provision_db(folder, key, migrate, *, permissions=None, create=True):
+def provision_db(folder, key, migrate, *, permissions=None, create=True, quarantine=None):
     name, password = credentials(folder, key, create=create)
     role = sql.Identifier(name)
-    with owner() as db:
-        db.execute("SET lock_timeout='5s'")
-        db.execute("SELECT pg_advisory_lock(261725)")
-        if not db.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (name,)).fetchone():
+    with owner() if quarantine is None else nullcontext(quarantine) as db:
+        if quarantine is None:
+            db.execute("SET lock_timeout='5s'")
+            db.execute("SELECT pg_advisory_lock(261725)")
+        elif (
+            not create
+            or not db.execute("""SELECT 1 FROM pg_locks
+             WHERE pid=pg_backend_pid() AND locktype='advisory' AND classid=0
+               AND objid=261725 AND objsubid=1 AND granted AND mode='ExclusiveLock'
+               AND current_database()='postgres' AND inet_server_addr() IS NULL
+               AND current_setting('listen_addresses')=''""").fetchone()
+        ):
+            raise ValueError("Quarentena sem reserva exclusiva.")
+        exists = db.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (name,)).fetchone()
+        if quarantine is not None:
+            if (
+                exists
+                or db.execute("SELECT 1 FROM pg_database WHERE datname=%s", (name,)).fetchone()
+            ):
+                raise ValueError("Conflito na quarentena.")
+            db.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(role))
+        elif not exists:
             if not create:
                 raise ValueError("Papel ausente. Recuperação necessária.")
             db.execute(

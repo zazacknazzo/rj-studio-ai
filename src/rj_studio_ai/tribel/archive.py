@@ -12,13 +12,15 @@ from tempfile import TemporaryDirectory
 from nacl.secret import Aead
 from psycopg.types.json import Jsonb
 
+from rj_studio_ai.livia_pg import driver
+
 from . import archive_data as content
 from . import observe, provision
 from .archive_data import check, regular, write
 from .storage import CONTROL, directory, private, stamp
 from .vault import reference
 
-FORMAT = 1
+FORMAT = 2
 
 
 def canonical(data):
@@ -82,6 +84,7 @@ def snapshot(store, folder):
         check(start <= end)
         data = dict(
             format=FORMAT,
+            schema=schema_id(),
             instance=instance,
             started=start.isoformat(),
             finished=end.isoformat(),
@@ -92,15 +95,15 @@ def snapshot(store, folder):
 
 
 def backup(store, vault, spool):
-    directory(spool)
-    check(not spool.is_relative_to(store.root) and spool.is_absolute() and spool.resolve() == spool)
-    if not vault.external:
-        check(not spool.is_relative_to(Path(vault.repository)))
     try:
+        directory(spool)
+        check(not spool.is_relative_to(store.root))
+        vault.separate(spool, store.root)
         with TemporaryDirectory(dir=spool) as staging:
             folder = Path(staging)
             index = snapshot(store, folder)
             stats = vault.save(folder, tag(store.instance))
+            repository = repository_id(store, vault, folder)
         started = datetime.fromisoformat(index["started"])
         seconds = (datetime.now(UTC) - started).total_seconds()
         check(seconds >= 0)
@@ -111,7 +114,7 @@ def backup(store, vault, spool):
             started=index["started"],
             external=vault.external,
             schema=schema_id(),
-            repository=repository_id(store, vault),
+            repository=repository,
         )
         with store.control() as db:
             # Never report a local-only copy as external protection. Base age on
@@ -131,6 +134,7 @@ def backup(store, vault, spool):
         return summary
     except Exception:
         with store.control() as db:
+            db.execute("UPDATE heartbeat SET health='degraded' WHERE component='backup'")
             observe.signal(db, "backup.failed")
         raise
 
@@ -138,7 +142,7 @@ def backup(store, vault, spool):
 def inspect(folder, key, tenant=None):
     directory(folder)
     index = verify(key, "archive", folder / "index.json")
-    check(index["format"] == FORMAT)
+    check(index["format"] == FORMAT and index["schema"] == schema_id())
     check(index["instance"] == hmac.digest(key, b"instance\0v7", "sha256").hex())
     check(
         datetime.fromisoformat(index["started"])
@@ -171,7 +175,7 @@ def inspect(folder, key, tenant=None):
 @contextmanager
 def download(vault, snapshot_id, escrow, spool, *, tenant=None):
     directory(spool)
-    check(spool.is_absolute() and spool.resolve() == spool)
+    vault.separate(spool, escrow)
     key, instance = custody(escrow)
     reference(snapshot_id)
     with TemporaryDirectory(dir=spool) as staging:
@@ -183,15 +187,17 @@ def download(vault, snapshot_id, escrow, spool, *, tenant=None):
 def record_drill(store, vault, receipt, spool):
     """Import a signed result, never treat a single extracted tenant as a full drill."""
     directory(spool)
+    vault.separate(spool, store.root, receipt)
     material, instance = custody(store.root / "key")
     data = verify(material, "restore", receipt)
     check(data["instance"] == instance == store.instance and data["quarantined"] is True)
     check(data["format"] == FORMAT and data["partial"] is False)
-    check(data["schema"] == schema_id())
+    check(data["schema"] == schema_id() and data["external"] is vault.external)
     verified = datetime.fromisoformat(data["verified_at"])
     start = datetime.fromisoformat(data["started"])
     check(start <= verified <= datetime.now(UTC) and 0 <= data["seconds"] <= 7200)
     with TemporaryDirectory(dir=spool) as temp:
+        check(data["repository"] == repository_id(store, vault, Path(temp)))
         vault.resolve(tag(instance), data["snapshot"], Path(temp))
     external = vault.external
     measured = dict(
@@ -199,7 +205,7 @@ def record_drill(store, vault, receipt, spool):
         companies=data["companies"],
         seconds=data["seconds"],
         external=external,
-        repository=repository_id(store, vault),
+        repository=data["repository"],
         schema=data["schema"],
     )
     with store.control() as db:
@@ -214,8 +220,10 @@ def record_drill(store, vault, receipt, spool):
 
 
 def schema_id():
-    return hashlib.sha256(canonical([stamp(CONTROL), stamp("company")])).hexdigest()
+    core = [r[:2] for r in driver.revisions()]
+    return hashlib.sha256(canonical([stamp(CONTROL), stamp("company"), core])).hexdigest()
 
 
-def repository_id(store, vault):
-    return store.digest("repository", vault.repository)
+def repository_id(store, vault, cwd):
+    data = json.loads(vault._run("cat", "config", cwd=cwd, timeout=120))
+    return store.digest("repository", vault.repository + "\0" + reference(data["id"]))

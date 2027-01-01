@@ -67,13 +67,16 @@ def stamp(kind):
 
 
 class Storage:
-    def __init__(self, root: Path, slots: int = 12):
+    def __init__(self, root: Path, slots: int = 12, *, quarantine_key=None):
         if not 1 <= slots <= 32 or not root.is_absolute():
             raise ValueError("Confira a capacidade e a pasta da plataforma.")
         directory(root)
         directory(root / "companies")
         self.root = root
-        self._key = private(root / "key")
+        self._isolated = quarantine_key is not None
+        if self._isolated and private(root / "QUARANTINE") != b"reconciliation required\n":
+            refuse()
+        self._key = quarantine_key if self._isolated else private(root / "key")
         if len(self._key) != Aead.KEY_SIZE:
             refuse()
         self.instance = self.digest("instance", "v7")
@@ -100,7 +103,9 @@ class Storage:
         return self.root / "companies" / key, "company"
 
     def available(self):
-        return all(not os.path.lexists(self.root / marker) for marker in ("FREEZE", "QUARANTINE"))
+        return not self._isolated and all(
+            not os.path.lexists(self.root / marker) for marker in ("FREEZE", "QUARANTINE")
+        )
 
     def marker(self, key):
         path, kind = self.location(key)

@@ -112,6 +112,13 @@ def test_local_capture_and_bounded_restore(lab):
             archive.inspect(folder, key, s.a)
     assert not list(s.spool.iterdir())
     assert not s.line.sent
+    with pytest.raises(ValueError), archive.download(s.vault, result["snapshot"], s.escrow, s.repo):
+        pytest.fail("É proibido extrair no próprio repositório")
+    from rj_studio_ai.tribel import quarantine
+
+    with pytest.raises(ValueError):
+        quarantine.restore(s.vault, result["snapshot"], s.escrow, s.spool, s.repo / "restore")
+    assert not (s.repo / "restore").exists()
 
 
 @pytest.mark.parametrize("one", [True, False])
@@ -158,7 +165,8 @@ def test_restore_in_quarantine_proves_contents_and_inhibits_replay(lab, one):
     assert proof["companies"] == (1 if one else 2)
     assert archive.verify(s.escrow.read_bytes(), "restore", target / "proof.json") == proof
     assert not list(s.spool.iterdir())
-    store = Storage(target)
+    assert not (target / "key").exists()
+    store = Storage(target, quarantine_key=s.escrow.read_bytes())
     assert not store.available()
     assert (target / "FREEZE").is_file() and (target / "QUARANTINE").is_file()
     (target / "FREEZE").unlink()
@@ -197,6 +205,11 @@ def test_restore_in_quarantine_proves_contents_and_inhibits_replay(lab, one):
         with pytest.raises(ValueError):
             archive.record_drill(s.store, s.vault, target / "proof.json", s.spool)
     else:
+        # Same snapshot and config ID, but an entirely different custody location.
+        replica = shutil.copytree(s.repo, s.tmp_path / "replica")
+        other = Vault(repository=str(replica), password_file=str(s.phrase))
+        with pytest.raises(ValueError):
+            archive.record_drill(s.store, other, target / "proof.json", s.spool)
         record = archive.record_drill(s.store, s.vault, target / "proof.json", s.spool)
         assert record["companies"] == 2 and not record["external"]
         with s.store.control() as db:
@@ -219,6 +232,18 @@ def test_fail_closed_if_missing_company_or_wrong_custody(lab):
     from rj_studio_ai.tribel import observe
 
     s = lab
+    with s.store.control() as db:
+        observe.heartbeat(db, "backup", "ok", {})
+    with pytest.raises(FileNotFoundError):
+        archive.backup(s.store, s.vault, s.tmp_path / "missing")
+    with s.store.control() as db:
+        assert (
+            db.execute("SELECT health FROM heartbeat WHERE component='backup'").fetchone()["health"]
+            == "degraded"
+        )
+        assert db.execute(
+            "SELECT 1 FROM incidents WHERE code='backup.failed' AND resolved_at IS NULL"
+        ).fetchone()
     folder = s.store.location(s.a)[0]
     folder.rename(folder.parent / "offline")
     with pytest.raises(ValueError):
@@ -253,4 +278,170 @@ def test_fail_closed_if_missing_company_or_wrong_custody(lab):
     ):
         pytest.fail("Invalid tenant path")
     assert not list(s.spool.iterdir())
+    assert not s.line.sent
+
+
+def destination(s):
+    snap = archive.backup(s.store, s.vault, s.spool)["snapshot"]
+    dest = s.tmp_path / "destruction-test"
+    fresh(dest)
+    s.cold(dest)
+    return snap
+
+
+def test_failure_before_marker_has_no_login_or_proof(lab, monkeypatch):
+    from rj_studio_ai.tribel import quarantine
+    from rj_studio_ai.tribel.storage import Storage
+
+    s = lab
+    snap = destination(s)
+    target = s.tmp_path / "partial"
+
+    def cut(store, key):
+        assert key == s.a
+        raise InterruptedError
+
+    monkeypatch.setattr(Storage, "marker", cut)
+    with pytest.raises(InterruptedError):
+        quarantine.restore(s.vault, snap, s.escrow, s.spool, target, tenant=s.a)
+    name, _ = cluster.credentials(target / "companies" / s.a, "company")
+    with cluster.owner(name) as db:
+        assert db.execute(
+            "SELECT rolcanlogin,rolpassword IS NULL FROM pg_authid WHERE rolname=%s", (name,)
+        ).fetchone() == (False, True)
+        assert db.execute(
+            "SELECT count(*) FROM agenda_records WHERE kind='customers'"
+        ).fetchone() == (2,)
+    assert not (target / "proof.json").exists() and not (target / "key").exists()
+
+
+def test_one_restore_exclusively_owns_an_entire_cluster(lab, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import contextmanager
+    from threading import Barrier
+
+    from rj_studio_ai.tribel import quarantine
+
+    s = lab
+    snap = destination(s)
+    original = archive.download
+    barrier = Barrier(2)
+
+    @contextmanager
+    def simultaneous(*args, **kwargs):
+        with original(*args, **kwargs) as download:
+            barrier.wait(30)
+            yield download
+
+    monkeypatch.setattr(archive, "download", simultaneous)
+
+    def attempt(i):
+        target = s.tmp_path / f"isolated{i}"
+        try:
+            quarantine.restore(s.vault, snap, s.escrow, s.spool, target)
+        except ValueError:
+            assert not target.exists()
+            return False
+        return (target / "proof.json").is_file()
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sum(pool.map(attempt, (0, 1))) == 1
+    with cluster.owner() as db:
+        assert db.execute(
+            "SELECT count(*) FROM pg_database WHERE NOT datistemplate AND datname<>'postgres'"
+        ).fetchone() == (3,)
+    assert not list(s.spool.iterdir())
+
+
+@pytest.mark.parametrize("failure", ["core", "trigger"])
+def test_import_requires_the_core_revision_and_active_identity_guards(lab, monkeypatch, failure):
+    from rj_studio_ai.tribel import quarantine
+
+    s = lab
+    snap = destination(s)
+    original = archive_data.load
+
+    def mismatch(cur, *args):
+        original(cur, *args)
+        if failure == "core":
+            cur.execute("UPDATE livia_schema SET digest=repeat('a',64)")
+        else:
+            cur.execute("ALTER TABLE crm_contacts DISABLE TRIGGER tribel_contact_revision")
+
+    monkeypatch.setattr(archive_data, "load", mismatch)
+    target = s.tmp_path / "incompatible"
+    with pytest.raises(ValueError):
+        quarantine.restore(s.vault, snap, s.escrow, s.spool, target, tenant=s.a)
+    assert not (target / "proof.json").exists() and not (target / "key").exists()
+
+
+def test_jobs_attempts_and_unapproved_rehearsals_cannot_restart(lab):
+    from rj_studio_ai.tribel import quarantine
+
+    s = lab
+    cfg = s.web.request("business", s.token)
+    rehearsal = s.web.request(
+        "simulation",
+        s.token,
+        dict(revision=cfg["revision"], operation=uuid4().hex, scenario="standard"),
+    )
+    assert rehearsal["canReview"]
+    for i in (2, 3):
+        s.line.emit(s.a, peer=f"+1555000300{i}")
+    with s.store.company(s.a, write=True) as db:
+        entries = db.execute(
+            "SELECT id,thread,channel FROM whatsapp_entries ORDER BY id"
+        ).fetchall()
+        for (entry, tid, channel), state in zip(
+            entries, ("working", "prepared", "submitting"), strict=True
+        ):
+            db.execute(
+                """INSERT INTO whatsapp_jobs(id,thread,revision,channel,epoch,leader,state,token)
+                         VALUES (%s,%s,1,%s,'old',%s,%s,'fixture')""",
+                (state, tid, channel, entry, state),
+            )
+            db.execute(
+                "UPDATE whatsapp_entries SET job=%s,state='working' WHERE id=%s", (state, entry)
+            )
+            if state != "working":
+                row = db.execute(
+                    """INSERT INTO whatsapp_entries(thread,channel,actor,identity,happened_at,
+                        body,state,job) VALUES (%s,%s,'assistant',%s,now(),'Olá',%s,%s)
+                        RETURNING id""",
+                    (tid, channel, uuid4().hex, state, state),
+                ).fetchone()[0]
+                db.execute("UPDATE whatsapp_jobs SET prepared=%s WHERE id=%s", (row, state))
+            if state in {"working", "submitting"}:
+                kind = "send" if state == "submitting" else "model"
+                db.execute(
+                    """INSERT INTO whatsapp_attempts(id,job,kind,phase,wire,
+                        participant,amount,period)
+                         VALUES (%s,%s,%s,'fixture','evidence','peer',0,'2000-01')""",
+                    (uuid4().hex, state, kind),
+                )
+    snap = destination(s)
+    target = s.tmp_path / "jobs"
+    quarantine.restore(s.vault, snap, s.escrow, s.spool, target, tenant=s.a)
+    name, _ = cluster.credentials(target / "companies" / s.a, "company")
+    with cluster.owner(name) as db:
+        assert dict(db.execute("SELECT id,state FROM whatsapp_jobs").fetchall()) == {
+            "working": "cancelled",
+            "prepared": "cancelled",
+            "submitting": "unknown",
+        }
+        assert db.execute(
+            "SELECT count(*) FROM whatsapp_attempts WHERE settled_at IS NULL"
+        ).fetchone() == (2,)
+        assert db.execute(
+            "SELECT DISTINCT state FROM whatsapp_entries ORDER BY state"
+        ).fetchall() == [("held",), ("unknown",)]
+        assert db.execute(
+            "SELECT count(*) FROM whatsapp_reviews WHERE closed_at IS NULL"
+        ).fetchone() == (3,)
+        assert db.execute(
+            """SELECT c.revision>r.revision,c.simulation_revision,
+                    c.simulation_policy,c.reviewed_by,c.reviewed_at
+                 FROM company_settings c,rehearsals r WHERE r.id=%s""",
+            (rehearsal["id"],),
+        ).fetchone() == (True, None, None, None, None)
     assert not s.line.sent

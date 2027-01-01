@@ -123,12 +123,30 @@ def heartbeat(db, component, state, metrics):
 
 
 def snapshot(db):
-    return db.execute("""SELECT component,observed_at,metrics,
+    from .archive import schema_id
+
+    rows = db.execute("""SELECT component,observed_at,metrics,
         CASE WHEN observed_at<now()-CASE WHEN component='backup' THEN interval '15 min'
              WHEN component='worker' THEN interval '60 s'
              WHEN component='restore' THEN interval '7 days'
              ELSE interval '5 min' END THEN 'stale' ELSE health END AS health
         FROM heartbeat ORDER BY component""").fetchall()
+    status = {s["component"]: s for s in rows}
+    current = schema_id()
+    location = status.get("backup", {}).get("metrics", {}).get("repository")
+    for component in ("backup", "restore"):
+        row = status.get(component)
+        if not row or row["health"] != "ok":
+            continue
+        proof = row["metrics"]
+        if (
+            not location
+            or proof.get("repository") != location
+            or proof.get("external") is not True
+            or proof.get("schema") != current
+        ):
+            row["health"] = "degraded"
+    return rows
 
 
 def monitor(store):
@@ -201,24 +219,15 @@ def monitor(store):
         signals = {s["component"]: s for s in snapshot(db)}
         backup = signals.get("backup", {})
         restored = signals.get("restore", {})
-        meta = backup.get("metrics", {})
-        proof = restored.get("metrics", {})
         signal(
             db,
             "backup.unproven",
-            issue=backup.get("health") != "ok" or meta.get("external") is not True,
+            issue=backup.get("health") != "ok",
         )
         signal(
             db,
             "restore.unproven",
-            issue=(
-                restored.get("health") != "ok"
-                or proof.get("external") is not True
-                or not proof.get("repository")
-                or proof["repository"] != meta.get("repository")
-                or not proof.get("schema")
-                or proof["schema"] != meta.get("schema")
-            ),
+            issue=restored.get("health") != "ok",
         )
         signal(
             db,
