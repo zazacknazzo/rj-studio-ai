@@ -138,12 +138,12 @@ def due(book, item, now):
     if not previous:
         return severity > 0
     elapsed = now - previous.at
+    if severity > before or set(item.critical) - set(previous.critical):
+        return True
     if book.uncertain:
         return elapsed >= COOLDOWN
     if not severity:
         return before > 0
-    if severity > before or set(item.critical) - set(previous.critical):
-        return True
     if (previous.critical, previous.warning) != (item.critical, item.warning):
         return elapsed >= 300
     return elapsed >= (21600 if severity >= 2 else DAY)

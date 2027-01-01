@@ -58,23 +58,30 @@ def restrict(db, role, kind):
 
 
 def databases(owner, names):
-    """In the otherwise empty receiver only one application role can connect to each DB."""
+    """Only the cluster owner and the matching application role may enter each protected DB."""
     check(
         not owner.execute(
             """SELECT 1 FROM pg_roles r CROSS JOIN pg_database d
-             WHERE r.rolname=ANY(%s) AND d.datname=ANY(%s)
+             WHERE r.rolname<>'postgres' AND d.datname=ANY(%s)
              AND (has_database_privilege(r.oid,d.oid,'CONNECT')
                    IS DISTINCT FROM (r.rolname=d.datname)
                  OR has_database_privilege(r.oid,d.oid,'TEMP,CREATE,CONNECT WITH GRANT OPTION')
                  OR d.datdba<>'postgres'::regrole)
              LIMIT 1""",
-            (sorted(names), sorted(names)),
+            (sorted(names),),
         ).fetchone()
     )
 
 
 def verify(db, kind):
     """Check actual privileges, including inherited, public and column-level grants."""
+    # Reject dormant grants as well. A future CONNECT must not revive them.
+    check(
+        not db.execute("""SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+        WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p','v','f','m','S')
+        AND a.grantee NOT IN ('postgres'::regrole,current_database()::regrole)
+        LIMIT 1""").fetchone()
+    )
     immutable = sorted(READ_ONLY[kind] | IMMUTABLE)
     append = sorted(APPEND_ONLY[kind] | {"publications"})
     check(

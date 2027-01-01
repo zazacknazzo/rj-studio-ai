@@ -953,3 +953,25 @@ A execução integrada local segue em curso. Próximo comando de validação
 do pacote isolado `bash infra/tribel/release HEAD DIRETORIO_NOVO` no Linux
 após implementação. Pendentes distribuição, conferência de carga e novo
 parecer. Sem ativação de serviços no piloto.
+
+## CP26c · Repetir a recuperação e separar instalações na supervisão
+
+- Revisão independente 13 de `f44fc61`. Conferir uma instalação e um
+  serviço por desafio local assinado, com um observador por instalação.
+  Um segundo destino de sinais não autoriza execução concorrente.
+- Proteger a própria pasta de uma instalação alheia e o preparo de cópias
+  locais. Conferir privilégios inclusive de papéis externos na manutenção.
+  Repetir a confirmação final sem abrir uma manutenção posterior.
+- Reconciliar o incidente de validade mesmo após a remoção do número.
+  Priorizar um incidente crítico novo após um envio incerto, preservando
+  as cotas e a reserva prévia.
+- 233 provas integradas anteriores passaram no Mac. Após a revisão, passaram
+  46 de operação, manutenção e avisos, 16 de canal e 15 de restauração.
+  A primeira tentativa falhou ao interpretar a pasta vizinha `quarantine`
+  como uma marca no volume que não diferencia maiúsculas. Conferir também
+  a estrutura da pasta resolveu os dois casos. A repetição integral levou
+  170 s, com agrupamentos descartáveis e cofre local. Nenhum envio externo.
+- Próximo passo em Linux descartável, preparar `bash infra/tribel/release
+  HEAD "$RUNNER_TEMP/tribel"` e ensaiar operação e recuperação pelas imagens.
+  Guardar a edição anterior para testar mudança de estrutura entre pacotes.
+  Não há autorização para alterar o piloto ou iniciar o cofre externo.

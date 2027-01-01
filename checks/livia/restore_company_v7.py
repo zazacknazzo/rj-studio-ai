@@ -902,6 +902,15 @@ def test_rollback_requires_the_exact_cold_copy_a_single_destination_and_a_retire
             invoke(*open_args)
     assert not (target / "FREEZE").exists() and not receiver.available()
     assert isolated_cli(*open_args) == dict(frozen=False, companies=2, traffic=False)
+    returned = target / "returned.json"
+    issued = returned.stat().st_ino
+    assert isolated_cli(*open_args) == dict(frozen=False, companies=2, traffic=False)
+    assert returned.stat().st_ino == issued and receiver.available()
+    archive_data.durable(target / "FREEZE", b"maintenance\n")
+    with pytest.raises(ValueError):
+        invoke(*open_args)
+    assert not receiver.available()
+    (target / "FREEZE").unlink()
     assert receiver.available()
     with pytest.raises(ValueError):
         invoke(*admit, receipt)

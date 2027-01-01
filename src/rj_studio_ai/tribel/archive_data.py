@@ -17,20 +17,34 @@ def check(ok):
         raise ValueError("Cópia incompatível ou incompleta. Mantenha a quarentena.")
 
 
-def outside(path, *protected):
+def outside(path, *protected, receiver=False):
     """Refuse staging or private output inside a live home even if --root was omitted."""
     check(path.is_absolute() and path == path.resolve())
     for base in protected:
         other = base.resolve()
         check(not path.is_relative_to(other) and not other.is_relative_to(path))
-    for parent in path.parents:
+    # A returning receiver already contains its own markers. Its caller verifies
+    # its signed receipt, the PG cluster and the complete receiver inventory.
+    for parent in path.parents if receiver else (path, *path.parents):
         check(
             not any(
                 os.path.lexists(parent / name)
-                for name in (".git", "db-control", "db-company", "provision.lock", "initialized")
+                for name in (
+                    ".git",
+                    "db-control",
+                    "db-company",
+                    "provision.lock",
+                    "initialized",
+                )
             )
         )
         check(not all(os.path.lexists(parent / name) for name in ("access", "profile", "channels")))
+        check(
+            not (
+                (parent / "companies").is_dir()
+                and any(os.path.lexists(parent / name) for name in ("QUARANTINE", "FREEZE", "key"))
+            )
+        )
 
 
 def idle(db, *, wait=False, inspector=None):

@@ -12,9 +12,9 @@ ZONE = ZoneInfo("America/Sao_Paulo")
 WINDOW = 30
 
 
-def sample(folder, role):
+def sample(store, folder, role):
     try:
-        return runtime.probe(folder, role) == {"ready": True}
+        return runtime.probe(store, folder, role) == {"ready": True}
     except Exception:
         # The socket may be absent, stale, refused, or have failed the database check.
         return False
@@ -104,8 +104,8 @@ def service_status(db, store, now, receiver):
 
 
 def cycle(store, web_sockets, hook_sockets, receiver):
-    web = sample(web_sockets, "web")
-    hooks = sample(hook_sockets, "hooks")
+    web = sample(store, web_sockets, "web")
+    hooks = sample(store, hook_sockets, "hooks")
     with store.control() as db:
         now = int(time.time())
         readings(db, now, web, hooks)
@@ -119,7 +119,8 @@ def run(store, stop, *, feed, web_sockets, hook_sockets, receiver=None, once=Fal
     outside(feed, store.root, web_sockets, hook_sockets)
     if receiver is not None:
         outside(receiver, store.root, feed, web_sockets, hook_sockets)
-    with runtime.single(feed), store.reuse():
+    # Two different feed directories must not allow two observers for the same installation.
+    with runtime.single(store.root), runtime.single(feed), store.reuse():
         while not stop.is_set():
             start = time.monotonic()
             try:

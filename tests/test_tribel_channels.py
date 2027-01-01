@@ -394,3 +394,25 @@ def test_verified_reconnection_keeps_the_conversation_and_its_history(line):
     card = call("inbox/" + other, user)
     assert card["customer"] != before["customer"] and len(card["messages"]) == 1
     assert not line.sent
+
+
+def test_retired_line_reconciles_the_expiration_incident_on_the_next_reading(line):
+    from tribel_lab import operating, switch
+
+    from rj_studio_ai.tribel import observe
+
+    with operating(line) as (key, owner, *_):
+
+        def read():
+            observe.monitor(line.store)
+            with line.store.control() as db:
+                return db.execute(
+                    """SELECT level,resolved_at IS NULL AS opened FROM incidents
+                    WHERE tenant=%s AND code='channel.expiry'""",
+                    (key,),
+                ).fetchall()
+
+        assert read() == [dict(level="warning", opened=True)]
+        switch(line, owner, "pause")
+        switch(line, owner, "disconnect")
+        assert read() == [dict(level="warning", opened=False)]

@@ -12,6 +12,12 @@ exigiria outra instalação, conectividade e aprovação dos custos.
 
 ### Medição
 
+- Reservar o diretório da instalação e o dos sinais com trava exclusiva.
+  Cada consulta local precisa de prova nova vinculada à chave da instalação,
+  à função e a um desafio aleatório. A identificação e a chave não passam
+  pela sonda. Um socket de outra instalação ou da outra função conta como
+  falha. A prova identifica o serviço configurado por um operador de
+  confiança. Processos com a chave do servidor compartilham essa confiança.
 - Consultar os dois sockets com o mesmo caminho local de prontidão. Medir
   no máximo uma observação por minuto para cada serviço. Se a leitura falha
   e se recupera no mesmo minuto, conservar a falha. Um minuto sem leitura
@@ -81,8 +87,9 @@ incerto. Não há promessa de entrega exatamente uma vez.
 3. Registrar a tentativa em arquivo privado antes de chamar o transporte.
    Guardar o resultado local e a última aceitação. Uma interrupção entre
    envio e registro mantém a tentativa sob dúvida. Aguardar 15 minutos
-   antes de reavaliar um aviso incerto. Não reenviar automaticamente o
-   teste do responsável. Uma falha prolongada pode atrasar outros avisos.
+   para repetir um aviso incerto do mesmo grupo. Uma nova categoria crítica
+   ou agravamento continua elegível no próximo intervalo. Não reenviar
+   automaticamente o teste do responsável.
 4. Por padrão, até 12 tentativas em 24 horas corridas. Duas posições finais
    ficam reservadas a casos críticos. Intervalo mínimo de um minuto. Uma
    gravidade maior ou um novo grupo crítico podem usar a próxima posição.

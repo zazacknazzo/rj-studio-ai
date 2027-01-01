@@ -247,6 +247,7 @@ def inspect(folder, key, tenant=None):
 @contextmanager
 def download(vault, snapshot_id, escrow, spool, *, tenant=None):
     directory(spool)
+    content.outside(spool, escrow)
     vault.separate(spool, escrow)
     key, instance = custody(escrow)
     reference(snapshot_id)
@@ -259,6 +260,7 @@ def download(vault, snapshot_id, escrow, spool, *, tenant=None):
 def record_drill(store, vault, receipt, spool):
     """Import a signed result, never treat a single extracted tenant as a full drill."""
     directory(spool)
+    content.outside(spool, store.root, receipt)
     vault.separate(spool, store.root, receipt)
     material, instance = custody(store.root / "key")
     data = verify(material, "restore", receipt)

@@ -1,9 +1,12 @@
 """Linux services for a single V7 installation. Only a private socket faces the proxy."""
 
 import fcntl
+import hmac
 import ipaddress
 import logging
 import os
+import re
+import secrets
 import signal
 import socket
 import stat
@@ -25,6 +28,8 @@ from .settings import Settings
 from .storage import directory, private
 
 CLIENT = b"x-tribel-client"
+CHALLENGE = "x-tribel-challenge"
+ANSWER = "x-tribel-proof"
 PROBE_HOST = "health.tribel.invalid"
 PROBE_PATH = "/_internal/ready"
 SLOTS = {"web": 8, "hooks": 6, "worker": 12}
@@ -57,7 +62,9 @@ def check_database(store):
 class FromSocket:
     """Use only the address replaced by the *private* proxy, never a browser's XFF."""
 
-    def __init__(self, store, app):
+    def __init__(self, store, app, role):
+        check(role in ("web", "hooks"))
+        self.role = role
         self.store = store
         self.app = app
 
@@ -66,10 +73,10 @@ class FromSocket:
             return await self.app(scope, receive, send)
         request = Request(scope)
 
-        def reply(status):
-            return Response(status_code=status, headers={"Cache-Control": "no-store"})(
-                scope, receive, send
-            )
+        def reply(status, extra=None):
+            return Response(
+                status_code=status, headers={"Cache-Control": "no-store", **(extra or {})}
+            )(scope, receive, send)
 
         try:
             (peer,) = request.headers.getlist(CLIENT.decode())
@@ -86,11 +93,15 @@ class FromSocket:
                 or peer != "127.0.0.1"
             ):
                 return await reply(403)
+            nonce = request.headers.getlist(CHALLENGE)
+            if len(nonce) != 1 or not re.fullmatch(r"[a-f0-9]{64}", nonce[0]):
+                return await reply(403)
             try:
                 await run_in_threadpool(check_database, self.store)
             except Exception:
                 return await reply(503)
-            return await reply(204)
+            signature = self.store.digest("edge-probe:" + self.role, nonce[0])
+            return await reply(204, {ANSWER: signature})
         keep = [
             (key, val)
             for key, val in scope["headers"]
@@ -146,16 +157,25 @@ def listen(folder, role):
                     path.unlink()
 
 
-def probe(folder, role):
+def probe(store, folder, role):
+    """Require a fresh response from this installation and this particular service."""
+    store.verify("control")
+    nonce = secrets.token_hex(32)
     path = point(folder, role)
     check(not mine(path).st_mode & 0o077)
     with httpx.Client(
         transport=httpx.HTTPTransport(uds=str(path)), trust_env=False, timeout=5
     ) as client:
         response = client.get(
-            "http://" + PROBE_HOST + PROBE_PATH, headers={CLIENT.decode(): "127.0.0.1"}
+            "http://" + PROBE_HOST + PROBE_PATH,
+            headers={CLIENT.decode(): "127.0.0.1", CHALLENGE: nonce},
         )
         check(response.status_code == 204)
+        check(
+            hmac.compare_digest(
+                response.headers.get(ANSWER, ""), store.digest("edge-probe:" + role, nonce)
+            )
+        )
     return {"ready": True}
 
 
@@ -170,7 +190,7 @@ def serve(store, role, config, folder):
     with listen(folder, role) as sock, store.reuse():
         service = uvicorn.Server(
             uvicorn.Config(
-                FromSocket(store, app),
+                FromSocket(store, app, role),
                 proxy_headers=False,
                 server_header=False,
                 access_log=False,

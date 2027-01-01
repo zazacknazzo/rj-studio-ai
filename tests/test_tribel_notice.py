@@ -267,3 +267,24 @@ def test_older_reading_cannot_clear_an_alert_and_initial_grace_never_restarts(bo
     (b.feed / "pulse.json").unlink()
     assert b.go(BASE + 200) == "starting"
     assert b.go(BASE + 280) == "accepted" and "Monitor" in b.sent[-1][1]
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_uncertain_attempt_does_not_mask_a_new_critical_group(box, monkeypatch, missing):
+    b = box
+
+    def offline(*args):
+        raise TimeoutError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(settings.SMTP, "send", offline)
+        b.pulse(BASE, {} if missing else {"custody": 1}, warning={"models": 1})
+        assert b.go(BASE) == "unconfirmed"
+    if missing:
+        (b.feed / "pulse.json").write_bytes(b"invalid")
+    else:
+        b.pulse(BASE + 3, {"calendar": 1})
+    assert b.go(BASE + 3) == "deferred" and not b.sent
+    assert b.go(BASE + 61) == "accepted" and len(b.sent) == 1
+    assert ("Monitor" in b.sent[0][1]) == missing
+    assert b.go(BASE + 122) == "quiet"

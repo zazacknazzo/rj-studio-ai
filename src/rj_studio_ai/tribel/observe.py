@@ -205,10 +205,11 @@ def monitor(store):
             issue=expiry["soon"],
             level="critical" if expiry["expired"] else "warning",
         )
-        for line in db.execute("""SELECT tenant, state='active' AND
-                    expires_at<clock_timestamp()+interval '72 hours' AS soon,
-                    state='active' AND expires_at<=clock_timestamp() AS expired FROM channels
-                    WHERE state<>'retired'""").fetchall():
+        for line in db.execute("""SELECT t.id AS tenant,
+                coalesce(min(c.expires_at) < now()+interval '72 hours',false) AS soon,
+                coalesce(min(c.expires_at) <= now(),false) AS expired
+               FROM tenants t LEFT JOIN channels c ON c.tenant=t.id AND c.state='active'
+               GROUP BY t.id""").fetchall():
             signal(
                 db,
                 "channel.expiry",

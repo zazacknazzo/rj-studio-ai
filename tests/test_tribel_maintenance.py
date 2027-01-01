@@ -382,3 +382,31 @@ def test_permissions_are_checked_again_on_both_sides_of_the_barrier(web):
     with cluster.owner(name) as db:
         db.execute(sql.SQL("REVOKE UPDATE ON whatsapp_accounts FROM {}").format(second))
     assert not cold.thaw(store)["frozen"]
+
+
+def test_cold_inventory_checks_roles_outside_the_local_installation(store, tmp_path):
+    from psycopg import sql
+    from tribel_lab import platform
+
+    from rj_studio_ai.livia_pg import cluster
+
+    protected = cluster.credentials(*store.location("control"))[0]
+    with platform(tmp_path) as other, cluster.owner() as db:
+        role = sql.Identifier(cluster.credentials(*other.location("control"))[0])
+        name = sql.Identifier(protected)
+        db.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(name, role))
+        try:
+            with pytest.raises(ValueError):
+                cold.freeze(store)
+        finally:
+            db.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(name, role))
+        assert store.available() and cold.freeze(store)["frozen"]
+        with cluster.owner(protected) as protected_db:
+            protected_db.execute(sql.SQL("GRANT SELECT ON tenants TO {}").format(role))
+        try:
+            with pytest.raises(ValueError):
+                cold.thaw(store)
+        finally:
+            with cluster.owner(protected) as protected_db:
+                protected_db.execute(sql.SQL("REVOKE SELECT ON tenants FROM {}").format(role))
+        assert not store.available() and not cold.thaw(store)["frozen"]

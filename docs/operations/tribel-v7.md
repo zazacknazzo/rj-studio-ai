@@ -22,7 +22,7 @@ caminho novo e diretório existente do operador.
 | `prepare` | Atende novos cadastros verificados. `--once` processa no máximo um | Proprietário PostgreSQL e escrita local |
 | `web` | Interface, login, cadastro, equipe e operação | `web.json` |
 | `hooks` | Eventos assinados do WhatsApp | `hooks.json` |
-| `probe web` ou `probe hooks` | Confirma acesso ao serviço e ao banco | Diretório do respectivo socket |
+| `probe web` ou `probe hooks` | Confirma a instalação, o serviço e o acesso ao banco | Leitura da raiz da instalação e do respectivo socket |
 | `alerts` | Avisa um único responsável por totais de incidentes | SMTP próprio, leitura de sinais e escrita no diretório de avisos |
 | `observe` | Sondas, estatísticas, incidentes, limpeza de credenciais vencidas e virada das assinaturas | Leitura dos dois sockets e escrita nos sinais |
 | `worker` | Um executor por instalação com oito posições por padrão | `authority.json` e arquivo `model` |
@@ -250,8 +250,11 @@ do provedor. Veja o [critério de retorno](../decisions/0069-retorno-a-frio.md).
    autorização de abertura, usar `return-thaw --receipt RECIBO --escrow CHAVE
    --target DESTINO --socket PASTA --port PORTA` no mesmo agrupamento isolado.
    O comando comum de abertura recusa um retorno em andamento. Se interromper
-   entre os marcadores, repetir `return-thaw` com o mesmo recibo. Após concluir,
-   conferir a marca `returned.json` e manter os serviços parados.
+   entre os marcadores ou perder a resposta final, repetir `return-thaw` com
+   o mesmo recibo no receptor ainda offline. O comando pode reconhecer uma
+   operação concluída, desde que a instalação, a evidência e o conteúdo
+   continuem idênticos. Outra barreira impede a repetição. Conferir a marca
+   `returned.json` e manter os serviços parados.
 7. Conectar somente esse agrupamento à rede privada do novo servidor, conferir
    o par de volumes e abrir o painel sem executor. Confirmar o acesso com nova
    sessão. Renovar cópia e prova de recuperação, conferir efeitos e verificar
@@ -264,6 +267,9 @@ Executar um serviço de coleta por instalação. O comando
 `observe --feed SINAIS --web-sockets WEB --hook-sockets HOOKS` roda em
 intervalos de 30 segundos, sem sobrepor a volta anterior. Os diretórios
 de sockets correspondem aos de `web` e `hooks`. Montá-los para leitura.
+O coletor reserva a instalação mesmo quando o caminho dos sinais é outro.
+Usar pastas exclusivas para o preparo de cópias, sinais e avisos, sempre
+fora das instalações e dos repositórios de código, inclusive os de outras empresas.
 Dar ao coletor escrita somente no diretório de sinais e o acesso usual à
 plataforma. Não montar senha do proprietário, SMTP ou chaves de provedor.
 O teste local `observe --once` executa a volta inteira, inclusive baixa de

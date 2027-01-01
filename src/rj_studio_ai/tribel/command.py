@@ -222,7 +222,8 @@ def execute(args):
     if task in ("fetch", "restore", "return-prepare", "return-admit", "return-thaw"):
         for field in ("target", "exchange", "escrow"):
             if hasattr(args, field):
-                archive_data.outside(getattr(args, field), args.root)
+                receiver = field == "target" and task in ("return-admit", "return-thaw")
+                archive_data.outside(getattr(args, field), args.root, receiver=receiver)
     if task in ("fetch", "restore"):
         return exchange(args)
     if task == "return-prepare":
@@ -243,7 +244,7 @@ def execute(args):
                 args.config, args.feed, args.state, stop, once=args.once, test=args.test
             )
     if task == "probe":
-        return runtime.probe(args.sockets, args.role)
+        return runtime.probe(store_for(args), args.sockets, args.role)
     if task == "init":
         maintenance.initialize(args.root)
         return {"initialized": True, "schema": archive.schema_id()}

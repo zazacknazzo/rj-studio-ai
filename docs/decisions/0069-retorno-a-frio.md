@@ -68,3 +68,10 @@ na criação e na revisão da base. Refazer as verificações na admissão, em s
 repetição e na autorização de abertura pelo socket local. A troca da última
 marca é exclusiva e ainda sob a trava de manutenção. Se houver interrupção
 antes disso, a marca de retorno pendente impede uso do serviço.
+
+A verificação de manutenção inclui papéis de outras instalações no mesmo
+agrupamento e rejeita inclusive permissões de tabela antes de habilitar a
+conexão. Repetir a confirmação final do retorno só é permitido no receptor
+offline, sem outra barreira, depois de conferir o mesmo recibo, privilégios
+e conteúdo. Essa repetição não remove arquivos da manutenção seguinte.
+Guardar a edição de origem porque a prova de retorno depende do seu esquema.

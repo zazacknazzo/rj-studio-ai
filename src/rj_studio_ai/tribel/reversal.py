@@ -258,6 +258,16 @@ def receiving(escrow, target, receipt, socket, port, *, release=False):
     marker = target / "return.json"
     barrier = target / "FREEZE"
     isolated = os.path.lexists(target / "QUARANTINE")
+    completed = target / "returned.json"
+    done = os.path.lexists(completed)
+    if done:
+        check(
+            release
+            and not isolated
+            and not os.path.lexists(marker)
+            and not os.path.lexists(barrier)
+        )
+        marker = completed
     if not isolated:
         check(private(target / "key") == key and os.path.lexists(marker))
     store = Storage(target, quarantine_key=key if isolated else None)
@@ -268,12 +278,12 @@ def receiving(escrow, target, receipt, socket, port, *, release=False):
         cluster.owner() as owner,
     ):
         check(
-            all(
-                not os.path.lexists(target / f)
-                for f in ("retired.json", "upgrade.json", "returned.json", "DRAIN")
-            )
+            all(not os.path.lexists(target / f) for f in ("retired.json", "upgrade.json", "DRAIN"))
         )
         check(isolated == os.path.lexists(target / "QUARANTINE"))
+        check(done == os.path.lexists(completed))
+        if done:
+            check(store.available())
         check(not release or not isolated)
         if os.path.lexists(barrier):
             check(private(barrier) == b"maintenance\n")
@@ -326,9 +336,14 @@ def release(escrow, target, receipt, *, socket, port):
         enabled,
         _,
     ):
-        check(enabled and not store.available())
+        done = os.path.lexists(target / "returned.json")
+        check(enabled and store.available() == done)
         members = maintenance.inventory(store)
         check(len(members) + 1 == len(roles))
+        if done:
+            # A lost acknowledgement must not clear a future maintenance barrier.
+            maintenance.sync(target)
+            return dict(frozen=False, companies=len(members), traffic=False)
         barrier = target / "FREEZE"
         if os.path.lexists(barrier):
             barrier.unlink()

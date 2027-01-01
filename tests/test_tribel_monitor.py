@@ -18,6 +18,7 @@ from tribel_lab import (  # noqa: F401
     isolated,
     live_plan,
     offer,
+    platform,
     platform_fixture,
     subscribe,
     web_fixture,
@@ -198,6 +199,29 @@ def test_fresh_executable_sees_real_sockets_and_reports_disappearance(store, tmp
         with store.control() as db:
             statuses = {r["component"]: r["health"] for r in observe.snapshot(db, store)}
             assert statuses["hooks"] == statuses["web"] == statuses["observer"] == "ok"
+        # Two unrelated installations may have healthy edges on the same host.
+        with platform(tmp_path) as other:
+            second = tmp_path / "other-feed"
+            second.mkdir(mode=0o700)
+            assert (
+                invoke("--root", other.root, "probe", "web", "--sockets", app.sockets, status=1)[
+                    "task"
+                ]
+                == "probe"
+            )
+            observed = invoke(
+                "--root", other.root, "observe", "--once", "--feed", second, *args[-4:]
+            )
+            assert observed["critical"] >= 2
+            with other.control() as db:
+                ticks = db.execute("SELECT web,hooks FROM observed_minutes").fetchall()
+                assert ticks == [{"web": False, "hooks": False}]
+        # Even a socket with the wrong process in the expected path must fail.
+        (app.sockets / "web.sock").rename(app.sockets / "hooks.sock")
+        try:
+            assert not supervisor.sample(store, app.sockets, "hooks")
+        finally:
+            (app.sockets / "hooks.sock").rename(app.sockets / "web.sock")
     assert invoke(*args)["critical"] >= 2
     data = signals.read(feed, signals.Pulse, store.instance, int(time.time()))
     assert data.critical["system"] == 2
@@ -346,3 +370,27 @@ def test_real_starttls_to_reserved_loopback_rejects_bad_certificate_then_deliver
         assert config.installation not in messages[1].get_content()
     finally:
         smtp.stop()
+
+
+def test_observer_is_unique_across_feeds_and_rejects_another_home(store, tmp_path):
+    feed = work(tmp_path)
+    with runtime.single(store.root):
+        assert (
+            invoke("--root", store.root, "observe", "--feed", feed, "--once", status=1)["error"]
+            == "BlockingIOError"
+        )
+        assert not list(feed.iterdir())
+        with store.control() as db:
+            assert not db.execute("SELECT 1 FROM observed_minutes").fetchone()
+    with platform(tmp_path) as other:
+        assert (
+            invoke("--root", store.root, "observe", "--feed", other.root, "--once", status=1)[
+                "error"
+            ]
+            == "ValueError"
+        )
+        assert not (other.root / "pulse.json").exists()
+        from rj_studio_ai.tribel import archive
+
+        with pytest.raises(ValueError):
+            archive.backup(store, None, other.root)

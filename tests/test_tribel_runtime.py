@@ -72,7 +72,7 @@ def test_private_socket_trusts_only_the_canonical_overwrite():
             req.headers.get("forwarded"),
         ]
 
-    with TestClient(runtime.FromSocket(None, target)) as client:
+    with TestClient(runtime.FromSocket(None, target, "web")) as client:
         peer = "X-Tribel-Client"
         for candidate in ("bad", "198.51.100.8,10.0.0.1", "fe80::1%en0"):
             assert client.get("/", headers={peer: candidate}).status_code == 403
@@ -109,14 +109,16 @@ def launched(store, role, config):
                     if server.poll() is not None:
                         pytest.fail("Serviço interrompido na inicialização")
                     try:
-                        if runtime.probe(folder, role) == {"ready": True}:
+                        if runtime.probe(store, folder, role) == {"ready": True}:
                             break
                     except (httpx.HTTPError, ValueError, OSError):
                         time.sleep(0.1)
                 else:
                     pytest.fail("Estado de pronto ausente")
                 assert not path.stat().st_mode & 0o077
-                assert invoke("probe", role, "--sockets", folder) == {"ready": True}
+                assert invoke("--root", store.root, "probe", role, "--sockets", folder) == {
+                    "ready": True
+                }
 
                 # TLS ends at the proxy. Host and Origin are kept on the socket.
                 def terminate_tls(request):
