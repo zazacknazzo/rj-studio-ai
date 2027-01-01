@@ -1484,3 +1484,21 @@ Todas as demais tabelas de negócio, sequências e recibos preservados.
 O ensaio passou duas vezes em 23 s com dados fictícios e Restic local
 simulando o atestado externo. Próximo comando `python -m pytest -q
 tests/test_tribel_language.py tests/test_tribel_simulation.py` no laboratório.
+
+## CP38d · O ensaio precisa caber no atendimento
+
+Na prova com 150 serviços, 60 orientações longas e histórico de 16
+mensagens, o maior limite calculado de entrada caiu de 66.946 para 56.929,
+preservando todos os valores, referências e falas. Mantive o teto de
+64.000 e a conferência individual em cada fase. O ensaio mede as três
+entradas com a mesma montagem do executor e exige margem antes de aprovar.
+Simulações antigas perdem a validade. Cadastros grandes podem ser corrigidos
+sem apagar ou cortar automaticamente os textos. Ver [ADR 0073](../decisions/0073-contexto-do-atendimento.md).
+
+Passaram 84 casos de linguagem, despacho, configuração, operação, jornada,
+ativação e contratos. Uma bateria adicional com três casos comprovou a
+recusa por tamanho, a orientação apresentada no celular e a nova simulação.
+Histórico extremo reteve apenas a conversa afetada, sem despesa. Ainda
+precisamos de avaliação humana do modelo real. Próxima prova em laboratório
+`LIVIA_CAPACITY_TEST=1 python -m pytest -q -s checks/livia/volume_v7.py`
+após montar a empresa com muitos registros fictícios.

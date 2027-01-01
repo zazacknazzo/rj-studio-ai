@@ -8,11 +8,17 @@ from typing import get_args
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.livia_persona import LiviaPersona
 from rj_studio_ai.livia_pg.crm_values import _plain
+from rj_studio_ai.luna_finance import _input_bound
 from rj_studio_ai.providers.waha import _unique_object
 from rj_studio_ai.waha_monthly_budget import MODEL
 
 from . import assistant, business, cases, catalogue
 from .activation import require
+
+MAX_INPUT = 64_000
+# Leave room for ordinary history, a pending proposal and a longer reply.
+# Each actual wire is still checked on its own before any cost is reserved.
+HEADROOM = 8_192
 
 
 @dataclass(frozen=True)
@@ -43,6 +49,26 @@ def referral(texts, safeguards):
     if re.search(r"\b(desconto|cobranca indevida|reembolso|estorno|denuncia)\b", plain):
         return "exception"
     return None
+
+
+def compact(info):
+    """Remove repeated keys in large public tables, never facts or dialogue."""
+    menu, notes = info["catalogue"], info["knowledge"]
+    size = len(canonical([menu, notes]))
+    if size < 12_000:
+        return
+    compacted = {}
+    if menu:
+        columns = list(dict.fromkeys(name for row in menu.values() for name in row))
+        compacted["catalogueColumns"] = columns
+        compacted["catalogue"] = {
+            key: [row.get(col) for col in columns] for key, row in menu.items()
+        }
+    if notes:
+        compacted["knowledgeColumns"] = ["topic", "statement"]
+        compacted["knowledge"] = [[item["topic"], item["statement"]] for item in notes]
+    if len(canonical(compacted)) + 256 < size:
+        info.update(compacted)
 
 
 def snapshot(v, t, texts, history):
@@ -78,6 +104,7 @@ def snapshot(v, t, texts, history):
         services[key] = ref
         menu[key] = entry
     info["catalogue"] = menu
+    compact(info)
     info.update(catalogue.unavailable(doc))
     reverse = {key: k for k, key in services.items()}
     if "agenda" in modules:
@@ -258,8 +285,21 @@ def parse(snap, source):
     )
 
 
+def columns(content):
+    if "catalogueColumns" not in content and "knowledgeColumns" not in content:
+        return ""
+    return (
+        "\nLeia cada linha de catalogue e knowledge pela ordem exata de catalogueColumns "
+        "e knowledgeColumns, quando presentes. Null indica campo ausente."
+    )
+
+
+def planning(snap):
+    return wire("plan7", AUTHOR + "\n" + PLANNER + columns(snap.content), snap.content, PLAN)
+
+
 def choose(snap, call):
-    response = call("understand", wire("plan7", AUTHOR + "\n" + PLANNER, snap.content, PLAN))
+    response = call("understand", planning(snap))
     return parse(snap, response)
 
 
@@ -274,16 +314,38 @@ def proof(turn):
     )
 
 
-def compose(snap, choice, turn, call):
-    packet = dict(
+def evidence(snap, choice, turn):
+    return dict(
         context=snap.content, command=choice.action if choice else "confirmation", tool=proof(turn)
     )
+
+
+def writing(packet):
+    return wire(
+        "write7", AUTHOR + "\n" + WRITER + columns(packet["context"]), packet, shape(message=STRING)
+    )
+
+
+def reviewing(packet, body):
+    return wire(
+        "review7", READER + columns(packet["context"]), dict(packet, proposed=body), VERDICT
+    )
+
+
+def rehearsal_size(snap, choice, turn):
+    packet = evidence(snap, choice, turn)
+    return max(
+        _input_bound(item)
+        for item in (planning(snap), writing(packet), reviewing(packet, turn.body))
+    )
+
+
+def compose(snap, choice, turn, call):
+    packet = evidence(snap, choice, turn)
     if choice and choice.action == "say":
         body = turn.body
     else:
-        result = call(
-            "answer", wire("write7", AUTHOR + "\n" + WRITER, packet, shape(message=STRING))
-        )
+        result = call("answer", writing(packet))
         message = json.loads(result, object_pairs_hook=_unique_object)
         require(isinstance(message, dict) and set(message) == {"message"}, "model.format")
         body = message["message"]
@@ -295,7 +357,7 @@ def compose(snap, choice, turn, call):
         and "\0" not in body,
         "model.format",
     )
-    verdict = call("review", wire("review7", READER, dict(packet, proposed=body), VERDICT))
+    verdict = call("review", reviewing(packet, body))
     parsed = json.loads(verdict, object_pairs_hook=_unique_object)
     require(
         isinstance(parsed, dict)

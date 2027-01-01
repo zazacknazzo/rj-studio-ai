@@ -73,9 +73,10 @@ def membership(db, user, key):
         allowed = allowed.intersection({"agenda"})
         if not allowed:
             forbidden()
+    # Older rehearsals never proved that the catalogue fit the model requests.
     policy = (
         f"{record['vertical']}:{record['vertical_revision']}:"
-        f"{record['plan']}:{record['plan_revision']}"
+        f"{record['plan']}:{record['plan_revision']}:atendimento-2"
     )
     if record["preview"]:
         if record["state"] != "trial" or "agenda" not in allowed:

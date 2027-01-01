@@ -92,6 +92,7 @@ class Dispatcher:
                     "model.not_authorized",
                     "model.clock",
                     "model.review",
+                    "model.context",
                     "model.interrupted",
                     "model.configuration",
                 ]
@@ -128,7 +129,7 @@ class Dispatcher:
             except Exception:
                 halt = True
                 code = "worker.failure"
-        if halt or code in {"model.review", "job.review", "model.interrupted"}:
+        if halt or code in {"model.review", "job.review", "model.interrupted", "model.context"}:
             with self.run.store.control() as db:
                 if halt:
                     if not (task or epoch):

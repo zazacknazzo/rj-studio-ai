@@ -557,3 +557,27 @@ def test_team_eligibility_follows_pause_and_age(line):
         paused = conversation(line, user)
         assert not paused["canReply"] and paused["replyBlock"] == "channel"
         assert not line.sent
+
+
+def test_extreme_history_holds_only_this_thread_before_any_new_spend(line):
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        for _ in range(10):
+            line.emit(key, text="🌷" * 1750)
+        with line.store.company(key, write=True) as db:
+            assert (
+                db.execute("""UPDATE whatsapp_entries SET state='answered'
+                WHERE state='queued'""").rowcount
+                == 10
+            )
+        assert incoming(line, key, engine, "Quanto custa?") == "review"
+        assert not model.seen and not line.sent
+        current = lab.runtime.command(key, "status")
+        assert current["active"] and not current["pending"] and current["committed"] == 0
+        (thread,) = line.web.request("inbox", user)
+        assert thread["mode"] == "human" and thread["reason"] == "model.context"
+        model.say("Olá, como posso ajudar?")
+        line.emit(key, peer="+15550003333")
+        flush(line, key)
+        assert engine.process(key) == "accepted" and len(line.sent) == 1
+        assert line.sent[0]["to"] == "+15550003333"

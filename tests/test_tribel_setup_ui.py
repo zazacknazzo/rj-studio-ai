@@ -252,3 +252,32 @@ def test_zero_limit_never_offers_activation(line):
         b.navigate("whatsapp")
         p.get_by_text("não tem limite de IA", exact=False).wait_for()
         assert not p.locator("[data-control=request]").count() and not line.sent
+
+
+def test_large_business_can_revise_its_registration_without_an_invalid_approval(web):
+    from tribel_scale import catalogue, hire
+
+    _, owner = web.signup()
+    items = catalogue(web, owner, facts=100, characters=490)
+    hire(web, owner, items, 3)
+    with browser(web.store, "webkit", 390, web=web) as b:
+        p = b.page
+        p.goto(b.origin)
+        p.evaluate(
+            """token=>sessionStorage.setItem('tribel.tab.v7',JSON.stringify({
+           token,scope:"company",expires:new Date(Date.now()+60000).toISOString()
+        }))""",
+            owner,
+        )
+        p.reload()
+        p.locator(".hero").wait_for()
+        b.navigate("ensaio")
+        p.locator("#scenario button").click()
+        p.get_by_text("Catálogo e Conhecimento", exact=False).wait_for()
+        assert not p.locator("#review").count()
+        assert not web.request("business", owner)["simulated"]
+        catalogue(web, owner, facts=60, characters=320)
+        p.reload()
+        p.locator("#scenario button").click()
+        p.locator("#review").wait_for()
+        assert not web.request("agenda", owner)["visits"]

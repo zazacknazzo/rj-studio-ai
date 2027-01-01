@@ -240,3 +240,124 @@ def test_published_offer_keeps_its_own_terms_across_interpretation_answer_and_re
                     action=action, risk="routine", service=item.id, topic="service"
                 )
                 assert assistant.plan(actor, t, cmd, "e").route == "handoff"
+
+
+def test_medium_catalogue_preserves_every_reference_and_fits_with_history(web):
+    from datetime import UTC, datetime
+
+    from tribel_lab import check_business
+    from tribel_scale import catalogue, hire
+
+    from rj_studio_ai.luna_finance import _input_bound
+
+    _, owner = web.signup()
+    items = catalogue(web, owner, facts=60, characters=320)
+    hire(web, owner, items, 3)
+    assert check_business(web, owner)["canReview"]
+    with scene(web, owner) as view:
+        actor = assistant.automated(view)
+        t = turn(view, web)
+        previous = [
+            dict(
+                author="peer" if i % 2 == 0 else "assistant",
+                message="Teria um outro horário para o corte de cabelo amanhã? " * 2,
+                at=datetime.now(UTC).isoformat(),
+                status="answered" if i % 2 == 0 else "read",
+            )
+            for i in range(16)
+        ]
+        ask = ["Qual o preço do corte de cabelo 002?"]
+        frame = language.snapshot(actor, t, ask, previous)
+        info = frame.content
+        doc = actor.desk.profile.edition
+        published = dict(language.catalogue.published(doc))
+        expected = {key: published[ref] for key, ref in frame.services.items()}
+        assert len(expected) == 150
+        restored = {
+            key: dict(zip(info["catalogueColumns"], row, strict=True))
+            for key, row in info["catalogue"].items()
+        }
+        assert expected == restored
+        assert len(info["knowledge"]) == 60
+        assert [
+            dict(zip(info["knowledgeColumns"], row, strict=True)) for row in info["knowledge"]
+        ] == [dict(topic=item.topic, statement=item.statement) for item in doc.items]
+        assert info["messages"] == ask and info["previous"] == previous
+        assert len(info["team"]) == 3
+        model = Model()
+        model.plan("price", service="s3")
+        reply = "O corte de cabelo 002 custa R$ 85,02."
+        model.write(reply)
+        sizes = {}
+
+        def call(phase, wire):
+            sizes[phase] = _input_bound(wire)
+            assert "catalogueColumns" in wire["instructions"]
+            assert "knowledgeColumns" in wire["instructions"]
+            assert "service-n-" not in wire["input"]
+            return model.generator.infer(wire, 10)[0]
+
+        choice = language.choose(frame, call)
+        proof = assistant.plan(actor, t, choice, "lab")
+        assert "85,02" in proof.body
+        assert language.compose(frame, choice, proof, call) == reply
+        assert len(sizes) == 3 and max(sizes.values()) <= language.MAX_INPUT
+        assert max(sizes.values()) == language.rehearsal_size(frame, choice, proof)
+        blank = language.snapshot(actor, t, ask, [])
+        assert (
+            language.rehearsal_size(blank, choice, proof) + language.HEADROOM <= language.MAX_INPUT
+        )
+        print("SIZING", sizes)
+
+
+def test_mixed_rows_have_explicit_gaps_and_catalogue_terms_stay_public():
+    menu = {
+        f"s{i}": dict(
+            name=f"Serviço {i}",
+            price="R$ 85",
+            minutes=30,
+            aliases=["Corte"],
+            **(
+                {"variantConditions": "Somente aos sábados"}
+                if i % 2
+                else {"description": "Lavagem", "inclusions": "Secagem"}
+            ),
+        )
+        for i in range(150)
+    }
+    info = dict(catalogue=menu, knowledge=[], messages=["Oi!"])
+    language.compact(info)
+    assert "catalogueColumns" in info and "knowledgeColumns" not in info
+    assert info["messages"] == ["Oi!"] and not info["knowledge"]
+    assert menu == {
+        key: {k: v for k, v in zip(info["catalogueColumns"], row, strict=True) if v is not None}
+        for key, row in info["catalogue"].items()
+    }
+
+
+def test_oversize_content_can_be_saved_and_revised_but_cannot_pass_a_rehearsal(web):
+    from uuid import uuid4
+
+    from tribel_lab import check_business
+    from tribel_scale import catalogue, hire
+
+    key, owner = web.signup()
+    items = catalogue(web, owner, facts=100, characters=490)
+    hire(web, owner, items, 3)
+    cfg = web.request("business", owner)
+    for scenario in ["standard", "information"]:
+        response = web.request(
+            "simulation",
+            owner,
+            dict(operation=uuid4().hex, revision=cfg["revision"], scenario=scenario),
+            409,
+        )
+        assert (
+            "Catálogo e Conhecimento" in response["detail"] and "sábados" not in response["detail"]
+        )
+    assert not web.request("business", owner)["simulated"]
+    with web.store.company(key) as db:
+        for table in ("rehearsals", "whatsapp_threads", "crm_contacts", "whatsapp_jobs"):
+            assert not db.execute("SELECT 1 FROM " + table).fetchone()
+    catalogue(web, owner, facts=20, characters=130)
+    assert check_business(web, owner)["canReview"]

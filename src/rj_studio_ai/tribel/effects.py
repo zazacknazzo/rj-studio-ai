@@ -8,7 +8,7 @@ from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.luna_finance import _input_bound
 from rj_studio_ai.waha_monthly_budget import period
 
-from . import authority, costs, queue
+from . import authority, costs, language, queue
 from .activation import Blocked, now_ms, require
 
 
@@ -69,7 +69,7 @@ def model(run, task, provider, phase, wire):
         key = identity(run, s, task, phase)
         cfg = s.grant
         words = _input_bound(wire)
-        require(words <= 64000, "model.context")
+        require(words <= language.MAX_INPUT, "model.context")
         hold = costs.reserve(
             s.control,
             task.tenant,

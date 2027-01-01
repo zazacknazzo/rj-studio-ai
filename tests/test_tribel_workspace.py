@@ -151,7 +151,12 @@ def test_configuration_and_grant_replay(web):
     with web.store.company(tenant, write=True) as db:
         db.execute("""UPDATE company_settings SET simulation_revision=revision,
               simulation_policy='beleza:1:sandbox:1',reviewed_at=now()""")
+    assert not web.request("business", owner)["simulated"]
+    from tribel_lab import check_business
+
     staff(web, owner)
+    check_business(web, owner)
+    staff(web, owner, name="Lara")
     assert not web.request("business", owner)["simulated"]
 
 

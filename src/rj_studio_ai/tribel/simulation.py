@@ -9,7 +9,7 @@ from fastapi import HTTPException, Request
 from rj_studio_ai.livia_pg import agenda
 from rj_studio_ai.livia_pg.identity import Form, Key
 
-from . import assistant, business, cases, inbox
+from . import assistant, business, cases, inbox, language
 from .assistant import Choice, Part
 from .contracts import Revision, stale
 from .desk import open_view
@@ -125,6 +125,13 @@ def rehearse(store, v, scenario):
         first = assistant.plan(actor, t, choice, key)
         if not first.body or (first.route == "handoff" and first.reason != "permission"):
             raise HTTPException(409, "Falta uma informação para a simulação. Confira o cadastro.")
+        frame = language.snapshot(actor, t, [ask], [])
+        if language.rehearsal_size(frame, choice, first) + language.HEADROOM > language.MAX_INPUT:
+            raise HTTPException(
+                409,
+                "As informações da empresa deixam pouco espaço para a conversa. "
+                "Revise textos longos ou repetidos em Catálogo e Conhecimento e simule novamente.",
+            )
         actions.append(dict(customer=ask, body=first.body, route=first.route))
         outcome = first.route
         if first.proposal:

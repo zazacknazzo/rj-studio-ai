@@ -56,6 +56,9 @@ const reasons = {
   media: "Recebemos uma mídia. Confira no WhatsApp.",
   draft: "Há uma sugestão para sua equipe revisar.",
   identity_conflict: "Confira a identidade do contato.",
+  "model.context":
+    "O histórico e os dados da empresa excederam o limite da assistente. Continue pela equipe.",
+  "job.context": "Há muitas mensagens juntas para uma resposta automática. Continue pela equipe.",
   "delivery.failed": "Houve uma falha de entrega.",
   "delivery.conflict": "Os recibos de entrega são incompatíveis.",
   "delivery.unknown": "Confira se houve entrega antes de prosseguir.",

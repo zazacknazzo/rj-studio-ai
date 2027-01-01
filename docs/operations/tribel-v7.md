@@ -425,3 +425,26 @@ vão para o contexto de atendimento. Em ambas as situações eles ficam
 fora das ferramentas de preço e de agendamento. Serviços inativos ou
 arquivados não entram na lista. Uma visita já marcada preserva os dados
 da época do agendamento. Confira casos ambíguos com a equipe.
+
+### Retorno cancelado por restrição de número
+
+Uma ficha sem vínculo pode exibir **Número com restrição**. Respeite o
+pedido de interrupção em todas as fichas daquele telefone na empresa.
+A restrição não comprova identidade. Um retorno cancelado fica no histórico
+da pendência. No funil, cancele a edição para manter o registro ou escolha
+**Encerrada** e salve para encerrar a oportunidade. Para atividades internas,
+use uma pendência manual sem contatar o número.
+
+### Cadastro extenso e simulação
+
+Após atualizar para esta edição, refaça a simulação da configuração antes
+de pedir a ativação do canal. Se faltar espaço para a conversa, abra
+**Catálogo** e **Conhecimento**. Elimine repetições, confira descrições e
+exemplos excessivamente longos e simule de novo. Preserve todos os termos
+necessários para informar preço, duração e condições. Se os dados essenciais
+não couberem, mantenha o atendimento humano.
+
+Em uma conversa, `job.context` indica que chegaram muitas mensagens juntas.
+`model.context` indica que a entrada dessa etapa não coube. Confira o
+histórico e continue com a equipe. Não há repetição automática de uma
+reserva ou mensagem. Consulte a [decisão sobre o limite](../decisions/0073-contexto-do-atendimento.md).

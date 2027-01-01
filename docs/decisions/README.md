@@ -67,3 +67,6 @@ Add an ADR only for a hard-to-reverse choice that would be surprising without it
 - [0068 · Atualização com o atendimento em pausa](0068-manutencao-da-plataforma.md)
 - [0069 · Retorno antes da primeira escrita](0069-retorno-a-frio.md)
 - [0070 · Supervisão e avisos de operação](0070-supervisao-da-plataforma.md)
+- [0071 · Pacote Linux da plataforma](0071-pacote-linux-v7.md)
+- [0072 · Conferência da origem](0072-conferencia-da-origem.md)
+- [0073 · Contexto do atendimento](0073-contexto-do-atendimento.md)
