@@ -16,6 +16,7 @@ from uuid import uuid4
 import anyio
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
+from httpx import Limits
 from pydantic import Field
 
 from rj_studio_ai.application import MessageResponder
@@ -93,13 +94,32 @@ class YCloudSettings(WahaSettings):
 class YCloudWitness:
     """External monotonic, single-consumption gate. Never retries a mutation."""
 
-    def __init__(self, settings):
+    def __init__(self, settings, *, persistent=False):
         self.settings = settings
         self.policy_id = None
         self.audience_authorization_id = None
         self.audio_authorization_id = None
         if not settings.ycloud_witness_url.startswith("https://"):
             raise ValueError("ycloud_external_witness_required")
+        # Keep only a transport per running installation. Never cache a grant,
+        # a status response or a signed request. Operator calls remain separate.
+        self._runtime = (
+            httpx.Client(
+                trust_env=False,
+                event_hooks={"request": [self._stateless]},
+                limits=Limits(max_connections=8, max_keepalive_connections=2, keepalive_expiry=30),
+            )
+            if persistent
+            else None
+        )
+
+    @staticmethod
+    def _stateless(request):
+        request.headers.pop("cookie", None)
+
+    def close(self):
+        if self._runtime is not None:
+            self._runtime.close()
 
     def command(self, action, *, identity="", digest="", operator=False, **details):
         key = (
@@ -130,7 +150,12 @@ class YCloudWitness:
             separators=(",", ":"),
         ).encode()
         try:
-            with httpx.Client(trust_env=False) as c:
+            # No retries, even on stale keep-alive connections. A lost response
+            # can represent an authorization that has already been consumed.
+            session = self._runtime if not operator else None
+            with (
+                nullcontext(session) if session is not None else httpx.Client(trust_env=False) as c
+            ):
                 r = c.post(
                     self.settings.ycloud_witness_url,
                     content=wire,
@@ -204,8 +229,12 @@ class YCloudStore(AudioStoreMixin, MessageBatchingMixin, WahaConversationStore):
         with self.journal.lock:
             self._submission_permits.clear()
             self._manual_permits.clear()
-            if self.pg is not None:
-                self.pg.close()
+            try:
+                if self.pg is not None:
+                    self.pg.close()
+            finally:
+                if getattr(self, "_owned_witness", False):
+                    self.witness.close()
 
     def _get_or_create_inbound(self, connection, message, timestamp):
         inbound = super()._get_or_create_inbound(connection, message, timestamp)
@@ -806,18 +835,19 @@ def create_ycloud_app(
         journal.close()
         lease.close()
         raise ValueError("ycloud_continuous_policy_cannot_downgrade")
-    witness = witness or YCloudWitness(s)
-    if pilot.supervised(s):
-        witness.pilot_binding = (s, journal.scope)
-    witness.policy_id = (journal.persistent_policy or {}).get("id")
-    witness.audience_authorization_id = (journal.audience_authorization or {}).get("id")
-    witness.audio_authorization_id = (journal.audio_authorization or {}).get("id")
-    if continuous:
-        # A previous process may have confirmed usage before losing the remote
-        # receipt. Reconcile while still paused, even if its net budget is full.
-        YCloudModelReservation(witness).reconcile(journal)
+    own_witness = witness is None
     store = None
     try:
+        if own_witness:
+            witness = YCloudWitness(s, persistent=pg_dsn is not None)
+        if pilot.supervised(s):
+            witness.pilot_binding = (s, journal.scope)
+        witness.policy_id = (journal.persistent_policy or {}).get("id")
+        witness.audience_authorization_id = (journal.audience_authorization or {}).get("id")
+        witness.audio_authorization_id = (journal.audio_authorization or {}).get("id")
+        if continuous:
+            # Reconcile while still paused, even if the net budget is full.
+            YCloudModelReservation(witness).reconcile(journal)
         store = YCloudStore(
             s.ycloud_state / "conversations.db",
             journal=journal,
@@ -827,6 +857,7 @@ def create_ycloud_app(
             profile=profile,
             gate=gate,
         )
+        store._owned_witness = own_witness
         if pilot.supervised(s):
             witness.pilot_store = store
         store.initialize()  # Sealed store always boots paused.
@@ -844,6 +875,8 @@ def create_ycloud_app(
     except BaseException:
         if store is not None:
             store.close()
+        elif own_witness and witness is not None:
+            witness.close()
         journal.close()
         lease.close()
         raise

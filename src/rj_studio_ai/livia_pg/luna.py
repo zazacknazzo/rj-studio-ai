@@ -546,6 +546,7 @@ def meter(row, call, current):
                     purpose=purpose,
                     attempted=attempted,
                     latency_ms=elapsed(then),
+                    provider_ms=getattr(metric, "latency_ms", None),
                     cost_microbrl=cost,
                     input_tokens=getattr(metric, "input_tokens", None),
                     output_tokens=getattr(metric, "output_tokens", None),

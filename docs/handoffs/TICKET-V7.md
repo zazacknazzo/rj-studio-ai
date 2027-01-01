@@ -92,3 +92,42 @@ LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_RESTORE_TEST=1 LIVIA_COMPOSE=0 PYTHONP
 npm audit --prefix infra/waha-authority --audit-level=low
 gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao
 ```
+
+## CP3 · medição e transporte
+
+Sobre 59d9871. Na instalação PG a conexão de execução com a autoridade
+agora pode ser reutilizada por até 30 segundos de inatividade. A cada
+comando continua sendo criada e assinada uma requisição nova. Sem repetição
+automática, sem cookies de autorização, com outro cliente para a operação
+administrativa. Limpeza também em falha de conciliação na partida. A economia
+em tempo de rede depende do destino. Não alteramos regras de reserva, modelo,
+quantidade de avaliações ou redação.
+
+O diagnóstico por instalação agrega no PostgreSQL uma janela de até 31 dias.
+Distingue entradas agrupadas e últimas suprimidas, pendências, retomadas,
+aceite do provedor, tempo para a fila e depois dela, tentativas com custo
+incerto e reservas atuais por origem. A entrada define o período da resposta,
+o primeiro evento o da reserva. Edição posterior pode mudar a situação.
+Custo estimado pelos traços não é fatura nem substitui a reserva oficial.
+A duração externa das próximas etapas fica separada da duração completa.
+Sem exportar conteúdo ou dados de acesso.
+
+- Transporte, agrupamento de cinco fragmentos com mudança de intenção,
+  medição e regressões offline 103/103. Assinatura, aprovação, interrupções,
+  duas operações paralelas, retomada e liquidação 21/21 em PG e Worker local.
+- Cenário de métricas 1/1 em PG. A primeira tentativa de simular uma pausa
+  sobre uma entrada já respondida foi recusada pelo banco. Ajustado o ensaio
+  para receber uma nova entrada durante a pausa, conservando as restrições.
+- Agenda manual com 1.001 visitas, três perfis simultâneos, P95 em 24 leituras
+  107 ms, 24 sondas condicionais 116 ms, uma escrita 76 ms. Medida local com
+  outras suítes em execução. Não inclui canal conectado ou internet.
+- A primeira execução de Linux validou o áudio e 4.937 testes offline
+  (159 pulos). Permanecem em validação a execução conjunta e o perfil de
+  carga. Não aferimos as metas em produção. O cofre externo foi adiado.
+
+Após comparar HEAD com origin, repetir em ambiente descartável
+
+```sh
+gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao
+LIVIA_WORKER_TEST=1 LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 python -m pytest -q tests/test_luna87_metrics.py tests/test_luna87_channel.py
+```

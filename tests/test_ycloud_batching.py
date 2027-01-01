@@ -76,10 +76,11 @@ def outbound_message(claim):
     )
 
 
-def test_ycloud_batches_real_composition_once_and_preserves_originals(runtime):
+@pytest.mark.parametrize("parts", [FRAGMENTS, FRAGMENTS + ("Na verdade, só o corte.",)])
+def test_ycloud_batches_real_composition_once_and_preserves_originals(runtime, parts):
     _, app, generator, api = runtime
     now = datetime.now(UTC)
-    originals = [receive(app, body, f"part-{i}", at=now) for i, body in enumerate(FRAGMENTS)]
+    originals = [receive(app, body, f"part-{i}", at=now) for i, body in enumerate(parts)]
     store = app.state.store
     assert store.list_pending_generations(now=now + timedelta(seconds=0.6)) == []
     assert not generator.contexts and not api.sent
@@ -94,14 +95,14 @@ def test_ycloud_batches_real_composition_once_and_preserves_originals(runtime):
     assert process_ready(app) is not None
     delivery = OutboundDeliveryRunner(store, app.state.sender, 1, provider="ycloud").run_once()
     assert delivery.state is DeliveryState.ACCEPTED
-    assert observed == ["\n".join(FRAGMENTS)]
+    assert observed == ["\n".join(parts)]
     assert len(generator.contexts) == len(api.sent) == 1
     store.record_webhook_events(tuple(originals), require_message_provenance=True)
     assert process_ready(app) is None
     with store._connect() as c:
         assert [
             r[0] for r in c.execute("SELECT body FROM messages WHERE direction='inbound'")
-        ] == list(FRAGMENTS)
+        ] == list(parts)
         assert (
             c.execute("SELECT COUNT(DISTINCT leader_id) FROM waha_message_batches").fetchone()[0]
             == 1
@@ -110,7 +111,7 @@ def test_ycloud_batches_real_composition_once_and_preserves_originals(runtime):
             c.execute(
                 "SELECT COUNT(*) FROM message_processing WHERE state='suppressed'"
             ).fetchone()[0]
-            == 3
+            == len(parts) - 1
         )
 
 
