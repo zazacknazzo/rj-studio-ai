@@ -252,3 +252,42 @@ primeira entrada ainda em fila. Essa consulta não muda a ordem efetiva
 dos envios, não assume uma conversa e não antecipa mensagens de um contato.
 Os limites iniciais do aviso são operacionais e podem ser reavaliados com
 o comportamento observado em ambiente autorizado.
+
+### Comparação entre limites do executor
+
+Variar somente no ensaio descartável a quantidade de empresas atendidas
+ao mesmo tempo. O produto usa oito vagas por padrão e admite até dez.
+No experimento com dezesseis vagas, a reserva do executor aumenta de
+12 para 18 sessões por classe. O máximo teórico conjunto dos três processos
+passa de 52 a 64. Ainda é necessário dimensionar os serviços auxiliares e
+a memória. Manter as duas posições reservadas e limitar a fila real como
+antes. O ensaio sinaliza a ampliação no campo `experimental`.
+
+Cada rodada usou 100 empresas, oito clientes, duas chamadas simuladas
+com 1,5 s de espera cada e a janela de agrupamento normal. Houve observação
+e cópia local simultâneas ao processamento. Com os parâmetros da seção de
+sobreposição, variar `TRIBEL_LAB_WORKERS` e `TRIBEL_LAB_INTERVAL_MS`.
+A opção `TRIBEL_LAB_SLO_MS=8000` exige o P95 de aceite abaixo da meta.
+Para medir os limites mantivemos a verificação de tempo desativada e todas
+as de integridade ativas.
+
+| Intervalo | Vagas | Entradas/s | P95 da fila | P95 do aceite | P95 desde o planejado | Pico de sessões observado | Leituras na interseção |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 250 ms | 8 | 4,04 | 15,73 s | 19,02 s | 19,12 s | 49 | 42 |
+| 250 ms | 10 | 4,05 | 8,76 s | 11,96 s | 12,09 s | 48 | 54 |
+| 250 ms | 16 | 4,04 | 2,35 s | 5,52 s | 5,63 s | 54 | 45 |
+| 250 ms | 16 | 4,05 | 2,35 s | 5,55 s | 5,69 s | 55 | 51 |
+| 250 ms | 16 | 4,04 | 2,32 s | 5,53 s | 5,66 s | 55 | 47 |
+| 100 ms | 8 | 10,00 | 29,97 s | 33,25 s | 33,32 s | 49 | 78 |
+| 100 ms | 10 | 10,13 | 22,74 s | 25,93 s | 26,02 s | 53 | 74 |
+| 100 ms | 16 | 10,05 | 11,10 s | 14,27 s | 14,44 s | 59 | 74 |
+
+O pico desta tabela abrange todo o intervalo amostrado no agrupamento
+do ensaio, incluindo a espera pelo fim das tarefas. A linha de oito vagas
+com 100 ms repete a medição anterior como referência. Algumas rodadas
+dividiram a máquina com preparação ou conferência de outros ensaios.
+Em todas houve um aceite por empresa e as verificações de isolamento,
+saldos e repetição passaram. Três rodadas favoráveis com 16 vagas e uma
+mensagem por empresa não medem filas concentradas, tráfego contínuo,
+uma instalação com histórico longo ou provedores externos. Repetir com
+o tráfego esperado antes de mudar o limite operacional.

@@ -471,11 +471,19 @@ def test_hundred_isolated(tmp_path):
     assert cluster.LOCAL["host"] == "127.0.0.1"
     count = int(os.environ.get("TRIBEL_LAB_COUNT", "100"))
     workers = int(os.environ.get("TRIBEL_LAB_WORKERS", "6"))
-    assert 1 <= count <= 100
-    result = {"companies": count, "processors": os.cpu_count()}
+    assert 1 <= count <= 100 and 1 <= workers <= 16
+    # Only the disposable exercise may exceed the released limit of ten
+    # simultaneous companies. Reserve two slots for control and retirement.
+    slots = max(runtime.SLOTS["worker"], workers + 2)
+    result = {
+        "companies": count,
+        "processors": os.cpu_count(),
+        "worker_slots": slots,
+        "experimental": slots > runtime.SLOTS["worker"],
+    }
     with platform(tmp_path, slots=8, samples=False) as store:
         hook_store = Storage(store.root, slots=6)
-        worker_store = Storage(store.root, slots=12)
+        worker_store = Storage(store.root, slots=slots)
         services = {"app": store, "hooks": hook_store, "worker": worker_store}
         line = Line(store, mail_per_day=500)
         line.hooks = TestClient(create_hooks(hook_store, line.web.settings), base_url=line.host)

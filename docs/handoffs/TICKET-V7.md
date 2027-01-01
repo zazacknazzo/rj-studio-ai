@@ -1215,3 +1215,23 @@ simulada. Não certifica um cofre externo. Ver 0068 para reprodução.
 Próximo comando no laboratório `python -m pytest -q -s checks/livia/capacity_v7.py`
 com as variáveis da rodada em preparação. Conferir a jornada integrada
 do cadastro à reserva e rodar toda a versão candidata.
+
+## CP34b · Limites de simultaneidade em cem empresas
+
+Ampliar somente o laboratório até 16 vagas com uma reserva explícita de
+sessões. A versão distribuída conserva 8 vagas e máximo de 10. Sete novas
+rodadas completas de quatro verificações cada, sem falha. Incluem eventos
+e reservas repetidos, revisão de saldos, observador e captura simultânea.
+Ver comparação no ADR 0066, inclusive a medição anterior de referência.
+
+Com entradas a cada 250 ms, o P95 de aceite foi 19,02 s com oito vagas
+e 11,96 s com dez. Três repetições experimentais com dezesseis vagas
+ficaram entre 5,52 s e 5,55 s. A cada 100 ms, mesmo dezesseis vagas
+chegaram a 14,27 s. Não promover esse limite. A ocupação da máquina,
+a distribuição por contato, o volume de dados e os serviços externos
+exigem ensaios próprios. A cópia continuou restrita ao laboratório.
+
+Em paralelo, a prova nova do cadastro à reserva e o ajuste da tela de
+conexão seguem em revisão no diretório de trabalho. Próximo comando
+no ambiente descartável com navegador e Worker local
+`python -m pytest -q tests/test_tribel_journey.py`.
