@@ -1753,3 +1753,20 @@ Próximos comandos na branch autorizada, sem segredos ou instalação real,
 `gh workflow run agenda-release.yml --ref codex/tribel-fundacao` e
 `gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao`.
 Não promover ou migrar com base somente nesses ensaios.
+
+## CP44a · Negação após normalizar o pedido inteiro
+
+Revisão de `416cb55`. Reproduzi onze falhas no grupo ampliado, inclusive
+“Não” seguido de “Por favor, STOP” e “Peço que não” seguido de “pare de
+me enviar mensagens”. A interpretação agora considera a expressão inteira
+após remover as cortesias. Confere uma possível continuação verbal mesmo
+quando a cortesia está em linhas próprias. A regra determinística cobre
+somente comandos conhecidos. Não há inferência de intenção livre.
+
+Passaram 57 provas de comandos, negativos, conflitos e atualização, com
+duas séries de 512 partições do pedido. A revisão integrada também passou
+em 83 testes, 15 de recuperação e uma transferência a frio. O ensaio de
+reservas ainda precisa verificar os campos de cada lançamento, o observador,
+a tomada da vaga durante a confirmação e o limiar exato nos testes de carga.
+Próximo comando em banco e Worker descartáveis `TRIBEL_LAB_COUNT=20
+LIVIA_CAPACITY_TEST=1 python -m pytest -q -s checks/livia/booking_v7.py`.

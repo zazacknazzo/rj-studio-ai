@@ -42,17 +42,33 @@ WAHA_CONTACT_TIMEOUT_SECONDS = 40
 _NEGATED_INFINITIVE = re.compile(
     r"(?:^| )nao (?:quero|desejo|precisa|deve|gostaria de|e para|vou|pretendo)$"
 )
+_NEGATED_REQUEST = re.compile(
+    r"(?:^| )(?:(?:peco|quero|desejo|gostaria|espero|prefiro|solicito) "
+    r"(?:que|para) (?:(?:voce|voces) )?|por favor[, ]+)nao$"
+)
 
 
-def _continues_negation(previous, last, line):
-    # "Já falei que não" is a complete clause. Its last word cannot veto
-    # a separate STOP or "Pare de me enviar mensagens" on the following line.
-    if re.match(r"^(?:stop|nao)\b", line):
+def _continues_negation(lines, start, request):
+    # A self-contained negative request or STOP is unambiguous. Check this
+    # only after removing courtesies from the entire candidate, not line one.
+    if request == "stop" or request.startswith("nao "):
         return False
-    if re.fullmatch(r"(?:por favor[, ]+)?(?:nao|nunca|nem)", last):
+    # The same candidate may also start after a courtesy on separate lines.
+    if start and lines[start - 1].rstrip(",") == "por favor":
+        start -= 1
+    elif start >= 2 and lines[start - 2] == "por" and lines[start - 1].rstrip(",") == "favor":
+        start -= 2
+    if not start:
+        return False
+    if lines[start - 1] in {"nao", "nem", "nunca"}:
+        return True
+    # "Peço que não" can govern an imperative. "Já disse que não" is
+    # complete and does not negate the next independent instruction.
+    prefix = " ".join(lines[max(0, start - 6) : start])
+    if _NEGATED_REQUEST.search(prefix):
         return True
     return bool(
-        re.match(r"^(?:parar|sair|cancelar)\b", line) and _NEGATED_INFINITIVE.search(previous)
+        request.split()[0] in {"parar", "sair", "cancelar"} and _NEGATED_INFINITIVE.search(prefix)
     )
 
 
@@ -62,22 +78,17 @@ def is_waha_opt_out(body):
         c for c in unicodedata.normalize("NFKD", body.casefold()) if not unicodedata.combining(c)
     )
     lines = [" ".join(line.split()) for line in plain.splitlines() if line.strip()]
-    previous = ""
     for i, line in enumerate(lines):
-        negated = i and _continues_negation(previous, lines[i - 1], line)
-        previous = (previous + " " + line)[-80:]
-        if negated:
-            continue
-        if _stop_request(line):
-            return True
         # The longest expression has six words plus two optional courtesies.
         # Bound both the number of windows and the work per window.
-        joined = line
-        for more in lines[i + 1 : i + 10]:
-            if len(joined) + len(more) > 120:
-                break
-            joined += " " + more
-            if _stop_request(joined):
+        candidate = line
+        for end in range(i, min(len(lines), i + 10)):
+            if end != i:
+                if len(candidate) + len(lines[end]) > 120:
+                    break
+                candidate += " " + lines[end]
+            request = _stop_request(candidate)
+            if request and not _continues_negation(lines, i, request):
                 return True
     return False
 
@@ -86,20 +97,20 @@ def _stop_request(line):
     text = line.rstrip(".! ")
     text = re.sub(r"^por favor[, ]+", "", text)
     text = re.sub(r"(?:, ?| )por favor$", "", text).rstrip(".! ")
-    return text in {
+    if text in {
         "pare",
         "parar",
         "stop",
         "sair",
         "cancelar mensagens",
         "nao me envie mensagens",
-    } or bool(
-        re.fullmatch(
-            r"(?:nao quero (?:mais )?receber (?:suas? )?mensagens|"
-            r"pare de (?:me )?(?:mandar|enviar) mensagens|me (?:remova|tire) (?:da |dessa )lista)",
-            text,
-        )
-    )
+    } or re.fullmatch(
+        r"(?:nao quero (?:mais )?receber (?:suas? )?mensagens|"
+        r"pare de (?:me )?(?:mandar|enviar) mensagens|me (?:remova|tire) (?:da |dessa )lista)",
+        text,
+    ):
+        return text
+    return None
 
 
 def phone_chat(value: str) -> str:

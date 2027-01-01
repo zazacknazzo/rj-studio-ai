@@ -138,6 +138,10 @@ def test_own_protocol_event_is_not_a_human_response_or_pause(batching):
         "Não quero\nPARE!",
         "Não quero\nSTOP",
         "Não\nSTOP",
+        "Não\nPor favor, STOP",
+        "Não\nPor favor, não quero mais receber mensagens.",
+        "Não\nPor favor,\nnão quero mais\nreceber mensagens.",
+        "Obrigada\nPor favor, não quero\nreceber mensagens.",
         "Não\nNão quero mais\nreceber mensagens",
     ],
 )
@@ -157,6 +161,14 @@ def test_natural_opt_out_is_recognized(body):
         "Não\nquero\nparar\nObrigada.",
         "Não quero\ncancelar mensagens.",
         "Por favor, não\npare de me enviar mensagens",
+        "Peço que não\npare de me enviar mensagens",
+        "Peço que\nnão\npare de me enviar mensagens",
+        "Peço que você não\npare de me enviar mensagens",
+        "Espero que não\nme tire dessa lista",
+        "Quero que você não\npare",
+        "Peço que não\npor favor,\npare",
+        "Por favor, não\nme tire dessa lista",
+        "Não quero\npor favor,\ncancelar mensagens",
         "Eu não gostaria\nde\nsair",
         "Não\npare",
         "Não vou\ncancelar mensagens.",
@@ -183,7 +195,8 @@ def test_natural_opt_out_survives_every_wrapping_of_a_complete_request():
     ]
     for breaks in product((" ", "\n"), repeat=len(words) - 1):
         middle = words[0] + "".join(sep + word for sep, word in zip(breaks, words[1:], strict=True))
-        assert is_waha_opt_out(f"Já falei que não\n{middle}.\nObrigada.")
+        for prefix in ("Já falei que não", "Não"):
+            assert is_waha_opt_out(f"{prefix}\n{middle}.\nObrigada.")
 
 
 def test_global_resume_does_not_release_human_conversation_pause(batching):

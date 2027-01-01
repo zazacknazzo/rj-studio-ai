@@ -151,6 +151,7 @@ def test_conflicting_provider_aliases_hold_both_threads(line):
         "Não quero mais receber mensagens.\nObrigada.",
         "Não quero mais\nreceber mensagens.\nObrigada.",
         "Já respondi que não\nSTOP\nObrigada",
+        "Não\nPor favor, não quero mais receber mensagens.",
         "Já falei que não\nPare de me enviar mensagens!",
     ],
 )
@@ -1119,6 +1120,7 @@ def test_destination_switch_preserves_the_unread_action_as_cancelled_history(lin
     [
         "Não quero mais\nreceber mensagens.\nObrigada.",
         "Já respondi que não\nSTOP\nObrigada",
+        "Não\nPor favor, não quero mais receber mensagens.",
     ],
 )
 def test_offline_upgrade_recovers_a_missed_stop_once_without_interpreting_the_team(line, body):
