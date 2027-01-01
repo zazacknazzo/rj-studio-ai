@@ -348,3 +348,22 @@ permanece independente da fila atual.
    retomá-lo após a primeira coleta. Acompanhar a indisponibilidade de toda
    a máquina por uma verificação independente. Ver os
    [limites e critérios de repetição](../decisions/0070-supervisao-da-plataforma.md).
+
+### Conversa de alguém que já tem ficha na Agenda
+
+Em **Conversas**, o aviso **Identidade a conferir** mantém o atendimento
+com a equipe. Confirme com a pessoa a titularidade do número e o cadastro.
+Use **Ver ficha** e **Vincular ficha** somente se for a mesma pessoa. A
+lista compara o telefone completo, inclusive o código do país. Um telefone
+brasileiro com DDD também é aceito sem o +55. Nome parecido não prova
+identidade. Se houver duas fichas com o mesmo número, uma conversa já
+atribuída ou dúvida sobre a pessoa, confira os cadastros com a gerência e
+mantenha o atendimento manual. Não altere um telefone legítimo para liberar
+a automação. Em particular, não reúna familiares em uma ficha.
+
+A conferência no servidor vale para a criação e o vínculo de fichas pelas
+duas telas. Uma divergência preserva o estado anterior. O vínculo correto
+mantém a reserva existente e não devolve a conversa à assistente por si só.
+Releia a conversa, confira eventuais pendências e só então use **Retomar
+automação**. Aguarde nova mensagem. Não há reenvio automático do histórico
+ou revogação da opção de parar o contato.

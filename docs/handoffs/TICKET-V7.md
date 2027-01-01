@@ -1308,3 +1308,29 @@ local. A indicação de serviço externo continua simulada.
 Em andamento, o ensaio pelo navegador de cliente previamente cadastrada.
 Próximo comando no laboratório de interface e Worker
 `python -m pytest -q tests/test_tribel_care_ui.py -k existing_appointment`.
+
+## CP37 · Conferência de identidade entre WhatsApp e Agenda
+
+Reproduzimos nas duas rotas a aceitação de um vínculo entre a conversa
+e uma ficha de outro número. A assistente retinha o caso, mas a ficha
+já aparecia associada. A lista agora restringe a escolha ao telefone
+correto e diferencia cadastro ausente, já vinculado e número partilhado.
+A verificação no servidor acontece na própria transação, inclusive ao
+transformar contato provisório em ficha. Divergência desfaz a gravação
+e seu recibo. Uma nova tentativa correta com a mesma chave funciona.
+A equipe pode atender manualmente. A devolução à assistente exige
+identidade conferida, revisão e uma nova mensagem. O procedimento está
+no [manual](../operations/tribel-v7.md).
+
+Na primeira execução o navegador síncrono conflitou com a chamada
+assíncrona do ensaio. A etapa seguinte do modelo fictício passou para
+depois do fechamento do navegador. Depois da correção, 69 testes de
+canal, despacho e atendimento passaram. A rodada complementar de sete
+testes confirmou, entre outros, reserva prévia, duas fichas com o mesmo
+número em celular e divergências pelas duas rotas. Sem envio externo.
+
+Um experimento com 150 serviços e 100 orientações extensas aprovou a
+simulação apesar de exceder o limite da etapa de interpretação. Próxima
+verificação no laboratório com PostgreSQL dedicado
+`python -m pytest -q tests/test_tribel_simulation.py`. Verificar ainda as
+condições do serviço na consulta e o custo de ler muitos cadastros.

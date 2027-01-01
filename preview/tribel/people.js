@@ -108,6 +108,33 @@ function leadItem(x, i) {
   return `<button type="button" class="item" data-lead="${i}">${text}${icon("edit")}</button>`;
 }
 
+function linkFromThread(access, p) {
+  // This is only a shortlist. The API rechecks the committed number, the
+  // current record versions and the identity of this WhatsApp conversation.
+  const number = (value) => {
+    const digits = (value || "").replace(/\D/g, "");
+    return [10, 11].includes(digits.length) && !value.startsWith("+") ? "55" + digits : digits;
+  };
+  const from = number(p.phone);
+  const choices = access.crm.customers.filter(
+    (c) => from && !c.provisional && number(c.phone) === from,
+  );
+  const [match] = choices;
+  if (
+    choices.length === 1 &&
+    !match.conversation &&
+    !match.identityReview &&
+    match.kind === "customer"
+  )
+    return linkProfile({ ...access, crm: { ...access.crm, customers: choices } }, p);
+  const message = !choices.length
+    ? "Não há ficha da Agenda com este número. Se for uma nova cliente, confirme os dados em Editar ficha."
+    : choices.length > 1
+      ? "Há mais de uma ficha com este número. Confira a identidade e os cadastros com a equipe antes de vincular."
+      : "Esta ficha já tem uma conversa ou precisa de revisão. Confira os dados com a equipe.";
+  return modal("Confira o cadastro", notice(message, "alert") + choices.map(row).join(""));
+}
+
 function detail(ctx, crm, p) {
   const access = editor(crm);
   const lead = has(ctx, "pipeline") && p.kind === "customer";
@@ -121,7 +148,12 @@ function detail(ctx, crm, p) {
   const thread = has(ctx, "inbox") && p.conversation;
   const dateInfo = p.nextVisit || p.cancelledVisit;
   const canLink =
-    thread && p.kind === "customer" && p.provisional && !p.identityReview && has(ctx, "agenda");
+    thread &&
+    p.kind === "customer" &&
+    p.provisional &&
+    !p.contactStopped &&
+    !p.identityReview &&
+    has(ctx, "agenda");
   main.innerHTML =
     back("clientes", "Todos os clientes") +
     header(
@@ -174,7 +206,7 @@ function detail(ctx, crm, p) {
       </div>`;
   bind({
     edit: () => editProfile(access, p),
-    link: () => linkProfile(access, p),
+    link: () => linkFromThread(access, p),
     lead: () => editLead(access, p),
   });
   action("[data-lead]", (btn) => editLead(access, p, series[Number(btn.dataset.lead)]));

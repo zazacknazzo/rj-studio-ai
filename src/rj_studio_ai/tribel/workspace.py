@@ -2,13 +2,13 @@
 
 from hashlib import sha256
 
-from fastapi import Request, Response
+from fastapi import HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
 from rj_studio_ai.livia_pg import agenda, crm, tasks
 
-from . import business
+from . import business, inbox
 from .contracts import forbidden
 from .desk import open_view
 
@@ -24,6 +24,22 @@ def calendar_fields(view, result):
             for customer in result.get("customers", ()):
                 customer.pop("conversation", None)
     return result
+
+
+def check_association(v, customer):
+    # Mutations and receipts are still in the same transaction. Check the
+    # persisted customer and peer before committing a new association.
+    row = v.db.execute(
+        "SELECT body->>'conversation' FROM agenda_records WHERE kind='customers' AND id=%s",
+        (customer,),
+    ).fetchone()
+    if not row or not row[0]:
+        return
+    linked = inbox.thread(v.db, row[0])
+    if linked and inbox.identity_review(v, linked):
+        raise HTTPException(
+            409, "Não foi possível vincular. Confira o telefone e a identidade nas duas fichas."
+        )
 
 
 def install(app, directory, token):
@@ -62,6 +78,10 @@ def install(app, directory, token):
                 v.company.require("inbox")
             result = agenda.execute(v.desk, v.member, payload)
             if v.desk.tx.changed:
+                if payload["op"] == "link" or (
+                    payload["op"] == "customer" and "conversation" in payload
+                ):
+                    check_association(v, result["result"]["id"])
                 if payload["op"] in ("pairs", "staff"):
                     v.desk.invalidate()
                 v.record("calendar." + payload["op"])
@@ -89,8 +109,17 @@ def install(app, directory, token):
                 v.company.require("pipeline")
             if payload.get("op") == "link" or "conversation" in payload:
                 v.company.require("inbox")
+            linking = payload.get("op") == "link"
+            if payload.get("op") == "profile" and isinstance(payload.get("id"), str):
+                linking = bool(
+                    v.db.execute(
+                        "SELECT 1 FROM crm_contacts WHERE id=%s", (payload["id"].strip(),)
+                    ).fetchone()
+                )
             result = crm.execute(v.desk, v.member, payload)
             if v.desk.tx.changed:
+                if linking:
+                    check_association(v, result["result"]["id"])
                 v.record("crm.update")
             return result
 

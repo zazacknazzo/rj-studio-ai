@@ -352,6 +352,12 @@ async function detail(ctx, live, id) {
   if (!live()) return;
   const human = t.mode === "human";
   const ready = human && !t.conflicts.length && !t.busy;
+  const checkIdentity = human && t.identityReview;
+  const guidance = !t.customer
+    ? "Confira a identidade com a gerência antes de retomar a automação."
+    : t.provisional && ctx.modules.includes("agenda")
+      ? "Confira a identidade em Ver ficha. Se o cadastro já existir, use Vincular ficha."
+      : "Abra a ficha e confira o telefone, a titularidade e possíveis cadastros duplicados antes de retomar.";
   const blocked = {
     window: "A janela de resposta está encerrada. Aguarde uma nova mensagem.",
     channel: "Este canal está pausado ou sem autorização para responder.",
@@ -370,7 +376,8 @@ async function detail(ctx, live, id) {
         <div><h1>${t.name === t.peer ? "Conversa" : s(t.name)}</h1><small>${s(t.peer)}</small></div>
         ${t.customer ? link("clientes/" + t.customer, "Ver ficha", "clientes", "text-link") : ""}
       </div>
-      <div class="section-title">${badge(t.mode)}<small>${s(t.mode === "stopped" ? reasons.stop : reasons[t.reason] || (human ? "Revise o histórico antes de prosseguir." : ""))}</small></div>
+      <div class="section-title">${badge(t.mode)}<small>${s(t.mode === "stopped" ? reasons.stop : checkIdentity ? "Identidade a conferir" : reasons[t.reason] || (human ? "Revise o histórico antes de prosseguir." : ""))}</small></div>
+      ${checkIdentity ? `<div data-identity>${notice(guidance, "alert")}</div>` : ""}
       ${t.conflicts
         .map(
           (x, i) => `<div class="incident">
@@ -388,7 +395,8 @@ async function detail(ctx, live, id) {
       <p role="status" id="pulse" hidden></p>
       <div class="actions" id="thread-actions">
          ${t.mode === "auto" ? cmd("take", "Assumir atendimento", "hand") : ""}
-         ${ready ? cmd("resume", "Retomar automação", "repeat") + (t.canReply ? cmd("reply", "Responder", "send", "primary") : "") : ""}
+         ${ready && !checkIdentity ? cmd("resume", "Retomar automação", "repeat") : ""}
+         ${ready && t.canReply ? cmd("reply", "Responder", "send", "primary") : ""}
       </div></section>
       <small>Horários do dispositivo. A leitura desta conversa fica registrada.</small>`;
   const transcript = $(".transcript");

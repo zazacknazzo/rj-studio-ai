@@ -416,3 +416,63 @@ def test_retired_line_reconciles_the_expiration_incident_on_the_next_reading(lin
         switch(line, owner, "pause")
         switch(line, owner, "disconnect")
         assert read() == [dict(level="warning", opened=False)]
+
+
+@pytest.mark.parametrize("route", ["crm", "agenda"])
+def test_link_cannot_assign_an_existing_whatsapp_conversation_to_an_unrelated_phone(line, route):
+    key, user = line.setup()
+    call = line.web.request
+    call(
+        "contacts",
+        user,
+        dict(op="customer", key=uuid4().hex, name="Outra Pessoa", phone="11000000001"),
+    )
+    line.emit(key, "Bom dia", peer="+5511000000000")
+    customers = call("crm", user)["customers"]
+    (target,) = [p for p in customers if not p["provisional"]]
+    (source,) = [p for p in customers if p["provisional"]]
+    thread = source["conversation"]
+    version = target["version"]
+    if route == "agenda":
+        version = next(
+            p["version"] for p in call("agenda", user)["customers"] if p["id"] == target["id"]
+        )
+    data = dict(
+        op="link",
+        key=uuid4().hex,
+        id=target["id"],
+        version=version,
+        conversation=thread,
+        sourceId=source["id"],
+        sourceVersion=source["version"],
+    )
+    call(route, user, data, 409)
+    after = call("crm", user)["customers"]
+    assert after == customers
+    assert call("inbox/" + thread, user)["customer"] == source["id"]
+    assert not line.sent
+
+
+@pytest.mark.parametrize("route", ["crm", "agenda"])
+def test_creating_a_card_from_a_thread_checks_the_real_sender_and_rolls_back_the_receipt(
+    line, route
+):
+    key, user = line.setup()
+    call = line.web.request
+    line.emit(key, "Preciso de um horário", peer="+5511000000000")
+    (contact,) = call("crm", user)["customers"]
+    body = dict(name="Ana Exemplo", phone="11000000001", key=uuid4().hex)
+    if route == "crm":
+        body.update(op="profile", id=contact["id"], version=contact["version"])
+    else:
+        body.update(op="customer", conversation=contact["conversation"])
+    call(route, user, body, 409)
+    assert call("crm", user)["customers"] == [contact]
+    assert not call("agenda", user)["customers"]
+    body.update(phone="11000000000")
+    for _ in range(2):
+        call(route, user, body)
+    (target,) = call("crm", user)["customers"]
+    assert target["id"] == contact["id"] and target["conversation"] == contact["conversation"]
+    assert not target["provisional"] and target["name"] == "Ana Exemplo"
+    assert not line.sent

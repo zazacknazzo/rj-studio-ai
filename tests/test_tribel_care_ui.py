@@ -475,3 +475,130 @@ def test_waiting_pages_recheck_changed_conversations_and_recover_from_empty_tail
             assert not rows.count() and not older.count() and not previous.count()
             b.expect(queue).to_be_hidden()
             assert not line.sent
+
+
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
+@pytest.mark.skipif(os.getenv("LIVIA_WORKER_TEST") != "1", reason="local worker")
+def test_existing_appointment_requires_reviewed_link_and_a_new_message(line, engine, width):
+    from tribel_lab import Model, flush, operating
+
+    from rj_studio_ai.tribel.dispatch import Dispatcher
+
+    with operating(line) as (key, user, _, lab, run):
+        call = line.web.request
+        email = "gerente@primavera.test"
+        call("team", user, dict(email=email, role="manager"))
+        pro = call("agenda", user)["staff"][0]["id"]
+        booking = visit(user, line.web, pro)
+        booking["customer"]["name"] = "Ana Exemplo"
+        call("agenda", user, booking)
+        (prior,) = call("crm", user)["customers"]
+        call(
+            "contacts",
+            user,
+            dict(op="customer", key=uuid4().hex, name="Ana Diferente", phone="11000000001"),
+        )
+        model = Model()
+        engine_local = Dispatcher(run, fixture=model.transport)
+        peer = "+5511000000000"
+        line.emit(key, "Tenho um horário para amanhã?", peer=peer)
+        flush(line, key)
+        assert engine_local.process(key) == "review"
+        assert not model.seen and not line.sent
+        (thread,) = call("inbox", user)
+        assert thread["mode"] == "human"
+        assert len(call("crm", user)["customers"]) == 3
+        current = call("inbox/" + thread["id"], user)
+        assert current["identityReview"]
+        call(
+            "inbox/control",
+            user,
+            dict(
+                thread=thread["id"],
+                revision=current["revision"],
+                operation=uuid4().hex,
+                resume=True,
+                reviewed=True,
+            ),
+            409,
+        )
+
+        with browser(line.store, engine, width, web=line.web) as b:
+            p = enter(b, email)
+            b.navigate("conversas")
+            p.locator("#threads .thread-item").click()
+            b.expect(p.locator("#entries")).to_contain_text("amanhã?")
+            b.expect(p.locator("[data-identity]")).to_contain_text("Vincular ficha")
+            b.expect(p.locator('[data-command="resume"]')).to_have_count(0)
+            b.expect(p.locator('[data-command="reply"]')).to_have_count(1)
+            b.capture("before-link")
+            p.get_by_role("link", name="Ver ficha").click()
+            p.locator('[data-command="link"]').click()
+            p.locator("#modal input[type=search]").fill("Ana")
+            b.expect(p.locator("#modal [data-options] button")).to_have_count(1)
+            b.expect(p.locator("#modal")).not_to_contain_text("Ana Diferente")
+            p.locator("#modal [data-options] button").filter(has_text="Ana Exemplo").click()
+            b.capture("check-link")
+            p.locator("#modal [type=submit]").click()
+            assert p.locator("#modal").is_visible()
+            p.locator("#modal [name=verified]").check()
+            save(p)
+            p.get_by_role("heading", name="Ana Exemplo", exact=True).wait_for()
+            cards = call("crm", user)["customers"]
+            assert len(cards) == 2 and not any(c["provisional"] for c in cards)
+            (current,) = [c for c in cards if c["conversation"]]
+            assert current["id"] == prior["id"] and current["conversation"] == thread["id"]
+            assert current["nextVisit"] == prior["nextVisit"]
+            p.get_by_role("link", name="Abrir conversa").click()
+            p.locator('[data-command="resume"]').wait_for()
+            b.expect(p.locator("[data-identity]")).to_have_count(0)
+            p.locator('[data-command="resume"]').click()
+            p.locator("#modal [type=checkbox]").check()
+            save(p)
+            p.locator('[data-command="take"]').wait_for()
+            assert engine_local.process(key) == "idle" and not model.seen and not line.sent
+        model.say("Olá, como posso ajudar?")
+        line.emit(key, "Olá!", peer=peer)
+        flush(line, key)
+        assert engine_local.process(key) == "accepted"
+        assert len(line.sent) == 1 and len(model.seen) == 2
+        assert "Tenho um horário" not in str(model.seen)
+        assert len(call("agenda", user)["visits"]) == 1
+
+
+@browser_only
+def test_shared_number_never_offers_one_arbitrary_contact(line):
+    key, user = line.setup()
+    call = line.web.request
+    email = "gerente@primavera.test"
+    call("team", user, dict(email=email, role="manager"))
+    for name in ("Ana Exemplo", "Bia Exemplo"):
+        call("contacts", user, dict(op="customer", key=uuid4().hex, name=name, phone="11000000000"))
+    line.emit(key, "Oi", peer="+5511000000000")
+    (source,) = [p for p in call("crm", user)["customers"] if p["provisional"]]
+    with browser(line.store, "webkit", 390, web=line.web) as b:
+        p = enter(b, email)
+        b.navigate("conversas")
+        p.locator("#threads .thread-item").click()
+        p.get_by_role("link", name="Ver ficha").click()
+        p.locator('[data-command="link"]').click()
+        b.expect(p.locator("#modal")).to_contain_text("mais de uma ficha")
+        b.expect(p.locator("#modal a.contact")).to_have_count(2)
+        b.expect(p.locator("#modal [type=submit],#modal [data-options] button")).to_have_count(0)
+        b.capture("ambiguous")
+        target = next(c for c in call("crm", user)["customers"] if c["name"] == "Ana Exemplo")
+        call(
+            "crm",
+            user,
+            dict(
+                op="link",
+                key=uuid4().hex,
+                id=target["id"],
+                version=target["version"],
+                sourceId=source["id"],
+                sourceVersion=source["version"],
+                conversation=source["conversation"],
+            ),
+            409,
+        )
+        assert len(call("crm", user)["customers"]) == 3 and not line.sent

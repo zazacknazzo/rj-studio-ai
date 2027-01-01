@@ -15,7 +15,7 @@ from rj_studio_ai.livia_pg.identity import Form, Key
 from rj_studio_ai.providers.waha import is_waha_opt_out
 from rj_studio_ai.providers.ycloud import UnsupportedInbound
 
-from . import heritage, metrics
+from . import assistant, heritage, metrics
 from .contracts import Revision, stale, text
 from .desk import open_view
 
@@ -396,6 +396,17 @@ def receive(store, db, line, message, *, live):
     return ready or optout
 
 
+def identity_review(v, row):
+    """Use the same company-local identity test as the automated receptionist."""
+    try:
+        assistant.person(v, row)
+    except HTTPException as exc:
+        if exc.status_code == 409 and exc.detail == "identity":
+            return True
+        raise
+    return False
+
+
 def takeover(v, form):
     def apply():
         row = thread(v.db, form.thread)
@@ -420,6 +431,10 @@ def takeover(v, form):
                 ).fetchone()
             ):
                 raise HTTPException(409, "Concilie e revise a conversa antes de devolver à Lívia.")
+            if identity_review(v, row):
+                raise HTTPException(
+                    409, "Confira a identidade e o telefone na ficha antes de retomar."
+                )
             v.db.execute(
                 """UPDATE whatsapp_threads SET mode='auto',reason=NULL,pending=NULL,
                      history_after=coalesce((SELECT max(id) FROM whatsapp_entries
@@ -592,9 +607,9 @@ def install(app, directory, token):
                 raise HTTPException(404, "Conversa não encontrada.")
             person = (
                 c.execute(
-                    """SELECT id AS customer,body->>'name' AS name
+                    """SELECT id AS customer,body->>'name' AS name,false AS provisional
                   FROM agenda_records WHERE kind='customers' AND body->>'conversation'=%s
-                  UNION ALL SELECT id,name FROM crm_contacts WHERE conversation=%s
+                  UNION ALL SELECT id,name,true FROM crm_contacts WHERE conversation=%s
                   LIMIT 1""",
                     (identity, identity),
                 ).fetchone()
@@ -607,7 +622,9 @@ def install(app, directory, token):
                 peer=data["peer"],
                 revision=data["revision"],
                 name=person.get("name") or data["peer"],
-                customer=person.get("customer"),
+                customer=person.get("customer") if "crm" in v.company.modules else None,
+                identityReview=data["mode"] == "human" and identity_review(v, data),
+                provisional=bool(person.get("provisional")),
                 **activity(c, identity, blocked(data)),
                 **history(v, c, identity),
                 conflicts=c.execute(
