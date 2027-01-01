@@ -1,11 +1,13 @@
 """Bind existing Agenda, CRM and Pendências to the authorized transaction."""
 
-from hashlib import sha256
+import secrets
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, Request, Response
-from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
+from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.livia_pg import agenda, crm, tasks
 
 from . import business, inbox
@@ -42,7 +44,64 @@ def check_association(v, customer):
         )
 
 
+def calendar_response(req, v, store, edition):
+    """A conditional read always enters the same authorized company snapshot as a full GET."""
+    m = v.company
+    separate = req.headers.getlist("x-tribel-clock") == ["header"]
+    owner, zone, revision, pairs, grant = v.db.execute(
+        """SELECT manager,zone,revision,pairs_version,
+            (SELECT body FROM agenda_records WHERE kind='grants' AND id=%s)
+            FROM agenda_control WHERE singleton=1""",
+        (m.email,),
+    ).fetchone()
+    agenda.allowed(agenda.bound(v.desk, v.member) and owner == v.desk.team_managers[0])
+    # Agenda writers advance revision in the same transaction as a visible
+    # change. Grants, publication, inherited rights, migration mode and
+    # membership can change independently. No rows or validators are cached.
+    scope = [
+        edition,
+        m.tenant,
+        m.actor,
+        m.email,
+        m.role,
+        m.revision,
+        m.preview,
+        sorted(m.modules),
+        v.member["manager_versions"],
+        v.desk.inherited_calendar,
+        grant,
+        owner,
+        zone,
+        revision,
+        pairs,
+        v.desk.profile.version,
+    ]
+
+    def headers(day, minute):
+        signature = store.digest("agenda.v7", canonical([scope, day, None if separate else minute]))
+        result = {"ETag": f'W/"{signature}"', "Vary": "X-Tribel-Clock, Authorization"}
+        if separate:
+            result["X-Tribel-Minute"] = str(minute)
+        return result
+
+    previous = req.headers.getlist("if-none-match")
+    if len(previous) == 1:
+        now = datetime.now(ZoneInfo(zone))
+        current = headers(now.date().isoformat(), now.hour * 60 + now.minute)
+        if previous[0] == current["ETag"]:
+            return Response(status_code=304, headers=current)
+    data = calendar_fields(v, agenda.snapshot(v.desk, v.member))
+    current = headers(data["today"], data["now"])
+    if separate:
+        del data["now"]
+    return JSONResponse(data, headers=current)
+
+
 def install(app, directory, token):
+    # A process restart (including a new build or a cold recovery) starts
+    # a new series, even if restored revision numbers happen to coincide.
+    edition = secrets.token_hex(16)
+
     def scope(req, module=None, *, write=False):
         return open_view(directory, token(req), module, write=write)
 
@@ -59,15 +118,7 @@ def install(app, directory, token):
     @app.get("/api/agenda")
     def schedule(req: Request):
         with scope(req, "agenda") as v:
-            data = calendar_fields(v, agenda.snapshot(v.desk, v.member))
-            response = JSONResponse(jsonable_encoder(data))
-            stamp = sha256(response.body).hexdigest()
-            namespace = v.company.tenant + ":" + v.company.actor
-            tag = '"' + directory.store.digest("agenda:" + namespace, stamp) + '"'
-            if req.headers.get("if-none-match") == tag:
-                return Response(status_code=304, headers={"ETag": tag})
-            response.headers["ETag"] = tag
-            return response
+            return calendar_response(req, v, directory.store, edition)
 
     @app.post("/api/agenda")
     def calendar(req: Request, payload: dict):

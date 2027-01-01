@@ -269,3 +269,197 @@ def test_signup_form_tracks_disabled_sandbox_plan(web):
     with web.store.control() as db:
         db.execute("UPDATE plans SET enabled=false WHERE code='sandbox'")
     assert not web.request("account", token)["verticals"]
+
+
+def test_etag_rechecks_agenda_grant_contact_revision_and_role_without_rebuilding(web, monkeypatch):
+    from uuid import uuid4
+
+    from tribel_lab import visit
+
+    from rj_studio_ai.livia_pg import agenda
+
+    key, owner = web.signup()
+    profile(web, owner)
+    pro = staff(web, owner)
+    email = "agenda@solar.test"
+    web.request("team", owner, dict(email=email, role="agenda"))
+    reception = web.enter(web.login(email), key)
+    original = agenda.snapshot
+    seen = []
+
+    def build(*args, **kw):
+        seen.append(True)
+        return original(*args, **kw)
+
+    def read(user, tag=None, *, clock=True, expected=200):
+        headers = {"Authorization": "Bearer " + user}
+        if tag:
+            headers["If-None-Match"] = tag
+        if clock:
+            headers["X-Tribel-Clock"] = "header"
+        reply = web.client.get("/api/agenda", headers=headers)
+        assert reply.status_code == expected
+        assert "no-store" in reply.headers["cache-control"]
+        if clock:
+            assert 0 <= int(reply.headers["X-Tribel-Minute"]) < 1440
+        if expected == 304:
+            assert reply.headers["etag"] == tag and not reply.content
+        else:
+            assert ("now" in reply.json()) is not clock
+        return reply
+
+    monkeypatch.setattr(agenda, "snapshot", build)
+    tag = read(owner).headers["etag"]
+    read(owner, tag, expected=304)
+    assert len(seen) == 1
+    before = read(reception, tag)
+    assert before.headers["etag"] != tag and before.json()["scheduleOnly"]
+    read(reception, before.headers["etag"], expected=304)
+    assert len(seen) == 2
+    assert read(owner, tag, clock=False).headers["etag"] != tag
+    result = web.request("agenda", owner, visit(owner, web, pro))
+    refresh = read(owner, tag)
+    assert refresh.headers["etag"] != tag and refresh.json()["visits"]
+    current = refresh.headers["etag"]
+    contact = result["customers"][0]
+    web.request(
+        "crm",
+        owner,
+        dict(
+            op="profile",
+            key=uuid4().hex,
+            id=contact["id"],
+            version=contact["version"],
+            name="Outro Nome",
+        ),
+    )
+    updated = read(owner, current)
+    assert (
+        updated.headers["etag"] != current
+        and updated.json()["customers"][0]["name"] == "Outro Nome"
+    )
+    now = read(reception, before.headers["etag"])
+    assert now.json()["visits"] and now.json()["customers"][0]["phone"].startswith("••••")
+    # A legacy grant can be narrower than the generic V7 role. Its own
+    # change must invalidate the validator even if the business revision did not move.
+    from rj_studio_ai.livia_pg import cluster
+
+    name, _ = cluster.credentials(*web.store.location(key))
+    with cluster.owner(name) as db:
+        db.execute("INSERT INTO inherited_calendar(actor) VALUES(%s)", (email,))
+        db.execute(
+            """INSERT INTO agenda_records(kind,id,body)
+            VALUES('grants',%s,'{"rights":[]}')""",
+            (email,),
+        )
+    restricted = read(reception, now.headers["etag"])
+    assert not restricted.json()["visits"] and not restricted.json()["staff"]
+    with cluster.owner(name) as db:
+        db.execute(
+            """UPDATE agenda_records SET body=jsonb_build_object(
+                 'reception',true,'rights',jsonb_build_array(
+                 jsonb_build_object('staff',%s::text,'read',true,'write',false)))
+                 WHERE kind='grants' AND id=%s""",
+            (pro, email),
+        )
+    restored = read(reception, restricted.headers["etag"])
+    assert restored.json()["staff"] and restored.json()["scheduleOnly"]
+    assert not restored.json()["reception"] and not restored.json()["staff"][0]["write"]
+
+
+def test_etag_clock_change_does_not_reload_schedule_but_midnight_does(web, monkeypatch):
+    from datetime import datetime
+
+    from rj_studio_ai.livia_pg import agenda
+    from rj_studio_ai.tribel import workspace
+
+    _, user = web.signup()
+    profile(web, user)
+    headers = {"Authorization": "Bearer " + user, "X-Tribel-Clock": "header"}
+
+    class Clock(datetime):
+        minute_now = 58
+        tomorrow = False
+
+        @classmethod
+        def now(cls, zone=None):
+            return cls(
+                2027,
+                1,
+                3 if cls.tomorrow else 2,
+                0 if cls.tomorrow else 23,
+                cls.minute_now,
+                tzinfo=zone,
+            )
+
+    monkeypatch.setattr(agenda, "datetime", Clock)
+    monkeypatch.setattr(workspace, "datetime", Clock)
+    get = web.client.get
+    initial = get("/api/agenda", headers=headers)
+    assert initial.status_code == 200 and initial.headers["X-Tribel-Minute"] == "1438"
+    headers["If-None-Match"] = initial.headers["etag"]
+    Clock.minute_now = 59
+    next_minute = get("/api/agenda", headers=headers)
+    assert next_minute.status_code == 304 and next_minute.headers["X-Tribel-Minute"] == "1439"
+    Clock.minute_now = 0
+    Clock.tomorrow = True
+    midnight = get("/api/agenda", headers=headers)
+    assert midnight.status_code == 200 and midnight.headers["X-Tribel-Minute"] == "0"
+    assert midnight.headers["etag"] != initial.headers["etag"]
+    assert midnight.json()["today"] == "2027-01-03"
+
+
+@browser_only
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
+def test_agenda_poll_moves_clock_then_renders_new_visit(web, engine, width, monkeypatch):
+    from datetime import datetime
+
+    from tribel_lab import visit
+
+    from rj_studio_ai.livia_pg import agenda
+    from rj_studio_ai.tribel import workspace
+
+    _, owner = web.signup()
+    profile(web, owner)
+    pro = staff(web, owner)
+    team = "grade@teste.test"
+    web.request("team", owner, dict(email=team, role="agenda"))
+
+    class Clock(datetime):
+        tick = 5
+
+        @classmethod
+        def now(cls, zone=None):
+            today = super().now(zone)
+            return today.replace(hour=11, minute=cls.tick, second=0, microsecond=0)
+
+    monkeypatch.setattr(agenda, "datetime", Clock)
+    monkeypatch.setattr(workspace, "datetime", Clock)
+    observed = []
+    original = workspace.calendar_response
+
+    advance = False
+
+    def spy(req, *args, **kwargs):
+        if advance and req.headers.get("if-none-match"):
+            Clock.tick = 6
+        result = original(req, *args, **kwargs)
+        if req.headers.get("x-tribel-clock") == "header":
+            observed.append((result.status_code, bool(req.headers.get("if-none-match"))))
+        return result
+
+    monkeypatch.setattr(workspace, "calendar_response", spy)
+    with browser(web.store, engine, width, web=web) as b:
+        p = b.page
+        p.goto(b.origin)
+        b.enter(team)
+        b.expect(p.locator(".ag-clock")).to_have_text("11:05", timeout=9000)
+        advance = True
+        b.expect(p.locator(".ag-clock")).to_have_text("11:06", timeout=9000)
+        assert (304, True) in observed, observed
+        form = visit(owner, web, pro, at=840)
+        form.update(day=web.request("agenda", owner)["today"])
+        web.request("agenda", owner, form)
+        p.locator("[data-visit]").first.wait_for(timeout=11000)
+        assert (200, True) in observed
+        assert (200, False) in observed

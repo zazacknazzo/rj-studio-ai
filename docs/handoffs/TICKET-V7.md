@@ -1537,3 +1537,20 @@ distante, reservas de terceiros, autorização, identidade e recibos.
 A verificação periódica repetida da tela ainda demorou 374,33 ms.
 Próximo comando `python -m pytest -q tests/test_tribel_surface.py -k etag`
 no laboratório antes de medir a atualização incremental.
+
+## CP39b · Conferir a grade aberta sem reconstruir o histórico
+
+A consulta condicional relê a identidade, as permissões da coluna e as
+revisões da empresa na mesma transação. O aplicativo recebe o minuto
+em separado. A troca do dia, de acesso ou de uma ficha ainda substitui
+a grade. Sem cache de conteúdo privado. A [decisão 0066](../decisions/0066-capacidade-de-atendimento.md)
+registra a comparação de 374,33 para 25,69 ms com 5.001 fichas e visitas.
+
+Passaram 54 testes de telas, permissões, jornada e leitura reduzida, mais
+cinco verificações de atualização e o ensaio de volume. Ajustei o cenário
+da herança e passei a observar o servidor de teste e a hora de fato exibida
+nos dois navegadores. O ensaio de acesso alheio e versão expirada que antes
+parava no primeiro erro agora verifica os três caminhos e ausência de
+escritas, cobrindo um apontamento da revisão. Próximo comando
+`python -m pytest -q tests/test_tribel_dispatch.py -k last_authority_grant`
+no laboratório com Worker para conferir as opções perto do envio.

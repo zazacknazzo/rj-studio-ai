@@ -215,6 +215,8 @@ export async function request(path, body, poll) {
   if (!/^[a-z0-9/-]+$/.test(path) || ended) throw new Error();
   const headers = { "Content-Type": "application/json" };
   if (session?.token) headers.Authorization = "Bearer " + session.token;
+  const schedule = path === "agenda" && body === undefined && poll;
+  if (schedule) headers["X-Tribel-Clock"] = "header";
   if (poll?.tag) headers["If-None-Match"] = poll.tag;
   const response = await fetch("/api/" + path, {
     headers,
@@ -225,8 +227,15 @@ export async function request(path, body, poll) {
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
   });
-  if (response.status === 304 && poll?.tag && response.headers.get("ETag") === poll.tag)
-    return { unchanged: true };
+  const rawClock = schedule ? response.headers.get("X-Tribel-Minute") : null;
+  if (rawClock !== null && (!/^\d{1,4}$/.test(rawClock) || Number(rawClock) >= 1440))
+    throw new Error();
+  const minute = rawClock === null ? undefined : Number(rawClock);
+  if (response.status === 304 && poll?.tag && response.headers.get("ETag") === poll.tag) {
+    // Legacy servers put the minute in the body and use a strong tag.
+    if (schedule && minute === undefined && poll.tag.startsWith("W/")) throw new Error();
+    return { unchanged: true, tag: poll.tag, minute };
+  }
   if (path === "cases/export" && response.ok) return response.blob();
   const data = await response.json().catch(() => null);
   if (ended) throw new Error();
@@ -245,6 +254,10 @@ export async function request(path, body, poll) {
     throw e;
   }
   if (data === null) throw new Error();
+  if (schedule) {
+    if (minute !== undefined) data.now = minute;
+    if (!Number.isInteger(data.now)) throw new Error();
+  }
   return poll ? { data, tag: response.headers.get("etag") } : data;
 }
 export async function pending(target, work) {

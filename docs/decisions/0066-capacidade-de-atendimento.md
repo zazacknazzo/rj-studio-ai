@@ -325,3 +325,28 @@ em outra repetição com `tracemalloc`. As cargas simultâneas do Mac podem
 variar. O tempo do modelo, a entrega ao WhatsApp, o navegador e a memória
 do PostgreSQL estão fora da tabela. Não extrapolar para o atendimento real
 ou para cem empresas simultâneas.
+
+## Atualização da grade em uso
+
+A grade aberta solicita mudanças periodicamente. Calcular o resumo dos
+megabytes serializados a cada consulta repetia o custo da tela inteira.
+Em vez de manter dados privados em cache, conferir a autorização e a
+revisão na mesma leitura consistente da empresa. Toda escrita da Agenda,
+inclusive alteração de ficha pelo CRM, deve avançar `agenda_control.revision`
+na mesma transação. Alterações diretas por SQL estão fora desse contrato.
+A assinatura também distingue a instância do processo, a empresa, a pessoa,
+a função, a herança e o conteúdo das permissões, a publicação, os módulos,
+a prévia, o fuso e o dia. Um reinício exige uma leitura nova.
+
+O aplicativo pede `X-Tribel-Clock: header`. Assim, só a hora muda no
+cabeçalho `X-Tribel-Minute` e a representação da grade continua válida
+na virada do minuto. Uma resposta [304 sem corpo](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4.5)
+valida exclusivamente a grade já exibida pela sessão. A troca de dia
+invalida a grade. Outros leitores continuam recebendo `now` no corpo e
+um validador que incorpora o minuto. As duas formas usam `no-store`.
+
+Na mesma carga local a leitura condicional passou de 374,33 ms a 25,69 ms
+de mediana em cinco verificações por versão. Uma abertura ainda transfere
+5.602.260 bytes de JSON sem compressão. A redução vale para a grade
+inalterada. Acompanhar custo da abertura, troca de dia e modificações
+frequentes em condições de uso móvel.

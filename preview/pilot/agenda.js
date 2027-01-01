@@ -343,8 +343,9 @@ function calendar(chats, scope = () => ({})) {
       const poll = await request("agenda", undefined, {
         tag: online && data && forced !== true ? tag : null,
       });
-      if (!active || seq !== gen || drag || poll.unchanged) return;
-      const next = poll.data;
+      if (!active || seq !== gen || drag) return;
+      if (poll.unchanged && (!data || poll.minute === undefined || poll.minute === data.now)) return;
+      const next = poll.unchanged ? { ...data, now: poll.minute } : poll.data;
       if (
         data &&
         !next.manager &&

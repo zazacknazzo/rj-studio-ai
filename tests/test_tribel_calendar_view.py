@@ -74,7 +74,7 @@ def test_snapshot_and_slot_projection_match_the_full_authoritative_calendar(web)
         assert "Não publicar" not in language.planning(snap)["input"]
         assert "Pessoa de exemplo" not in language.planning(snap)["input"]
 
-        def compare(**options):
+        def compare(*, failure=None, **options):
             req = agenda_forms.parse(
                 dict(
                     op="slots",
@@ -90,6 +90,25 @@ def test_snapshot_and_slot_projection_match_the_full_authoritative_calendar(web)
             part = agenda.Book(v.desk, v.desk.tx, None, lock=True, slot_query=req)
             assert list(part.state["customers"]) == [customer["id"]]
             assert len(part.state["visits"]) < len(full.state["visits"])
+            if failure:
+
+                def counts():
+                    return db.execute("""SELECT revision,(SELECT count(*) FROM agenda_records),
+                       (SELECT count(*) FROM agenda_receipts) FROM agenda_control""").fetchone()
+
+                before = counts()
+                errors = []
+                for apply in (
+                    lambda: full.apply(req),
+                    lambda: part.apply(req),
+                    lambda: agenda.execute(v.desk, None, req.model_dump(), ai=True),
+                ):
+                    with pytest.raises(HTTPException) as issue:
+                        apply()
+                    errors.append((issue.value.status_code, issue.value.detail))
+                    assert counts() == before
+                assert errors[0][0] == failure and errors == [errors[0]] * 3
+                return
             expected = full.apply(req)["alternatives"]
             assert part.apply(req)["alternatives"] == expected
             assert (
@@ -121,10 +140,8 @@ def test_snapshot_and_slot_projection_match_the_full_authoritative_calendar(web)
         assert len(Availability.slot_days(on(0), read.now)) == 15
         assert compare(day=on(22), **move)[0] == dict(day=on(22), start=540)
         assert compare(day=on(22))[0]["start"] > 540
-        with pytest.raises(HTTPException):
-            compare(customer=someone)
-        with pytest.raises(HTTPException):
-            compare(id=own, version=base["version"] + 1)
+        compare(customer=someone, failure=403)
+        compare(id=own, version=base["version"] + 1, failure=409)
 
 
 def test_phone_candidates_match_the_original_identity_rule_without_loading_other_profiles(web):

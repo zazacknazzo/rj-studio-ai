@@ -140,9 +140,10 @@ def test_salon_at_depth(web):
 
         out[path] = timed(read, n=3)
         print("VOLUME", path, out[path], flush=True)
-    headers = {"Authorization": "Bearer " + owner}
+    headers = {"Authorization": "Bearer " + owner, "X-Tribel-Clock": "header"}
     response = web.client.get("/api/agenda", headers=headers)
-    assert response.status_code == 200
+    assert response.status_code == 200 and "now" not in response.json()
+    assert 0 <= int(response.headers["X-Tribel-Minute"]) < 1440
     out["calendar_bytes"] = len(response.content)
     headers["If-None-Match"] = response.headers["etag"]
     polls = []
@@ -151,6 +152,7 @@ def test_salon_at_depth(web):
         result = web.client.get("/api/agenda", headers=headers)
         polls.append(result.status_code)
         assert result.status_code in (200, 304)
+        assert 0 <= int(result.headers["X-Tribel-Minute"]) < 1440
         headers["If-None-Match"] = result.headers["etag"]
         if result.status_code == 304:
             assert not result.content
