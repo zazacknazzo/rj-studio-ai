@@ -132,7 +132,8 @@ class OpenAIReplyGenerator:
                     contract = payload.get("text", {}).get("format", {})
                     decision = response_text(
                         data,
-                        final_only=contract.get("name") in {"reading52", "audit52", "answer52"},
+                        final_only=contract.get("name")
+                        in {"reading52", "audit52", "answer52", "plan7", "review7", "write7"},
                     )
                     if not isinstance(decision, str):
                         raise ValueError("missing_text")

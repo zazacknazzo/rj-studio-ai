@@ -25,7 +25,19 @@ from . import business, cases
 from .contracts import Name, text
 from .desk import Desk, View
 
-Action = Literal["say", "fact", "price", "slots", "book", "move", "cancel", "brief", "handoff"]
+Action = Literal[
+    "say",
+    "clarify",
+    "fact",
+    "price",
+    "slots",
+    "book",
+    "move",
+    "cancel",
+    "remove",
+    "brief",
+    "handoff",
+]
 Risk = Literal["routine", "medical", "legal", "exception", "dispute", "uncertain", "human"]
 
 
@@ -146,9 +158,9 @@ def request(v, t, c, customer):
     calendar = book(v)
     surname = (customer or {}).get("name") or c.name
     previous = None
-    if c.action in {"cancel", "move"} or c.visit:
+    if c.action in {"cancel", "remove", "move"} or c.visit:
         previous = personal_visits(calendar, customer).get(c.visit)
-        assert_safe(previous and c.action in {"slots", "cancel", "move"})
+        assert_safe(previous and c.action in {"slots", "cancel", "remove", "move"})
     old = {}
     notice = ""
     if previous:
@@ -160,8 +172,18 @@ def request(v, t, c, customer):
             + " · "
             + ", ".join(i["name"] for i in previous["items"])
         )
+    if c.action == "remove":
+        assert_safe(not c.items and not c.day and c.service)
+        remove = [i for i in previous["items"] if i["service"] == c.service]
+        keep = [i for i in previous["items"] if i["service"] != c.service]
+        assert_safe(len(remove) == 1 and keep)
+        lines = ", ".join(i["name"] + " às " + agenda.clock(i["start"]) for i in keep)
+        return (
+            dict(op="cancel_stage", service=c.service, **old),
+            f"Retirar somente {remove[0]['name']} da visita de {notice}. Mantidos · {lines}",
+        )
     if c.action == "cancel":
-        assert_safe(not c.items and not c.day)
+        assert_safe(not c.items and not c.day and not c.service)
         return (
             dict(op="status", status="cancelled", **old),
             "Cancelar a visita inteira de " + notice,
@@ -281,6 +303,8 @@ def proposal(v, t, c, config, epoch):
     ask = (
         "Responda CONFIRMO CANCELAMENTO para cancelar."
         if c.action == "cancel"
+        else "Responda CONFIRMO RETIRADA para retirar somente essa etapa."
+        if c.action == "remove"
         else "Posso enviar o pedido para análise?"
         if c.action == "brief"
         else "Posso confirmar essa visita?"
@@ -312,6 +336,19 @@ def plan(v, t, c, epoch):
             if not s or "project" in v.company.safeguards:
                 return handoff("price")
             result = Turn(f"{s['name']} · {s['price']}")
+        elif c.action == "clarify":
+            subjects = {
+                "welcome": "Saudação e apresentação como assistente virtual.",
+                "day": "Perguntar data e hora de preferência.",
+                "what": "Perguntar que atendimento a pessoa busca.",
+                "name": "Perguntar o nome para o atendimento.",
+                "project": "Perguntar qual projeto ou entrega precisa de atenção.",
+                "contact": "Perguntar por qual meio e em que horário pode receber um retorno.",
+                "staff": "Perguntar se deseja alguém da equipe em especial.",
+                "identity": "Informar o nome e que é atendente virtual da empresa.",
+            }
+            assert_safe(c.topic in subjects)
+            result = Turn(subjects[c.topic])
         elif c.action == "say":
             # In protected industries only reviewed facts and operational tools
             # can be sent autonomously. Free prose is a suggestion for a person.
@@ -338,6 +375,8 @@ def decision(texts, pending):
     value = _plain(texts[0]).strip().strip("!.").strip()
     if value in ("nao", "nao quero", "deixa pra la", "nao confirmo"):
         return False
+    if pending["choice"]["action"] == "remove":
+        return True if value == "confirmo retirada" else None
     if pending["choice"]["action"] == "cancel":
         return True if value == "confirmo cancelamento" else None
     if value in (
@@ -411,7 +450,11 @@ def accept(v, t, epoch, texts):
                     v.desk, None, dict(op=op, conversation=t["id"], key=ref, **action), ai=True
                 )["result"]
                 words = (
-                    "Visita cancelada."
+                    "Somente a etapa solicitada foi retirada. "
+                    + pending["summary"].split("Mantidos · ")[-1]
+                    + " segue na visita."
+                    if op == "cancel_stage"
+                    else "Visita cancelada."
                     if op == "status"
                     else "Visita remarcada!"
                     if c.action == "move"

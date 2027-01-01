@@ -528,3 +528,103 @@ def operating(line, vertical="beleza", autonomy="confirm", **limits):
         permit(line, key, service, **limits)
         assert run.activate(key)
         yield key, user, admin, service, run
+
+
+class Model:
+    """Real adapter and strict response parser over a synthetic HTTP transport."""
+
+    def __init__(self):
+        import httpx
+
+        from rj_studio_ai.providers.openai import OpenAIReplyGenerator
+
+        self.actions = []
+        self.seen = []
+        self.callback = None
+        self.generator = OpenAIReplyGenerator(
+            api_key=uuid4().hex,
+            client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(self.http)),
+        )
+
+    def say(self, body="Oi! Em que posso te ajudar?", **changes):
+        self.plan(speech=body, **changes)
+        self.review()
+
+    def plan(self, action="say", **changes):
+        self.actions.append(
+            (
+                "plan7",
+                dict(
+                    action=action,
+                    risk="routine",
+                    speech="",
+                    topic="",
+                    service=None,
+                    day=None,
+                    name=None,
+                    items=[],
+                    visit=None,
+                    project=None,
+                    title=None,
+                    fields=[],
+                )
+                | changes,
+            )
+        )
+
+    def review(self, ok=True):
+        from rj_studio_ai.tribel import language
+
+        self.actions.append(("review7", dict.fromkeys(language.VERDICT["required"], ok)))
+
+    def write(self, message, ok=True):
+        self.actions.append(("write7", dict(message=message)))
+        self.review(ok)
+
+    def http(self, req):
+        import json
+
+        import httpx
+
+        from rj_studio_ai.waha_monthly_budget import MODEL
+
+        assert req.url == httpx.URL("https://api.openai.com/v1/responses") and req.method == "POST"
+        data = json.loads(req.content)
+        assert not data["store"] and data["model"] == MODEL
+        fmt = data["text"]["format"]
+        assert fmt["strict"] and fmt["type"] == "json_schema"
+        self.seen.append(data)
+        name, payload = self.actions.pop(0)
+        assert fmt["name"] == name
+        if self.callback:
+            self.callback(name)
+        if payload == "timeout":
+            raise httpx.ReadTimeout("example")
+        result = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
+        return httpx.Response(
+            200,
+            json=dict(
+                model=MODEL,
+                service_tier="default",
+                status="incomplete" if payload == "unfinished" else "completed",
+                output=[
+                    dict(
+                        type="message",
+                        phase="commentary",
+                        content=[dict(type="output_text", text="Interno")],
+                    ),
+                    dict(
+                        type="message",
+                        phase="final_answer",
+                        content=[dict(type="output_text", text=result)],
+                    ),
+                ],
+                usage=dict(
+                    input_tokens=100,
+                    output_tokens=10,
+                    total_tokens=110,
+                    input_tokens_details=dict(cached_tokens=0, cache_write_tokens=0),
+                    output_tokens_details=dict(reasoning_tokens=0),
+                ),
+            ),
+        )

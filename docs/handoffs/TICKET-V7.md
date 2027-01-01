@@ -450,3 +450,20 @@ dessa correção, ainda poderá reproduzir as falhas.
 Próximo passo, provar o turno completo, corridas e reconciliação em
 `python -m pytest -q tests/test_tribel_*.py` com autoridade local e API
 simulada. Repetir CI Linux após integrar.
+
+### CP14 · linguagem e prova de operação
+
+Separados autoria, ferramentas de operação e avaliação independente da fala.
+Somente a cena da empresa e da pessoa corrente é preparada para o modelo.
+O ensaio local e o adaptador HTTP fictício não usam credenciais reais.
+O programa não deve enviar o resumo técnico como mensagem escrita pela Lívia.
+Retirada parcial exige voto específico da pessoa e preserva o restante da visita.
+A [matriz de linguagem](../evals/V7/README.md) distingue a conferência funcional
+da homologação real de linguagem, que continua pendente.
+
+17 testes de simulação e linguagem e 36 testes de regressão do adaptador passaram.
+A leitora fictícia vetou preço incorreto. A prova valida a retenção, sem
+conclusão sobre a percepção de um modelo real.
+
+Próxima prova, integrar fila e comprovantes com o adaptador de laboratório
+em `python -m pytest -q tests/test_tribel_dispatch.py` com PostgreSQL e workerd.
