@@ -294,6 +294,29 @@ function resolution(t, x) {
     },
   );
 }
+function createContact(t) {
+  const operation = uid();
+  modalForm(
+    "Criar ficha provisória",
+    `<div><strong>${s(t.peer)}</strong></div>` +
+      notice(
+        "A ficha terá só o telefone. Confira a identidade antes de vinculá-la a um cadastro da Agenda. A conversa continuará com a equipe.",
+        "usuarios",
+      ) +
+      '<label class="inline"><input type="checkbox" required>Conferi o número e o histórico da conversa.</label>',
+    "Criar ficha",
+    async () => {
+      await request("inbox/contact", {
+        operation,
+        thread: t.id,
+        revision: t.revision,
+        reviewed: true,
+      });
+      update("Ficha provisória criada. O atendimento permanece com a equipe.");
+    },
+  );
+}
+
 function control(t, resume) {
   const operation = uid();
   const doChange = async () => {
@@ -353,11 +376,13 @@ async function detail(ctx, live, id) {
   const human = t.mode === "human";
   const ready = human && !t.conflicts.length && !t.busy;
   const checkIdentity = human && t.identityReview;
-  const guidance = !t.customer
-    ? "Confira a identidade com a gerência antes de retomar a automação."
-    : t.provisional && ctx.modules.includes("agenda")
-      ? "Confira a identidade em Ver ficha. Se o cadastro já existir, use Vincular ficha."
-      : "Abra a ficha e confira o telefone, a titularidade e possíveis cadastros duplicados antes de retomar.";
+  const guidance = t.canCreateContact
+    ? "Esta conversa veio da agenda anterior sem uma ficha. Confira o número para criar um contato provisório."
+    : !t.customer
+      ? "Confira a identidade com a gerência antes de retomar a automação."
+      : t.provisional && ctx.modules.includes("agenda")
+        ? "Confira a identidade em Ver ficha. Se o cadastro já existir, use Vincular ficha."
+        : "Abra a ficha e confira o telefone, a titularidade e possíveis cadastros duplicados antes de retomar.";
   const blocked = {
     window: "A janela de resposta está encerrada. Aguarde uma nova mensagem.",
     channel: "Este canal está pausado ou sem autorização para responder.",
@@ -395,6 +420,7 @@ async function detail(ctx, live, id) {
       <p role="status" id="pulse" hidden></p>
       <div class="actions" id="thread-actions">
          ${t.mode === "auto" ? cmd("take", "Assumir atendimento", "hand") : ""}
+         ${ready && t.canCreateContact ? cmd("contact", "Criar ficha provisória", "usuarios", "primary") : ""}
          ${ready && !checkIdentity ? cmd("resume", "Retomar automação", "repeat") : ""}
          ${ready && t.canReply ? cmd("reply", "Responder", "send", "primary") : ""}
       </div></section>
@@ -421,6 +447,7 @@ async function detail(ctx, live, id) {
   bind({
     refresh,
     take: () => control(t, false),
+    contact: () => createContact(t),
     resume: () => control(t, true),
     reply: () => reply(t),
   });

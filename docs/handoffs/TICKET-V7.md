@@ -1405,3 +1405,21 @@ Passaram 32 testes de monitor, agendador e custos. Nenhum alerta externo.
 Próxima verificação no agrupamento descartável
 `python -m pytest -q checks/livia/migration_v7.py -k released_calendar`.
 Tratar o caso de mensagem sem ficha na origem e depois retomar o catálogo.
+
+## CP37e · Retomada de conversa importada sem ficha
+
+Um teste com mensagem anterior à migração, recebida sem cadastro, reproduziu
+a falta de caminho para a equipe. A ação explícita de criar uma ficha
+provisória exige a prova original do histórico, permissão de CRM e
+Conversas, revisão atual e ausência de ficha, interrupção ou pendência de
+entrega. A criação preserva o modo humano. O evento de auditoria e o
+recibo ficam no banco da empresa. O botão de retomar continua separado.
+
+Passaram quatro ensaios de migração com agrupamentos descartáveis. Incluem
+o ensaio anterior de permissões, titularidade, outra mensagem durante a
+conferência, repetição da mesma chave, recusa pelo contato e criação pela
+cogerente em WebKit de 390 px. Não houve envio ou nova reserva.
+
+Próximo comando `python -m pytest -q tests/test_tribel_language.py`.
+Conferir condições públicas e limites de interpretação antes da aprovação
+de uma empresa para uso do canal.

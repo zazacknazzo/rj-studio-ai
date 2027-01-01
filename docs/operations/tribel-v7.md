@@ -399,3 +399,13 @@ por empresa e eventuais alertas de banco. Enquanto a cobertura estiver
 incompleta não use o resumo anterior para concluir que não há atrasos.
 A primeira leitura integral resolve a ocorrência de cobertura. Atrasos
 e falhas individuais seguem a conferência própria.
+
+### Conversa importada sem ficha
+
+Quando o histórico anterior não traz cadastro, a gerência pode abrir
+**Conversas**, conferir o número e usar **Criar ficha provisória**. A ação
+grava só o número da conversa e mantém a pausa. Confira depois o nome e a
+titularidade, inclusive se já houver visita marcada. Uma nova mensagem
+durante a conferência exige atualizar a tela. A criação fica indisponível
+em caso de recusa, se houver cadastro existente ou com entregas em análise.
+Nenhuma fala anterior é usada para deduzir nome, serviço ou permissão.

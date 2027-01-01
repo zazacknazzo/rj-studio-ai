@@ -36,6 +36,7 @@ from rj_studio_ai.tribel.archive_data import write
 
 pytestmark = marks
 STOP = "+15550009001"
+UNASSIGNED = "+15550009002"
 
 
 @pytest.fixture(autouse=True)
@@ -46,7 +47,7 @@ def use_numeric_business_account(monkeypatch):
 
 
 @pytest.fixture
-def source(salon, sessions, offer, fresh, mailbox, tmp_path):
+def source(salon, sessions, offer, fresh, mailbox, tmp_path, request):
     assert book(salon, offer)["completed"] == "book"
     company = salon.state.store.pg.desk.company
     key = salon.state.store.pg.desk.company_key
@@ -67,6 +68,21 @@ def source(salon, sessions, offer, fresh, mailbox, tmp_path):
             assert c.post("/api/admin/user", json=data).json()["invited"]
             enrolled(c, email, mailbox[email][0])
     salon.state.journal.change("revoke", participant=STOP)
+    if getattr(request, "param", None) == "unassigned":
+        # A historical inbound after the original CRM bootstrap. No explicit
+        # link and no provisional profile have ever existed for this peer.
+        at = "2026-01-01T09:00:00+00:00"
+        with salon.state.store.pg.desk._connect() as db:
+            identity = db.execute(
+                "INSERT INTO conversations(provider,customer_address,created_at,updated_at) "
+                "VALUES('ycloud',?,?,?) RETURNING id",
+                (UNASSIGNED, at, at),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO messages(conversation_id,provider,direction,body,created_at,"
+                "recipient_address) VALUES(?,'ycloud','inbound',?,?,?)",
+                (identity, "Conversa antiga sem nome", at, settings.ycloud_phone),
+            )
     (root / "FREEZE").touch(mode=0o600)
     assert salon.ops.post("/ops/pause").status_code == 200
     salon.close()
@@ -948,3 +964,122 @@ def test_preview_without_witness_can_be_reverted_but_never_promoted(source, tmp_
         assert transition.receipt(store, display) == dict(
             applied=True, latest=False, operation="preview"
         )
+
+
+def previous_contact(source, store):
+    line, tenant, owner = released(store, source)
+    call = line.web.request
+    (item,) = [t for t in call("inbox", owner) if t["preview"] == "Conversa antiga sem nome"]
+    ref = item["id"]
+    data = call("inbox/" + ref, owner)
+    assert data["mode"] == "human" and not data["customer"] and data["identityReview"]
+    with legacy.open_source(source) as snap:
+        details = line.keys[tenant] = dict(
+            number=snap.phone,
+            waba=snap.waba,
+            api=secrets.token_hex(18),
+            secret=secrets.token_hex(18),
+            verifier="+15550009123",
+        )
+    cfg = line.lines[tenant] = call("channel/register", owner, details)
+    line.emit(tenant, text=cfg["challenge"], peer=details["verifier"])
+    line.emit(tenant, text="Nova mensagem sem cadastro", peer=UNASSIGNED)
+    thread = call("inbox/" + ref, owner)
+    assert not thread["customer"] and thread["identityReview"]
+    assert len(thread["messages"]) == 2 and thread["messages"][-1]["state"] == "held"
+    return line, tenant, owner, thread
+
+
+@pytest.mark.parametrize("source", ["unassigned"], indirect=True)
+def test_recover_missing_legacy_card_only_after_review_without_replay(source, tmp_path):
+    with platform(tmp_path, samples=False) as store:
+        line, tenant, user, item = previous_contact(source, store)
+        call = line.web.request
+        ref = item["id"]
+        assert item["canCreateContact"]
+        cmd = dict(operation=uuid4().hex, thread=ref, revision=item["revision"], reviewed=True)
+        call("inbox/contact", user, cmd | dict(reviewed=False), 409)
+        other = line.web.enter(line.web.login(DESK), tenant)
+        call("inbox/contact", other, cmd, 403)
+        call("inbox/control", user, cmd | dict(resume=True), 409)
+        line.emit(tenant, text="Oi, sou eu", peer=UNASSIGNED)
+        call("inbox/contact", user, cmd, 409)
+        ready = call("inbox/" + ref, user)
+        cmd.update(revision=ready["revision"])
+        result = call("inbox/contact", user, cmd)
+        assert call("inbox/contact", user, cmd) == result
+        current = call("inbox/" + ref, user)
+        assert current["mode"] == "human" and not current["canCreateContact"]
+        assert current["provisional"] and current["customer"] == result["customer"]
+        assert current["revision"] > cmd["revision"] and current["messages"] == ready["messages"]
+        call(
+            "inbox/contact",
+            user,
+            cmd | dict(operation=uuid4().hex, revision=current["revision"]),
+            409,
+        )
+        (card,) = [p for p in call("crm", user)["customers"] if p["conversation"] == ref]
+        assert not card["name"] and card["phone"] == UNASSIGNED
+        assert not card["preferences"] and not card["leads"]
+        assert not any(r["id"] == card["id"] for r in call("agenda", user)["customers"])
+        call(
+            "inbox/control",
+            user,
+            cmd | dict(operation=uuid4().hex, revision=current["revision"], resume=True),
+        )
+        assert call("inbox/" + ref, user)["mode"] == "auto"
+        with store.company(tenant) as db:
+            assert db.execute(
+                "SELECT count(*) FROM whatsapp_jobs WHERE thread=%s", (ref,)
+            ).fetchone() == (0,)
+        assert not line.sent
+
+
+@pytest.mark.skipif(os.getenv("LIVIA_BROWSER54") != "1", reason="loopback headless")
+@pytest.mark.parametrize("source", ["unassigned"], indirect=True)
+def test_manual_creation_keeps_the_imported_thread_on_hold_and_obeys_block(source, tmp_path):
+    from tribel_browser import browser
+
+    with platform(tmp_path, samples=False) as store:
+        line, tenant, user, item = previous_contact(source, store)
+        call = line.web.request
+        ref = item["id"]
+        with browser(store, "webkit", 390, web=line.web) as b:
+            p = b.page
+            p.goto(b.origin)
+            b.enter(source.config.co_manager)
+            b.navigate("conversas")
+            p.locator("#threads .thread-item").filter(has_text="Nova mensagem sem cadastro").click()
+            b.expect(p.locator("[data-identity]")).to_contain_text("sem uma ficha")
+            b.expect(p.locator('[data-command="resume"]')).to_have_count(0)
+            p.locator('[data-command="contact"]').click()
+            p.locator("#modal [type=submit]").click()
+            assert p.locator("#modal").is_visible()
+            p.locator("#modal [type=checkbox]").check()
+            p.locator("#modal [type=submit]").click()
+            p.get_by_role("link", name="Ver ficha").wait_for()
+            b.expect(p.locator('[data-command="contact"]')).to_have_count(0)
+            assert call("inbox/" + ref, user)["mode"] == "human"
+            p.get_by_role("link", name="Ver ficha").click()
+            b.expect(p.locator("main")).to_contain_text("Contato provisório")
+            b.expect(p.locator("main")).not_to_contain_text("Conversa antiga sem nome")
+            assert not line.sent
+
+
+@pytest.mark.parametrize("source", ["unassigned"], indirect=True)
+def test_no_card_after_an_imported_contact_refuses_messages(source, tmp_path):
+    with platform(tmp_path, samples=False) as store:
+        line, tenant, user, item = previous_contact(source, store)
+        ref = item["id"]
+        line.emit(tenant, text="PARE", peer=UNASSIGNED)
+        current = line.web.request("inbox/" + ref, user)
+        assert current["mode"] == "stopped" and not current["canCreateContact"]
+        for point in (item, current):
+            line.web.request(
+                "inbox/contact",
+                user,
+                dict(operation=uuid4().hex, thread=ref, revision=point["revision"], reviewed=True),
+                409,
+            )
+        assert not line.web.request("inbox/" + ref, user)["customer"]
+        assert not line.sent

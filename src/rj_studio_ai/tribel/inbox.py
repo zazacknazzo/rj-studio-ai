@@ -20,12 +20,15 @@ from .contracts import Revision, stale, text
 from .desk import open_view
 
 
-class Takeover(Form):
+class ReviewContact(Form):
     operation: Key
     thread: Key
     revision: Revision
-    resume: bool
     reviewed: bool = Field(default=False)
+
+
+class Takeover(ReviewContact):
+    resume: bool
 
 
 class Resolve(Form):
@@ -112,12 +115,16 @@ def locate(store, db, line, peer, at):
                           THEN 'stopped' ELSE 'auto' END)""",
         (opaque, line["id"], peer, participant, participant),
     )
-    db.execute(
-        """INSERT INTO crm_contacts(id,conversation,phone,name)
-             VALUES(%s,%s,%s,'')""",
-        (uuid4().hex, opaque, peer),
-    )
+    new_contact(db, opaque, peer)
     return thread(db, opaque)
+
+
+def new_contact(db, identity, peer):
+    return db.execute(
+        """INSERT INTO crm_contacts(id,conversation,phone,name)
+             VALUES(%s,%s,%s,'') RETURNING id""",
+        (uuid4().hex, identity, peer),
+    ).fetchone()[0]
 
 
 def intervene(db, identity, reason, *, stop=False, except_job=None):
@@ -416,6 +423,46 @@ def identity_review(v, row):
     return False
 
 
+def can_create_contact(v, row):
+    # Only an imported, unassigned thread is eligible for this repair. A
+    # verified route can change after import. Use the immutable origin entry
+    # to identify the original thread, never an approximate phone match.
+    if "crm" not in v.company.modules or row["mode"] != "human" or row["pending"]:
+        return False
+    return v.db.execute(
+        """SELECT EXISTS(SELECT FROM origin_proof o
+            JOIN whatsapp_entries e ON e.channel=o.channel
+            WHERE e.thread=%(id)s AND left(e.identity,8)='history-')
+          AND NOT EXISTS(SELECT FROM whatsapp_stops WHERE participant=%(participant)s)
+          AND NOT EXISTS(SELECT FROM crm_contacts WHERE conversation=%(id)s)
+          AND NOT EXISTS(SELECT FROM agenda_records
+              WHERE kind='customers' AND body->>'conversation'=%(id)s)
+          AND NOT EXISTS(SELECT FROM whatsapp_conflicts
+              WHERE thread=%(id)s AND resolution IS NULL)
+          AND NOT EXISTS(SELECT FROM whatsapp_jobs WHERE thread=%(id)s
+              AND state IN ('working','prepared','submitting','unknown'))""",
+        row,
+    ).fetchone()[0]
+
+
+def recover_contact(v, form):
+    v.company.require("crm", write=True)
+
+    def apply():
+        row = thread(v.db, form.thread)
+        if (
+            not row
+            or not form.reviewed
+            or row["revision"] != form.revision
+            or not can_create_contact(v, row)
+        ):
+            stale()
+        customer = new_contact(v.db, row["id"], row["peer"])
+        return dict(id=row["id"], customer=customer)
+
+    return v.once("inbox.contact", form, apply)
+
+
 def takeover(v, form):
     def apply():
         row = thread(v.db, form.thread)
@@ -637,6 +684,7 @@ def install(app, directory, token):
                 revision=data["revision"],
                 name=person.get("name") or data["peer"],
                 customer=person.get("customer") if "crm" in v.company.modules else None,
+                canCreateContact=not person and can_create_contact(v, data),
                 identityReview=data["mode"] == "human" and identity_review(v, data),
                 provisional=bool(person.get("provisional")),
                 **activity(c, identity, blocked(data)),
@@ -674,6 +722,11 @@ def install(app, directory, token):
                 return dict(id=form.id)
 
             return v.once("inbox.reconcile", form, apply)
+
+    @app.post("/api/inbox/contact")
+    def provisional(req: Request, form: ReviewContact):
+        with open_view(directory, token(req), "inbox", write=True) as v:
+            return recover_contact(v, form)
 
     @app.post("/api/inbox/control")
     def control(req: Request, form: Takeover):
