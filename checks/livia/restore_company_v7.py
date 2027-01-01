@@ -584,3 +584,241 @@ def test_private_handover_without_vault_or_outbound_connection(lab, monkeypatch,
     else:
         assert record()["companies"] == 2
     assert not s.line.sent
+
+
+def test_rollback_requires_the_exact_cold_copy_a_single_destination_and_a_retired_origin(
+    lab, monkeypatch
+):
+    """Local encrypted repository; only the external flag is simulated. No owner in the station."""
+    from hashlib import sha256
+    from types import SimpleNamespace
+
+    from psycopg.errors import DivisionByZero
+    from test_tribel_maintenance import advance
+    from tribel_lab import Web
+
+    from rj_studio_ai.tribel import command, handover, maintenance, reversal, station, transition
+    from rj_studio_ai.tribel.storage import Storage, private
+
+    s = lab
+    original = s.store
+    base = s.tmp_path
+    source = cluster.ROOT
+    simulated = SimpleNamespace(
+        external=True,
+        **{
+            k: getattr(s.vault, k)
+            for k in ("repository", "_run", "save", "download", "separate", "resolve")
+        },
+    )
+    command_base = ("--root", original.root)
+    vault_config = base / "vault.json"
+
+    def invoke(*args):
+        return command.execute(command.parser().parse_args([str(x) for x in args]))
+
+    def offline(*args):
+        with monkeypatch.context() as off:
+            off.setattr(cluster, "ROOT", base / "none")
+            return station.execute(station.options().parse_args([str(x) for x in args]))
+
+    keys = base / "sealed"
+    info = base / "plan"
+    command.export(
+        info,
+        dict(
+            installation=original.instance,
+            endpoint="https://autoridade.invalid/v7",
+            global_microbrl=800000,
+        ),
+    )
+    assert offline("generate", "--plan", info, "--target", keys)["generated"]
+    private_station = keys / "station"
+    assert maintenance.freeze(original)["frozen"]
+    transition.pin(original, private(keys / "server" / "transition.pub").decode())
+    maintenance.thaw(original)
+    before = archive.backup(original, simulated, s.spool)
+    selection = handover.Selection(installation=original.instance, snapshot=before["snapshot"])
+    exchange = base / "older"
+    assert handover.fetch(simulated, selection, s.escrow, exchange)["prepared"]
+    second = base / "restore-run"
+    fresh(second)
+    s.cold(second)
+    socket = Path(cluster.LOCAL["host"]).resolve()
+    port = cluster.LOCAL["port"]
+    proof = base / "proof"
+    assert handover.recover(selection, s.escrow, exchange, proof, socket=socket, port=port)[
+        "quarantined"
+    ]
+    s.cold(source)
+    assert (
+        archive.record_drill(original, simulated, proof / "proof.json", s.spool)["companies"] == 2
+    )
+    with monkeypatch.context() as p:
+        target_version = advance(p, fail=True)
+    with monkeypatch.context() as p:
+        p.setattr(Vault, "read", lambda path: simulated if path == vault_config else None)
+        assert (
+            invoke(
+                *command_base,
+                "freeze",
+                "--target",
+                target_version,
+                "--vault",
+                vault_config,
+                "--spool",
+                s.spool,
+            )["companies"]
+            == 2
+        )
+    ticket = original.root / "upgrade.json"
+    with monkeypatch.context() as p:
+        assert target_version == advance(p, fail=True)
+        with pytest.raises(DivisionByZero):
+            invoke(*command_base, "upgrade")
+    with pytest.raises(ValueError):
+        invoke(*command_base, "thaw")
+    chosen = base / "choice"
+    assert invoke(*command_base, "return-choice", "--out", chosen) == {"saved": True}
+    exact = handover.Selection.model_validate_json(private(chosen))
+    assert exact != selection and exact.tenant is None
+    transferred = base / "newest"
+    assert handover.fetch(simulated, exact, s.escrow, transferred) == dict(
+        databases=3, partial=False, prepared=True
+    )
+
+    third = base / "third"
+    fresh(third)
+    s.cold(third)
+    target = base / "previous-edition"
+    recovery = ("--escrow", s.escrow, "--socket", socket, "--port", port, "--target", target)
+    prepare = ("return-prepare", *recovery, "--ticket", ticket, "--exchange")
+    with pytest.raises(ValueError):
+        invoke(*prepare, exchange)
+    assert not target.exists()
+    assert invoke(*prepare, transferred) == dict(companies=2, quarantined=True)
+    assert not (target / "key").exists()
+    with cluster.owner() as db:
+        assert not reversal.cluster_state(db)[1]
+    request = target / "review.json"
+    review = reversal.Review.model_validate_json(private(request))
+    assert review.source == archive.schema_id() and review.failed == target_version
+    assert review.companies == 2 and review.snapshot == exact.snapshot
+    decision, form, evidence = base / "decision", base / "form", base / "evidence"
+    archive_data.write(evidence, b"Inspecao de reserva simulada")
+    acceptance = dict(
+        **review.model_dump(), operation="retire", evidence=sha256(private(evidence)).hexdigest()
+    )
+    submit = (
+        "sign-return",
+        "--station",
+        private_station,
+        "--request",
+        request,
+        "--evidence",
+        evidence,
+        "--out",
+        decision,
+        "--form",
+    )
+    incorrect = base / "incorrect"
+    command.export(incorrect, acceptance | dict(receiver="0" * 64))
+    with pytest.raises(ValueError):
+        offline(*submit, incorrect)
+    command.export(form, acceptance)
+    assert offline(*submit, form) == {"saved": True}
+    admit = ("return-admit", *recovery, "--receipt")
+    with pytest.raises((ValueError, KeyError)):
+        invoke(*admit, decision)
+    assert not (target / "key").exists()
+    s.cold(source)
+    receipt = base / "receipt"
+    retirement = (*command_base, "return-retire", "--decision", decision, "--out")
+    with pytest.raises(ValueError):
+        invoke(*retirement, decision)
+    assert not (original.root / "retired.json").exists()
+    from datetime import datetime, timedelta
+
+    class Late(datetime):
+        @classmethod
+        def now(cls, zone):
+            return datetime.now(zone) + timedelta(minutes=11)
+
+    with monkeypatch.context() as p:
+        p.setattr(reversal, "datetime", Late)
+        with pytest.raises(ValueError):
+            invoke(*retirement, receipt)
+    assert not receipt.exists() and not (original.root / "retired.json").exists()
+    assert invoke(*retirement, receipt) == {"saved": True}
+    retry = base / "retry"
+    assert invoke(*retirement, retry) == {"saved": True} and private(retry) == private(receipt)
+    another = review.model_copy(update={"receiver": "2" * 64})
+    other_decision = reversal.approve(
+        private(private_station / "migration.key"), another, another, private(evidence)
+    )
+    with pytest.raises(ValueError):
+        reversal.retire(original, other_decision)
+    with pytest.raises(ValueError):
+        invoke(*command_base, "thaw")
+    with pytest.raises(ValueError):
+        reversal.selection(original)
+    assert not original.available()
+    # Even a missing barrier and ticket cannot make this discarded origin usable.
+    (original.root / "FREEZE").rename(original.root / "frozen-evidence")
+    ticket.rename(original.root / "maintenance-evidence")
+    assert not Storage(original.root).available()
+
+    s.cold(third)
+    # Binding includes database contents and credentials, not just the folder name.
+    company_name, _ = cluster.credentials(
+        *Storage(target, quarantine_key=private(s.escrow)).location(s.a)
+    )
+    with cluster.owner(company_name) as db:
+        db.execute("CREATE TABLE changed_after_review(id int)")
+    with pytest.raises(ValueError):
+        invoke(*admit, receipt)
+    assert not (target / "return.json").exists()
+    with cluster.owner(company_name) as db:
+        db.execute("DROP TABLE changed_after_review")
+
+    def failed(path, value):
+        if path.name == "key":
+            raise InterruptedError
+        return archive_data.durable(path, value)
+
+    with monkeypatch.context() as p:
+        p.setattr(reversal, "durable", failed)
+        with pytest.raises(InterruptedError):
+            invoke(*admit, receipt)
+    assert not (target / "key").exists() and (target / "QUARANTINE").exists()
+    with cluster.owner() as db:
+        assert reversal.cluster_state(db)[1]
+    assert invoke(*admit, receipt) == dict(frozen=True, companies=2, traffic=False)
+    receiver = Storage(target)
+    assert not receiver.available()
+    assert maintenance.thaw(receiver)["companies"] == 2 and receiver.available()
+    with pytest.raises(FileNotFoundError):
+        reversal.selection(receiver)
+    with receiver.control() as db:
+        assert not db.execute("SELECT 1 FROM sessions").fetchone()
+        assert not db.execute(
+            "SELECT 1 FROM channels WHERE state IN ('requested','active')"
+        ).fetchone()
+        assert not db.execute("SELECT 1 FROM heartbeat").fetchone()
+    for key, count in ((s.a, 1), (s.b, 0)):
+        with receiver.company(key) as db:
+            assert db.execute(
+                "SELECT COUNT(*) FROM agenda_records WHERE kind='visits'"
+            ).fetchone() == (count,)
+            assert db.execute("SELECT COUNT(*) FROM whatsapp_entries").fetchone() == (1,)
+            assert not db.execute(
+                "SELECT 1 FROM whatsapp_threads WHERE last_inbound IS NOT NULL"
+            ).fetchone()
+    web = Web(receiver)
+    web.request("channel", s.token, status=401)
+    # Captured anti-abuse windows survive the return. Model the cooldown in this lab.
+    with receiver.control() as db:
+        assert db.execute("UPDATE rate_windows SET expires_at=now()-interval '1 second'").rowcount
+    session = web.enter(web.login("equipe1@loja.test"), s.a)
+    assert web.request("channel", session)["state"] == "verified"
+    assert not s.line.sent

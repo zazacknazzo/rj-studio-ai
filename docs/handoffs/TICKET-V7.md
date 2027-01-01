@@ -807,3 +807,27 @@ bb96b95 encerrou com 3310 casos da Agenda e 203 da plataforma em PostgreSQL,
 Em andamento o retorno a outra instalação após falha de atualização e
 antes de novas escritas. Próximo comando no laboratório com Restic
 `python -m pytest -q checks/livia/restore_company_v7.py -k rollback`.
+
+## CP25d · Retorno à edição anterior em servidor distinto
+
+A [decisão 0069](../decisions/0069-retorno-a-frio.md) cobre falha com
+mudança parcial e nenhuma reabertura. A ordem de atualização vincula a
+chave de decisão e o cofre. Reconstituir apenas a captura final em destino
+novo isolado sem login. A decisão da estação é específica da impressão
+conferida. Uma única baixa definitiva na origem pode produzir o recibo.
+Revalidar o destino e admitir sob barreira. Manter o atendimento fechado.
+Sem caminho de promoção para uma cópia comum ou mais antiga.
+
+Passaram 57/57 testes de serviços, manutenção, autoridade e canais. O
+ensaio separado de retorno em três agrupamentos descartáveis passou com
+Restic local, indicação externa simulada e duas empresas. Incluiu falha
+de SQL, cópia antiga, decisão de outro destino ou expirada, repetição,
+alteração da estrutura após revisão e interrupção depois do LOGIN. Na
+primeira rodada, o limite de repetição do login permaneceu ativo e barrou
+a entrada imediata. O teste simula o decurso desse prazo apenas no banco
+descartável e confere a recusa da sessão antiga e o novo acesso válido.
+
+Em andamento a suíte completa de custódia e a CI Linux 53103053818 no
+checkpoint anterior. Nenhum cofre, mensagem, migração ou alteração real.
+Próximo comando de laboratório `python -m pytest -q checks/livia/restore_company_v7.py`.
+Seguem avisos operacionais, empacotamento e nova conferência independente.

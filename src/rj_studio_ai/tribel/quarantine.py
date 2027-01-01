@@ -59,7 +59,7 @@ def contain(db, key):
                   VALUES('restore','recovery.quarantine')""")
 
 
-def rebuild(store, key, folder, meta, reservation):
+def rebuild(store, key, folder, meta, reservation, *, containment=contain):
     def restore(db):
         with db.cursor(row_factory=tuple_row) as c:
             archive_data.load(c, folder, meta)
@@ -71,7 +71,7 @@ def rebuild(store, key, folder, meta, reservation):
             )
             if key != CONTROL:
                 check(driver.current_schema(db) and identity_guard(db))
-            contain(db, key)
+            containment(db, key)
 
     provision.prepare(
         store, key, "recovery@invalid.test", initial=True, restore=restore, quarantine=reservation

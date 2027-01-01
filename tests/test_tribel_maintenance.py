@@ -23,7 +23,7 @@ from tribel_lab import (  # noqa: F401
     web_fixture,
 )
 
-from rj_studio_ai.tribel import archive, observe, provision, storage
+from rj_studio_ai.tribel import archive, observe, provision, storage, transition
 from rj_studio_ai.tribel import maintenance as cold
 
 pytestmark = isolated
@@ -44,7 +44,17 @@ def advance(patch, *, fail=False):
     return archive.schema_id()
 
 
+def anchor(store):
+    from nacl.signing import SigningKey
+
+    if not (store.root / "transition.pub").exists():
+        cold.freeze(store)
+        transition.pin(store, SigningKey.generate().verify_key.encode().hex())
+        cold.thaw(store)
+
+
 def sealed(store, monkeypatch, *, fail=False):
+    anchor(store)
     with monkeypatch.context() as future:
         target = advance(future, fail=fail)
 
@@ -109,6 +119,11 @@ def test_upgrade_requires_a_new_capture_under_lease_and_a_full_drill(web, monkey
     def broken(*_):
         raise OSError
 
+    with pytest.raises(FileNotFoundError):
+        cold.freeze(
+            store, target="1" * 64, vault=SimpleNamespace(external=True), spool=store.root.parent
+        )
+    anchor(store)
     monkeypatch.setattr(archive, "backup", broken)
     with pytest.raises(IOError):
         cold.freeze(

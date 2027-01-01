@@ -10,7 +10,7 @@ from pathlib import Path
 
 from rj_studio_ai.livia_pg import cluster
 
-from . import archive, archive_data, handover, maintenance, operations, runtime
+from . import archive, archive_data, handover, maintenance, operations, reversal, runtime
 from .archive_data import check
 from .storage import Storage, directory, private
 from .vault import Vault
@@ -19,7 +19,17 @@ HOME = Path("/var/lib/tribel")
 PRIVATE = Path("/run/tribel")
 SOCKETS = Path("/run/edge")
 SPOOL = Path("/var/lib/spool")
-OWNER = {"init", "prepare", "upgrade", "restore", "import", "cut-request", "cut-apply"}
+OWNER = {
+    "init",
+    "prepare",
+    "upgrade",
+    "restore",
+    "import",
+    "cut-request",
+    "cut-apply",
+    "return-prepare",
+    "return-admit",
+}
 
 
 class Parser(argparse.ArgumentParser):
@@ -96,14 +106,29 @@ def parser():
     sub = subs.add_parser("record-drill", help="Verificar comprovante de recuperação integral")
     vault_options(sub)
     sub.add_argument("--proof", type=Path, required=True)
+    sub = subs.add_parser("return-choice", help="Identificar a captura da barreira nesta origem")
+    sub.add_argument("--out", type=Path, required=True)
+    sub = subs.add_parser(
+        "return-retire", help="Inabilitar esta origem de forma permanente após decisão independente"
+    )
+    sub.add_argument("--decision", type=Path, required=True)
+    sub.add_argument("--out", type=Path, required=True)
     for op, label in (
         ("fetch", "Preparar cópia para transferência privada"),
         ("restore", "Recuperar sem acesso ao cofre nem à rede"),
+        ("return-prepare", "Reconstruir a edição anterior sem acesso à rede"),
+        ("return-admit", "Validar a substituição em recinto isolado e manter a barreira"),
     ):
         sub = subs.add_parser(op, help=label)
-        sub.add_argument("--choice", type=Path, required=True)
+        if op == "return-prepare":
+            sub.add_argument("--ticket", type=Path, required=True)
+        elif op == "return-admit":
+            sub.add_argument("--receipt", type=Path, required=True)
+        else:
+            sub.add_argument("--choice", type=Path, required=True)
         sub.add_argument("--escrow", type=Path, required=True)
-        sub.add_argument("--exchange", type=Path, required=True)
+        if op != "return-admit":
+            sub.add_argument("--exchange", type=Path, required=True)
         if op == "fetch":
             vault_options(sub, staging=False)
         else:
@@ -173,6 +198,14 @@ def execute(args):
         return {"schema": archive.schema_id()}
     if task in ("fetch", "restore"):
         return exchange(args)
+    if task == "return-prepare":
+        return reversal.prepare(
+            args.ticket, args.escrow, args.exchange, args.target, socket=args.socket, port=args.port
+        )
+    if task == "return-admit":
+        return reversal.admit(
+            args.escrow, args.target, args.receipt, socket=args.socket, port=args.port
+        )
     if task == "probe":
         return runtime.probe(args.sockets, args.role)
     if task == "init":
@@ -181,6 +214,18 @@ def execute(args):
     store = store_for(args)
     if getattr(args, "out", None):
         check(not args.out.resolve().is_relative_to(store.root))
+    if task == "return-choice":
+        return export(args.out, reversal.selection(store).model_dump())
+    if task == "return-retire":
+        check(
+            args.out.is_absolute()
+            and args.out.resolve() == args.out
+            and not os.path.lexists(args.out)
+        )
+        directory(args.out.parent)
+        consent = reversal.Authority.model_validate_json(private(args.decision))
+        receipt = reversal.retire(store, consent)
+        return export(args.out, json.loads(receipt))
     if task in operations.COLD:
         return operations.transfer(store, args)
     if task == "freeze":

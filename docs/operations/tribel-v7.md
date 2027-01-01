@@ -64,8 +64,10 @@ o mesmo endereço público para painel e webhooks.
    `schema` de cada pacote separadamente e guardar a revisão do código.
 3. Com o pacote de origem, usar `freeze` para a mesma estrutura. Para
    outra, usar `freeze --target IMPRESSAO` somente após autorizar a cópia
-   externa final. É necessária recuperação completa recente. A barreira
-   recusa sessões abertas ou operações sem conciliação.
+   externa final. Exigir recuperação completa recente. A chave de aprovação
+   deve estar fixada antes da manutenção. Se ainda não houver chave, fazer
+   uma janela separada com `freeze`, `pin --public ARQUIVO` e `thaw`.
+   A barreira recusa sessões abertas ou operações sem conciliação.
 4. Se mudou a estrutura, rodar `upgrade` pelo pacote de destino. Se
    interrompido, manter a barreira e repetir pelo mesmo pacote. Conferir
    a [decisão de retorno](../decisions/0068-manutencao-da-plataforma.md)
@@ -202,3 +204,41 @@ Não desconectar outras sessões à força.
   A reversão mantém o destino bloqueado. A liberação começa em demonstração
   sem envio. A origem permanece congelada em ambos os casos. Nenhum destes
   comandos troca DNS, conecta o provedor ou reativa a instalação anterior.
+
+## Voltar de uma atualização de estrutura interrompida
+
+Usar este caminho apenas se ainda existir a barreira original completa.
+Com liberação da escrita, perda da origem ou incerteza sobre alterações
+posteriores, seguir a recuperação em quarentena. Considere primeiro retomar
+a atualização da revisão fixada. Mantenha servidores isolados do público e
+do provedor. Veja o [critério de retorno](../decisions/0069-retorno-a-frio.md).
+
+1. Na origem congelada, com a edição antiga, executar
+   `return-choice --out ESCOLHA`. Guardar a ordem `upgrade.json` intacta
+   e transferir uma cópia privada dela. Seguir o procedimento de `fetch`
+   com esta escolha integral e o mesmo cofre.
+2. Em PostgreSQL vazio sem rede, com o pacote antigo, executar
+   `return-prepare --ticket ORDEM --exchange TRANSFERENCIA --escrow CHAVE
+   --target DESTINO_NOVO --socket PASTA --port PORTA`. A chave de custódia
+   fica fora da transferência. O destino permanece em quarentena.
+3. Conferir origem, inventário, total de empresas, agendas, permissões,
+   recibos e saldos. Conferir no destino o arquivo privado `review.json`.
+   A decisão para a estação contém os dados conferidos de `installation`,
+   `snapshot`, `source`, `failed`, `ticket`, `receiver`, `operator` e
+   `companies` com `operation` igual a `retire` e `evidence` igual ao
+   SHA-256 do relatório privado. Nunca aprovar uma impressão divergente.
+4. **A baixa da origem é definitiva.** Só após autorização de quem responde
+   pela operação, na estação independente executar `sign-return --station
+   PASTA --request PEDIDO --form DECISAO --evidence RELATORIO --out AUTORIZACAO`.
+   O pedido é o `review.json` conferido. Na origem, em até dez minutos, usar
+   `return-retire --decision AUTORIZACAO --out RECIBO`. Se falhar a retirada,
+   repetir a mesma decisão com saída nova. Preservar o volume e o recibo.
+5. No receptor, `return-admit --receipt RECIBO --escrow CHAVE --target DESTINO
+   --socket PASTA --port PORTA`. Repetir com os mesmos parâmetros se a operação
+   parar antes de sair da quarentena. A barreira final continua ativa. Preservar
+   o agrupamento PostgreSQL e o diretório de estado deste receptor como par.
+6. Conferir os processos parados e a ausência de escrita na origem. Após
+   autorização de abertura, usar `--root DESTINO thaw` apenas no receptor,
+   sem executor. Conferir o acesso com nova sessão. Renovar cópia e prova de
+   recuperação, conferir efeitos e verificar cada canal antes de pedir outra
+   ativação. Nenhum comando deste procedimento troca o roteamento público.

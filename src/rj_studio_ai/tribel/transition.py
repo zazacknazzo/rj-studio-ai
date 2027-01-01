@@ -1,6 +1,7 @@
 """Independent decisions for the cold cut. Never thaw an origin, switch DNS or send."""
 
 import hashlib
+import os
 import re
 from datetime import UTC, datetime
 from typing import Annotated, Literal
@@ -44,6 +45,7 @@ def pin(store, public):
     migration.frozen(store)
     check(re.fullmatch(r"[0-9a-f]{64}", public))
     with provision.operator(store.root):
+        check(not os.path.lexists(store.root / "upgrade.json"))
         archive_data.durable(store.root / "transition.pub", public.encode())
 
 

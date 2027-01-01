@@ -65,3 +65,4 @@ Add an ADR only for a hard-to-reverse choice that would be surprising without it
 - [0066 · Capacidade de atendimento](0066-capacidade-de-atendimento.md)
 - [0067 · Migração da Agenda](0067-migracao-da-agenda.md)
 - [0068 · Atualização com o atendimento em pausa](0068-manutencao-da-plataforma.md)
+- [0069 · Retorno antes da primeira escrita](0069-retorno-a-frio.md)

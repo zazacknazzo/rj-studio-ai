@@ -16,7 +16,7 @@ from pydantic import Field
 from rj_studio_ai.livia_pg import cluster
 from rj_studio_ai.livia_pg.identity import Form, Key
 
-from . import activation, authority, command, operations, recovery, transition
+from . import activation, authority, command, operations, recovery, reversal, transition
 from .archive_data import check, durable
 from .storage import directory, private
 
@@ -42,6 +42,11 @@ class Approval(operations.Order):
 
 class Pause(operations.Account):
     epoch: Key
+
+
+class Return(reversal.Review):
+    operation: Literal["retire"]
+    evidence: transition.Digest
 
 
 class Decision(operations.Account):
@@ -138,15 +143,15 @@ def options():
     create = sub.add_parser("generate", help="Preparar arquivos locais separados sem publicar")
     create.add_argument("--plan", type=Path, required=True)
     create.add_argument("--target", type=Path, required=True)
-    for task in ("status", "pause", "approve", "resolve", "sign-cut"):
+    for task in ("status", "pause", "approve", "resolve", "sign-cut", "sign-return"):
         p = sub.add_parser(task)
         p.add_argument("--station", type=Path, required=True)
         p.add_argument("--form", type=Path, required=True)
-        if task in ("status", "sign-cut"):
+        if task in ("status", "sign-cut", "sign-return"):
             p.add_argument("--out", type=Path, required=True)
-        if task in ("approve", "sign-cut"):
+        if task in ("approve", "sign-cut", "sign-return"):
             p.add_argument("--request", type=Path, required=True)
-        if task in ("resolve", "sign-cut"):
+        if task in ("resolve", "sign-cut", "sign-return"):
             p.add_argument("--evidence", type=Path, required=True)
     return parser
 
@@ -165,9 +170,20 @@ def execute(args):
         "approve": Approval,
         "resolve": recovery.Resolution,
         "sign-cut": Decision,
+        "sign-return": Return,
     }[args.task]
     form = schema.model_validate_json(private(args.form))
     check(form.installation == trust.installation)
+    if args.task == "sign-return":
+        request = reversal.Review.model_validate_json(private(args.request))
+        expected = reversal.Review.model_validate(
+            form.model_dump(exclude={"evidence", "operation"})
+        )
+        evidence = private(args.evidence)
+        check(request.operator == trust.transfer)
+        check(hashlib.sha256(evidence).hexdigest() == form.evidence)
+        result = reversal.approve(private(folder / "migration.key"), request, expected, evidence)
+        return command.export(args.out, result.model_dump())
     if args.task == "sign-cut":
         request = transition.Request.model_validate_json(private(args.request))
         result = seal(

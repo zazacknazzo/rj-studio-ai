@@ -132,6 +132,16 @@ def covered(store, db, *, backup=None):
         return min(at + timedelta(minutes=15), rows["restore"]["observed_at"] + timedelta(days=7))
 
 
+def quiet_company(db):
+    check(
+        not db.execute("""SELECT 1 FROM whatsapp_jobs WHERE state IN
+            ('working','prepared','submitting','unknown')
+          UNION ALL SELECT 1 FROM whatsapp_attempts WHERE settled_at IS NULL
+          UNION ALL SELECT 1 FROM whatsapp_entries WHERE state IN
+              ('queued','working','prepared','submitting','unknown') LIMIT 1""").fetchone()
+    )
+
+
 def inventory(store, *, source=None, advanced=None, target=None):
     with inspect(store, CONTROL, source=source, advanced=advanced) as db:
         quiet(db)
@@ -149,13 +159,7 @@ def inventory(store, *, source=None, advanced=None, target=None):
     for row in members:
         with inspect(store, row["id"], source=source, advanced=advanced) as db:
             check(db.execute("SELECT manager FROM agenda_control").fetchall() == [(row["email"],)])
-            check(
-                not db.execute("""SELECT 1 FROM whatsapp_jobs WHERE state IN
-                  ('working','prepared','submitting','unknown')
-                UNION ALL SELECT 1 FROM whatsapp_attempts WHERE settled_at IS NULL
-                UNION ALL SELECT 1 FROM whatsapp_entries WHERE state IN
-                    ('queued','working','prepared','submitting','unknown') LIMIT 1""").fetchone()
-            )
+            quiet_company(db)
     return sorted(keys)
 
 
@@ -205,6 +209,8 @@ def freeze(store, *, target=None, vault=None, spool=None):
         if target is not None:
             check(re.fullmatch(r"[0-9a-f]{64}", target) and target != archive.schema_id())
             check(vault is not None and spool is not None and vault.external)
+            public = private(store.root / "transition.pub").decode("ascii")
+            check(re.fullmatch(r"[0-9a-f]{64}", public))
         permit = store.root / "upgrade.json"
         check(not os.path.lexists(permit))
         with provision.operator(store.root):
@@ -234,6 +240,8 @@ def freeze(store, *, target=None, vault=None, spool=None):
                     barrier=barrier(store),
                     at=datetime.now(UTC).isoformat(),
                     snapshot=proof["snapshot"],
+                    repository=proof["repository"],
+                    operator=public,
                     until=until.isoformat(),
                 )
                 archive_data.durable(
@@ -265,6 +273,7 @@ def upgrade(store):
             ticket["instance"] == store.instance
             and ticket["barrier"] == snapshot
             and ticket["target"] == archive.schema_id()
+            and ticket["operator"] == private(store.root / "transition.pub").decode("ascii")
         )
         changed = []
         keys = inventory(store, source=prefix(ticket), advanced=changed)

@@ -165,7 +165,7 @@ class Storage:
     def available(self):
         return not self._isolated and all(
             not os.path.lexists(self.root / marker)
-            for marker in ("FREEZE", "QUARANTINE", "upgrade.json")
+            for marker in ("FREEZE", "QUARANTINE", "upgrade.json", "retired.json")
         )
 
     def draining(self):

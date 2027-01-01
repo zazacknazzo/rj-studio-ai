@@ -28,6 +28,7 @@ def frozen(store):
         store.root.resolve() == store.root
         and private(store.root / "FREEZE") == b"maintenance\n"
         and not os.path.lexists(store.root / "QUARANTINE")
+        and not os.path.lexists(store.root / "retired.json")
     )
 
 
