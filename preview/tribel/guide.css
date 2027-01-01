@@ -2210,3 +2210,123 @@ dialog p {
   width: 16px;
   height: 16px;
 }
+
+.guide .answers:has(.linesForm) {
+  display: block;
+  max-width: 520px;
+  width: 100%;
+  margin: 16px 0;
+}
+.linesForm {
+  color: var(--ink);
+  font: 400 14px/1.4 var(--font);
+  text-align: left;
+  width: 100%;
+  min-width: 0;
+}
+.lineGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr) minmax(0, 1fr) 22px;
+  align-items: center;
+  border-bottom: 1px solid #e4ebe6;
+  gap: 8px;
+}
+.lineHead {
+  font-size: 12px;
+  color: #64786e;
+  padding: 0 0 7px;
+}
+.lineItems {
+  max-height: clamp(94px, 26dvh, 240px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.lineGrid input,
+.lineName select {
+  appearance: none;
+  font: inherit;
+  border: none;
+  color: var(--ink);
+  background: transparent;
+  width: 100%;
+  min-width: 0;
+  padding: 11px 0;
+  outline: 0;
+  border-radius: 0;
+}
+.lineGrid input:focus,
+.lineName select:focus {
+  box-shadow: inset 0 -1.5px var(--green);
+}
+.lineGrid input::placeholder {
+  color: #a3b1aa;
+}
+.lineName select {
+  font-size: 12px;
+  padding: 0 0 4px;
+  color: var(--pine);
+}
+.lineName:has(select) input {
+  padding-bottom: 2px;
+}
+.linesForm button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--pine);
+  padding: 7px 0;
+  background: none;
+  font-size: 13px;
+}
+.linesForm .ic {
+  width: 15px;
+  height: 15px;
+}
+.lineGrid button {
+  color: #98aba1;
+}
+.lineActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 5px;
+}
+.linesForm .keepLines {
+  font-weight: 600;
+}
+.linesForm .keepLines:disabled {
+  color: #9aaba3;
+  cursor: default;
+}
+.lineError {
+  color: #944b28;
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .guide .ask:not(.writing) .lineItems .lineGrid:nth-child(-n + 3) {
+    animation: arrive 0.26s both;
+  }
+  .lineItems .lineGrid:nth-child(2) {
+    animation-delay: 0.08s !important;
+  }
+  .lineItems .lineGrid:nth-child(3) {
+    animation-delay: 0.16s !important;
+  }
+}
+@media (max-width: 600px) {
+  .lineGrid {
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1.08fr) 18px;
+    gap: 5px;
+  }
+  .lineHead {
+    font-size: 11px;
+  }
+  .lineGrid input {
+    font-size: 16px;
+    padding: 9px 0;
+  }
+  .lineItems {
+    max-height: clamp(96px, 25dvh, 174px);
+  }
+}

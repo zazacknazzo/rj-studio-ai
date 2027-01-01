@@ -1,3 +1,4 @@
+import { serviceLines } from "./service-sheet.js";
 import { main, request, logout, refresh, explain, mark, uid } from "./ui.js";
 export async function guide(company, live) {
   document.body.className = "guest onboarding";
@@ -15,7 +16,9 @@ export async function guide(company, live) {
   });
   if (!live()) return;
   app.hidden = false;
-  let draft,
+  let sheet,
+    editing = false,
+    draft,
     busy = false,
     last = [],
     proof,
@@ -265,6 +268,7 @@ export async function guide(company, live) {
  ${starting ? '<p class="detail">Pode começar pelo nome ou me contar como é um dia por aí.</p>' : ""}
  <div class="answers">${actions}</div>
 <form class="composer"><textarea id="say" aria-labelledby="prompt" aria-label="Mensagem para Lívia" rows="1" maxlength="1800" placeholder="Mensagem para a Lívia…"></textarea><div class="tools">${i === 5 ? "<span></span>" : btn("review", "Ver resumo", "quiet")}<div class="row"><button class="send" aria-label="Enviar mensagem" disabled>${icon("up")}</button></div></div></form><small>Homologação · IA da OpenAI · Use apenas dados fictícios</small></div></section></div></div>`;
+    attachSheet();
     let delay = 0;
     for (const el of root.querySelectorAll(".board .fresh .dot")) {
       el.style.animationDelay = delay + "ms";
@@ -305,6 +309,7 @@ export async function guide(company, live) {
     }
   }
   function options(i) {
+    if (s.log.at(-1)?.text && (i === 3 || editing)) return '<div class="linesForm"></div>';
     if (i === 5) return btn("review", "Conferir e criar meu salão " + icon("next"), "primary");
     if (i === 4 && draft.action === "profile") return btn("agree", "Sim, pode ser assim");
     if (s.log.length) return "";
@@ -382,8 +387,36 @@ export async function guide(company, live) {
     if (index != null)
       modal.querySelectorAll("section")[index]?.scrollIntoView({ block: "nearest" });
   }
+  function attachSheet() {
+    sheet = $(".linesForm")
+      ? serviceLines($(".linesForm"), draft, esc, icon, () => saveLines(false))
+      : null;
+  }
+  async function saveLines(quiet) {
+    if (!sheet || busy) return false;
+    finishWriting();
+    busy = true;
+    const text = $("#say").value;
+    $(".guide").inert = true;
+    try {
+      const result = await sheet.save();
+      if (!result || !alive()) return false;
+      editing = false;
+      loadDraft(result);
+      chat();
+      $("#say").value = text;
+      $("#say").oninput();
+      if (!quiet) writeReply(false);
+      return true;
+    } finally {
+      busy = false;
+      if (alive()) $(".guide").inert = false;
+    }
+  }
   async function talk(message) {
     if (busy || !alive()) return;
+    if (sheet?.changed() && !(await saveLines(true))) return;
+    editing = false;
     finishWriting();
     busy = true;
     const original = $("#say").value;
@@ -479,13 +512,31 @@ export async function guide(company, live) {
       busy = false;
     }
   }
-  root.addEventListener("click", (event) => {
+  root.addEventListener("click", async (event) => {
     const b = event.target.closest("[data-act]");
     if (!b) return;
     const [k, n] = b.dataset.act.split(":");
-    if (k === "exit") return logout();
+    if (k === "exit") {
+      if (sheet?.changed() && !(await saveLines(true))) return;
+      return logout();
+    }
     if (k === "close") return modal.close();
     if (busy) return;
+    if (k === "review" && sheet?.changed()) {
+      if (!(await saveLines(true))) return;
+      return review();
+    }
+    if (["edit", "correct"].includes(k) && n === "3" && s.v.slice(0, 3).every(Boolean)) {
+      finishWriting();
+      modal.close();
+      if (!$(".linesForm")) {
+        editing = true;
+        $(".answers").innerHTML = options(3);
+        attachSheet();
+      }
+      $(".linesForm input")?.focus();
+      return;
+    }
     if (k === "correct") {
       modal.close();
       const box = $("#say");

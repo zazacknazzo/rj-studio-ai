@@ -1,6 +1,7 @@
 import json
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from tribel_browser import browser, browser_only
 from tribel_lab import WEB, Web, check_business, isolated, platform
@@ -11,7 +12,8 @@ from rj_studio_ai.tribel.http import create_app
 pytestmark = isolated
 
 
-def test_first_salon(tmp_path):
+@pytest.mark.parametrize("size", [2, 300])
+def test_first_salon(tmp_path, size):
     with platform(tmp_path, samples=False) as store:
         web = Web(store)
         result = dict(
@@ -61,6 +63,30 @@ def test_first_salon(tmp_path):
         assert not web.request("guide", other)["history"]
         confirm = dict(operation=uuid4().hex, revision=1)
         web.request("guide/confirm", other, confirm, 409)
+        if size == 300:
+            rows = [
+                dict(name=f"Serviço {i}", cents=6000 + i, minutes=30, people=["Lia", "Lara"])
+                for i in range(size)
+            ]
+            update = dict(revision=1, services=rows)
+            web.request("guide/services", other, update, 409)
+            web.request("guide/services", user, dict(revision=1, services=rows + [rows[0]]), 422)
+            web.request("guide/services", user, dict(revision=1, services=[rows[0], rows[0]]), 422)
+            web.request(
+                "guide/services",
+                user,
+                dict(revision=1, services=[dict(name="Pé", people=["Xis"])]),
+                422,
+            )
+            partial = web.request(
+                "guide/services", user, dict(revision=1, services=[dict(name="Pé")])
+            )
+            assert not partial["checks"][3]
+            web.request("guide/services", user, update, 409)
+            update["revision"] = 2
+            saved = web.request("guide/services", user, update)
+            assert saved["checks"][3] and saved["facts"]["services"] == rows
+            confirm["revision"] = saved["revision"]
         company = web.request("guide/confirm", user, confirm)["id"]
         assert provision.provision_one(store)
         token = web.enter(user, company)
@@ -69,7 +95,7 @@ def test_first_salon(tmp_path):
         web.request("guide/apply", token, {})
         business = web.request("business", token)
         assert business["configured"] and business["details"]["assistant"] == "Lua"
-        assert len(business["document"]["services"]) == 2
+        assert len(business["document"]["services"]) == size
         web.request("guide", token, None, 403)
         web.request("guide/apply", other, {}, 403)
         web.request("guide/finish", token, {}, 409)
@@ -297,3 +323,47 @@ def test_parentheses_recover_missing_price_without_inventing_time():
     assert [(o.cents, o.minutes) for o in data.services] == [(3000, None), (5990, None)]
     assert guide.listed_price("Pé", "Spa (30 min)") is None
     assert guide.listed_price("Corte", "tempos em minutos: corte (30)") is None
+
+
+@browser_only
+def test_services_inside_chat(tmp_path):
+    folder = tmp_path / "lines"
+    folder.mkdir(mode=0o700)
+    data = dict(
+        reply="Vamos lá",
+        facts=dict(
+            salon="Brisa",
+            city="Natal",
+            team=[dict(name="Bia", job="Cabelo"), dict(name="Lara", job="Unhas")],
+            hours=dict(days=[2, 3], start=540, end=1080),
+        ),
+    )
+    service = guide.Guide(folder, lambda a, b: json.dumps(data))
+    with platform(tmp_path, samples=False) as store, browser(store, onboarding=service) as b:
+        p = b.page
+        p.goto(b.origin)
+        b.enter("linha@brisa.test")
+        p.locator("[data-act=begin]").click()
+        p.locator("#say").fill("Brisa em Natal")
+        p.locator("#say").press("Enter")
+        b.expect(p.locator(".ask .lineItems .lineGrid")).to_have_count(3)
+        assert not p.locator("dialog[open]").count()
+        for i, price, time in ((2, "120", "2h30"), (3, "45,90", "40")):
+            p.get_by_label(f"Preço {i}").fill(price)
+            p.get_by_label(f"Minutos {i}").fill(time)
+        with p.expect_response("**/guide/services") as result:
+            p.locator(".keepLines").click()
+        assert result.value.json()["facts"]["services"] == [
+            dict(name="Progressiva", cents=12000, minutes=150, people=["Bia"]),
+            dict(name="Manicure", cents=4590, minutes=40, people=["Lara"]),
+        ]
+        p.reload()
+        p.locator('[data-act="agree"]').wait_for()
+        p.locator('[data-act="edit:3"]').first.click()
+        b.expect(p.locator(".lineItems .lineGrid")).to_have_count(2)
+        p.locator(".lineItems input").first.evaluate("""el=>{
+            const data=new DataTransfer()
+            data.setData("text/plain","Nome\\tPreço\\tMinutos\\nEscova\\t75,50\\t45")
+            el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true}))
+        }""")
+        b.expect(p.get_by_label("Preço 3")).to_have_value("75,50")

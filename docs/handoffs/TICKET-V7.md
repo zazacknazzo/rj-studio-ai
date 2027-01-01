@@ -2160,3 +2160,28 @@ conta de teste e painel aberto. Também houve ensaio separado de hipótese de
 preço sem alterar o cadastro. Próxima etapa é revisão humana. Para reproduzir
 sem API em cluster descartável com caixa sintética, executar
 `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py`.
+
+## CP61 · Serviços na própria mensagem do primeiro acesso
+
+Base 07b1d00. A primeira opção com janela, categorias e importação separada foi
+descartada. A conversa oferece três sugestões editáveis diretamente abaixo da
+pergunta, com preço e tempo em minutos. Linhas sugeridas intocadas ficam fora.
+Continuar grava o rascunho por revisão sem chamar o modelo. Colar células com
+tabulação aceita nome, preço, minutos e opcionalmente profissionais por vírgula.
+O navegador sugere profissional único ou de especialidade compatível.
+Conferir o resumo e as atribuições antes de criar a empresa.
+
+O limite do documento compartilhado passou de 150 para 300 serviços e o guia
+de 30 para 300. O limite HTTP de 256 KiB continua valendo. Acima de 12 itens,
+a conversa recebe a contagem e o estado de conclusão em vez da lista estruturada.
+Editar diretamente pelas linhas em Serviços. A gravação ocorre ao continuar
+ou enviar uma mensagem. Recarregar antes disso pode perder alterações.
+O ensaio de volume não certifica a operação do WhatsApp com catálogos grandes.
+Nenhum deploy de produção. Permanecem as pendências do CP58.
+
+Doze testes passaram, incluindo criação com 300 serviços sintéticos, isolamento,
+revisão concorrente, recarga, sugestões não selecionadas, colagem e ativos da PWA.
+Percursos sintéticos móveis no WebKit e desktop no Chromium chegaram ao painel.
+Ruff, sintaxe JS e diff verificados. Próximo passo é revisão humana.
+Em cluster descartável com caixa sintética, repetir com
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py tests/test_tribel_surface.py::test_closed_asset_list_cache_and_google_frame`.

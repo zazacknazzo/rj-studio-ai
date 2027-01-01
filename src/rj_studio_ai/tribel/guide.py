@@ -11,7 +11,7 @@ from uuid import uuid4
 from fastapi import HTTPException, Request
 from pydantic import Field, ValidationError
 
-from rj_studio_ai.livia_pg import agenda
+from rj_studio_ai.livia_pg import agenda, studio
 from rj_studio_ai.livia_pg.identity import Form, Key
 
 from . import business
@@ -55,7 +55,7 @@ class Details(Form):
 
 
 class Facts(Details):
-    services: list[Offer] = Field(default_factory=list, max_length=30)
+    services: list[Offer] = Field(default_factory=list, max_length=studio.MAX_SERVICES)
 
     def checks(self):
         people = {p.name for p in self.team}
@@ -133,6 +133,48 @@ class Answer(Form):
 class Turn(Form):
     revision: Annotated[int, Field(ge=0)]
     message: text(1800)
+
+
+class Sheet(Form):
+    revision: Annotated[int, Field(ge=1)]
+    services: list[Offer] = Field(max_length=studio.MAX_SERVICES)
+
+
+def sheet_answer(draft, form):
+    facts = Facts.model_validate(draft["facts"])
+    if not all(facts.checks()[:3]):
+        invalid("Complete o salão, a equipe e os horários primeiro.")
+    names = {p.name for p in facts.team}
+    if len({o.name.casefold() for o in form.services}) != len(form.services):
+        invalid("Há serviços com o mesmo nome. Diferencie as opções.")
+    for item in form.services:
+        if not set(item.people) <= names or len(set(item.people)) != len(item.people):
+            invalid("Confira os profissionais selecionados.")
+    facts.services = form.services
+    flags = facts.checks()
+    if flags[3]:
+        if flags[4]:
+            return Answer(
+                facts=facts,
+                reply="Atualizei os serviços. Vamos conferir como ficou?",
+                action="review",
+            )
+        return Answer(facts=facts, reply=PROFILE_QUESTION, action="profile")
+    pending = sum(not (o.cents and o.minutes and o.people) for o in facts.services)
+    missing = [p.name for p in facts.team if not any(p.name in o.people for o in facts.services)]
+    if not facts.services:
+        reply = "Vamos começar por um serviço? Você pode escolher aqui ou me contar por mensagem."
+    elif pending:
+        reply = "Guardei seu rascunho. " + (
+            "Falta completar um serviço."
+            if pending == 1
+            else f"Falta completar {pending} serviços."
+        )
+    elif missing:
+        reply = f"Qual serviço posso vincular a {missing[0]}?"
+    else:
+        reply = "Há serviços que não cabem no expediente. Confira os tempos e os intervalos."
+    return Answer(reply=reply, facts=facts)
 
 
 class Confirm(Form):
@@ -393,14 +435,40 @@ def ask(model, draft, message):
     if ordered and all(ordered.checks()[:4]):
         return guide_reply(ordered, prior, "Já tenho os tempos. Vamos conferir?", message)
     data = dict(facts=model_facts(draft["facts"]), recent=draft["history"][-8:], message=message)
+    large = len(prior.services) > 12
+    if large:
+        data["facts"]["services"] = []
+        data["catalogo"] = dict(total=len(prior.services), completo=prior.checks()[3])
+
     try:
-        raw = model(PROMPT, json.dumps(data, ensure_ascii=False))
+        prompt = PROMPT
+        if large:
+            prompt += """
+O catálogo está em uma tabela separada. Não reproduza nem altere seus itens.
+Retorne services e remove_services vazios. Para editar valores ou conferir serviços,
+oriente a tocar em Serviços nos primeiros passos. Se completo, continue com o perfil."""
+        raw = model(prompt, json.dumps(data, ensure_ascii=False))
         proposal = ModelAnswer.model_validate_json(raw)
         if proposal.intent == "consultar":
             return Answer(reply=proposal.reply, facts=prior)
+        if large and (proposal.facts.services or proposal.remove_services):
+            return Answer(
+                facts=prior, reply="Para alterar um item, toque em Serviços e edite a linha."
+            )
         previous = draft["history"][-1]["text"] if draft["history"] else ""
         facts = ordered or reconcile(proposal, draft["facts"], message, previous)
-        return guide_reply(facts, prior, proposal.reply, message)
+        answer = guide_reply(facts, prior, proposal.reply, message)
+        if (
+            not all(prior.checks()[:3])
+            and all(facts.checks()[:3])
+            and not facts.services
+            and "?" not in message
+        ):
+            answer.reply = (
+                "Quais serviços vocês oferecem? "
+                "Deixei algumas ideias aqui. Preencha só as que fizerem sentido."
+            )
+        return answer
     except (ValidationError, ValueError, TypeError):
         raise HTTPException(502, "Não consegui organizar a resposta. Tente novamente.") from None
 
@@ -555,6 +623,22 @@ def install(app, directory, token, guide):
         if draft["revision"] != form.revision or draft.get("company"):
             stale()
         answer = ask(guide.model, draft, form.message)
+        return record(req, actor, draft, answer, form.message)
+
+    @app.post("/api/guide/services")
+    def services(req: Request, form: Sheet):
+        actor = identify(req)
+        draft = guide.read(actor)
+        if draft["revision"] != form.revision or draft.get("company"):
+            stale()
+        answer = sheet_answer(draft, form)
+        n = len(form.services)
+        summary = f"{n} serviços" if n != 1 else "1 serviço"
+        if 0 < n <= 3:
+            summary = " · ".join(o.name for o in form.services)
+        return record(req, actor, draft, answer, summary)
+
+    def record(req, actor, draft, answer, message):
         if identify(req) != actor:
             forbidden()
         with closing(sqlite3.connect(guide.path)) as db:
@@ -563,8 +647,7 @@ def install(app, directory, token, guide):
                 stale()
             draft["revision"] += 1
             draft["history"] = (
-                draft["history"]
-                + [dict(me=True, text=form.message), dict(me=False, text=answer.reply)]
+                draft["history"] + [dict(me=True, text=message), dict(me=False, text=answer.reply)]
             )[-60:]
             draft.update(
                 facts=answer.facts.model_dump(), checks=answer.facts.checks(), action=answer.action

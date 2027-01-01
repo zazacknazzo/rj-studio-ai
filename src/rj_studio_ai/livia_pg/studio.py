@@ -37,12 +37,15 @@ class Item(Form):
     statement: str = Field(min_length=1, max_length=500)
 
 
+MAX_SERVICES = 300
+
+
 class Document(Form):
     personality: Voice = Field(default_factory=Voice)
     items: list[Item] = Field(default_factory=list, max_length=100)
 
     # Absent in historical editions. An explicit empty catalogue is meaningful.
-    services: list[Service] | None = Field(default=None, max_length=150)
+    services: list[Service] | None = Field(default=None, max_length=MAX_SERVICES)
 
     @model_validator(mode="after")
     def validate_topics(self):
