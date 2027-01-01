@@ -1830,3 +1830,30 @@ por segundo e repetir a validação Linux e PostgreSQL em dados fictícios.
 Próximo comando em laboratório `LIVIA_CAPACITY_TEST=1 TRIBEL_LAB_COUNT=100
 TRIBEL_LAB_WORKERS=8 TRIBEL_LAB_MODEL_MS=1500 TRIBEL_LAB_INTERVAL_MS=1000
 python -m pytest -q -s checks/livia/booking_v7.py`. Sem ação em campo.
+
+## CP47 · Atualização executável para conversas antigas
+
+A revisão de `8febe4b` mostrou que o esquema 019 não abria uma transição
+para a mesma revisão. Também reproduzi uma recusa indevida após a segunda
+devolução da mesma conversa. Os dois eventos já estavam do mesmo lado
+do último marcador. A edição 020 identifica a migração e conserva o
+marcador de cada nova entrada. Uma ordem inteira não depende de marcador.
+Limites do histórico anterior documentados na ADR 0068 e no guia da
+operação. Substituí o caso anterior ao vínculo do canal por uma prova com
+dois registros gravados e horários controlados nos limites dos dois relógios.
+
+Passaram 56 testes focados, 44 de manutenção, armazenamento e recuperação
+e os dois caminhos completos de atualização. As origens 015 e 019 vieram
+de commits locais exatos. Interrupção após o controle e após uma empresa,
+reinício do PostgreSQL, conferência da recusa, repetição e entrada de uma
+terceira empresa em cada prova. Custódia marcada como externa somente no
+laboratório com repositório local. Nova rodada do fluxo de reserva com
+cinco disputas durante a confirmação, uma entrada por segundo e oito
+executores, P95 de 7,06 s e 5,53 s. Todas as 180 respostas simuladas abaixo
+de oito segundos.
+
+Pedir nova leitura independente e conferir restauração e migração com
+o esquema 020. Para repetir o ensaio de versões em laboratório isolado
+`PYTHONPATH=src:tests:checks/livia LIVIA_PG_TEST=1 LIVIA_COMPOSE=0
+LIVIA_RESTORE_TEST=1 TRIBEL_LAB_UPGRADE=1 python -m pytest -q -s
+checks/livia/upgrade_v7.py`. O RJ permanece em sua revisão de operação.

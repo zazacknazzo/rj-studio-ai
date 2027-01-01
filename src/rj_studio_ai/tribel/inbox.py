@@ -378,8 +378,8 @@ def receive(store, db, line, message, *, live):
     state = "observed" if echo else "queued" if ready else "held"
     saved = db.execute(
         """INSERT INTO whatsapp_entries(thread,channel,actor,identity,happened_at,
-           body,epoch,state,recorded_at)
-           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()) RETURNING id""",
+           body,epoch,state,recorded_at,context_after)
+           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp(),%s) RETURNING id""",
         (
             tid,
             key,
@@ -389,6 +389,7 @@ def receive(store, db, line, message, *, live):
             message.body or "[Mensagem no aplicativo]",
             line["epoch"] if ready else None,
             state,
+            item["history_after"],
         ),
     ).fetchone()[0]
     if not (echo or optout or unsupported) and item["last_inbound"]:

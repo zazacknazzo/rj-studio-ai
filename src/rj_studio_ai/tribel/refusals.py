@@ -41,11 +41,11 @@ def historical(rows):
     """Read in thread order. An operator or outgoing entry breaks adjacency."""
     partial = deque(maxlen=CONTEXT)
     previous = prior_at = prior_seen = None
-    for person, thread, channel, epoch, current, inbound, at, seen, body in rows:
+    for person, thread, channel, epoch, boundary, inbound, at, seen, body in rows:
         if not inbound:
             previous = None
             continue
-        scope = (person, thread, channel, epoch, current)
+        scope = (person, thread, channel, epoch, boundary)
         if scope != previous or not adjacent(prior_at, at) or not adjacent(prior_seen, seen):
             partial.clear()
         if is_waha_opt_out(body) or continued_opt_out(partial, body):

@@ -1174,18 +1174,17 @@ def test_partial_refusal_between_peer_messages_respects_turn_boundaries(line):
     line.emit(tenant, "Não quero mais", peer=peer)
     line.emit(tenant, "Aguarde", kind="smb.message.created", peer=peer)
     line.emit(tenant, "receber mensagens", peer=peer)
-    then = datetime.now(UTC) - timedelta(seconds=15)
     for i, fragments in enumerate(
         [
             ["Quero cancelar", "minha visita amanhã"],
             ["Peço que não", "pare de enviar", "mensagens"],
-            ["Não quero mais", "receber mensagens"],
             ["Não quero mais", "receber mensagens por e-mail"],
         ]
     ):
         test = "+1555000334" + str(i)
-        for j, text in enumerate(fragments):
-            line.emit(tenant, text, peer=test, when=then.isoformat() if (i, j) == (2, 0) else None)
+        for text in fragments:
+            line.emit(tenant, text, peer=test)
+    assert len(line.web.request("inbox", owner)) == 5
     with line.store.company(tenant, write=True) as db:
         assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (1,)
         assert reconcile_refusals(db) == 0
@@ -1213,6 +1212,8 @@ def test_offline_split_interruption_uses_channel_epoch_history_and_both_clocks(l
                       WHERE identity='first1'""")
         db.execute("""UPDATE whatsapp_entries SET epoch='old'
                       WHERE identity='first2'""")
+        # Simulate the older V7 schema, which only retained the latest handback.
+        assert db.execute("UPDATE whatsapp_entries SET context_after=NULL").rowcount == 10
         db.execute("""UPDATE whatsapp_threads t SET history_after=e.id
                       FROM whatsapp_entries e WHERE e.identity='first3' AND e.thread=t.id""")
         db.execute("""UPDATE whatsapp_entries SET channel='other'
@@ -1223,3 +1224,88 @@ def test_offline_split_interruption_uses_channel_epoch_history_and_both_clocks(l
         ]
         assert reconcile_refusals(db) == 0
     assert not line.sent
+
+
+def test_two_handbacks_cannot_merge_previously_separated_requests(line):
+    from rj_studio_ai.tribel.provision import reconcile_refusals
+
+    key, user = line.setup()
+    call = line.web.request
+    for text in ("Não quero mais", "receber mensagens."):
+        line.emit(key, text)
+        for resume in (False, True):
+            (row,) = call("inbox", user)
+            assert row["mode"] == ("human" if resume else "auto")
+            call(
+                "inbox/control",
+                user,
+                dict(
+                    thread=row["id"],
+                    revision=row["revision"],
+                    operation=uuid4().hex,
+                    resume=resume,
+                    reviewed=True,
+                ),
+            )
+    with line.store.company(key, write=True) as db:
+        assert (
+            db.execute("""UPDATE whatsapp_entries SET happened_at=now(),seen_at=now()
+                        WHERE actor='peer'""").rowcount
+            == 2
+        )
+        assert db.execute("SELECT context_after FROM whatsapp_entries ORDER BY id").fetchall() == [
+            (0,),
+            (db.execute("SELECT min(id) FROM whatsapp_entries").fetchone()[0],),
+        ]
+        assert reconcile_refusals(db) == 0
+        assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (0,)
+        # Pre-020: do not guess whether the two entries preceding the last
+        # handback were contiguous. A complete order on either one still holds.
+        with db.transaction(force_rollback=True):
+            assert db.execute("UPDATE whatsapp_entries SET context_after=NULL").rowcount == 2
+            assert reconcile_refusals(db) == 0
+            sql = "UPDATE whatsapp_entries SET body='PARE' WHERE body='Não quero mais'"
+            assert db.execute(sql).rowcount == 1
+            assert reconcile_refusals(db) == 1
+            assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (1,)
+    assert call("inbox", user)[0]["mode"] == "auto"
+    assert not line.sent
+
+
+def test_partial_refusal_limits_are_inclusive_monotonic_and_use_both_clocks(line):
+    from rj_studio_ai.tribel import inbox, refusals
+    from rj_studio_ai.tribel.provision import reconcile_refusals
+
+    key, user = line.setup()
+    line.emit(key, "Não quero mais")
+    line.emit(key, "Outro texto")
+    (row,) = line.web.request("inbox", user)
+    with line.store.company(key, write=True) as db:
+        thread = inbox.thread(db, row["id"])
+        for happened, seen, accepted in (
+            (2000001, 0, False),
+            (0, 2000001, False),
+            (-1, 0, False),
+            (0, -1, False),
+            (0, 0, True),
+            (2000000, 2000000, True),
+        ):
+            with db.transaction(force_rollback=True):
+                assert (
+                    db.execute(
+                        """UPDATE whatsapp_entries SET
+                    happened_at=now()+
+                    CASE WHEN body='Outro texto' THEN %s ELSE 0 END * interval '1 microsecond',
+                    seen_at=now()+
+                    CASE WHEN body='Outro texto' THEN %s ELSE 0 END * interval '1 microsecond',
+                    body=CASE WHEN body='Outro texto' THEN 'receber mensagens.' ELSE body END
+                    WHERE thread=%s AND actor='peer'""",
+                        (happened, seen, row["id"]),
+                    ).rowcount
+                    == 2
+                )
+                assert refusals.completed(db, thread) is accepted
+                assert reconcile_refusals(db) == int(accepted)
+                assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (
+                    int(accepted),
+                )

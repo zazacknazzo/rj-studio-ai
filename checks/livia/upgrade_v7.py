@@ -33,20 +33,35 @@ from rj_studio_ai.tribel import (
 )
 from rj_studio_ai.tribel.storage import CONTROL, Storage, private, stamp
 
-PRIOR = "9c5724cfc6015369b5f4ec19bf54d74ede545788"
-CURRENT_COMPANY = 19
+PRIOR = {
+    15: "9c5724cfc6015369b5f4ec19bf54d74ede545788",
+    19: "457d03e6a8f3a9bcc6a3b32da8d891f2dd606c64",
+}
+CURRENT_COMPANY = 20
 pytestmark = [
     restore_only,
     pytest.mark.skipif(os.getenv("TRIBEL_LAB_UPGRADE") != "1", reason="release lab only"),
 ]
 
 
-def repaired_rows(db, *, old):
-    """Expected 016 changes for the sole misaligned thread of the first migrated DB."""
+def repaired_rows(db, prior, *, old):
+    """Validate the existing stop from 015 or the newly discovered request in 019."""
     [(thread,)] = db.execute("SELECT to_jsonb(t) FROM whatsapp_threads t").fetchall()
     [(review,)] = db.execute("SELECT to_jsonb(r) FROM whatsapp_reviews r").fetchall()
-    [(stop,)] = db.execute("SELECT to_jsonb(s) FROM whatsapp_stops s").fetchall()
-    assert review["thread"] == thread["id"] and stop["participant"] == thread["participant"]
+    stops = db.execute("SELECT to_jsonb(s) FROM whatsapp_stops s").fetchall()
+    assert review["thread"] == thread["id"]
+    if prior == 19 and old:
+        assert not stops
+        assert [
+            r[0]
+            for r in db.execute("SELECT body FROM whatsapp_entries WHERE actor='peer' ORDER BY id")
+        ][-2:] == ["Não quero mais", "receber mensagens."]
+        stopped_at = None
+    else:
+        [(stop,)] = stops
+        assert stop["participant"] == thread["participant"] and not stop["witnessed"]
+        stopped_at = stop["stopped_at"]
+        assert stopped_at and (old or stopped_at == thread["stopped_at"])
     assert db.execute("SELECT count(*) FROM whatsapp_receipts").fetchone() == (1,)
     if old:
         assert thread["mode"] == "human" and thread["stopped_at"] is None and thread["pending"]
@@ -55,7 +70,7 @@ def repaired_rows(db, *, old):
             mode="stopped",
             reason="stop",
             revision=thread["revision"] + 1,
-            stopped_at=stop["stopped_at"],
+            stopped_at=stopped_at,
             pending=None,
         )
         review.update(closed_by="contact.stop")
@@ -65,10 +80,12 @@ def repaired_rows(db, *, old):
                   JOIN whatsapp_reviews r ON t.id = r.thread""").fetchone() == (True,)
     # Both wall-clock values are compared byte-for-byte across retries below.
     del thread["updated_at"], review["closed_at"]
+    if prior == 19:
+        del thread["stopped_at"]
     return thread, review
 
 
-def companies(store, directory):
+def companies(store, directory, prior):
     """Compare every exported tenant table and sequence before any user signs back in."""
     directory.mkdir(mode=0o700)
     with store.control(snapshot=True) as db:
@@ -88,22 +105,37 @@ def companies(store, directory):
                 f"{n}\t{digest}\t{store.instance}\t{tenant}\n".encode()
                 for n, digest in stamp("company")
             ]
-            assert len(expected) == (15 if os.getenv("TRIBEL_PRIOR_RUN") else CURRENT_COMPANY)
+            old = bool(os.getenv("TRIBEL_PRIOR_RUN"))
+            assert len(expected) == (prior if old else CURRENT_COMPANY)
             assert sorted(ledger) == sorted(expected)
             del data["tables"]["tribel_schema"]
+            if not old:
+                # The only added column on non-empty tables is the 020 boundary.
+                # Every old entry must keep all bytes plus one SQL NULL.
+                rows = (
+                    (directory / tenant / "whatsapp_entries.copy")
+                    .read_bytes()
+                    .splitlines(keepends=True)
+                )
+                assert rows and all(r.endswith(b"\t\\N\n") for r in rows)
+                content = b"".join(r[:-4] + b"\n" for r in rows)
+                data["tables"]["whatsapp_entries"] = dict(
+                    rows=len(rows), bytes=len(content), digest=hashlib.sha256(content).hexdigest()
+                )
             if tenant == ids[0]:
-                # Only these two rows have a planned transformation. Match all
-                # their fields against the expected result and all other COPYs exactly.
-                thread, review = repaired_rows(db, old=bool(os.getenv("TRIBEL_PRIOR_RUN")))
+                thread, review = repaired_rows(db, prior, old=old)
                 data["tables"].update(whatsapp_threads=thread, whatsapp_reviews=review)
+                if prior == 19:
+                    # Checked separately in repaired_rows and byte-for-byte on retry.
+                    del data["tables"]["whatsapp_stops"]
             proof[tenant] = hashlib.sha256(
-                archive.canonical([data["tables"], data["sequences"], data["revision"][:15]])
+                archive.canonical([data["tables"], data["sequences"], data["revision"][:prior]])
             ).hexdigest()
     return proof
 
 
-def historical_control(s):
-    """Populate the 011 tables without connecting a provider or opening a live channel."""
+def historical_control(s, prior):
+    """Populate the old tables without opening a live channel."""
     from psycopg.rows import dict_row
     from tribel_lab import offer, subscribe
 
@@ -113,14 +145,18 @@ def historical_control(s):
     admin = s.web.admin()
     s.web.request("tribel/plan", admin, offer())
     subscribe(s.web, admin, s.a)
+    if prior == 19:
+        s.line.emit(s.b, "Não quero mais")
+        s.line.emit(s.b, "receber mensagens.")
     s.line.emit(s.b, kind="message.updated", changes={"status": "read"})
     with s.store.company(s.b, write=True) as db:
         (thread,) = db.execute("SELECT id FROM whatsapp_threads").fetchone()
         inbox.intervene(db, thread, "operator")
         db.execute("""UPDATE whatsapp_threads SET pending='{"type":"draft"}'::jsonb""")
-        db.execute("""INSERT INTO whatsapp_stops(participant)
-                     SELECT participant FROM whatsapp_threads""")
-        assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (1,)
+        if prior == 15:
+            db.execute("""INSERT INTO whatsapp_stops(participant)
+                        SELECT participant FROM whatsapp_threads""")
+        assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (int(prior == 15),)
     with s.store.control(snapshot=True) as db:
         assert not db.execute(
             "SELECT has_table_privilege('origin_imports','INSERT') AS can"
@@ -204,7 +240,7 @@ def control_proof(store, *, upgraded):
         return result
 
 
-def earlier(s, destination):
+def earlier(s, destination, prior):
     """Run inside the old application. The external flag alone is a fixture."""
     from rj_studio_ai.livia_pg import cluster
 
@@ -212,7 +248,7 @@ def earlier(s, destination):
     store = s.store
     original = cluster.ROOT
     assert original == base / "source" and Path(cluster.LOCAL["host"]).is_dir()
-    assert len(maintenance.editions()[CONTROL]) == 11
+    assert len(maintenance.editions()[CONTROL]) == (11 if prior == 15 else 12)
     assert archive.schema_id() != destination
     assert maintenance.freeze(store)["companies"] == 2
     transition.pin(store, SigningKey.generate().verify_key.encode().hex())
@@ -223,7 +259,7 @@ def earlier(s, destination):
         s.web.request(
             "team", s.line.users[key], dict(email=f"gerencia{i}@loja.test", role="manager")
         )
-    historical_control(s)
+    historical_control(s, prior)
     vault = SimpleNamespace(
         external=True,
         **{
@@ -253,8 +289,8 @@ def earlier(s, destination):
         s.token,
         dict(op="customer", key=uuid4().hex, name="Após a conferência", phone="11000000002"),
     )
-    proof = companies(store, base / "original")
-    control = control_proof(store, upgraded=False)
+    proof = companies(store, base / "original", prior)
+    control = control_proof(store, upgraded=prior == 19)
     assert not any(maintenance.drain(store).values())
     assert (
         maintenance.freeze(store, target=destination, vault=vault, spool=s.spool)["companies"] == 2
@@ -274,7 +310,7 @@ def earlier(s, destination):
     )
 
 
-def produce(base, revision):
+def produce(base, revision, version):
     """Extract only tracked files out of the exact local commit. No remote or checkout."""
     prior = base / "prior"
     prior.mkdir(mode=0o700)
@@ -287,7 +323,7 @@ def produce(base, revision):
                 "--no-replace-objects",
                 "archive",
                 "--format=tar",
-                PRIOR,
+                PRIOR[version],
                 "src",
                 "tests",
                 "preview",
@@ -301,9 +337,9 @@ def produce(base, revision):
             timeout=60,
         )
     with tarfile.open(tree) as data:
-        assert data.pax_headers.get("comment") == PRIOR
+        assert data.pax_headers.get("comment") == PRIOR[version]
         data.extractall(prior, filter="data")
-    fixture = prior / "checks" / "livia" / "upgrade_v7.py"
+    fixture = prior / "checks" / "livia" / "upgrade_from_pinned.py"
     assert not fixture.exists()
     shutil.copyfile(__file__, fixture)
     env = {
@@ -321,7 +357,7 @@ def produce(base, revision):
         PYTHONDONTWRITEBYTECODE="1",
         PYTHONPATH="src:tests:checks/livia",
         TRIBEL_LAB_NEW_SCHEMA=revision,
-        TRIBEL_PRIOR_RUN=secrets.token_hex(12),
+        TRIBEL_PRIOR_RUN=str(version),
     )
     earlier_home = base / "old-run"
     assert not earlier_home.exists()
@@ -382,7 +418,11 @@ def reconnect(store, company):
     assert not line.sent
 
 
-def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
+@pytest.mark.parametrize(
+    "prior",
+    [int(os.environ["TRIBEL_PRIOR_RUN"])] if os.getenv("TRIBEL_PRIOR_RUN") else sorted(PRIOR),
+)
+def test_from_earlier_release(tmp_path, cold, request, monkeypatch, prior):
     from rj_studio_ai.livia_pg import cluster
 
     assert not os.getenv("TRIBEL_PACKAGED")
@@ -397,11 +437,11 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
             p.setattr(directory, "uuid4", lambda: next(pair))
             before = request.getfixturevalue("lab")
         assert before.b < before.a
-        earlier(before, os.environ["TRIBEL_LAB_NEW_SCHEMA"])
+        earlier(before, os.environ["TRIBEL_LAB_NEW_SCHEMA"], prior)
         return
     target = archive.schema_id()
     cold()
-    base = produce(tmp_path, target)
+    base = produce(tmp_path, target, prior)
     summary = json.loads(private(base / "verified.json"))
     source = base / "source"
     assert not (source / "db" / "postmaster.pid").exists()
@@ -429,9 +469,10 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
         with cluster.owner(name) as db:
             assert db.execute("SELECT max(version) FROM tribel_schema").fetchone() == (expected,)
             if key == summary["second"]:
-                repaired_rows(db, old=expected == 15)
-                return db.execute("""SELECT to_jsonb(t), to_jsonb(r) FROM whatsapp_threads t
-                    JOIN whatsapp_reviews r ON r.thread=t.id""").fetchall()
+                repaired_rows(db, prior, old=expected == prior)
+                return db.execute("""SELECT to_jsonb(t), to_jsonb(r), to_jsonb(s)
+                    FROM whatsapp_threads t JOIN whatsapp_reviews r ON r.thread=t.id
+                    LEFT JOIN whatsapp_stops s ON s.participant=t.participant""").fetchall()
 
     for i, stopping_before in enumerate((summary["second"], summary["first"])):
         with monkeypatch.context() as p:
@@ -441,8 +482,8 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
         assert not store.available()
         cold()
         cold(source)
-        midway = inspect_company(summary["second"], 15 if i == 0 else CURRENT_COMPANY)
-        inspect_company(summary["first"], 15)
+        midway = inspect_company(summary["second"], prior if i == 0 else CURRENT_COMPANY)
+        inspect_company(summary["first"], prior)
         with pytest.raises(ValueError):
             invoke("thaw")
         assert not store.available()
@@ -453,7 +494,7 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
     assert invoke("thaw") == dict(frozen=False, companies=2, schema=target)
     with pytest.raises((ValueError, FileNotFoundError)):
         invoke("upgrade")
-    assert companies(store, tmp_path / "after") == summary["companies"]
+    assert companies(store, tmp_path / "after", prior) == summary["companies"]
     assert control_proof(store, upgraded=True) == summary["control"]
     with store.control(snapshot=True) as db:
         evidence = [
@@ -468,7 +509,11 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
         result = web.request("inbox/search", user, {"mode": "waiting"})
         assert not result["items"] and result["queue"]["waiting"] == 0
         (thread,) = web.request("inbox", user)
-        assert thread["preview"] == "PalavraAmostraPrivada" + ("A" if index == 1 else "B")
+        assert thread["preview"] == (
+            "receber mensagens."
+            if prior == 19 and index == 2
+            else "PalavraAmostraPrivada" + ("A" if index == 1 else "B")
+        )
         if index == 1:
             assert len(web.request("agenda", user)["visits"]) == 1
         else:
@@ -478,6 +523,10 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
     assert fresh_key not in summary["companies"] and not web.request("inbox", third)
     print(
         "UPGRADE",
+        prior,
+        "to",
+        CURRENT_COMPANY,
+        "control",
         len(maintenance.editions()[CONTROL]),
         "2 interruptions, 1 repaired stop, 2 businesses, 9 control tables,",
         "1 new business. External flag simulated.",

@@ -102,9 +102,10 @@ ou sem alteração no conjunto não dá permissão para ignorar um processo.
 ## Prova entre edições publicadas na branch
 
 O [ensaio de atualização](../../checks/livia/upgrade_v7.py) prepara
-dois negócios na edição 9c5724c e usa a estrutura de controle 011. A
-edição atual lê a mesma instalação com a estrutura 012. A transição
-é verdadeira, sem injetar SQL de exemplo na lista de migrações.
+dois negócios primeiro na edição 9c5724c (controle 011, empresa 015)
+e depois numa instalação independente em 457d03e (controle 012, empresa
+019). A candidata lê cada instalação com controle 012 e empresa 020. As
+transições são verdadeiras, sem injetar SQL de exemplo nas migrações.
 
 A edição anterior sai de um commit local fixo para uma pasta temporária,
 sem troca de branch nem acesso ao GitHub. O teste usa um PostgreSQL 17
@@ -115,13 +116,18 @@ nova captura durante a manutenção. Na edição seguinte tenta abrir cedo
 demais, interrompe o comando depois da atualização de controle, desliga
 o banco, reinicia e termina a operação duas vezes sob a mesma barreira.
 
-O resultado só vale se o resumo de **todas as tabelas e sequências dos
-dois negócios** for igual antes e depois da troca, as provas antigas de
-custódia não constarem como atuais, as duas gerências entrarem em suas
-contas, o histórico de cada uma estiver separado, a reserva continuar na
-grade e for possível criar uma terceira empresa vazia. A estrutura das
-empresas é idêntica nas duas versões. Para mudanças parciais de estrutura
-em um dos negócios manter também a prova de falha e retomada de
+O ensaio compara os resumos das tabelas e sequências dos dois negócios.
+Confere separadamente as mudanças previstas no registro de versões, a
+coluna nova das mensagens, o bloqueio do contato, a revisão encerrada e
+a projeção da conversa. Cada linha antiga de mensagem precisa preservar
+o conteúdo original e ganhar exatamente um valor nulo ao final. Uma
+segunda interrupção ocorre entre os dois bancos de empresa. Conferir que
+os horários da correção e os registros já gravados não mudam ao retomar.
+
+As provas antigas de custódia precisam ficar desatualizadas, cada gerência
+deve encontrar somente o próprio histórico, a visita deve continuar na
+grade e deve ser possível criar uma terceira empresa vazia. Ver também a
+prova de falha e retomada em
 [test_tribel_maintenance](../../tests/test_tribel_maintenance.py).
 
 Reproduzir a partir de uma cópia local confiável com histórico completo,
@@ -152,3 +158,26 @@ eventos. Na edição nova exigir que as duas linhas preservadas continuem
 sem atestado da origem desligada. A atualização não pode criar uma prova
 retroativa. A interrupção do contato precisa continuar visível para a
 gerência da segunda empresa após o primeiro login.
+
+### Edição de empresa 020
+
+A troca de código sem mudar a identificação do esquema não abre uma
+transição a frio. A edição 020 inclui a conferência dos pedidos de
+interrupção divididos entre envios. Na prova a partir da 019, o cadastro
+antigo não tem a recusa. A atualização registra uma só, fecha a revisão,
+invalida a intenção pendente, preserva as entradas e mantém a recusa
+pendente de sincronização externa. Um recibo prévio não deve sumir.
+O próprio contato continua bloqueado mesmo após a sincronização.
+
+Para não juntar mensagens separadas por uma devolução da equipe, cada
+nova entrada carrega o marcador de contexto da conversa naquele momento.
+O custo é uma coluna inteira por entrada nova. Guardar apenas o último
+marcador na conversa perde as transições anteriores. Inferir cortes
+retroativos a partir de horários de revisão seria impreciso, inclusive
+durante recuperações. A coluna nula distingue os eventos antigos. Para
+eles combinar apenas o trecho após o último marcador confiável ou a
+transcrição original importada em canal de arquivo, respeitando os autores
+e os tempos. Examinar ordens inteiras mesmo sem prova de continuidade.
+Como a versão antiga não conhece a nova coluna, usar a cópia conferida
+sob a barreira e o procedimento de retorno, sem abrir o banco atualizado
+com uma edição anterior.

@@ -411,6 +411,13 @@ as mensagens de entrada ainda disponíveis. Na atualização de uma base V7
 a conferência cobre também o texto histórico dos clientes. Não usar
 mensagens da equipe ou da assistente como pedidos da pessoa. A conferência
 não consegue inferir pedidos que nunca chegaram ou não foram conservados.
+
+A partir da edição 020 cada mensagem recebida registra a última separação
+do histórico conhecida na chegada. Para registros da V7 anteriores a essa
+edição, o sistema não consegue reconstruir todas as devoluções da equipe.
+Antes da última separação conhecida, conferir também com a equipe se houve
+pedidos divididos em vários envios. O canal de arquivo da importação tem
+sequência própria. Uma ordem inteira continua valendo em todos os trechos.
 Se a equipe souber de outra recusa, mantenha o contato bloqueado e confira
 a origem antes de reativar o canal.
 

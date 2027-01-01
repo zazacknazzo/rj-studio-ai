@@ -41,8 +41,16 @@ def reconcile_refusals(db):
 
     missing = set()
     with db.cursor(name="prior_refusals") as cur:
+        # In older V7 data only the most recent handback can be proven.
+        # Before it, keep entries independent (-id). The immutable imported
+        # transcript has one uninterrupted origin and both authors' markers.
         cur.execute("""SELECT t.participant,e.thread,e.channel,e.epoch,
-               e.id>t.history_after,e.actor='peer',e.happened_at,e.seen_at,e.body
+               coalesce(e.context_after,
+                   CASE WHEN e.id>t.history_after THEN t.history_after
+                        WHEN EXISTS (SELECT FROM origin_proof o WHERE o.channel=e.channel)
+                             AND left(e.identity,8)='history-' THEN 0
+                        ELSE -e.id END),
+               e.actor='peer',e.happened_at,e.seen_at,e.body
                FROM whatsapp_entries e JOIN whatsapp_threads t ON e.thread=t.id
                WHERE NOT EXISTS (SELECT FROM whatsapp_stops s WHERE s.participant=t.participant)
                ORDER BY e.thread,e.id""")
