@@ -254,6 +254,10 @@ def operate(directory, token, form):
             retire(db, line, m.actor)
             return show(directory.settings, None)
         else:
+            if store.draining():
+                raise HTTPException(
+                    409, "Aguarde a conclusão da manutenção para solicitar a ativação."
+                )
             if (
                 m.state != "active"
                 or m.cap <= 0

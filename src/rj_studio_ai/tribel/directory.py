@@ -171,7 +171,7 @@ class Directory:
                    ORDER BY name""",
                     (self.settings.max_companies, user["principal"]),
                 ).fetchall()
-                if self.settings.registrations
+                if self.settings.registrations and not self.store.draining()
                 else []
             )
             return dict(
@@ -182,12 +182,15 @@ class Directory:
             )
 
     def signup(self, token, form):
-        if not self.settings.registrations:
+        if not self.settings.registrations or self.store.draining():
             forbidden()
         with self.session(token, "identity") as (db, user):
             actor = user["principal"]
             db.execute("SELECT pg_advisory_xact_lock(722106)")
-            if db.execute("SELECT 1 FROM pending_imports LIMIT 1").fetchone():
+            if (
+                self.store.draining()
+                or db.execute("SELECT 1 FROM pending_imports LIMIT 1").fetchone()
+            ):
                 forbidden()
             previous = db.execute(
                 """SELECT id,name,vertical,state FROM tenants WHERE creator=%s

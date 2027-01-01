@@ -44,6 +44,7 @@ def eligible(store, row, m, company, boot):
     now = datetime.now(UTC)
     if (
         m.state != "active"
+        or store.draining()
         or not boot
         or row["state"] != "active"
         or not row["activated_at"]

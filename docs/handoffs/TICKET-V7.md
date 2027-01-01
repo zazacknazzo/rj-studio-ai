@@ -713,3 +713,23 @@ atualização do RJ. Repetir as suítes completas com a revisão consolidada.
 Próximo ensaio local com `python -m pytest tests/test_tribel_maintenance.py`
 no ambiente de testes. Faltam empacotar a operação e comprovar uma atualização
 interrompida. Cópia externa real permanece adiada.
+
+## CP24 — manutenção e atualização por revisão
+
+Implementado o procedimento da [decisão 0068](../decisions/0068-manutencao-da-plataforma.md).
+A barreira aguarda a saída dos serviços e confirma identidades, pendências,
+revogações e prova de custódia antes de mudar a estrutura. A pausa impede
+novos pedidos e cadastros, permite terminar a baixa das concessões e não
+reativa canais. As travas do executor aceitam arquivos somente para leitura.
+
+Passaram 90/90 em manutenção, ativação, recuperação, agendamento do executor,
+armazenamento e processamento. Uma falha entre os bancos manteve os dois
+binários fechados. A retomada conservou o comprovante de agendamento.
+A falha de SQL no banco empresarial deixou a edição anterior mesmo após a
+segunda tentativa. Passaram também os 15/15 ensaios de migração, agora com
+barreira entre importação, conferência e decisão. As provas de cofre desta
+bateria são fictícias. A revisão anterior bb96b95 está no Linux em 53099632347.
+
+Em andamento o empacotamento de serviços e comandos administrativos. Próxima
+verificação local, em PostgreSQL descartável, `python -m pytest -q tests/test_tribel_runtime.py`.
+Sem acesso novo ao servidor, instalação, cadastro de serviços ou envio.

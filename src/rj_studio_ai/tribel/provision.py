@@ -147,10 +147,12 @@ def prepare(store, key, email=None, *, initial=False, restore=None, quarantine=N
     store.verify(key)
 
 
-def bootstrap(root: Path, slots=12):
+def bootstrap(root: Path, slots=12, *, fresh=False):
     root.mkdir(parents=True, mode=0o700, exist_ok=True)
     with operator(root):
         initial = not (root / "key").exists()
+        if fresh and not initial:
+            raise ValueError("A pasta da plataforma já está ocupada.")
         if initial:
             if any(p.name != "provision.lock" for p in root.iterdir()):
                 raise ValueError("Não recriar a chave sobre uma instalação.")

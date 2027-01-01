@@ -35,6 +35,7 @@ def frozen(store):
 def target(store, key, snap):
     """Privileged transaction limited to a verified, idle V7 destination."""
     frozen(store)
+    check(not os.path.lexists(store.root / "upgrade.json"))
     store.verify(key)
     folder, kind = store.location(key)
     name, _ = cluster.credentials(folder, kind)

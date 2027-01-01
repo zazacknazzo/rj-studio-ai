@@ -1,0 +1,52 @@
+# 0068 · Atualização com o atendimento em pausa
+
+## Decisão
+
+Uma revisão de dados pode afetar o banco central e todos os bancos das
+empresas. Um comando aberto em cada inicialização permitiria que duas
+imagens discordassem sobre a estrutura em uso. Uma segunda instalação
+sempre ativa exigiria sincronização contínua, espaço e uma operação de
+troca do escritor da Agenda. Adotar uma janela de manutenção com uma
+barreira local, conferência de todas as bases e progresso por transação.
+
+- Os processos usam o mesmo volume local em um servidor Linux. Cada
+  serviço mantém a trava compartilhada até a última resposta. A troca
+  de revisão exige trava exclusiva. As travas de execução e de efeito
+  são independentes e funcionam com os arquivos montados para leitura.
+  É um protocolo cooperativo. Não cobre NFS, cópias do volume, programas
+  que ignoram a trava ou outro servidor. Ver [flock](https://man7.org/linux/man-pages/man2/flock.2.html).
+- A operação de pausa impede novos cadastros e pedidos de ativação. O
+  executor permanece disponível para recolher concessões. O recebimento
+  autenticado continua sem gerar resposta. Uma chamada já iniciada precisa
+  de comprovante. Conferir antes de parar serviços. A barreira recusa canais
+  ativos, revogações pendentes, trabalho incompleto, resultados financeiros
+  em aberto, instalações parciais, conexões extras ou versões divergentes.
+- Para trocar o esquema, congelar pela versão de origem. A nova imagem
+  informa a impressão do esquema. Obter uma cópia externa durante a
+  exclusividade. Exigir recuperação completa recente no mesmo repositório,
+  inventário e assinatura. A autorização vincula a instalação, a barreira,
+  os bancos e a revisão de destino. Só iniciar na validade das duas provas.
+- Validar a sequência completa de revisões das bases antes de mudar a
+  primeira. Admitir apenas a edição original ou a edição de destino em
+  cada base. Repetir a mesma atualização em caso de interrupção, mantendo
+  a barreira. Conferir identidade, proprietário operacional, vínculos,
+  privilégios, gatilhos e trabalhos outra vez antes de abrir o acesso.
+  [Transações do PostgreSQL](https://www.postgresql.org/docs/17/tutorial-transactions.html)
+  delimitam a unidade de confirmação em cada banco.
+
+## Custo e retorno
+
+A duração inclui inventário, cópia, atualizações e reconciliação. Medir no
+ensaio antes de agendar a janela. Para uma troca sem mudança de esquema, a
+imagem anterior pode retornar com a mesma barreira e verificação. Se nenhuma
+mudança foi confirmada, a edição inicial ainda pode reabrir. Depois do primeiro
+banco alterado, terminar a atualização ou reconstruir a revisão anterior em
+destino novo com a [cópia verificada](0065-custodia-por-empresa.md).
+Não executar SQL inverso nem descartar novas escritas. A retomada da
+aplicação mantém canais pausados. O pedido e a concessão são novos.
+
+Os testes em [manutenção](../../tests/test_tribel_maintenance.py) usam
+comprovantes de armazenamento fictícios e bancos descartáveis. A
+[conferência da migração](../../checks/livia/migration_v7.py) exercita a
+mesma barreira entre a prévia e a decisão final. Testar também o ambiente
+Linux e a custódia real antes de qualquer uso comercial.

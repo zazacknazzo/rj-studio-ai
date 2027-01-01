@@ -1,0 +1,283 @@
+"""Old and future revisions on disposable installations. There is no external repository."""
+
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+pytest.importorskip("psycopg")
+from fastapi import HTTPException
+from tribel_lab import (  # noqa: F401
+    custody_reports,
+    isolated,
+    line_fixture,
+    operating,
+    platform_fixture,
+    profile,
+    request_company,
+    staff,
+    switch,
+    visit,
+    web_fixture,
+)
+
+from rj_studio_ai.tribel import archive, observe, provision, storage
+from rj_studio_ai.tribel import maintenance as cold
+
+pytestmark = isolated
+
+
+def advance(patch, *, fail=False):
+    before = storage.revisions
+
+    def newer(kind):
+        prev = before(kind)
+        sql = "CREATE TABLE rehearsal_edition (id int PRIMARY KEY)"
+        if fail and kind == "company":
+            sql += "; SELECT 1/0"
+        return (*prev, (len(prev) + 1, sha256(sql.encode()).hexdigest(), sql))
+
+    patch.setattr(storage, "revisions", newer)
+    patch.setattr(provision, "revisions", newer)
+    return archive.schema_id()
+
+
+def sealed(store, monkeypatch, *, fail=False):
+    with monkeypatch.context() as future:
+        target = advance(future, fail=fail)
+
+    def capture(subject, repository, dir):
+        assert subject is store and repository.external
+        with pytest.raises(BlockingIOError), cold.lease(store):
+            pass
+        with store.control() as db:
+            custody_reports(store, db)
+            data = db.execute("SELECT metrics FROM heartbeat WHERE component='backup'").fetchone()[
+                "metrics"
+            ]
+            data.pop("auth")
+            return data
+
+    with monkeypatch.context() as p:
+        p.setattr(archive, "backup", capture)
+        return cold.freeze(
+            store, target=target, vault=SimpleNamespace(external=True), spool=store.root.parent
+        )
+
+
+def test_barrier_excludes_packages_and_refuses_an_unready_database(store):
+    with pytest.raises(ValueError):
+        cold.initialize(store.root)
+    with cold.lease(store), cold.lease(store), pytest.raises(BlockingIOError):
+        cold.freeze(store)
+    key, _ = request_company(store)
+    with pytest.raises(ValueError):
+        cold.freeze(store)
+    assert provision.provision_one(store)
+    with store.company(key), pytest.raises(ValueError):
+        cold.freeze(store)
+    assert cold.freeze(store)["companies"] == 1 and not store.available()
+    with pytest.raises(ValueError), cold.lease(store):
+        pass
+    with pytest.raises(HTTPException), store.company(key):
+        pass
+    with pytest.raises(FileNotFoundError):
+        cold.upgrade(store)
+    assert cold.thaw(store)["frozen"] is False
+    assert store.available()
+
+
+def test_upgrade_requires_a_new_capture_under_lease_and_a_full_drill(web, monkeypatch):
+    store = web.store
+    web.signup()
+    with store.control() as db:
+        custody_reports(store, db)
+    with pytest.raises(ValueError):
+        cold.freeze(store, target=archive.schema_id())
+    with pytest.raises(ValueError):
+        cold.freeze(store, target="1" * 64)
+    with pytest.raises(ValueError):
+        cold.freeze(
+            store, target="1" * 64, vault=SimpleNamespace(external=False), spool=store.root.parent
+        )
+
+    def broken(*_):
+        raise OSError
+
+    monkeypatch.setattr(archive, "backup", broken)
+    with pytest.raises(IOError):
+        cold.freeze(
+            store, target="1" * 64, vault=SimpleNamespace(external=True), spool=store.root.parent
+        )
+    monkeypatch.setattr(archive, "backup", lambda *_: {})
+    with pytest.raises(ValueError):
+        cold.freeze(
+            store, target="1" * 64, vault=SimpleNamespace(external=True), spool=store.root.parent
+        )
+    assert store.available()
+    assert sealed(store, monkeypatch)["frozen"]
+    # Old build may return before any schema change.
+    assert not cold.thaw(store)["frozen"]
+
+
+def test_partial_upgrade_cannot_open_on_either_build_and_resumes_exactly_once(web, monkeypatch):
+    key, owner = web.signup()
+    store = web.store
+    profile(web, owner)
+    form = visit(owner, web, staff(web, owner))
+    original = web.request("agenda", owner, form)
+    old = archive.schema_id()
+    assert sealed(store, monkeypatch)["schema"] == old
+    first = provision.prepare
+    seen = []
+
+    def interrupt(subject, member):
+        seen.append(member)
+        if member == key:
+            raise OSError
+        return first(subject, member)
+
+    with monkeypatch.context() as future:
+        new = advance(future)
+        assert new != old
+        with monkeypatch.context() as p:
+            p.setattr(provision, "prepare", interrupt)
+            with pytest.raises(IOError):
+                cold.upgrade(store)
+        assert seen == ["control", key]
+        with pytest.raises(ValueError):
+            cold.thaw(store)
+    with pytest.raises(ValueError):
+        cold.thaw(store)
+    assert not store.available()
+    assert advance(monkeypatch) == new
+    assert cold.upgrade(store)["frozen"]
+    assert cold.upgrade(store)["schema"] == new
+    assert cold.thaw(store)["companies"] == 1
+    with store.control() as db:
+        proof = [
+            r["health"]
+            for r in observe.snapshot(db, store)
+            if r["component"] in ("backup", "restore")
+        ]
+        assert proof == ["degraded", "degraded"]
+    replay = web.request("agenda", owner, form)
+    assert replay["result"] == original["result"] and replay["visits"] == original["visits"]
+    with store.company(key) as db:
+        assert db.execute("SELECT count(*) FROM rehearsal_edition").fetchone() == (0,)
+
+
+def test_signed_target_refuses_another_edition_or_a_late_start(web, monkeypatch):
+    web.signup()
+    store = web.store
+    assert sealed(store, monkeypatch)
+    with monkeypatch.context() as other:
+        advance(other, fail=True)
+        with pytest.raises(ValueError):
+            cold.upgrade(store)
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, zone):
+            return datetime.now(UTC) + timedelta(minutes=16)
+
+    with monkeypatch.context() as future:
+        advance(future)
+        future.setattr(cold, "datetime", Later)
+        with pytest.raises(ValueError):
+            cold.upgrade(store)
+    assert not cold.thaw(store)["frozen"]
+
+
+def test_drain_preserves_ingress_without_reopening_or_sending_old_jobs(line):
+    store = line.store
+    with operating(line) as (key, owner, _, service, run):
+        line.emit(key)
+        assert cold.drain(store) == dict(paused=1, retirements=1, signups=0, open_costs=0)
+        assert not cold.drain(store)["paused"]
+        switch(line, owner, status=409)
+        user = line.web.login("empresa@registro.test")
+        line.web.request(
+            "account/signup",
+            user,
+            dict(name="Reserva", vertical="beleza", operation=uuid4().hex),
+            403,
+        )
+        line.emit(key, text="Segunda mensagem")
+        with pytest.raises(ValueError):
+            cold.freeze(store)
+        assert run.flush_revocations() == 1
+        assert cold.drain(store)["retirements"] == 0
+        assert not service.runtime.command(key, "status")["active"]
+    assert cold.freeze(store)["companies"] == 1
+    assert cold.thaw(store)["frozen"] is False and not store.draining()
+    assert line.web.request("channel", owner)["state"] == "paused"
+    thread = line.web.request("inbox", owner)[0]["id"]
+    messages = line.web.request("inbox/" + thread, owner)["messages"]
+    assert len(messages) == 2 and {r["state"] for r in messages} == {"held"}
+    assert not line.sent
+
+
+def test_guard_rejects_replaced_target_and_a_recreated_barrier(web, monkeypatch):
+    web.signup()
+    store = web.store
+    sealed(store, monkeypatch)
+    ticket = store.root / "upgrade.json"
+    original = ticket.read_bytes()
+    ticket.write_bytes(original.replace(b'"companies":', b'"unexpected":'))
+    with pytest.raises(ValueError):
+        cold.thaw(store)
+    ticket.write_bytes(original)
+    marker = store.root / "FREEZE"
+    marker.rename(store.root / "old")
+    assert not store.available()
+    with pytest.raises(ValueError), cold.lease(store):
+        pass
+    marker.write_bytes(b"maintenance\n")
+    marker.chmod(0o600)
+    advance(monkeypatch)
+    with pytest.raises(ValueError):
+        cold.upgrade(store)
+    with pytest.raises(ValueError):
+        cold.thaw(store)
+    assert not store.available()
+
+
+def test_a_fault_in_one_migration_rolls_back_the_whole_business_transaction(web, monkeypatch):
+    from psycopg.errors import DivisionByZero
+
+    key, _ = web.signup()
+    store = web.store
+    original = storage.stamp("company")
+    sealed(store, monkeypatch, fail=True)
+    advance(monkeypatch, fail=True)
+    for _ in range(2):
+        with pytest.raises(DivisionByZero):
+            cold.upgrade(store)
+        with cold.inspect(
+            store, key, source={"company": len(original), "core": len(cold.editions()["core"])}
+        ) as db:
+            assert db.execute("SELECT to_regclass('public.rehearsal_edition')").fetchone() == (
+                None,
+            )
+            assert (
+                db.execute("SELECT version,digest FROM tribel_schema ORDER BY version").fetchall()
+                == original
+            )
+        with pytest.raises(ValueError):
+            cold.thaw(store)
+
+
+def test_service_locks_use_read_only_state(line):
+    with operating(line) as (key, _, _, _, _):
+        folder, _ = line.store.location(key)
+        with (
+            line.store.effect_fence(key),
+            pytest.raises(BlockingIOError),
+            line.store.effect_fence(key),
+        ):
+            pytest.fail("Uma segunda operação simultânea entrou na mesma empresa")
+        assert not (folder / "effect.lock").exists()
+        assert not (line.store.root / "dispatch.lock").exists()

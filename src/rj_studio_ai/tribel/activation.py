@@ -47,6 +47,7 @@ def candidate(store, db, tenant, worker=None):
     member = ingress.context(db, tenant)
     require(member and member.state == "active")
     row = channels.current(db, tenant, editing=True)
+    require(not store.draining(), "channel.closed")
     require(
         row
         and row["state"] == "requested"
@@ -163,11 +164,11 @@ class Run:
 
     def __enter__(self):
         require(self._lock is None)
+        # Lock an immutable per-installation inode so the worker can use a
+        # read-only mount. The global maintenance lease uses "initialized".
+        self.store.verify("control")
         self._lock = os.fdopen(
-            os.open(
-                self.store.root / "dispatch.lock", os.O_NOFOLLOW | os.O_RDWR | os.O_CREAT, 0o600
-            ),
-            "r+b",
+            os.open(self.store.root / "db-control", os.O_NOFOLLOW | os.O_RDONLY), "rb"
         )
         try:
             fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -30,7 +30,7 @@ from test_luna_team54 import DESK, PRO
 from tribel_lab import Line, platform
 
 from rj_studio_ai.livia_pg import cluster, linked_online
-from rj_studio_ai.tribel import costs, migration, transition
+from rj_studio_ai.tribel import costs, maintenance, migration, transition
 from rj_studio_ai.tribel import legacy_source as legacy
 from rj_studio_ai.tribel.archive_data import write
 
@@ -213,7 +213,7 @@ def decide(store, source, key, operation):
 
 
 def begin(store, source):
-    write(store.root / "FREEZE", b"maintenance\n")
+    assert not maintenance.freeze(store)["companies"]
     key = SigningKey.generate()
     transition.pin(store, key.verify_key.encode().hex())
     migration.stage(store, source)
@@ -224,7 +224,7 @@ def preview(store, source):
     key = begin(store, source)
     approval = decide(store, source, key, "preview")
     assert not transition.apply(store, source, approval)["traffic"]
-    (store.root / "FREEZE").unlink()
+    assert maintenance.thaw(store)["companies"] == 1
     line = Line(store)
     who = source.config.company_key
     user = line.web.enter(line.web.login(OWNER), who)
@@ -270,7 +270,7 @@ def test_preview_restricted_by_role_and_safe_return(source, tmp_path):
         )
         assert not line.sent
         rehearsal_reports(store, signed=False)
-        write(store.root / "FREEZE", b"maintenance\n")
+        assert maintenance.freeze(store)["companies"] == 1
         with pytest.raises(ValueError):
             decide(store, source, key, "released")
         rollback = decide(store, source, key, "reverted")
@@ -280,6 +280,9 @@ def test_preview_restricted_by_role_and_safe_return(source, tmp_path):
             transition.apply(store, source, rollback)
         with pytest.raises(ValueError):
             decide(store, source, key, "preview")
+        with pytest.raises(ValueError):
+            maintenance.thaw(store)
+        # Negative case with a missing local file. The DB must still deny access.
         (store.root / "FREEZE").unlink()
         call("context", user, status=401)
         with store.control() as db:
@@ -347,14 +350,14 @@ def released(store, source):
     line, tenant, owner, key = preview(store, source)
     line.web.request("agenda", owner)
     rehearsal_reports(store)
-    write(store.root / "FREEZE", b"maintenance\n")
+    assert maintenance.freeze(store)["companies"] == 1
     decision = decide(store, source, key, "released")
     assert transition.apply(store, source, decision) == dict(
         state="trial", operation="released", traffic=False
     )
     with pytest.raises(ValueError):
         decide(store, source, key, "reverted")
-    (store.root / "FREEZE").unlink()
+    assert maintenance.thaw(store)["companies"] == 1
     line.web.request("context", owner, status=401)
     with store.control() as db:
         # Advance the email cooldown of this disposable test only.

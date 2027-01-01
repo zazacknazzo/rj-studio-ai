@@ -123,8 +123,12 @@ class Storage:
 
     def available(self):
         return not self._isolated and all(
-            not os.path.lexists(self.root / marker) for marker in ("FREEZE", "QUARANTINE")
+            not os.path.lexists(self.root / marker)
+            for marker in ("FREEZE", "QUARANTINE", "upgrade.json")
         )
+
+    def draining(self):
+        return os.path.lexists(self.root / "DRAIN")
 
     def marker(self, key):
         path, kind = self.location(key)
@@ -143,9 +147,8 @@ class Storage:
         directory(folder)
         if kind == CONTROL:
             refuse()
-        with os.fdopen(
-            os.open(folder / "effect.lock", os.O_NOFOLLOW | os.O_RDWR | os.O_CREAT, 0o600), "r+b"
-        ) as lock:
+        self.verify(key)
+        with os.fdopen(os.open(folder / "initialized", os.O_NOFOLLOW | os.O_RDONLY), "rb") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             yield
 
