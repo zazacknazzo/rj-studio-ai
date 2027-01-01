@@ -1857,3 +1857,26 @@ o esquema 020. Para repetir o ensaio de versões em laboratório isolado
 `PYTHONPATH=src:tests:checks/livia LIVIA_PG_TEST=1 LIVIA_COMPOSE=0
 LIVIA_RESTORE_TEST=1 TRIBEL_LAB_UPGRADE=1 python -m pytest -q -s
 checks/livia/upgrade_v7.py`. O RJ permanece em sua revisão de operação.
+
+## CP47b · Provas de atualização e recuperação da candidata
+
+A revisão independente de `c755102` encerrou os três apontamentos. Na
+montagem da edição 019, fixei ambos os relógios dos dois eventos de
+teste para evitar que a suspensão da máquina mudasse a entrada. Nenhuma
+mudança de execução da plataforma após o parecer. Passaram novamente as
+atualizações das duas edições com duas interrupções e retomada. Na 020
+passaram 15 provas de custódia e restauração, a transferência a frio,
+12 verificações de distribuição, a leitura dos dois perfis de 15 serviços
+e a compilação do Worker sem publicação.
+
+Em 100 empresas e 101 bancos, cópia local de 4.851.924 bytes em 9,522 s
+e restauração com conferência de 9.036 linhas. Foram 45,355 s na etapa
+de recuperação e 56,359 s ao incluir parada, preparação, reinício e
+verificação. Não houve cópia externa, retomada de mensagens ou operação
+com dados reais.
+
+Próximos comandos na branch exclusiva para conferir a candidata no Linux
+`gh workflow run agenda-release.yml --ref codex/tribel-fundacao` e
+`gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao`.
+Confrontar os dois SHA e conferir todos os trabalhos. A implantação
+continua condicionada aos critérios de campo da especificação V7.

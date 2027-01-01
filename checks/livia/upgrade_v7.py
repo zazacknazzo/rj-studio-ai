@@ -151,6 +151,17 @@ def historical_control(s, prior):
     s.line.emit(s.b, kind="message.updated", changes={"status": "read"})
     with s.store.company(s.b, write=True) as db:
         (thread,) = db.execute("SELECT id FROM whatsapp_threads").fetchone()
+        if prior == 19:
+            # Set both clocks on the stored 019 fixture. Suspending the test
+            # host between the two HTTP posts must not change the scenario.
+            assert (
+                db.execute(
+                    """UPDATE whatsapp_entries SET happened_at=now(),seen_at=now()
+                   WHERE thread=%s AND actor='peer' AND body IN (%s,%s)""",
+                    (thread, "Não quero mais", "receber mensagens."),
+                ).rowcount
+                == 2
+            )
         inbox.intervene(db, thread, "operator")
         db.execute("""UPDATE whatsapp_threads SET pending='{"type":"draft"}'::jsonb""")
         if prior == 15:
