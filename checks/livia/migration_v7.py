@@ -111,6 +111,8 @@ def test_freeze_and_authenticated_sources_are_mandatory(source):
         pytest.fail("The source still had an administrative connection")
     with legacy.open_source(source) as snap:
         assert snap.month and snap.cap > 0 and snap.used >= snap.estimated
+        with cluster.owner(name), pytest.raises(ValueError):
+            snap.guard()
     assert journal.read_bytes() == initial
     with journal.open("ab") as out:
         out.write(b"{}\n")

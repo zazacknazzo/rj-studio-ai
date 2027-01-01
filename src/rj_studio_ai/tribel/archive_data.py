@@ -33,19 +33,29 @@ def outside(path, *protected):
         check(not all(os.path.lexists(parent / name) for name in ("access", "profile", "channels")))
 
 
-def idle(db, *, wait=False):
-    """Wait only before taking the snapshot. Never ignore another client at commit."""
+def idle(db, *, wait=False, inspector=None):
+    """Exclude only verified PostgreSQL maintenance. Never ignore a client at commit."""
     import time
 
-    with db.cursor(row_factory=tuple_row) as cursor:
+    with (inspector if inspector is not None else db).cursor(row_factory=tuple_row) as cursor:
         for attempt in range(6 if wait else 1):
             if attempt:
                 time.sleep(0.05)
             cursor.execute("SELECT pg_stat_clear_snapshot()")
-            if not cursor.execute("""SELECT 1 FROM pg_stat_activity
-                   WHERE datname=current_database() AND pid<>pg_backend_pid()
-                   AND (backend_type='client backend' OR backend_type IS NULL)
-                   LIMIT 1""").fetchone():
+            # An application role sees NULL for another role's backend type.
+            # A maintenance worker without a user also needs positive evidence.
+            if not cursor.execute(
+                """SELECT 1 FROM pg_catalog.pg_stat_activity a
+                   WHERE a.datname=%s AND a.pid<>%s
+                   AND a.backend_type IS DISTINCT FROM 'autovacuum worker'
+                   AND NOT (a.backend_type IS NULL AND a.usesysid IS NULL AND (
+                       EXISTS (SELECT FROM pg_catalog.pg_stat_progress_vacuum v
+                               WHERE v.pid=a.pid AND v.datid=a.datid)
+                    OR EXISTS (SELECT FROM pg_catalog.pg_stat_progress_analyze v
+                               WHERE v.pid=a.pid AND v.datid=a.datid)))
+                   LIMIT 1""",
+                (db.info.dbname, db.info.backend_pid),
+            ).fetchone():
                 return
     check(False)
 

@@ -92,7 +92,7 @@ def lease(stack, path):
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
-def connection(stack, root, label):
+def connection(stack, root, label, inspector):
     # Files must already exist. Never provision, migrate or write to the source.
     directory(root)
     private(root / ("db-" + label))
@@ -103,7 +103,7 @@ def connection(stack, root, label):
             "-c lock_timeout=3000 -c statement_timeout=300000",
         )
     )
-    archive_data.idle(db, wait=True)
+    archive_data.idle(db, wait=True, inspector=inspector)
     db.rollback()
     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
     check(
@@ -322,13 +322,18 @@ def open_source(origin):
                 )
             )
         )
-        access = connection(stack, origin.access, "control")
-        profile = connection(stack, origin.profile, cfg.company_key)
-        linked = connection(stack, line, "channel")
+        # The cold operator already requires cluster access to build the receiver.
+        # Observe only backend types from postgres. Open no source DB as owner.
+        inspector = stack.enter_context(cluster.owner())
+        inspector.execute("SET default_transaction_read_only=on")
+        inspector.execute("SET statement_timeout='5s'")
+        access = connection(stack, origin.access, "control", inspector)
+        profile = connection(stack, origin.profile, cfg.company_key, inspector)
+        linked = connection(stack, line, "channel", inspector)
 
         def verify():
             for connection_to_check in (access, profile, linked):
-                archive_data.idle(connection_to_check)
+                archive_data.idle(connection_to_check, inspector=inspector)
             journal.refresh()
             check(
                 journal.head == snapshot.seals["journal"]

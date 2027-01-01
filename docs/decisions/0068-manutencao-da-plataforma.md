@@ -67,3 +67,18 @@ em sistema de arquivos incompatível. Temporários abandonados não valem
 como permissão. A validade da prova considera o
 [relógio corrente do PostgreSQL](https://www.postgresql.org/docs/17/functions-datetime.html)
 até a decisão final, inclusive em transação longa.
+
+## Sessão de cliente e manutenção interna
+
+A verificação com o papel comum pode encontrar o [tipo da sessão oculto](https://www.postgresql.org/docs/17/monitoring-stats.html).
+No laboratório, tanto uma conexão administrativa em outro papel quanto a
+manutenção automática apareceram com tipo nulo. A transferência a frio
+consulta o tipo do processo pelo banco administrativo, com leitura apenas,
+sem abrir as bases de origem como proprietário. Uma sessão de cliente mantém
+a operação bloqueada, inclusive se aparecer depois da leitura inicial.
+
+Em operações sem a credencial administrativa, isentar somente o trabalhador
+automático identificado ou um processo sem usuário com evidência de
+[progresso de VACUUM ou ANALYZE](https://www.postgresql.org/docs/17/progress-reporting.html)
+na mesma base e no mesmo identificador de processo. Recusar o caso
+desconhecido. Nunca desconectar sessões alheias para avançar.

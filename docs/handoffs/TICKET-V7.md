@@ -871,3 +871,25 @@ conectada, mensagens ou cofre real.
 Próximo comando `python -m pytest -q tests/test_tribel_runtime.py`. Fechar a
 contenção de rotinas periódicas apontada na revisão e acrescentar o serviço
 de supervisão e avisos fora do processo principal.
+
+## CP25g · Distinguir o processo interno do PostgreSQL de uma conexão extra
+
+Na rodada Linux 53103053818 da revisão 222eb38, 223 casos da V7 passaram
+e um recusou a conferência final de ociosidade na origem ao decidir a
+reversão do ensaio de troca de mês. O log não identificava a sessão.
+Em PostgreSQL 17 descartável, reproduzi a mesma rejeição com manutenção
+automática de uma tabela. O papel da aplicação via tipo nulo tanto para
+o trabalhador de manutenção quanto para um cliente administrativo.
+
+A [decisão 0068](../decisions/0068-manutencao-da-plataforma.md) registra
+a distinção. O operador de migração consulta apenas estatísticas a partir
+do banco administrativo. Uma conexão da aplicação ou administrativa na
+origem continua proibida. O ensaio real com VACUUM automático e conexão
+adicional no mesmo intervalo passou nas duas modalidades de observação.
+Passaram os 2 casos selecionados de isolamento e recuperação. Sem acesso
+a dados do piloto ou mudança de configuração em instalações existentes.
+
+Em andamento a repetição dos 16 casos locais da migração. Próximo comando
+de Linux `bash scripts/ci_pg_fixture.sh v7` pelo fluxo manual na branch.
+A causa precisa no executor anterior não foi observada diretamente.
+Seguem contenção, supervisão e distribuição.

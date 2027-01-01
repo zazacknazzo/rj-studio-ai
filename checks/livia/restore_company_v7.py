@@ -930,3 +930,55 @@ def test_rollback_requires_the_exact_cold_copy_a_single_destination_and_a_retire
     session = web.enter(web.login("equipe1@loja.test"), s.a)
     assert web.request("channel", session)["state"] == "verified"
     assert not s.line.sent
+
+
+def test_hidden_postgres_vacuum_does_not_hide_a_real_extra_connection(tmp_path, cold):
+    """A fresh local cluster actually runs a worker while the application role observes it."""
+    import time
+
+    import psycopg
+
+    root = tmp_path / "isolated-vacuum"
+    fresh(root)
+    with (root / "db" / "postgresql.conf").open("a") as local:
+        local.write(
+            "\nautovacuum_naptime=1\nautovacuum_vacuum_cost_delay=20\nautovacuum_vacuum_cost_limit=1\n"
+        )
+    cold(root)
+    assert root == cluster.ROOT and Path(cluster.LOCAL["host"]).is_absolute()
+
+    def setup(db):
+        db.execute("""CREATE TABLE sample(i int, label text) WITH (
+            autovacuum_vacuum_threshold=1,autovacuum_vacuum_scale_factor=0,
+            autovacuum_vacuum_insert_threshold=-1)""")
+        db.execute("INSERT INTO sample SELECT n,repeat('x',200) FROM generate_series(1,30000) a(n)")
+
+    dsn = cluster.provision_db(tmp_path / "reader", "control", setup)
+    with psycopg.connect(dsn, autocommit=True) as reader, cluster.owner() as inspector:
+        inspector.execute("SET default_transaction_read_only=on")
+        reader.execute("DELETE FROM sample")
+        reader.execute("SELECT pg_stat_force_next_flush()")
+        until = time.monotonic() + 25
+        while time.monotonic() < until:
+            row = inspector.execute(
+                """SELECT a.pid FROM pg_stat_activity a
+               JOIN pg_stat_progress_vacuum v USING(pid)
+               WHERE a.datname=%s AND a.backend_type='autovacuum worker'""",
+                (reader.info.dbname,),
+            ).fetchone()
+            if row:
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("O agrupamento descartável não executou a manutenção programada")
+        assert reader.execute(
+            "SELECT backend_type,usesysid FROM pg_stat_activity WHERE pid=%s", row
+        ).fetchone() == (None, None)
+        archive_data.idle(reader)
+        archive_data.idle(reader, inspector=inspector)
+        with cluster.owner(reader.info.dbname):
+            for via in (None, inspector):
+                with pytest.raises(ValueError):
+                    archive_data.idle(reader, inspector=via)
+        for via in (None, inspector):
+            archive_data.idle(reader, wait=True, inspector=via)
