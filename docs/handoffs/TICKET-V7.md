@@ -131,3 +131,36 @@ Após comparar HEAD com origin, repetir em ambiente descartável
 gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao
 LIVIA_WORKER_TEST=1 LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 python -m pytest -q tests/test_luna87_metrics.py tests/test_luna87_channel.py
 ```
+
+## CP4 · parecer de engenharia para o desenvolvimento da V7
+
+Base c9547b3. **Aprovada a implementação isolada da etapa 2. Implantação
+e migração não aprovadas.** Critérios e evidências na
+[matriz de validação](../operations/fundacao-v7.md). O fluxo crítico revisado
+incluiu identidade, falha de modelo, dois canais com participante coincidente,
+permissões, histórico, memória, disputa por vaga e reinício. A primeira
+execução local de importação recusou a porta aleatória da bancada. Novo
+cluster descartável numa porta de laboratório permitida, sem afrouxar o
+teste. As 22 provas focadas passaram juntas. Ensaio com importação repetida,
+divergência rejeitada e retorno de cópia individual. Worker corrigido também
+passou na [nova execução Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53076954704).
+
+A revisão não encontrou falha crítica sem tratamento no conjunto acima.
+Continuam as regressões ampliadas sobre a versão de referência e a nova CI.
+Reabrir o parecer se surgir falha crítica. As metas de qualidade real,
+resposta e disponibilidade não estão comprovadas. As latências de campo
+exigem nova validação. Não contratar serviços nem usar dados de campo em
+ensaios. A decisão de adiar a cópia externa permanece válida.
+
+Medição isolada da base conectada em 100 requisições, oito simultâneas,
+P95 111 ms, dois gravadores permanentes por empresa. A
+[ADR 0059](../decisions/0059-fundacao-v7.md) define o acesso por operação,
+o limite compartilhado e o caminho de saída, preservando os bancos atuais.
+
+Próxima fatia após verificar o remoto, identidade, criação e segregação
+de empresas. Conferir também as execuções abertas
+
+```sh
+gh run view 53076954704
+PYTHONPATH=src:tests LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 python -m pytest -q -s checks/livia/footprint_v7.py
+```

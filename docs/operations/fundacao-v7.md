@@ -1,0 +1,74 @@
+# Validação da Fundação Tribel
+
+A [especificação](../specs/V7.md) separa a autorização para construir do
+aceite de uma instalação. Esta avaliação usa somente material fictício e
+resultados agregados. Não armazenar neste repositório o inventário da
+instalação real, seus identificadores, dados ou diagnósticos privados.
+
+## Escopo e riscos antes de ampliar
+
+| Área | Evidência reproduzível | Decisão |
+| --- | --- | --- |
+| Concorrência | `test_agenda_stability_v7` disputa dez vezes a mesma vaga e repete os pedidos, inclusive após fechar a aplicação | Uma reserva, uma entrada no histórico. Conteúdo divergente com a mesma chave gera conflito |
+| Atendimento | `test_ycloud_batching`, `test_luna87_channel` e `test_turno54_canal` exercitam rajadas, mudança de intenção, interrupção da última revisão e permissão retirada | Preservar o texto aprovado. Só efetivar a operação se a decisão e a vaga ainda forem atuais |
+| Canal e custo | `test_luna_finance` e `test_ycloud_transport_v7` cobrem resultado ambíguo, perda de recibo e separação entre autoridades | Sem repetição de envio ou crédito por inferência. Repetir apenas a liquidação comprovada |
+| Permissões | `test_google_login`, `test_pg_identity`, `test_agenda_team53` e `test_luna87_online` | Conta e sessão conferidas no servidor. Gerência, Agenda restrita e administração são escopos distintos |
+| Agenda, CRM e memória | `test_luna87_channel`, `test_memory*` e `test_agenda_team53` | O canal conectado possui a única Agenda operacional. A perda da confirmação final deve reverter a transação antes do envio |
+| Interface | `browser53*`, `browser54*`, `browser_grid54`, `browser_sequence`, `browser_*52` | Verificar teclado, toque, grade, agrupamento, escopo, revogação e preenchimento. Usar Chrome e WebKit |
+| Distribuição | [Pacote Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53075520999) e `test_agenda_monitor_v7` | Cópia, integridade, partida com Google declarado, congelamento, TLS local, retorno em quarentena. Testar alerta real em separado |
+| Custódia | `checks/livia/restore_v7.py` valida captura física com atendimento fictício em andamento e uma alteração posterior | Iniciar uma restauração sem aplicação e sem credencial de autorização. Comparar os três bancos e o diário com a autoridade independente antes de decidir o corte |
+| Medição | `test_luna87_metrics` aplica uma janela com fuso explícito e uma entrada durante a pausa | Nenhum telefone, mensagem ou identificador de cliente no resumo. Contar cobrança desconhecida separadamente e nunca interpretar supressão como sucesso |
+
+## Carga da base
+
+Em PostgreSQL 17.12, pgvector 0.8.2, três perfis de equipe, com o provedor
+substituído por respostas locais e outras suítes em execução no mesmo Mac
+
+| Trabalho | Volume | P95 | Observação |
+| --- | ---: | ---: | --- |
+| Uma empresa conectada, oito leitores concorrentes | 100 leituras | 111 ms | 1,325 s no conjunto, duas sessões e duas travas persistentes |
+| Agenda manual com 1 visita | 24 leituras | 52 ms | Escrita isolada em 26 ms |
+| Agenda manual com 1.001 visitas | 24 leituras | 107 ms | Escrita isolada em 76 ms e resposta sem compressão de 396.213 bytes |
+| Validação condicional com 1.001 visitas | 24 consultas | 116 ms | Economiza transferência, ainda há leitura e processamento |
+
+O primeiro ensaio usa a 95ª leitura em ordem crescente. A Agenda manual
+usa o quantil inclusivo interpolado. A amostra não mede latência da operadora,
+geração externa ou entrega a um aparelho.
+
+A modalidade integrada mantém uma sessão gravadora para o perfil e outra
+para o canal. Uma réplica literal para 100 empresas manteria pelo menos
+200 sessões ociosas, sem contar autorização, manutenção e métricas.
+Em um cluster com 100 conexões e três reservadas a superusuários isso
+ultrapassa o limite antes da primeira mensagem. O perfil de latência de
+uma empresa também não dimensiona uma carteira de 100 empresas.
+
+## Reprodução isolada
+
+Preparar o ambiente descartável de [infraestrutura](infra87.md).
+Nunca apontar os ensaios para um cluster de atendimento. Os scripts de
+recuperação nativa exigem PostgreSQL 17 com utilitários, pgvector, Node,
+Restic e permissão para iniciar um novo cluster exclusivo em socket local.
+As provas do Worker exigem as dependências instaladas em `infra/waha-authority`.
+O navegador precisa de Chrome, Playwright e WebKit compatíveis. Preparar o
+modelo de memória conforme o script de CI antes dos testes sem rede.
+
+```sh
+export PYTHONPATH=src:tests:checks/livia LIVIA_COMPOSE=0 LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1
+python -m pytest -q -s checks/livia/footprint_v7.py tests/test_turno54_carga.py
+LIVIA_RESTORE_TEST=1 python -m pytest -q -s checks/livia/restore_v7.py
+LIVIA_BROWSER53=1 LIVIA_BROWSER54=1 python -m pytest -q checks/livia/browser*.py
+LIVIA_SEMANTIC_TEST=1 bash scripts/ci_agenda.sh "$(command -v python)"
+```
+
+## Parecer e promoção
+
+Não usar o volume de testes como escore de naturalidade. São necessárias
+jornadas autorizadas, denominadores, amostra de qualidade por segmento e
+avaliação humana. Medir o período, o P95 do fluxo padrão, o custo estimado
+com sua cobertura e a disponibilidade por um mês. A decisão de implantação
+depende ainda de uma cópia externa, custódia separada, alerta recebido, janela,
+reversão ensaiada e conciliação das operações posteriores à captura.
+
+Consultar o [diário](../handoffs/TICKET-V7.md) para as decisões e revisões de
+cada etapa. O ato de abrir a etapa de desenvolvimento multiempresa não libera
+a operação de um segundo cliente.

@@ -55,3 +55,4 @@ Add an ADR only for a hard-to-reverse choice that would be surprising without it
 - [0056 · Sessão do titular na Agenda vinculada](0056-sessao-supervisionada-na-agenda.md)
 - [0057 · Proposta de isolamento entre instalações do piloto](0057-planejar-instalacoes.md)
 - [0058 · Google ou código por e-mail para a Agenda online](0058-acesso-online.md)
+- [0059 · Controle compartilhado e operação isolada na V7](0059-fundacao-v7.md)
