@@ -30,7 +30,7 @@ def _schema(db, store, key, kind, email, create):
     if not has_stamp:
         if not create:
             raise ValueError("Identidade anterior ausente. Recuperação necessária.")
-        if db.execute("SELECT FROM pg_tables WHERE schemaname='public' LIMIT 1").fetchone():
+        if db.execute("SELECT 1 FROM pg_tables WHERE schemaname='public' LIMIT 1").fetchone():
             raise ValueError("Banco ocupado. A importação exige um destino V7 em quarentena.")
         if kind != "control":
             turn.migrate_private(db)
@@ -69,7 +69,7 @@ def _schema(db, store, key, kind, email, create):
             raise ValueError("Estrutura de operação divergente. Recuperação necessária.")
 
 
-def prepare(store, key, email=None, *, initial=False):
+def prepare(store, key, email=None, *, initial=False, restore=None):
     folder, kind = store.location(key)
     if initial:
         folder.mkdir(mode=0o700, exist_ok=True)
@@ -78,6 +78,19 @@ def prepare(store, key, email=None, *, initial=False):
     create = initial and not marker.exists() and not marker.is_symlink()
     if not create:
         store.verify(key)
+
+    def initialize(db):
+        if restore is not None and (
+            not create
+            or not (store.root / "QUARANTINE").is_file()
+            or db.execute(
+                "SELECT 1 FROM pg_class WHERE relnamespace='public'::regnamespace LIMIT 1"
+            ).fetchone()
+        ):
+            raise ValueError("A recuperação exige outro banco, vazio e em quarentena.")
+        _schema(db, store, key, kind, email, create)
+        if restore is not None:
+            restore(db)
 
     def restrict(db, role):
         # In the same transaction as the GRANTs, on every migration.
@@ -106,7 +119,7 @@ def prepare(store, key, email=None, *, initial=False):
     cluster.provision_db(
         folder,
         kind,
-        lambda db: _schema(db, store, key, kind, email, create),
+        initialize,
         permissions=restrict,
         create=create,
     )

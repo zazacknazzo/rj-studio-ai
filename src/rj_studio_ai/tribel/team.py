@@ -50,11 +50,11 @@ def access(directory, token, *, write, editing=False):
                 ):
                     return "window"
                 if db.execute(
-                    """SELECT FROM whatsapp_jobs WHERE thread=%s
+                    """SELECT 1 FROM whatsapp_jobs WHERE thread=%s
                      AND state IN ('working','prepared','submitting','unknown')
-                     UNION ALL SELECT FROM whatsapp_conflicts WHERE thread=%s
+                     UNION ALL SELECT 1 FROM whatsapp_conflicts WHERE thread=%s
                         AND resolution IS NULL
-                     UNION ALL SELECT FROM whatsapp_stops WHERE participant=%s""",
+                     UNION ALL SELECT 1 FROM whatsapp_stops WHERE participant=%s""",
                     (t["id"], t["id"], t["participant"]),
                 ).fetchone():
                     return "pending"

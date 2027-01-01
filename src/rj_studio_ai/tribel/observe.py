@@ -126,6 +126,7 @@ def snapshot(db):
     return db.execute("""SELECT component,observed_at,metrics,
         CASE WHEN observed_at<now()-CASE WHEN component='backup' THEN interval '15 min'
              WHEN component='worker' THEN interval '60 s'
+             WHEN component='restore' THEN interval '7 days'
              ELSE interval '5 min' END THEN 'stale' ELSE health END AS health
         FROM heartbeat ORDER BY component""").fetchall()
 
@@ -199,7 +200,26 @@ def monitor(store):
         signal(db, "database.capacity", issue=db_load["sessions"] * 10 >= db_load["maximum"] * 8)
         signals = {s["component"]: s for s in snapshot(db)}
         backup = signals.get("backup", {})
-        signal(db, "backup.unproven", issue=backup.get("health") != "ok")
+        restored = signals.get("restore", {})
+        meta = backup.get("metrics", {})
+        proof = restored.get("metrics", {})
+        signal(
+            db,
+            "backup.unproven",
+            issue=backup.get("health") != "ok" or meta.get("external") is not True,
+        )
+        signal(
+            db,
+            "restore.unproven",
+            issue=(
+                restored.get("health") != "ok"
+                or proof.get("external") is not True
+                or not proof.get("repository")
+                or proof["repository"] != meta.get("repository")
+                or not proof.get("schema")
+                or proof["schema"] != meta.get("schema")
+            ),
+        )
         signal(
             db,
             "worker.offline",

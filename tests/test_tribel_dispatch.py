@@ -273,6 +273,14 @@ def test_team_approval_is_scoped_and_rechecked_before_transmission(line, revoke)
         form["revision"] = take["revision"]
         queued = call("inbox/reply", manager, form)
         assert queued["queued"] and call("inbox/reply", manager, form) == queued
+        held = conversation(line, user)
+        assert not held["canReply"] and held["replyBlock"] == "pending"
+        call(
+            "inbox/reply",
+            manager,
+            form | dict(revision=held["revision"], operation=uuid4().hex),
+            409,
+        )
         if revoke:
             call("team", user, access | dict(enabled=False, revision=1))
         assert engine.process(key) == ("review" if revoke else "accepted")

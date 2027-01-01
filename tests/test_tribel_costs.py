@@ -138,9 +138,20 @@ def test_observer_has_no_customer_content_and_never_invents_health(web):
     warning = next(i for i in panel["incidents"] if i["code"] == "backup.unproven")
     web.request("tribel/acknowledge", admin, {"id": warning["id"], "operation": uuid4().hex})
     with web.store.control() as db:
-        observe.heartbeat(db, "backup", "ok", {})
+        witness = dict(external=True, repository="fake", schema="lab")
+        observe.heartbeat(db, "backup", "ok", witness)
+        observe.heartbeat(db, "restore", "ok", witness)
         observe.heartbeat(db, "worker", "ok", {})
     assert observe.monitor(web.store)
+    with web.store.control() as db:
+        observe.heartbeat(db, "restore", "ok", witness | dict(repository="another"))
+    assert not observe.monitor(web.store)
+    with web.store.control() as db:
+        observe.heartbeat(db, "restore", "ok", witness)
+        db.execute(
+            "UPDATE heartbeat SET observed_at=now()-interval '8 days' WHERE component='restore'"
+        )
+    assert not observe.monitor(web.store)
     with web.store.control() as db:
         db.execute("UPDATE heartbeat SET observed_at=now()-interval '20 minutes'")
     assert not observe.monitor(web.store)

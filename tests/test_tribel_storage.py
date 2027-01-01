@@ -217,3 +217,16 @@ def test_freeze_while_waiting_for_slot(tmp_path, monkeypatch):
                 assert ready.wait(2)
                 (app.root / "FREEZE").touch()
             task.result(timeout=4)
+
+
+def test_cannot_bootstrap_into_an_occupied_unmarked_database(store):
+    key, email = request_company(store)
+    folder, kind = store.location(key)
+    cluster.provision_db(folder, kind, lambda db: db.execute("CREATE TABLE former_service(i int)"))
+    with pytest.raises(ValueError, match="Banco ocupado"):
+        provision.prepare(store, key, email, initial=True)
+    assert not (folder / "initialized").exists()
+    with cluster.owner(cluster.credentials(folder, kind)[0]) as db:
+        assert db.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname='public'"
+        ).fetchall() == [("former_service",)]

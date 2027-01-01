@@ -1,0 +1,221 @@
+"""Online capture with independent, signed database manifests. No message authority."""
+
+import hashlib
+import hmac
+import json
+import re
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from nacl.secret import Aead
+from psycopg.types.json import Jsonb
+
+from . import archive_data as content
+from . import observe, provision
+from .archive_data import check, regular, write
+from .storage import CONTROL, directory, private, stamp
+from .vault import reference
+
+FORMAT = 1
+
+
+def canonical(data):
+    return json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def signature(key, prefix, data):
+    return hmac.digest(key, prefix.encode() + b"\0" + canonical(data), "sha256").hex()
+
+
+def signed(key, prefix, data):
+    return canonical(dict(payload=data, signature=signature(key, prefix, data)))
+
+
+def verify(key, prefix, path):
+    check(0 < regular(path) <= 4 * 1024 * 1024)
+    document = json.loads(path.read_bytes())
+    data = document["payload"]
+    check(hmac.compare_digest(document["signature"], signature(key, prefix, data)))
+    return data
+
+
+def tag(instance):
+    return "tribel-v7-" + reference(instance)[:24]
+
+
+def custody(path):
+    key = private(path)
+    check(len(key) == Aead.KEY_SIZE)
+    return key, hmac.digest(key, b"instance\0v7", "sha256").hex()
+
+
+def snapshot(store, folder):
+    start = datetime.now(UTC)
+    private_key, instance = custody(store.root / "key")
+    check(instance == store.instance)
+    seals = {}
+
+    def save(conn, key):
+        sub = folder / key
+        sub.mkdir(mode=0o700)
+        data = content.capture(conn, key, sub / "data")
+        raw = canonical(data)
+        write(sub / "metadata.json", raw)
+        seals[key] = hashlib.sha256(raw).hexdigest()
+
+    with provision.operator(store.root):
+        with store.control(snapshot=True) as db:
+            entries = db.execute("SELECT id,state FROM tenants ORDER BY id").fetchall()
+            # A pending job may already have created a database before the
+            # administrative commit. Never omit such a directory silently.
+            keys = {r["id"] for r in entries if r["state"] != "pending"}
+            check(keys == {p.name for p in (store.root / "companies").iterdir()})
+            save(db, CONTROL)
+        for key in sorted(keys):
+            with store.company(key) as business:
+                save(business, key)
+        check(store.available())
+        check(custody(store.root / "key")[1] == instance)
+        end = datetime.now(UTC)
+        check(start <= end)
+        data = dict(
+            format=FORMAT,
+            instance=instance,
+            started=start.isoformat(),
+            finished=end.isoformat(),
+            databases=seals,
+        )
+        write(folder / "index.json", signed(private_key, "archive", data))
+    return data
+
+
+def backup(store, vault, spool):
+    directory(spool)
+    check(not spool.is_relative_to(store.root) and spool.is_absolute() and spool.resolve() == spool)
+    if not vault.external:
+        check(not spool.is_relative_to(Path(vault.repository)))
+    try:
+        with TemporaryDirectory(dir=spool) as staging:
+            folder = Path(staging)
+            index = snapshot(store, folder)
+            stats = vault.save(folder, tag(store.instance))
+        started = datetime.fromisoformat(index["started"])
+        seconds = (datetime.now(UTC) - started).total_seconds()
+        check(seconds >= 0)
+        summary = dict(
+            **stats,
+            companies=len(index["databases"]) - 1,
+            seconds=round(seconds, 3),
+            started=index["started"],
+            external=vault.external,
+            schema=schema_id(),
+            repository=repository_id(store, vault),
+        )
+        with store.control() as db:
+            # Never report a local-only copy as external protection. Base age on
+            # the oldest transaction, not the moment the upload finished.
+            db.execute(
+                """INSERT INTO heartbeat AS h(component,health,metrics,observed_at)
+                VALUES('backup',%s,%s,%s) ON CONFLICT(component) DO UPDATE SET
+                health=excluded.health,metrics=excluded.metrics,observed_at=excluded.observed_at
+                WHERE h.observed_at<=excluded.observed_at""",
+                (
+                    "ok" if vault.external and seconds <= 900 else "degraded",
+                    Jsonb(summary),
+                    started,
+                ),
+            )
+            observe.signal(db, "backup.failed", issue=False)
+        return summary
+    except Exception:
+        with store.control() as db:
+            observe.signal(db, "backup.failed")
+        raise
+
+
+def inspect(folder, key, tenant=None):
+    directory(folder)
+    index = verify(key, "archive", folder / "index.json")
+    check(index["format"] == FORMAT)
+    check(index["instance"] == hmac.digest(key, b"instance\0v7", "sha256").hex())
+    check(
+        datetime.fromisoformat(index["started"])
+        <= datetime.fromisoformat(index["finished"])
+        <= datetime.now(UTC) + timedelta(minutes=1)
+    )
+    data = index["databases"]
+    check(CONTROL in data and len(data) <= 10001)
+    check(all(k == CONTROL or re.fullmatch("[a-f0-9]{32}", k) for k in data))
+    chosen = [tenant] if tenant is not None else sorted(data)
+    check(
+        set(chosen) <= set(data)
+        and {p.name for p in folder.iterdir()} == set(chosen) | {"index.json"}
+    )
+    plan = {}
+    for k in chosen:
+        directory(folder / k)
+        meta = folder / k / "metadata.json"
+        check(0 < regular(meta) <= 4 * 1024 * 1024)
+        raw = meta.read_bytes()
+        check(hashlib.sha256(raw).hexdigest() == data[k])
+        meta_record = plan[k] = json.loads(raw)
+        kind = CONTROL if k == CONTROL else "company"
+        check(meta_record["revision"] == [list(r) for r in stamp(kind)])
+        check(set(p.name for p in (folder / k).iterdir()) == {"metadata.json", "data"})
+        content.verify_files(folder / k / "data", meta_record)
+    return index, plan
+
+
+@contextmanager
+def download(vault, snapshot_id, escrow, spool, *, tenant=None):
+    directory(spool)
+    check(spool.is_absolute() and spool.resolve() == spool)
+    key, instance = custody(escrow)
+    reference(snapshot_id)
+    with TemporaryDirectory(dir=spool) as staging:
+        folder = vault.download(Path(staging), tag(instance), snapshot_id, tenant=tenant)
+        index, plan = inspect(folder, key, tenant)
+        yield folder, key, index, plan
+
+
+def record_drill(store, vault, receipt, spool):
+    """Import a signed result, never treat a single extracted tenant as a full drill."""
+    directory(spool)
+    material, instance = custody(store.root / "key")
+    data = verify(material, "restore", receipt)
+    check(data["instance"] == instance == store.instance and data["quarantined"] is True)
+    check(data["format"] == FORMAT and data["partial"] is False)
+    check(data["schema"] == schema_id())
+    verified = datetime.fromisoformat(data["verified_at"])
+    start = datetime.fromisoformat(data["started"])
+    check(start <= verified <= datetime.now(UTC) and 0 <= data["seconds"] <= 7200)
+    with TemporaryDirectory(dir=spool) as temp:
+        vault.resolve(tag(instance), data["snapshot"], Path(temp))
+    external = vault.external
+    measured = dict(
+        verified_at=data["verified_at"],
+        companies=data["companies"],
+        seconds=data["seconds"],
+        external=external,
+        repository=repository_id(store, vault),
+        schema=data["schema"],
+    )
+    with store.control() as db:
+        db.execute(
+            """INSERT INTO heartbeat AS h(component,health,metrics,observed_at)
+                 VALUES('restore',%s,%s,%s) ON CONFLICT(component) DO UPDATE SET
+                 health=excluded.health,metrics=excluded.metrics,observed_at=excluded.observed_at
+                 WHERE h.observed_at<excluded.observed_at""",
+            ("ok" if external else "degraded", Jsonb(measured), verified),
+        )
+    return measured
+
+
+def schema_id():
+    return hashlib.sha256(canonical([stamp(CONTROL), stamp("company")])).hexdigest()
+
+
+def repository_id(store, vault):
+    return store.digest("repository", vault.repository)

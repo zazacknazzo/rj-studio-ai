@@ -100,8 +100,7 @@ class Storage:
         return self.root / "companies" / key, "company"
 
     def available(self):
-        frozen = self.root / "FREEZE"
-        return not (frozen.exists() or frozen.is_symlink())
+        return all(not os.path.lexists(self.root / marker) for marker in ("FREEZE", "QUARANTINE"))
 
     def marker(self, key):
         path, kind = self.location(key)
@@ -127,7 +126,7 @@ class Storage:
             yield
 
     @contextmanager
-    def _open(self, key, *, write=False):
+    def _open(self, key, *, write=False, snapshot=False):
         if not self.available():
             refuse()
         path, kind = self.location(key)
@@ -152,7 +151,9 @@ class Storage:
                 "-c idle_in_transaction_session_timeout=30000",
                 row_factory=dict_row if kind == CONTROL else tuple_row,
             ) as db:
-                if kind != CONTROL:
+                if snapshot:
+                    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                elif kind != CONTROL:
                     if write:
                         # Identical key to the dedicated driver, scoped to this database.
                         db.execute("SELECT pg_advisory_xact_lock(405261)")
@@ -179,8 +180,8 @@ class Storage:
                 self.active[kind] -= 1
             self._capacity[kind].release()
 
-    def control(self):
-        return self._open(CONTROL)
+    def control(self, *, snapshot=False):
+        return self._open(CONTROL, snapshot=snapshot)
 
     def company(self, tenant, *, write=False):
         if tenant == CONTROL:

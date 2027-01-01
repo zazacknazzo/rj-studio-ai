@@ -47,6 +47,7 @@ const serviceName = {
   observer: "Monitoramento",
   worker: "Atendimento",
   backup: "Cópia de segurança",
+  restore: "Restauração verificada",
   web: "Aplicativo",
   hooks: "WhatsApp",
 };
@@ -79,6 +80,8 @@ const notes = {
   "database.unavailable": "Banco da empresa indisponível",
   "storage.low": "Pouco espaço em disco",
   "database.capacity": "Limite de conexões próximo",
+  "restore.unproven": "Restauração completa sem comprovação recente",
+  "backup.failed": "Última cópia falhou",
   "backup.unproven": "Cópia de segurança sem comprovação recente",
   "worker.offline": "Atendimento sem sinal recente",
   "authority.revocation": "Conferir revogação do canal",
@@ -337,7 +340,7 @@ function audit(d) {
 function health(d) {
   const all = new Map(d.health.map((x) => [x.component, x]));
   const data = all.get("observer")?.metrics;
-  const systems = new Set(["observer", "worker", "backup", ...all.keys()]);
+  const systems = new Set(["observer", "worker", "backup", "restore", ...all.keys()]);
   return `<section class="panel"><h2>Serviços</h2>
        <div class="row-list">${[...systems]
          .map((code) => {
