@@ -2018,3 +2018,18 @@ e congelado em infraestrutura separada. Sem alteração de tráfego até aqui.
 Pendentes distribuição desta revisão, conferência pela titular, corte,
 simulação e validação do canal. Próximo comando em branch exclusiva
 `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.
+
+## CP54 · Espera do navegador sintético
+
+Na suíte Linux de fad2354, o WebKit tentou procurar Conversas no modal antes
+da montagem da navegação. Foram 384 êxitos e uma falha de tempo. A prova
+isolada em PostgreSQL e WebKit passou localmente antes e depois de aguardar
+o menu montado. O ensaio ainda exige retenção da conversa e ausência de
+envio. Mudança exclusiva do auxiliar de teste, sem alteração do pacote.
+
+Distribuição Linux e transferência sintética da candidata fdc9971 passaram
+na execução 53160308686. Revisão independente estática de CP52 e CP53 sem
+bloqueio intrínseco. A verificação do número exige coordenação e conferência
+dos eventos pois o estado aguardando código não processa conversas comuns.
+A suíte longa ainda está em execução. Repetir com o ajuste do auxiliar via
+`gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao`.

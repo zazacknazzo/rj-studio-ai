@@ -102,6 +102,8 @@ def browser(store, engine="chromium", width=1366, *, web=None, height=None, work
                 return page
 
             def navigate(route):
+                # Login may still be filling the rail. Decide the menu only once it is ready.
+                page.locator("#rail:not([hidden]) .nav-link").first.wait_for(state="attached")
                 selector = f'a[href="#{route}"]'
                 prefix = ".mobile-nav " if width <= 759 else ".nav-list "
                 if not page.locator(prefix + selector).count():
