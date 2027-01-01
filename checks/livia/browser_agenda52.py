@@ -74,7 +74,15 @@ def test_review_and_scope(engine, isolated):  # noqa: F811
             expect(page.locator("#ag-openings")).to_contain_text("Marina Alves")
             expect(page.locator('[name="start"]')).to_have_value("08:00")
             page.select_option('[name="service"]', "nail")
-            expect(page.locator("#ag-choices")).to_contain_text("Ada")
+            # The current grid starts at "Toda a equipe". A service must
+            # narrow that list by skill, never pick the first column.
+            expect(page.locator('#ag-openings [name="staff"]')).to_have_value("")
+            expect(page.locator("#ag-choices .ag-row")).to_have_count(1)
+            expect(page.locator("#ag-choices .ag-row")).to_contain_text("Lia")
+            page.select_option('#ag-openings [name="staff"]', hair)
+            expect(page.locator("#ag-choices")).to_contain_text("Ada não atende esse serviço")
+            expect(page.locator("#ag-choices .ag-row")).to_have_count(0)
+            expect(page.locator('[form="ag-openings"]')).to_be_disabled()
             app.check("escopo")
             page.tap("#ag-wider")
             expect(page.locator("#ag-choices .ag-row")).to_contain_text("Lia")

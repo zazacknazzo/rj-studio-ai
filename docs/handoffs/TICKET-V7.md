@@ -56,3 +56,39 @@ Próximos comandos após comparar HEAD com a ponta remota.
 gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao
 LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 python -m pytest -q tests/test_agenda_stability_v7.py tests/test_agenda_monitor_v7.py
 ```
+
+## CP2 · recuperação física e regressões ampliadas
+
+Pacote 2873f9e [aprovado no ensaio Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53075520999).
+Em máquinas descartáveis, o modo manual retomou a saúde em 16 s após
+restaurar. O modo integrado recuperou os três bancos e o diário em quarentena.
+O cofre S3 era local. O script novo complementa esse ensaio com o fluxo
+assinado do Worker e dados variados dos três bancos. Inicia um cluster
+exclusivo por socket, copia enquanto atende, recusa senha de cofre errada,
+verifica os dados com Restic e o manifesto com PostgreSQL. Compara conteúdo
+e esquema nas duas pontas e mantém a reserva mais nova só na origem.
+O primeiro teste procurou a grade no perfil. Corrigido o teste para o banco do
+canal, escritor único da instalação integrada. Ensaio local de 69.393.578
+bytes, 7,03 s de cópia, 2,52 s de restauração e conferência, idade ao fim de
+11,78 s. Nenhum envio. Uma amostra sintética não comprova o tempo do serviço
+externo, a retomada do atendimento ou a existência de cópia em produção.
+
+Em 17 casos adicionais de navegador, 15 passaram e dois esperavam que
+uma busca sem filtro escolhesse a primeira coluna. A grade atual começa
+com a equipe. Ajustado o teste para exigir a única profissional habilitada,
+a recusa da incompatível quando selecionada e a busca ampliada. Chrome e
+WebKit 2/2 em nova execução. Nenhuma alteração na interface.
+
+A [auditoria de dependências](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53075508844)
+reprovou a ferramenta local do Worker. Atualizado só o pin transitivo de
+`ws` para 8.23.4. Nova auditoria local sem alertas, Worker 37/37 e protocolo
+20/20. Repetir a CI completa. Ainda sem aprovação para migrar a instalação.
+
+Após comparar o remoto, com PostgreSQL 17, pgvector, Restic, Node e as
+dependências do projeto instaladas, em diretório privado de testes, executar
+
+```sh
+LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_RESTORE_TEST=1 LIVIA_COMPOSE=0 PYTHONPATH=src:tests python -m pytest -q -s checks/livia/restore_v7.py
+npm audit --prefix infra/waha-authority --audit-level=low
+gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao
+```
