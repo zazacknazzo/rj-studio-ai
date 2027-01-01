@@ -820,3 +820,77 @@ def test_team_message_clock_is_checked_at_the_post_boundary(line, monkeypatch):
         assert advanced and not model.seen and not line.sent
         assert not lab.runtime.command(key, "status")["pending"]
         assert conversation(line, user)["reason"] == "delivery.not_started"
+
+
+@pytest.mark.parametrize(
+    "boundary", ["after_scene", "after_visit", "proposal", "contact", "after_proof"]
+)
+def test_expiry_after_review_cannot_persist_a_local_confirmation(line, monkeypatch, boundary):
+    from datetime import datetime
+
+    from rj_studio_ai.tribel import activation, assistant, queue
+
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        booking(line, key, user, model, engine)
+        line.emit(key, kind="message.updated", identity=line.last, changes={"status": "read"})
+        model.write("Confirmado!")
+        original_scene = queue.scene
+        evidence = queue.delivery_context
+        execute = assistant.agenda.execute
+        local = assistant.cases.local
+        calls = []
+        shifted = []
+
+        class Later(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return super().now(tz) + timedelta(minutes=5)
+
+        def delayed_proof(s):
+            result = evidence(s)
+            if len(calls) == 2 and boundary == "after_proof":
+                patch.setattr(assistant.cases, "local", lambda v: local(v) + timedelta(minutes=11))
+                shifted.append(boundary)
+            return result
+
+        def current(s):
+            result = original_scene(s)
+            calls.append(s.grant.expires_ms)
+            if len(calls) == 2 and boundary == "after_scene":
+                patch.setattr(activation, "now_ms", lambda: calls[-1])
+                shifted.append(boundary)
+            return result
+
+        def delayed(where, member, form, **kwargs):
+            result = execute(where, member, form, **kwargs)
+            if len(calls) == 2 and form["op"] == "visit":
+                if boundary == "after_visit":
+                    patch.setattr(activation, "now_ms", lambda: calls[-1])
+                elif boundary == "contact":
+                    patch.setattr(queue, "datetime", Later)
+                elif boundary == "proposal":
+                    patch.setattr(
+                        assistant.cases, "local", lambda v: local(v) + timedelta(minutes=11)
+                    )
+                if boundary != "after_proof":
+                    shifted.append(boundary)
+            return result
+
+        with monkeypatch.context() as patch:
+            patch.setattr(queue, "delivery_context", delayed_proof)
+            patch.setattr(queue, "scene", current)
+            patch.setattr(assistant.agenda, "execute", delayed)
+            outcome = incoming(line, key, engine, "Sim")
+        assert shifted and not model.actions
+        original = line.web.request("agenda", user)
+        assert not original["visits"] and not original["customers"]
+        assert outcome in {"review", "paused"} and len(line.sent) == 1
+        with line.store.company(key) as db:
+            assert db.execute("""SELECT count(*) FROM whatsapp_jobs
+                WHERE effect IS NOT NULL
+                OR state IN ('prepared','working','submitting')""").fetchone() == (0,)
+            assert not db.execute(
+                """SELECT 1 FROM company_events WHERE event='assistant.book'"""
+            ).fetchone()
+        assert not lab.runtime.command(key, "status")["pending"]

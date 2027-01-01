@@ -433,6 +433,10 @@ def decision(texts, pending):
     return None
 
 
+def proposal_valid(v, pending):
+    return bool(pending and pending["deadline"] > cases.local(v).timestamp())
+
+
 def accept(v, t, epoch, texts):
     pending = t["pending"]
     if t["mode"] != "auto":
@@ -445,10 +449,11 @@ def accept(v, t, epoch, texts):
         return Turn("Tudo bem, deixei como estava.")
     try:
         with v.db.transaction():
-            assert_safe(pending["deadline"] >= cases.local(v).timestamp())
+            assert_safe(proposal_valid(v, pending))
             c = Choice.model_validate(pending["choice"])
             refreshed = proposal(v, t, c, cfg, epoch).proposal
             assert_safe(refreshed and dict(refreshed, deadline=pending["deadline"]) == pending)
+            assert_safe(proposal_valid(v, pending))
             customer = person(v, t)
             ref = tag([t["id"], pending])
             if not customer:
@@ -516,6 +521,7 @@ def accept(v, t, epoch, texts):
                         + "\n".join(pending["summary"].splitlines()[1:])
                     )
             v.record("assistant." + c.action, saved["id"])
+            assert_safe(proposal_valid(v, pending))
             return Turn(words, effect=dict(kind=c.action, id=saved["id"]))
     except (HTTPException, ValueError, OverflowError):
         return handoff("changed")

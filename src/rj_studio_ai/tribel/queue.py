@@ -307,6 +307,7 @@ def prepare(run, task, frame, choice, tested, body):
             fingerprint(latest) == fingerprint(frame) and confirm == (choice is None),
             "job.outdated",
         )
+        current_time_grant(run, s, task)
         if confirm:
             turn = assistant.accept(s.view, s.thread, task.epoch, latest.content["messages"])
         else:
@@ -358,7 +359,7 @@ def prepare(run, task, frame, choice, tested, body):
         availability = None
         if not proposal and not effect and choice and choice.action in {"slots", "book", "move"}:
             availability = choice.model_copy(deep=True)
-        return Prepared(
+        ready = Prepared(
             task,
             entry,
             assistant.tag(body),
@@ -366,6 +367,12 @@ def prepare(run, task, frame, choice, tested, body):
             assistant.tag(language.proof(turn)),
             delivery_context(s),
         )
+        # The visit and the customer are in this same transaction. Expiry
+        # during the write must roll back both, even if proof was valid earlier.
+        if effect:
+            require(assistant.proposal_valid(s.view, s.thread["pending"]), "job.outdated")
+        current_time_grant(run, s, task)
+        return ready
 
 
 def abort(run, task, reason):

@@ -1683,3 +1683,19 @@ data da leitura concorrente. A data agora é amanhã, com mais duas provas
 em Chromium e WebKit. Seguem locais os limites durante a gravação e a
 carga de reservas. Próximo comando `python -m pytest -q
 tests/test_tribel_dispatch.py -k expiry_after_review` em banco descartável.
+
+## CP41c · Prazo até o fim do preparo de uma confirmação
+
+A janela do atendimento, a autorização da empresa e a proposta podiam
+expirar durante a releitura ou lançamento. Reproduzi quatro falhas com
+visita indevida. Revalidar os prazos na transação, inclusive após a última
+leitura de contexto. Em caso de vencimento detectado, desfazer visita,
+ficha e registro da ação, sem resposta de confirmação.
+
+Passaram os quatro casos, o vencimento após a prova final e mais quatro
+verificações de controle. A intenção anteriormente autorizada e já enviada
+não volta à fila. Prosseguem a regressão integrada e o ensaio em cem
+empresas, sem dados reais. Próximo comando no laboratório isolado
+`LIVIA_CAPACITY_TEST=1 TRIBEL_LAB_COUNT=100 python -m pytest -s -q
+checks/livia/booking_v7.py` com os requisitos de PostgreSQL local e Worker
+da seção de capacidade. O ensaio continua local até a validação.

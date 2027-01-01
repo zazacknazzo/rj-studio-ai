@@ -49,6 +49,12 @@ Uma remarcação pode alterar o horário original e manter iguais todas as
 opções futuras. Conferir também as opções atuais, inclusive resposta de
 indisponibilidade, sob a trava de escrita da empresa.
 
+Verificar a autorização e a idade do pedido após a última leitura e antes
+de sair da transação de preparo. A validade da proposta precisa incluir
+a gravação da visita e da ficha. Vencimento detectado na transação desfaz
+ambas e o registro da ação. Depois do compromisso local, uma falha de
+comunicação exige conferência pela equipe, sem criação de outra visita.
+
 Rever a validade da autorização, da janela de resposta e do período logo
 antes de iniciar a interação externa. Se o prazo da conversa ou os dados
 deixarem de valer, não enviar. A equipe deve conferir se a operação já
