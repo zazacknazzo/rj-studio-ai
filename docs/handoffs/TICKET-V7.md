@@ -2065,3 +2065,12 @@ retorno e revogação em Chromium, Ruff, formatação JS e análise sintática.
 A regressão ampliada do painel está em execução. Risco residual de dispositivo
 compartilhado, com opção desmarcada por padrão. Próximo comando para o pacote
 `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.
+
+### CP57 — Conversa permanente adiada
+
+Ideia 002 registrada em `docs/funcionalidades-futuras/README.md`. A proposta
+de primeiro acesso segue em planejamento. Não há alteração de produto,
+produção ou cadastro neste checkpoint. A conversa permanente permanece
+fora do escopo. Conferidos numeração única e `git diff --cached --check`.
+Próximo comando para consultar o registro
+`git show HEAD:docs/funcionalidades-futuras/README.md`.
