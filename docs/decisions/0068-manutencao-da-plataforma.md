@@ -137,3 +137,18 @@ PYTHONPATH=src:tests:checks/livia LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 \
 
 O exercício cobre o caminho entre versões da V7, separado da transferência
 do piloto V2 e da aprovação de uma migração em campo.
+
+Na passagem de 011 a 012, o ensaio semeia também um histórico fictício na
+estrutura antiga de controle. A assinatura do plano, as equipes e o pedido
+de interrupção passam pela aplicação antiga. A preparação do registro
+histórico de migração e da revogação já processada usa o proprietário do
+PostgreSQL efêmero, em socket local. O papel que atende requisições não
+pode inserir o registro de origem antes nem depois da atualização.
+
+Comparar o conteúdo ordenado de nove tabelas de controle, incluindo
+vínculos, canais, mensalidade, recibos, valor usado e estimado da origem,
+revogação e dois eventos da transferência. Verificar a sequência desses
+eventos. Na edição nova exigir que as duas linhas preservadas continuem
+sem atestado da origem desligada. A atualização não pode criar uma prova
+retroativa. A interrupção do contato precisa continuar visível para a
+gerência da segunda empresa após o primeiro login.

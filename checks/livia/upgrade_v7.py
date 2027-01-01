@@ -55,6 +55,102 @@ def companies(store, directory):
     return proof
 
 
+def historical_control(s):
+    """Populate the 011 tables without connecting a provider or opening a live channel."""
+    from psycopg.rows import dict_row
+    from tribel_lab import offer, subscribe
+
+    from rj_studio_ai.livia_pg import cluster
+    from rj_studio_ai.tribel import inbox
+
+    admin = s.web.admin()
+    s.web.request("tribel/plan", admin, offer())
+    subscribe(s.web, admin, s.a)
+    with s.store.company(s.b, write=True) as db:
+        (thread,) = db.execute("SELECT id FROM whatsapp_threads").fetchone()
+        inbox.intervene(db, thread, "stop", stop=True)
+        assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (1,)
+    with s.store.control(snapshot=True) as db:
+        assert not db.execute(
+            "SELECT has_table_privilege('origin_imports','INSERT') AS can"
+        ).fetchone()["can"]
+    name = cluster.credentials(*s.store.location(CONTROL))[0]
+    with cluster.owner(name) as owner, owner.cursor(row_factory=dict_row) as db:
+        row = db.execute("SELECT id,phone_key FROM channels WHERE tenant=%s", (s.a,)).fetchone()
+        # A historical import already released by the old application. These
+        # synthetic references are fixtures only, never instructions to authorize.
+        db.execute(
+            """INSERT INTO origin_imports
+             (tenant,origin,proof,edition,snapshot,contract,line,cap,period,used,estimated,counts)
+             VALUES (%s,%s,%s,%s,%s,%s,%s,100000,
+                date_trunc('month',now() AT TIME ZONE 'America/Sao_Paulo')::date,7500,5200,'{}')""",
+            (s.a, uuid4().hex, *[secrets.token_hex(32) for _ in range(4)], row["phone_key"]),
+        )
+        for state in ("preview", "released"):
+            db.execute(
+                """INSERT INTO transition_events(tenant,operation,state,proof)
+                          VALUES (%s,%s,%s,%s)""",
+                (s.a, uuid4().hex, state, secrets.token_hex(32)),
+            )
+        db.execute(
+            """INSERT INTO revocations(tenant,channel,epoch,handled_at,last_attempt)
+                  VALUES (%s,%s,%s,now(),now())""",
+            (s.a, row["id"], uuid4().hex),
+        )
+
+
+def control_proof(store, *, upgraded):
+    """Compare stable control data. Check the new column separately."""
+    from psycopg import sql
+
+    tables = (
+        "tenants",
+        "memberships",
+        "channels",
+        "revocations",
+        "origin_imports",
+        "transition_events",
+        "platform_receipts",
+        "invoices",
+        "commercial_history",
+    )
+    with store.control(snapshot=True) as db:
+        assert not db.execute(
+            "SELECT has_table_privilege('origin_imports','INSERT') AS can"
+        ).fetchone()["can"]
+        if upgraded:
+            assert (
+                db.execute(
+                    "SELECT count(*) AS n FROM transition_events WHERE origin_seal IS NULL"
+                ).fetchone()["n"]
+                == 2
+            )
+        else:
+            assert not db.execute("""SELECT FROM information_schema.columns
+                WHERE table_schema='public' AND table_name='transition_events'
+                AND column_name='origin_seal'""").fetchone()
+        assert [
+            r["state"] for r in db.execute("SELECT state FROM transition_events ORDER BY id")
+        ] == ["preview", "released"]
+        assert db.execute("SELECT used,estimated FROM origin_imports").fetchone() == dict(
+            used=7500, estimated=5200
+        )
+        assert (
+            db.execute("SELECT count(*) AS n FROM memberships WHERE enabled").fetchone()["n"] == 4
+        )
+        result = {}
+        for table in tables:
+            rows = db.execute(
+                sql.SQL("""SELECT (to_jsonb(r)-'origin_seal')::text AS record
+               FROM {} AS r ORDER BY record""").format(sql.Identifier(table))
+            ).fetchall()
+            assert rows, table
+            result[table] = hashlib.sha256(archive.canonical(rows)).hexdigest()
+        seq = db.execute("SELECT last_value,is_called FROM transition_events_id_seq").fetchone()
+        assert seq == dict(last_value=2, is_called=True)
+        return result
+
+
 def earlier(s, destination):
     """Run inside the old application. The external flag alone is a fixture."""
     from rj_studio_ai.livia_pg import cluster
@@ -74,6 +170,7 @@ def earlier(s, destination):
         s.web.request(
             "team", s.line.users[key], dict(email=f"gerencia{i}@loja.test", role="manager")
         )
+    historical_control(s)
     vault = SimpleNamespace(
         external=True,
         **{
@@ -104,6 +201,7 @@ def earlier(s, destination):
         dict(op="customer", key=uuid4().hex, name="Após a conferência", phone="11000000002"),
     )
     proof = companies(store, base / "original")
+    control = control_proof(store, upgraded=False)
     assert not any(maintenance.drain(store).values())
     assert (
         maintenance.freeze(store, target=destination, vault=vault, spool=s.spool)["companies"] == 2
@@ -116,6 +214,7 @@ def earlier(s, destination):
             installation=store.instance,
             source=archive.schema_id(),
             companies=proof,
+            control=control,
             first=s.a,
             second=s.b,
         ),
@@ -244,6 +343,7 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
     with pytest.raises((ValueError, FileNotFoundError)):
         invoke("upgrade")
     assert companies(store, tmp_path / "after") == summary["companies"]
+    assert control_proof(store, upgraded=True) == summary["control"]
     with store.control(snapshot=True) as db:
         evidence = [
             r["health"]
@@ -260,10 +360,12 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
         assert thread["preview"] == "PalavraAmostraPrivada" + ("A" if index == 1 else "B")
         if index == 1:
             assert len(web.request("agenda", user)["visits"]) == 1
+        else:
+            assert thread["mode"] == "stopped"
     fresh_key, third = web.signup(email="terceira@loja.test", name="Nova")
     assert fresh_key not in summary["companies"] and not web.request("inbox", third)
     print(
         "UPGRADE",
         len(maintenance.editions()[CONTROL]),
-        "2 verified, 1 new; external flag simulated",
+        "2 businesses, 9 control tables, 1 new business. External flag simulated.",
     )

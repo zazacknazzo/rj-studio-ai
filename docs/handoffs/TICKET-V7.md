@@ -1289,3 +1289,22 @@ A execução maior ainda está em curso. Próximo comando no laboratório de
 recuperação `TRIBEL_LAB_UPGRADE=1 python -m pytest -q -s checks/livia/upgrade_v7.py`.
 Ampliar a conferência dos recibos antigos no controle. Exercitar o
 vínculo de cliente existente pelo navegador e medir o catálogo maior.
+
+## CP36b · Preservação do controle em atualização interrompida
+
+O ensaio nativo agora confronta nove tabelas de controle antes e depois
+da passagem 011 a 012, além dos dois bancos completos. Inclui contrato,
+acessos, bloqueio de contato, saldo de origem, fatura, pedido retirado,
+recibos e dois eventos históricos com provas e sequência preservadas.
+O campo novo dos dois eventos permanece nulo. Conferimos a interrupção
+também pelo acesso de gerência.
+
+A montagem inicial da massa pelo papel da aplicação foi negada, como
+deve ser. Mantivemos a proibição e usamos somente o proprietário do
+agrupamento efêmero no preparo das linhas históricas. Duas execuções
+passaram em 20,36 e 20,15 s com as versões extraídas do Git e o cofre
+local. A indicação de serviço externo continua simulada.
+
+Em andamento, o ensaio pelo navegador de cliente previamente cadastrada.
+Próximo comando no laboratório de interface e Worker
+`python -m pytest -q tests/test_tribel_care_ui.py -k existing_appointment`.
