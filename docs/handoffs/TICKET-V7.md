@@ -1788,3 +1788,17 @@ execuções a 7,08 s com dez. Não aplicar a configuração na VPS. Ver ADR
 0066. Seguem as provas de distribuição e de concentração e o ciclo
 completo da visita com `python -m pytest -q tests/test_tribel_visit_cycle.py`
 no laboratório descartável com o Worker local.
+
+## CP45 · Uma visita do primeiro pedido ao cancelamento
+
+Dez eventos de uma cliente fictícia em oito turnos. O canal local repetiu
+as entradas, os recibos de leitura e depois todos os pedidos de trás para
+frente. Uma ficha, uma visita, quatro mudanças no histórico. Horário e
+preço do serviço mantido conferidos após a retirada parcial. No final,
+nenhum horário ainda ocupado, oito respostas lidas, vinte consultas
+simuladas e conciliação entre relatório, painel e autoridade. Teste passou
+em PostgreSQL e Worker locais. Ver a relação de casos em docs/evals/V7.
+A regressão Linux anterior é de `416cb55`. Pedir revisão da diferença
+desde esse ponto, concluir ensaios e repetir `gh workflow run
+telnyx-offline.yml --ref codex/tribel-fundacao` na candidata final.
+Sem alteração da operação real.

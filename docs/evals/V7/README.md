@@ -49,3 +49,21 @@ HTTP simulado e regras reais do PostgreSQL. Elas verificam transporte e
 aplicação do parecer. Não medem a taxa real de aprovação, custo observado,
 qualidade espontânea ou desempenho da API. Execução externa exige uma amostra,
 orçamento separado e aprovação para o ambiente específico.
+
+## Fluxo automatizado de beleza
+
+[Um ciclo de visita](../../../tests/test_tribel_visit_cycle.py) reúne V7-03
+e V7-06 num canal assinado de laboratório. A pessoa envia o pedido em três
+mensagens e escolhe dois serviços consecutivos. Depois de confirmar, retira
+apenas o primeiro, muda o horário do segundo e finalmente cancela. Nenhuma
+proposta por si só altera a grade. A prova compara cada item e a identidade
+da visita, o histórico, a ficha, os comprovantes de leitura, o saldo e a
+contagem vista pela empresa e pela Tribel. Reentrega também os eventos em
+ordem inversa após o cancelamento. Usar os pré-requisitos de PostgreSQL
+descartável e Worker local do [laboratório](../../operations/fundacao-v7.md).
+
+O modelo e o envio são simulados. A sequência confere as decisões executadas
+e o estado da Agenda. A redação das respostas é um dado fixo de teste.
+[Casos adicionais](../../../tests/test_tribel_simulation.py) cobrem V7-05 e
+a exigência de confirmação específica para operações destrutivas.
+O caso V7-09 fica fora da rodada de beleza e V7-08 usa o desconto excepcional.
