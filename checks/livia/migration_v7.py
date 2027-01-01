@@ -1108,3 +1108,60 @@ def test_no_card_after_an_imported_contact_refuses_messages(source, tmp_path):
             )
         assert not line.web.request("inbox/" + ref, user)["customer"]
         assert not line.sent
+
+
+def test_specific_risk_acceptance_never_grants_traffic(source, tmp_path, monkeypatch):
+    import hashlib
+    import time
+
+    from rj_studio_ai.tribel import activation, pilot_exception
+
+    with platform(tmp_path, samples=False) as store:
+        line, tenant, owner, key = preview(store, source)
+        with store.control() as db:
+            row = db.execute("""SELECT proof,line FROM origin_imports""").fetchone()
+            seal = db.execute("SELECT origin_seal FROM transition_events").fetchone()["origin_seal"]
+        now = int(time.time()) + 1
+        a = pilot_exception.Acceptance(
+            installation=store.instance,
+            tenant=tenant,
+            ticket=row["proof"],
+            line=row["line"],
+            baseline=seal,
+            issued=now - 1,
+            until=now + 3600,
+            scope="legacy-release-and-first-line-without-recovery",
+        )
+        risk = store.root / "pilot-risk.json"
+
+        def accept(req):
+            risk.write_bytes(pilot_exception.issue(key.encode(), req).model_dump_json().encode())
+            risk.chmod(0o600)
+
+        accept(a)
+        with store.control() as db, pytest.raises(ValueError):
+            pilot_exception.verify(store, db, tenant, releasing=True)
+        monkeypatch.setattr(
+            pilot_exception, "PILOT", hashlib.sha256(key.verify_key.encode()).hexdigest()
+        )
+        accept(a)
+        with store.control() as db, pytest.raises(ValueError):
+            activation.covered(store, db, tenant)
+        line.web.request("agenda", owner)
+        maintenance.freeze(store)
+        for field in ("installation", "baseline", "ticket", "line"):
+            accept(a.model_copy(update={field: "f" * 64}))
+            with pytest.raises(ValueError):
+                decide(store, source, key, "released")
+        accept(a)
+        decision = decide(store, source, key, "released")
+        risk.unlink()
+        with pytest.raises(ValueError):
+            transition.apply(store, source, decision)
+        accept(a)
+        assert not transition.apply(store, source, decision)["traffic"]
+        maintenance.thaw(store)
+        with store.control() as db:
+            activation.covered(store, db, tenant)
+            assert not pilot_exception.verify(store, db, uuid4().hex, releasing=False)
+            assert not db.execute("SELECT 1 FROM channels").fetchone()

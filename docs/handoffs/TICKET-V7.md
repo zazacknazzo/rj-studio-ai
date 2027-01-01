@@ -1974,3 +1974,29 @@ identidade de teste. Não reutilizar credenciais do RJ. Nenhum deploy.
 Próximo comando no laboratório preparado
 
 `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_login.py tests/test_tribel_surface.py -k 'google or first_access_and_pwa'`.
+
+## CP52 · Exceção de recuperação do primeiro piloto
+
+O titular decidiu migrar o piloto sem backup, inclusive para permitir a
+solicitação de ativação do canal original sob o teto anterior. A decisão não
+se estende a outras empresas ou a atualizações de estrutura. Risco aceito de
+perda das escritas posteriores à troca. A origem congelada não as contém.
+A implementação não fabrica recibos nem silencia os alertas de recuperação.
+
+A exceção exige um arquivo privado pilot-risk.json na raiz do estado da
+aplicação, com assinatura independente da chave de migração. Só a impressão
+da chave pública está no código. Vincula instalação, empresa, recibo integral,
+linha e prova da origem da prévia. Exige teto importado de até 30 milhões
+de milionésimos de real. Para o corte vale por até uma hora, para admitir
+um pedido de ativação por até 31 dias. Não altera o vencimento da concessão
+do canal. A remoção encerra a exceção para novos pedidos. Mantidas a prévia
+pela titular, a decisão de corte, a validação do número, a autorização remota,
+a conciliação, o saldo e a proteção contra repetições.
+
+O pacote CP51 passou os dois trabalhos Linux de distribuição. Em PostgreSQL
+descartável, um caso inicial e três casos após separar a chave passaram,
+incluindo negação de outra chave e vínculos divergentes, retirada do arquivo,
+retorno e contatos sem reenvio. Ruff e diff conferidos. Pendente Linux desta
+revisão e passagem de campo. Não houve interrupção, envio nem mudança de dados
+nessa etapa. Próximo comando na branch exclusiva
+`gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.

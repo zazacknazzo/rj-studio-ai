@@ -113,6 +113,12 @@ def sign(seed, packet, *, instance, tenant, operation, evidence, source=None, re
 
 
 def custody(store, db, staged, tenant):
+    from . import pilot_exception
+
+    permit = pilot_exception.verify(store, db, tenant, releasing=True)
+    if permit:
+        return {"no_recovery_accepted": permit.model_dump()}
+
     # A local capture, an extracted tenant or a recovery predating the import
     # cannot qualify as the proof of recovery of this destination.
     with db.cursor(row_factory=dict_row) as cur:

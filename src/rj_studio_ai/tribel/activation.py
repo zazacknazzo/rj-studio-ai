@@ -86,7 +86,11 @@ def candidate(store, db, tenant, worker=None):
 
 
 def covered(store, db, tenant):
-    """A new external activation requires a current capture and a full recovery drill."""
+    """Require recovery unless the witnessed pilot expressly accepted the risk."""
+    from . import pilot_exception
+
+    if pilot_exception.verify(store, db, tenant, releasing=False):
+        return
     records = {
         r["component"]: r
         for r in observe.snapshot(db, store, attestation=True)
