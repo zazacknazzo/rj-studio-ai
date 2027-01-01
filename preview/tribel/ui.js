@@ -227,7 +227,9 @@ export async function request(path, body, poll) {
   const response = await fetch("/api/" + path, {
     headers,
     method: body === undefined ? "GET" : "POST",
-    credentials: "omit",
+    credentials: ["account", "account/tribel", "tribel/forget"].includes(path)
+      ? "same-origin"
+      : "omit",
     cache: "no-store",
     redirect: "error",
     body: body === undefined ? undefined : JSON.stringify(body),

@@ -114,6 +114,8 @@ const notes = {
 const events = {
   signup: "Cadastro da empresa",
   "platform.open": "Acesso ao painel",
+  "platform.device_registered": "Navegador autorizado por 30 dias",
+  "platform.devices_revoked": "Navegadores esquecidos",
   "invoice.reconciled": "Pagamento registrado",
   "invoice.reopened": "Fatura reaberta",
   "invoice.created": "Fatura registrada",

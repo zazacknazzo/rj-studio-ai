@@ -236,14 +236,25 @@ export async function accounts(data) {
       "identity",
     );
     action("[data-enter]", (btn) => enter(btn.dataset.enter));
-    action("[data-admin]", () =>
+    action("[data-admin]", async () => {
+      if (data.trusted) {
+        try {
+          return move(await request("account/tribel", {}));
+        } catch (err) {
+          if (err.message !== "403") throw err;
+          data.trusted = false;
+        }
+      }
       modalForm(
         "Administração Tribel",
-        `<label>Chave de administração<input type="password" name="key" autocomplete="off" required minlength="43" maxlength="43"></label>`,
+        `<label>Chave de administração<input type="password" name="key" autocomplete="off" required minlength="43" maxlength="43"></label>
+         <label class="inline"><input type="checkbox" name="remember">Confiar neste navegador por 30 dias</label>
+         <small>Você ainda vai entrar com sua conta. Use apenas em um dispositivo pessoal.</small>`,
         "Entrar",
-        async (values) => move(await request("account/tribel", values)),
-      ),
-    );
+        async ({ key, remember }) =>
+          move(await request("account/tribel", { key, remember: remember === "on" })),
+      );
+    });
     action("[data-create]", create);
   }
   function create() {

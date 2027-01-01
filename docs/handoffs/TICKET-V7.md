@@ -2047,3 +2047,21 @@ Ruff e quatro casos sintéticos em PostgreSQL passaram, incluindo recusa de
 vínculo divergente e repetição com novo evento. Leitura isolada passou.
 Ainda falta ensaiar a transferência integral e obter conferência da titular.
 Próximo comando: `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.
+
+### CP56 — Administração em navegador pessoal
+
+CP55 passou no pacote Linux 53161862870. A passagem após a prévia exige a
+titular. O vínculo do administrador com o antigo alias operacional deve ser
+conferido em importações. Não consolidar endereços de terceiros por padrão.
+
+A chave passa a ser opcional no retorno de um navegador marcado pelo
+administrador. Só a apresentação da chave permite cadastrar o navegador.
+O prazo fixo de 30 dias não estende as sessões. O cookie não serve como
+token da API. A troca da chave invalida os vínculos e o titular pode retirar
+a confiança de todos os navegadores no painel. Sem mudança de esquema.
+
+Passaram três casos isolados de autenticação, o fluxo de entrada, saída,
+retorno e revogação em Chromium, Ruff, formatação JS e análise sintática.
+A regressão ampliada do painel está em execução. Risco residual de dispositivo
+compartilhado, com opção desmarcada por padrão. Próximo comando para o pacote
+`gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.

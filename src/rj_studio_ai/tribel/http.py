@@ -3,7 +3,7 @@
 import logging
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -15,6 +15,7 @@ from .auth import Login
 from .contracts import Access, PlatformKey, Select, Signup, Verify, deny
 from .directory import Directory
 
+DEVICE = "__Host-tribel-admin"
 MAX_BODY = 256 * 1024
 POLICY = (
     "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
@@ -185,7 +186,7 @@ def create_app(store, settings, *, deliver=None, keys=None, provider=None):
 
     @app.get("/api/account")
     def account(req: Request):
-        return directory.home(token(req))
+        return directory.home(token(req), req.cookies.get(DEVICE))
 
     @app.post("/api/account/signup")
     def signup(req: Request, form: Signup):
@@ -196,8 +197,19 @@ def create_app(store, settings, *, deliver=None, keys=None, provider=None):
         return directory.select(token(req), form)
 
     @app.post("/api/account/tribel")
-    def admin(req: Request, form: PlatformKey):
-        return directory.admin(token(req), form, ip(req))
+    def admin(req: Request, form: PlatformKey, response: Response):
+        result, issued = directory.admin(token(req), form, ip(req), req.cookies.get(DEVICE))
+        if issued:
+            response.set_cookie(
+                DEVICE, issued, max_age=30 * 86400, secure=True, httponly=True, samesite="strict"
+            )
+        return result
+
+    @app.post("/api/tribel/forget")
+    def forget(req: Request, response: Response):
+        result = directory.forget(token(req))
+        response.delete_cookie(DEVICE, secure=True, httponly=True, samesite="strict")
+        return result
 
     @app.post("/api/leave")
     def leave(req: Request):

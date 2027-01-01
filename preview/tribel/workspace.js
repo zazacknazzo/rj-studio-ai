@@ -16,6 +16,8 @@ import {
   dialog,
   role,
   logout,
+  confirm,
+  update,
   move,
 } from "./ui.js";
 import { administration } from "./admin.js";
@@ -121,6 +123,7 @@ function menu(entries, active, admin, ctx) {
   const options = () =>
     `<div class="account-info"><strong>${s(company)}</strong><small>${s(description)}</small></div>
       <div class="stack account-options">${admin ? "" : `<button data-switch>${icon("repeat")}Trocar de empresa</button>`}
+      ${admin ? `<button data-forget>${icon("lock")}Esquecer navegadores confiáveis</button>` : ""}
       <button data-install>${icon("download")}Instalar aplicativo</button>
       <button data-exit>${icon("exit")}Sair da conta</button></div>`;
   function open(all, searchOnly = false) {
@@ -167,6 +170,21 @@ function menu(entries, active, admin, ctx) {
       };
       if (searchOnly) search.focus();
     }
+    action(
+      "[data-forget]",
+      () => {
+        confirm(
+          "Esquecer navegadores confiáveis?",
+          "A chave voltará a ser pedida nos próximos acessos à Administração em todos os navegadores. As sessões abertas continuam até expirar.",
+          "Esquecer",
+          async () => {
+            await request("tribel/forget", {});
+            update("Navegadores esquecidos.");
+          },
+        );
+      },
+      dialog,
+    );
     action("[data-exit]", logout, dialog);
     action("[data-install]", install, dialog);
     action("[data-switch]", async () => move(await request("leave", {}), "empresas"), dialog);

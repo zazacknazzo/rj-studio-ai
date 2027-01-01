@@ -149,7 +149,7 @@ class Directory:
             )
         return {"ok": True}
 
-    def home(self, token):
+    def home(self, token, device=None):
         with self.session(token, "identity") as (db, user):
             companies = db.execute(
                 """SELECT t.id,t.name,t.state,m.role,v.name AS segment,
@@ -180,6 +180,7 @@ class Directory:
                 companies=companies,
                 verticals=verticals,
                 platform=(user["email"] == self.settings.admin),
+                trusted=self.trusted(db, user, device),
             )
 
     def signup(self, token, form):
@@ -260,14 +261,63 @@ class Directory:
             membership(db, user, user["tenant"])
             return issue(db, self.store, user["principal"], deadline=user["expires_at"])
 
-    def admin(self, token, form, ip):
+    def trusted(self, db, user, device):
+        if (
+            user["email"] != self.settings.admin
+            or not device
+            or not re.fullmatch(r"[A-Za-z0-9_-]{43}", device)
+        ):
+            return False
+        return (
+            db.execute(
+                """SELECT 1 FROM sessions WHERE digest=%s AND principal=%s AND scope='tribel'
+                AND admin_binding=%s AND expires_at>clock_timestamp() FOR SHARE""",
+                (
+                    self.store.digest("admin-device", device),
+                    user["principal"],
+                    "device:" + self.binding,
+                ),
+            ).fetchone()
+            is not None
+        )
+
+    def forget(self, token):
+        with self.session(token, "tribel") as (db, user):
+            db.execute(
+                """DELETE FROM sessions WHERE principal=%s AND scope='tribel'
+                       AND admin_binding LIKE 'device:%%'""",
+                (user["principal"],),
+            )
+            event(db, user["principal"], "platform.devices_revoked")
+        return {"ok": True}
+
+    def admin(self, token, form, ip, device=None):
         with self.store.control() as db:
             throttle(db, self.store, (("platform:" + ip, 8, 900),))
         with self.session(token, "identity", exchange=True) as (db, user):
-            if user["email"] != self.settings.admin or not secrets.compare_digest(
-                self.settings.admin_key.get_secret_value(), form.key
-            ):
+            if user["email"] != self.settings.admin:
                 forbidden()
+            issued = None
+            if form.key is None:
+                if form.remember or not self.trusted(db, user, device):
+                    forbidden()
+            else:
+                if not secrets.compare_digest(self.settings.admin_key.get_secret_value(), form.key):
+                    forbidden()
+                if form.remember:
+                    # A device proof is never a bearer session. Both its lookup
+                    # domain and its binding differ from those of session tokens.
+                    issued = secrets.token_urlsafe(32)
+                    db.execute(
+                        """INSERT INTO sessions(digest,principal,scope,admin_binding,expires_at)
+                        VALUES (%s,%s,'tribel',%s,clock_timestamp()+interval '30 days')""",
+                        (
+                            self.store.digest("admin-device", issued),
+                            user["principal"],
+                            "device:" + self.binding,
+                        ),
+                    )
+                    event(db, user["principal"], "platform.device_registered")
             event(db, user["principal"], "platform.open")
             return issue(
                 db,
@@ -276,7 +326,7 @@ class Directory:
                 scope="tribel",
                 admin=self.binding,
                 deadline=user["expires_at"],
-            )
+            ), issued
 
     def team(self, token):
         with self.access(token) as (db, m):

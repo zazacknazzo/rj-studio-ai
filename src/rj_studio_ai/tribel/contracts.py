@@ -68,7 +68,8 @@ class Select(Form):
 
 
 class PlatformKey(Form):
-    key: Token = Field(repr=False)
+    key: Token | None = Field(default=None, repr=False)
+    remember: bool = False
 
 
 class Access(Mail):

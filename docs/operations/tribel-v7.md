@@ -44,6 +44,17 @@ o mesmo endereço público para painel e webhooks.
   dois. O SMTP contém `host`, `port`, `username`, `password` e `sender`.
   Começar com `registrations` e `verify_accounts` desligados. Abertura sob
   decisão própria. Revisar `mail_per_day` e `max_companies` conforme capacidade.
+- Ao entrar na Administração com a chave, o titular pode confiar no
+  navegador por 30 dias. O prazo começa na confirmação e não se renova
+  com o uso. A sessão administrativa continua limitada a 30 minutos.
+  Sair encerra a sessão e mantém a preferência. Em Minha conta, use
+  **Esquecer navegadores confiáveis** para voltar a exigir a chave em todos
+  os navegadores no próximo acesso. Para invalidar também sessões abertas
+  em caso de perda, substitua a chave e reinicie o serviço web.
+  O cookie HTTPS de uso restrito ao host é inacessível aos scripts. Contém
+  um identificador aleatório. A tabela de sessões guarda a referência
+  derivada em domínio separado, vinculada à conta e à versão da chave.
+  Nenhum dos dois permite entrar sem uma sessão de identidade válida.
 - O único campo de `hooks.json` é `hook_origin`. Configurar a mesma origem
   no campo opcional de `web.json` antes de permitir a verificação de números.
   A URL privada entregue à empresa para cadastrar no provedor é sensível.

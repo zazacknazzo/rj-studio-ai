@@ -216,3 +216,61 @@ def test_delivery_failure_never_leaves_a_valid_challenge(store):
         assert response.status_code == 503 and "smtp_response_private" not in response.text
         with store.control() as db:
             assert db.execute("SELECT count(*) n FROM challenges").fetchone()["n"] == 0
+
+
+def test_admin_trust_requires_identity_and_separate_key(web):
+    from rj_studio_ai.tribel.http import DEVICE
+
+    user = web.login(ADMIN)
+    key = web.settings.admin_key.get_secret_value()
+    web.request("account/tribel", user, {"remember": True}, 403)
+    assert not web.client.cookies.get(DEVICE)
+    res = web.client.post(
+        "/api/account/tribel",
+        headers={"Authorization": "Bearer " + user},
+        json={"key": key, "remember": True},
+    )
+    assert res.status_code == 200
+    cookie = res.headers["set-cookie"].lower()
+    assert all(
+        x in cookie for x in ["secure", "httponly", "samesite=strict", "max-age=2592000", "path=/"]
+    )
+    device = web.client.cookies[DEVICE]
+    assert device != key and key not in res.text and device not in res.text
+    web.request("tribel/access", device, status=401)
+    web.request("logout", res.json()["token"], {})
+    outsider = web.login("other@studio.test")
+    assert not web.request("account", outsider)["trusted"]
+    web.request("account/tribel", outsider, {}, 403)
+    with web.store.control() as db:
+        principal = db.execute("SELECT id FROM principals WHERE email=%s", (ADMIN,)).fetchone()[
+            "id"
+        ]
+        identity = auth.issue(db, web.store, principal)["token"]
+        another = auth.issue(db, web.store, principal)["token"]
+    assert web.request("account", identity)["trusted"]
+    other = Web(web.store)
+    other.client.cookies.set(DEVICE, device)
+    assert not other.request("account", identity)["trusted"]
+    web.request("account/tribel", identity, {"remember": True}, 403)
+    active = web.request("account/tribel", identity, {})["token"]
+    web.request("tribel/access", active)
+    web.request("tribel/forget", another, {}, 403)
+    web.request("tribel/forget", active, {})
+    assert not web.client.cookies.get(DEVICE)
+    web.client.cookies.set(DEVICE, device)
+    web.request("account/tribel", another, {}, 403)
+    assert not web.request("account", another)["trusted"]
+
+
+def test_admin_device_expires_without_sliding(web):
+    user = web.login(ADMIN)
+    web.request(
+        "account/tribel", user, dict(key=web.settings.admin_key.get_secret_value(), remember=True)
+    )
+    with web.store.control() as db:
+        row = db.execute("""UPDATE sessions SET expires_at=now()-interval '1 second'
+        WHERE admin_binding LIKE 'device:%' RETURNING principal""").fetchone()
+        token = auth.issue(db, web.store, row["principal"])["token"]
+    assert not web.request("account", token)["trusted"]
+    web.request("account/tribel", token, {}, 403)

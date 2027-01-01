@@ -224,3 +224,29 @@ def test_activation_rejects_new_price_in_other_tab(web):
         with web.store.control() as db:
             assert db.execute("SELECT state FROM tenants").fetchone()["state"] == "trial"
             assert db.execute("SELECT count(*) n FROM invoices").fetchone()["n"] == 0
+
+
+def test_admin_remembers_this_browser(web):
+    with browser(web.store, "chromium", 1366, web=web) as b:
+        p = b.page
+        p.goto(b.origin)
+        b.enter()
+        p.locator("[data-admin]").click()
+        p.locator("#modal input[name=key]").fill(web.settings.admin_key.get_secret_value())
+        remember = p.locator("#modal input[name=remember]")
+        assert not remember.is_checked()
+        remember.check()
+        submit(p)
+        p.locator("#risks").wait_for()
+        assert "tribel-admin" not in p.evaluate("document.cookie")
+        p.locator("[data-account]").click()
+        p.locator("[data-exit]").click()
+        with web.store.control() as db:
+            db.execute("DELETE FROM rate_windows")
+        b.enter()
+        p.locator("[data-admin]").click()
+        p.locator("#risks").wait_for()
+        p.locator("[data-account]").click()
+        p.locator("[data-forget]").click()
+        submit(p)
+        assert not any(c["name"] == "__Host-tribel-admin" for c in p.context.cookies())
