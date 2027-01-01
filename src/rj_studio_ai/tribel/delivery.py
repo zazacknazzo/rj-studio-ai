@@ -50,7 +50,8 @@ class Submission:
     def __init__(self, run, task):
         self.run = run
         self.task = task
-        self.used = self.witnessed = self.started = False
+        self.used = self.started = False
+        self.witnessed = None
         self.claim = None
         with queue.scope(run, task.tenant, task, "prepared") as s:
             keys = channels.secret(run.store, s.line)
@@ -89,7 +90,11 @@ class Submission:
                 (task.job,),
             )
         self.claim = claim
-        run.runtime.consume(self.grant, claim)
+        try:
+            run.runtime.consume(self.grant, claim)
+        except authority.Denied:
+            self.witnessed = False
+            raise
         self.witnessed = True
         # Last, short critical section only for sending. A queued takeover,
         # policy edit or opt-out during the independent check must fence this POST.
@@ -117,12 +122,16 @@ class Submission:
             db.execute(
                 """UPDATE whatsapp_entries SET state=%s,external_id=%s,
                       outcome_at=clock_timestamp() WHERE id=%s""",
-                (result, external, job["prepared"]),
+                ("held" if result == "not_started" else result, external, job["prepared"]),
             )
             db.execute(
-                """UPDATE whatsapp_jobs SET state=%s,finished_at=clock_timestamp()
+                """UPDATE whatsapp_jobs SET state=%s,reason=%s,finished_at=clock_timestamp()
                      WHERE id=%s""",
-                ("sent" if success else result, task.job),
+                (
+                    {"accepted": "sent", "not_started": "cancelled"}.get(result, result),
+                    None if success else "delivery." + result,
+                    task.job,
+                ),
             )
             db.execute(
                 """UPDATE whatsapp_entries SET state=%s
@@ -165,7 +174,7 @@ def submit(run, task):
         result = "rejected"
     finally:
         if tx.claim:
-            tx.record(result if tx.started else "rejected", external)
+            tx.record(result if tx.started else "not_started", external)
     if result != "accepted":
         raise Blocked("delivery." + result)
     return result

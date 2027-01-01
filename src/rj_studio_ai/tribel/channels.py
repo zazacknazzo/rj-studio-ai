@@ -13,7 +13,7 @@ from pydantic import Field, SecretStr, model_validator
 from rj_studio_ai.livia_pg.identity import Form
 from rj_studio_ai.providers.ycloud import YCloudAPI, phone
 
-from . import business
+from . import business, inbox, lab, observe
 from .auth import throttle
 from .contracts import Revision, invalid, stale
 from .storage import event
@@ -186,6 +186,26 @@ def policy(store, m, row, settings, boot):
     return store.digest("operation-policy", json.dumps(material, separators=(",", ":")))
 
 
+def interrupted(company, key):
+    return company.execute(
+        """SELECT 1 FROM whatsapp_jobs WHERE channel=%s AND
+              state IN ('working','prepared','submitting','unknown')
+        UNION ALL SELECT 1 FROM whatsapp_attempts a
+           JOIN whatsapp_jobs j ON j.id=a.job
+           WHERE j.channel=%s AND a.settled_at IS NULL LIMIT 1""",
+        (key, key),
+    ).fetchone()
+
+
+def retain(store, db, line):
+    # Even a database outage must not prevent immediate revocation in the directory.
+    try:
+        with store.company(line["tenant"], write=True) as company:
+            inbox.hold_queue(company, line, "channel.closed")
+    except Exception:
+        observe.signal(db, "database.unavailable", tenant=line["tenant"])
+
+
 def operate(directory, token, form):
     store = directory.store
     with directory.access(token) as (db, m):
@@ -201,15 +221,12 @@ def operate(directory, token, form):
                     revision=revision+1 WHERE id=%s RETURNING *""",
                 (line["id"],),
             ).fetchone()
+            retain(store, db, line)
         elif form.action == "disconnect":
             if line["state"] in ("active", "requested"):
                 invalid("Pause o canal primeiro.")
             with store.company(m.tenant) as company:
-                if company.execute(
-                    """SELECT 1 FROM whatsapp_jobs WHERE channel=%s
-                        AND state IN ('working','prepared','submitting','unknown') LIMIT 1""",
-                    (line["id"],),
-                ).fetchone():
+                if interrupted(company, line["id"]):
                     raise HTTPException(409, "Concilie os atendimentos pendentes primeiro.")
             retire(db, line, m.actor)
             return show(directory.settings, None)
@@ -229,11 +246,7 @@ def operate(directory, token, form):
                 cfg = business.current(company)
                 if not business.checked(cfg, m):
                     raise HTTPException(409, "Valide uma simulação com a configuração atual.")
-                if company.execute(
-                    """SELECT 1 FROM whatsapp_jobs WHERE channel=%s AND
-                     state IN ('working','prepared','submitting','unknown') LIMIT 1""",
-                    (line["id"],),
-                ).fetchone():
+                if interrupted(company, line["id"]):
                     raise HTTPException(409, "Concilie o atendimento anterior primeiro.")
             updated = db.execute(
                 """UPDATE channels SET state='requested',epoch=%s,worker=%s,
@@ -291,6 +304,8 @@ def install(app, directory, token, transport=None):
         and transport is None
     ):
         raise ValueError("Transporte de ensaio incompatível.")
+
+    transport = lab.accounts(transport)
 
     @app.get("/api/channel")
     def status(req: Request):

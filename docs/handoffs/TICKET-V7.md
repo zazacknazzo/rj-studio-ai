@@ -489,3 +489,31 @@ Próxima prova, recuperação das tentativas incertas e distribuição entre
 empresas em `python -m pytest -q tests/test_tribel_dispatch.py
 tests/test_tribel_recovery.py` com as mesmas restrições. Falta revisar o
 conjunto de forma independente antes de integração comercial.
+
+## CP16 · perda de confirmação, retomada e conciliação
+
+Na revisão independente de 98ed3ee a 4aa0f01 surgiram cinco achados
+prioritários e cinco complementares. Cobertos os caminhos relatados.
+A primeira prova local de entrega precisa preceder o aceite na origem e na
+entrada. Pausa retém o trabalho não submetido. Um envio em curso conserva
+o resultado. A retomada aguarda o desfecho de resposta humana e separa o
+histórico. A promoção preserva preferências sem revelá-las à IA. Propostas
+multiatributo agora seguem a ordem do catálogo, inclusive após JSONB.
+
+A autorização é reconferida antes da ativação. A integração de laboratório
+aceita exclusivamente transportes em memória. Uma tentativa cuja resposta da
+autoridade se perdeu fica visível, mesmo sem inferência. Separar reservas,
+inícios, recusas, valores pendentes e comprovados. Só o operador independente
+pode assinar uma resolução. A confirmação de aceitação incerta precisa dos
+dados correspondentes na consulta do provedor. A aplicação é repetível,
+auditada e incapaz de reativar ou reenviar.
+
+Resultados locais em infraestrutura isolada. Worker 43/43, 33 integrações
+iniciais, 10 novos casos específicos da revisão, 8 provas de interrupção
+após o ajuste final, incluindo uma pausa entre envio aceito e gravação.
+Ver [procedimento](../operations/fundacao-v7.md). Sem gastos ou tráfego real.
+Antes deste último ajuste passaram os 108 testes da plataforma na mesma
+configuração. Ainda estão pendentes distribuição da fila, cliente instalável,
+migração, dimensionamento e parecer de integração. Próxima execução local
+com `LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_COMPOSE=0 python -m pytest -q
+tests/test_tribel_*.py` em ambiente descartável.

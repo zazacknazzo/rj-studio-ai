@@ -113,3 +113,23 @@ test("V7 retirement defeats delayed approval and cannot revive older epochs",asy
   assert((await r("retire",{epoch:c})).ok);
   assert.equal((await r("status",{})).state.active,false);
 });
+
+test("V7 independent final evidence while paused has no replay path",async t=>{
+  const {request:r,grant:g,send:s}=await session(t);
+  assert((await r("approve",g,"operator")).ok);
+  assert((await r("consume",s)).ok);
+  const target={kind:"send",id:s.id,wire:s.wire};
+  const outcome={...target,proof:key(),cost:0};
+  assert(!(await r("resolve",outcome,"operator")).ok);
+  assert((await r("retire",{epoch:g.epoch})).ok);
+  assert(!(await r("resolve",outcome)).ok);
+  assert(!(await r("resolve",{...outcome,wire:key()},"operator")).ok);
+  assert((await r("resolve",outcome,"operator")).ok);
+  assert.equal((await r("inspect",target)).state.decision.proof,outcome.proof);
+  assert(!(await r("resolve",outcome,"operator")).ok);
+  const absent={...outcome,id:key(),proof:key()};
+  assert((await r("resolve",absent,"operator")).ok);
+  const epoch=nonce();
+  assert((await r("approve",{...g,epoch,revision:2},"operator")).ok);
+  assert.equal((await r("consume",{...s,id:absent.id,epoch})).reason,"duplicate");
+});

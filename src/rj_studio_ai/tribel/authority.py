@@ -78,6 +78,8 @@ class SignedEndpoint:
             raise ValueError("Endereço ou instalação inválida.")
         if (transport is not None) != endpoint.endswith(".test/v7"):
             raise ValueError("Separe ensaio local de produção.")
+        if transport is not None and type(transport) is not httpx.MockTransport:
+            raise ValueError("Use transporte fictício.")
         self.instance = instance
         self.url = endpoint
         self.public = VerifyKey(bytes.fromhex(public))

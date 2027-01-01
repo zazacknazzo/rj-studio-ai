@@ -50,6 +50,9 @@ def proof(run, tenant, claim, outcome, detail, amount, *, witnessed=True, grant=
         )
     if amount is None:
         raise Blocked("effect.unknown")
+    if witnessed is None:
+        # A signed refusal is final. A lost response is not a refusal.
+        return
     if witnessed:
         run.runtime.settle(grant, claim, receipt, amount)
     with run.store.company(tenant, write=True) as db:
@@ -88,7 +91,7 @@ def model(run, task, provider, phase, wire):
             hold.month.strftime("%Y-%m"),
         )
         attempt(s, task, phase, claim, hold)
-    witnessed = False
+    witnessed = None
     started = False
     metric = None
     content = None
@@ -101,6 +104,9 @@ def model(run, task, provider, phase, wire):
         # No connection, advisory lock or company context survives into inference.
         started = True
         content, metric = provider.infer(wire, remaining_budget=35)
+    except authority.Denied:
+        witnessed = False
+        raise
     except GenerationFailure as e:
         metric = e.metric
     finally:

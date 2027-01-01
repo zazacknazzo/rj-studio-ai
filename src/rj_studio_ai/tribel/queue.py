@@ -174,7 +174,7 @@ def choose(run, tenant):
 
 def scene(s):
     incoming = s.db.execute(
-        """SELECT id,body,happened_at FROM whatsapp_entries
+        """SELECT id,body,happened_at,seen_at FROM whatsapp_entries
                 WHERE job=%s AND actor='peer' ORDER BY id""",
         (s.job["id"],),
     ).fetchall()
@@ -182,11 +182,11 @@ def scene(s):
     texts = [m[1] for m in incoming]
     require(sum(len(t) for t in texts) <= 8000, "job.context")
     previous = s.db.execute(
-        """SELECT actor,body,happened_at,state,id FROM whatsapp_entries
-           WHERE thread=%s AND id<%s AND epoch=%s
+        """SELECT actor,body,happened_at,state,id,delivery_evidence_at FROM whatsapp_entries
+           WHERE thread=%s AND id<%s AND epoch=%s AND id>%s
            AND state IN ('answered','observed','accepted','sent','delivered','read')
            ORDER BY id DESC LIMIT 16""",
-        (s.thread["id"], incoming[0][0], s.job["epoch"]),
+        (s.thread["id"], incoming[0][0], s.job["epoch"], s.thread["history_after"]),
     ).fetchall()
     if language.referral(texts, s.view.company.safeguards):
         raise Blocked("job.sensitive")
@@ -200,7 +200,8 @@ def scene(s):
             previous
             and previous[0][0] == "assistant"
             and previous[0][3] in ("delivered", "read")
-            and previous[0][2] <= incoming[0][2],
+            and previous[0][5]
+            and previous[0][2] <= previous[0][5] < min(incoming[0][2], incoming[0][3]),
             "job.unconfirmed",
         )
     return language.snapshot(s.view, s.thread, texts, history), confirm

@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from rj_studio_ai.providers.openai import OpenAIReplyGenerator
 
-from . import activation, authority, costs, delivery, effects, language, observe, queue
+from . import activation, authority, costs, delivery, effects, lab, language, observe, queue
 from .activation import Blocked, require
 
 
@@ -15,8 +15,8 @@ class Dispatcher:
     def __init__(self, run, *, api_key=None, fixture=None):
         require(type(run) is activation.Run)
         if run.lab:
-            require(type(fixture) is OpenAIReplyGenerator and api_key is None)
-            provider = fixture
+            require(api_key is None)
+            provider = lab.readings(fixture)
         else:
             require(fixture is None and isinstance(api_key, str) and api_key.strip())
             provider = OpenAIReplyGenerator(api_key=api_key)

@@ -79,3 +79,42 @@ reversão ensaiada e conciliação das operações posteriores à captura.
 Consultar o [diário](../handoffs/TICKET-V7.md) para as decisões e revisões de
 cada etapa. O ato de abrir a etapa de desenvolvimento multiempresa não libera
 a operação de um segundo cliente.
+
+## V7 · atendimento interrompido e conciliação
+
+Se a saída ficar incerta, deixe a linha pausada e a conversa com a equipe.
+Uma confirmação do cliente só autoriza a última proposta do mesmo ciclo quando
+a prova de entrega ou leitura já existia antes da resposta. Hora ambígua,
+mudança de disponibilidade, confirmação com pedido adicional e conflito entre
+recibos pedem conferência humana. Um contato que optou por parar continua
+bloqueado. A devolução da conversa começa sem o histórico anterior na IA.
+
+1. Confira o estado do diretório e a expiração da autorização independente.
+   A tarefa de revogação é persistente. Aguarde a baixa da época no Worker.
+   Uma linha pausada não deve transmitir nem reenfileirar texto antigo.
+2. Use `recovery.pending` com a empresa da operação e confira também o custo
+   reservado. Um zero em gasto local não comprova que o Worker recebeu a baixa.
+   Sem tentativa local correspondente, preserve a quarentena e recupere a
+   instalação correta. Não emita nova autorização para resolver divergência.
+3. Comprove o resultado por evidência do provedor em ambiente reservado.
+   O resumo assinado deve distinguir tentativa que não começou, custo de IA
+   comprovado em milionésimos de real, rejeição comprovada ou aceitação com a
+   referência externa. Não trate falta de recibo como rejeição. Quando houver
+   mutação na Agenda ou em pedidos, consulte o resultado existente antes de
+   falar com a pessoa. Nenhuma conciliação volta a aplicar a mutação.
+4. A pessoa responsável confere o resumo antes de assinar. A decisão no Worker
+   é imutável. Registre o SHA-256 da evidência privada, sem o material original.
+   Em `recovery.apply` a aceitação também exige consulta que comprove a mesma
+   mensagem, conta, número de origem, destinatário, texto e referência.
+   Repita a aplicação da mesma decisão se a comunicação cair entre os bancos.
+5. Confira a ausência de tentativas abertas, o total local e remoto, a ficha,
+   a grade ou o pedido e o histórico da conversa. A equipe deve resolver os
+   conflitos e revisar o contexto antes da devolução. Nova autorização exige
+   solicitação do titular e aprovação separada do operador. Um novo texto
+   precisa de iniciativa e contexto novos.
+
+O ensaio técnico usa exclusivamente transportes em memória. Uma chave ou um
+cliente HTTP normal são recusados como substitutos. Para reproduzir em ambiente
+de testes com PostgreSQL descartável e Worker local preparados, execute
+`LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_COMPOSE=0 python -m pytest -q
+tests/test_tribel_recovery.py tests/test_tribel_dispatch.py`.

@@ -75,6 +75,8 @@ export class TribelLedger extends DurableObject {
       "PRIMARY KEY(tenant,kind,id));"+
       "CREATE INDEX IF NOT EXISTS by_month ON claims(period,tenant,kind);"+
       "CREATE INDEX IF NOT EXISTS unresolved ON claims(tenant) WHERE receipt IS NULL;"+
+      "CREATE TABLE IF NOT EXISTS adjustments(tenant TEXT,kind TEXT,id TEXT,proof TEXT,amount INTEGER,"+
+      "PRIMARY KEY(tenant,kind,id));"+
       "CREATE TABLE IF NOT EXISTS generations(tenant TEXT,epoch TEXT,PRIMARY KEY(tenant,epoch));"+
       "CREATE TABLE IF NOT EXISTS stopped(tenant TEXT,participant TEXT,PRIMARY KEY(tenant,participant))");
   }
@@ -149,6 +151,23 @@ export class TribelLedger extends DurableObject {
       db.exec("INSERT OR IGNORE INTO stopped VALUES(?,?)",t,a.participant);
       return {};
     }
+    if (action==="inspect" || action==="resolve") {
+      const write=action==="resolve";
+      exact(a,write?"id kind wire proof cost":"id kind wire");
+      check(hash(a.id) && hash(a.wire) && ["model","send"].includes(a.kind));
+      const item=this.row("SELECT wire,amount,reserved,receipt FROM claims WHERE tenant=? AND kind=? AND id=?",
+        t,a.kind,a.id);
+      check(!item || item.wire===a.wire,"mismatch");
+      const decision=this.row("SELECT proof,amount FROM adjustments WHERE tenant=? AND kind=? AND id=?",
+        t,a.kind,a.id);
+      if (!write) return {claim:item||null,decision:decision||null};
+      check(op && !current?.live && !decision && hash(a.proof) && Number.isSafeInteger(a.cost)
+        && a.cost>=0 && a.cost<=(item?.reserved||0) && (!item?.receipt || item.amount===a.cost),"review");
+      db.exec("INSERT INTO adjustments VALUES(?,?,?,?,?)",t,a.kind,a.id,a.proof,a.cost);
+      if(item && !item.receipt) db.exec("UPDATE claims SET amount=?,receipt=? WHERE tenant=? AND kind=? AND id=?",
+        a.cost,a.proof,t,a.kind,a.id);
+      return {proof:a.proof,amount:a.cost};
+    }
     if (action==="settle" || action==="reconcile") {
       exact(a,"id kind wire receipt cost");
       check((action==="reconcile")===op && pending && pending.id===a.id &&
@@ -166,7 +185,8 @@ export class TribelLedger extends DurableObject {
           ((a.kind==="send" && a.cost===0) || (a.kind==="model" && positive(a.cost))));
     check(!pending,"pending");
     check(!this.row("SELECT 1 FROM stopped WHERE tenant=? AND participant=?",t,a.participant),"stopped");
-    check(!this.row("SELECT 1 FROM claims WHERE tenant=? AND kind=? AND id=?",t,a.kind,a.id),"duplicate");
+    check(!this.row("SELECT 1 FROM claims WHERE tenant=? AND kind=? AND id=?",t,a.kind,a.id)
+      && !this.row("SELECT 1 FROM adjustments WHERE tenant=? AND kind=? AND id=?",t,a.kind,a.id),"duplicate");
     const totals=this.row("SELECT COALESCE(SUM(amount),0) AS spent,"+
       "COALESCE(SUM(CASE WHEN tenant=? THEN amount ELSE 0 END),0) AS local,"+
       "COUNT(CASE WHEN tenant=? AND kind=? THEN 1 END) AS used FROM claims WHERE period=?",

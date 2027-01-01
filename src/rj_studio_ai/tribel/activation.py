@@ -10,7 +10,7 @@ from uuid import uuid4
 from rj_studio_ai.providers.ycloud import YCloudAPI
 from rj_studio_ai.ycloud_policy import PRICE_REVIEW, REVIEW_AT
 
-from . import authority, business, channels, inbox, ingress, observe
+from . import authority, business, channels, inbox, ingress, lab, observe
 
 
 class Blocked(RuntimeError):
@@ -74,7 +74,9 @@ def candidate(store, db, tenant, worker=None):
         )
         require(
             not company.execute("""SELECT 1 FROM whatsapp_jobs
-            WHERE state IN ('working','prepared','submitting','unknown') LIMIT 1""").fetchone(),
+            WHERE state IN ('working','prepared','submitting','unknown')
+            UNION ALL SELECT 1 FROM whatsapp_attempts
+            WHERE settled_at IS NULL LIMIT 1""").fetchone(),
             "channel.pending",
         )
     return row
@@ -129,38 +131,6 @@ def pause(db, tenant, code, epoch=None):
     return bool(row)
 
 
-def hold_queue(db, line, reason):
-    """Unfinished effects must be reconciled, never sent from recovery."""
-    key = line["id"]
-    pending = db.execute(
-        """SELECT DISTINCT thread FROM whatsapp_jobs WHERE channel=%s
-                AND state IN ('prepared','submitting','working')""",
-        (key,),
-    ).fetchall()
-    db.execute(
-        """UPDATE whatsapp_entries SET state='unknown' WHERE channel=%s
-                AND state='submitting'""",
-        (key,),
-    )
-    db.execute(
-        """UPDATE whatsapp_jobs SET state='unknown',reason='delivery.unknown',
-                 updated_at=clock_timestamp() WHERE channel=%s AND state='submitting'""",
-        (key,),
-    )
-    for (tid,) in pending:
-        inbox.intervene(db, tid, reason)
-    db.execute(
-        """UPDATE whatsapp_entries SET state='held' WHERE channel=%s
-               AND state IN ('queued','working','prepared')""",
-        (key,),
-    )
-    db.execute(
-        """UPDATE whatsapp_threads SET pending=NULL WHERE channel=%s
-               AND pending IS NOT NULL""",
-        (key,),
-    )
-
-
 class Run:
     """Single dispatcher per installation. Restarts fence all old epochs."""
 
@@ -168,7 +138,7 @@ class Run:
         require(type(runtime) is authority.Runtime and runtime.instance == store.instance)
         self.lab = runtime.url.endswith(".test/v7")
         require(self.lab == (client is not None), "authority.environment")
-        self.client = client
+        self.client = lab.accounts(client)
         self.store = store
         self.runtime = runtime
         self.boot = uuid4().hex
@@ -209,7 +179,7 @@ class Run:
         for r in rows:
             try:
                 with self.store.company(r["tenant"], write=True) as db:
-                    hold_queue(db, r, "worker.restarted")
+                    inbox.hold_queue(db, r, "worker.restarted", recover=True)
             except Exception:
                 with self.store.control() as db:
                     observe.signal(db, "database.unavailable", tenant=r["tenant"])
@@ -269,6 +239,9 @@ class Run:
                     observe.signal(db, "authority.revocation", tenant=r["tenant"])
                 continue
             with self.store.control() as db:
+                line = channels.current(db, r["tenant"], editing=True)
+                if line and line["state"] == "paused" and line["epoch"] == r["epoch"]:
+                    channels.retain(self.store, db, line)
                 db.execute(
                     """UPDATE revocations SET handled_at=clock_timestamp()
                           WHERE epoch=%s""",
@@ -329,6 +302,25 @@ class Run:
         except Exception:
             raise Blocked("channel.verification") from None
         self.mirror_stops(key)
+        fresh = self.runtime.command(key, "status")
+        require(
+            fresh["active"]
+            and not fresh["pending"]
+            and all(
+                fresh.get(k) == state[k]
+                for k in (
+                    "revision",
+                    "epoch",
+                    "channel",
+                    "policy",
+                    "until",
+                    "cap",
+                    "sends",
+                    "calls",
+                )
+            ),
+            "channel.policy",
+        )
         with self.store.control() as db:
             other = candidate(self.store, db, key, self.boot)
             require(row["id"] == other["id"] and row["revision"] == other["revision"])
@@ -337,7 +329,7 @@ class Run:
                     not company.execute("""SELECT 1 FROM whatsapp_stops
                          WHERE NOT witnessed LIMIT 1""").fetchone()
                 )
-                hold_queue(company, row, "channel.replacement")
+                inbox.hold_queue(company, row, "channel.replacement")
             eligible_grant(grant, min(row["cap"], self.runtime.global_limit))
             active = db.execute(
                 """UPDATE channels SET state='active',expires_at=%s,

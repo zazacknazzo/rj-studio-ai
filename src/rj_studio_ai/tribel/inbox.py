@@ -32,6 +32,41 @@ class Resolve(Form):
     resolution: text(300, 12)
 
 
+def hold_queue(db, line, reason, *, recover=False):
+    """Unfinished effects must be reconciled, never sent from recovery."""
+    key = line["id"]
+    pending = db.execute(
+        """SELECT DISTINCT thread FROM whatsapp_jobs WHERE channel=%s
+                AND (state IN ('prepared','working') OR (%s AND state='submitting'))""",
+        (key, recover),
+    ).fetchall()
+    if recover:
+        db.execute(
+            """UPDATE whatsapp_entries SET state='unknown' WHERE channel=%s
+                    AND state='submitting'""",
+            (key,),
+        )
+        db.execute(
+            """UPDATE whatsapp_jobs SET state='unknown',reason='delivery.unknown',
+                     updated_at=clock_timestamp() WHERE channel=%s AND state='submitting'""",
+            (key,),
+        )
+    for (tid,) in pending:
+        intervene(db, tid, reason)
+    db.execute(
+        """UPDATE whatsapp_entries e SET state='held' WHERE channel=%s
+               AND state IN ('queued','working','prepared')
+               AND NOT EXISTS(SELECT 1 FROM whatsapp_jobs j
+                    WHERE j.id=e.job AND j.state='submitting')""",
+        (key,),
+    )
+    db.execute(
+        """UPDATE whatsapp_threads SET pending=NULL WHERE channel=%s
+               AND pending IS NOT NULL""",
+        (key,),
+    )
+
+
 def conflict(db, tid, entry, evidence):
     if db.execute(
         """INSERT INTO whatsapp_conflicts(id,thread,entry,evidence)
@@ -129,6 +164,14 @@ def reconcile_receipts(db, channel, peer, external_id):
     }
     if not statuses:
         return
+    if statuses.intersection({"delivered", "read"}):
+        db.execute(
+            """UPDATE whatsapp_entries SET delivery_evidence_at=(
+          SELECT min(seen_at) FROM whatsapp_receipts
+          WHERE channel=%s AND delivery=%s AND peer=%s AND state IN ('delivered','read'))
+          WHERE id=%s""",
+            (channel, external_id, peer, row[0]),
+        )
     if "failed" in statuses and statuses.intersection({"delivered", "read"}):
         conflict(db, row[1], row[0], "read.failed" if "read" in statuses else "delivered.failed")
     elif "failed" in statuses and row[2] != "failed":
@@ -313,15 +356,18 @@ def takeover(v, form):
                 ).fetchone()
                 or v.db.execute(
                     """SELECT 1
-                  FROM whatsapp_jobs WHERE thread=%s AND state IN ('submitting','unknown')""",
+                  FROM whatsapp_jobs WHERE thread=%s
+                    AND state IN ('working','prepared','submitting','unknown')""",
                     (row["id"],),
                 ).fetchone()
             ):
                 raise HTTPException(409, "Concilie e revise a conversa antes de devolver à Lívia.")
             v.db.execute(
                 """UPDATE whatsapp_threads SET mode='auto',reason=NULL,pending=NULL,
+                     history_after=coalesce((SELECT max(id) FROM whatsapp_entries
+                            WHERE thread=%s),0),
                      revision=revision+1,updated_at=now() WHERE id=%s""",
-                (row["id"],),
+                (row["id"], row["id"]),
             )
             v.db.execute(
                 """UPDATE whatsapp_reviews SET closed_at=now(),closed_by=%s

@@ -273,7 +273,7 @@ def briefing(v, c, customer):
     item = dict(op="case", id=c.project, revision=version, title=c.title, fields=c.fields)
     who = (customer or {}).get("name") or c.name
     assert_safe(who)
-    summary = "\n".join(f"{labels[k]} · {x}" for k, x in c.fields.items())
+    summary = "\n".join(f"{label} · {c.fields[k]}" for k, label in labels.items() if k in c.fields)
     return item, f"Enviar para análise da equipe · {title} · {who}\n{summary}"
 
 
@@ -411,6 +411,12 @@ def accept(v, t, epoch, texts):
             customer = person(v, t)
             ref = tag([t["id"], pending])
             if not customer:
+                preferences = v.db.execute(
+                    """SELECT p.body->>'preferences' FROM crm_contacts c
+                         LEFT JOIN crm_profiles p USING(id) WHERE c.conversation=%s""",
+                    (t["id"],),
+                ).fetchone()
+                assert_safe(preferences, "identity")
                 record = agenda.execute(
                     v.desk,
                     None,
@@ -418,6 +424,7 @@ def accept(v, t, epoch, texts):
                         op="customer",
                         name=c.name,
                         phone=t["peer"],
+                        preferences=preferences[0] or "",
                         conversation=t["id"],
                         key="person:" + ref,
                     ),

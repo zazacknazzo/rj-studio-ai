@@ -15,7 +15,7 @@ pytestmark = [isolated, pytest.mark.skipif(os.getenv("LIVIA_WORKER_TEST") != "1"
 
 def turn(line, run):
     model = Model()
-    return model, dispatch.Dispatcher(run, fixture=model.generator)
+    return model, dispatch.Dispatcher(run, fixture=model.transport)
 
 
 def incoming(line, key, engine, *messages):
@@ -325,3 +325,146 @@ def test_last_one_wins_while_writing_no_success_message_or_partial_contact(line)
         data = line.web.request("agenda", user)
         assert len(data["visits"]) == len(data["customers"]) == 1
         assert data["customers"][0]["name"] == "Pessoa de exemplo"
+
+
+@pytest.mark.parametrize("early_proof", [False, True])
+def test_only_proof_seen_before_confirmation_allows_booking(line, early_proof):
+    with operating(line) as (key, user, admin, lab, run):
+        model, engine = turn(line, run)
+        booking(line, key, user, model, engine)
+        if early_proof:
+            line.emit(
+                key, kind="message.updated", identity=line.last, changes={"status": "delivered"}
+            )
+            model.write("Confirmado.")
+        line.emit(key, "Sim")
+        line.emit(key, kind="message.updated", identity=line.last, changes={"status": "read"})
+        flush(line, key)
+        assert engine.process(key) == ("accepted" if early_proof else "review")
+        assert len(model.seen) == (5 if early_proof else 3)
+        assert len(line.web.request("agenda", user)["visits"]) == int(early_proof)
+
+
+def test_agency_confirmation_preserves_noncanonical_order_across_jsonb(line):
+    with operating(line, vertical="agencia") as (key, user, admin, lab, run):
+        model, engine = turn(line, run)
+        fields = {"objective": "Mais vendas", "brand": "Sol"}
+        model.plan(
+            "brief",
+            name="Lua Monte",
+            title="Campanha Sol",
+            fields=[dict(key=k, value=v) for k, v in fields.items()],
+        )
+        model.write("Lua, posso encaminhar o pedido da marca Sol para aumentar vendas?")
+        assert (
+            incoming(line, key, engine, "Sou Lua Monte. Quero vender mais com a marca Sol.")
+            == "accepted"
+        )
+        line.emit(key, kind="message.updated", identity=line.last, changes={"status": "delivered"})
+        model.write("Deixei sua solicitação com a equipe.")
+        assert incoming(line, key, engine, "Sim") == "accepted"
+        cases = line.web.request("cases", user)["items"]
+        assert len(cases) == 1 and cases[0]["history"][0]["fields"] == fields
+        assert not cases[0]["history"][0]["accepted"]
+
+
+def test_private_preferences_survive_promotion_unchanged_and_outside_model(line):
+    from uuid import uuid4
+
+    with operating(line) as (key, user, admin, lab, run):
+        model, engine = turn(line, run)
+        call = line.web.request
+        line.emit(key, "Tudo bem?")
+
+        def update(value):
+            row = call("crm", user)["customers"][0]
+            assert row["provisional"]
+            call(
+                "crm",
+                user,
+                dict(
+                    op="profile",
+                    key=uuid4().hex,
+                    id=row["id"],
+                    version=row["version"],
+                    preferences=value,
+                ),
+            )
+            return row["id"]
+
+        ref = update("Nota privada 1")
+        booking(line, key, user, model, engine)
+        assert ref == update("Nota privada 2")
+        line.emit(key, kind="message.updated", identity=line.last, changes={"status": "delivered"})
+        model.write("Agendei para você.")
+        assert incoming(line, key, engine, "Pode confirmar") == "accepted"
+        for path in ("crm", "agenda"):
+            row = call(path, user)["customers"][0]
+            assert row["id"] == ref and row["preferences"] == "Nota privada 2"
+        assert "Nota privada" not in str(model.seen)
+
+
+@pytest.mark.parametrize("stop", ["resume", "disconnect", "request"])
+def test_team_job_fences_resume_and_ordinary_pause_cancels_without_replay(line, stop):
+    import json
+    from uuid import uuid4
+
+    from tribel_lab import permit
+
+    with operating(line) as (key, user, admin, lab, run):
+        model, engine = turn(line, run)
+        call = line.web.request
+        model.say("Sou a Lívia.")
+        assert incoming(line, key, engine, "Mensagem anterior") == "accepted"
+
+        def payload():
+            row = conversation(line, user)
+            return dict(operation=uuid4().hex, thread=row["id"], revision=row["revision"])
+
+        call("inbox/control", user, payload() | dict(resume=False))
+        call("inbox/reply", user, payload() | dict(body="Atendimento humano"))
+        resume = payload() | dict(resume=True, reviewed=True)
+        call("inbox/control", user, resume, 409)
+        if stop != "resume":
+            switch(line, user, "pause")
+            assert conversation(line, user)["messages"][-1]["state"] == "held"
+            run.flush_revocations()
+            switch(line, user, stop)
+            if stop == "request":
+                permit(line, key, lab)
+                assert run.activate(key)
+                assert engine.process(key) == "idle"
+            assert len(line.sent) == 1
+            return
+        assert engine.process(key) == "accepted"
+        call("inbox/control", user, payload() | dict(resume=True, reviewed=True))
+        model.say("Oi, vamos lá!")
+        assert incoming(line, key, engine, "Outro assunto") == "accepted"
+        assert json.loads(model.seen[-2]["input"])["previous"] == []
+        assert len(line.sent) == 3
+
+
+def test_pause_between_provider_acceptance_and_commit_preserves_receipt(line, monkeypatch):
+    from rj_studio_ai.tribel import delivery
+
+    with operating(line) as (key, user, admin, lab, run):
+        model, engine = turn(line, run)
+        model.say()
+        original = delivery.Submission.record
+
+        def close(tx, outcome, external):
+            assert outcome == "accepted"
+            switch(line, user, "pause")
+            switch(line, user, "disconnect", 409)
+            return original(tx, outcome, external)
+
+        monkeypatch.setattr(delivery.Submission, "record", close)
+        assert incoming(line, key, engine, "Olá") == "accepted"
+        assert len(line.sent) == 1
+        assert [e["state"] for e in conversation(line, user)["messages"]] == [
+            "answered",
+            "accepted",
+        ]
+        assert run.flush_revocations() == 1
+        assert not lab.runtime.command(key, "status")["pending"]
+        switch(line, user, "disconnect")

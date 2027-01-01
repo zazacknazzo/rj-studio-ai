@@ -211,7 +211,9 @@ def reconcile(db, hold_id, tenant, microbrl, actor):
 
 def stats(db, tenant=None):
     return db.execute(
-        """SELECT tenant,month,model,tariff,count(*) AS calls,
+        """SELECT tenant,month,model,tariff,count(*) AS reservations,
+             count(*) FILTER(WHERE outcome NOT IN ('pending','not_started')) AS calls,
+             count(*) FILTER(WHERE outcome='not_started') AS not_started,
              count(*) FILTER(WHERE outcome='ok') AS successes,
              count(*) FILTER(WHERE outcome='failed') AS failures,
              count(*) FILTER(WHERE settled IS NULL) AS waiting,

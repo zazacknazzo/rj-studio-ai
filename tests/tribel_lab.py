@@ -328,7 +328,7 @@ class Line:
         self.host = "https://hooks.tribel.test"
         self.sent = []
         self.behavior = "sent"
-        self.client = httpx.Client(transport=httpx.MockTransport(self.exchange))
+        self.client = httpx.MockTransport(self.exchange)
         self.web = Web(
             store,
             verify_accounts=True,
@@ -353,6 +353,8 @@ class Line:
         data = next((t for t in self.keys.values() if t["api"] == key), None)
         if not data:
             return httpx.Response(403)
+        if request.method == "GET" and request.url.path.startswith("/v2/whatsapp/messages/"):
+            return httpx.Response(200, json=self.report)
         if request.method == "GET":
             assert request.url.path == "/v2/whatsapp/phoneNumbers"
             return httpx.Response(
@@ -541,9 +543,10 @@ class Model:
         self.actions = []
         self.seen = []
         self.callback = None
+        self.transport = httpx.MockTransport(self.http)
         self.generator = OpenAIReplyGenerator(
             api_key=uuid4().hex,
-            client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(self.http)),
+            client_factory=lambda: httpx.AsyncClient(transport=self.transport),
         )
 
     def say(self, body="Oi! Em que posso te ajudar?", **changes):

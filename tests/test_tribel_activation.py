@@ -143,3 +143,32 @@ def test_cannot_activate_replaced_or_disconnected_provider(line):
             runner.activate(key)
         assert line.web.request("channel", user)["state"] == "requested"
         assert not line.sent
+
+
+def test_real_clients_refused_and_revocation_during_account_check(line, monkeypatch):
+    import httpx
+
+    from rj_studio_ai.providers.openai import OpenAIReplyGenerator
+    from rj_studio_ai.tribel import dispatch
+
+    key, user, _ = signed_business(line)
+    with (
+        authority(line.store.instance) as lab,
+        activation.Run(line.store, lab.runtime, client=line.client) as runner,
+    ):
+        with pytest.raises(ValueError), httpx.Client(trust_env=False) as client:
+            activation.Run(line.store, lab.runtime, client=client)
+        with pytest.raises(ValueError):
+            dispatch.Dispatcher(runner, fixture=OpenAIReplyGenerator(api_key="test"))
+        switch(line, user)
+        packet = permit(line, key, lab)
+        original = activation.YCloudAPI.account
+
+        def interrupt(*args):
+            original(*args)
+            lab.operator.command(key, "pause", epoch=packet["grant"]["epoch"])
+
+        monkeypatch.setattr(activation.YCloudAPI, "account", interrupt)
+        with pytest.raises(activation.Blocked, match="channel.policy"):
+            runner.activate(key)
+        assert line.web.request("channel", user)["state"] == "requested"
