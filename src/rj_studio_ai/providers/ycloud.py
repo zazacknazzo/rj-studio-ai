@@ -228,6 +228,15 @@ class YCloudAdapter(InboundWebhookAdapter):
             raise InvalidWebhookPayload("ycloud_payload_invalid") from None
 
 
+def _tribel_submission(store, api):
+    # Import lazily. The original pilot has no platform database dependency.
+    if type(store).__module__ != "rj_studio_ai.tribel.delivery":
+        return False
+    from rj_studio_ai.tribel.delivery import Submission
+
+    return type(store) is Submission and store.api is api
+
+
 class YCloudAPI:
     def __init__(self, key, *, client=None):
         self._key, self.client = key, client
@@ -258,7 +267,7 @@ class YCloudAPI:
         # A caller cannot substitute a permissive eligibility callback or store.
         from rj_studio_ai.ycloud_live import YCloudStore
 
-        if type(store) is not YCloudStore:
+        if type(store) is not YCloudStore and not _tribel_submission(store, self):
             raise OutboundPermanentError("ycloud_strict_store_required")
         wire = encode_message(message)
         with store.submission(message, wire):
@@ -311,7 +320,9 @@ class YCloudSender(OutboundMessageSender):
     def __init__(self, api, *, store):
         from rj_studio_ai.ycloud_live import YCloudStore
 
-        if type(api) is not YCloudAPI or type(store) is not YCloudStore:
+        if type(api) is not YCloudAPI or (
+            type(store) is not YCloudStore and not _tribel_submission(store, api)
+        ):
             raise ValueError("ycloud_guarded_composition_required")
         self.api, self.store = api, store
 

@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from rj_studio_ai.livia_pg.google_login import Credential
 from rj_studio_ai.livia_pg.identity import Mail
 
-from . import cases, channels, inbox, observe, platform, simulation, workspace
+from . import cases, channels, inbox, observe, platform, simulation, team, workspace
 from .auth import Login
 from .contracts import Access, PlatformKey, Select, Signup, Verify, deny
 from .directory import Directory
@@ -199,7 +199,7 @@ def create_app(store, settings, *, deliver=None, keys=None, provider=None):
         return directory.leave(token(req))
 
     @app.get("/api/team")
-    def team(req: Request):
+    def roster(req: Request):
         return directory.team(token(req))
 
     @app.post("/api/team")
@@ -227,4 +227,5 @@ def create_app(store, settings, *, deliver=None, keys=None, provider=None):
     channels.install(app, directory, token, provider)
     inbox.install(app, directory, token)
     simulation.install(app, directory, token)
+    team.install(app, directory, token)
     return app

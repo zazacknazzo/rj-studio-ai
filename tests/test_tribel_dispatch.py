@@ -1,0 +1,327 @@
+"""Synthetic end-to-end. Boot, browser, receipts, real authority, fake external HTTP."""
+
+import os
+from datetime import date, timedelta
+
+import pytest
+
+pytest.importorskip("psycopg")
+from tribel_lab import Model, flush, isolated, line_fixture, operating, switch  # noqa: F401
+
+from rj_studio_ai.tribel import dispatch
+
+pytestmark = [isolated, pytest.mark.skipif(os.getenv("LIVIA_WORKER_TEST") != "1", reason="workerd")]
+
+
+def turn(line, run):
+    model = Model()
+    return model, dispatch.Dispatcher(run, fixture=model.generator)
+
+
+def incoming(line, key, engine, *messages):
+    for text in messages:
+        line.emit(key, text)
+    flush(line, key)
+    return engine.process(key)
+
+
+def conversation(line, user):
+    op = line.web.request
+    return op("inbox/" + op("inbox", user)[0]["id"], user)
+
+
+def test_signed_burst_dialogue_and_delivery(line):
+    with operating(line) as (key, user, admin, lab, run):
+        model, engine = turn(line, run)
+        line.emit(key, text="Oi", wamid="a")
+        line.emit(key, text="Oi", wamid="a")
+        line.emit(key, text="tudo bem?")
+        assert engine.process(key) == "idle"
+        answer = "Oi, tudo bem e você? Como posso ajudar?"
+        model.say(answer)
+        flush(line, key)
+        assert engine.process(key) == "accepted"
+        assert len(line.sent) == 1 and len(model.seen) == 2 and not model.actions
+        result = line.sent[0]
+        assert result["to"] == "+15550003001" and result["from"] == line.keys[key]["number"]
+        assert result["text"] == dict(body=answer, preview_url=False)
+        assert [r["state"] for r in conversation(line, user)["messages"]] == [
+            "answered",
+            "answered",
+            "accepted",
+        ]
+        assert engine.process(key) == "idle"
+        for status in ("read", "delivered", "sent"):
+            line.emit(key, kind="message.updated", identity=line.last, changes={"status": status})
+        assert conversation(line, user)["messages"][-1]["state"] == "read"
+        state = lab.runtime.command(key, "status")
+        assert state["active"] and not state["pending"] and state["committed"] == 360
+        report = line.web.request("tribel", admin)
+        assert report["usage"][0]["settled_microbrl"] == 360
+        assert "tudo bem" not in str(report)
+        assert all(line.keys[key]["number"] not in str(req) for req in model.seen)
+
+
+def booking(line, key, user, model, engine):
+    data = line.web.request("agenda", user)
+    tomorrow = date.fromisoformat(data["today"]) + timedelta(days=1)
+    model.plan(
+        "book",
+        items=[dict(staff="p1", service="s1", start=540)],
+        day=tomorrow.isoformat(),
+        name="Lua Monte",
+    )
+    model.write(f"Lua, posso agendar a avaliação de R$ 120 com Lia, em {tomorrow:%d/%m} às 9h?")
+    assert (
+        incoming(line, key, engine, "Sou Lua Monte. Pode ser amanhã às 9h com a Lia?") == "accepted"
+    )
+    assert len(model.seen) == 3 and not model.actions
+    assert not line.web.request("agenda", user)["visits"]
+    return tomorrow
+
+
+def test_verified_offer_then_one_actual_booking_and_usage_proof(line):
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        tomorrow = booking(line, key, user, model, engine)
+        line.emit(key, kind="message.updated", identity=line.last, changes={"status": "delivered"})
+        reply = (
+            f"Tudo certo, Lua! Sua avaliação ficou marcada para {tomorrow:%d/%m} às 9h, com a Lia."
+        )
+        model.write(reply)
+        line.emit(key, "sim", wamid="accept")
+        flush(line, key)
+        assert engine.process(key) == "accepted"
+        assert not model.actions
+        line.emit(key, "sim", wamid="accept")
+        assert engine.process(key) == "idle"
+        assert line.sent[-1]["text"]["body"] == reply
+        data = line.web.request("agenda", user)
+        assert len(data["visits"]) == len(data["customers"]) == 1
+        assert data["visits"][0]["status"] == "confirmed"
+        assert data["customers"][0]["phone"] == "+15550003001"
+        with line.store.company(key) as db:
+            assert db.execute(
+                "SELECT count(*) FROM whatsapp_attempts WHERE settled_at IS NOT NULL"
+            ).fetchone() == (7,)
+        assert lab.runtime.command(key, "status")["committed"] == 900
+
+
+@pytest.mark.parametrize("receipt,ok", [(False, True), (True, False)])
+def test_no_effect_when_offer_or_review_unproven(line, receipt, ok):
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        booking(line, key, user, model, engine)
+        if receipt:
+            line.emit(key, kind="message.updated", identity=line.last, changes={"status": "read"})
+            model.write("Horário incorreto", ok)
+        assert incoming(line, key, engine, "Sim") == "review"
+        assert len(line.sent) == 1 and not line.web.request("agenda", user)["visits"]
+        assert conversation(line, user)["mode"] == "human" and not model.actions
+
+
+def test_follow_up_during_generation_batches_originals_and_supersedes_first(line):
+    import json
+
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+
+        def more(phase):
+            assert phase == "plan7"
+            assert line.store.active == dict(control=0, company=0)
+            model.callback = None
+            line.emit(key, "Na verdade quinta.")
+
+        model.callback = more
+        model.plan(speech="Resposta obsoleta")
+        assert incoming(line, key, engine, "Pode ser terça?") == "review"
+        assert not line.sent and not model.actions
+        assert conversation(line, user)["mode"] == "auto"
+        model.say("Quinta de manhã ou à tarde?")
+        flush(line, key)
+        assert engine.process(key) == "accepted"
+        assert not model.actions
+        assert json.loads(model.seen[1]["input"])["messages"] == [
+            "Pode ser terça?",
+            "Na verdade quinta.",
+        ]
+        assert len(line.sent) == 1 and "Quinta" in line.sent[0]["text"]["body"]
+
+
+@pytest.mark.parametrize("late", ["stop", "pause", "taken", "arrival"])
+def test_stop_and_intervention_final_guard(line, late):
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+
+        def interrupt(phase):
+            if phase != "review7":
+                return
+            if late == "pause":
+                switch(line, user, "pause")
+            elif late == "stop":
+                line.emit(key, "PARE")
+            elif late == "taken":
+                line.emit(key, "Eu atendo agora", kind="smb.message.created")
+            else:
+                line.emit(key, "Mudei de ideia")
+
+        model.callback = interrupt
+        model.say()
+        result = incoming(line, key, engine, "Oi")
+        assert result in {"review", "paused"} and len(model.seen) == 2 and not line.sent
+        assert not lab.runtime.command(key, "status")["pending"]
+        assert (
+            conversation(line, user)["mode"]
+            == {"stop": "stopped", "taken": "human", "pause": "human", "arrival": "auto"}[late]
+        )
+
+
+@pytest.mark.parametrize(
+    "failure", ["unfinished", "timeout", "rejected", "unknown", "lost", "balance", "limit"]
+)
+def test_failed_requests_never_retry_or_erase_costs(line, failure):
+    options = {"calls": 1} if failure == "limit" else {"cap": 100} if failure == "balance" else {}
+    with operating(line, **options) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        if failure in {"unfinished", "timeout"}:
+            model.actions.append(("plan7", failure))
+        else:
+            model.say()
+        if failure in {"rejected", "unknown"}:
+            line.behavior = "timeout" if failure == "unknown" else "rejected"
+        if failure == "lost":
+            lab.fail = "consume"
+        result = incoming(line, key, engine, "Oi")
+        assert result == ("review" if failure == "unfinished" else "paused")
+        assert len(line.sent) == int(failure in {"rejected", "unknown"})
+        assert (
+            len(model.seen)
+            == {
+                "lost": 0,
+                "balance": 0,
+                "limit": 1,
+                "rejected": 2,
+                "unknown": 2,
+                "timeout": 1,
+                "unfinished": 1,
+            }[failure]
+        )
+        before = len(model.seen), len(line.sent)
+        lab.fail = None
+        state = lab.runtime.command(key, "status")
+        assert bool(state["pending"]) == (failure in {"unknown", "lost", "timeout"})
+        assert state["committed"] > 0 if failure != "balance" else state["committed"] == 0
+        assert conversation(line, user)["mode"] == "human"
+        assert engine.process(key) in {"paused", "idle"}
+        assert before == (len(model.seen), len(line.sent))
+        if failure == "unknown":
+            c = conversation(line, user)
+            assert c["messages"][-1]["state"] == "unknown"
+            line.web.request(
+                "inbox/control",
+                user,
+                dict(
+                    operation="d" * 32,
+                    thread=c["id"],
+                    revision=c["revision"],
+                    resume=True,
+                    reviewed=True,
+                ),
+                409,
+            )
+
+
+def test_emergency_and_consent_do_not_spend_and_drafts_do_not_send(line):
+    with operating(line, autonomy="draft") as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        assert incoming(line, key, engine, "Quero falar com uma pessoa") == "review"
+        assert not model.seen
+        model.say("Posso preparar uma sugestão.")
+        line.emit(key, peer="+15550003002")
+        flush(line, key)
+        assert engine.process(key) == "draft"
+        assert not line.sent and len(model.seen) == 2
+        rows = line.web.request("inbox", user)
+        assert {t["mode"] for t in rows} == {"human"}
+        assert {t["reason"] for t in rows} == {"draft", "job.sensitive"}
+
+
+@pytest.mark.parametrize("revoke", [False, True])
+def test_team_approval_is_scoped_and_rechecked_before_transmission(line, revoke):
+    from uuid import uuid4
+
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        call = line.web.request
+        line.emit(key, "Queria falar com alguém")
+        t = conversation(line, user)
+        form = dict(
+            operation=uuid4().hex,
+            thread=t["id"],
+            revision=t["revision"],
+            body="Oi! Como posso ajudar?",
+        )
+        call("inbox/reply", user, form, 409)
+        take = call(
+            "inbox/control",
+            user,
+            dict(operation=uuid4().hex, thread=t["id"], revision=t["revision"], resume=False),
+        )
+        access = dict(email="atendimento@empresa.test", role="manager")
+        call("team", user, access)
+        manager = line.web.enter(line.web.login(access["email"]), key)
+        form["revision"] = take["revision"]
+        queued = call("inbox/reply", manager, form)
+        assert queued["queued"] and call("inbox/reply", manager, form) == queued
+        if revoke:
+            call("team", user, access | dict(enabled=False, revision=1))
+        assert engine.process(key) == ("review" if revoke else "accepted")
+        assert not model.seen
+        assert len(line.sent) == int(not revoke)
+        if line.sent:
+            assert line.sent[0]["text"]["body"] == form["body"]
+        assert conversation(line, user)["mode"] == "human"
+        assert engine.process(key) == "idle"
+
+
+def test_stop_in_last_authority_round_trip_fences_submission(line, monkeypatch):
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        actual = lab.runtime.consume
+
+        def gate(grant, claim):
+            actual(grant, claim)
+            if claim.kind == "send":
+                line.emit(key, "PARE")
+
+        monkeypatch.setattr(lab.runtime, "consume", gate)
+        model.say()
+        assert incoming(line, key, engine, "Oi") == "review"
+        assert not line.sent
+        assert conversation(line, user)["mode"] == "stopped"
+        assert not lab.runtime.command(key, "status")["pending"]
+
+
+def test_last_one_wins_while_writing_no_success_message_or_partial_contact(line):
+    from tribel_lab import visit
+
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        booking(line, key, user, model, engine)
+        line.emit(key, kind="message.updated", identity=line.last, changes={"status": "read"})
+
+        def occupy(phase):
+            if phase != "review7":
+                return
+            assert line.store.active == dict(control=0, company=0)
+            call = line.web.request
+            professional = call("agenda", user)["staff"][0]["id"]
+            call("agenda", user, visit(user, line.web, professional))
+
+        model.callback = occupy
+        model.write("Era para as 9h.")
+        assert incoming(line, key, engine, "Sim") == "review"
+        assert len(line.sent) == 1 and not model.actions
+        data = line.web.request("agenda", user)
+        assert len(data["visits"]) == len(data["customers"]) == 1
+        assert data["customers"][0]["name"] == "Pessoa de exemplo"

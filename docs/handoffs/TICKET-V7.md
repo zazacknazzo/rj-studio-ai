@@ -467,3 +467,25 @@ conclusão sobre a percepção de um modelo real.
 
 Próxima prova, integrar fila e comprovantes com o adaptador de laboratório
 em `python -m pytest -q tests/test_tribel_dispatch.py` com PostgreSQL e workerd.
+
+### CP15 · do evento assinado à resposta com conferência
+
+O processo reúne mensagens por pessoa, sela revisões, aplica limites locais e
+independentes por chamada e solta as conexões antes da inferência. A redação
+aprovada é encaminhada inteira. Um evento mais recente pode substituir um
+trabalho sem efeito já confirmado. Quando há escrita, visita ou pedido, evidência
+e saída são gravados na mesma transação. A transmissão tem nova verificação
+de titularidade, evidências e consumo. Cada resposta de equipe também depende
+de permissão ativa. A aceitação pelo provedor não prova entrega ou leitura.
+
+17 casos de fila e 4 de intervenção/equipe passaram em PostgreSQL, autoridade
+local e dois transportes HTTP simulados. Corrigidas colisão de nome na instalação
+da rota e referência circular na gravação de resposta manual. Há provas de
+interrupção no último instante, corrida de reserva durante a revisão,
+consumo sem repetição, respostas incompletas, queda de rede e limite recusado.
+Passaram também 86 regressões do canal original. Sem mensagem ou inferência real.
+
+Próxima prova, recuperação das tentativas incertas e distribuição entre
+empresas em `python -m pytest -q tests/test_tribel_dispatch.py
+tests/test_tribel_recovery.py` com as mesmas restrições. Falta revisar o
+conjunto de forma independente antes de integração comercial.

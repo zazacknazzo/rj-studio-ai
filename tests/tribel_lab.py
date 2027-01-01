@@ -628,3 +628,10 @@ class Model:
                 ),
             ),
         )
+
+
+def flush(line, tenant):
+    """Advance only the batching delay of synthetic queued entries."""
+    with line.store.company(tenant, write=True) as db:
+        db.execute("""UPDATE whatsapp_entries SET recorded_at=now()-interval '3 seconds'
+                      WHERE state='queued'""")
