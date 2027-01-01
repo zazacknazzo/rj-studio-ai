@@ -78,6 +78,38 @@ class Host(unittest.TestCase):
             docker.assert_not_called()
             self.assertEqual(check.call_count, 6)
 
+    def test_extra_stop_repeats_inventory_when_an_ephemeral_capture_just_exited(self):
+        project = "tribel-" + "e" * 24
+        worker, temporary = "1" * 64, "2" * 64
+        listed = worker + "\n" + temporary
+        row = "|".join([worker, "running", "id", "worker", "revision", project, "reference", ""])
+        failed = tool.subprocess.CalledProcessError(1, "inspect")
+        stop = ("container", "stop", "--timeout", "180", worker)
+        with patch.object(
+            tool,
+            "call",
+            side_effect=[listed, failed, worker, row, "", worker, row.replace("running", "exited")],
+        ) as docker:
+            tool.local_control(project, "stop-extra", ["worker"])
+            self.assertEqual(
+                [c.args for c in docker.call_args_list if c.args[:2] == ("container", "stop")],
+                [stop],
+            )
+        with (
+            patch.object(tool, "call", side_effect=[listed, failed, listed]) as docker,
+            self.assertRaises(tool.subprocess.CalledProcessError),
+        ):
+            tool.local_control(project, "stop-extra", ["worker"])
+        self.assertEqual(docker.call_count, 3)
+        with (
+            patch.object(
+                tool, "call", side_effect=[listed, failed, worker, failed, temporary, failed]
+            ) as docker,
+            self.assertRaises(tool.subprocess.CalledProcessError),
+        ):
+            tool.local_control(project, "stop-extra", ["worker"])
+        self.assertEqual(docker.call_count, 6)
+
     def test_long_capture_allows_emergency_but_excludes_mutations(self):
         with tempfile.TemporaryDirectory() as folder:
 

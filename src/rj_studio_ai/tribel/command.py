@@ -122,6 +122,10 @@ def parser():
     sub.add_argument("--workers", type=int, choices=range(1, 11), default=8)
     subs.add_parser("drain", help="Pausar os canais e conferir revogações")
     sub = subs.add_parser(
+        "retire-drain", help="Concluir revogações após a parada, sem ativar canais"
+    )
+    sub.add_argument("--authority", type=Path, default=PRIVATE / "authority.json")
+    sub = subs.add_parser(
         "freeze", help="Bloquear o serviço. Uma mudança de estrutura exige nova cópia"
     )
     sub.add_argument("--target")
@@ -273,6 +277,13 @@ def execute(args):
         }[task](store)
 
     with maintenance.lease(store):
+        if task == "retire-drain":
+            from contextlib import closing
+
+            from . import activation
+
+            with closing(runtime.remote(store, args.authority)) as remote:
+                return activation.finish_drain(store, remote)
         if task in operations.GRANTS:
             return operations.channel(store, args)
         if task == "backup":
@@ -322,6 +333,8 @@ def run(options, handler, argv=None):
         data = handler(args)
         if data is not None:
             print(json.dumps(data, allow_nan=False, sort_keys=True), flush=True)
+            if args.task == "retire-drain" and (data["retirements"] or data["unavailable"]):
+                return 1
             if args.task == "alerts" and args.test and data["transport"] != "accepted":
                 return 1
         return 0

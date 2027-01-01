@@ -86,8 +86,11 @@ Não guardar segredos em parâmetros ou no arquivo de ambiente do Compose.
 Seguir a [janela de manutenção](tribel-v7.md#janela-de-manutenção).
 `drain` identifica cadastros em andamento. Repetir a conferência antes
 de `stop`. Caso haja um cadastro pendente com os demais serviços já
-parados, usar `prepare-once` com a marca de drenagem presente. Não abrir
-tráfego para terminar o preparo. Conferir novamente as pendências.
+parados, usar `prepare-once` com a marca de drenagem presente. Para
+revogações interrompidas, somente no modo conectado com o banco isolado
+dos demais serviços, usar `retire-drain`. Requer a autoridade já configurada,
+sem chave de modelo. Confirmar que não restam revogações e bancos inacessíveis.
+Repetir `drain` e conferir novamente as pendências. Manter o tráfego fechado.
 `freeze` instala a barreira. Uma atualização de estrutura exige
 `freeze --target NOVO_ESQUEMA` com prova de restauração válida e uma nova
 captura externa. Guardar a prova do corte, carregar o pacote aprovado e

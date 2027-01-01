@@ -153,6 +153,95 @@ def pause(db, tenant, code, epoch=None):
     return bool(row)
 
 
+def recover_paused(store, reason):
+    failed = 0
+    with store.control() as db:
+        rows = db.execute("""SELECT id,tenant FROM channels WHERE state='paused' AND
+                     epoch IS NOT NULL""").fetchall()
+    for r in rows:
+        try:
+            with store.company(r["tenant"], write=True) as db:
+                inbox.hold_queue(db, r, reason, recover=True)
+        except Exception:
+            failed += 1
+            with store.control() as db:
+                observe.signal(db, "database.unavailable", tenant=r["tenant"])
+    return failed
+
+
+def retire_epochs(store, remote, limit):
+    with store.control() as db:
+        queue = db.execute(
+            """UPDATE revocations SET last_attempt=clock_timestamp()
+                 WHERE epoch IN (SELECT epoch FROM revocations WHERE handled_at IS NULL
+                 ORDER BY last_attempt NULLS FIRST,queued_at LIMIT %s FOR UPDATE SKIP LOCKED)
+                 RETURNING tenant,channel,epoch""",
+            (limit,),
+        ).fetchall()
+    count = 0
+    for r in queue:
+        try:
+            proof = remote.command(r["tenant"], "retire", epoch=r["epoch"])
+            require(proof.get("retired") == r["epoch"])
+        except (authority.Unavailable, Blocked):
+            with store.control() as db:
+                observe.signal(db, "authority.revocation", tenant=r["tenant"])
+            continue
+        with store.control() as db:
+            line = channels.current(db, r["tenant"], editing=True)
+            if (
+                line
+                and line["state"] == "paused"
+                and line["epoch"] == r["epoch"]
+                and not channels.retain(store, db, line)
+            ):
+                continue
+            db.execute(
+                """UPDATE revocations SET handled_at=clock_timestamp()
+                      WHERE epoch=%s""",
+                (r["epoch"],),
+            )
+            waiting = db.execute(
+                """SELECT 1 FROM revocations WHERE tenant=%s
+                      AND handled_at IS NULL""",
+                (r["tenant"],),
+            ).fetchone()
+            observe.signal(db, "authority.revocation", tenant=r["tenant"], issue=bool(waiting))
+        count += 1
+    return count
+
+
+def finish_drain(store, remote):
+    """Finish only retirements and holding. Never create a worker lease or send."""
+    from .storage import private
+
+    require(type(remote) is authority.Runtime and remote.instance == store.instance)
+    store.verify("control")
+    with (
+        store.serving(),
+        os.fdopen(os.open(store.root / "db-control", os.O_NOFOLLOW | os.O_RDONLY), "rb") as lock,
+    ):
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        require(os.path.samestat(os.fstat(lock.fileno()), (store.root / "db-control").stat()))
+        require(store.draining() and private(store.root / "DRAIN") == b"pausing\n")
+        with store.control() as db:
+            require(
+                not db.execute(
+                    "SELECT 1 FROM channels WHERE state IN ('active','requested') LIMIT 1"
+                ).fetchone()
+            )
+            # Remove a heartbeat that might have survived an unclean process exit.
+            db.execute("DELETE FROM dispatch_boot")
+            observe.heartbeat(db, "worker", "stopped", {})
+        failed = recover_paused(store, "channel.closed")
+        completed = retire_epochs(store, remote, 100)
+        with store.control() as db:
+            left = db.execute(
+                "SELECT count(*) AS n FROM revocations WHERE handled_at IS NULL"
+            ).fetchone()["n"]
+        return dict(retired=completed, retirements=left, unavailable=failed)
+
+
 class Run:
     """Single dispatcher per installation. Restarts fence all old epochs."""
 
@@ -201,16 +290,7 @@ class Run:
             raise
 
     def recover(self):
-        with self.store.control() as db:
-            rows = db.execute("""SELECT id,tenant FROM channels WHERE state='paused' AND
-                         epoch IS NOT NULL""").fetchall()
-        for r in rows:
-            try:
-                with self.store.company(r["tenant"], write=True) as db:
-                    inbox.hold_queue(db, r, "worker.restarted", recover=True)
-            except Exception:
-                with self.store.control() as db:
-                    observe.signal(db, "database.unavailable", tenant=r["tenant"])
+        return recover_paused(self.store, "worker.restarted")
 
     def beat(self, metrics=None):
         require(self._lock and not self._lock.closed)
@@ -254,45 +334,7 @@ class Run:
         self.close()
 
     def flush_revocations(self, limit=4):
-        with self.store.control() as db:
-            queue = db.execute(
-                """UPDATE revocations SET last_attempt=clock_timestamp()
-                     WHERE epoch IN (SELECT epoch FROM revocations WHERE handled_at IS NULL
-                     ORDER BY last_attempt NULLS FIRST,queued_at LIMIT %s FOR UPDATE SKIP LOCKED)
-                     RETURNING tenant,channel,epoch""",
-                (limit,),
-            ).fetchall()
-        count = 0
-        for r in queue:
-            try:
-                proof = self.runtime.command(r["tenant"], "retire", epoch=r["epoch"])
-                require(proof.get("retired") == r["epoch"])
-            except (authority.Unavailable, Blocked):
-                with self.store.control() as db:
-                    observe.signal(db, "authority.revocation", tenant=r["tenant"])
-                continue
-            with self.store.control() as db:
-                line = channels.current(db, r["tenant"], editing=True)
-                if (
-                    line
-                    and line["state"] == "paused"
-                    and line["epoch"] == r["epoch"]
-                    and not channels.retain(self.store, db, line)
-                ):
-                    continue
-                db.execute(
-                    """UPDATE revocations SET handled_at=clock_timestamp()
-                          WHERE epoch=%s""",
-                    (r["epoch"],),
-                )
-                waiting = db.execute(
-                    """SELECT 1 FROM revocations WHERE tenant=%s
-                          AND handled_at IS NULL""",
-                    (r["tenant"],),
-                ).fetchone()
-                observe.signal(db, "authority.revocation", tenant=r["tenant"], issue=bool(waiting))
-            count += 1
-        return count
+        return retire_epochs(self.store, self.runtime, limit)
 
     def mirror_stops(self, key):
         with self.store.company(key) as db:

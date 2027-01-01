@@ -64,6 +64,14 @@ o mesmo endereço público para painel e webhooks.
    a política de novas tentativas do provedor antes da janela.
 2. Parar entrada, executor, provisionador, observação e cópias. Obter
    `schema` de cada pacote separadamente e guardar a revisão do código.
+   Se o executor parou antes de receber a confirmação das revogações,
+   manter a drenagem. Com só o banco, usar `retire-drain` no controle da
+   autoridade. Esse comando tem a mesma exclusão do executor, retém a
+   fila e tenta obter as baixas ainda pendentes. Conferir `retirements`
+   e `unavailable`. Se algum estiver positivo, investigar e repetir o
+   comando após recuperar a comunicação ou o banco. Repetir `drain`.
+   Conciliar separadamente qualquer efeito incerto. Não iniciar o executor
+   ou a entrada durante essa recuperação.
 3. Com o pacote de origem, usar `freeze` para a mesma estrutura. Para
    outra, usar `freeze --target IMPRESSAO` somente após autorizar a cópia
    externa final. Exigir recuperação completa recente. A chave de aprovação

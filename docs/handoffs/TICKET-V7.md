@@ -1052,3 +1052,20 @@ parecer. Sem ativação de serviços no piloto.
   origem, parada, consulta de decisões, início dos serviços e sobreposição
   de carga. Próximo comando `python3 -I checks/livia/package_v7.py`.
   Manter o piloto intacto e sem uso de serviços externos.
+
+## CP31a · Resolver pausas interrompidas durante a manutenção
+
+- [Prova Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53110075148)
+  passou em d2049cf. Recusou a falta de manifesto, repetiu a transferência
+  em outro PostgreSQL e abriu só a prévia assinada. A origem fictícia
+  permaneceu idêntica. Sem sessão, trabalho pendente ou canal na V7.
+- Revisão 15. Com a autoridade local simulando perda de confirmação, o
+  [procedimento](../decisions/0068-manutencao-da-plataforma.md) concluiu
+  a revogação após parada sem reativar o executor. Verificação de parada
+  de emergência durante remoção de contêiner temporário incluída.
+- Passaram 61 testes de manutenção, acesso à autoridade, conciliação,
+  serviços, operações e distribuição. Sete controles do host passaram.
+  Próximo comando `python3 -I checks/livia/package_v7.py` após incluir
+  o tratamento de parada incompleta do leitor. Pendentes prova final da
+  origem, início de opcionais e nova medição da sobreposição em carga.
+  Não usar a prévia como autorização de corte.

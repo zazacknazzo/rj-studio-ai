@@ -455,3 +455,69 @@ def test_drain_waits_for_a_signup_that_passed_its_last_guard(web, monkeypatch):
     assert cold.drain(web.store)["signups"] == 0
     assert cold.freeze(web.store)["frozen"]
     assert not cold.thaw(web.store)["frozen"]
+
+
+def test_complete_lost_retirement_after_all_services_stopped(line, monkeypatch, capsys):
+    import json
+
+    from tribel_lab import authority, permit, signed_business
+
+    from rj_studio_ai.tribel import activation, command, runtime
+
+    store = line.store
+    key, owner, _ = signed_business(line)
+    argv = ["--root", str(store.root), "retire-drain"]
+    with authority(store.instance) as service:
+        with pytest.raises(activation.Blocked):
+            activation.finish_drain(store, service.runtime)
+        with activation.Run(store, service.runtime, client=line.client) as run:
+            switch(line, owner)
+            permit(line, key, service)
+            assert run.activate(key)
+            line.emit(key, text="Mensagem que deve permanecer retida")
+            assert cold.drain(store)["retirements"] == 1
+            with pytest.raises(BlockingIOError):
+                activation.finish_drain(store, service.runtime)
+            service.fail = "retire"
+            assert run.flush_revocations() == 0
+        with pytest.raises(ValueError):
+            cold.freeze(store)
+        count = service.count
+        with monkeypatch.context() as m:
+
+            def prohibited(*args, **kwargs):
+                pytest.fail("A retirement started a dispatcher")
+
+            m.setattr(activation.Run, "__enter__", prohibited)
+            m.setattr(runtime, "remote", lambda *args: service.runtime)
+            m.setattr(service.runtime, "close", lambda: None)
+            capsys.readouterr()
+            assert command.main(argv) == 1
+            assert json.loads(capsys.readouterr().out) == dict(
+                retired=0, retirements=1, unavailable=0
+            )
+            assert cold.drain(store)["retirements"] == 1
+            service.fail = None
+            assert command.main(argv) == 0
+            assert json.loads(capsys.readouterr().out) == dict(
+                retired=1, retirements=0, unavailable=0
+            )
+            assert command.main(argv) == 0
+            assert json.loads(capsys.readouterr().out) == dict(
+                retired=0, retirements=0, unavailable=0
+            )
+        assert service.count == count + 2
+        assert not service.runtime.command(key, "status")["active"]
+        with store.control() as db:
+            assert not db.execute("SELECT 1 FROM dispatch_boot").fetchone()
+            assert not db.execute("SELECT 1 FROM revocations WHERE handled_at IS NULL").fetchone()
+        with store.company(key) as db:
+            assert db.execute("SELECT state FROM whatsapp_entries").fetchall() == [("held",)]
+            assert not db.execute("SELECT 1 FROM whatsapp_attempts").fetchone()
+        assert store.draining() and not line.sent
+        assert cold.freeze(store)["companies"] == 1
+        with pytest.raises(HTTPException):
+            activation.finish_drain(store, service.runtime)
+        assert not cold.thaw(store)["frozen"] and not store.draining()
+        assert line.web.request("channel", owner)["state"] == "paused"
+        assert not line.sent

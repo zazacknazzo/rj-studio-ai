@@ -217,7 +217,7 @@ def remote(store, path):
 
 
 def work(store, *, authority_file, api_file, workers):
-    check(1 <= workers <= store.slots - 2)
+    check(not store.draining() and 1 <= workers <= store.slots - 2)
     key = private(api_file).decode("ascii").strip()
     check(16 <= len(key) <= 1024 and all("!" <= char <= "~" for char in key))
     with (

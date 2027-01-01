@@ -82,3 +82,19 @@ automático identificado ou um processo sem usuário com evidência de
 [progresso de VACUUM ou ANALYZE](https://www.postgresql.org/docs/17/progress-reporting.html)
 na mesma base e no mesmo identificador de processo. Recusar o caso
 desconhecido. Nunca desconectar sessões alheias para avançar.
+
+## Parada durante revogação
+
+Na perda da resposta do último pedido de pausa, a concessão pode já ter sido
+retirada na autoridade. Manter o pedido durável no diretório. Permitir ao
+controle terminar as revogações somente com marca de drenagem, sem executor,
+sem canal ativo ou solicitado e antes da barreira de manutenção. A operação
+`retire-drain` usa a mesma trava do executor, invalida o sinal de vida
+anterior e retém as filas. Opera em lotes de até 100 pedidos de baixa.
+Ausência de confirmação ou de acesso ao banco mantém o erro. Não inicia
+atendimento, não usa chave de IA e não dá baixa em consumo ou entrega
+incertos. O congelamento ainda verifica todos esses estados.
+
+A parada de emergência repete até duas vezes a consulta de contêineres se
+um identificador sumir entre a listagem e a inspeção. Uma falha persistente
+ou sem alteração no conjunto não dá permissão para ignorar um processo.

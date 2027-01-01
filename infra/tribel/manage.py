@@ -198,6 +198,7 @@ PLAIN = (
     "alerts",
     "test-alert",
     "drain",
+    "retire-drain",
     "upgrade",
     "thaw",
 )
@@ -243,8 +244,7 @@ def vault(state):
     require(config["repository"].startswith("s3:https://"))
 
 
-def inventory(project):
-    """Read only fixed fields, never the container environment or command."""
+def project_ids(project):
     items = call(
         "container",
         "ls",
@@ -255,9 +255,14 @@ def inventory(project):
         "label=com.docker.compose.project=" + project,
         capture=True,
     ).splitlines()
-    if not items:
-        return []
+    require(len(set(items)) == len(items))
     require(all(re.fullmatch("[0-9a-f]{64}", item) for item in items))
+    return items
+
+
+def inventory(project):
+    """Read only fixed fields, never the container environment or command."""
+    items = project_ids(project)
     fields = [
         ".Id",
         ".State.Status",
@@ -269,7 +274,20 @@ def inventory(project):
         'index .Config.Labels "org.tribel.watch"',
     ]
     template = "|".join("{{" + f + "}}" for f in fields)
-    entries = call("container", "inspect", "--format", template, *items, capture=True)
+    for attempt in range(3):
+        if not items:
+            return []
+        try:
+            entries = call("container", "inspect", "--format", template, *items, capture=True)
+            break
+        except subprocess.CalledProcessError:
+            if attempt == 2:
+                raise
+            current = project_ids(project)
+            # Retry a disappearing one-off container, never mask a persistent inspection error.
+            if not set(items).difference(current):
+                raise
+            items = current
     result = []
     for line in entries.splitlines():
         cid, status, image, name, revision, label, requested, watch = line.split("|")
@@ -288,7 +306,7 @@ def inventory(project):
                 watch=watch == "enabled",
             )
         )
-    require(len(result) == len(items))
+    require(len(result) == len(items) and {row["cid"] for row in result} == set(items))
     return result
 
 
@@ -551,6 +569,8 @@ def handle(state, rev, task, args):
             "worker": ["authority.json", "model"],
         }[task]:
             private(state / secret)
+        if task == "worker":
+            require(not os.path.lexists(state / "home" / "DRAIN"))
         if task == "alerts":
             require((state / "watch-enabled").exists())
         require(task not in current)
@@ -581,8 +601,12 @@ def handle(state, rev, task, args):
         require(current == {"postgres"})
         with reader(state, compose):
             run("migrate", task, "--origin", "/origin", "--source-socket", "/source", *args)
-    elif task in ("pending", "stage-effect", "apply-effect"):
+    elif task in ("pending", "stage-effect", "apply-effect", "retire-drain"):
         require(online)
+        if task == "retire-drain":
+            require(current == {"postgres"})
+            private(state / "home" / "DRAIN")
+            require((state / "home" / "DRAIN").read_bytes() == b"pausing\n")
         private(state / "authority.json")
         run("control", task, *args)
     elif task in (
