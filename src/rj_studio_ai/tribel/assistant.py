@@ -15,12 +15,11 @@ from pydantic import Field
 
 from rj_studio_ai.knowledge_versions import canonical
 from rj_studio_ai.livia_pg import agenda, crm
-from rj_studio_ai.livia_pg.agenda_catalog import offers
 from rj_studio_ai.livia_pg.agenda_forms import Day, Minute, Ref, standard_phone
 from rj_studio_ai.livia_pg.crm_values import _plain
 from rj_studio_ai.livia_pg.identity import Form
 
-from . import business, cases
+from . import business, cases, catalogue
 from .contracts import Name, text
 from .desk import Desk, View
 
@@ -311,9 +310,12 @@ def published(v, c, details):
     table = {"hours": details.hours, "address": details.address, "about": details.summary}
     if c.topic in table:
         return table[c.topic]
-    return next(
-        (item.statement for item in v.desk.profile.edition.items if item.topic == c.topic), ""
-    )
+    results = [
+        item.statement
+        for item in v.desk.profile.edition.items
+        if item.category not in {"price", "service"} and item.topic == c.topic
+    ]
+    return results[0] if len(results) == 1 else ""
 
 
 def plan(v, t, c, epoch):
@@ -324,13 +326,13 @@ def plan(v, t, c, epoch):
     if c.risk != "routine" or c.action == "handoff":
         return handoff("review." + c.risk)
     try:
-        if c.action == "fact":
-            result = Turn(published(v, c, details))
-        elif c.action == "price":
-            s = next((s for s in offers(v.desk.profile.edition) if s["id"] == c.service), None)
-            if not s or "project" in v.company.safeguards:
+        if c.action == "price" or (c.action == "fact" and c.topic == "service" and c.service):
+            evidence = catalogue.evidence(v.desk.profile.edition, c.service)
+            if not evidence or "project" in v.company.safeguards:
                 return handoff("price")
-            result = Turn(f"{s['name']} · {s['price']}")
+            result = Turn(evidence)
+        elif c.action == "fact":
+            result = Turn(published(v, c, details))
         elif c.action == "clarify":
             subjects = {
                 "welcome": "Saudação e apresentação como assistente virtual.",

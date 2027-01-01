@@ -1423,3 +1423,28 @@ cogerente em WebKit de 390 px. Não houve envio ou nova reserva.
 Próximo comando `python -m pytest -q tests/test_tribel_language.py`.
 Conferir condições públicas e limites de interpretação antes da aprovação
 de uma empresa para uso do canal.
+
+## CP38a · Termos da oferta na interpretação, redação e segunda leitura
+
+O ensaio inicial com variações confirmou que a prova de preço não incluía
+as condições oficiais. Uma projeção explícita do catálogo agora preserva as
+descrições, inclusões, exclusões, condições da variação escolhida e restrições
+em cada etapa. Nomes sob consulta e indisponíveis são distintos e não
+recebem referência utilizável nas ferramentas. Orientações comerciais internas,
+notas de profissional, fichas inativas e preços não publicados ficam fora.
+O formulário permite conferir e editar as condições também pelo celular.
+
+Passaram quatro testes de linguagem, 53 na rodada com ensaio, despacho e
+jornada e dois de edição das variações repetidos em Chromium e WebKit.
+Uma medição sem inferência com 150 serviços, 60 orientações de 320 caracteres e
+16 mensagens ultrapassou o limite atual. Preservar o limite e o texto completo
+ao verificar os cadastros grandes.
+
+Os dois fluxos de [regressão](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53116247600)
+e [distribuição](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53116247386)
+anteriores em 8c0beb1 terminaram verdes. O núcleo PostgreSQL executou 3.310
+testes e a plataforma 272, ambos sem pulos. O independente confirmou as sete
+correções até efc89ed. Apontou ainda revisão ao mudar plano, um alerta legado,
+um retorno manual para o mesmo destino e um ensaio com intervenção entre
+as empresas. Próximo comando `python -m pytest -q tests/test_tribel_channels.py
+-k 'downgrade or clearing_an_identity or same_destination'` em banco descartável.

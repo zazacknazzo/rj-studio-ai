@@ -101,3 +101,142 @@ def test_partial_cancellation_requires_its_own_vote_and_preserves_remaining_item
     saved = web.request("agenda", user)["visits"][0]
     assert saved["start"] == 600 and saved["status"] == "confirmed"
     assert [i["service"] for i in saved["items"]] == ["ret"]
+
+
+def conditions(web):
+    from uuid import uuid4
+
+    _, user = web.signup()
+    profile(web, user)
+    cfg = web.request("business", user)
+    doc = cfg["document"]
+    first, second = doc["services"]
+    first.update(
+        description="Aplicação de máscara hidratante.",
+        inclusions="Inclui lavagem.",
+        exclusions="Não inclui finalização.",
+        conditions="Valor por sessão.",
+        restrictions="Não combinável com pacote.",
+        guidance="Lembrete interno comercial",
+        professional="Preferência interna da equipe",
+    )
+    second.update(
+        price=dict(
+            kind="variant",
+            variants=[
+                dict(id="curto", name="Curto", cents=9500, conditions="Até o queixo."),
+                dict(id="longo", name="Longo", cents=14000, conditions="Abaixo do queixo."),
+            ],
+        )
+    )
+    for name, status, availability in [
+        ("Tratamento Alfa", "active", "consult"),
+        ("Tratamento Beta", "active", "unavailable"),
+        ("Tratamento Gama", "inactive", "available"),
+        ("Tratamento Delta", "archived", "available"),
+    ]:
+        doc["services"].append(
+            dict(
+                first,
+                id=uuid4().hex,
+                name=name,
+                status=status,
+                availability=availability,
+                description="Condição não publicada",
+                price=dict(kind="fixed", cents=789951),
+            )
+        )
+    web.request(
+        "business",
+        user,
+        dict(
+            operation=uuid4().hex,
+            revision=cfg["revision"],
+            publication=cfg["publication"],
+            details=cfg["details"],
+            document=doc,
+        ),
+    )
+    return user
+
+
+def test_published_offer_keeps_its_own_terms_across_interpretation_answer_and_review(web):
+    user = conditions(web)
+    model = Model()
+    with scene(web, user) as view:
+        actor = assistant.automated(view)
+        t = turn(view, web)
+        frame = language.snapshot(actor, t, ["Quanto custa? O que está incluído?"], [])
+        assert set(frame.services.values()) == {"av1", "ret:curto", "ret:longo"}
+        quote = []
+
+        def ask(phase, wire):
+            quote.append((phase, wire))
+            return model.generator.infer(wire, 10)[0]
+
+        model.plan("price", service="s1")
+        speech = (
+            "Custa R$ 120 por sessão. A lavagem está incluída e a finalização é à parte. "
+            "Não acumula com pacote."
+        )
+        model.write(speech)
+        plan = language.choose(frame, ask)
+        proof = assistant.plan(actor, t, plan, "e")
+        assert language.compose(frame, plan, proof, ask) == speech
+        assert [phase for phase, wire in quote] == ["understand", "answer", "review"]
+        for phrase in [
+            "Inclui lavagem.",
+            "Não inclui finalização.",
+            "Valor por sessão.",
+            "Não combinável com pacote.",
+        ]:
+            assert phrase in proof.body
+        for _, wire in quote:
+            packet = wire["input"]
+            for term in [
+                "Aplicação de máscara hidratante.",
+                "Valor por sessão.",
+                "Até o queixo.",
+                "Abaixo do queixo.",
+                "Tratamento Alfa",
+                "Tratamento Beta",
+            ]:
+                assert term in packet
+            for private in [
+                "interno comercial",
+                "interna da equipe",
+                "não publicada",
+                "Tratamento Gama",
+                "Tratamento Delta",
+                "7.899,51",
+                "789951",
+                t["peer"],
+                "ret:curto",
+                "av1",
+            ]:
+                assert private not in packet
+        for k, name, price, yes, no in [
+            ("ret:curto", "Curto", "95,00", "Até o queixo.", "Abaixo do queixo."),
+            ("ret:longo", "Longo", "140,00", "Abaixo do queixo.", "Até o queixo."),
+        ]:
+            choice = assistant.Choice(action="price", risk="routine", service=k)
+            actual = assistant.plan(actor, t, choice, "e")
+            assert (
+                name in actual.body
+                and price in actual.body
+                and yes in actual.body
+                and no not in actual.body
+            )
+        data = assistant.plan(
+            actor,
+            t,
+            assistant.Choice(action="fact", topic="service", service="av1", risk="routine"),
+            "e",
+        )
+        assert "Aplicação de máscara hidratante." in data.body
+        for item in view.desk.profile.edition.services[2:]:
+            for action in ("price", "fact"):
+                cmd = assistant.Choice(
+                    action=action, risk="routine", service=item.id, topic="service"
+                )
+                assert assistant.plan(actor, t, cmd, "e").route == "handoff"

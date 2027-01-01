@@ -665,3 +665,43 @@ def test_turning_the_provisional_contact_into_a_new_customer_also_needs_confirma
         p.get_by_role("heading", name="Ana Paula Exemplo", exact=True).wait_for()
         (card,) = call("crm", user)["customers"]
         assert not card["provisional"] and card["conversation"] and not line.sent
+
+
+@pytest.mark.parametrize("engine,width", [("webkit", 390), ("chromium", 1366)])
+def test_service_terms_and_variant_price_survive_the_publication(web, engine, width):
+    with browser(web.store, engine, width, web=web) as b:
+        b.create("beleza")
+        p = b.page
+        b.navigate("servicos")
+        p.locator("[data-add]").click()
+        fill(p, dict(name="Hidratação", category="Cuidados", minutes="45"))
+        p.locator("#modal [name=kind]").select_option("variant")
+        p.locator("#modal [data-variant]").click()
+        variants = p.locator("#modal [data-part]")
+        terms = [("Curto", "95,00", "Até o queixo."), ("Longo", "140,00", "Abaixo do queixo.")]
+        for i, item in enumerate(terms):
+            for field, value in zip(("vname", "vprice", "vterms"), item, strict=True):
+                variants.nth(i).locator(f"[name={field}]").fill(value)
+        p.locator("#modal [data-variants]").scroll_into_view_if_needed()
+        b.capture("service-variants")
+        assert p.locator("#modal").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+        p.locator(".service-terms summary").click()
+        public = dict(
+            description="Máscara hidratante.",
+            inclusions="Lavagem e massagem.",
+            exclusions="Escova.",
+            conditions="Valor por sessão.",
+            restrictions="Não acumula com pacote.",
+        )
+        fill(p, public)
+        save(p)
+        b.expect(p.locator("#services")).to_contain_text("2 variações")
+        p.reload()
+        p.locator("#services [data-edit]").click()
+        p.locator(".service-terms summary").click()
+        for field, value in public.items():
+            b.expect(p.locator(f"#modal [name={field}]")).to_have_value(value)
+        for i, item in enumerate(terms):
+            b.expect(variants.nth(i).locator("[name=vterms]")).to_have_value(item[2])
+        assert p.locator("#modal").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+        b.capture("service-conditions")

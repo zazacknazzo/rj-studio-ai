@@ -409,3 +409,19 @@ titularidade, inclusive se já houver visita marcada. Uma nova mensagem
 durante a conferência exige atualizar a tela. A criação fica indisponível
 em caso de recusa, se houver cadastro existente ou com entregas em análise.
 Nenhuma fala anterior é usada para deduzir nome, serviço ou permissão.
+
+### Descrição, valor e condições do catálogo
+
+Em **Catálogo**, confira situação e disponibilidade separadamente. Os
+serviços ativos e disponíveis usam o preço oficial e a duração do cadastro.
+Na ficha do serviço, abra **O que está incluído e em quais condições**.
+Preencha somente informações que a cliente pode conhecer. Se houver
+variações, registre na própria variação quando o valor se aplica.
+Não inclua anotações privadas nesses campos.
+
+**Consultar equipe** exige encaminhamento. **Indisponível** orienta a
+assistente a informar a indisponibilidade. Somente os nomes desses serviços
+vão para o contexto de atendimento. Em ambas as situações eles ficam
+fora das ferramentas de preço e de agendamento. Serviços inativos ou
+arquivados não entram na lista. Uma visita já marcada preserva os dados
+da época do agendamento. Confira casos ambíguos com a equipe.

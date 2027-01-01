@@ -302,7 +302,17 @@ function editService(b, list, index) {
        <div class="cols">${select("availability", "Disponibilidade", availability, original.availability || "available")}
        ${select("status", "Situação", publication, original.status || "active")}</div>
        ${area("synonyms", "Outros nomes, separados por vírgula", original.synonyms, 'maxlength="600"')}
-       ${area("description", "Descrição e orientações", original.description, 'maxlength="600"')}
+       ${area("description", "Descrição para a cliente", original.description, 'maxlength="600"')}
+       <details class="service-terms">
+        <summary>O que está incluído e em quais condições</summary>
+        <div class="stack">
+          <small>Estas informações poderão ser compartilhadas no atendimento. Para serviços que exigem análise, selecione Consultar equipe.</small>
+          ${area("inclusions", "O que está incluído", original.inclusions, 'maxlength="600"')}
+          ${area("exclusions", "O que não está incluído", original.exclusions, 'maxlength="600"')}
+          ${area("conditions", "Condições para o valor informado", original.conditions, 'maxlength="600"')}
+          ${area("restrictions", "Restrições", original.restrictions, 'maxlength="600"')}
+        </div>
+       </details>
        ${notice(safety)}`,
     "Salvar serviço",
     async (v) => {
@@ -322,6 +332,7 @@ function editService(b, list, index) {
             id,
             name: $("[name=vname]", el).value.trim(),
             cents: cents($("[name=vprice]", el).value),
+            conditions: $("[name=vterms]", el).value.trim(),
           };
         });
         if (!itemPrice.variants.length || itemPrice.variants.length > 30)
@@ -333,6 +344,10 @@ function editService(b, list, index) {
         category: v.category.trim(),
         status: v.status,
         description: v.description,
+        inclusions: v.inclusions,
+        exclusions: v.exclusions,
+        conditions: v.conditions,
+        restrictions: v.restrictions,
         synonyms: v.synonyms,
         duration: v.minutes ? "fixed" : "variable",
         minutes: v.minutes ? Number(v.minutes) : null,
@@ -356,8 +371,9 @@ function editService(b, list, index) {
     el.className = "variant-row";
     el.innerHTML =
       field("vname", "Nome", v.name, 'maxlength="120"') +
-      field("vprice", "Valor em reais", priceValue(v.cents), 'inputmode="decimal"') +
-      `<button type="button" class="icon-btn" aria-label="Excluir variação">${icon("delete")}</button>`;
+      field("vprice", "Valor (R$)", priceValue(v.cents), 'inputmode="decimal"') +
+      `<button type="button" class="icon-btn" aria-label="Excluir variação">${icon("delete")}</button>` +
+      field("vterms", "Quando este valor se aplica", v.conditions, 'maxlength="600"');
     $("button", el).onclick = () => el.remove();
     $("[data-items]", form).append(el);
   };

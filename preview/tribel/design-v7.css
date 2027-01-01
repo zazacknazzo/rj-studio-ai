@@ -1385,6 +1385,21 @@ progress::-moz-progress-bar {
 .variant-row button {
   margin-bottom: 3px;
 }
+.variant-row label:last-child {
+  grid-column: 1 / -1;
+}
+.variant-row + .variant-row {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.service-terms summary {
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.45;
+}
+.service-terms[open] summary {
+  margin-bottom: 12px;
+}
 .code-lines,
 code[data-check] {
   font:
