@@ -287,3 +287,40 @@ def test_versioned_context_pins_personality_and_approved_price_detail(tmp_path):
         )
     finally:
         journal.close()
+
+
+def test_natural_opt_out_across_events_only_matches_a_new_instruction():
+    from itertools import product
+
+    from rj_studio_ai.providers.waha import continued_opt_out
+
+    assert not continued_opt_out(["PARE"], "Amanhã às 10")
+    assert not continued_opt_out(["Não quero", "mais"], "receber por e-mail")
+    assert not continued_opt_out(
+        ["Peço", "que", "não", "por", "favor", "pare de"], "me enviar mensagens"
+    )
+    assert not continued_opt_out(["Não vou", "cancelar"], "mensagens.")
+    assert continued_opt_out(["Olá\nNão quero", "mais"], "receber\nsuas mensagens.\nObrigada!")
+    words = [
+        "Por",
+        "favor,",
+        "não",
+        "quero",
+        "mais",
+        "receber",
+        "suas",
+        "mensagens",
+        "por",
+        "favor.",
+    ]
+    for split in product((True, False), repeat=len(words) - 1):
+        parts = [words[0]]
+        for new, word in zip(split, words[1:], strict=True):
+            if new:
+                parts.append(word)
+            else:
+                parts[-1] += " " + word
+        assert any(
+            is_waha_opt_out(part) or continued_opt_out(parts[:i], part)
+            for i, part in enumerate(parts)
+        )

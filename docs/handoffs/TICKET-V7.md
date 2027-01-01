@@ -1802,3 +1802,31 @@ A regressão Linux anterior é de `416cb55`. Pedir revisão da diferença
 desde esse ponto, concluir ensaios e repetir `gh workflow run
 telnyx-offline.yml --ref codex/tribel-fundacao` na candidata final.
 Sem alteração da operação real.
+
+## CP46 · Pedido de interrupção repartido entre mensagens
+
+A revisão independente de `457d03e` não encontrou impedimento estático.
+Em teste adicional consegui manter uma conversa automática com “Não
+quero mais” seguido de “receber mensagens”. A leitura do evento agora
+considera uma continuação explícita em mensagens consecutivas do mesmo
+contato. A origem anterior e a manutenção em V7 repetem a conferência
+com as evidências disponíveis. A empresa suspensa continua sem gravar
+fragmentos. Limites descritos na ADR 0061. Uma simulação histórica usou
+inicialmente o ID da mensagem no provedor no lugar do wamid. Corrigi a montagem
+para usar o identificador estável e confirmei a alteração das cinco linhas.
+
+Passaram 68 provas focadas, inclusive as 512 divisões da expressão entre
+eventos, o bloqueio antes da primeira chamada e a recusa na conferência
+final de envio. Três ensaios passaram na migração, incluindo o reconhecimento
+após importação sem registro anterior da recusa no diário. Na base anterior
+os cenários de carga com supervisão e captura simultâneas passaram em cinco
+provas, P95 de 5,53 s em 100 conversas simples. Com 24 contatos na mesma
+linha o P95 dessa empresa foi de 74,65 s e das outras 99 foi de 5,57 s.
+Dois testes de distribuição passaram. Uma empresa por vez em cada executor
+não garante o prazo por número.
+
+Verificar a diferença desta revisão, concluir carga em ritmo de uma chegada
+por segundo e repetir a validação Linux e PostgreSQL em dados fictícios.
+Próximo comando em laboratório `LIVIA_CAPACITY_TEST=1 TRIBEL_LAB_COUNT=100
+TRIBEL_LAB_WORKERS=8 TRIBEL_LAB_MODEL_MS=1500 TRIBEL_LAB_INTERVAL_MS=1000
+python -m pytest -q -s checks/livia/booking_v7.py`. Sem ação em campo.

@@ -10,7 +10,7 @@ from nacl.secret import Aead
 
 from rj_studio_ai.livia_pg import agenda, agenda_chat, cluster, crm, driver, memory, tasks, turn
 
-from . import privileges
+from . import privileges, refusals
 from .archive_data import durable
 from .policy import seed
 from .storage import CONTROL, Storage, directory, event, revisions, stamp
@@ -37,19 +37,16 @@ def operator(root):
 
 def reconcile_refusals(db):
     """Recheck original inbound text offline. Do not interpret team or assistant output."""
-    from rj_studio_ai.providers.waha import is_waha_opt_out
-
     from .inbox import stop_participant
 
     missing = set()
     with db.cursor(name="prior_refusals") as cur:
-        cur.execute("""SELECT t.participant,e.body FROM whatsapp_entries e
-               JOIN whatsapp_threads t ON e.thread=t.id
-               WHERE e.actor='peer' AND NOT EXISTS
-                   (SELECT FROM whatsapp_stops s WHERE s.participant=t.participant)""")
-        for participant, body in cur:
-            if participant not in missing and is_waha_opt_out(body):
-                missing.add(participant)
+        cur.execute("""SELECT t.participant,e.thread,e.channel,e.epoch,
+               e.id>t.history_after,e.actor='peer',e.happened_at,e.seen_at,e.body
+               FROM whatsapp_entries e JOIN whatsapp_threads t ON e.thread=t.id
+               WHERE NOT EXISTS (SELECT FROM whatsapp_stops s WHERE s.participant=t.participant)
+               ORDER BY e.thread,e.id""")
+        missing.update(refusals.historical(cur))
     for participant in sorted(missing):
         stop_participant(db, participant)
     return len(missing)

@@ -300,7 +300,14 @@ def test_team_approval_is_scoped_and_rechecked_before_transmission(line, revoke)
         assert engine.process(key) == "idle"
 
 
-@pytest.mark.parametrize("refusal", ["PARE", "Não quero mais receber mensagens.\nObrigada."])
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        ["PARE"],
+        ["Não quero mais receber mensagens.\nObrigada."],
+        ["Não quero mais", "receber mensagens."],
+    ],
+)
 def test_stop_in_last_authority_round_trip_fences_submission(line, monkeypatch, refusal):
     with operating(line) as (key, user, _, lab, run):
         model, engine = turn(line, run)
@@ -309,7 +316,8 @@ def test_stop_in_last_authority_round_trip_fences_submission(line, monkeypatch, 
         def gate(grant, claim):
             actual(grant, claim)
             if claim.kind == "send":
-                line.emit(key, refusal)
+                for part in refusal:
+                    line.emit(key, part)
 
         monkeypatch.setattr(lab.runtime, "consume", gate)
         model.say()
@@ -925,3 +933,19 @@ def test_response_groups_use_actions_even_when_customer_declines(line):
             == service["under_eight_seconds"]
         )
         assert "avaliação" not in str(service)
+
+
+def test_explicit_stop_across_adjacent_events_precedes_the_first_call(line):
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        for text in ("Oi\nNão quero", "mais", "receber", "suas mensagens.\nObrigada."):
+            line.emit(key, text)
+        assert conversation(line, user)["mode"] == "stopped"
+        flush(line, key)
+        assert engine.process(key) == "idle"
+        assert not line.sent and not model.seen
+        with line.store.company(key) as db:
+            assert db.execute(
+                "SELECT count(*) FROM whatsapp_entries WHERE actor='peer' AND state='held'"
+            ).fetchone() == (4,)
+        assert not lab.runtime.command(key, "status")["pending"]

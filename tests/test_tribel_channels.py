@@ -1155,3 +1155,71 @@ def test_offline_upgrade_recovers_a_missed_stop_once_without_interpreting_the_te
         )
     assert not line.sent
     assert len(line.web.request("inbox", user)) == 3
+
+
+def test_partial_refusal_between_peer_messages_respects_turn_boundaries(line):
+    from rj_studio_ai.tribel.provision import reconcile_refusals
+
+    tenant, owner = line.setup()
+    another, manager = line.setup(2)
+    peer = "+15550003333"
+    line.emit(tenant, "Não quero mais")
+    line.emit(another, "receber mensagens.")
+    line.emit(tenant, "receber mensagens.", peer=peer)
+    assert {t["mode"] for t in line.web.request("inbox", owner)} == {"auto"}
+    line.emit(tenant, "receber mensagens.", identity="last", event="packet", wamid="wa")
+    line.emit(tenant, "receber mensagens.", identity="last", event="packet", wamid="wa")
+    assert sorted(t["mode"] for t in line.web.request("inbox", owner)) == ["auto", "stopped"]
+    assert [t["mode"] for t in line.web.request("inbox", manager)] == ["auto"]
+    line.emit(tenant, "Não quero mais", peer=peer)
+    line.emit(tenant, "Aguarde", kind="smb.message.created", peer=peer)
+    line.emit(tenant, "receber mensagens", peer=peer)
+    then = datetime.now(UTC) - timedelta(seconds=15)
+    for i, fragments in enumerate(
+        [
+            ["Quero cancelar", "minha visita amanhã"],
+            ["Peço que não", "pare de enviar", "mensagens"],
+            ["Não quero mais", "receber mensagens"],
+            ["Não quero mais", "receber mensagens por e-mail"],
+        ]
+    ):
+        test = "+1555000334" + str(i)
+        for j, text in enumerate(fragments):
+            line.emit(tenant, text, peer=test, when=then.isoformat() if (i, j) == (2, 0) else None)
+    with line.store.company(tenant, write=True) as db:
+        assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (1,)
+        assert reconcile_refusals(db) == 0
+        assert db.execute(
+            "SELECT mode FROM whatsapp_threads WHERE peer=%s", (peer,)
+        ).fetchone() == ("human",)
+    assert not line.sent
+
+
+def test_offline_split_interruption_uses_channel_epoch_history_and_both_clocks(line):
+    from rj_studio_ai.tribel.provision import reconcile_refusals
+
+    key, _ = line.setup()
+    for i in range(5):
+        peer = "+1555000400" + str(i)
+        line.emit(key, "Não quero mais", peer=peer, wamid="first" + str(i))
+        line.emit(key, "algo diferente", peer=peer, wamid="last" + str(i))
+    with line.store.company(key, write=True) as db:
+        assert (
+            db.execute("""UPDATE whatsapp_entries SET body='receber mensagens!'
+                      WHERE identity LIKE 'last%'""").rowcount
+            == 5
+        )
+        db.execute("""UPDATE whatsapp_entries SET seen_at=seen_at-interval '5 seconds'
+                      WHERE identity='first1'""")
+        db.execute("""UPDATE whatsapp_entries SET epoch='old'
+                      WHERE identity='first2'""")
+        db.execute("""UPDATE whatsapp_threads t SET history_after=e.id
+                      FROM whatsapp_entries e WHERE e.identity='first3' AND e.thread=t.id""")
+        db.execute("""UPDATE whatsapp_entries SET channel='other'
+                      WHERE identity='first4'""")
+        assert reconcile_refusals(db) == 1
+        assert db.execute("SELECT peer FROM whatsapp_threads WHERE mode='stopped'").fetchall() == [
+            ("+15550004000",)
+        ]
+        assert reconcile_refusals(db) == 0
+    assert not line.sent

@@ -25,12 +25,11 @@ from rj_studio_ai.livia_pg import (
     studio,
     ycloud,
 )
-from rj_studio_ai.providers.waha import is_waha_opt_out
 from rj_studio_ai.waha_monthly_budget import period
 from rj_studio_ai.ycloud_live import channel_scope
 from rj_studio_ai.ycloud_policy import YCloudJournal
 
-from . import archive_data, source_files
+from . import archive_data, refusals, source_files
 from .archive_data import check
 from .storage import directory, private
 
@@ -96,11 +95,19 @@ def revocations(linked, journal):
     """Older installations could miss an explicit refusal on its own line."""
     stops = set(journal.revoked)
     with linked.cursor(name="source_refusals") as cur:
-        cur.execute("""SELECT c.customer_address,m.body FROM conversations c
-            JOIN messages m ON m.conversation_id=c.id WHERE m.direction='inbound'""")
-        for peer, body in cur:
-            if is_waha_opt_out(body):
-                stops.add(hashlib.sha256(peer.encode()).hexdigest())
+        # Preserve the same boundaries and ordering as heritage.history.
+        # Historical messages have a single time marker for both clocks.
+        cur.execute("""WITH entries AS (
+              SELECT conversation_id,id,created_at::timestamptz AS at,body,
+                   CASE WHEN direction='inbound' THEN 'peer' ELSE 'assistant' END AS actor
+              FROM messages
+              UNION ALL SELECT conversation_id,id,occurred_at::timestamptz,body,'human'
+              FROM human_message_context)
+            SELECT c.customer_address,c.id,c.provider,NULL,true,e.actor='peer',e.at,e.at,e.body
+            FROM conversations c JOIN entries e ON e.conversation_id=c.id
+            ORDER BY c.id,e.at,e.id,e.actor""")
+        for peer in refusals.historical(cur):
+            stops.add(hashlib.sha256(peer.encode()).hexdigest())
     return frozenset(stops)
 
 

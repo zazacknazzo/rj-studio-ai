@@ -72,13 +72,35 @@ def _continues_negation(lines, start, request):
     )
 
 
-def is_waha_opt_out(body):
-    """Match whole lines, including a complete request split across line breaks."""
+def _message_lines(body):
     plain = "".join(
         c for c in unicodedata.normalize("NFKD", body.casefold()) if not unicodedata.combining(c)
     )
-    lines = [" ".join(line.split()) for line in plain.splitlines() if line.strip()]
-    for i, line in enumerate(lines):
+    return [" ".join(line.split()) for line in plain.splitlines() if line.strip()]
+
+
+def is_waha_opt_out(body):
+    """Match whole lines, including a complete request split across line breaks."""
+    return _requests_stop(_message_lines(body))
+
+
+def continued_opt_out(previous, body):
+    """Only consider a command that starts before and finishes in this message."""
+    # Nine earlier words plus room for the courtesy and negation tests.
+    lines = []
+    for text in reversed(previous):
+        lines = _message_lines(text)[-17:] + lines
+        if len(lines) >= 17:
+            break
+    if not lines:
+        return False
+    before = lines[-17:]
+    return _requests_stop(before + _message_lines(body)[:9], boundary=len(before))
+
+
+def _requests_stop(lines, boundary=0):
+    for i in range(max(0, boundary - 9), boundary or len(lines)):
+        line = lines[i]
         # The longest expression has six words plus two optional courtesies.
         # Bound both the number of windows and the work per window.
         candidate = line
@@ -87,6 +109,8 @@ def is_waha_opt_out(body):
                 if len(candidate) + len(lines[end]) > 120:
                     break
                 candidate += " " + lines[end]
+            if end < boundary:
+                continue
             request = _stop_request(candidate)
             if request and not _continues_negation(lines, i, request):
                 return True

@@ -36,7 +36,17 @@ ou de enviar a uma pessoa que pediu interrupção.
 
 Uma recusa reconhecida pode ocupar várias linhas entre o cumprimento e
 a despedida. Conferir linhas inteiras, sem transformar uma palavra solta
-no meio de uma frase em ordem. O mesmo critério vale para o histórico.
+no meio de uma frase em ordem. Uma instrução já completa basta por si.
+Para reconhecer também uma instrução dividida entre mensagens, usar
+somente a continuação que termina no evento atual, sem juntar conversas,
+autores, números, épocas ou lados distintos de um corte do histórico.
+Exigir ordem crescente ou empate nos horários de origem e de chegada, com
+intervalo máximo de dois segundos a cada parte. Usar o histórico original
+já disponível, sem criar arquivo auxiliar nem guardar novos dados quando
+a empresa está suspensa. O leitor do legado usa o mesmo relógio e a mesma
+ordem da importação, incluindo a atividade humana como separador.
+Ver os [limites de reconhecimento](../operations/tribel-v7.md#recusas-após-troca-de-número).
+
 Antes da ativação, sincronizar até cem recusas por passagem. Se restarem
 outras, manter a solicitação fechada para envios e renovar todas as
 verificações na passagem seguinte. Uma falha da autoridade continua

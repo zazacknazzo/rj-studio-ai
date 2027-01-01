@@ -15,7 +15,7 @@ from rj_studio_ai.livia_pg.identity import Form, Key
 from rj_studio_ai.providers.waha import is_waha_opt_out
 from rj_studio_ai.providers.ycloud import UnsupportedInbound
 
-from . import assistant, heritage, metrics
+from . import assistant, heritage, metrics, refusals
 from .contracts import Revision, stale, text
 from .desk import open_view
 
@@ -391,6 +391,8 @@ def receive(store, db, line, message, *, live):
             state,
         ),
     ).fetchone()[0]
+    if not (echo or optout or unsupported) and item["last_inbound"]:
+        optout = refusals.completed(db, item)
     for ns, alias in aliases:
         db.execute(
             "INSERT INTO whatsapp_aliases VALUES (%s,%s,%s,%s,%s)", (key, actor, ns, alias, saved)

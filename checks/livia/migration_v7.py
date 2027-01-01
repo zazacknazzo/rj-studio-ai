@@ -68,7 +68,7 @@ def source(salon, sessions, offer, fresh, mailbox, tmp_path, request):
             assert c.post("/api/admin/user", json=data).json()["invited"]
             enrolled(c, email, mailbox[email][0])
     salon.state.journal.change("revoke", participant=STOP)
-    if getattr(request, "param", None) in {"unassigned", "refused"}:
+    if getattr(request, "param", None) in {"unassigned", "refused", "fragments"}:
         # A historical inbound after the original CRM bootstrap. No explicit
         # link and no provisional profile have ever existed for this peer.
         at = "2026-01-01T09:00:00+00:00"
@@ -78,18 +78,16 @@ def source(salon, sessions, offer, fresh, mailbox, tmp_path, request):
                 "VALUES('ycloud',?,?,?) RETURNING id",
                 (UNASSIGNED, at, at),
             ).fetchone()[0]
-            db.execute(
-                "INSERT INTO messages(conversation_id,provider,direction,body,created_at,"
-                "recipient_address) VALUES(?,'ycloud','inbound',?,?,?)",
-                (
-                    identity,
-                    "Não quero mais\nreceber mensagens.\nObrigada."
-                    if request.param == "refused"
-                    else "Conversa antiga sem nome",
-                    at,
-                    settings.ycloud_phone,
-                ),
-            )
+            for body in {
+                "refused": ["Não quero mais\nreceber mensagens.\nObrigada."],
+                "unassigned": ["Conversa antiga sem nome"],
+                "fragments": ["Não quero", "mais receber", "mensagens."],
+            }[request.param]:
+                db.execute(
+                    "INSERT INTO messages(conversation_id,provider,direction,body,created_at,"
+                    "recipient_address) VALUES(?,'ycloud','inbound',?,?,?)",
+                    (identity, body, at, settings.ycloud_phone),
+                )
     (root / "FREEZE").touch(mode=0o600)
     assert salon.ops.post("/ops/pause").status_code == 200
     salon.close()
@@ -973,7 +971,7 @@ def test_preview_without_witness_can_be_reverted_but_never_promoted(source, tmp_
         )
 
 
-@pytest.mark.parametrize("source", ["refused"], indirect=True)
+@pytest.mark.parametrize("source", ["refused", "fragments"], indirect=True)
 def test_legacy_multiline_refusal_not_in_journal_survives_cold_stage(source, tmp_path):
     import hashlib
 

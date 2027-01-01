@@ -396,6 +396,16 @@ com um agradecimento, interrompe o contato. Isso também vale quando a
 empresa está suspensa, a mensagem chegou atrasada ou o evento já foi
 registrado. Cancelar uma visita não equivale a interromper mensagens.
 
+Se a pessoa enviar “Não quero mais” e “receber mensagens” separadamente,
+a V7 confere também os trechos consecutivos conservados na mesma conversa.
+As partes precisam pertencer à mesma linha e época, em ordem e com até
+dois segundos entre partes tanto no horário do evento como na entrada
+local. Uma mensagem da equipe ou uma saída no meio interrompe a sequência.
+Na importação do sistema anterior só há um relógio para essa conferência.
+Uma ordem explícita completa em um envio sempre tem prioridade. Quando
+a empresa está suspensa, não se guardam fragmentos para tentar reconstruir
+o pedido. Nessa situação só é possível reconhecer uma ordem inteira.
+
 Durante a migração a leitura de origem combina as recusas do diário com
 as mensagens de entrada ainda disponíveis. Na atualização de uma base V7
 a conferência cobre também o texto histórico dos clientes. Não usar
