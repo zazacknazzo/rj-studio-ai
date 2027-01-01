@@ -1,4 +1,3 @@
-import { aurora } from "./aurora.js";
 import {
   main,
   scope,
@@ -66,7 +65,7 @@ export async function install() {
 
 function chrome(content, kind) {
   document.body.className = "guest " + kind;
-  main.innerHTML = `<div class="entry-art">${aurora()}</div><div class="access-top">${brand}<div class="actions"><button type="button" class="install-link" data-install>${icon("download")}Instalar app</button>${scope ? `<button data-exit class="secondary">Sair</button>` : ""}</div></div>${content}`;
+  main.innerHTML = `<div class="access-top">${brand}<div class="actions"><button type="button" class="install-link" data-install>${icon("download")}Instalar app</button>${scope ? `<button data-exit class="secondary">Sair</button>` : ""}</div></div>${content}`;
   action("[data-install]", install);
   action("[data-exit]", logout);
 }
@@ -136,7 +135,7 @@ export async function login() {
     clearInterval(timer);
     remove?.();
     form.innerHTML = `<div class="entry-heading"><h1 tabindex="-1">Entrar na Lívia</h1>
-          <p>${options.email || options.google ? "Use seu e-mail para entrar ou criar sua empresa." : "O acesso ainda está em preparação."}</p></div>
+          <p>${options.google ? "Entre ou crie sua empresa." : options.email ? "Use seu e-mail para entrar ou criar sua empresa." : "O acesso ainda está em preparação."}</p></div>
           ${options.google ? `<div class="google-area"><iframe title="Continuar com Google" data-google></iframe>${options.email ? "<span>ou use seu e-mail</span>" : ""}</div>` : ""}
           ${
             options.email

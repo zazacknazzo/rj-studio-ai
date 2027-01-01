@@ -1957,3 +1957,20 @@ a resposta. Medir o custo com bases maiores. Sem deploy ou envio real.
 Próximo comando na cópia descartável com dependências locais preparadas
 
 `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 LIVIA_WORKER_TEST=1 python -m pytest -ra tests/test_tribel_surface.py tests/test_tribel_journey.py tests/test_tribel_workspace.py tests/test_tribel_care_ui.py tests/test_tribel_setup_ui.py tests/test_tribel_admin_ui.py`.
+
+## CP51 · Entrada verde do piloto
+
+CP50 ainda sobrepunha o acesso do piloto com o tema roxo do CP49. Removi
+o fundo decorativo e as sobreposições da entrada, alinhei a escolha da empresa
+ao verde e incluí verificações da cor da marca e dos botões em Chromium e
+WebKit. Login, código, instalação e criação continuam com o fluxo da Fundação.
+O laboratório descartável só entrega códigos locais. A API omite a opção Google
+sem cliente configurado. Os oito testes de login passaram, incluindo Google
+com chaves fictícias. Três casos de superfície passaram antes e depois das
+asserções de cor. Ruff, sintaxe JS e inspeção das telas passaram.
+
+Pendente validar Google com cliente de homologação, origem autorizada e
+identidade de teste. Não reutilizar credenciais do RJ. Nenhum deploy.
+Próximo comando no laboratório preparado
+
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_login.py tests/test_tribel_surface.py -k 'google or first_access_and_pwa'`.

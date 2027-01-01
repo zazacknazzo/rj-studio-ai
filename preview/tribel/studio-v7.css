@@ -458,7 +458,7 @@ kbd {
     height: 21px;
   }
   .mobile-nav .nav-link:is([aria-current], .selected),
-.nav-link[aria-current]:hover {
+  .nav-link[aria-current]:hover {
     background: transparent;
     color: var(--pine);
   }
@@ -528,8 +528,7 @@ kbd {
     radial-gradient(ellipse 36% 82% at 64% 110%, #f9d4e7, #f9d4e700),
     linear-gradient(112deg, #f2f3ff, #edebff 53%, #dcd7ff);
 }
-.hero-art,
-.entry-art {
+.hero-art {
   mask-image: linear-gradient(transparent, #000 30%);
   position: absolute;
   inset: 0;
@@ -795,103 +794,56 @@ kbd {
   }
 }
 
-/* Keep the original central sign-in flow, including the individual code boxes. */
-body.online-entry,
+/* Login uses the pilot's access.css. Keep the company picker on the same palette. */
 body.identity {
-  --ink: #181b25;
-  --muted: #61667a;
-  --pine: #544ed8;
-  --line: #e0e2ef;
-  --paper: #f8f9ff;
-  background: linear-gradient(135deg, #fff, #f4f5ff 70%, #eceeff);
+  --ink: #112d25;
+  --muted: #53655f;
+  --pine: #07523f;
+  --paper: #f7f9f7;
+  --line: #d5ded9;
+  color: var(--ink);
+  background: var(--paper);
 }
-.guest main {
-  position: relative;
-  isolation: isolate;
+body.guest {
+  --mint: #e7efea;
+  --focus: var(--pine);
+  --violet: var(--pine);
+  font-size: 15px;
+  letter-spacing: normal;
+  accent-color: var(--pine);
 }
-.entry-art {
-  mask-image: linear-gradient(transparent, #000 30%);
-  overflow: hidden;
-  inset: auto 0 0;
-  height: 75%;
-  opacity: 0.82;
+.guest :focus-visible {
+  outline-color: var(--pine);
 }
-.entry-art .silk {
-  width: 141%;
-  margin-left: -36%;
-  height: 100%;
+.identity .chooser h1 em {
+  color: var(--pine);
 }
-.entry-art:after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(#f7f8ff, transparent 72%);
-  mask-image: linear-gradient(90deg, transparent, #000 45%, transparent);
+.identity .segment:has(:checked),
+.identity .choice > .ico:first-child {
+  background: #e7efea;
 }
-.online-entry .access-card,
-.identity .chooser {
-  border: 1px solid #e2e4f2;
-  border-radius: 23px;
-  padding: clamp(22px, 4vw, 42px);
-  background: #fffffffa;
-  box-shadow:
-    0 30px 90px -30px #37268230,
-    0 4px 14px #34398406;
-  min-width: 0;
+.identity .primary,
+.identity .primary:hover:not(:disabled) {
+  background: var(--pine);
+  box-shadow: none;
+  min-height: 46px;
+  font-size: 15px;
+  border-radius: 12px;
 }
-.online-entry .access-card {
-  width: min(100%, 446px);
-}
-.online-entry .entry-end {
-  background: #ffffffed;
-  border-radius: 50px;
-  padding: 6px 13px;
-  font-size: 12px;
-}
-.online-entry #auth #email,
-.online-entry #auth .primary,
-.online-entry #auth:has([data-google]):has(#email:placeholder-shown) .primary {
-  border-radius: 11px;
-  min-height: 48px;
-}
-.online-entry #auth #email {
-  border-color: #d9dce8;
-}
-.online-entry #auth #email:focus,
-.digits:focus-within i.current {
-  border-color: #7772ed;
-  box-shadow: 0 0 0 3px #6059e420;
+.guest .chooser input:focus,
+.online-entry #auth #email:focus {
+  border-color: var(--pine);
+  box-shadow: 0 0 0 3px #07523f18;
 }
 .online-entry #auth .entry-email .ico {
   top: 50%;
   transform: translateY(-50%);
 }
-.online-entry #auth .primary,
-.online-entry #auth:has([data-google]):has(#email:placeholder-shown) .primary {
-  background: linear-gradient(#6963ee, #554fd7);
-  color: #fff;
-  font-size: 15px;
+.online-entry .install-link {
+  background: transparent;
 }
-.online-entry #auth .primary:hover {
-  background: #4842c9;
-}
-.online-entry #auth button:not(.primary):hover,
-.online-entry .install-link:hover {
-  background: var(--mint);
-}
-.online-entry .livia-sign {
-  width: 60px;
-  height: 60px;
-  margin-bottom: 9px;
-  padding: 10px;
-}
-.online-entry .install-link,
-.identity .install-link {
-  padding-inline: 14px;
-  background: white;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  font-size: 13px;
+.online-entry #auth .primary {
+  box-shadow: none;
 }
 .identity .chooser:has(.tiles.single) {
   max-width: 540px;
@@ -1068,19 +1020,6 @@ body.identity {
   .modal-head {
     padding: 16px 18px 12px;
   }
-  .entry-art {
-    height: 57%;
-    opacity: 0.6;
-  }
-  .entry-art .silk {
-    width: 220%;
-    margin-left: -105%;
-  }
-  .identity .chooser,
-  .online-entry .access-card {
-    padding: 23px 19px;
-    border-radius: 18px;
-  }
   .identity .chooser.registration:not(:has(.tiles.single)) {
     padding: 17px 14px;
   }
@@ -1107,10 +1046,6 @@ body.identity {
   .identity .single .segment .ico {
     margin-top: 0;
   }
-  .online-entry .access-card .livia-sign {
-    width: 54px;
-    height: 54px;
-  }
   #assistant :is(input, textarea, select) {
     scroll-margin-block: 18px 88px;
   }
@@ -1122,7 +1057,6 @@ body.identity {
   }
 }
 @media (max-height: 640px) {
-  .online-entry .access-card,
   .identity .chooser {
     padding-block: 14px;
   }

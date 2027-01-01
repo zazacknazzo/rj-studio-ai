@@ -70,6 +70,8 @@ def test_first_access_and_pwa(store, engine, width):
         p = b.page
         p.goto(b.origin)
         p.locator("#email").wait_for()
+        b.expect(p.locator("#auth .primary")).to_have_css("background-color", "rgb(7, 82, 63)")
+        b.expect(p.locator(".livia-sign")).to_have_css("background-color", "rgb(7, 82, 63)")
         b.capture("login")
         p.locator("[data-install]").click()
         b.expect(p.locator("#modal")).to_be_visible()
@@ -79,6 +81,9 @@ def test_first_access_and_pwa(store, engine, width):
         assert p.locator(".segment").count() == 4
         p.locator("input[value=agencia]").check()
         p.locator("#create input[name=name]").fill("Estúdio Aurora")
+        b.expect(p.locator("#create button[type=submit]")).to_have_css(
+            "background-color", "rgb(7, 82, 63)"
+        )
         b.capture("register")
         p.get_by_role("button", name="Criar demonstração").click()
         p.get_by_text("Preparando", exact=False).first.wait_for()
