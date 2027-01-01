@@ -1714,3 +1714,19 @@ A integração anterior passou em 176 testes e os prazos no formato final
 em nove. Seguem em trabalho o ensaio de reservas e a medição por operação.
 Próximo comando `LIVIA_CAPACITY_TEST=1 TRIBEL_LAB_COUNT=10 python -m pytest
 -q -s checks/livia/booking_v7.py` só no banco efêmero com Worker local.
+
+## CP42 · Cem propostas com repetição, disputa e interrupção
+
+Dois ensaios com dez empresas e dois com cem passaram. O segundo de dez
+e ambos de cem usam contas restritas de recepção. Em cada lote de cem,
+80 reservas automáticas, dez conflitos retidos e dez recusas preservadas.
+As duas ondas de cada lote repetiram cada evento. Sem duplicação ou
+divergência nos destinatários, preços, visitas, saldos e recibos verificados.
+Com oito vagas e entrada a cada segundo, atraso artificial de 1,5 s por
+chamada, P95 de 7,06 s e 5,56 s nos dois turnos. Sob rajada, 12,43 s e
+8,83 s mesmo sem atraso injetado. Ver ADR 0066. Não projetar para a VPS.
+
+A integração contínua passa a exigir um grupo de dez no trabalho V7.
+Sem garantia de desempenho no executor compartilhado. Em curso a
+separação dos tipos de resposta. Próximo comando `python -m pytest -q
+tests/test_tribel_scheduler.py -k slow_warning` no laboratório.

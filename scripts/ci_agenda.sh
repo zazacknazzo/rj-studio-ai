@@ -22,13 +22,19 @@ core=(
   tests/test_pg_turn.py tests/test_pg_product.py tests/test_pg_catalog.py
   tests/test_pg_pilot.py::test_migrate_in_place tests/test_pg_pilot.py::test_fixture_respects_budget_rollover
 )
-v7=(tests/test_tribel_*.py checks/livia/migration_v7.py)
+v7=(tests/test_tribel_*.py checks/livia/migration_v7.py checks/livia/booking_v7.py)
 case "${2:-all}" in
   core) suite=("${core[@]}") ;;
   v7) suite=("${v7[@]}") ;;
   all) suite=("${core[@]}" "${v7[@]}") ;;
   *) exit 2 ;;
 esac
+if [[ "${2:-all}" != core ]]; then
+  # One full group covers agenda-only competition, opt-out and confirmation.
+  # Keep the timed hundred-company exercise separate from shared CI runners.
+  export LIVIA_CAPACITY_TEST=1 TRIBEL_LAB_COUNT=10 TRIBEL_LAB_WORKERS=8
+  export TRIBEL_LAB_MODEL_MS=0 TRIBEL_LAB_INTERVAL_MS=0
+fi
 export PYTHONPATH="src:tests:checks/livia${PYTHONPATH:+:$PYTHONPATH}"
 "$python" -m pytest --junitxml=work/agenda.xml -ra "${suite[@]}"
 "$python" - <<'PY'

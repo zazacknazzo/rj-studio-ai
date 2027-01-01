@@ -370,3 +370,33 @@ para perceber uma mudança. Os tempos variam. São limites de referência
 no Mac, sem as condições de rede ou CPU de um telefone. A coluna gzip é
 uma simulação local de compressão nível 5 após a leitura. Os nomes e textos
 repetidos favorecem a compressão. A amostra não inclui proxy ou TLS.
+
+## Reserva em dois turnos
+
+O [ensaio de reservas](../../checks/livia/booking_v7.py) mede duas ondas
+sucessivas. Cada uma tem cem contatos distribuídos entre cem empresas
+fictícias. Após o processamento das cem propostas, validar a ausência de
+visitas e só depois iniciar os eventos de confirmação, disputa ou recusa.
+São oito vagas de execução, PostgreSQL 17, Worker local e adaptadores HTTP
+com respostas simuladas. Ver [reprodução](../operations/fundacao-v7.md).
+
+| Chegada e atraso por chamada | Turno | Pico em 1 s | P95 de fila | P95 do aceite | Abaixo de 8 s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Juntas, 0 s | Proposta | 39 | 11,56 s | 12,43 s | 48 de 100 |
+| Juntas, 0 s | Confirmação | 30 | 8,19 s | 8,83 s | 53 de 80 |
+| Intervalo de 1 s, atraso de 1,5 s | Proposta | 2 | 2,37 s | 7,06 s | 100 de 100 |
+| Intervalo de 1 s, atraso de 1,5 s | Confirmação | 2 | 2,38 s | 5,56 s | 80 de 80 |
+
+A primeira rodada dividiu a máquina com a regressão. A segunda terminou
+com 100 propostas aceitas pelo provedor fictício em 105,89 s e o segundo
+lote em 102,65 s. O P95 do atraso na admissão foi de 10,1 e 88,1 ms na
+segunda rodada. Nenhuma delas simula conectividade móvel ou a VPS.
+
+Em cada rodada houve 200 eventos repetidos, 460 chamadas de modelo
+simuladas, 80 visitas confirmadas pela assistente e dez pela recepção.
+Os dez conflitos de horário ficaram para revisão. As dez recusas ficaram
+bloqueadas. A recepção não obteve acesso a conversas nem ao CRM. O cliente
+e o identificador do evento coincidiram entre empresas, com resposta e
+preço verificados por conta. As 180 respostas automáticas tinham recibos
+locais e saldos compatíveis com a autoridade. As 20 decisões sem resposta
+automática permanecem visíveis nos totais do ensaio.

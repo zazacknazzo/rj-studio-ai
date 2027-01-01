@@ -183,3 +183,36 @@ essa estação fora da aplicação.
 4. A entrega de um telefone ao outro, o login Google real, a qualidade de
    geração, o envio de e-mails externos e a aprovação de pagamento real
    continuam dependendo de homologação específica.
+
+## Reservas, recusas e concorrência entre empresas
+
+Usar o ambiente descartável da seção de cem empresas. Este teste usa o
+processo real da fila e os limites dos serviços. Os dois provedores externos,
+a estação de autorização e os comprovantes são locais e fictícios.
+A aprovação de um ensaio reduzido na integração contínua não mede a taxa
+sustentável de uma instalação.
+
+```sh
+export LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 LIVIA_CAPACITY_TEST=1
+export PYTHONPATH=src:tests:checks/livia
+TRIBEL_LAB_COUNT=100 TRIBEL_LAB_WORKERS=8 TRIBEL_LAB_MODEL_MS=1500 \
+    TRIBEL_LAB_INTERVAL_MS=1000 python -m pytest -q -s checks/livia/booking_v7.py
+```
+
+- Cada grupo de dez inclui oito confirmações, uma ocupação concorrente pela
+  recepção com perfil restrito à Agenda e uma interrupção solicitada pela
+  pessoa. O mesmo telefone, identificadores de mensagem, chave de gravação
+  da recepção e horário são reutilizados entre empresas. Variar o preço.
+- O primeiro turno é um pedido. Conferir que nenhuma empresa tem ficha ou
+  visita criada antes de a pessoa aceitar. Registrar a leitura da proposta.
+  O segundo turno só começa após a conferência de todo o lote inicial.
+  Repetir os dois eventos em todas as empresas e a gravação da recepção.
+- Exigir uma visita por confirmação válida, somente a visita da recepção
+  nos horários disputados e nenhuma para quem pediu interrupção. Conferir
+  fila, saldos, textos por empresa, recibos, relatórios e revisão humana.
+  Uma falha em qualquer um desses pontos reprova o ensaio.
+- Conservar a linha `BOOKING` junto do resultado do teste. O tempo de resposta
+  vai da entrada local até o aceite do provedor simulado. Registrar também
+  o atraso de admissão e a espera na fila. Contar separadamente conflitos e
+  recusas. Eles não geram confirmação automática nem entram nesse percentil.
+  Os dois lotes medem a carga de cada turno, sem simular um dia de operação.
