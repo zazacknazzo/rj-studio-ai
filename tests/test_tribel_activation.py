@@ -252,3 +252,35 @@ def test_new_request_after_recovery_clears_closed_custody_incidents(line):
                 (key,),
             ).fetchall()
             assert len(rows) == 2 and all(row["resolved_at"] for row in rows)
+
+
+def test_recovered_stops_are_mirrored_in_batches_before_any_activation(line):
+    from tribel_lab import Model
+
+    from rj_studio_ai.tribel import dispatch, scheduler
+
+    key, user, _ = signed_business(line)
+    with (
+        authority(line.store.instance) as lab,
+        activation.Run(line.store, lab.runtime, client=line.client) as runner,
+    ):
+        switch(line, user)
+        permit(line, key, lab)
+        engine = dispatch.Dispatcher(runner, fixture=Model().transport)
+        with line.store.company(key, write=True) as db:
+            db.execute("""INSERT INTO whatsapp_stops(participant)
+                SELECT lpad(i::text,64,'0') FROM generate_series(1,101) i""")
+        row = scheduler.due(runner, [], 1)[0]
+        assert scheduler.serve(engine, row) == "awaiting"
+        assert line.web.request("channel", user)["state"] == "requested"
+        with line.store.company(key) as db:
+            assert db.execute(
+                "SELECT count(*) FROM whatsapp_stops WHERE NOT witnessed"
+            ).fetchone() == (1,)
+        row = scheduler.due(runner, [], 1)[0]
+        assert scheduler.serve(engine, row) == "activated"
+        with line.store.company(key) as db:
+            assert db.execute("SELECT count(*) FROM whatsapp_stops WHERE witnessed").fetchone() == (
+                101,
+            )
+        assert not line.sent

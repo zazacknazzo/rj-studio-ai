@@ -144,7 +144,14 @@ def test_conflicting_provider_aliases_hold_both_threads(line):
     assert not line.sent
 
 
-@pytest.mark.parametrize("refusal", ["PARE", "Não quero mais receber mensagens.\nObrigada."])
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        "PARE",
+        "Não quero mais receber mensagens.\nObrigada.",
+        "Não quero mais\nreceber mensagens.\nObrigada.",
+    ],
+)
 def test_conflicting_alias_and_old_stop_override_human_review(line, refusal):
     tenant, user = line.setup()
     line.emit(tenant, identity="left", wamid="aa")
@@ -1119,7 +1126,7 @@ def test_offline_upgrade_recovers_a_missed_stop_once_without_interpreting_the_te
         assert db.execute(
             """UPDATE whatsapp_entries SET body=%s WHERE thread=%s
             AND actor='peer'""",
-            ("PARE\nObrigada", first),
+            ("Não quero mais\nreceber mensagens.\nObrigada.", first),
         ).rowcount
         assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (0,)
         assert reconcile_refusals(db) == 1

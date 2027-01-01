@@ -1651,3 +1651,18 @@ de visita e relógio nos dois navegadores após as duas reproduções com falha.
 Continuam em laboratório a regressão das telas e a recuperação. Próximo
 comando `python -I checks/livia/package_v7.py` na revisão integrada antes
 de repetir as provas de capacidade, Linux e PostgreSQL. Sem promoção.
+
+## CP41a · Recusa composta e ativação com histórico maior
+
+A revisão de `aa5cc25` mostrou uma recusa em três linhas que o código
+antigo perdia e uma ativação que parava na centésima recusa. Reproduzi
+ambas. Agora o reconhecimento aceita o pedido completo entre saudações e
+despedidas, conserva a negação através das quebras e limita a busca à
+extensão das expressões previstas. A próxima passagem pelo lote mantém
+o canal fechado até conferir todas as recusas e a autorização atual.
+
+Passaram vinte verificações de entrada e histórico, três de migração
+fictícia e a ativação com 101 recusas. O primeiro lote deixa uma pendente
+e o segundo pode ativar. Nenhum envio. Seguem locais os ajustes de relógio
+e o ensaio de confirmação em escala. Próximo comando `python -m pytest -q
+tests/test_tribel_dispatch.py -k expiry_after_review` em banco descartável.

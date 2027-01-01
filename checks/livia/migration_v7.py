@@ -83,7 +83,9 @@ def source(salon, sessions, offer, fresh, mailbox, tmp_path, request):
                 "recipient_address) VALUES(?,'ycloud','inbound',?,?,?)",
                 (
                     identity,
-                    "PARE\nObrigada." if request.param == "refused" else "Conversa antiga sem nome",
+                    "Não quero mais\nreceber mensagens.\nObrigada."
+                    if request.param == "refused"
+                    else "Conversa antiga sem nome",
                     at,
                     settings.ycloud_phone,
                 ),

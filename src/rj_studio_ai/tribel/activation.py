@@ -409,10 +409,16 @@ class Run:
                 covered(self.store, db, key)
             require(row["id"] == other["id"] and row["revision"] == other["revision"])
             with self.store.company(key, write=True) as company:
-                require(
-                    not company.execute("""SELECT 1 FROM whatsapp_stops
-                         WHERE NOT witnessed LIMIT 1""").fetchone()
-                )
+                if company.execute("""SELECT 1 FROM whatsapp_stops
+                         WHERE NOT witnessed LIMIT 1""").fetchone():
+                    # Each pass is bounded. Keep the channel closed and recheck
+                    # account, consent and authority before the next batch.
+                    db.execute(
+                        """UPDATE channels SET wake_at=clock_timestamp()
+                           WHERE id=%s AND state='requested' AND epoch=%s""",
+                        (row["id"], row["epoch"]),
+                    )
+                    return False
                 inbox.hold_queue(company, row, "channel.replacement")
             eligible_grant(grant, min(row["cap"], self.runtime.global_limit))
             if not self.lab:

@@ -39,15 +39,35 @@ from rj_studio_ai.providers.base import (
 WAHA_CONTACT_TIMEOUT_SECONDS = 40
 
 
+_NEGATION_AT_BREAK = re.compile(
+    r"(?:^| )(?:nao(?: quero| desejo| precisa| deve| gostaria de| e para)?|nunca|nem)$"
+)
+
+
 def is_waha_opt_out(body):
-    """Match a complete request or a standalone line, never a keyword within a sentence."""
+    """Match whole lines, including a complete request split across line breaks."""
     plain = "".join(
         c for c in unicodedata.normalize("NFKD", body.casefold()) if not unicodedata.combining(c)
     )
     lines = [" ".join(line.split()) for line in plain.splitlines() if line.strip()]
-    return any(_stop_request(line) for line in lines) or (
-        len(lines) > 1 and _stop_request(" ".join(lines))
-    )
+    previous = ""
+    for i, line in enumerate(lines):
+        negated = _NEGATION_AT_BREAK.search(previous)
+        previous = (previous + " " + line)[-80:]
+        if negated and not line.startswith("nao "):
+            continue
+        if _stop_request(line):
+            return True
+        # The longest expression has six words plus two optional courtesies.
+        # Bound both the number of windows and the work per window.
+        joined = line
+        for more in lines[i + 1 : i + 10]:
+            if len(joined) + len(more) > 120:
+                break
+            joined += " " + more
+            if _stop_request(joined):
+                return True
+    return False
 
 
 def _stop_request(line):

@@ -34,6 +34,14 @@ efeitos para aquela empresa. Conciliação exige o registro exato daquela opera�
 Nenhuma aprovação restaura a capacidade de repetir um identificador anterior
 ou de enviar a uma pessoa que pediu interrupção.
 
+Uma recusa reconhecida pode ocupar várias linhas entre o cumprimento e
+a despedida. Conferir linhas inteiras, sem transformar uma palavra solta
+no meio de uma frase em ordem. O mesmo critério vale para o histórico.
+Antes da ativação, sincronizar até cem recusas por passagem. Se restarem
+outras, manter a solicitação fechada para envios e renovar todas as
+verificações na passagem seguinte. Uma falha da autoridade continua
+interrompendo a ativação.
+
 ## Limites
 
 A chave do executor é sensível e o servidor de aplicação é confiável para
