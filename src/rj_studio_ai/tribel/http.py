@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from rj_studio_ai.livia_pg.google_login import Credential
 from rj_studio_ai.livia_pg.identity import Mail
 
-from . import cases, channels, inbox, observe, platform, simulation, team, workspace
+from . import cases, channels, inbox, observe, platform, simulation, surface, team, workspace
 from .auth import Login
 from .contracts import Access, PlatformKey, Select, Signup, Verify, deny
 from .directory import Directory
@@ -178,6 +178,11 @@ def create_app(store, settings, *, deliver=None, keys=None, provider=None):
     def logout(req: Request):
         return directory.logout(token(req))
 
+    @app.get("/api/tribel/access")
+    def platform_access(req: Request):
+        with directory.session(token(req), "tribel"):
+            return {"available": True}
+
     @app.get("/api/account")
     def account(req: Request):
         return directory.home(token(req))
@@ -220,6 +225,7 @@ def create_app(store, settings, *, deliver=None, keys=None, provider=None):
                 result.update(plan=member.plan_name, state=member.state)
             return result
 
+    surface.install(app)
     workspace.install(app, directory, token)
     cases.install(app, directory, token)
     platform.install(app, directory, token)

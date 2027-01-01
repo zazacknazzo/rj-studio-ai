@@ -36,8 +36,8 @@ def seed(db):
     for code, (name, additional, guidance, limits) in VERTICALS.items():
         db.execute(
             """INSERT INTO verticals(code,name,modules,guidance,safeguards,enabled)
-            VALUES (%s,%s,%s,%s,%s,true) ON CONFLICT DO NOTHING""",
-            (code, name, sorted(BASE | additional), guidance, limits),
+            VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+            (code, name, sorted(BASE | additional), guidance, limits, code == "beleza"),
         )
     db.execute(
         """INSERT INTO plans(code,name,monthly_cents,cap_microbrl,modules,enabled)

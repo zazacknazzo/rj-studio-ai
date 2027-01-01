@@ -60,3 +60,4 @@ Add an ADR only for a hard-to-reverse choice that would be surprising without it
 - [0061 · Autoridade independente](0061-autoridade-v7.md)
 - [0062 · Ensaio e confirmação](0062-ensaio-e-confirmacao.md)
 - [0063 · Distribuição do atendimento e medição](0063-distribuicao-e-medicao.md)
+- [0064 · Aplicativo instalável e operação conectada](0064-aplicativo-instalavel.md)

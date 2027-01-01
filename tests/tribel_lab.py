@@ -16,11 +16,16 @@ isolated = pytest.mark.skipif(os.getenv("LIVIA_PG_TEST") != "1", reason="disposa
 
 
 @contextmanager
-def platform(tmp_path, slots=4):
+def platform(tmp_path, slots=4, *, samples=True):
     assert os.getenv("LIVIA_PG_TEST") == "1" and cluster.LOCAL["host"] == "127.0.0.1"
     path = tmp_path / uuid4().hex
     try:
-        yield provision.bootstrap(path, slots)
+        store = provision.bootstrap(path, slots)
+        if samples:
+            # Other segments are representative fixtures only, never enabled by bootstrap.
+            with store.control() as db:
+                db.execute("UPDATE verticals SET enabled=true")
+        yield store
     finally:
         with cluster.owner() as db:
             for file in path.rglob("db-*"):
@@ -74,7 +79,7 @@ class Web:
         self.store = store
         self.codes = {}
         self.keys = options.pop("keys", None)
-        provider = options.pop("provider", None)
+        self.provider = options.pop("provider", None)
         self.settings = Settings(
             **(
                 dict(
@@ -84,7 +89,11 @@ class Web:
             )
         )
         self.app = create_app(
-            store, self.settings, deliver=self.codes.__setitem__, keys=self.keys, provider=provider
+            store,
+            self.settings,
+            deliver=self.codes.__setitem__,
+            keys=self.keys,
+            provider=self.provider,
         )
         self.client = TestClient(self.app, base_url=WEB, headers={"Origin": WEB})
 

@@ -310,10 +310,10 @@ def confirm(db, store, line, message):
 
 
 def install(app, directory, token, transport=None):
-    if (transport is not None and not directory.settings.origin.endswith(".test")) or (
-        directory.settings.verify_accounts
-        and directory.settings.origin.endswith(".test")
-        and transport is None
+    origin = directory.settings.origin
+    rehearsal = origin.endswith(".test") or origin.startswith("http://127.0.0.1:")
+    if (transport is not None and not rehearsal) or (
+        directory.settings.verify_accounts and rehearsal and transport is None
     ):
         raise ValueError("Transporte de ensaio incompatível.")
 

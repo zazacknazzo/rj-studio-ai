@@ -117,9 +117,14 @@ jobs:
           work/venv/bin/python -m pip install -r requirements/pilot.txt
           work/venv/bin/python -m pip install --no-deps --no-build-isolation -e .
           npm ci --prefix infra/waha-authority --no-fund --no-audit
+      - name: Prepare headless Chromium and WebKit for the isolated V7 app
+        run: |
+          work/venv/bin/python -m pip install playwright==1.66.1
+          work/venv/bin/python -m playwright install --with-deps --only-shell chromium webkit
       - name: Run agenda and conversation suites on disposable PostgreSQL
         env:
           LIVIA_PG_PORT: "56446"
+          LIVIA_BROWSER54: "1"
         run: |
           set -euo pipefail
           umask 077

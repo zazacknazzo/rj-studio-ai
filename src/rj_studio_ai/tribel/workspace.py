@@ -1,6 +1,10 @@
 """Bind existing Agenda, CRM and Pendências to the authorized transaction."""
 
-from fastapi import Request
+from hashlib import sha256
+
+from fastapi import Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 
 from rj_studio_ai.livia_pg import agenda, crm, tasks
 
@@ -35,7 +39,15 @@ def install(app, directory, token):
     @app.get("/api/agenda")
     def schedule(req: Request):
         with scope(req, "agenda") as v:
-            return calendar_fields(v, agenda.snapshot(v.desk, v.member))
+            data = calendar_fields(v, agenda.snapshot(v.desk, v.member))
+            response = JSONResponse(jsonable_encoder(data))
+            stamp = sha256(response.body).hexdigest()
+            namespace = v.company.tenant + ":" + v.company.actor
+            tag = '"' + directory.store.digest("agenda:" + namespace, stamp) + '"'
+            if req.headers.get("if-none-match") == tag:
+                return Response(status_code=304, headers={"ETag": tag})
+            response.headers["ETag"] = tag
+            return response
 
     @app.post("/api/agenda")
     def calendar(req: Request, payload: dict):

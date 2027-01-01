@@ -559,3 +559,36 @@ casos e falhou apenas nesse teste. Repetição integral iniciada. Após o envio,
 conferir `git status -sb && git rev-parse HEAD '@{u}'` e prosseguir com o
 cliente instalável ainda separado, incluindo o arquivo surface.py. Operação
 real e migração do piloto continuam fora desta liberação.
+
+## CP18 · instalação, acesso e preparação da empresa
+
+O [fluxo anterior no Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53085672651)
+passou em todos os trabalhos, incluindo 3.406 testes de banco sem pulos.
+Na repetição integral do CP17b em cluster local passaram os 121 testes V7.
+Em seguida passaram 133 testes V7 com o primeiro cliente instalável.
+A prova de cadastro do profissional havia parado ao procurar o texto de uma
+opção invisível, depois de salvar. A conferência pelo controle correto passou.
+
+Implementados o pacote público limitado e versionado, página offline neutra,
+Google em quadro próprio, código por e-mail, troca de empresa, Agenda
+compartilhada, apresentação, catálogo, regras, equipe, conhecimento,
+simulação transacional, confirmação da linha e leitura da assinatura.
+[Decisão 0064](../decisions/0064-aplicativo-instalavel.md). O controle da
+linha usa apenas provedor em memória no laboratório. A criação inicial
+de empresa não autoriza atendimento ou cobrança. O CI de Agenda passou
+a instalar os navegadores para não pular as novas provas.
+
+Orientação do titular entre as rodadas: demais ramos são exemplos, sem
+desenvolvimento de suas versões. Uma instalação nova habilita só beleza.
+Amostras adicionais ficam ativas apenas em bases descartáveis de teste.
+Após essa separação passaram 35 testes de interface, login, diretório,
+armazenamento e administração. Mais uma prova WebKit passou com o único
+ramo já selecionado. Usar `LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_BROWSER54=1
+LIVIA_COMPOSE=0 python -m pytest -q tests/test_tribel_surface.py
+tests/test_tribel_setup_ui.py` em cluster descartável.
+
+A navegação restante é trabalho em andamento. Próximo passo nas telas
+comuns de clientes, funil, pendências e caixa de entrada, usando os contratos
+de `python -m pytest -q tests/test_tribel_workspace.py tests/test_tribel_channels.py`
+no mesmo ambiente. Administração, capacidade e recuperação por empresa ainda
+exigem integração. Sem envio externo, R2, migração ou mudança do piloto.
