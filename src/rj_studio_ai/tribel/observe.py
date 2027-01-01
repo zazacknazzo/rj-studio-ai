@@ -1,12 +1,16 @@
 """Synthetic-safe aggregate health. Never copy operational content to the directory."""
 
+import os
 from shutil import disk_usage
 from uuid import uuid4
 
 from fastapi import Request
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
-from . import auth, billing, costs
+from rj_studio_ai.ycloud_policy import PRICE_REVIEW
+
+from . import auth, billing, costs, metrics
 from .desk import open_view
 
 
@@ -59,6 +63,8 @@ def scan_business(store, key):
     try:
         with store.company(key) as db:
             data = totals(db)
+            service = metrics.service(db)
+            data["service"] = Jsonb(service)
     except Exception:
         with store.control() as db:
             signal(db, "database.unavailable", tenant=key)
@@ -66,23 +72,36 @@ def scan_business(store, key):
     with store.control() as db:
         db.execute(
             """INSERT INTO statistics AS s(tenant,observed_at,month,contacts,conversations,
-                   visits,opportunities,conversions,requests,open_tasks,storage_bytes)
+                   visits,opportunities,conversions,requests,open_tasks,storage_bytes,service)
           VALUES (%(id)s,%(observed_at)s,%(month)s,%(contacts)s,%(conversations)s,%(visits)s,
-              %(opportunities)s,%(conversions)s,%(requests)s,%(open_tasks)s,%(storage_bytes)s)
+              %(opportunities)s,%(conversions)s,%(requests)s,%(open_tasks)s,%(storage_bytes)s,%(service)s)
           ON CONFLICT(tenant) DO UPDATE SET observed_at=excluded.observed_at,month=excluded.month,
             contacts=excluded.contacts,conversations=excluded.conversations,visits=excluded.visits,
             opportunities=excluded.opportunities,conversions=excluded.conversions,
             requests=excluded.requests,open_tasks=excluded.open_tasks,
-            storage_bytes=excluded.storage_bytes WHERE s.observed_at<=excluded.observed_at""",
+            storage_bytes=excluded.storage_bytes,service=excluded.service
+            WHERE s.observed_at<=excluded.observed_at""",
             data | {"id": key},
         )
         signal(db, "database.unavailable", issue=False, tenant=key)
+        for code, issue in (
+            ("delivery.conflict", service["conflicts"] > 0),
+            ("delivery.uncertain", service["uncertain"] > 0),
+            ("effect.pending", service["unsettled"] > 0),
+            ("queue.delayed", service["late"] > 0),
+        ):
+            signal(db, code, tenant=key, issue=issue)
+        signal(
+            db,
+            "service.slow",
+            tenant=key,
+            level="warning",
+            issue=service["sample"] >= 20 and service["p95_ms"] >= 8000,
+        )
     return True
 
 
 def heartbeat(db, component, state, metrics):
-    from psycopg.types.json import Jsonb
-
     db.execute(
         """INSERT INTO heartbeat(component,health,metrics) VALUES(%s,%s,%s)
                  ON CONFLICT(component) DO UPDATE SET observed_at=now(),
@@ -94,6 +113,7 @@ def heartbeat(db, component, state, metrics):
 def snapshot(db):
     return db.execute("""SELECT component,observed_at,metrics,
         CASE WHEN observed_at<now()-CASE WHEN component='backup' THEN interval '15 min'
+             WHEN component='worker' THEN interval '60 s'
              ELSE interval '5 min' END THEN 'stale' ELSE health END AS health
         FROM heartbeat ORDER BY component""").fetchall()
 
@@ -104,7 +124,31 @@ def monitor(store):
     with store.control() as db:
         tenants = db.execute("""SELECT t.id,t.state,t.failures,p.cap_microbrl
                      FROM tenants t JOIN plans p ON p.code=t.plan ORDER BY t.id""").fetchall()
-        balances = {r["tenant"]: r for r in costs.stats(db)}
+        balances = {}
+        for r in costs.stats(db):
+            balances[r["tenant"]] = balances.get(r["tenant"], 0) + r["committed_microbrl"]
+        expiry = db.execute(
+            """SELECT to_timestamp(%s/1000.0)<=now()+interval '7 days'
+                  AS soon,to_timestamp(%s/1000.0)<=now() AS expired""",
+            (PRICE_REVIEW["valid_until"],) * 2,
+        ).fetchone()
+        signal(
+            db,
+            "tariff.review",
+            issue=expiry["soon"],
+            level="critical" if expiry["expired"] else "warning",
+        )
+        for line in db.execute("""SELECT tenant, state='active' AND
+                    expires_at<clock_timestamp()+interval '72 hours' AS soon,
+                    state='active' AND expires_at<=clock_timestamp() AS expired FROM channels
+                    WHERE state<>'retired'""").fetchall():
+            signal(
+                db,
+                "channel.expiry",
+                tenant=line["tenant"],
+                issue=line["soon"],
+                level="critical" if line["expired"] else "warning",
+            )
         unknown = {
             r["tenant"]
             for r in db.execute("""SELECT DISTINCT tenant FROM model_costs
@@ -119,7 +163,7 @@ def monitor(store):
                 tenant=key,
                 issue=row["state"] == "pending" and row["failures"] > 0,
             )
-            spent = balances.get(key, {}).get("committed_microbrl", 0)
+            spent = balances.get(key, 0)
             signal(
                 db,
                 "model.near_limit",
@@ -160,6 +204,10 @@ def monitor(store):
                 checked=done,
                 expected=len(active),
                 free_percent=free,
+                free_bytes=used.free,
+                load_1m=round(os.getloadavg()[0], 2),
+                processors=os.cpu_count(),
+                tariff_until=PRICE_REVIEW["valid_until"],
                 **db_load,
                 critical=open_count,
                 renewed=renewed,
@@ -204,6 +252,8 @@ def install(app, directory, token):
                 row.pop("open_tasks")
             if "inbox" not in view.company.modules:
                 row.pop("conversations")
+            else:
+                row["service"] = metrics.service(view.db)
             if "intake" not in view.company.modules:
                 row.pop("requests")
             return row

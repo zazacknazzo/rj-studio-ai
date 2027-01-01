@@ -517,3 +517,22 @@ configuração. Ainda estão pendentes distribuição da fila, cliente instaláv
 migração, dimensionamento e parecer de integração. Próxima execução local
 com `LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_COMPOSE=0 python -m pytest -q
 tests/test_tribel_*.py` em ambiente descartável.
+
+## CP17 · atendimento entre empresas e supervisão
+
+Em PostgreSQL e Worker descartáveis passaram 112 testes da plataforma e 25
+casos focados após expor a situação agregada da linha no painel. A primeira
+coleta não encontrou a fixture de linha após limpeza automática de importações.
+Corrigido o registro e repetidas as provas. Em uma delas um modelo fictício
+bloqueado não impediu dois atendimentos de outra empresa no mesmo processo.
+Coincidência de referências de evento, remetente e mensagem não misturou
+contextos. Conferidos recuperação de aviso perdido, revogação externa sem
+mensagens novas, sinal de vida, atraso e entrega. A agenda de varreduras,
+o denominador das métricas e os limites estão na [decisão 0063](../decisions/0063-distribuicao-e-medicao.md).
+
+Não extrapolar para 100 operações simultâneas nem para latência de rede.
+A interface instalável começou separadamente em preview/tribel e não integra
+este checkpoint. Próximo passo em laboratório com PostgreSQL descartável e
+navegadores, `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 LIVIA_COMPOSE=0 python -m
+pytest -q tests/test_tribel_surface.py` depois de integrar os arquivos
+públicos e autenticação.

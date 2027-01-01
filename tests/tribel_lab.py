@@ -378,9 +378,9 @@ class Line:
             raise httpx.ReadTimeout("unknown")
         if self.behavior == "rejected":
             return httpx.Response(422)
-        self.last = uuid4().hex
+        ref = self.last = uuid4().hex
         return httpx.Response(
-            200, json=raw | dict(id=self.last, wabaId=data["waba"], status=self.behavior)
+            200, json=raw | dict(id=ref, wabaId=data["waba"], status=self.behavior)
         )
 
     def setup(self, idx=1, vertical="beleza", confirm=True):

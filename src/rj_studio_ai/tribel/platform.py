@@ -179,6 +179,9 @@ def dashboard(directory, token):
         return dict(
             at=db.execute("SELECT now() AS at").fetchone()["at"],
             companies=companies,
+            channels=db.execute("""SELECT tenant,state,requested_at,activated_at,
+                  expires_at,last_scan,last_verified FROM channels
+                  WHERE state<>'retired' ORDER BY tenant""").fetchall(),
             limit=directory.settings.max_companies,
             finance=billing.summary(db),
             invoices=billing.balances(db),

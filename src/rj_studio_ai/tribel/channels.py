@@ -252,6 +252,7 @@ def operate(directory, token, form):
                 """UPDATE channels SET state='requested',epoch=%s,worker=%s,
                  policy=%s,config_revision=%s,tenant_revision=%s,cap=%s,
                  requested_at=clock_timestamp(),activated_at=NULL,expires_at=NULL,
+                 last_scan=NULL,last_verified=NULL,
                  authority_revision=NULL,sends=NULL,calls=NULL,
                  revision=revision+1 WHERE id=%s RETURNING *""",
                 (

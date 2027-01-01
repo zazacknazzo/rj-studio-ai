@@ -185,7 +185,7 @@ class Run:
                     observe.signal(db, "database.unavailable", tenant=r["tenant"])
         self.beat()
 
-    def beat(self):
+    def beat(self, metrics=None):
         require(self._lock and not self._lock.closed)
         with self.store.control() as db:
             require(
@@ -196,7 +196,7 @@ class Run:
                 ).fetchone(),
                 "worker.stale",
             )
-            observe.heartbeat(db, "worker", "ok", {})
+            observe.heartbeat(db, "worker", "ok", metrics or {})
 
     def close(self):
         if self._lock:
@@ -334,6 +334,7 @@ class Run:
             active = db.execute(
                 """UPDATE channels SET state='active',expires_at=%s,
                  activated_at=clock_timestamp(),revision=revision+1,wake_at=NULL,
+                 last_verified=clock_timestamp(),last_scan=clock_timestamp(),
                  calls=%s,sends=%s,cap=%s,authority_revision=%s WHERE id=%s RETURNING *""",
                 (
                     datetime.fromtimestamp(grant.expires_ms / 1000, UTC),
