@@ -7,10 +7,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from nacl.secret import Aead
-from psycopg import sql
 
 from rj_studio_ai.livia_pg import agenda, agenda_chat, cluster, crm, driver, memory, tasks, turn
 
+from . import privileges
 from .archive_data import durable
 from .policy import seed
 from .storage import CONTROL, Storage, directory, event, revisions, stamp
@@ -123,41 +123,7 @@ def prepare(store, key, email=None, *, initial=False, restore=None, quarantine=N
             restore(db)
 
     def restrict(db, role):
-        # In the same transaction as the GRANTs, on every migration.
-        db.execute(sql.SQL("REVOKE INSERT, UPDATE, DELETE ON tribel_schema FROM {}").format(role))
-        audit = sql.Identifier("admin_events" if kind == CONTROL else "company_events")
-        db.execute(sql.SQL("REVOKE UPDATE, DELETE ON {} FROM {}").format(audit, role))
-        if kind == CONTROL:
-            # Historical import proofs can only be written by the cold operator.
-            db.execute(
-                sql.SQL(
-                    "REVOKE INSERT, UPDATE, DELETE ON origin_imports, transition_events FROM {}"
-                ).format(role)
-            )
-            db.execute(
-                sql.SQL(
-                    "REVOKE UPDATE, DELETE ON platform_receipts, reconciliations, "
-                    "commercial_history, model_reservations, model_results, model_adjustments, "
-                    "channel_audit "
-                    "FROM {}"
-                ).format(role)
-            )
-            db.execute(sql.SQL("REVOKE INSERT, UPDATE, DELETE ON model_costs FROM {}").format(role))
-        else:
-            db.execute(
-                sql.SQL(
-                    "REVOKE INSERT, UPDATE, DELETE ON inherited_calendar, "
-                    "inherited_revocations, inherited_receipts, origin_proof FROM {}"
-                ).format(role)
-            )
-            db.execute(
-                sql.SQL(
-                    "REVOKE UPDATE, DELETE ON case_proposals, case_decisions, "
-                    "operation_receipts, whatsapp_events, whatsapp_receipts, "
-                    "whatsapp_aliases, whatsapp_resolutions, whatsapp_accounts, "
-                    "whatsapp_checks FROM {}"
-                ).format(role)
-            )
+        privileges.restrict(db, role, kind)
 
     cluster.provision_db(
         folder,

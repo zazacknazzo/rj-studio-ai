@@ -236,11 +236,17 @@ do provedor. Veja o [critério de retorno](../decisions/0069-retorno-a-frio.md).
    `return-retire --decision AUTORIZACAO --out RECIBO`. Se falhar a retirada,
    repetir a mesma decisão com saída nova. Preservar o volume e o recibo.
 5. No receptor, `return-admit --receipt RECIBO --escrow CHAVE --target DESTINO
-   --socket PASTA --port PORTA`. Repetir com os mesmos parâmetros se a operação
-   parar antes de sair da quarentena. A barreira final continua ativa. Preservar
-   o agrupamento PostgreSQL e o diretório de estado deste receptor como par.
+   --socket PASTA --port PORTA`. Repetir com os mesmos parâmetros em caso
+   de perda do resultado antes da liberação. A barreira final continua ativa.
+   Preservar o agrupamento PostgreSQL e o diretório de estado como par.
 6. Conferir os processos parados e a ausência de escrita na origem. Após
-   autorização de abertura, usar `--root DESTINO thaw` apenas no receptor,
-   sem executor. Conferir o acesso com nova sessão. Renovar cópia e prova de
-   recuperação, conferir efeitos e verificar cada canal antes de pedir outra
-   ativação. Nenhum comando deste procedimento troca o roteamento público.
+   autorização de abertura, usar `return-thaw --receipt RECIBO --escrow CHAVE
+   --target DESTINO --socket PASTA --port PORTA` no mesmo agrupamento isolado.
+   O comando comum de abertura recusa um retorno em andamento. Se interromper
+   entre os marcadores, repetir `return-thaw` com o mesmo recibo. Após concluir,
+   conferir a marca `returned.json` e manter os serviços parados.
+7. Conectar somente esse agrupamento à rede privada do novo servidor, conferir
+   o par de volumes e abrir o painel sem executor. Confirmar o acesso com nova
+   sessão. Renovar cópia e prova de recuperação, conferir efeitos e verificar
+   cada canal antes de pedir outra ativação. Nenhum comando deste procedimento
+   troca o roteamento público.

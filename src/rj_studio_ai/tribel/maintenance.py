@@ -12,7 +12,7 @@ from psycopg.rows import dict_row
 
 from rj_studio_ai.livia_pg import cluster, driver
 
-from . import archive, archive_data, observe, provision
+from . import archive, archive_data, observe, privileges, provision
 from .archive_data import check
 from .storage import CONTROL, directory, identity_guard, private, stamp
 
@@ -70,6 +70,7 @@ def inspect(store, key, *, source=None, advanced=None):
                 FROM pg_roles WHERE rolname=current_user""").fetchone()
                 == (True,)
             )
+            privileges.verify(cur, kind)
             rows = cur.execute("""SELECT version,digest,installation,tenant
                        FROM tribel_schema ORDER BY version""").fetchall()
             expected = [(n, d, store.instance, key) for n, d in stamp(kind)]
@@ -151,6 +152,9 @@ def inventory(store, *, source=None, advanced=None, target=None):
              ON p.id=t.creator ORDER BY t.id""").fetchall()
         keys = {r["id"] for r in members}
         check(keys == {p.name for p in (store.root / "companies").iterdir()})
+        names = {cluster.credentials(*store.location(part))[0] for part in [CONTROL, *keys]}
+        check(len(names) == len(keys) + 1)
+        privileges.databases(db, names)
         if not source:
             check(
                 not db.execute("""SELECT 1 FROM transition_events WHERE state='reverted'

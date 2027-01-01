@@ -29,6 +29,7 @@ OWNER = {
     "cut-apply",
     "return-prepare",
     "return-admit",
+    "return-thaw",
 }
 
 
@@ -125,16 +126,17 @@ def parser():
         ("restore", "Recuperar sem acesso ao cofre nem à rede"),
         ("return-prepare", "Reconstruir a edição anterior sem acesso à rede"),
         ("return-admit", "Validar a substituição em recinto isolado e manter a barreira"),
+        ("return-thaw", "Rever o receptor e liberar a barreira pelo mesmo socket sem rede"),
     ):
         sub = subs.add_parser(op, help=label)
         if op == "return-prepare":
             sub.add_argument("--ticket", type=Path, required=True)
-        elif op == "return-admit":
+        elif op in ("return-admit", "return-thaw"):
             sub.add_argument("--receipt", type=Path, required=True)
         else:
             sub.add_argument("--choice", type=Path, required=True)
         sub.add_argument("--escrow", type=Path, required=True)
-        if op != "return-admit":
+        if op not in ("return-admit", "return-thaw"):
             sub.add_argument("--exchange", type=Path, required=True)
         if op == "fetch":
             vault_options(sub, staging=False)
@@ -201,7 +203,7 @@ def execute(args):
     role_check(task)
     if task == "schema":
         return {"schema": archive.schema_id()}
-    if task in ("fetch", "restore", "return-prepare", "return-admit"):
+    if task in ("fetch", "restore", "return-prepare", "return-admit", "return-thaw"):
         for field in ("target", "exchange", "escrow"):
             if hasattr(args, field):
                 archive_data.outside(getattr(args, field), args.root)
@@ -211,10 +213,9 @@ def execute(args):
         return reversal.prepare(
             args.ticket, args.escrow, args.exchange, args.target, socket=args.socket, port=args.port
         )
-    if task == "return-admit":
-        return reversal.admit(
-            args.escrow, args.target, args.receipt, socket=args.socket, port=args.port
-        )
+    if task in ("return-admit", "return-thaw"):
+        operation = reversal.admit if task == "return-admit" else reversal.release
+        return operation(args.escrow, args.target, args.receipt, socket=args.socket, port=args.port)
     if task == "probe":
         return runtime.probe(args.sockets, args.role)
     if task == "init":

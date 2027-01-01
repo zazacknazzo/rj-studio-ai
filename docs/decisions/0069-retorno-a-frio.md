@@ -57,3 +57,14 @@ desastre e reconciliação.
 O [ensaio de retorno](../../checks/livia/restore_company_v7.py) usa bancos
 descartáveis distintos e Restic local. O atributo de cofre externo é simulado
 apenas naquele teste. A prova não certifica acesso a um cofre real.
+
+## Conferir o receptor até a liberação
+
+Testar os [privilégios efetivos](https://www.postgresql.org/docs/17/functions-info.html)
+entre papéis e bancos e dentro dos esquemas de cada empresa. Conferir
+permissões de tabela e de coluna, sequências e provas imutáveis. Usar a mesma
+política de [privilégios](https://www.postgresql.org/docs/17/ddl-priv.html)
+na criação e na revisão da base. Refazer as verificações na admissão, em sua
+repetição e na autorização de abertura pelo socket local. A troca da última
+marca é exclusiva e ainda sob a trava de manutenção. Se houver interrupção
+antes disso, a marca de retorno pendente impede uso do serviço.

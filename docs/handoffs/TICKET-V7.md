@@ -850,3 +850,24 @@ trecho pelo socket em processo novo, a retomada após perda da confirmação,
 contenção entre rotinas periódicas e a supervisão pelo comando instalado.
 Próximo comando `python -m pytest -q checks/livia/restore_company_v7.py -k rollback`.
 Nenhuma alteração na instalação conectada ou em provedor.
+
+## CP25f · Permissões do receptor até a última abertura
+
+Centralizada a política de privilégios. A conferência recusa acesso a outro
+banco de empresa, permissão sobre coluna ou tabela de histórico, criação de
+objetos e desvio nos perfis. A verificação vale também na barreira comum.
+No retorno, a ordem permanece pendente até uma abertura própria sem TCP.
+A admissão após perda da confirmação reconhece o recibo e confere novamente
+o destino. A barreira comum recusa esta abertura.
+
+O laboratório passou no ensaio de retorno com perda de resposta após remover
+a quarentena, desvio de privilégios antes e depois da habilitação, nova
+interrupção na abertura final e dois processos independentes pela CLI.
+Passaram 57/57 casos do conjunto de serviços com a política centralizada.
+Depois de incluir a conferência também na manutenção comum, passaram 12/12
+de manutenção e novamente o retorno integrado. Sem intervenção na instalação
+conectada, mensagens ou cofre real.
+
+Próximo comando `python -m pytest -q tests/test_tribel_runtime.py`. Fechar a
+contenção de rotinas periódicas apontada na revisão e acrescentar o serviço
+de supervisão e avisos fora do processo principal.

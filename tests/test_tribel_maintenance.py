@@ -354,3 +354,31 @@ def test_failed_permission_publication_can_thaw_the_unmodified_build(web, monkey
         sealed(web.store, monkeypatch)
     assert not web.store.available() and not (web.store.root / "upgrade.json").exists()
     assert cold.thaw(web.store)["companies"] == 1
+
+
+def test_permissions_are_checked_again_on_both_sides_of_the_barrier(web):
+    from psycopg import sql
+
+    from rj_studio_ai.livia_pg import cluster
+
+    a, _ = web.signup()
+    b, _ = web.signup("outra@exemplo.test")
+    store = web.store
+    first, second = [sql.Identifier(cluster.credentials(*store.location(k))[0]) for k in (a, b)]
+    with cluster.owner() as db:
+        db.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(first, second))
+        try:
+            with pytest.raises(ValueError):
+                cold.freeze(store)
+        finally:
+            db.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(first, second))
+    assert store.available() and cold.freeze(store)["frozen"]
+    name, _ = cluster.credentials(*store.location(b))
+    with cluster.owner(name) as db:
+        db.execute(sql.SQL("GRANT UPDATE ON whatsapp_accounts TO {}").format(second))
+    with pytest.raises(ValueError):
+        cold.thaw(store)
+    assert not store.available()
+    with cluster.owner(name) as db:
+        db.execute(sql.SQL("REVOKE UPDATE ON whatsapp_accounts FROM {}").format(second))
+    assert not cold.thaw(store)["frozen"]

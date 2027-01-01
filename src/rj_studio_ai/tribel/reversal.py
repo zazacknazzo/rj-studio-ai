@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 from nacl.signing import SigningKey, VerifyKey
@@ -13,7 +14,16 @@ from pydantic import Field
 from rj_studio_ai.livia_pg import cluster
 from rj_studio_ai.livia_pg.identity import Form
 
-from . import archive, archive_data, handover, maintenance, migration, provision, quarantine
+from . import (
+    archive,
+    archive_data,
+    handover,
+    maintenance,
+    migration,
+    privileges,
+    provision,
+    quarantine,
+)
 from .archive_data import check, durable
 from .storage import CONTROL, Storage, directory, private
 from .transition import Digest
@@ -154,6 +164,7 @@ def cluster_state(owner):
             (sorted(names),),
         ).fetchone()
     )
+    privileges.databases(owner, names)
     return names, all(flags.values())
 
 
@@ -177,6 +188,7 @@ def catalogue(store, owner):
             with db.transaction():
                 db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                 archive_data.settings(db)
+                privileges.verify(db, store.location(part)[1])
                 if part == CONTROL:
                     with db.cursor(row_factory=dict_row) as c:
                         check(
@@ -230,8 +242,9 @@ def prepare(ticket_file, escrow, exchange, target, *, socket, port):
                 return dict(companies=document.companies, quarantined=True)
 
 
-def admit(escrow, target, receipt, *, socket, port):
-    """Require both the workstation signature and the permanent retirement receipt."""
+@contextmanager
+def receiving(escrow, target, receipt, socket, port, *, release=False):
+    """Lock and check the same offline cluster, including on every retry."""
     check(target.is_absolute() and target.resolve() == target)
     directory(target)
     key, instance = archive.custody(escrow)
@@ -242,28 +255,45 @@ def admit(escrow, target, receipt, *, socket, port):
     check(evidence.installation == instance and evidence.source == archive.schema_id())
     check(evidence.operator == private(target / "transition.pub").decode("ascii"))
     check(evidence.model_dump() == archive.verify(key, "rollback", target / "signature.json"))
-    check(
-        private(target / "FREEZE") == b"maintenance\n"
-        and not os.path.lexists(target / "retired.json")
-        and not os.path.lexists(target / "upgrade.json")
-    )
-    store = Storage(target, quarantine_key=key)
+    marker = target / "return.json"
+    barrier = target / "FREEZE"
+    isolated = os.path.lexists(target / "QUARANTINE")
+    if not isolated:
+        check(private(target / "key") == key and os.path.lexists(marker))
+    store = Storage(target, quarantine_key=key if isolated else None)
     with (
         handover.socket_only(socket, port),
         maintenance.lease(store, exclusive=True),
         provision.operator(target),
         cluster.owner() as owner,
     ):
+        check(
+            all(
+                not os.path.lexists(target / f)
+                for f in ("retired.json", "upgrade.json", "returned.json", "DRAIN")
+            )
+        )
+        check(isolated == os.path.lexists(target / "QUARANTINE"))
+        check(not release or not isolated)
+        if os.path.lexists(barrier):
+            check(private(barrier) == b"maintenance\n")
+        else:
+            # A release interrupted between the two markers can finish.
+            check(release and os.path.lexists(marker))
         check(owner.execute("SELECT pg_try_advisory_lock(261725)").fetchone()[0])
         fingerprint, roles, enabled = catalogue(store, owner)
         check(fingerprint == evidence.receiver and len(roles) == evidence.companies + 1)
-        marker = target / "return.json"
-        if os.path.lexists(marker):
-            check(archive.verify(key, "retirement", marker) == signed)
-        else:
-            check(not enabled)
+        if not os.path.lexists(marker):
+            check(isolated and not enabled and not release)
             durable(marker, private(receipt))
-            check(archive.verify(key, "retirement", marker) == signed)
+        check(archive.verify(key, "retirement", marker) == signed)
+        check(isolated or enabled)
+        yield store, owner, roles, enabled, key
+
+
+def admit(escrow, target, receipt, *, socket, port):
+    """Install only after retirement. A lost final reply is safe to repeat before release."""
+    with receiving(escrow, target, receipt, socket, port) as (store, owner, roles, enabled, key):
         # If interrupted after COMMIT the same verified decision may complete.
         if not enabled:
             with owner.transaction():
@@ -280,6 +310,31 @@ def admit(escrow, target, receipt, *, socket, port):
         else:
             durable(secret, key)
         check(private(target / "FREEZE") == b"maintenance\n")
-        (target / "QUARANTINE").unlink()
+        quarantine_file = target / "QUARANTINE"
+        if os.path.lexists(quarantine_file):
+            quarantine_file.unlink()
         maintenance.sync(target)
-        return dict(frozen=True, companies=evidence.companies, traffic=False)
+        return dict(frozen=True, companies=len(roles) - 1, traffic=False)
+
+
+def release(escrow, target, receipt, *, socket, port):
+    """Confirm the receipt, permission set, content and login as a fresh process."""
+    with receiving(escrow, target, receipt, socket, port, release=True) as (
+        store,
+        _,
+        roles,
+        enabled,
+        _,
+    ):
+        check(enabled and not store.available())
+        members = maintenance.inventory(store)
+        check(len(members) + 1 == len(roles))
+        barrier = target / "FREEZE"
+        if os.path.lexists(barrier):
+            barrier.unlink()
+        maintenance.sync(target)
+        check(not store.available())
+        archive_data.publish(target / "return.json", target / "returned.json")
+        maintenance.sync(target)
+        check(store.available())
+        return dict(frozen=False, companies=len(members), traffic=False)

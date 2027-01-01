@@ -799,6 +799,37 @@ def test_rollback_requires_the_exact_cold_copy_a_single_destination_and_a_retire
     with cluster.owner(company_name) as db:
         db.execute("DROP TABLE changed_after_review")
 
+    from psycopg import sql
+
+    def change_access(grant, privilege, role=company_name):
+        with cluster.owner(company_name) as db:
+            action, to = ("GRANT", "TO") if grant else ("REVOKE", "FROM")
+            db.execute(
+                sql.SQL("{} {} {} {}").format(
+                    sql.SQL(action), privilege, sql.SQL(to), sql.Identifier(role)
+                )
+            )
+
+    foreign, _ = cluster.credentials(
+        *Storage(target, quarantine_key=private(s.escrow)).location(s.b)
+    )
+    update = sql.SQL("UPDATE ON company_events")
+    for privilege, role in [
+        (sql.SQL("CONNECT ON DATABASE {}").format(sql.Identifier(company_name)), foreign),
+        (update, company_name),
+        (sql.SQL("UPDATE (event) ON company_events"), company_name),
+        (sql.SQL("CREATE ON SCHEMA public"), company_name),
+    ]:
+        change_access(True, privilege, role)
+        with pytest.raises(ValueError):
+            invoke(*admit, receipt)
+        assert not (target / "return.json").exists()
+        with cluster.owner() as db:
+            assert not db.execute(
+                """SELECT 1 FROM pg_roles WHERE left(rolname,3)='lv_' AND rolcanlogin"""
+            ).fetchone()
+        change_access(False, privilege, role)
+
     def failed(path, value):
         if path.name == "key":
             raise InterruptedError
@@ -811,10 +842,69 @@ def test_rollback_requires_the_exact_cold_copy_a_single_destination_and_a_retire
     assert not (target / "key").exists() and (target / "QUARANTINE").exists()
     with cluster.owner() as db:
         assert reversal.cluster_state(db)[1]
-    assert invoke(*admit, receipt) == dict(frozen=True, companies=2, traffic=False)
+    # Access can also drift during an interrupted activation.
+    change_access(True, update)
+    with pytest.raises(ValueError):
+        invoke(*admit, receipt)
+    assert not (target / "key").exists()
+    change_access(False, update)
+
+    def lost(_):
+        raise InterruptedError
+
+    with monkeypatch.context() as p:
+        p.setattr(maintenance, "sync", lost)
+        with pytest.raises(InterruptedError):
+            invoke(*admit, receipt)
     receiver = Storage(target)
+    assert not receiver.available() and not (target / "QUARANTINE").exists()
+    with pytest.raises(ValueError):
+        maintenance.thaw(receiver)
+
+    # Fresh CLI processes, no in-memory cluster.LOCAL or configured TCP listener.
+    import json
+    import sys
+
+    app = base / "independent"
+    pkg = Path(cluster.__file__).resolve().parents[1]
+    shutil.copytree(pkg, app / "src" / pkg.name, ignore=shutil.ignore_patterns("__pycache__"))
+    (app / ".local").mkdir(mode=0o700)
+    shutil.copy2(third / "pg-owner", app / ".local" / "pg-owner")
+
+    def isolated_cli(*args):
+        result = subprocess.run(
+            [sys.executable, "-m", "rj_studio_ai.tribel", *map(str, args)],
+            env={
+                "PATH": os.environ["PATH"],
+                "PYTHONPATH": str(app / "src"),
+                "HOME": str(base),
+                "LIVIA_COMPOSE": "0",
+                "TRIBEL_PACKAGED": "1",
+                "PYTHONDONTWRITEBYTECODE": "1",
+            },
+            cwd=app,
+            capture_output=True,
+            timeout=30,
+        )
+        assert result.returncode == 0, (result.returncode, result.stderr[-180:])
+        return json.loads(result.stdout)
+
+    assert isolated_cli(*admit, receipt) == dict(frozen=True, companies=2, traffic=False)
     assert not receiver.available()
-    assert maintenance.thaw(receiver)["companies"] == 2 and receiver.available()
+    open_args = ("return-thaw", *recovery, "--receipt", receipt)
+    change_access(True, update)
+    with pytest.raises(ValueError):
+        invoke(*open_args)
+    change_access(False, update)
+    with monkeypatch.context() as p:
+        p.setattr(maintenance, "sync", lost)
+        with pytest.raises(InterruptedError):
+            invoke(*open_args)
+    assert not (target / "FREEZE").exists() and not receiver.available()
+    assert isolated_cli(*open_args) == dict(frozen=False, companies=2, traffic=False)
+    assert receiver.available()
+    with pytest.raises(ValueError):
+        invoke(*admit, receipt)
     with pytest.raises(FileNotFoundError):
         reversal.selection(receiver)
     with receiver.control() as db:
