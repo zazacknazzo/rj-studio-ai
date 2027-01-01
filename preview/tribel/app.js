@@ -97,6 +97,18 @@ async function render() {
     if (!live()) return;
     rights = access(data);
     reveal();
+    if (
+      data.guide &&
+      ((scope === "company" && ["", "#inicio", "#primeiro-acesso"].includes(location.hash)) ||
+        (scope === "identity" && !data.companies.length))
+    ) {
+      const { guide } = await import("./guide.js");
+      if (!live()) return;
+      const cleanup = await guide(scope === "company", live);
+      if (live()) leave = cleanup || leave;
+      else cleanup?.();
+      return;
+    }
     if (scope === "identity") return await accounts(data);
     const cleanup = await workplace(data, live);
     if (live()) leave = cleanup || leave;

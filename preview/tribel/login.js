@@ -146,6 +146,24 @@ export async function login() {
           }
           <div role="alert" class="error"></div>
           ${options.email ? `<button class="primary" type="submit"><span>Receber código</span>${icon("arrow")}</button>` : ""}`;
+    if (options.lab) {
+      form.querySelector(".entry-heading p").textContent =
+        "Homologação com IA · Use dados fictícios.";
+      form.insertAdjacentHTML(
+        "beforeend",
+        '<button type="button" class="primary" data-lab>Criar conta de teste</button>',
+      );
+      form.querySelector("[data-lab]").onclick = async () => {
+        form.inert = true;
+        try {
+          move(await request("lab/new", {}));
+        } catch (err) {
+          errorBox(form, err);
+        } finally {
+          form.inert = false;
+        }
+      };
+    }
     if (options.google) remove = google(form);
     if (options.email)
       submit(form, async (data) => {

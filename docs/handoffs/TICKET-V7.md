@@ -2074,3 +2074,40 @@ produção ou cadastro neste checkpoint. A conversa permanente permanece
 fora do escopo. Conferidos numeração única e `git diff --cached --check`.
 Próximo comando para consultar o registro
 `git show HEAD:docs/funcionalidades-futuras/README.md`.
+
+## CP58 · Primeiro acesso conversacional em homologação isolada
+
+Branch exclusiva codex/tribel-fundacao sobre 7cea94f. Implementada a
+transição da identidade verificada para o guia de beleza, conferência,
+cadastro sandbox, gravação de equipe e catálogo, ensaio e Início.
+Ativação só por injeção explícita em create_app. O processo padrão segue
+sem o guia. Não houve publicação no RJ, alteração do canal nem envio a clientes.
+
+O laboratório usa PostgreSQL próprio e uma pasta privada separada por
+instalação para os rascunhos SQLite. O identificador vem da sessão.
+A aprovação remove o rascunho. A aplicação confere titular, empresa,
+estado e recibo. O adaptador estruturado recebe um transporte de bytes
+autorizado pelo operador. Nenhuma chave vai para a interface. O executor
+privado restringe o ensaio a dados fictícios e reserva uma chamada antes
+de cada envio, inclusive falhas. O orçamento é separado do atendimento.
+O botão de laboratório depende de um executor exclusivo de loopback,
+que cria outra identidade sintética e verifica um código na memória.
+As rotas públicas usuais não oferecem esse atalho.
+
+Verificação em Chromium e WebKit com o modelo real e dados sintéticos,
+incluindo alteração de preço, intervalo, recarga, revisão e Início.
+A resposta inválida no primeiro teste de correção preservou a revisão.
+O adaptador passou a exigir esquema estrito. Corrigida referência antiga
+na animação. O teste de reentrada passou a usar a saída do espaço para
+respeitar o intervalo de envio de códigos. Regressões focadas do login,
+superfície e ensaio passaram, além do teste do navegador por e-mail local.
+A simulação posterior à conversa é o ensaio transacional da V7, sem
+reserva persistente ou aprovação automática. Não certifica linguagem ao vivo
+no canal. Google real não foi conectado ao laboratório.
+
+Pendências antes de produção incluem retenção e limpeza dos rascunhos
+abandonados, recuperação entre a criação da empresa e a vinculação do
+rascunho em caso de queda, escala individual, custos e avaliação humana.
+Não reutilizar a ponte privada ou o botão de laboratório em produção.
+Próximo comando em cluster descartável com caixa sintética
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py`.

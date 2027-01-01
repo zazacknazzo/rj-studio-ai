@@ -20,7 +20,9 @@ browser_only = pytest.mark.skipif(
 
 
 @contextmanager
-def browser(store, engine="chromium", width=1366, *, web=None, height=None, worker=True):
+def browser(
+    store, engine="chromium", width=1366, *, web=None, height=None, worker=True, onboarding=None
+):
     pw = pytest.importorskip("playwright.sync_api")
     web = web or Web(store)
     with socket.socket() as handle, pw.sync_playwright() as api:
@@ -29,7 +31,12 @@ def browser(store, engine="chromium", width=1366, *, web=None, height=None, work
         origin = f"http://{host}:{port}"
         settings = web.settings.model_copy(update={"origin": origin})
         app = create_app(
-            store, settings, deliver=web.codes.__setitem__, keys=web.keys, provider=web.provider
+            store,
+            settings,
+            deliver=web.codes.__setitem__,
+            keys=web.keys,
+            provider=web.provider,
+            onboarding=onboarding,
         )
         config = uvicorn.Config(
             app,

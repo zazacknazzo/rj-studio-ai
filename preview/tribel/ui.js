@@ -233,7 +233,7 @@ export async function request(path, body, poll) {
     cache: "no-store",
     redirect: "error",
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(path === "guide" ? 42000 : 20000),
   });
   const rawClock = schedule ? response.headers.get("X-Tribel-Minute") : null;
   if (rawClock !== null && (!/^\d{1,4}$/.test(rawClock) || Number(rawClock) >= 1440))

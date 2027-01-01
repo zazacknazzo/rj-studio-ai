@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from rj_studio_ai.livia_pg.google_login import Credential
 from rj_studio_ai.livia_pg.identity import Mail
 
-from . import cases, channels, inbox, observe, platform, simulation, surface, team, workspace
+from . import cases, channels, guide, inbox, observe, platform, simulation, surface, team, workspace
 from .auth import Login
 from .contracts import Access, PlatformKey, Select, Signup, Verify, deny
 from .directory import Directory
@@ -127,7 +127,7 @@ class BrowserPolicy:
             raise RuntimeError("Interrupção após os cabeçalhos.") from None
 
 
-def create_app(store, settings, *, deliver=None, keys=None, provider=None):
+def create_app(store, settings, *, deliver=None, keys=None, provider=None, onboarding=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
     app.add_middleware(BrowserPolicy, origin=settings.origin)
     login = Login(store, settings, deliver=deliver, keys=keys)
@@ -157,7 +157,12 @@ def create_app(store, settings, *, deliver=None, keys=None, provider=None):
 
     @app.get("/api/login")
     def options():
-        return {"google": bool(settings.google_client_id), "email": bool(login.deliver)}
+        result = {"google": bool(settings.google_client_id), "email": bool(login.deliver)}
+        if getattr(app.state, "local_guide_lab", False) and settings.origin.startswith(
+            "http://127.0.0.1:"
+        ):
+            result.update(lab=True, email=False)
+        return result
 
     @app.post("/api/login/email")
     def email(req: Request, form: Mail):
@@ -186,7 +191,10 @@ def create_app(store, settings, *, deliver=None, keys=None, provider=None):
 
     @app.get("/api/account")
     def account(req: Request):
-        return directory.home(token(req), req.cookies.get(DEVICE))
+        info = directory.home(token(req), req.cookies.get(DEVICE))
+        if onboarding and guide.eligible(info):
+            info["guide"] = True
+        return info
 
     @app.post("/api/account/signup")
     def signup(req: Request, form: Signup):
@@ -233,12 +241,16 @@ def create_app(store, settings, *, deliver=None, keys=None, provider=None):
                 vertical=member.vertical,
                 segment=member.vertical_name,
             )
+            if onboarding and onboarding.active(member):
+                result["guide"] = True
             if member.preview:
                 result.update(preview=True)
             if member.role != "agenda":
                 result.update(plan=member.plan_name, state=member.state)
             return result
 
+    if onboarding:
+        guide.install(app, directory, token, onboarding)
     surface.install(app)
     workspace.install(app, directory, token)
     cases.install(app, directory, token)
