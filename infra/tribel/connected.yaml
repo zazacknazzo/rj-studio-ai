@@ -1,0 +1,27 @@
+# Separate, explicit internet profile for a new, approved installation only.
+services:
+  edge:
+    ports: !override ["80:8080","443:8443"]
+    volumes:
+      - type: bind
+        source: ./internet.caddy
+        target: /etc/caddy/issuer.caddy
+        read_only: true
+        bind: {create_host_path: false}
+  web:
+    networks: [outgoing]
+  control:
+    networks: [outgoing]
+  worker:
+    networks: [outgoing]
+  alerts:
+    networks: [mailout]
+    restart: unless-stopped
+  backup:
+    networks: [outgoing]
+    restart: unless-stopped
+  capture:
+    networks: [outgoing]
+networks:
+  outgoing: {}
+  mailout: {}

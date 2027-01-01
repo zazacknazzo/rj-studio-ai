@@ -1,0 +1,4 @@
+# Use Caddy's normal HTTPS issuer only after domain and publication approval.
+tls {
+    protocols tls1.2 tls1.3
+}

@@ -975,3 +975,17 @@ parecer. Sem ativação de serviços no piloto.
   HEAD "$RUNNER_TEMP/tribel"` e ensaiar operação e recuperação pelas imagens.
   Guardar a edição anterior para testar mudança de estrutura entre pacotes.
   Não há autorização para alterar o piloto ou iniciar o cofre externo.
+
+## CP27a · Candidato de instalação Linux
+
+- Instalar um conjunto independente do piloto com origem Git por seleção
+  explícita, 52 distribuições Linux identificadas e Restic 0.20.0. Procedimento
+  em [0071](../decisions/0071-pacote-linux-v7.md).
+- Composição privada e conectada validadas no Compose 5.7.1 sem executar
+  contêineres no Mac. Conferidos o identificador da estrutura, 39 recursos e
+  cinco páginas na seleção de fontes. O primeiro filtro de caminhos recusava
+  o próprio Dockerfile por não ter extensão. Corrigido com nome explícito.
+- Próximo comando `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.
+  O ensaio constrói o pacote a partir do commit e roda só com dados fictícios.
+  A imagem da Tribel e os volumes são temporários. Aceite Linux pendente.
+  Manter o RJ fora do ensaio. Não liberar o executor, os avisos nem o cofre.

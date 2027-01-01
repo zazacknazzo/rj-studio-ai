@@ -1,0 +1,60 @@
+# 0071 · Instalação da plataforma no Linux
+
+## Escopo
+
+Preparar uma instalação V7 nova. Preservar o instalador da Agenda piloto,
+os serviços atuais e seus dados. A escolha de um único host simplifica a
+primeira operação e mantém as travas locais. Uma queda da máquina inteira
+exige a custódia externa e o procedimento de recuperação. Não há tolerância
+automática a perda do host. Usar Linux x86-64 com sistema de arquivos local.
+
+## Origem e separação
+
+- Montar a imagem exclusivamente com um objeto Git, sem contexto da pasta
+  de trabalho. Autorizar fontes Python e SQL, recursos públicos da interface
+  e dois arquivos de construção. Excluir perfis de exemplo, bases de
+  conhecimento locais, vídeos, exportações e configuração da instalação real.
+- Fixar por resumo as imagens do Python, PostgreSQL com pgvector e Caddy.
+  Exigir o SHA-256 de uma distribuição binária para cada dependência Linux
+  de CPython 3.12. Verificar dependências após instalar sem rede a partir das
+  distribuições aprovadas. A distribuição de [Restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0)
+  usa [verificação de conteúdo durante a construção](https://docs.docker.com/reference/dockerfile/#add---checksum).
+  Rever a lista e os avisos de segurança em cada atualização. A fixação
+  por hash não demonstra ausência de defeitos.
+- Gerar arquivo de imagem, identificador, revisão, estrutura e manifesto.
+  A origem do resumo do manifesto precisa ser independente da transferência.
+  Não executar nem o verificador antes de conferir o pacote com ferramentas
+  de confiança. A imagem do banco e a da borda continuam referenciadas
+  por resumo. Preservar também essas imagens para recuperar sem internet.
+- A [definição de serviços](https://docs.docker.com/reference/compose-file/services/)
+  distingue processos que leem a instalação, preparam empresas, gravam
+  apenas os sinais e enviam avisos. Processos com a chave da plataforma
+  pertencem à mesma fronteira de confiança. Um provedor de identidade,
+  um banco por empresa e uma política da aplicação não protegem contra
+  comprometimento do servidor inteiro. Usar outro projeto, outras chaves
+  e outro servidor para ambientes de confiança distintos.
+- O proxy é o único serviço que publica portas. Validar Host e SNI e
+  substituir o endereço real no [proxy para sockets privados](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
+  Desabilitar a interface administrativa e reduzir registros que poderiam
+  revelar URLs. A [configuração TLS](https://caddyserver.com/docs/caddyfile/options)
+  interna e as portas de loopback permitem o ensaio sem domínio real. A
+  verificação externa da disponibilidade continua necessária.
+- Os [perfis de execução](https://docs.docker.com/compose/how-tos/profiles/)
+  isolam a partida de processos adicionais. Perfis facilitam a operação.
+  A autorização dos efeitos continua nos comandos, nas decisões assinadas,
+  nas permissões e na conferência de consumo. O operador do Docker e o
+  administrador do host são privilegiados. Nunca expor o daemon ao serviço.
+- O agrupamento do receptor usa somente socket local, em execução distinta
+  sem rede. Não recebe volumes da origem, chaves de canais ou credencial do
+  cofre. A transferência privada precisa de volume cifrado. A restauração
+  comum permanece em quarentena.
+
+## Aceite
+
+Usar o [ensaio descartável](../../checks/livia/tribel-linux.sh) para validar
+a transferência da imagem, os limites de acesso, a terminação TLS privada,
+o cadastro com caixa em memória, a preparação real das bases, a barreira,
+a retomada e a recuperação local. O ensaio conserva apenas resultados
+agregados. A configuração de internet é examinada sem ligar processos
+externos. Não equivale a aceite de DNS, certificado público, e-mail real,
+Google, cobrança, chamadas de IA ou WhatsApp.

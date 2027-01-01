@@ -1,0 +1,191 @@
+# Private by default. Storage must already exist. No implicit credential directories.
+x-ro: &ro
+  type: bind
+  read_only: true
+  bind: {create_host_path: false}
+x-rw: &rw
+  type: bind
+  bind: {create_host_path: false}
+x-home: &home {<<: *ro, source: "${STATE:?}/home", target: /var/lib/tribel}
+x-edit: &edit {<<: *rw, source: "${STATE:?}/home", target: /var/lib/tribel}
+x-owner: &owner {<<: *ro, source: "${STATE:?}/pg-owner", target: /app/.local/pg-owner}
+x-out: &out {<<: *rw, source: "${STATE:?}/transfer", target: /transfer}
+x-web: &web {<<: *ro, source: "${STATE:?}/web", target: /run/edge/web}
+x-hooks: &hooks {<<: *ro, source: "${STATE:?}/hooks", target: /run/edge/hooks}
+x-vault: &vault {<<: *ro, source: "${STATE:?}/vault.json", target: /run/tribel/vault.json}
+x-password: &password {<<: *ro, source: "${STATE:?}/vault-pass", target: /run/tribel/vault-pass}
+x-stage: &stage {<<: *rw, source: "${STATE:?}/spool", target: /var/lib/spool}
+x-remote: &remote {<<: *ro, source: "${STATE:?}/authority.json", target: /run/tribel/authority.json}
+x-logs: &logs
+  driver: local
+  options: {max-size: "5m", max-file: "3"}
+x-locked: &locked
+  user: "10001:10001"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:nosuid,noexec,nodev,size=64m,mode=1777"]
+  pids_limit: 160
+  logging: *logs
+  stop_grace_period: 75s
+x-app: &app
+  <<: *locked
+  image: tribel:${REVISION:?}
+  pull_policy: never
+  networks: [data]
+  depends_on:
+    postgres: {condition: service_healthy}
+x-socket: &socket
+  interval: 30s
+  start_period: 15s
+  timeout: 12s
+  retries: 3
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.2-pg17-bookworm@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966
+    user: "999:999"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [data]
+    restart: unless-stopped
+    shm_size: 256mb
+    pids_limit: 220
+    stop_grace_period: 90s
+    logging: *logs
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg-owner
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256 --locale=C --encoding=UTF8"
+    command: ["postgres", "-c", "log_min_messages=fatal", "-c", "log_min_error_statement=panic",
+              "-c", "log_statement=none", "-c", "log_parameter_max_length_on_error=0"]
+    volumes:
+      - {<<: *rw, source: "${STATE:?}/db", target: /var/lib/postgresql/data}
+      - {<<: *ro, source: "${STATE:?}/pg-owner-db", target: /run/secrets/pg-owner}
+    healthcheck:
+      test: ["CMD","pg_isready","-U","postgres","-h","127.0.0.1"]
+      interval: 4s
+      timeout: 3s
+      retries: 25
+
+  # Only these two services and the explicit transfer ceremony see pg-owner.
+  setup:
+    <<: *app
+    profiles: [maintenance]
+    command: ["--help"]
+    volumes: [*edit, *owner]
+  prepare:
+    <<: *app
+    restart: unless-stopped
+    command: ["prepare"]
+    volumes: [*edit, *owner]
+  migrate:
+    <<: *app
+    profiles: [migration]
+    command: ["--help"]
+    volumes:
+      - *edit
+      - *owner
+      - *out
+      - {<<: *rw, source: "${STATE:?}/origin", target: /origin}
+      - {<<: *ro, source: "${STATE:?}/linked.json", target: /run/tribel/linked.json}
+  operate:
+    <<: *app
+    profiles: [maintenance]
+    command: ["--help"]
+    volumes: [*edit, *out]
+  web:
+    <<: *app
+    restart: unless-stopped
+    command: ["web"]
+    volumes:
+      - *home
+      - {<<: *rw, source: "${STATE:?}/web", target: /run/edge}
+      - {<<: *ro, source: "${STATE:?}/web.json", target: /run/tribel/web.json}
+    healthcheck:
+      <<: *socket
+      test: ["CMD","python","-m","rj_studio_ai.tribel","probe","web"]
+  hooks:
+    <<: *app
+    restart: unless-stopped
+    command: ["hooks"]
+    volumes:
+      - *home
+      - {<<: *rw, source: "${STATE:?}/hooks", target: /run/edge}
+      - {<<: *ro, source: "${STATE:?}/hooks.json", target: /run/tribel/hooks.json}
+    healthcheck:
+      <<: *socket
+      test: ["CMD","python","-m","rj_studio_ai.tribel","probe","hooks"]
+  edge:
+    <<: *locked
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    networks: [front]
+    depends_on: &ready
+      web: {condition: service_healthy}
+      hooks: {condition: service_healthy}
+    environment:
+      TRIBEL_SITE: ${TRIBEL_SITE:?}
+      TRIBEL_HOOK: ${TRIBEL_HOOK:?}
+    ports:
+      - "127.0.0.1:${LOCAL_HTTP:-18080}:8080"
+      - "127.0.0.1:${LOCAL_HTTPS:-18443}:8443"
+    volumes:
+      - *web
+      - *hooks
+      - {<<: *ro, source: ./Caddyfile, target: /etc/caddy/Caddyfile}
+      - {<<: *ro, source: ./private.caddy, target: /etc/caddy/issuer.caddy}
+      - {<<: *rw, source: "${STATE:?}/certificates", target: /data}
+      - {<<: *rw, source: "${STATE:?}/caddy", target: /config}
+  observe:
+    <<: *app
+    restart: unless-stopped
+    command: ["observe"]
+    depends_on: *ready
+    volumes:
+      - *home
+      - *web
+      - *hooks
+      - {<<: *rw, source: "${STATE:?}/signals", target: /var/lib/observations}
+      - {<<: *ro, source: "${STATE:?}/notice", target: /var/lib/notice}
+  alerts:
+    <<: *locked
+    image: tribel:${REVISION:?}
+    pull_policy: never
+    profiles: [notifications]
+    networks: [mail]
+    command: ["alerts", "--config", "/run/tribel/alerts.json"]
+    volumes:
+      - {<<: *ro, source: "${STATE:?}/signals", target: /var/lib/observations}
+      - {<<: *rw, source: "${STATE:?}/notice", target: /var/lib/notice}
+      - {<<: *ro, source: "${STATE:?}/alerts.json", target: /run/tribel/alerts.json}
+  worker:
+    <<: *app
+    profiles: [messaging]
+    command: ["worker"]
+    stop_grace_period: 180s
+    volumes:
+      - *home
+      - *remote
+      - {<<: *ro, source: "${STATE:?}/model", target: /run/tribel/model}
+  control:
+    <<: *app
+    profiles: [authority]
+    command: ["--help"]
+    volumes: [*home, *out, *remote]
+  backup:
+    <<: *app
+    profiles: [custody]
+    command: ["backup","--interval","300"]
+    stop_grace_period: 10m
+    volumes: [*home, *stage, *vault, *password]
+  capture:
+    <<: *app
+    profiles: [custody]
+    command: ["--help"]
+    stop_grace_period: 10m
+    volumes: [*edit, *out, *stage, *vault, *password]
+
+networks:
+  data: {internal: true}
+  front: {}
+  mail: {internal: true}

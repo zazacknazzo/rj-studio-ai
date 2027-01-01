@@ -30,3 +30,18 @@ jobs:
           path: ${{ runner.temp }}/agenda.tgz
           retention-days: 14
           compression-level: 0
+
+  tribel-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Build Tribel from the tracked revision and fixed Linux wheels
+        run: bash infra/tribel/release HEAD "$RUNNER_TEMP/tribel"
+      - name: Test private startup, TLS, signup, restart and offline Restic recovery
+        env:
+          TRIBEL_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash checks/livia/tribel-linux.sh

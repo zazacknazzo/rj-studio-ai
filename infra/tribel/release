@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Linux amd64. Takes only committed sources and never exports service state.
+set -euo pipefail
+umask 077
+[[ $(uname -sm) == "Linux x86_64" && $(git rev-parse --show-toplevel) == "$PWD" ]]
+rev=$(git rev-parse --verify --end-of-options "${1:?commit}^{commit}")
+out=${2:?absolute directory to create}
+[[ $out == /* && ! -e $out && ! -L $out ]]
+mkdir -m 700 -- "$out"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+git archive "$rev" -- infra/tribel | tar -x --strip-components=2 -C "$tmp"
+python3 "$tmp/context.py" "$rev" "$tmp/source"
+img="tribel:$rev"
+docker build --pull --platform linux/amd64 --build-arg REVISION="$rev" -t "$img" "$tmp/source"
+docker image inspect "$img" --format '{{.Id}}' > "$out/IMAGE"
+docker run --rm --read-only --network none --cap-drop ALL "$img" schema > "$out/SCHEMA.json"
+docker image save "$img" | gzip -1 > "$out/tribel.tar.gz"
+printf '%s\n' "$rev" > "$out/REVISION"
+cd "$out"
+for name in compose.yaml connected.yaml watch.yaml Caddyfile private.caddy internet.caddy manage.py; do
+  install -m 644 "$tmp/$name" "$name"
+done
+sha256sum IMAGE REVISION SCHEMA.json tribel.tar.gz compose.yaml connected.yaml watch.yaml Caddyfile private.caddy internet.caddy manage.py > SHA256SUMS
+sha256sum SHA256SUMS

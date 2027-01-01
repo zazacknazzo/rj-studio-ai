@@ -1,0 +1,53 @@
+{
+    admin off
+    http_port 8080
+    https_port 8443
+    persist_config off
+    skip_install_trust
+    log default {
+        level FATAL
+    }
+    servers {
+        protocols h1 h2
+        strict_sni_host on
+        timeouts {
+            read_header 8s
+            read_body 16s
+            idle 60s
+        }
+    }
+}
+
+(private_app) {
+    import /etc/caddy/issuer.caddy
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        -Server
+    }
+    respond /_internal/* 404
+    request_body {
+        max_size {args[1]}
+    }
+    reverse_proxy unix//run/edge/{args[0]}/{args[0]}.sock {
+        header_up -Forwarded
+        header_up -X-Real-IP
+        header_up -X-Tribel-Challenge
+        header_up X-Tribel-Client {http.request.remote.host}
+        header_down -X-Tribel-Proof
+        transport http {
+            dial_timeout 3s
+            response_header_timeout 30s
+        }
+    }
+}
+
+{$TRIBEL_SITE} {
+    encode zstd gzip
+    import private_app web 512000
+}
+
+{$TRIBEL_HOOK} {
+    import private_app hooks 262144
+}

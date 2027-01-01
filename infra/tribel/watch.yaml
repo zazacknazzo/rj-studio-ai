@@ -1,0 +1,4 @@
+# Apply only when the independent alert sender is configured.
+services:
+  observe:
+    command: ["observe", "--alert-status", "/var/lib/notice"]
