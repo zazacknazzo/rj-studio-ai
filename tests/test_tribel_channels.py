@@ -289,3 +289,50 @@ def test_downgrade_preserves_identity_and_right_to_disconnect(line):
         dict(revision=call("channel", user)["revision"], action="disconnect"),
     )
     assert call("channel", user)["state"] == "empty"
+
+
+def test_paged_inbox_cursor_and_audited_history_are_tenant_bound(line):
+    a, owner = line.setup()
+    b, other = line.setup(2)
+    call = line.web.request
+    for index in range(4):
+        line.emit(a, text="Entrada " + str(index), peer=f"+1555000300{index}")
+    tid = call("inbox", owner)[0]["id"]
+    line.emit(a, text="Resposta", peer="+15550003003", kind="smb.message.created")
+    with line.store.company(a, write=True) as db:
+        db.execute("UPDATE whatsapp_threads SET updated_at=now()")
+        db.execute(
+            """INSERT INTO whatsapp_entries(thread,channel,actor,identity,happened_at,body,state)
+            SELECT t.id,t.channel,'peer','n'||n,now(),'Histórico '||n,'held'
+            FROM whatsapp_threads t CROSS JOIN generate_series(1,110) n WHERE t.id=%s""",
+            (tid,),
+        )
+    first = call("inbox/search", owner, {"limit": 2})
+    assert first["more"] and len(first["items"]) == 2
+    more = call("inbox/search", owner, {"limit": 2, "before": first["more"]})
+    assert not more["more"] and len(more["items"]) == 2
+    assert len({x["id"] for x in first["items"] + more["items"]}) == 4
+    assert not call("inbox/search", other, {"before": first["more"]})["items"]
+    assert not call("inbox/search", owner, {"term": "%"})["items"]
+    assert not call("inbox/search", owner, {"term": "3003", "mode": "auto"})["items"]
+    [item] = call("inbox/search", owner, {"term": "3003", "mode": "human"})["items"]
+    assert item["id"] == tid and item["preview"] == "Histórico 110"
+    page = call("inbox/" + tid, owner)
+    assert len(page["messages"]) == 100 and page["earlier"]
+    assert page["customer"] == item["customer"]
+    history = "inbox/" + tid + "/earlier/" + str(page["earlier"])
+    older = call(history, owner)
+    assert len(older["messages"]) == 12 and not older["earlier"]
+    assert older["messages"][-1]["id"] < page["messages"][0]["id"]
+    pulse = "inbox/" + tid + "/pulse"
+    assert call(pulse, owner) == {"stamp": page["stamp"]}
+    call(pulse, other, status=404)
+    call(history, other, status=404)
+    call("inbox/" + tid + "/earlier/0", owner, status=422)
+    line.emit(a, text="Mais uma", peer="+15550003003")
+    assert call(pulse, owner)["stamp"] != page["stamp"]
+    with line.store.company(a) as db:
+        assert db.execute(
+            "SELECT count(*) FROM company_events WHERE event='inbox.read' AND object_id=%s", (tid,)
+        ).fetchone() == (2,)
+    assert not line.sent

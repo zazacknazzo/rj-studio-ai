@@ -1,0 +1,248 @@
+"""The workspace binds existing salon operations to the selected membership."""
+
+import os
+from uuid import uuid4
+
+import pytest
+
+pytest.importorskip("psycopg")
+from tribel_browser import browser, browser_only
+from tribel_lab import isolated, line_fixture, profile, staff, visit, web_fixture  # noqa: F401
+
+pytestmark = [isolated, browser_only]
+
+
+def salon(web):
+    _, owner = web.signup(name="Espaço Primavera")
+    profile(web, owner)
+    professional = staff(web, owner)
+    email = "atendimento@primavera.test"
+    web.request("team", owner, dict(email=email, role="manager"))
+    return owner, professional, email
+
+
+def enter(b, email):
+    p = b.page
+    p.goto(b.origin)
+    b.enter(email)
+    p.locator(".hero").wait_for()
+    return p
+
+
+def fill(p, values):
+    for key, v in values.items():
+        p.locator(f'#modal [name="{key}"]').fill(v)
+
+
+def save(p):
+    p.locator("#modal [type=submit]").click()
+    p.locator("#modal").wait_for(state="hidden")
+
+
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
+def test_contact_custom_field_pipeline_and_duplicate_check(web, engine, width):
+    owner, _, email = salon(web)
+    with browser(web.store, engine, width, web=web) as b:
+        p = enter(b, email)
+        b.navigate("clientes")
+        p.locator('[data-command="fields"]').click()
+        fill(p, dict(name="Cor preferida", purpose="Referência interna da equipe"))
+        save(p)
+        p.locator('[data-command="new"]').click()
+        fill(p, dict(name="Marina Exemplo", phone="11000000000", preferences="Segundas"))
+        save(p)
+        p.get_by_role("heading", name="Marina Exemplo").wait_for()
+        p.locator('[data-command="edit"]').click()
+        fill(p, dict(note="Observação de uso interno.", summary="Corte e cuidado."))
+        p.locator('#modal input[name^="custom-"]').fill("Castanho")
+        save(p)
+        p.get_by_text("Castanho").wait_for()
+        p.locator('[data-command="lead"]').click()
+        p.locator("#modal [name=service]").select_option("av1")
+        p.locator("#modal [name=stage]").select_option("requested")
+        fill(
+            p,
+            dict(
+                amount="130,40",
+                action="Retornar sobre orçamento",
+                due=web.request("crm", owner)["today"],
+            ),
+        )
+        save(p)
+        p.get_by_text("Retornar sobre orçamento", exact=False).wait_for()
+        b.capture("contact")
+        b.navigate("funil")
+        b.expect(p.locator(".lead-card")).to_contain_text("130,40")
+        p.locator(".searchbar select").select_option("c2")
+        b.capture("opportunities")
+        p.locator(".lead-card [data-edit]").click()
+        p.locator("#modal [name=stage]").select_option("quoted")
+        save(p)
+        p.locator(".lead-card").get_by_text("Orçamento", exact=True).wait_for()
+        b.navigate("clientes")
+        p.locator('[data-command="new"]').click()
+        fill(p, dict(name="Outra Pessoa", phone="(11) 00000-0000"))
+        p.get_by_text("Telefone já cadastrado").wait_for()
+        p.locator("#modal .ag-link").click()
+        p.get_by_role("heading", name="Marina Exemplo").wait_for()
+        state = web.request("crm", owner)
+        assert (
+            len(state["customers"]) == 1 and state["customers"][0]["leads"][0]["stage"] == "quoted"
+        )
+        assert state["customers"][0]["values"] == {state["fields"][0]["id"]: "Castanho"}
+        assert state["fields"][0]["visibility"] == "internal"
+        assert web.request("agenda", owner)["customers"][0]["name"] == "Marina Exemplo"
+
+
+def test_refresh_after_conflict_and_no_cross_company_results(web):
+    owner, person, email = salon(web)
+    web.request("agenda", owner, visit(owner, web, person))
+    _, second = web.signup(email="responsavel@outra.test", name="Outra Empresa")
+    web.request(
+        "contacts",
+        second,
+        dict(op="customer", key=uuid4().hex, name="Outro negócio", phone="11000000000"),
+    )
+    with browser(web.store, web=web) as b:
+        p = enter(b, email)
+        b.navigate("clientes")
+        p.locator(".search-field input").fill("11000000000")
+        p.locator("#customers .item").click()
+        assert "Outro negócio" not in p.locator("main").inner_text()
+        p.locator('[data-command="edit"]').click()
+        row = web.request("crm", owner)["customers"][0]
+        web.request(
+            "crm",
+            owner,
+            dict(
+                op="profile",
+                key=uuid4().hex,
+                id=row["id"],
+                version=row["version"],
+                note="Nova anotação",
+            ),
+        )
+        fill(p, dict(note="Conteúdo obsoleto"))
+        p.locator("#modal [type=submit]").click()
+        p.locator("#modal .error:not(:empty)").wait_for()
+        assert web.request("crm", owner)["customers"][0]["note"] == "Nova anotação"
+        p.reload()
+        p.get_by_text("Nova anotação", exact=True).wait_for()
+        b.expect(p.locator("main a[href^='#agenda/visita/']")).to_be_visible()
+        b.expect(p.locator("a[href^='#agenda/marcar/']")).to_be_visible()
+        p.locator("a[href^='#agenda/marcar/']").click()
+        p.locator(".ag-dialog[open]").wait_for()
+
+
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 375)])
+def test_assign_a_task_and_close_it_without_sending(web, engine, width):
+    from datetime import date, timedelta
+
+    owner, person, email = salon(web)
+    web.request("agenda", owner, visit(owner, web, person))
+    with browser(web.store, engine, width, web=web) as b:
+        p = enter(b, email)
+        b.navigate("pendencias")
+        p.locator('[data-command="create"]').click()
+        p.locator("#picker .item").first.click()
+        fill(p, dict(reason="Confirmar disponibilidade da sala"))
+        p.locator("#modal [name=urgent]").check()
+        save(p)
+        item = p.locator("#queue [data-task]").filter(has_text="Confirmar disponibilidade")
+        item.wait_for()
+        p.locator(".searchbar [name=status]").select_option("urgent")
+        item.click()
+        p.locator('#modal [data-command="assign"]').click()
+        p.locator("#modal [name=owner]").select_option(email)
+        save(p)
+        b.expect(item).to_contain_text(email)
+        p.locator(".searchbar [name=who]").select_option("mine")
+        b.capture("queue")
+        item.click()
+        p.locator('#modal [data-command="later"]').click()
+        today = date.fromisoformat(web.request("tasks", owner)["today"])
+        due = (today + timedelta(days=2)).isoformat()
+        fill(p, dict(due=due))
+        save(p)
+        b.expect(item).not_to_contain_text("Hoje")
+        p.locator(".searchbar [name=status]").select_option("future")
+        item.click()
+        p.locator("#modal summary").click()
+        b.expect(p.locator("#modal")).to_contain_text("Criada")
+        b.capture("queue-record")
+        p.locator('#modal [data-command="done"]').click()
+        save(p)
+        b.expect(item).to_have_count(0)
+        p.locator(".searchbar [name=status]").select_option("done")
+        b.expect(item).to_contain_text("Resolvida")
+        [row] = [x for x in web.request("tasks", owner)["items"] if x["kind"] == "manual"]
+        assert (row["due"], row["owner"], row["status"], len(row["history"])) == (
+            due,
+            email,
+            "done",
+            4,
+        )
+        assert not web.request("inbox", owner)
+
+
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
+@pytest.mark.skipif(os.getenv("LIVIA_WORKER_TEST") != "1", reason="local worker")
+def test_workspace_contact_to_human_review_and_stop(line, engine, width):
+    from tribel_lab import Model, operating
+
+    from rj_studio_ai.tribel.dispatch import Dispatcher
+
+    with operating(line) as (key, user, _, lab, run):
+        mail = "equipe@primavera.test"
+        line.web.request("team", user, dict(email=mail, role="manager"))
+        model = Model()
+        dispatcher = Dispatcher(run, fixture=model.transport)
+        line.emit(key, text="Olá, queria marcar um horário com a equipe.")
+        with browser(line.store, engine, width, web=line.web) as b:
+            p = enter(b, mail)
+            b.navigate("conversas")
+            p.locator("#threads .thread-item").wait_for()
+            p.locator(".search-field input").fill("3001")
+            p.locator("#threads .thread-item").wait_for()
+            b.capture("threads")
+            p.locator("#threads .thread-item").click()
+            p.locator('[data-command="take"]').click()
+            save(p)
+            p.locator('[data-command="reply"]').click()
+            fill(p, dict(body="Esta mensagem ficou desatualizada."))
+            p.locator('#modal [type="checkbox"]').check()
+            line.emit(key, text="Preciso de um corte. <img src=x>")
+            p.locator("#modal [type=submit]").click()
+            p.locator("#modal .error:not(:empty)").wait_for()
+            p.locator("#modal .modal-head [data-dismiss]").click()
+            p.locator('[data-command="refresh"]').click()
+            p.get_by_text("Preciso de um corte. <img src=x>", exact=True).wait_for()
+            assert not p.locator("#entries img").count()
+            assert not line.sent
+            p.locator('[data-command="reply"]').click()
+            reply = "Oi, aqui é a equipe do salão. Você prefere de manhã ou de tarde?"
+            fill(p, dict(body=reply))
+            p.locator('#modal [type="checkbox"]').check()
+            save(p)
+            p.get_by_text("Aguardando envio", exact=True).wait_for()
+            assert not p.locator('[data-command="resume"]').count()
+            assert dispatcher.process(key) == "accepted"
+            assert len(line.sent) == 1 and line.sent[0]["text"]["body"] == reply and not model.seen
+            p.locator('[data-command="refresh"]').click()
+            p.locator('[data-command="resume"]').wait_for()
+            b.capture("thread")
+            p.locator('[data-command="resume"]').click()
+            p.locator("#modal [type=submit]").click()
+            assert p.locator("#modal").is_visible()
+            p.locator('#modal [type="checkbox"]').check()
+            save(p)
+            p.locator('[data-command="take"]').wait_for()
+            line.emit(key, text="PARE")
+            p.locator('[data-command="refresh"]').click()
+            p.get_by_text("Contato interrompido", exact=True).wait_for()
+            assert not p.locator("#thread-actions button").count()
+            b.navigate("relatorios")
+            p.get_by_text("Entrega confirmada entre as aceitas", exact=True).wait_for()
+            b.capture("performance")
+            assert line.web.request("reports", user)["service"]["accepted"] == 1
+            assert len(line.sent) == 1 and not model.seen

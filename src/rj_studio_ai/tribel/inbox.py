@@ -1,9 +1,11 @@
 """Signed ingress, human intervention and delivery evidence live inside one company."""
 
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from typing import Literal
 from uuid import uuid4
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Path, Request
 from psycopg.rows import dict_row
 from pydantic import Field
 
@@ -381,6 +383,91 @@ def takeover(v, form):
     return v.once("inbox.resume" if form.resume else "inbox.take", form, apply)
 
 
+class Cursor(Form):
+    id: Key
+    at: int = Field(ge=0, le=8_000_000_000_000_000)
+
+
+class Search(Form):
+    term: text(90, 0) = ""
+    mode: Literal["all", "auto", "human", "stopped"] = "all"
+    before: Cursor | None = None
+    limit: int = Field(ge=1, le=100, default=40)
+
+
+def search(db, form):
+    # Keep the previous timestamp when a contact changes between two pages.
+    # Values at the same instant have a deterministic per-company tiebreaker.
+    cut = (
+        datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=form.before.at)
+        if form.before
+        else None
+    )
+    with db.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(
+            """SELECT t.id,t.mode,t.reason,t.revision,t.updated_at,
+             (extract(epoch FROM t.updated_at)*1000000)::bigint AS micros,
+             coalesce(nullif(a.body->>'name',''),nullif(p.name,''),t.peer) AS name,
+             coalesce(a.id,p.id) AS customer,e.preview,e.actor,e.state
+             FROM whatsapp_threads t LEFT JOIN crm_contacts p ON p.conversation=t.id
+             LEFT JOIN agenda_records a ON a.kind='customers' AND a.body->>'conversation'=t.id
+             LEFT JOIN LATERAL (SELECT left(body,150) AS preview, actor,state
+                 FROM whatsapp_entries WHERE thread=t.id ORDER BY id DESC LIMIT 1) e ON true
+             WHERE (%s='all' OR t.mode=%s)
+             AND (%s::timestamptz IS NULL OR (t.updated_at,t.id)<(%s::timestamptz,%s))
+             AND (%s='' OR position(lower(%s) IN
+                    lower(concat_ws(' ',a.body->>'name',p.name,t.peer)))>0)
+             ORDER BY t.updated_at DESC,t.id DESC LIMIT %s""",
+            (
+                form.mode,
+                form.mode,
+                cut,
+                cut,
+                form.before.id if form.before else "",
+                form.term,
+                form.term,
+                form.limit + 1,
+            ),
+        ).fetchall()
+    items = rows[: form.limit]
+    more = dict(at=items[-1]["micros"], id=items[-1]["id"]) if len(rows) > form.limit else None
+    for row in items:
+        del row["micros"]
+    return dict(items=items, more=more)
+
+
+def activity(c, identity):
+    row = c.execute(
+        """SELECT t.revision,
+        EXISTS(SELECT FROM whatsapp_jobs j WHERE j.thread=t.id
+            AND j.state IN ('working','prepared','submitting','unknown')) AS busy,
+        (SELECT string_agg(e.id::text||':'||e.state,',' ORDER BY e.id)
+           FROM (SELECT id,state FROM whatsapp_entries WHERE thread=t.id
+                  ORDER BY id DESC LIMIT 100) e
+        ) AS recent FROM whatsapp_threads t WHERE t.id=%s""",
+        (identity,),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Conversa não encontrada.")
+    # Refreshing the marker never downloads the transcript or writes an audit event.
+    return dict(
+        stamp=sha256(str((row["revision"], row["busy"], row["recent"])).encode()).hexdigest(),
+        busy=row["busy"],
+    )
+
+
+def history(v, c, identity, before=None):
+    rows = c.execute(
+        """SELECT id,actor,body,happened_at,state FROM whatsapp_entries
+           WHERE thread=%s AND id<%s ORDER BY id DESC LIMIT 101""",
+        (identity, before or 9223372036854775807),
+    ).fetchall()
+    v.record("inbox.read", identity)
+    return dict(
+        messages=list(reversed(rows[:100])), earlier=rows[99]["id"] if len(rows) > 100 else None
+    )
+
+
 def install(app, directory, token):
     @app.get("/api/inbox")
     def listing(req: Request):
@@ -393,6 +480,26 @@ def install(app, directory, token):
                 LEFT JOIN agenda_records a ON a.kind='customers' AND a.body->>'conversation'=t.id
                 ORDER BY t.updated_at DESC LIMIT 200""").fetchall()
 
+    @app.post("/api/inbox/search")
+    def find(req: Request, form: Search):
+        with open_view(directory, token(req), "inbox") as v:
+            return search(v.db, form)
+
+    @app.get("/api/inbox/{identity}/pulse")
+    def pulse(req: Request, identity: Key):
+        with open_view(directory, token(req), "inbox") as v, v.db.cursor(row_factory=dict_row) as c:
+            return {"stamp": activity(c, identity)["stamp"]}
+
+    @app.get("/api/inbox/{identity}/earlier/{before}")
+    def earlier(req: Request, identity: Key, before: int = Path(ge=1, le=9223372036854775807)):
+        with (
+            open_view(directory, token(req), "inbox", write=True) as v,
+            v.db.cursor(row_factory=dict_row) as c,
+        ):
+            if not thread(v.db, identity):
+                raise HTTPException(404, "Conversa não encontrada.")
+            return history(v, c, identity, before)
+
     @app.get("/api/inbox/{identity}")
     def messages(req: Request, identity: Key):
         with (
@@ -402,19 +509,26 @@ def install(app, directory, token):
             data = thread(v.db, identity)
             if not data:
                 raise HTTPException(404, "Conversa não encontrada.")
-            rows = c.execute(
-                """SELECT id,actor,body,happened_at,state FROM whatsapp_entries
-                    WHERE thread=%s ORDER BY id DESC LIMIT 100""",
-                (identity,),
-            ).fetchall()
-            v.record("inbox.read", identity)
+            person = (
+                c.execute(
+                    """SELECT id AS customer,body->>'name' AS name
+                  FROM agenda_records WHERE kind='customers' AND body->>'conversation'=%s
+                  UNION ALL SELECT id,name FROM crm_contacts WHERE conversation=%s
+                  LIMIT 1""",
+                    (identity, identity),
+                ).fetchone()
+                or {}
+            )
             return dict(
                 id=identity,
                 mode=data["mode"],
                 reason=data["reason"],
                 peer=data["peer"],
                 revision=data["revision"],
-                messages=list(reversed(rows)),
+                name=person.get("name") or data["peer"],
+                customer=person.get("customer"),
+                **activity(c, identity),
+                **history(v, c, identity),
                 conflicts=c.execute(
                     """SELECT id,entry,evidence FROM whatsapp_conflicts
                     WHERE thread=%s AND resolution IS NULL""",

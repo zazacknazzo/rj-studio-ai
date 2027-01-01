@@ -67,7 +67,7 @@ function panel(ctx, title, content, label, command, back) {
       if (!form.isConnected || !dialog.open) return;
       dialog.close();
       announce(saved);
-      await ctx.reload(selectId === true ? result.result.id : selectId);
+      await ctx.reload(selectId === true ? (result.result?.id ?? result.id) : selectId);
     } catch (error) {
       if (!form.isConnected || !dialog.open) return;
       feedback(
@@ -152,7 +152,7 @@ export function editProfile(ctx, person) {
       };
       if (!person)
         return {
-          path: "agenda",
+          path: ctx.contactPath || "agenda",
           payload: { op: "customer", ...base },
           selectId: true,
           saved: "Cliente cadastrada",

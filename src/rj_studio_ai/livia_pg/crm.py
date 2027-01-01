@@ -456,7 +456,7 @@ def _cards(book):
             row["contactStopped"] = row["conversation"] in stops
         if (
             book.own_agenda
-            and row["conversation"]
+            and (row["conversation"] or book.modules is not None)
             and row["kind"] == "customer"
             and not row["provisional"]
         ):

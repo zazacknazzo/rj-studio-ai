@@ -21,6 +21,10 @@ import {
 } from "./ui.js";
 import { install } from "./login.js";
 import { calendar } from "./agenda.js";
+import { messages } from "./messages.js";
+import { reports } from "./reports.js";
+import { tasks } from "./tasks.js";
+import { people, pipeline } from "./people.js";
 
 import {
   overview,
@@ -35,6 +39,11 @@ import {
 let agenda;
 const screens = {
   inicio: overview,
+  clientes: people,
+  funil: pipeline,
+  pendencias: tasks,
+  conversas: messages,
+  relatorios: reports,
   assistente: assistant,
   conhecimento: knowledge,
   servicos: catalogue,

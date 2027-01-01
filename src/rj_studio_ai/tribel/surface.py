@@ -10,14 +10,15 @@ from fastapi import HTTPException, Response
 SHARED = """
 agenda-absences.js agenda-day.js agenda-display.js agenda-grid.js agenda-link.js
 agenda-openings.js agenda-review.js agenda-sequence.js agenda-team.js agenda-visit.js
-agenda.js agenda-team.css agenda.css visit-summary.js design.css access.css google.js
+agenda.js crm-forms.js agenda-team.css agenda.css visit-summary.js design.css access.css google.js
 brand/app-180.png brand/app-192.png brand/app-512.png
 brand/dm-sans-LICENSE.txt brand/newsreader-LICENSE.txt
 brand/dm-sans-latin-wght-normal.woff2 brand/newsreader-latin-standard-normal.woff2
 brand/newsreader-latin-standard-italic.woff2
 """
 TRIBEL = """
-app.js ui.js login.js workspace.js setup.js design-v7.css
+app.js ui.js login.js workspace.js setup.js people.js tasks.js reports.js messages.js
+design-v7.css operations.css
 """
 TYPES = {
     ".html": "text/html",

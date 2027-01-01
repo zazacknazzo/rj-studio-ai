@@ -105,9 +105,16 @@ dialog.addEventListener("cancel", (e) => {
   if (dialog.inert) e.preventDefault();
 });
 export function modal(title, html, wide = false) {
-  dialog.className = wide ? "wide" : "";
+  dialog.className = wide || html.includes('class="care-form"') ? "wide" : "";
   dialog.innerHTML = `<div class="modal-head"><h2 id="modal-title">${safe(title)}</h2><button type="button" class="icon-btn" data-dismiss aria-label="Fechar">${icon("close")}</button></div><section class="modal-content">${html}</section>`;
-  $("[data-dismiss]", dialog).onclick = () => dialog.close();
+  for (const el of $$('[data-dismiss],[data-action="close"]', dialog))
+    el.onclick = () => dialog.close();
+  const legacy = $(".care-form", dialog);
+  if (legacy) {
+    legacy.classList.add("fields");
+    legacy.insertAdjacentHTML("beforeend", '<p class="error wide" role="alert"></p>');
+  }
+  dialog.scrollTop = 0;
   if (!dialog.open) dialog.showModal();
   else $("input:not([type=hidden]),textarea,select,button", dialog)?.focus();
   return dialog;
@@ -313,3 +320,56 @@ export function update(message) {
   announce(message);
   refresh();
 }
+
+export function feedback(message, target = main) {
+  const out = $(".error", target);
+  if (!out) return announce(message);
+  out.textContent = message;
+  out.scrollIntoView({ block: "nearest" });
+}
+export const back = (path, title) =>
+  `<a href="#${safelink(path)}" class="text-link">${icon("back")}${safe(title)}</a>`;
+export const inputSearch = (text = "Buscar") =>
+  `<label class="search-field">${icon("search")}<input type="search" placeholder="${safe(text)}" aria-label="${safe(text)}" spellcheck="false" autocomplete="off"></label>`;
+export const cmd = (action, label, glyph = "edit", cls = "secondary") =>
+  `<button type="button" class="${cls}" data-command="${action}">${icon(glyph)}${safe(label)}</button>`;
+export function bind(map, root = main) {
+  action("[data-command]", (btn) => map[btn.dataset.command]?.(btn), root);
+}
+export const avatar = (name) =>
+  `<span class="avatar" aria-hidden="true">${safe(
+    String(name || "?")
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0] || "")
+      .join("")
+      .toLocaleUpperCase("pt-BR"),
+  )}</span>`;
+export const listing = (id, caption) =>
+  `<section class="panel index-list"><div class="section-title"><h2>${safe(caption)}</h2><small role="status" data-count></small></div><div class="row-list" id="${id}"></div><div data-more class="actions"></div></section>`;
+export function pageList(target, data, build, none, after, limit = 40) {
+  const box = target.closest(".index-list");
+  let count = limit;
+  const more = $("[data-more]", box),
+    total = $("[data-count]", box);
+  function page() {
+    const part = data.slice(0, count);
+    target.innerHTML = part.map(build).join("") || none;
+    total.textContent = data.length ? `${part.length} de ${data.length}` : "";
+    more.innerHTML = data.length > count ? cmd("more", "Mostrar mais", "add") : "";
+    bind(
+      {
+        more: () => {
+          count += limit;
+          page();
+        },
+      },
+      more,
+    );
+    after?.();
+  }
+  page();
+}
+export const clock = (minutes) =>
+  String(Math.trunc(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
