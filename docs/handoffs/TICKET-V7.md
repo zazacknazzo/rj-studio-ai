@@ -2111,3 +2111,27 @@ rascunho em caso de queda, escala individual, custos e avaliação humana.
 Não reutilizar a ponte privada ou o botão de laboratório em produção.
 Próximo comando em cluster descartável com caixa sintética
 `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py`.
+
+## CP59 · Catálogo parcial no primeiro acesso
+
+Sobre 1aff7bd, somente homologação. O modelo recebe valores em reais. O servidor
+valida a precisão e converte para centavos. O rascunho conserva serviços incompletos
+e o resumo identifica campos ausentes. A Agenda continua exigindo preço, duração
+e vínculo válido. Correções de especialidade prevalecem sobre suposições do chat.
+
+Falha reproduzida com catálogo fictício. O modelo descartava itens incompletos,
+pedia conversão ou copiava preços para durações. A mudança de duração agora exige
+trecho da fala atual com indício de tempo ou resposta numérica a pergunta de duração.
+É uma proteção parcial. O modelo ainda interpreta a ordem, o significado do trecho
+e os vínculos sugeridos. Conferir o resumo antes da criação. Escalas diferentes,
+remoções ambíguas e catálogos grandes precisam de mais avaliação. Mantidas as
+pendências do CP58. Nenhuma alteração de canal ou produção.
+
+Seis testes do guia passaram, incluindo precisão, edição, omissão, exclusão e
+separação entre preços e tempos. Ruff, sintaxe JS e diff limpos. Ensaio com IA
+na instalação isolada em WebKit móvel passou por conta nova, catálogo de três
+itens, recarga, correção, durações em ordem, perfil, resumo, simulação e início.
+Ensaio separado recuperou preços de histórico sintético sem itens no rascunho.
+Sem transcrições ou credenciais no repositório. Próximo passo é revisão humana.
+Repetição local sem API em cluster descartável com caixa sintética
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py`.

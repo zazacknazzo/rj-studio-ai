@@ -333,11 +333,13 @@ export async function guide(company, live) {
           (o) =>
             o.name +
             " · " +
-            (o.cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) +
+            (o.cents == null
+              ? "Preço a definir"
+              : (o.cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })) +
             " · " +
-            o.minutes +
-            " min · " +
-            o.people.join(", "),
+            (o.minutes == null ? "Duração a definir" : o.minutes + " min") +
+            " · " +
+            (o.people.join(", ") || "Profissional a definir"),
         )
         .join("\n"),
       a &&

@@ -4,11 +4,11 @@ import json
 
 from fastapi import HTTPException
 
-from .guide import Answer
+from .guide import ModelAnswer
 
 
 def schema():
-    document = Answer.model_json_schema()
+    document = ModelAnswer.model_json_schema()
 
     def visit(node):
         if isinstance(node, list):

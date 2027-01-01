@@ -22,8 +22,16 @@ def test_first_salon(tmp_path):
                 team=[dict(name="Lia", job="Cabelo"), dict(name="Lara", job="Unhas")],
                 hours=dict(days=[2, 3, 4, 5, 6], start=540, end=1080, pause=[720, 780]),
                 services=[
-                    dict(name="Corte", minutes=45, cents=6900, people=["Lia"]),
-                    dict(name="Manicure", minutes=40, cents=3900, people=["Lara"]),
+                    dict(
+                        name="Corte", minutes=45, trecho_duracao="45 min", reais=69, people=["Lia"]
+                    ),
+                    dict(
+                        name="Manicure",
+                        minutes=40,
+                        trecho_duracao="40 min",
+                        reais=39,
+                        people=["Lara"],
+                    ),
                 ],
                 profile=dict(assistant="Lua", tone="informal", rule="confirm"),
             ),
@@ -37,7 +45,7 @@ def test_first_salon(tmp_path):
         user = web.login("ana@luz.test")
         other = web.login("outra@luz.test")
         assert web.request("account", user)["guide"]
-        form = dict(message="Dados fictícios", revision=0)
+        form = dict(message="Corte 45 min, manicure 40 min", revision=0)
         web.request("guide", None, None, 401)
         web.request("guide", user, {**form, "actor": "wrong"}, 422)
         result["facts"]["token"] = "invalid"
@@ -109,7 +117,9 @@ def test_verified_email_to_dashboard(tmp_path):
             salon="Jardim",
             city="Natal",
             team=[dict(name="Ana", job="Cabelo")],
-            services=[dict(name="Corte", minutes=60, cents=7500, people=["Ana"])],
+            services=[
+                dict(name="Corte", minutes=60, trecho_duracao="uma hora", reais=75, people=["Ana"])
+            ],
             hours=dict(days=[1, 2, 3, 4, 5], start=540, end=1080),
             profile=dict(assistant="Lívia", tone="neutra", rule="confirm"),
         ),
@@ -120,7 +130,7 @@ def test_verified_email_to_dashboard(tmp_path):
         p.goto(b.origin)
         b.enter("primeiro@jardim.test")
         p.locator("[data-act=begin]").click()
-        p.locator("#say").fill("Dados fictícios")
+        p.locator("#say").fill("Corte uma hora")
         p.locator("#say").press("Enter")
         b.expect(p.locator(".board .done")).to_have_count(5)
         p.reload()
@@ -135,3 +145,70 @@ def test_verified_email_to_dashboard(tmp_path):
         p.reload()
         p.locator(".routine").wait_for()
         assert p.locator("#guided").count() == 0
+
+
+def test_incremental_catalog():
+    saved = dict(
+        team=[dict(name="Lia", job="Unhas"), dict(name="Bia", job="Cabelo")],
+        hours=dict(days=[2], start=540, end=1080),
+        city="Santos",
+    )
+
+    def change(services, removed=()):
+        proposal = guide.ModelAnswer(
+            reply="Certo", facts=dict(services=services), remove_services=list(removed)
+        )
+        return guide.reconcile(proposal, saved, "2h30 e 40 min")
+
+    partial = change(
+        [
+            dict(name="Mão", reais=39.90, people=["Lia"]),
+            dict(name="Mechas", reais=120, people=["Bia"]),
+            dict(name="Pé"),
+        ]
+    )
+    assert not partial.checks()[3]
+    saved = partial.model_dump()
+    context = guide.model_facts(saved)
+    assert context["services"][0]["reais"] == 39.9
+    assert "cents" not in str(context)
+    corrected = change(
+        [dict(name="mechas", reais=125, trecho_duracao="2h30", minutes=150, people=["Bia"])], ["pé"]
+    )
+    assert not corrected.checks()[3]
+    saved = corrected.model_dump()
+    final = change([dict(name="Mão", trecho_duracao="40 min", minutes=40, people=["Lia"])])
+    assert final.checks()[3] and final.city == "Santos"
+    assert [(o.cents, o.minutes, o.people) for o in final.services] == [
+        (3990, 40, ["Lia"]),
+        (12500, 150, ["Bia"]),
+    ]
+    final.services[0].cents = None
+    assert not final.checks()[3]
+
+
+def test_price_is_not_a_duration():
+    def model(prompt, message):
+        return json.dumps(
+            dict(
+                reply="Qual o preço em centavos?",
+                facts=dict(
+                    services=[
+                        dict(
+                            name="Corte", reais=70, minutes=70, trecho_duracao="70", people=["Lia"]
+                        ),
+                        dict(
+                            name="Escova",
+                            reais=45,
+                            minutes=45,
+                            trecho_duracao="45 min",
+                            people=["Lia"],
+                        ),
+                    ]
+                ),
+            )
+        )
+
+    a = guide.ask(model, dict(facts={}, history=[]), "Corte (70) e Escova (45)")
+    assert [(o.minutes, o.cents) for o in a.facts.services] == [(None, 7000), (None, 4500)]
+    assert "Corte e Escova" in a.reply and "centavos" not in a.reply
