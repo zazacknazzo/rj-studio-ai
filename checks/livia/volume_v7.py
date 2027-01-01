@@ -160,3 +160,93 @@ def test_salon_at_depth(web):
     out["poll"] = timed(poll)
     assert polls.count(304) >= 4
     print("RESULT", json.dumps(out, sort_keys=True), flush=True)
+
+
+@pytest.mark.parametrize("role", ["agenda", "manager"])
+def test_phone_load_at_depth(web, role, monkeypatch):
+    """Observe the real route and render at 390 px on loopback, without a provider."""
+    import gzip
+
+    from tribel_browser import browser
+
+    from rj_studio_ai.tribel import workspace
+
+    if os.getenv("LIVIA_BROWSER54") != "1":
+        pytest.skip("WebKit on loopback only")
+    _, owner = web.signup()
+    hire(web, owner, catalogue(web, owner), 3)
+    fill(web, owner)
+    email = "phone-" + role + "@equipe.test"
+    web.request("team", owner, dict(email=email, role=role))
+    original = workspace.calendar_response
+    observed = []
+
+    def spy(req, *args, **kwargs):
+        started = perf_counter()
+        result = original(req, *args, **kwargs)
+        if result.status_code == 200:
+            observed.append((result.body, perf_counter() - started))
+        return result
+
+    monkeypatch.setattr(workspace, "calendar_response", spy)
+    with browser(web.store, "webkit", 390, web=web) as b:
+        p = b.page
+        p.add_init_script("""(() => {
+            const loaded = new MutationObserver(() => {
+                if (!document.querySelector('#ag-new')) return;
+                loaded.disconnect();
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                    window.readyAt = performance.now();
+                    document.documentElement.setAttribute('data-lab-ready', 'yes');
+                }));
+            });
+            loaded.observe(document, {subtree: true, childList: true});
+        })()""")
+        p.goto(b.origin)
+        b.enter(email)
+        if role == "manager":
+            p.locator(".hero").wait_for()
+            b.navigate("agenda")
+        p.locator("#ag-new").wait_for()
+        p.locator("html[data-lab-ready]").wait_for(state="attached")
+        timing = p.evaluate("""()=> {
+          const mark=performance.getEntriesByType('resource')
+              .find(e=>e.name.endsWith('/api/agenda'));
+          return mark && {
+              request_ms: Math.round(mark.duration),
+              to_frame_ms: Math.round(window.readyAt-mark.startTime)
+          };
+        }""")
+        assert observed and timing and timing["to_frame_ms"] >= timing["request_ms"] >= 0
+        body, elapsed = observed[0]
+        payload = json.loads(body)
+        if role == "agenda":
+            assert payload["scheduleOnly"] and b"Texto privado" not in body
+        assert len(payload["visits"]) == DEPTH + 1
+        assert len(payload["customers"]) == DEPTH + 1
+
+        def see_one(selector):
+            start = perf_counter()
+            p.locator(selector).click()
+            p.locator("[data-visit]").first.wait_for()
+            return round((perf_counter() - start) * 1000)
+
+        past = see_one("#ag-prev")
+        p.locator("#ag-today").click()
+        p.locator("[data-visit]").first.wait_for(state="detached")
+        p.locator("#ag-next").click()
+        future = see_one("#ag-next")
+        b.capture("deep-" + role)
+        print(
+            "PHONE",
+            role,
+            dict(
+                server_ms=round(1000 * elapsed),
+                json_bytes=len(body),
+                gzip_bytes=len(gzip.compress(body, compresslevel=5)),
+                previous_ms=past,
+                next_ms=future,
+                resource=timing,
+            ),
+            flush=True,
+        )

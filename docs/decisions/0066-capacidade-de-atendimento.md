@@ -350,3 +350,23 @@ de mediana em cinco verificações por versão. Uma abertura ainda transfere
 5.602.260 bytes de JSON sem compressão. A redução vale para a grade
 inalterada. Acompanhar custo da abertura, troca de dia e modificações
 frequentes em condições de uso móvel.
+
+### Abertura de uma grade grande em tela estreita
+
+O mesmo laboratório abre o aplicativo no WebKit em 390 px, entra com
+código fictício e confere o dia anterior e uma visita futura. O relógio
+da página mede desde o início do GET até o segundo quadro agendado depois
+da criação do botão Agendar. O teste da recepção exige que os textos de
+preferências e observações privadas do conjunto não apareçam na resposta.
+
+| Perfil | JSON da abertura | gzip de referência | GET até o segundo quadro |
+| --- | ---: | ---: | ---: |
+| Somente Agenda | 2.692.043 bytes | 95.335 bytes | 161 ms |
+| Gerência | 5.602.260 bytes | 118.280 bytes | 200 ms |
+
+Uma abertura por perfil em loopback local. O código de medição observa
+a árvore da página desde o login e evita incluir a demora da ferramenta
+para perceber uma mudança. Os tempos variam. São limites de referência
+no Mac, sem as condições de rede ou CPU de um telefone. A coluna gzip é
+uma simulação local de compressão nível 5 após a leitura. Os nomes e textos
+repetidos favorecem a compressão. A amostra não inclui proxy ou TLS.

@@ -1574,3 +1574,16 @@ e o cancelamento que abre vaga antes da resposta negativa. A suíte local
 com PostgreSQL descartável, autoridade local e provedores fictícios
 passou 104 testes. Próximo comando `LIVIA_CAPACITY_TEST=1 python -m pytest -s
 checks/livia/volume_v7.py` no laboratório descartável com WebKit.
+
+## CP39d · Custo da primeira tela com histórico
+
+Duas execuções mediram a abertura no WebKit de 390 px. Também naveguei
+até uma visita antiga e outra futura. A primeira tentativa dependia de
+um relógio que só aparece durante o expediente. Passei a observar o botão
+Agendar e o segundo quadro da página após o login, respeitando a política
+de conteúdo e a recarga da sessão. O conjunto final de três ensaios passou.
+As fichas fictícias da recepção continuaram sem notas e preferências. A
+[decisão 0066](../decisions/0066-capacidade-de-atendimento.md) traz os limites.
+Próximo comando `python -m pytest -q tests/test_tribel_scheduler.py -k
+breakdown` no laboratório com Worker. A média por etapa de cada resposta
+ainda não aparece no relatório.
