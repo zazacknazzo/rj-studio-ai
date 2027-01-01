@@ -47,7 +47,8 @@ def membership(db, user, key):
     record = db.execute(
         """SELECT t.id,t.name,t.state,t.effective_revision AS revision,t.plan,t.vertical,m.role,
         m.revision AS version,v.name AS vertical_name,p.name AS plan_name,
-        p.cap_microbrl,p.modules AS allowed,v.modules,v.guidance,v.safeguards,
+        least(p.cap_microbrl,(SELECT cap FROM origin_imports WHERE tenant=t.id)) AS cap_microbrl,
+        p.modules AS allowed,v.modules,v.guidance,v.safeguards,
         p.revision AS plan_revision,v.revision AS vertical_revision
         FROM tenants t JOIN memberships m ON t.id=m.tenant
         JOIN verticals v ON v.code=t.vertical JOIN plans p ON p.code=t.plan

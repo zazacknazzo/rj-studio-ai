@@ -1,0 +1,298 @@
+"""Cold reader for a verified, connected V2 installation. No application boot."""
+
+import fcntl
+import hashlib
+import os
+import stat
+import time
+from contextlib import ExitStack, closing, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+import psycopg
+from nacl.secret import Aead
+
+from rj_studio_ai.knowledge_versions import canonical
+from rj_studio_ai.livia_pg import (
+    cluster,
+    driver,
+    gateway,
+    identity,
+    linked_online,
+    pilot,
+    studio,
+    ycloud,
+)
+from rj_studio_ai.ycloud_live import channel_scope
+from rj_studio_ai.ycloud_policy import YCloudJournal
+
+from . import archive_data
+from .archive_data import check
+from .storage import directory, private
+
+
+@dataclass(frozen=True, repr=False)
+class Origin:
+    access: Path
+    profile: Path
+    channels: Path
+    config: linked_online.LinkedConfig
+
+    @classmethod
+    def read(cls, root, config):
+        check(root.is_absolute() and root.resolve() == root)
+        directory(root)
+        return cls(
+            root / "access",
+            root / "profile",
+            root / "channels",
+            linked_online.LinkedConfig.read(config),
+        )
+
+
+@dataclass(frozen=True, repr=False)
+class Snapshot:
+    access: object
+    profile: object
+    linked: object
+    key: str
+    name: str
+    members: dict
+    phone: str
+    waba: str
+    stops: frozenset
+    month: str
+    used: int
+    estimated: int
+    cap: int
+    seals: dict
+    counts: dict
+
+
+def lease(stack, path):
+    info = path.lstat()
+    check(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1)
+    lock = stack.enter_context(path.open("rb"))
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def connection(stack, root, label):
+    # Files must already exist. Never provision, migrate or write to the source.
+    directory(root)
+    private(root / ("db-" + label))
+    db = stack.enter_context(
+        psycopg.connect(
+            cluster.dsn_for(root, label),
+            options="-c default_transaction_read_only=on -c search_path=public "
+            "-c lock_timeout=3000 -c statement_timeout=300000",
+        )
+    )
+    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+    check(
+        db.execute("""SELECT current_database()=current_user AND rolcanlogin
+           AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls)
+           AND NOT has_schema_privilege('public','CREATE')
+           AND current_setting('transaction_read_only')='on'
+           AND pg_try_advisory_xact_lock(405261)
+           FROM pg_roles WHERE rolname=current_user""").fetchone()
+        == (True,)
+    )
+    return db
+
+
+def source_identity(origin, cfg, settings, j, access, profile, linked):
+    key = cfg.company_key
+    check(len({db.info.dbname for db in (access, profile, linked)}) == 3)
+    check(driver.current_schema(profile) and driver.current_schema(linked))
+    check(profile.execute("SELECT to_regclass('public.livia_channel')").fetchone() == (None,))
+    check(linked.execute("SELECT to_regclass('public.publications')").fetchone() == (None,))
+    check(
+        access.execute("SELECT key,name,summary,paused FROM companies").fetchall()
+        == [(key, cfg.company, False, True)]
+    )
+    check(
+        access.execute("SELECT email FROM accounts WHERE role='admin' AND active").fetchall()
+        == [(cfg.admin,)]
+    )
+    binding = linked_online.binding_value(
+        cfg, settings, j.scope, linked.info.dbname, profile.info.dbname
+    )
+    expected = "\n".join([cfg.origin, cfg.admin, cfg.company, binding]).encode()
+    (sealed,) = access.execute("SELECT seal FROM online_team").fetchall()
+    check(Aead(bytes.fromhex(cfg.mfa_key.get_secret_value())).decrypt(sealed[0]) == expected)
+    witness = private(origin.profile / ("witness-" + key)).decode()
+    check(len(witness) == 32 and not os.path.lexists(origin.profile / ("pending-" + key)))
+    (r,) = profile.execute("SELECT channel,nonce,revision FROM local_company").fetchall()
+    check(r[:2] == ("simulation-" + key, witness))
+    (p,) = profile.execute("SELECT revision,model,whatsapp FROM integration_plan").fetchall()
+    check(p[1:] == (1, 1))
+    gate = (key, profile.info.dbname, r[2], p[0])
+    material = [j.scope, settings.ycloud_phone, settings.ycloud_waba_id, linked.info.dbname, gate]
+    token = hashlib.sha256(canonical(material).encode()).hexdigest()
+    check(linked.execute("SELECT binding FROM livia_channel").fetchall() == [(token,)])
+    check(
+        linked.execute("SELECT manager,zone FROM agenda_control").fetchall()
+        == [(settings.v2_manager, "America/Sao_Paulo")]
+    )
+    active, draft, publication, latest = profile.execute("""SELECT e.active,e.draft,p.document,
+        (SELECT max(version) FROM publications) FROM editorial e
+        JOIN publications p ON e.active=p.version""").fetchone()
+    check(active == latest)
+    studio.Document.model_validate_json(draft)
+    check(studio.Document.model_validate_json(publication).services)
+    # Only the connected calendar can supply operational rows.
+    check(
+        linked.execute("SELECT to_regclass('public.agenda_records') IS NOT NULL").fetchone()
+        == (True,)
+    )
+
+
+def roster(cfg, settings, access, linked):
+    managers = {settings.v2_manager: "owner"}
+    if cfg.co_manager:
+        check(cfg.co_manager not in managers and cfg.co_manager != cfg.admin)
+        managers[cfg.co_manager] = "manager"
+    rows = access.execute(
+        """SELECT email,role,active,google_sub,revision
+               FROM accounts WHERE company=%s ORDER BY email""",
+        (cfg.company_key,),
+    ).fetchall()
+    grants = dict(
+        linked.execute("SELECT id,body FROM agenda_records WHERE kind='grants'").fetchall()
+    )
+    result = {}
+    for email, role, enabled, subject, revision in rows:
+        check(
+            identity.Mail(email=email).email == email and email not in (cfg.admin, identity.ADMIN)
+        )
+        if email in managers:
+            check(role == "operator" and enabled)
+            assigned = managers[email]
+        else:
+            assigned = "agenda"
+            # A reader, inactive account, or account without a grant must not
+            # acquire access to all staff through a more generous V7 default.
+            enabled = enabled and role == "operator" and bool(grants.get(email, {}).get("rights"))
+        result[email] = dict(role=assigned, enabled=enabled, subject=subject, revision=revision)
+    check(set(managers) <= set(result))
+    return result
+
+
+def inspect(origin, settings, j, access, profile, linked):
+    cfg = origin.config
+    source_identity(origin, cfg, settings, j, access, profile, linked)
+    j.refresh()
+    check(
+        j.paused
+        and not j.continuity_enabled
+        and not j.continuity_desired
+        and not j.unresolved
+        and not j.policy_revoked
+        and j.persistent_policy
+        and not j.owner_persona
+        and not j.owner_archive
+        and not j.owner_seen
+    )
+    check(not pilot.blocked(driver.Transaction(linked), j))
+    check(
+        not linked.execute(
+            """SELECT 1 FROM outbound_deliveries
+               WHERE state IN ('sending','pending','retryable','unknown','failed')
+                  OR status_conflict=1 OR provider<>'ycloud'
+               UNION ALL SELECT 1 FROM message_processing WHERE state IN ('processing','retryable')
+               UNION ALL SELECT 1 FROM conversations WHERE provider<>'ycloud'
+               UNION ALL SELECT 1 FROM messages WHERE provider<>'ycloud'
+               UNION ALL SELECT 1 FROM messages WHERE direction='inbound' AND recipient_address<>%s
+               LIMIT 1""",
+            (settings.ycloud_phone,),
+        ).fetchone()
+    )
+    budget = j.monthly_budget_status()
+    check(budget and not budget["pending_usage_settlements"])
+    used = budget["reserved_microbrl"]
+    estimated = budget["confirmed_estimated_microbrl"]
+    (configured,) = profile.execute("SELECT brl FROM company_budget").fetchone()
+    check(type(configured) is int and 0 < configured <= settings.monthly_brl)
+    cap = min(configured * 1_000_000, budget["limit_microbrl"])
+    check(0 <= estimated <= used <= cap)
+    digest, counts = ycloud.seal(linked, ycloud.seal_query(linked))
+    check(digest == j.db_digest)
+    people = roster(cfg, settings, access, linked)
+    for db in (profile, linked):
+        with db.cursor() as c:
+            archive_data.settings(c)
+    version, _ = ycloud.seal(profile, ycloud.seal_query(profile))
+    access_rows = access.execute(
+        "SELECT key,name,quota,summary,paused,revision FROM companies"
+    ).fetchall()
+    identity_proof = hashlib.sha256(
+        canonical([people, access_rows, cfg.admin, cfg.installation_id, cfg.origin]).encode()
+    ).hexdigest()
+    seals = dict(access=identity_proof, profile=version, channel=digest, journal=j.head)
+    return Snapshot(
+        access,
+        profile,
+        linked,
+        cfg.company_key,
+        cfg.company,
+        people,
+        settings.ycloud_phone,
+        settings.ycloud_waba_id,
+        frozenset(j.revoked),
+        budget["period"],
+        used,
+        estimated,
+        cap,
+        seals,
+        counts,
+    )
+
+
+@contextmanager
+def open_source(origin):
+    with ExitStack() as stack:
+        cfg = origin.config
+        check(type(cfg) is linked_online.LinkedConfig)
+        line = origin.channels / cfg.company_key
+        for root in (origin.access, origin.profile, origin.channels, line):
+            check(root.is_absolute() and root.resolve() == root)
+            directory(root)
+        freeze = origin.access / "FREEZE"
+        check(freeze.is_file() and not freeze.is_symlink())
+        lease(stack, origin.access / "operator.lock")
+        settings = gateway._settings(line)
+        check(
+            settings.installation_id == cfg.installation_id
+            and gateway._valid(settings)
+            and settings.v2_schedule == "internal"
+            and settings.v2_reply == "free"
+            and settings.ycloud_operation_mode == "continuous"
+            and not settings.linked_owner_only
+            and settings.v2_manager != cfg.admin
+        )
+        lease(stack, settings.ycloud_provider_root / "provider-egress.lock")
+        journal = stack.enter_context(
+            closing(
+                YCloudJournal(
+                    settings.ycloud_state / "control",
+                    settings.ycloud_state / "witness/head.json",
+                    key=settings.waha_journal_key,
+                    scope=channel_scope(settings, cfg.company_key),
+                    continuous_required=True,
+                    read_only=True,
+                    # A time label for a cold report only. This reader cannot authorize costs.
+                    budget_clock=lambda: time.time_ns() // 1_000_000,
+                )
+            )
+        )
+        access = connection(stack, origin.access, "control")
+        profile = connection(stack, origin.profile, cfg.company_key)
+        linked = connection(stack, line, "channel")
+        snapshot = inspect(origin, settings, journal, access, profile, linked)
+        yield snapshot
+        journal.refresh()
+        check(
+            journal.head == snapshot.seals["journal"]
+            and freeze.is_file()
+            and not freeze.is_symlink()
+        )

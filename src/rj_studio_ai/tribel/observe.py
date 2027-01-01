@@ -153,7 +153,9 @@ def monitor(store):
     auth.prune(store)
     renewed = billing.roll(store)
     with store.control() as db:
-        tenants = db.execute("""SELECT t.id,t.state,t.failures,p.cap_microbrl
+        tenants = db.execute("""SELECT t.id,t.state,t.failures,
+                least(p.cap_microbrl,(SELECT cap FROM origin_imports WHERE tenant=t.id))
+                AS cap_microbrl
                      FROM tenants t JOIN plans p ON p.code=t.plan ORDER BY t.id""").fetchall()
         balances = {}
         for r in costs.stats(db):

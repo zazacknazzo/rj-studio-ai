@@ -41,6 +41,17 @@ def binding(config, live):
         and not live.company.interactive
     ):
         raise ValueError("Confira a empresa, o catálogo e o canal supervisionado.")
+    return binding_value(
+        config,
+        settings,
+        live.store.journal.scope,
+        live.store.pg.db.info.dbname,
+        live.company._db.info.dbname,
+    )
+
+
+def binding_value(config, settings, scope, channel_name, profile_name):
+    """Identity shared by the connected service and the cold transition reader."""
     return "\n".join(
         (
             "linked-owner-v1"
@@ -50,9 +61,9 @@ def binding(config, live):
             config.installation_id,
             settings.v2_manager,
             *((config.co_manager,) if config.co_manager else ()),
-            live.store.journal.scope,
-            live.store.pg.db.info.dbname,
-            live.company._db.info.dbname,
+            scope,
+            channel_name,
+            profile_name,
         )
     )
 

@@ -52,6 +52,12 @@ class Desk:
         self.channel = "tenant-" + tenant
         self.team_managers = tuple(managers)
         self.calendar_only_actor = calendar_only
+        self.inherited_calendar = bool(
+            calendar_only
+            and db.execute(
+                "SELECT 1 FROM inherited_calendar WHERE actor=%s", (calendar_only,)
+            ).fetchone()
+        )
         self.enabled_modules = frozenset(modules)
         self.own_agenda = "agenda" in self.enabled_modules
         self.manual_only = not automated

@@ -107,12 +107,19 @@ def show(settings, row):
 
 
 def register(directory, token, form, transport):
+    from .heritage import line_id
+
     opts = directory.settings
     store = directory.store
     if not opts.verify_accounts or not opts.hook_origin:
         raise HTTPException(409, "Validação de linhas pendente de configuração pela Tribel.")
     with directory.access(token) as (db, m):
         m.require("inbox", owner=True)
+        prior = db.execute(
+            "SELECT line FROM origin_imports WHERE tenant=%s", (m.tenant,)
+        ).fetchone()
+        if prior and prior["line"] != line_id(store, m.tenant, form.number, form.waba):
+            raise HTTPException(409, "Use o número e a conta empresarial conferidos na migração.")
         throttle(db, store, (("verify:" + m.tenant, 8, 3600),))
         row = current(db, m.tenant)
         if row and row["state"] != "awaiting":

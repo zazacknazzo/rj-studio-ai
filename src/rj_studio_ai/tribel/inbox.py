@@ -14,6 +14,7 @@ from rj_studio_ai.livia_pg.identity import Form, Key
 from rj_studio_ai.providers.waha import is_waha_opt_out
 from rj_studio_ai.providers.ycloud import UnsupportedInbound
 
+from . import heritage
 from .contracts import Revision, stale, text
 from .desk import open_view
 
@@ -89,6 +90,9 @@ def locate(store, db, line, peer, at):
     ).fetchone()
     if prior:
         return thread(db, prior[0])
+    imported = heritage.existing_thread(store, db, line, peer)
+    if imported:
+        return thread(db, imported[0])
     participant = store.digest("participant:" + line["tenant"], peer)
     provider = "ycloud-v7-" + line["id"]
     clock = at.isoformat()
@@ -246,6 +250,8 @@ def receive(store, db, line, message, *, live):
         reconcile_receipts(db, key, peer, provider_id)
         return False
     aliases = [(ref.namespace, ref.message_id) for ref in meta.message_aliases]
+    if not echo and heritage.duplicate(store, db, line, event, provider_id, aliases):
+        return restricted(store, db, line, message)
     seen = {
         row[0]
         for ns, alias in aliases

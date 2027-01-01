@@ -239,7 +239,8 @@ def install(app, directory, token):
             m.require(owner=True)
             sub = db.execute(
                 """SELECT t.state,t.billing_anchor,p.name,p.monthly_cents,
-                p.cap_microbrl,n.name AS next_plan FROM tenants t JOIN plans p ON p.code=t.plan
+                least(p.cap_microbrl,(SELECT cap FROM origin_imports WHERE tenant=t.id))
+                AS cap_microbrl,n.name AS next_plan FROM tenants t JOIN plans p ON p.code=t.plan
                 LEFT JOIN plans n ON n.code=t.next_plan WHERE t.id=%s""",
                 (m.tenant,),
             ).fetchone()

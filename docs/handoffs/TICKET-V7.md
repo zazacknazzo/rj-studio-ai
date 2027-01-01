@@ -640,3 +640,20 @@ Resultados e limites no ADR 0066. Repetição sem suíte concorrente, 100/100 re
 Nona revisão independente sobre 8000f2a. Validação da conexão ociosa antes de iniciar a operação, idade máxima e recusa de credencial expirada. A fila preserva uma vaga para revogações e outra para supervisão. O agrupamento começa na gravação efetiva após obter a trava. Uma cópia em andamento impede outra de sobrescrever o seu estado. Passaram 24 testes de armazenamento e fila, inclusive encerramento de conexões ociosas e em uso, e dois de custódia concorrente, sucesso e falha em ordem inversa.
 
 Nova prova de rajada com a meta local aplicada ao aceite registrado em banco. Cem empresas, P95 de 6,425 s com transporte simulado, 100 canais ativos durante a verificação e nenhuma pendência de operação ou custo. Os dois impedimentos de custódia externa permaneceram visíveis. Detalhes no ADR 0066. Em paralelo o leitor de migração em elaboração passou os testes isolados de vínculo e de origem congelada. Não faz parte deste checkpoint. Prosseguir com `LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_COMPOSE=0 python -m pytest -q checks/livia/migration_v7.py` no laboratório descartável. Sem ação de campo.
+
+## CP23a — cópia a frio de uma instalação conectada
+
+Decisão e limites no ADR 0067. A origem sintética traz acesso, catálogo,
+CRM, duas visitas, bloqueio, histórico de quatro mensagens, publicação,
+saldo, equipe e uma interrupção sem conversa. A primeira empresa entra
+em quarentena e não pode operar. Cinco provas passaram no PostgreSQL
+descartável, inclusive adulteração do diário, vínculo incorreto, tentativa
+de sobreposição, repetição e falha entre as duas transações. Trinta e seis
+testes de armazenamento, operação, assinatura e custos passaram durante a
+implementação. A nova repetição de capacidade com atraso simulado passou
+100/100, conforme o ADR 0066. Em andamento a regressão do piloto.
+
+Falta a conferência restrita da Agenda, o retorno, a decisão separada de
+liberação e a prova de que o primeiro contato respeita a restrição antiga.
+A próxima prova no laboratório é `LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 python -m pytest -q checks/livia/migration_v7.py`.
+Não houve congelamento ou transferência no serviço ativo.

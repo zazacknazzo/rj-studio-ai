@@ -94,7 +94,7 @@ def sequence_values(c, names):
     }
 
 
-def export_table(c, name, fields, path=None):
+def export_table(c, name, fields, path=None, *, target=None):
     # Sort by the full row to include tables without keys. The digest covers
     # the exact COPY representation including NULL and embedded line breaks.
     columns = sql.SQL(",").join(sql.Identifier("x", col) for col, _, gen in fields if not gen)
@@ -114,6 +114,8 @@ def export_table(c, name, fields, path=None):
                 digest.update(block)
                 if stream is not None:
                     stream.write(block)
+                if target is not None:
+                    target.write(block)
         return dict(bytes=length, digest=digest.hexdigest(), rows=c.rowcount)
     finally:
         if stream is not None:

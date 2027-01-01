@@ -154,16 +154,29 @@ class Book:
         self.writable = self.ai or member["role"] == "operator"
         self.managers = _managers(store, self.owner)
         self.manager = self.writable and self.actor in self.managers
+        self.staff_contacts_only = False
         grant = self.state["grants"].get(self.actor, {})
         if not self.ai and getattr(store, "calendar_only_actor", None) == self.actor:
             # V7 resolves a calendar-only membership in the control transaction.
             # Never inherit a historical reception grant or a manager's rights.
             allowed(self.writable and not self.manager)
+            rights = {r["staff"]: r for r in grant.get("rights", [])}
+            restricted = getattr(store, "inherited_calendar", False)
+            self.staff_contacts_only = restricted and not (
+                grant.get("scheduleOnly") is True or grant.get("reception") is True
+            )
             grant = {
                 "scheduleOnly": True,
                 "rights": [
-                    dict(staff=k, read=True, write=True, fit=False, block=False)
+                    dict(
+                        staff=k,
+                        read=True,
+                        write=not restricted or rights[k].get("write") is True,
+                        fit=False,
+                        block=False,
+                    )
                     for k in self.state["staff"]
+                    if not restricted or rights.get(k, {}).get("read") is True
                 ],
             }
         self.home = grant.get("home")
@@ -262,7 +275,10 @@ class Book:
         query = clean(f.query)
         require(len(query) >= 4, "Digite pelo menos quatro letras ou números.")
         result = []
+        eligible = self.bookable()
         for c in self.state["customers"].values():
+            if c["id"] not in eligible:
+                continue
             if query in clean(c["name"]) or query in clean(c["phone"])[-4:]:
                 result.append(self.summary(c))
                 if len(result) == 8:
@@ -645,6 +661,8 @@ class Book:
         return {"alternatives": sorted(alternatives, key=lambda o: o["start"])}
 
     def bookable(self):
+        if self.staff_contacts_only:
+            return {c["id"] for c in self.visible()[1]}
         if self.schedule_only:
             return self.state["customers"].keys()
         return {c["id"] for c in self.visible()[1]}

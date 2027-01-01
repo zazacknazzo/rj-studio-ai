@@ -95,19 +95,35 @@ class WahaSafetyJournal:
     One process holds an OS lock for its lifetime; all mutations are serialized.
     """
 
-    def __init__(self, directory: Path, witness: Path, *, key: str, scope: dict, budget_clock=None):
+    def __init__(
+        self,
+        directory: Path,
+        witness: Path,
+        *,
+        key: str,
+        scope: dict,
+        budget_clock=None,
+        read_only=False,
+    ):
         if len(key) < 32 or directory.resolve() == witness.parent.resolve():
             raise ValueError("invalid_safety_roots")
         self.lock = RLock()
         self.directory, self.witness = directory, witness
+        self._read_only = read_only
         self.key = key.encode()
         self.budget_clock = budget_clock or VerifiedBudgetClock()
-        for parent in (directory, witness.parent):
-            parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            os.chmod(parent, 0o700)
         self.path = directory / "safety.jsonl"
-        self.lockfile = (directory / "process.lock").open("a+")
-        os.chmod(directory / "process.lock", 0o600)
+        if read_only:
+            for item in (self.path, witness, directory / "process.lock"):
+                if not item.is_file() or item.resolve() != item or item.stat().st_mode & 0o077:
+                    raise WahaSafetyError("safety_root_missing")
+            self.lockfile = (directory / "process.lock").open("rb")
+        else:
+            for parent in (directory, witness.parent):
+                parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                os.chmod(parent, 0o700)
+            self.lockfile = (directory / "process.lock").open("a+")
+            os.chmod(directory / "process.lock", 0o600)
         try:
             fcntl.flock(self.lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if self.path.exists() != witness.exists():
@@ -167,6 +183,8 @@ class WahaSafetyJournal:
 
     def append(self, entry):
         with self.lock:
+            if self._read_only:
+                raise WahaSafetyError("safety_read_only")
             if self.entries:
                 self._read()
             unsigned = {"sequence": len(self.entries) + 1, "prior": self.head, "entry": entry}

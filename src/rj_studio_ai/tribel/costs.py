@@ -48,7 +48,8 @@ def reserve(
     ):
         raise Closed("model.configuration")
     company = db.execute(
-        """SELECT p.cap_microbrl FROM tenants t JOIN plans p ON t.plan=p.code
+        """SELECT least(p.cap_microbrl,(SELECT cap FROM origin_imports WHERE tenant=t.id))
+               AS cap_microbrl FROM tenants t JOIN plans p ON t.plan=p.code
         JOIN verticals v ON v.code=t.vertical JOIN channels c ON c.tenant=t.id
         WHERE c.id=%s AND c.state='active' AND c.tenant_revision=t.effective_revision
         AND c.verified_at IS NOT NULL AND c.activated_at<=clock_timestamp()
@@ -64,7 +65,8 @@ def reserve(
     bounds = db.execute("""SELECT date_trunc('month',clock_timestamp() AT TIME ZONE
                        'America/Sao_Paulo')::date AS month,
               floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS stamp,
-              (SELECT max(month) FROM model_reservations) AS last""").fetchone()
+              greatest((SELECT max(month) FROM model_reservations),
+                       (SELECT max(period) FROM origin_imports)) AS last""").fetchone()
     if not REVIEW_AT <= bounds["stamp"] < PRICE_REVIEW["valid_until"]:
         raise Closed("model.review")
     month = bounds["month"]
@@ -83,7 +85,9 @@ def reserve(
     totals = db.execute(
         """SELECT coalesce(sum(committed),0) AS total,
              coalesce(sum(committed) FILTER(WHERE tenant=%s),0) AS business
-             FROM model_costs WHERE month=%s""",
+             FROM (SELECT tenant,month,committed FROM model_costs
+                   UNION ALL SELECT tenant,period,used FROM origin_imports) balance
+             WHERE month=%s""",
         (tenant, month),
     ).fetchone()
     maximum = microbrl(reservation_cost(inputs, outputs))
@@ -225,6 +229,12 @@ def stats(db, tenant=None):
                   FILTER(WHERE outcome='ok') AS p95_ms
          FROM model_costs WHERE (%s::text IS NULL OR tenant=%s) AND
               month=date_trunc('month',now() AT TIME ZONE 'America/Sao_Paulo')::date
-         GROUP BY tenant,month,model,tariff ORDER BY tenant,model""",
-        (tenant, tenant),
+         GROUP BY tenant,month,model,tariff
+         UNION ALL
+         SELECT tenant, period,'Saldo anterior','Canal anterior',0,0,0,0,0,0,
+                  used,estimated,used,NULL,NULL,NULL FROM origin_imports
+         WHERE used>0 AND (%s::text IS NULL OR tenant=%s)
+           AND period=date_trunc('month',now() AT TIME ZONE 'America/Sao_Paulo')::date
+         ORDER BY tenant,model""",
+        (tenant, tenant, tenant, tenant),
     ).fetchall()

@@ -100,6 +100,12 @@ def prepare(store, key, email=None, *, initial=False, restore=None, quarantine=N
         audit = sql.Identifier("admin_events" if kind == CONTROL else "company_events")
         db.execute(sql.SQL("REVOKE UPDATE, DELETE ON {} FROM {}").format(audit, role))
         if kind == CONTROL:
+            # Historical import proofs can only be written by the cold operator.
+            db.execute(
+                sql.SQL(
+                    "REVOKE INSERT, UPDATE, DELETE ON origin_imports, transition_events FROM {}"
+                ).format(role)
+            )
             db.execute(
                 sql.SQL(
                     "REVOKE UPDATE, DELETE ON platform_receipts, reconciliations, "
@@ -110,6 +116,12 @@ def prepare(store, key, email=None, *, initial=False, restore=None, quarantine=N
             )
             db.execute(sql.SQL("REVOKE INSERT, UPDATE, DELETE ON model_costs FROM {}").format(role))
         else:
+            db.execute(
+                sql.SQL(
+                    "REVOKE INSERT, UPDATE, DELETE ON inherited_calendar, "
+                    "inherited_revocations, inherited_receipts, origin_proof FROM {}"
+                ).format(role)
+            )
             db.execute(
                 sql.SQL(
                     "REVOKE UPDATE, DELETE ON case_proposals, case_decisions, "

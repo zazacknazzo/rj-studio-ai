@@ -116,3 +116,11 @@ A conclusão da tarefa medida a partir do envio do webhook teve P95 de
 incluindo a espera pelas oito vagas de cliente e as operações de Agenda que
 antecedem a conversa. Os únicos incidentes críticos foram a falta das duas
 provas de custódia externa, esperada no laboratório. Sem inferência real.
+
+Na repetição com o cronômetro do banco e 1,5 s de atraso por chamada,
+as 100 jornadas terminaram em 54,91 s. Pico de três entradas em um segundo,
+13 pedidos em aberto e P95 do aceite de 5,511 s. P95 de 2,345 s de fila,
+3,169 s de processamento e 5,603 s do horário programado até o fim da tarefa.
+Cem reservas e cem aceites, sem pendências financeiras ou de envio. Houve
+duas cópias lógicas locais em 9,25 e 8,44 s. Os alertas externos continuaram
+abertos. Mesma limitação quanto a modelos reais, rede e recursos da VPS.
