@@ -119,8 +119,22 @@ def process(store, route, body, signature):
                 else:
                     # Suspension takes precedence over intake, never over a stop or receipt.
                     wake = inbox.restricted(store, company, row, msg) or wake
+            if wake:
+                # Stops take priority. For an ordinary burst, waking before the
+                # batch is eligible just consumes a slot to discover an empty queue.
+                immediate = (
+                    company.execute(
+                        "SELECT 1 FROM whatsapp_stops WHERE NOT witnessed LIMIT 1"
+                    ).fetchone()
+                    is not None
+                )
         if wake:
-            db.execute("UPDATE channels SET wake_at=clock_timestamp() WHERE id=%s", (row["id"],))
+            db.execute(
+                """UPDATE channels SET wake_at=least(wake_at,clock_timestamp()+
+                    CASE WHEN %s THEN interval '0' ELSE interval '2 seconds' END)
+                    WHERE id=%s""",
+                (immediate, row["id"]),
+            )
     return 204
 
 

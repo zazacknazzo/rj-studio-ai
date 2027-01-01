@@ -1,0 +1,98 @@
+# 0066 · Capacidade de atendimento na V7
+
+Decisão de engenharia para homologação. O alvo inicial é atender cem empresas.
+A quantidade de empresas que cabem em disco e a quantidade de conversas
+simultâneas são medidas diferentes.
+
+## Limites e desempenho
+
+A cada etapa que pode causar um efeito é preciso conferir novamente o acesso,
+a edição, o canal, a fila e o orçamento. A primeira sonda em cem empresas
+efetuou milhares de aberturas físicas para levar cem perguntas até um aceite
+simulado. Conservar essas validações e reutilizar apenas sessões de banco
+ociosas e limpas. Nenhuma transação, concessão de uso da conexão ou trava
+transacional aguarda uma inferência.
+
+- Um reservatório por classe de conexão em cada processo. Uma conexão serve
+  sempre ao mesmo banco, empresa, papel e configuração. Leitura e escrita
+  mantêm sua transação, isolamento e verificações originais. Conferir também
+  login e permissão de conexão, inclusive após revogação. Descartar a sessão
+  em erro. Nunca repetir automaticamente uma operação de negócio.
+- Na devolução após commit, [DISCARD ALL do PostgreSQL 17](https://www.postgresql.org/docs/17/sql-discard.html)
+  ocorre fora da transação. O cliente mantém a
+  [preparação automática do Psycopg](https://www.psycopg.org/psycopg3/docs/advanced/prepare.html)
+  desligada. Na retirada, aposentar sessões há mais de 30 segundos sem uso.
+  O servidor encerra sessões ociosas após 90 segundos. Encerrar as restantes
+  ao parar o serviço.
+- O limite de 8 por classe no aplicativo, 6 nos webhooks e 12 na fila soma
+  52 sessões físicas possíveis entre os três processos. Reservar espaço
+  para observação, custódia, provisionamento, manutenção e administração.
+  Um segundo processo com os mesmos limites dobraria o consumo potencial.
+  Evitar réplicas sem recalcular as cotas. O despachante tem dono único.
+- Manter a janela de dois segundos para agrupar mensagens. A entrada agenda
+  a leitura para o primeiro instante útil, preservando uma sinalização mais
+  antiga. Uma interrupção de contato acorda a fila imediatamente. A conclusão
+  de uma tarefa acorda o distribuidor para a próxima empresa. Se houver perda
+  do aviso, permanece a varredura de segurança do ADR 0063.
+
+## Como interpretar as provas
+
+Usar o [ensaio de capacidade](../../checks/livia/capacity_v7.py) somente em
+PostgreSQL 17 efêmero, com pgvector, Worker local, Node e Restic. Ele rejeita
+o uso fora da configuração descartável. São identidades e endereços fictícios,
+desafios por caixa de teste, uma publicação e uma linha por empresa,
+solicitação, aprovação assinada no Worker local, agenda e conversa.
+Cada empresa usa os mesmos identificadores de operação e mensagem e o mesmo
+telefone de entrada. A resposta e o preço devem pertencer à empresa correta.
+O ensaio repete o evento e a reserva, confere todo o histórico resultante,
+o limite do cadastro 101, a cobrança simulada, o observador e duas cópias locais.
+
+As latências de ponta a ponta vão da entrada do webhook até a conclusão da
+tarefa, incluindo espera por capacidade. O tempo de fila no banco vai da
+primeira entrada até o início do trabalho. O processamento vai daí ao registro
+do aceite. Não somar percentis. Um aceite simulado não é uma entrega. Separar
+amostras com e sem atraso injetado e registrar outros testes em andamento.
+Antes da liberação, ensaiar em máquina equivalente à de operação, com o porte
+real de catálogo, agenda e histórico e as cotas efetivamente contratadas.
+
+## Resultado de referência em 01/01/2027
+
+Mac de desenvolvimento, 6 processadores lógicos, PostgreSQL 17.12 com
+pgvector 0.8.2, 100 conexões permitidas, Restic 0.20 e autoridade assinada
+em workerd local. HTTP de acesso e webhook em processo. Nenhuma chamada
+paga. Uma entrada nova por empresa. Dois pedidos de reserva equivalentes,
+dois webhooks equivalentes, consulta da Agenda e da conversa. Oito clientes
+concorrentes e seis vagas de execução. Sem tempo artificial nos provedores.
+
+| Configuração | Reservas e aceites únicos | P95 da reserva | P95 do atendimento | Até esvaziar a fila |
+|---|---|---|---|---|
+| Antes de reaproveitar sessões | 100 e 100 | 162 ms | 13,84 s | 19,80 s |
+| Reuso com cota compartilhada | 100 e 100 | 130 ms | 7,14 s | 10,92 s |
+| Cotas por serviço com outra suíte concorrente | 100 e 100 | 149 ms | 9,45 s | 13,86 s |
+| Cotas por serviço, repetição sem a outra suíte | 100 e 100 | 108 ms | 6,68 s | 9,51 s |
+
+Na última linha as entradas ocorreram em 2,95 s. P95 de 45 ms para ler a
+Agenda, 103 ms para receber o webhook e 94 ms para consultar lista e conversa.
+P95 de 6,32 s até obter a vez e 1,26 s para processar. Houve 1.100 comandos
+assinados, duas leituras de modelo por turno e nenhum segundo envio.
+O observador conferiu cem bases em 2,26 s. O painel respondeu em 37 ms
+(amostra única). O cadastro e preparo tiveram P95 de 526 ms, em série.
+
+As cem bases operacionais, cada uma com um cadastro mínimo, somavam cerca de
+1,20 GB. Isso não inclui o banco de controle, índices do cluster, WAL, arquivos
+do sistema, imagens de serviço ou crescimento. Capturas lógicas locais de
+4,57 MB terminaram em 8,29 e 6,56 s, com respectivamente 1,84 MB e 422 kB
+adicionais reportados pelo Restic. Não extrapolar esses números para um
+orçamento em nuvem. A repetição inclui nova prova de custódia e metadados
+alterados. Dimensionar retenção e testar políticas de limpeza antes de operar
+uma rotina externa frequente. Não há descarte de versões nesta decisão.
+
+Com oito vagas e uma nova empresa a cada 500 ms, injetamos deliberadamente
+1,5 s em cada uma das duas leituras de modelo. Foram cem reservas e cem aceites
+em 54,97 s. P95 de 5,55 s no atendimento, 2,36 s até o trabalho e 3,19 s no
+processamento. O recebimento teve P95 de 26 ms e a reserva de 62 ms. As 101
+varreduras sem trabalho incluem a recuperação periódica aos 30 s. Os atrasos
+injetados não foram calibrados no provedor. Um canal lento por empresa, mais
+turnos na mesma conversa ou saturação da API mudam o resultado. Uma máquina
+de produção com 8 GB ainda precisa de medição de CPU, memória e I/O antes
+de aceitar a mesma densidade.

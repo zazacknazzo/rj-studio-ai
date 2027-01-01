@@ -1,6 +1,7 @@
 """Durable wake-up hints and bounded cross-business parallelism in the single dispatcher."""
 
 import logging
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -139,6 +140,7 @@ class Scheduler:
         self.revoking = None
         self.total = 0
         self.pool = None
+        self.wake = threading.Event()
 
     def __enter__(self):
         require(self.run._lock and self.pool is None)
@@ -164,6 +166,7 @@ class Scheduler:
 
     def step(self):
         require(self.pool is not None and self.run.store.available())
+        self.wake.clear()
         results = self.collect()
         now = time.monotonic()
         if now >= self.pulse:
@@ -174,9 +177,17 @@ class Scheduler:
             self.release = now + 3
         for row in due(self.run, self.pending, self.workers - len(self.pending)):
             self.pending[row["tenant"]] = self.pool.submit(serve, self.engine, row)
+            self.pending[row["tenant"]].add_done_callback(self.completed)
         return results
+
+    def completed(self, _):
+        self.wake.set()
+
+    def wait(self):
+        self.wake.wait(0.35)
 
     def loop(self, shutdown):
         while not shutdown.is_set():
             self.step()
-            shutdown.wait(0.35)
+            if not shutdown.is_set():
+                self.wait()

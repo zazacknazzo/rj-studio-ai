@@ -230,3 +230,103 @@ def test_cannot_bootstrap_into_an_occupied_unmarked_database(store):
         assert db.execute(
             "SELECT tablename FROM pg_tables WHERE schemaname='public'"
         ).fetchall() == [("former_service",)]
+
+
+def test_idle_connections_cannot_pass_state_or_change_database(tmp_path):
+    with platform(tmp_path, slots=1, samples=False) as store:
+        keys = []
+        for _ in range(2):
+            keys.append(request_company(store)[0])
+            assert provision.provision_one(store)
+        one, two = keys
+        with store.reuse() as ledgers:
+            with store.company(one, write=True) as db:
+                pid = db.info.backend_pid
+                db.execute("SET SESSION tribel.effect_thread='leak'")
+                db.execute("SELECT pg_advisory_lock(913215)")
+                db.execute("SET SESSION search_path='pg_catalog'")
+            assert store.active == {"control": 0, "company": 0}
+            with cluster.owner() as observer:
+                assert observer.execute(
+                    "SELECT state,xact_start FROM pg_stat_activity WHERE pid=%s", (pid,)
+                ).fetchone() == ("idle", None)
+                assert observer.execute(
+                    "SELECT count(*) FROM pg_locks WHERE pid=%s AND locktype='advisory'", (pid,)
+                ).fetchone() == (0,)
+            with store.company(one) as db:
+                assert db.info.backend_pid == pid
+                assert db.execute("SHOW search_path").fetchone() == ("public",)
+                assert not db.execute(
+                    "SELECT current_setting('tribel.effect_thread',true)"
+                ).fetchone()[0]
+            with store.company(two) as db:
+                assert db.info.backend_pid != pid
+                assert db.execute("SELECT DISTINCT tenant FROM tribel_schema").fetchall() == [
+                    (two,)
+                ]
+            ledger = ledgers["company"]
+            assert ledger.created == 2 and ledger.reused == 1 and ledger.live == ledger.peak == 1
+            with pytest.raises(HTTPException), store.reuse():
+                pytest.fail("Cannot replace an active pool")
+            with pytest.raises(ZeroDivisionError), store.company(two, write=True) as db:
+                db.execute("INSERT INTO company_events(actor,event) VALUES ('example','rollback')")
+                raise ZeroDivisionError
+            assert ledger.live == 0
+            with store.company(two) as db:
+                assert not db.execute(
+                    "SELECT 1 FROM company_events WHERE event='rollback'"
+                ).fetchone()
+        assert ledger.live == 0 and not ledger.idle and not any(store.active.values())
+
+
+def test_session_revalidates_database_and_role_after_revocation(store):
+    key, _ = request_company(store)
+    assert provision.provision_one(store)
+    name, _ = cluster.credentials(*store.location(key))
+    role = psycopg.sql.Identifier(name)
+    with store.reuse() as ledgers, cluster.owner() as owner:
+        with store.company(key) as db:
+            assert db.execute("SELECT 1").fetchone() == (1,)
+        owner.execute(psycopg.sql.SQL("ALTER ROLE {} NOLOGIN").format(role))
+        with pytest.raises(HTTPException), store.company(key):
+            pytest.fail("Previous connection session is not a new business authorization")
+        assert ledgers["company"].live == 0
+        owner.execute(psycopg.sql.SQL("ALTER ROLE {} LOGIN").format(role))
+        with store.company(key) as db:
+            assert db.execute("SELECT 1").fetchone() == (1,)
+        owner.execute(psycopg.sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(role, role))
+        with pytest.raises(HTTPException), store.company(key):
+            pytest.fail("Revoked database permission was ignored")
+        assert ledgers["company"].live == 0
+        owner.execute(psycopg.sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(role, role))
+        with store.company(key):
+            pass
+        (store.root / "FREEZE").touch()
+        with pytest.raises(HTTPException), store.company(key):
+            pytest.fail("Reuse ignored a maintenance freeze")
+
+
+def test_connections_bound_under_parallel_rotation(tmp_path):
+    with platform(tmp_path, slots=3, samples=False) as store:
+        keys = []
+        for _ in range(6):
+            keys.append(request_company(store)[0])
+            assert provision.provision_one(store)
+
+        def check(i):
+            key = keys[i % len(keys)]
+            with store.control() as control, store.company(key) as db:
+                assert control.execute("SELECT count(*) n FROM tenants").fetchone()["n"] == len(
+                    keys
+                )
+                assert db.execute("SELECT DISTINCT tenant FROM tribel_schema").fetchall() == [
+                    (key,)
+                ]
+                return key
+
+        with store.reuse() as ledgers, ThreadPoolExecutor(8) as pool:
+            assert len(list(pool.map(check, range(60)))) == 60
+        assert all(
+            not ledger.live and not ledger.idle and 0 < ledger.peak <= 3
+            for ledger in ledgers.values()
+        )

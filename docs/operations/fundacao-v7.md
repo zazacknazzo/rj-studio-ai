@@ -125,3 +125,26 @@ cliente HTTP normal são recusados como substitutos. Para reproduzir em ambiente
 de testes com PostgreSQL descartável e Worker local preparados, execute
 `LIVIA_PG_TEST=1 LIVIA_WORKER_TEST=1 LIVIA_COMPOSE=0 python -m pytest -q
 tests/test_tribel_recovery.py tests/test_tribel_dispatch.py`.
+
+## Ensaio de cem empresas
+
+Somente em cluster PostgreSQL 17 descartável, extensão vector instalada,
+segredo de teste em `.local/pg-owner`, porta de teste em `LIVIA_PG_PORT`,
+dependências de teste do repositório, Worker local preparado e Restic no PATH.
+Não usar cluster de trabalho compartilhado. O ensaio cria e remove bancos e
+papéis aleatórios dentro do laboratório. As integrações são fictícias.
+
+```sh
+export PYTHONPATH=src:tests:checks/livia
+export LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_RESTORE_TEST=1
+export LIVIA_WORKER_TEST=1 LIVIA_CAPACITY_TEST=1
+python -m pytest -q -s checks/livia/capacity_v7.py
+TRIBEL_LAB_MODEL_MS=1500 TRIBEL_LAB_INTERVAL_MS=500 TRIBEL_LAB_WORKERS=8 \
+    python -m pytest -q -s checks/livia/capacity_v7.py
+```
+
+O [ADR de capacidade](../decisions/0066-capacidade-de-atendimento.md) registra a
+carga, o limite de conexões e os resultados. Conservar a linha CAPACITY e o
+resultado do teste. Não considerar uma execução interrompida como aprovação.
+Para comparar sem reuso, repetir com `TRIBEL_LAB_SESSIONS=0`. Uma amostra
+reduzida usa `TRIBEL_LAB_COUNT` e não atesta o limite de cem empresas.

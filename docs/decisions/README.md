@@ -61,3 +61,5 @@ Add an ADR only for a hard-to-reverse choice that would be surprising without it
 - [0062 · Ensaio e confirmação](0062-ensaio-e-confirmacao.md)
 - [0063 · Distribuição do atendimento e medição](0063-distribuicao-e-medicao.md)
 - [0064 · Aplicativo instalável e operação conectada](0064-aplicativo-instalavel.md)
+- [0065 · Custódia por empresa](0065-custodia-por-empresa.md)
+- [0066 · Capacidade de atendimento](0066-capacidade-de-atendimento.md)

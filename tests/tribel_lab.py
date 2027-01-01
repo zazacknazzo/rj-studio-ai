@@ -254,7 +254,7 @@ def live_plan(web, **options):
 
 
 @contextmanager
-def authority(instance):
+def authority(instance, *, limit=100000):
     import json
     import subprocess
     from threading import Lock
@@ -269,6 +269,7 @@ def authority(instance):
         PATH=os.environ["PATH"],
         HOME=os.environ["HOME"],
         TRIBEL_FIXTURE=instance,
+        TRIBEL_FIXTURE_LIMIT=str(limit),
         WRANGLER_SEND_METRICS="false",
     )
     with subprocess.Popen(
@@ -304,7 +305,7 @@ def authority(instance):
                 endpoint="https://ledger.test/v7",
                 public=keys["public"],
                 runtime=keys["runtime"],
-                global_microbrl=100000,
+                global_microbrl=limit,
             )
             transport = httpx.MockTransport(send)
             lab.runtime = Runtime(instance, config, transport=transport)
@@ -649,3 +650,7 @@ def flush(line, tenant):
     with line.store.company(tenant, write=True) as db:
         db.execute("""UPDATE whatsapp_entries SET recorded_at=now()-interval '3 seconds'
                       WHERE state='queued'""")
+    with line.store.control() as db:
+        db.execute(
+            """UPDATE channels SET wake_at=now() WHERE tenant=%s AND wake_at>now()""", (tenant,)
+        )

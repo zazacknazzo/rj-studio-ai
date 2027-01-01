@@ -100,7 +100,7 @@ def test_lost_wake_recovery_and_remote_pause_without_new_traffic(line):
             scheduler.Scheduler(engine, workers=line.store.slots)
         with scheduler.Scheduler(engine, 1) as clock:
             clock.step()
-            assert clock.pending[key].result(10) == "idle"
+            assert key not in clock.pending
             with line.store.control() as db:
                 assert db.execute("SELECT wake_at FROM channels").fetchone()["wake_at"]
                 db.execute("""UPDATE channels SET wake_at=NULL,last_scan=now()-interval '1 min'""")
@@ -164,6 +164,7 @@ def test_private_aggregates_separate_receipts_from_acceptance_and_mark_latency(l
 def test_stale_lease_does_not_cancel_new_request(line, inspect):
     with operating(line) as (key, user, admin, lab, run):
         line.emit(key)
+        flush(line, key)
         row = scheduler.due(run, [], 1)[0]
         switch(line, user, "pause")
         switch(line, user, "request")
@@ -283,3 +284,31 @@ def test_incident_closed_only_after_subsequent_acceptance(line):
         flush(line, key)
         assert engine.process(key) == "accepted"
         assert ticket()["resolved_at"] and ticket()["id"] == ref
+
+
+def test_one_wake_after_burst_stops_still_wake_immediately(line):
+    with operating(line) as (key, user, _, _, run):
+
+        def wake():
+            with line.store.control() as db:
+                return db.execute(
+                    """SELECT wake_at,wake_at<=clock_timestamp() AS due
+                       FROM channels WHERE tenant=%s""",
+                    (key,),
+                ).fetchone()
+
+        line.emit(key, text="Uma mensagem")
+        initial = wake()
+        assert initial["wake_at"] and not initial["due"]
+        line.emit(key, text="Outra")
+        assert wake()["wake_at"] == initial["wake_at"]
+        line.emit(key, text="PARE")
+        assert wake()["due"]
+        (row,) = scheduler.due(run, [], 1)
+        assert row["tenant"] == key
+        engine = dispatch.Dispatcher(run, fixture=Model().transport)
+        assert scheduler.serve(engine, row) == "idle"
+        assert line.web.request("inbox", user)[0]["mode"] == "stopped"
+        with line.store.company(key) as db:
+            assert db.execute("SELECT witnessed FROM whatsapp_stops").fetchone() == (True,)
+        assert not line.sent

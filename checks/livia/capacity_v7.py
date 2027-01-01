@@ -1,0 +1,297 @@
+"""Disposable V7 load exercise. ASGI, PostgreSQL, local workerd, synthetic HTTP."""
+
+import json
+import math
+import os
+import secrets
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from uuid import uuid4
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from tribel_lab import (
+    WEB,
+    Line,
+    Model,
+    authority,
+    check_business,
+    offer,
+    permit,
+    platform,
+    profile,
+    staff,
+    subscribe,
+    switch,
+    visit,
+)
+
+from rj_studio_ai.livia_pg import cluster
+from rj_studio_ai.tribel import activation, archive, archive_data, dispatch, observe, scheduler
+from rj_studio_ai.tribel.ingress import create_hooks
+from rj_studio_ai.tribel.storage import Storage
+from rj_studio_ai.tribel.vault import Vault
+
+pytestmark = pytest.mark.skipif(
+    not all(
+        os.environ.get(k) == "1"
+        for k in ("LIVIA_PG_TEST", "LIVIA_WORKER_TEST", "LIVIA_CAPACITY_TEST")
+    )
+    or os.getenv("LIVIA_COMPOSE") != "0",
+    reason="local disposable V7 capacity lab only",
+)
+
+
+def distribution(samples):
+    values = sorted(samples)
+    return dict(
+        n=len(values),
+        **{
+            k: round(values[math.ceil(p * len(values)) - 1] * 1000, 1)
+            for k, p in (("p50", 0.5), ("p95", 0.95), ("p99", 0.99), ("max", 1))
+        },
+    )
+
+
+def answer(company):
+    return f"Olá! Você está falando com a {company}. Posso ajudar?"
+
+
+def incoming(company):
+    return f"Oi, aqui é a {company}?"
+
+
+def predict(req):
+    # Keep the real model client, parser and ledger. No paid API and no network.
+    data = json.loads(req.content)
+    prompt = json.loads(data["input"])
+    context = prompt.get("context", prompt)
+    name = context["company"]
+    assert context["messages"] == [incoming(name)]
+    stub = Model()
+    if data["text"]["format"]["name"] == "plan7":
+        stub.plan(speech=answer(name))
+    else:
+        assert prompt["proposed"] == answer(name)
+        stub.review()
+    if delay := int(os.getenv("TRIBEL_LAB_MODEL_MS", "0")):
+        time.sleep(delay / 1000)
+    return stub.http(req)
+
+
+def register(line, count, admin):
+    timings = []
+    seats = {}
+    for i in range(1, count + 1):
+        start = time.monotonic()
+        web = line.web
+        # Each independent enterprise has its own login and source address.
+        web.client = TestClient(
+            web.app, base_url=WEB, headers={"Origin": WEB}, client=(f"192.0.2.{i}", 30000 + i)
+        )
+        key, user = line.setup(i)
+        subscribe(web, admin, key)
+        profile(web, user, price=12000 + i)
+        professional = staff(web, user)
+        assert check_business(web, user)["canReview"]
+        seats[key] = (i, visit(user, web, professional, operation="a" * 32))
+        timings.append(time.monotonic() - start)
+        if i % 20 == 0:
+            print("prepared", i, flush=True)
+    if count == 100:
+        extra = web.login("espera@loja.test")
+        web.request(
+            "account/signup",
+            extra,
+            dict(name="Em espera", vertical="beleza", operation=uuid4().hex),
+            409,
+        )
+    return seats, distribution(timings)
+
+
+def work(line, seats, run, workers):
+    web = line.web
+    engine = dispatch.Dispatcher(run, fixture=httpx.MockTransport(predict))
+    posted = {}
+    replay = {}
+    sent = {}
+    seen = Counter()
+    sample = {"booking": [], "receipt": [], "agenda": [], "hook": [], "duplicate": [], "inbox": []}
+
+    per_model = int(os.getenv("TRIBEL_LAB_MODEL_MS", "0"))
+    interval = int(os.getenv("TRIBEL_LAB_INTERVAL_MS", "0"))
+    assert 0 <= per_model <= 3000 and 0 <= interval <= 1000
+
+    def check(key):
+        i, form = seats[key]
+        if interval:
+            time.sleep(max(0, start + (i - 1) * interval / 1000 - time.monotonic()))
+        user = line.users[key]
+
+        def request(label, path, body=None):
+            t = time.monotonic()
+            data = web.request(path, user, body)
+            sample[label].append(time.monotonic() - t)
+            return data
+
+        saved = request("booking", "agenda", form)
+        assert saved["result"] == request("receipt", "agenda", form)["result"]
+        view = request("agenda", "agenda")
+        assert len(view["visits"]) == 1 and view["visits"][0]["items"][0]["cents"] == 12000 + i
+        posted[key] = time.monotonic()
+        for label in ("hook", "duplicate"):
+            t = time.monotonic()
+            line.emit(
+                key,
+                incoming(f"Loja {i}"),
+                wamid="same-wamid",
+                identity="same-inbound",
+                event="same-event",
+            )
+            sample[label].append(time.monotonic() - t)
+        replay[key] = time.monotonic()
+
+    start = time.monotonic()
+    with scheduler.Scheduler(engine, workers) as pool, ThreadPoolExecutor(8) as clients:
+        futures = [clients.submit(check, k) for k in seats]
+        while len(sent) < len(seats):
+            for entry in futures:
+                if entry.done():
+                    entry.result()
+            for key, result in pool.step().items():
+                seen[result] += 1
+                assert result in {"accepted", "idle"}, (result, seen)
+                if result == "accepted":
+                    assert key not in sent
+                    sent[key] = time.monotonic()
+            assert time.monotonic() - start < 180, (seen, len(posted))
+            if len(sent) < len(seats):
+                pool.wait()
+        for entry in futures:
+            entry.result()
+        assert len(replay) == len(seats)
+        drain = time.monotonic() - start
+    assert len(line.sent) == len(seats)
+    expected = {line.keys[k]["number"]: answer(f"Loja {i}") for k, (i, _) in seats.items()}
+    assert {row["from"]: row["text"]["body"] for row in line.sent} == expected
+    assert all(row["to"] == "+15550003001" for row in line.sent)
+
+    def check_inbox(key):
+        start = time.monotonic()
+        user = line.users[key]
+        (thread,) = web.request("inbox", user)
+        data = web.request("inbox/" + thread["id"], user)
+        assert [row["state"] for row in data["messages"]] == ["answered", "accepted"]
+        assert expected[line.keys[key]["number"]] in str(data["messages"])
+        sample["inbox"].append(time.monotonic() - start)
+        with line.store.company(key) as db:
+            wait, execution = db.execute("""SELECT extract(epoch FROM j.started_at-e.seen_at),
+                                       extract(epoch FROM j.finished_at-j.started_at)
+                  FROM whatsapp_jobs j JOIN whatsapp_entries e ON j.leader=e.id""").fetchone()
+            sample["queue"].append(float(wait))
+            sample["handling"].append(float(execution))
+
+    sample.update(queue=[], handling=[])
+    with ThreadPoolExecutor(8) as clients:
+        list(clients.map(check_inbox, seats))
+    sample["turn"] = [sent[k] - posted[k] for k in seats]
+    return dict(
+        workers=workers,
+        clients=8,
+        interval_ms=interval,
+        model_ms=per_model,
+        milliseconds={k: distribution(s) for k, s in sample.items()},
+        load_seconds=round(max(replay.values()) - start, 3),
+        drain_seconds=round(drain, 3),
+        outcomes=dict(seen),
+    )
+
+
+def custody(tmp_path, store):
+    spool = tmp_path / "spool"
+    spool.mkdir(mode=0o700)
+    phrase = tmp_path / "pass"
+    archive_data.write(phrase, secrets.token_hex(32).encode())
+    vault = Vault(repository=str(tmp_path / "repo"), password_file=str(phrase))
+    vault._run("init", cwd=tmp_path)
+    reports = []
+    for _ in range(2):
+        capture = archive.backup(store, vault, spool)
+        reports.append({k: capture[k] for k in ("companies", "seconds", "bytes", "added_bytes")})
+    return reports
+
+
+def test_hundred_isolated(tmp_path):
+    assert cluster.LOCAL["host"] == "127.0.0.1"
+    count = int(os.environ.get("TRIBEL_LAB_COUNT", "100"))
+    workers = int(os.environ.get("TRIBEL_LAB_WORKERS", "6"))
+    assert 1 <= count <= 100
+    result = {"companies": count, "processors": os.cpu_count()}
+    with platform(tmp_path, slots=8, samples=False) as store:
+        hook_store = Storage(store.root, slots=6)
+        worker_store = Storage(store.root, slots=12)
+        services = {"app": store, "hooks": hook_store, "worker": worker_store}
+        line = Line(store, mail_per_day=500)
+        line.hooks = TestClient(create_hooks(hook_store, line.web.settings), base_url=line.host)
+        admin = line.web.admin()
+        line.web.request("tribel/plan", admin, offer(cap_microbrl=100000))
+        seats, result["setup_ms"] = register(line, count, admin)
+        with (
+            authority(store.instance, limit=10_000_000) as service,
+            activation.Run(worker_store, service.runtime, client=line.client) as run,
+            line.web.client,
+            line.hooks,
+        ):
+            for k in seats:
+                run.beat()
+                switch(line, line.users[k])
+                permit(line, k, service)
+                assert run.activate(k)
+            print("activated", count, flush=True)
+            reuse = os.getenv("TRIBEL_LAB_SESSIONS", "1") == "1"
+            with ExitStack() as stack:
+                ledgers = {}
+                for name, service_store in services.items():
+                    if reuse:
+                        for kind, ledger in stack.enter_context(service_store.reuse()).items():
+                            ledgers[name + "-" + kind] = ledger
+                result.update(work(line, seats, run, workers))
+                result["connections"] = {
+                    k: dict(created=v.created, reused=v.reused, peak=v.peak)
+                    for k, v in ledgers.items()
+                }
+            assert all(not x.live for x in ledgers.values())
+            result["signed_commands"] = service.count
+            run.beat()
+            t = time.monotonic()
+            assert not observe.monitor(store)  # No external custody.
+            result["monitor_ms"] = round((time.monotonic() - t) * 1000, 1)
+            t = time.monotonic()
+            report = line.web.request("tribel", admin)
+            result["dashboard_ms"] = round((time.monotonic() - t) * 1000, 1)
+            assert len(report["usage"]) == count
+            assert all(r["settled_microbrl"] == 360 for r in report["usage"])
+            assert "Pessoa de exemplo" not in str(report) and "Oi, aqui é" not in str(report)
+            with store.control() as db:
+                assert db.execute("SELECT count(*) n FROM tenants").fetchone()["n"] == count
+                stats = db.execute(
+                    "SELECT metrics FROM heartbeat WHERE component='observer'"
+                ).fetchone()["metrics"]
+                assert stats["expected"] == stats["checked"] == count
+                result["max_connections"] = stats["maximum"]
+                result["postgres"] = db.info.server_version
+            result["connection_peaks"] = {name: s.peak.copy() for name, s in services.items()}
+        sizes = []
+        for k in seats:
+            with store.company(k) as db:
+                sizes.append(
+                    db.execute("SELECT pg_database_size(current_database())").fetchone()[0]
+                )
+        result["db_bytes"] = sum(sizes)
+        result["db_max"] = max(sizes)
+        if os.getenv("LIVIA_RESTORE_TEST") == "1":
+            result["custody"] = custody(tmp_path.resolve(), store)
+        print("CAPACITY", json.dumps(result, sort_keys=True), flush=True)

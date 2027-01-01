@@ -101,7 +101,7 @@ def model(run, task, provider, phase, wire):
         witnessed = True
         with queue.scope(run, task.tenant, task) as current:
             require(current.grant == cfg and claim.month == period(now_ms()))
-        # No connection, advisory lock or company context survives into inference.
+        # Release every lease, transaction and advisory lock before inference.
         started = True
         content, metric = provider.infer(wire, remaining_budget=35)
     except authority.Denied:

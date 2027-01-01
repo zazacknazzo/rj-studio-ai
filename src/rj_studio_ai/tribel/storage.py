@@ -1,4 +1,4 @@
-"""V7 runtime. One short connection per scope, never open all tenant databases."""
+"""V7 runtime. One short transaction per scope, never open all tenant databases."""
 
 import fcntl
 import hashlib
@@ -17,6 +17,8 @@ from nacl.secret import Aead
 from psycopg.rows import dict_row, tuple_row
 
 from rj_studio_ai.livia_pg import cluster, driver
+
+from .sessions import Sessions
 
 CONTROL = "control"
 
@@ -85,6 +87,23 @@ class Storage:
         self._guard = Lock()
         self.active = {CONTROL: 0, "company": 0}
         self.peak = dict(self.active)
+        self._sessions = {}
+
+    @contextmanager
+    def reuse(self):
+        """One bounded collection for each database kind in this service process."""
+        with self._guard:
+            if self._sessions or any(self.active.values()) or not self.available():
+                refuse()
+            ledgers = {kind: Sessions(self.slots) for kind in self._capacity}
+            self._sessions = ledgers
+        try:
+            yield ledgers
+        finally:
+            with self._guard:
+                for ledger in ledgers.values():
+                    ledger.close()
+                self._sessions = {}
 
     def digest(self, purpose, value):
         return hmac.digest(self._key, (purpose + "\0" + value).encode(), "sha256").hex()
@@ -149,13 +168,20 @@ class Storage:
             except (OSError, ValueError):
                 refuse()
             dsn = cluster.dsn_for(path, kind)
-            with psycopg.connect(
-                dsn,
-                connect_timeout=3,
-                options="-c search_path=public -c lock_timeout=5000 -c statement_timeout=10000 "
-                "-c idle_in_transaction_session_timeout=30000",
-                row_factory=dict_row if kind == CONTROL else tuple_row,
-            ) as db:
+            factory = dict_row if kind == CONTROL else tuple_row
+            ledger = self._sessions.get(kind)
+            connection = (
+                ledger.lease(key, dsn, factory)
+                if ledger
+                else psycopg.connect(
+                    dsn,
+                    connect_timeout=3,
+                    options="-c search_path=public -c lock_timeout=5000 -c statement_timeout=10000 "
+                    "-c idle_in_transaction_session_timeout=30000",
+                    row_factory=factory,
+                )
+            )
+            with connection as db:
                 if snapshot:
                     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                 elif kind != CONTROL:
@@ -169,6 +195,7 @@ class Storage:
                         """SELECT version,digest FROM tribel_schema
                          WHERE installation=%s AND tenant=%s AND current_user=current_database()
                          AND EXISTS(SELECT FROM pg_roles WHERE rolname=current_user
+                           AND rolcanlogin AND has_database_privilege(current_database(),'CONNECT')
                            AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb))
                          AND NOT has_schema_privilege('public','CREATE') ORDER BY version""",
                         (self.instance, key),
