@@ -1022,3 +1022,17 @@ parecer. Sem ativação de serviços no piloto.
 - Migração separada em preparação. Próximo comando
   `python3 -I checks/livia/package_v7.py` e validação Linux do leitor
   em quarentena. Produção e ativação permanecem fora do ensaio.
+
+## CP29a · Comprovar a passagem entre dois servidores PostgreSQL
+
+- O pacote requer uma cópia física verificada e temporária, sem rede, em
+  servidor diferente do destino. [Critérios](../decisions/0067-migracao-da-agenda.md)
+  e [procedimento](../operations/tribel-linux-v7.md) atualizados.
+- Ensaio nativo com `TRIBEL_LAB_COLD_COPY=1` em
+  `checks/livia/socket_migration_v7.py` passou em 15,02 s. Inclui cópia e
+  verificação, dois atendimentos agendados, bloqueio de contato, repetição e
+  recusa com sessão concorrente. As duas composições passaram no Compose.
+  Seis verificações do gerenciador passaram sem contêineres no Mac.
+- Próximo comando `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`
+  para verificar a etapa no pacote Linux. Fixture e assinante de teste
+  em executor descartável, sem despacho. Não houve transferência real.

@@ -103,6 +103,29 @@ class Host(unittest.TestCase):
             with patch.object(tool, "private"), self.assertRaises(ValueError):
                 tool.vault(root)
 
+    def test_reader_refuses_an_occupied_socket_and_always_stops_its_own_container(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(tool, "private"),
+            patch.object(tool, "call") as docker,
+        ):
+            state = Path(tmp)
+            for parent in ("home", "db", "source-data", "source-socket", "source-client"):
+                (state / parent).mkdir()
+            (state / "home" / "FREEZE").write_bytes(b"maintenance\n")
+            (state / "source-client" / ".s.PGSQL.5432").touch()
+            point = state / "source-socket" / ".s.PGSQL.5432"
+            point.touch()
+            with self.assertRaises(ValueError), tool.reader(state, docker):
+                self.fail("An existing socket must block this migration")
+            docker.assert_not_called()
+            point.unlink()
+            cid = "1" * 64
+            docker.side_effect = [cid, "false", ""]
+            with self.assertRaises(ValueError), tool.reader(state, docker):
+                self.fail("An unverified reader must not transfer")
+            docker.assert_called_with("container", "stop", "--timeout", "60", cid, capture=True)
+
 
 if __name__ == "__main__":
     unittest.main()

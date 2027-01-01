@@ -37,6 +37,9 @@ def options(subs, base):
     ):
         sub = subs.add_parser(name, help=help_text)
         sub.add_argument("--origin", type=Path, required=True)
+        sub.add_argument(
+            "--source-socket", type=Path, help="Diretório privado do PostgreSQL da cópia antiga"
+        )
         sub.add_argument("--config", type=Path, default=base / "linked.json")
         if name == "cut-request":
             sub.add_argument(
@@ -76,7 +79,7 @@ def transfer(store, args):
         )
         if args.task in ("import", "cut-request"):
             preflight(args.out, store.root, args.origin)
-        origin = legacy_source.Origin.read(args.origin, args.config)
+        origin = legacy_source.Origin.read(args.origin, args.config, socket=args.source_socket)
         if args.task == "import":
             return export(args.out, migration.stage(store, origin))
         if args.task == "cut-request":

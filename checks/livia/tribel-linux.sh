@@ -76,11 +76,22 @@ for plan in ('local','internet'):
         assert set(service['cap_drop'])=={'ALL'}
         if name=='postgres':
             continue
+        if name=='reader':
+            assert service['network_mode']=='none' and service['user']=='999:999'
+            raw={m['target']:m for m in service['volumes']}
+            assert set(raw)=={'/var/lib/postgresql/data','/reader.sh','/source-data','/socket'}
+            assert raw['/source-data']['read_only']
+            assert raw['/var/lib/postgresql/data']['type']=='volume'
+            assert not raw['/var/lib/postgresql/data'].get('source')
+            continue
         assert service['read_only'] and service['user']=='10001:10001'
         mounts={m['target']:m for m in service['volumes']}
         assert ('/app/.local/pg-owner' in mounts)==(name in ('prepare','migrate','setup'))
         if name=='migrate':
-            assert mounts['/origin']['read_only']
+            assert mounts['/origin']['read_only'] and mounts['/source/.s.PGSQL.5432']['read_only']
+            assert '/source-data' not in mounts
+            assert set(service['networks'])=={'data'}
+            assert service['environment']['LIVIA_INTERPRETATION']=='contextual'
         if name in ('alerts','edge'):
             assert '/var/lib/tribel' not in mounts and 'data' not in service['networks']
         if name in ('web','hooks','worker','observe','control','backup'):

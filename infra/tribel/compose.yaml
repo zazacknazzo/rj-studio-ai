@@ -79,15 +79,32 @@ services:
     restart: unless-stopped
     command: ["prepare"]
     volumes: [*edit, *owner]
+  reader:
+    <<: *locked
+    image: pgvector/pgvector:0.8.2-pg17-bookworm@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966
+    profiles: [migration]
+    network_mode: none
+    user: "999:999"
+    shm_size: 256mb
+    entrypoint: ["/bin/sh","/reader.sh"]
+    volumes:
+      - {type: volume, target: /var/lib/postgresql/data}
+      - {<<: *ro, source: ./reader.sh, target: /reader.sh}
+      - {<<: *ro, source: "${STATE:?}/source-data", target: /source-data}
+      - {<<: *rw, source: "${STATE:?}/source-socket", target: /socket}
   migrate:
     <<: *app
     profiles: [migration]
     command: ["--help"]
+    environment:
+      LIVIA_INTERPRETATION: contextual
     volumes:
       - *edit
       - *owner
       - *out
       - {<<: *ro, source: "${STATE:?}/origin", target: /origin}
+      - {<<: *ro, source: "${STATE:?}/source-client", target: /source}
+      - {<<: *ro, source: "${STATE:?}/source-socket/.s.PGSQL.5432", target: /source/.s.PGSQL.5432}
       - {<<: *ro, source: "${STATE:?}/linked.json", target: /run/tribel/linked.json}
   operate:
     <<: *app

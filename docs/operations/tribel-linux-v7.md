@@ -95,10 +95,40 @@ só então aplicar `upgrade`, `thaw`, `start` e `check` nos respectivos pontos
 de decisão. `database` serve para iniciar só o banco de uma instalação
 preparada. Voltar de estrutura exige o [procedimento de retorno a frio](tribel-v7.md#voltar-de-uma-atualização-de-estrutura-interrompida).
 
-A operação `import` pressupõe origem congelada e bancos antigos disponíveis
-no mesmo agrupamento PostgreSQL, com nomes e papéis próprios. A pasta
-`origin` é montada apenas para leitura e `linked.json` deve ser privado.
-Copiar apenas a pasta antiga não transfere os bancos. Antes de trazer uma
-origem real, comprovar a recuperação em ensaio e definir com a equipe um
-procedimento aprovado para aquele servidor. Não apontar a V7 nova diretamente
-para o agrupamento do piloto.
+## Conferir uma cópia do sistema conectado
+
+Aguardar autorização, janela e prova de recuperação. Conferir o corte
+externo de entradas e saídas e a ausência de pendências. Parar todos os
+escritores da origem, conferir o congelamento e impedir seu reinício.
+Nunca usar uma cópia antiga para cortar o atendimento. Uma instalação
+restaurada não observa alterações posteriores na original.
+
+1. Com os escritores parados e o PostgreSQL antigo ainda disponível
+   apenas ao responsável, obter uma cópia física completa verificada, com
+   os registros de transação incluídos, conforme a [decisão 0067](../decisions/0067-migracao-da-agenda.md).
+   Selar os arquivos correspondentes e o instante da captura em custódia
+   separada. Deter o banco antigo e manter a origem congelada. Garantir
+   espaço para a entrada, sua réplica temporária e o destino.
+2. Na pasta protegida do novo projeto, instalar apenas essa cópia de
+   PostgreSQL 17 em `source-data` com dono 999, modo 0700. Instalar
+   `origin/access`, `origin/profile` e `origin/channels` com os arquivos
+   correspondentes e `linked.json` como irmão de `origin`. Dono 10001,
+   diretórios 0700 e arquivos 0600. Não misturar com a pasta `db`.
+   A origem contém credenciais e informações privadas. Não anexar a
+   comandos, Git, imagem, fluxo público ou relatório.
+3. Preparar e congelar a V7 vazia. Conferir a identidade do destino e
+   fixar a chave pública em `pin --public /transfer/transition.pub`.
+   Manter somente o banco do destino em execução. Usar o gerenciador
+   para `import --out /transfer/report.json` e `cut-request --operation
+   preview --out /transfer/request.json`. A cada comando, uma réplica
+   temporária sem rede verifica a cópia e oferece um socket para leitura.
+4. Seguir a [revisão e assinatura na estação](tribel-v7.md#receber-a-agenda-conectada).
+   Executar `cut-apply --decision /transfer/signed.json`. A prévia
+   autorizada permite `thaw` e então `start` em ambiente privado. Conferir
+   a Agenda e os históricos. O canal permanece sem permissão de envio.
+   Usar relatórios e arquivos de decisão novos para qualquer novo pedido.
+5. Qualquer dúvida sobre a origem, intervalo sem captura, consumo ou
+   tráfego exige nova conciliação antes de prosseguir. Se a operação
+   for interrompida, conferir a parada do leitor e do importador, o
+   estado dos volumes e das duas barreiras. Preservar provas e decidir
+   a retenção das cópias privadas ao final da janela.

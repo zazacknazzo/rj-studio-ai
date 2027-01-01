@@ -9,6 +9,7 @@ import secrets
 import stat
 import subprocess
 import sys
+import time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
@@ -34,6 +35,7 @@ FILES = {
     "private.caddy",
     "internet.caddy",
     "manage.py",
+    "reader.sh",
 }
 
 
@@ -102,11 +104,18 @@ def layout(state, mode):
         "signals",
         "certificates",
         "caddy",
+        "source-client",
+        "source-socket",
     ]:
         folder = state / name
         folder.mkdir(mode=0o700)
-        uid = DB if name == "db" else APP
+        uid = DB if name in ("db", "source-socket") else APP
         os.chown(folder, uid, uid)
+    # Placeholder for a nested read-only mount. The actual server socket
+    # comes from a different directory owned by PostgreSQL.
+    placeholder = state / "source-client" / ".s.PGSQL.5432"
+    placeholder.touch(mode=0o600, exist_ok=False)
+    os.chown(placeholder, APP, APP)
     credential = secrets.token_hex(32).encode()
     put(state / "pg-owner", credential, APP)
     put(state / "pg-owner-db", credential, DB)
@@ -300,7 +309,7 @@ def local_control(project, task, args):
     chosen = (
         args
         if task == "stop-extra"
-        else ["edge", "alerts", "worker", "backup", "web", "hooks", "prepare", "observe"]
+        else ["edge", "worker", "alerts", "backup", "web", "hooks", "prepare", "observe", "reader"]
     )
     failed = False
     for name in chosen:
@@ -370,6 +379,63 @@ def initializing(state, project, revision):
                 os.fsync(fd)
             finally:
                 os.close(fd)
+
+
+@contextmanager
+def reader(state, compose):
+    """Use an offline, temporary cluster from a checked PostgreSQL 17 base backup."""
+    private(state / "origin", folder=True)
+    private(state / "linked.json")
+    private(state / "source-data", DB, folder=True)
+    private(state / "source-client", folder=True)
+    private(state / "source-socket", DB, folder=True)
+    private(state / "home" / "FREEZE")
+    require((state / "home" / "FREEZE").read_bytes() == b"maintenance\n")
+    require(not os.path.samefile(state / "source-data", state / "db"))
+    require(not any((state / "source-socket").iterdir()))
+    placeholder = state / "source-client" / ".s.PGSQL.5432"
+    stats = placeholder.lstat()
+    require(stat.S_ISREG(stats.st_mode) and stats.st_nlink == 1 and stats.st_size == 0)
+    point = state / "source-socket" / ".s.PGSQL.5432"
+    cid = compose("run", "--no-deps", "--rm", "--detach", "-T", "reader", capture=True)
+    require(re.fullmatch("[0-9a-f]{64}", cid))
+    try:
+        deadline = time.monotonic() + 300
+        while time.monotonic() < deadline:
+            require(
+                call("container", "inspect", "--format", "{{.State.Running}}", cid, capture=True)
+                == "true"
+            )
+            if os.path.lexists(point):
+                info = point.lstat()
+                require(stat.S_ISSOCK(info.st_mode) and info.st_uid == DB)
+                try:
+                    call(
+                        "exec",
+                        cid,
+                        "pg_isready",
+                        "--quiet",
+                        "-U",
+                        "postgres",
+                        "-h",
+                        "/socket",
+                        capture=True,
+                    )
+                except subprocess.CalledProcessError:
+                    pass
+                else:
+                    yield
+                    return
+            time.sleep(0.5)
+        raise TimeoutError
+    finally:
+        try:
+            call("container", "stop", "--timeout", "60", cid, capture=True)
+        except subprocess.CalledProcessError:
+            # --rm may already have reaped a reader that refused the backup.
+            require(
+                cid not in call("container", "ls", "--no-trunc", "-q", capture=True).splitlines()
+            )
 
 
 def handle(state, rev, task, args):
@@ -512,9 +578,9 @@ def handle(state, rev, task, args):
         require(online)
         run("capture", "backup" if task == "backup-once" else task, *args)
     elif task in ("import", "cut-request", "cut-apply"):
-        private(state / "origin", folder=True)
-        private(state / "linked.json")
-        run("migrate", task, "--origin", "/origin", *args)
+        require(current == {"postgres"})
+        with reader(state, compose):
+            run("migrate", task, "--origin", "/origin", "--source-socket", "/source", *args)
     elif task in ("pending", "stage-effect", "apply-effect"):
         require(online)
         private(state / "authority.json")

@@ -188,8 +188,11 @@ com prova de que não começou. Em envio usar `accepted`, `rejected` ou
 
 Cumprir a [decisão 0067](../decisions/0067-migracao-da-agenda.md).
 Manter o servidor conectado fora de serviço e montado para leitura. O
-diretório da origem contém `access`, `profile` e `channels`. As duas
-instalações precisam de bancos distintos no mesmo agrupamento PostgreSQL.
+diretório da origem contém `access`, `profile` e `channels`. Usar servidores
+distintos. Nos três comandos abaixo que têm `--origin`, incluir também
+`--source-socket PASTA` com o diretório privado do socket da cópia fria
+em porta 5432. O [pacote Linux](tribel-linux-v7.md#conferir-uma-cópia-do-sistema-conectado)
+monta esse socket e acrescenta os dois parâmetros pelo gerenciador.
 O operador aguarda por um intervalo limitado o encerramento de sessões antes
 da leitura. Confere novamente o estado antes de confirmar a transferência,
 atualizando a [leitura das estatísticas](https://www.postgresql.org/docs/17/monitoring-stats.html).

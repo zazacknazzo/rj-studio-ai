@@ -77,3 +77,21 @@ do proprietário e catálogo vazio do mesmo agrupamento. A pasta da V7 deve
 estar vazia. Um preparo que já criou parte da instalação requer investigação.
 A drenagem obtém a mesma trava de transação do cadastro antes de contabilizar
 pendências. Ver o [procedimento no host](../operations/tribel-linux-v7.md).
+
+## Entrada da versão conectada
+
+O [leitor da cópia fria](0067-migracao-da-agenda.md) é um processo de uso
+único, sem rede, iniciado por [Compose run](https://docs.docker.com/reference/cli/docker/compose/run/).
+A pasta original é somente leitura. O PostgreSQL trabalha em um
+[volume anônimo](https://docs.docker.com/engine/storage/volumes/) associado
+ao processo com `--rm`. O aplicativo de migração recebe uma montagem do
+arquivo do socket, a configuração vinculada e três diretórios de origem
+somente para leitura. Não montar o diretório de dados desse banco no cliente.
+
+Se a parada for interrompida, inspecionar o projeto, os volumes e os sockets
+antes de recomeçar. A remoção normal do volume temporário não assegura o
+apagamento físico dos dados no dispositivo de armazenamento. Reservar
+armazenamento privado e criptografado e respeitar a retenção da operação.
+A [prova Linux](../../checks/livia/tribel-migrate.sh) usa somente dados
+inventados. O teste também simula a estação no executor efêmero. A custódia
+dos aprovadores reais precisa ser separada do servidor.

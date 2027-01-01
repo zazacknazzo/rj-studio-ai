@@ -16,10 +16,11 @@ visitas ou levaria credenciais e decisões de envio de outra instalação.
    processos antigos parados, inclusive o supervisor. A pausa sozinha
    ainda pode permitir entradas. Recusar envio pendente ou resultado
    incerto. Conferir externamente a baixa do canal e o corte de tráfego.
-2. Usar outro diretório V7, vazio, em manutenção no mesmo PostgreSQL local.
-   Uma nova instalação pode ser preparada no mesmo agrupamento de bancos,
-   sem mudar a titularidade dos bancos antigos. O operador tem privilégio
-   de criação. O aplicativo não consegue escrever as provas.
+2. Usar outro diretório V7, vazio, em manutenção e outro servidor
+   PostgreSQL. No pacote Linux o importador só lê a origem pelo socket
+   local de uma cópia fria verificada. Manter o modo de servidor único
+   apenas para os ensaios anteriores, fora do pacote. O operador tem
+   privilégio de criação no destino. O aplicativo não escreve as provas.
 3. Importar o catálogo e rascunho do perfil e as tabelas operacionais do
    canal, incluindo recibos, vínculos das conversas, clientes, histórico
    e pendências. Conservar os rastros diagnósticos e a prova das retomadas
@@ -123,3 +124,31 @@ Receber também a atualização cujo horário de envio é anterior à validaçã
 da linha, desde que a conta empresarial verificada, o destinatário e o
 identificador do envio correspondam. A atualização nunca abre uma janela
 para responder nem associa um recibo órfão a um envio futuro.
+
+### Fronteira entre os bancos
+
+A primeira abordagem de laboratório usava um único agrupamento com papéis
+diferentes. Isso exigiria transportar os bancos antigos para a instalação
+nova ou criar a nova no servidor existente. Escolhemos manter o agrupamento
+novo limpo e disponibilizar à transferência apenas uma cópia do anterior.
+Usar [pg_basebackup](https://www.postgresql.org/docs/17/app-pgbasebackup.html)
+em formato de diretório com WAL completo e somas SHA-256. Guardar a autenticação
+da procedência em custódia separada. O
+[pg_verifybackup](https://www.postgresql.org/docs/17/app-pgverifybackup.html)
+verifica arquivos e WAL. Não comprova procedência nem substitui a inicialização
+e a conferência dos registros. Exigir a mesma família de PostgreSQL 17,
+arquitetura, extensões e ambiente de ordenação compatíveis. Origem confiável,
+sem tablespaces externos, links, instruções de recuperação ou opções locais
+pendentes de análise. Nunca iniciar um arquivo de origem desconhecida.
+
+O servidor auxiliar só inicia na cópia temporária, sem TCP, com
+[socket local](https://www.postgresql.org/docs/17/runtime-config-connection.html),
+[regra local por banco e usuário](https://www.postgresql.org/docs/17/auth-pg-hba-conf.html)
+e autenticação [SCRAM obrigatória pelo cliente](https://www.postgresql.org/docs/17/libpq-connect.html).
+Não há credencial de proprietário da origem no importador. Os papéis
+de leitura são os dos três bancos iniciais. Toda leitura usa uma única
+visão por banco. Rejeitar sessões concorrentes, troca de socket e alterações
+de prova. A barreira entre os três bancos continua sendo a origem congelada.
+A restauração temporária exige espaço para mais uma cópia e tempo de leitura
+a cada decisão. Na falha manter as barreiras e voltar ao diagnóstico, sem
+autorizar o tráfego ou tentar compensar o destino por exclusão de linhas.
