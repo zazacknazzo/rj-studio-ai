@@ -75,6 +75,7 @@ export class TribelLedger extends DurableObject {
       "PRIMARY KEY(tenant,kind,id));"+
       "CREATE INDEX IF NOT EXISTS by_month ON claims(period,tenant,kind);"+
       "CREATE INDEX IF NOT EXISTS unresolved ON claims(tenant) WHERE receipt IS NULL;"+
+      "CREATE TABLE IF NOT EXISTS generations(tenant TEXT,epoch TEXT,PRIMARY KEY(tenant,epoch));"+
       "CREATE TABLE IF NOT EXISTS stopped(tenant TEXT,participant TEXT,PRIMARY KEY(tenant,participant))");
   }
   row(sql,...args) { return [...this.db.exec(sql,...args)][0]; }
@@ -113,7 +114,8 @@ export class TribelLedger extends DurableObject {
       const held=this.row("SELECT COALESCE(SUM(amount),0) AS committed FROM claims WHERE tenant=? AND period=?",t,when);
       return {revision:rev,active:!!current?.live && current.until_ms>now,
         channel:current?.channel||null,epoch:current?.epoch||null,policy:current?.policy||null,
-        until:current?.until_ms||0,pending:pending||null,committed:held.committed};
+        until:current?.until_ms||0,cap:current?.cap||0,sends:current?.sends||0,calls:current?.calls||0,
+        pending:pending||null,committed:held.committed};
     }
     if (action==="approve") {
       exact(a,"revision channel epoch policy until cap sends calls");
@@ -121,9 +123,19 @@ export class TribelLedger extends DurableObject {
         && current?.epoch!==a.epoch && positive(a.until) && a.until>now && a.until<=now+31*86400000
         && positive(a.cap) && a.cap<=global && positive(a.sends) && positive(a.calls)
         && a.sends<=1000000 && a.calls<=1000000,"approval");
+      check(!this.row("SELECT 1 FROM generations WHERE tenant=? AND epoch=?",t,a.epoch),"retired");
+      db.exec("INSERT INTO generations VALUES(?,?)",t,a.epoch);
       db.exec("INSERT OR REPLACE INTO owners VALUES(?,?,?,?,?,?,?,?,?,1)",t,rev+1,a.channel,
               a.epoch,a.policy,a.until,a.cap,a.sends,a.calls);
       return {revision:rev+1};
+    }
+    if (action==="retire") {
+      exact(a,"epoch");
+      check(key(a.epoch));
+      db.exec("INSERT OR IGNORE INTO generations VALUES(?,?)",t,a.epoch);
+      if(current?.epoch===a.epoch && current.live)
+        db.exec("UPDATE owners SET live=0,rev=rev+1 WHERE tenant=?",t);
+      return {retired:a.epoch};
     }
     if (action==="pause") {
       exact(a,"epoch");

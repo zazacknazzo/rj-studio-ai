@@ -99,6 +99,8 @@ def show(settings, row):
         if settings.hook_origin
         else None,
         confirmed=row["verified_at"],
+        requested=row["requested_at"],
+        activated=row["activated_at"] if row["state"] == "active" else None,
         expires=row["expires_at"],
         challengeUntil=row["challenge_until"],
     )
@@ -236,7 +238,9 @@ def operate(directory, token, form):
             updated = db.execute(
                 """UPDATE channels SET state='requested',epoch=%s,worker=%s,
                  policy=%s,config_revision=%s,tenant_revision=%s,cap=%s,
-                 activated_at=NULL,expires_at=NULL,revision=revision+1 WHERE id=%s RETURNING *""",
+                 requested_at=clock_timestamp(),activated_at=NULL,expires_at=NULL,
+                 authority_revision=NULL,sends=NULL,calls=NULL,
+                 revision=revision+1 WHERE id=%s RETURNING *""",
                 (
                     uuid4().hex,
                     runner["id"],

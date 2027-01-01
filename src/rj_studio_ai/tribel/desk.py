@@ -56,6 +56,7 @@ class Desk:
         self.own_agenda = "agenda" in self.enabled_modules
         self.manual_only = not automated
         self.paused = not automated
+        self.invalidated = False
         self.journal = SimpleNamespace(lock=RLock())
         self.profile = Current(self, name, False)
 
@@ -72,6 +73,7 @@ class Desk:
         )
 
     def invalidate(self):
+        self.invalidated = True
         return self.db.execute("""UPDATE company_settings SET revision=revision+1,
             simulation_revision=NULL,simulation_policy=NULL,reviewed_by=NULL,reviewed_at=NULL
             RETURNING revision""").fetchone()[0]
@@ -151,3 +153,11 @@ def open_view(directory, token, module=None, *, write=False, owner=False):
                 manager_versions=team,
             )
             yield View(m, desk, member)
+        if desk.invalidated:
+            # Already committed in the company DB. Even a crash before this
+            # second write cannot pass the eligibility check on the new edition.
+            control.execute(
+                """UPDATE channels SET state='paused',revision=revision+1,
+                           wake_at=NULL WHERE tenant=%s AND state IN ('requested','active')""",
+                (m.tenant,),
+            )

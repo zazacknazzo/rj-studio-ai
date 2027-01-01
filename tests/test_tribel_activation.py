@@ -1,0 +1,145 @@
+"""Verified business + independent approval, only against workerd and signed fixtures."""
+
+import os
+from datetime import date
+from uuid import uuid4
+
+import pytest
+
+pytest.importorskip("psycopg")
+from tribel_lab import (
+    authority,
+    check_business,
+    isolated,
+    line_fixture,  # noqa: F401
+    offer,
+    operating,
+    permit,
+    profile,
+    signed_business,
+    subscribe,
+    switch,
+)
+
+from rj_studio_ai.tribel import activation, billing
+from rj_studio_ai.tribel import authority as ledger
+
+pytestmark = [isolated, pytest.mark.skipif(os.getenv("LIVIA_WORKER_TEST") != "1", reason="workerd")]
+
+
+def test_new_owner_scope_real_verification_and_worker_restart(line):
+    key, user, admin = signed_business(line)
+    switch(line, user, status=409)
+    call = line.web.request
+    with authority(line.store.instance) as lab:
+        with activation.Run(line.store, lab.runtime, client=line.client) as runner:
+            with (
+                pytest.raises(BlockingIOError),
+                activation.Run(line.store, lab.runtime, client=line.client),
+            ):
+                pass
+            assert switch(line, user)["state"] == "requested"
+            assert not runner.activate(key)
+            with pytest.raises(activation.Blocked, match="limit"):
+                permit(line, key, lab, cap=100001)
+            packet = permit(line, key, lab)
+            line.emit(key, text="Antes")
+            assert runner.activate(key)
+            assert call("channel", user)["state"] == "active"
+            line.emit(key, text="Depois")
+            tid = call("inbox", user)[0]["id"]
+            states = [x["state"] for x in call("inbox/" + tid, user)["messages"]]
+            assert states == ["held", "queued"]
+            assert not line.sent
+            # Simulate an abrupt process death with its local record left behind.
+            runner._lock.close()
+            runner._lock = None
+        with activation.Run(line.store, lab.runtime, client=line.client) as restarted:
+            assert call("channel", user)["state"] == "paused"
+            assert all(x["state"] == "held" for x in call("inbox/" + tid, user)["messages"])
+            assert restarted.flush_revocations() == 1
+            assert not lab.runtime.command(key, "status")["active"]
+            with pytest.raises(ledger.Denied):
+                activation.authorize(lab.operator, packet, revision=2)
+            switch(line, user)
+            assert not restarted.activate(key)
+            permit(line, key, lab)
+            assert restarted.activate(key)
+            line.emit(key, "PARE")
+            assert restarted.mirror_stops(key) == 1 and restarted.mirror_stops(key) == 0
+            assert all(x["state"] == "held" for x in call("inbox/" + tid, user)["messages"])
+        assert call("channel", user)["state"] == "paused"
+
+
+def test_queued_revocation_survives_interruption_and_rejects_late_approval(line):
+    key, user, _ = signed_business(line)
+    with (
+        authority(line.store.instance) as lab,
+        activation.Run(line.store, lab.runtime, client=line.client) as runner,
+    ):
+        switch(line, user)
+        packet = activation.request_packet(
+            line.store, key, expires_ms=activation.now_ms() + 60000, cap=50000, calls=20, sends=10
+        )
+        switch(line, user, "pause")
+        lab.fail = "retire"
+        assert not runner.flush_revocations()
+        lab.fail = None
+        assert runner.flush_revocations() == 1 and not runner.flush_revocations()
+        with pytest.raises(ledger.Denied):
+            activation.authorize(lab.operator, packet, revision=0)
+        assert not line.sent
+
+
+def test_plan_change_only_at_boundary_and_expired_worker_is_fenced(line, monkeypatch):
+    now = date(2026, 12, 30)
+    monkeypatch.setattr(billing, "today", lambda _: now)
+    with operating(line) as (key, user, admin, lab, run):
+        web = line.web
+        web.request("tribel/plan", admin, offer("extra", modules=["crm", "agenda"]))
+        subscribe(web, admin, key, 3, "plan", plan="extra")
+        line.emit(key, "Ativo")
+        subscribe(web, admin, key, 4, "cancel_change")
+        line.emit(key, "Ainda ativo")
+        tid = web.request("inbox", user)[0]["id"]
+        assert [x["state"] for x in web.request("inbox/" + tid, user)["messages"]] == [
+            "queued",
+            "queued",
+        ]
+        subscribe(web, admin, key, 5, "plan", plan="extra")
+        now = date(2027, 1, 30)
+        assert billing.roll(line.store) == 1
+        assert web.request("channel", user)["state"] == "paused"
+        assert run.flush_revocations() == 1
+        web.request("inbox", user, status=403)
+        with line.store.control() as db:
+            db.execute("UPDATE dispatch_boot SET seen_at=now()-interval '61 seconds'")
+        with pytest.raises(activation.Blocked, match="stale"):
+            run.beat()
+
+
+def test_edited_company_stops_live_channel_and_invalidates_rehearsal(line):
+    with operating(line) as (key, user, _, lab, run):
+        profile(line.web, user, name="Outra")
+        assert line.web.request("channel", user)["state"] == "paused"
+        assert run.flush_revocations() == 1
+        switch(line, user, status=409)
+        check_business(line.web, user)
+        switch(line, user)
+        assert not run.activate(key)
+        assert not line.sent
+
+
+def test_cannot_activate_replaced_or_disconnected_provider(line):
+    key, user, _ = signed_business(line)
+    with (
+        authority(line.store.instance) as lab,
+        activation.Run(line.store, lab.runtime, client=line.client) as runner,
+    ):
+        switch(line, user)
+        permit(line, key, lab)
+        line.keys[key]["waba"] = uuid4().hex
+        with pytest.raises(activation.Blocked, match="verification"):
+            runner.activate(key)
+        assert line.web.request("channel", user)["state"] == "requested"
+        assert not line.sent

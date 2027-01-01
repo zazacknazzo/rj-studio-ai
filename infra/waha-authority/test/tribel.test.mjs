@@ -99,3 +99,17 @@ test("V7 a refusal consumes the challenge even before activation",async t=>{
   assert.equal((await r("status",{})).state.pending,null);
   assert((await r("consume",s)).ok);
 });
+
+test("V7 retirement defeats delayed approval and cannot revive older epochs",async t=>{
+  const {request:r,grant:g,send:s}=await session(t);
+  assert((await r("retire",{epoch:s.epoch})).ok);
+  assert.equal((await r("approve",g,"operator")).reason,"retired");
+  const b=nonce(),c=nonce();
+  assert((await r("approve",{...g,epoch:b},"operator")).ok);
+  assert((await r("approve",{...g,epoch:c,revision:1},"operator")).ok);
+  assert((await r("retire",{epoch:b})).ok);
+  assert((await r("status",{})).state.active);
+  assert.equal((await r("approve",{...g,epoch:b,revision:2},"operator")).reason,"retired");
+  assert((await r("retire",{epoch:c})).ok);
+  assert.equal((await r("status",{})).state.active,false);
+});

@@ -328,11 +328,12 @@ class Line:
         self.host = "https://hooks.tribel.test"
         self.sent = []
         self.behavior = "sent"
+        self.client = httpx.Client(transport=httpx.MockTransport(self.exchange))
         self.web = Web(
             store,
             verify_accounts=True,
             hook_origin=self.host,
-            provider=httpx.Client(transport=httpx.MockTransport(self.exchange)),
+            provider=self.client,
             **options,
         )
         self.hooks = TestClient(create_hooks(store, self.web.settings), base_url=self.host)
@@ -473,3 +474,57 @@ def check_business(web, user, scenario="standard"):
         assert web.request("simulation/approve", user, command)["approved"]
         assert web.request("business", user)["simulated"]
     return proof
+
+
+def signed_business(line, vertical="beleza", autonomy="confirm"):
+    web = line.web
+    key, user = line.setup(vertical=vertical)
+    admin = web.admin()
+    web.request("tribel/plan", admin, offer(cap_microbrl=100000))
+    subscribe(web, admin, key)
+    profile(web, user, autonomy=autonomy)
+    if vertical != "agencia":
+        staff(web, user)
+    check_business(web, user)
+    return key, user, admin
+
+
+def switch(line, user, action="request", status=200):
+    call = line.web.request
+    return call(
+        "channel/control",
+        user,
+        dict(action=action, revision=call("channel", user)["revision"]),
+        status,
+    )
+
+
+def permit(line, key, service, *, ttl=3600, cap=100000, calls=50, sends=10):
+    from rj_studio_ai.tribel import activation
+
+    packet = activation.request_packet(
+        line.store,
+        key,
+        expires_ms=activation.now_ms() + ttl * 1000,
+        cap=cap,
+        calls=calls,
+        sends=sends,
+    )
+    revision = service.operator.command(key, "status")["revision"]
+    activation.authorize(service.operator, packet, revision=revision)
+    return packet
+
+
+@contextmanager
+def operating(line, vertical="beleza", autonomy="confirm", **limits):
+    from rj_studio_ai.tribel import activation
+
+    key, user, admin = signed_business(line, vertical, autonomy)
+    with (
+        authority(line.store.instance) as service,
+        activation.Run(line.store, service.runtime, client=line.client) as run,
+    ):
+        switch(line, user)
+        permit(line, key, service, **limits)
+        assert run.activate(key)
+        yield key, user, admin, service, run

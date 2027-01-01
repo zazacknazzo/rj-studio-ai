@@ -553,7 +553,7 @@ class Book:
         old = self.state["visits"].get(f.id)
         if f.id:
             allowed(old and all(self.can(i["staff"], "write") for i in old["items"]))
-            if self.schedule_only:
+            if not self.ai and self.schedule_only:
                 allowed(old["status"] not in {"done", "missed", "cancelled"})
             if self.ai:
                 allowed(old["sender"] in (None, old["customer"]))

@@ -426,3 +426,27 @@ A bateria PostgreSQL separada continua. Não há autorização ou custo novo.
 Próxima prova, ligar o ciclo de autorização de uma instalação de exemplo,
 `python -m pytest -q tests/test_tribel_activation.py` com workerd e banco
 descartáveis. A redação e auditoria não fizeram inferência real.
+
+### CP13 · autorização da linha e recuperação sem repetição
+
+A aprovação do titular, a verificação da conta, o ciclo do processo e a
+concessão da autoridade independente têm que coincidir. Reiniciar rotaciona
+o ciclo e retém a fila antiga. Uma revogação local durável também invalida
+aprovação remota tardia. O processo de execução nunca recebe a chave de
+aprovação. A autorização é limitada pela validade da revisão de custo.
+
+Cinco provas de ativação em PostgreSQL e workerd locais passaram após corrigir
+a importação da fixture. Passaram as 42 provas do Worker, inclusive rotação
+e bloqueio de autorização atrasada. O teste de pausa exercita perda de resposta
+da autoridade antes da nova sincronização. Sem canal real.
+
+Na trilha PostgreSQL Linux de 53081016679 houve 27 falhas e 3.315 aprovações.
+A verificação de agenda exclusiva da recepção foi acessada em livros sintéticos
+de IA construídos sem a permissão humana. Tornado explícito o ramo exclusivo
+da equipe. As cinco suítes de cancelamento e a de autorização de Agenda
+passaram localmente em 163 casos. A execução Linux do CP11, iniciada antes
+dessa correção, ainda poderá reproduzir as falhas.
+
+Próximo passo, provar o turno completo, corridas e reconciliação em
+`python -m pytest -q tests/test_tribel_*.py` com autoridade local e API
+simulada. Repetir CI Linux após integrar.
