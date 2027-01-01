@@ -1554,3 +1554,23 @@ parava no primeiro erro agora verifica os três caminhos e ausência de
 escritas, cobrindo um apontamento da revisão. Próximo comando
 `python -m pytest -q tests/test_tribel_dispatch.py -k last_authority_grant`
 no laboratório com Worker para conferir as opções perto do envio.
+
+## CP39c · Conferir as alternativas até o envio
+
+Reproduzi os outros dois achados da revisão. Perto do limite de 366 dias,
+a busca oferecia o dia seguinte. Quando a recepção ocupava a primeira opção
+durante a última autorização de envio, a resposta ainda saía no simulador.
+Agora a busca e a confirmação usam o mesmo horizonte. Cada preparação
+automática fica vinculada em memória ao trabalho, ao texto verificado e,
+se houver alternativas ou ausência de vagas, à consulta e aos fatos
+usados na redação. A conferência final sob a trava da empresa compara
+as opções novamente sem chamar modelo. Se mudarem, a resposta fica retida
+para a equipe. Não cria proposta nem reserva, não reenvia e não pausa
+as outras conversas. Não há garantia de vaga depois do envio.
+
+Os três casos que falharam na reprodução passaram. A reserva em outro
+horário continuou permitindo a resposta. Conferi também uma remarcação
+e o cancelamento que abre vaga antes da resposta negativa. A suíte local
+com PostgreSQL descartável, autoridade local e provedores fictícios
+passou 104 testes. Próximo comando `LIVIA_CAPACITY_TEST=1 python -m pytest -s
+checks/livia/volume_v7.py` no laboratório descartável com WebKit.

@@ -26,6 +26,17 @@ class Ticket:
     source: str
 
 
+@dataclass(frozen=True, repr=False)
+class Prepared:
+    """Ephemeral proof. An automated preparation must never be replayed on recovery."""
+
+    ticket: Ticket
+    entry: int
+    digest: str
+    availability: assistant.Choice | None
+    facts: str
+
+
 @dataclass
 class Scope:
     control: object
@@ -308,7 +319,7 @@ def prepare(run, task, frame, choice, tested, body):
         s.db.execute("UPDATE whatsapp_threads SET pending=NULL WHERE id=%s", (task.thread,))
         if draft:
             finish_review(s.db, task, turn.reason or "draft")
-            return False
+            return None
         s.db.execute(
             """UPDATE whatsapp_jobs SET prepared=%s,state='prepared',
                 updated_at=clock_timestamp(),effect=%s,proposal=%s WHERE id=%s""",
@@ -319,7 +330,14 @@ def prepare(run, task, frame, choice, tested, body):
                 task.job,
             ),
         )
-        return True
+        # Alternatives and negative results are neither pending offers nor
+        # committed effects. Keep the exact query until the last outbound check.
+        availability = None
+        if not proposal and not effect and choice and choice.action in {"slots", "book", "move"}:
+            availability = choice.model_copy(deep=True)
+        return Prepared(
+            task, entry, assistant.tag(body), availability, assistant.tag(language.proof(turn))
+        )
 
 
 def abort(run, task, reason):

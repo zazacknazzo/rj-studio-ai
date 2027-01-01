@@ -185,8 +185,8 @@ def calendar_view(v, customer=None, *, now=None):
     )
 
 
-def verify_day(now, day):
-    assert_safe(day and now.date() <= date.fromisoformat(day) <= now.date() + timedelta(days=366))
+def in_horizon(now, day):
+    return bool(day) and now.date() <= date.fromisoformat(day) <= now.date() + timedelta(days=366)
 
 
 def request(v, t, c, customer):
@@ -224,7 +224,7 @@ def request(v, t, c, customer):
             dict(op="status", status="cancelled", **old),
             "Cancelar a visita inteira de " + notice,
         )
-    verify_day(calendar.now, c.day)
+    assert_safe(in_horizon(calendar.now, c.day))
     assert_safe(c.items)
     people = calendar.staff
     items = []
@@ -251,7 +251,9 @@ def request(v, t, c, customer):
         dict(op="slots", key=uuid4().hex, conversation=t["id"], **form, **current),
         ai=True,
     )
-    alternatives = result["alternatives"]
+    # Agenda also serves people and can return days beyond the assistant's
+    # confirmation horizon. A suggested day must still be selectable today.
+    alternatives = [o for o in result["alternatives"] if in_horizon(calendar.now, o["day"])]
     exact = {"day": c.day, "start": min(i["start"] for i in items)}
     if c.action == "slots" or exact not in alternatives:
         if not alternatives:

@@ -581,3 +581,125 @@ def test_extreme_history_holds_only_this_thread_before_any_new_spend(line):
         flush(line, key)
         assert engine.process(key) == "accepted" and len(line.sent) == 1
         assert line.sent[0]["to"] == "+15550003333"
+
+
+@pytest.mark.parametrize("action,compete", [("slots", True), ("book", True), ("slots", False)])
+def test_availability_is_still_current_after_last_authority_grant(
+    line, monkeypatch, action, compete
+):
+    from tribel_lab import visit
+
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        call = line.web.request
+        pro = call("agenda", user)["staff"][0]["id"]
+        other = visit(user, line.web, pro, at=540 if compete else 900)
+        model.plan(
+            action,
+            day=other["day"],
+            name="Lua Monte",
+            items=[dict(staff="p1", service="s1", start=540 if action == "slots" else 480)],
+        )
+        words = "A primeira opção para amanhã é às 9h com a Lia. Funciona para você?"
+        model.write(words)
+        actual = lab.runtime.consume
+        inserted = []
+
+        def gate(grant, claim):
+            actual(grant, claim)
+            if claim.kind == "send":
+                inserted.append(call("agenda", user, other)["result"]["id"])
+
+        monkeypatch.setattr(lab.runtime, "consume", gate)
+        outcome = incoming(line, key, engine, "Queria amanhã de manhã, o que tem disponível?")
+        assert len(model.seen) == 3 and not model.actions
+        assert "09:00" in model.seen[1]["input"]
+        assert len(inserted) == 1
+        assert [r["id"] for r in call("agenda", user)["visits"]] == inserted
+        assert outcome == ("review" if compete else "accepted")
+        thread = conversation(line, user)
+        if compete:
+            assert not line.sent and thread["mode"] == "human"
+            assert thread["reason"] == "delivery.not_started"
+            assert [r["state"] for r in thread["messages"]] == ["held", "held"]
+        else:
+            assert thread["mode"] == "auto"
+            assert [r["text"]["body"] for r in line.sent] == [words]
+        assert engine.process(key) == "idle"
+        state = lab.runtime.command(key, "status")
+        assert state["active"] and not state["pending"]
+
+
+def test_last_authority_grant_rechecks_alternatives_for_existing_visit(line, monkeypatch):
+    from tribel_lab import visit
+
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        tomorrow = booking(line, key, user, model, engine)
+        line.emit(key, kind="message.updated", identity=line.last, changes={"status": "read"})
+        model.write("Confirmado o seu horário de amanhã às 9h.")
+        assert incoming(line, key, engine, "Sim") == "accepted"
+        call = line.web.request
+        old = call("agenda", user)
+        before = old["visits"][0]
+        other = visit(user, line.web, old["staff"][0]["id"])
+        other["day"] = (tomorrow + timedelta(days=1)).isoformat()
+        model.plan(
+            "move", day=other["day"], visit="v1", items=[dict(staff="p1", service="s1", start=480)]
+        )
+        model.write("E se fosse às 9h depois de amanhã?")
+        actual = lab.runtime.consume
+
+        def gate(grant, claim):
+            actual(grant, claim)
+            if claim.kind == "send":
+                call("agenda", user, other)
+
+        monkeypatch.setattr(lab.runtime, "consume", gate)
+        assert incoming(line, key, engine, "Pode trocar para depois de amanhã às 8h?") == "review"
+        assert "09:00" in model.seen[-2]["input"] and not model.actions
+        assert len(line.sent) == 2
+        assert conversation(line, user)["reason"] == "delivery.not_started"
+        visits = call("agenda", user)["visits"]
+        assert len(visits) == 2 and before in visits
+        assert not lab.runtime.command(key, "status")["pending"]
+
+
+def test_last_authority_grant_cannot_say_fully_booked_after_cancellation(line, monkeypatch):
+    from uuid import uuid4
+
+    from tribel_lab import visit
+
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        call = line.web.request
+        data = call("agenda", user)
+        other = visit(user, line.web, data["staff"][0]["id"], at=1020)
+        other["day"] = (date.fromisoformat(data["today"]) + timedelta(days=366)).isoformat()
+        row = call("agenda", user, other)["visits"][0]
+        model.plan("slots", day=other["day"], items=[dict(staff="p1", service="s1", start=1020)])
+        model.write("Não tenho esse horário disponível.")
+        actual = lab.runtime.consume
+
+        def gate(grant, claim):
+            actual(grant, claim)
+            if claim.kind == "send":
+                call(
+                    "agenda",
+                    user,
+                    dict(
+                        op="status",
+                        key=uuid4().hex,
+                        id=row["id"],
+                        version=row["version"],
+                        status="cancelled",
+                    ),
+                )
+
+        monkeypatch.setattr(lab.runtime, "consume", gate)
+        assert incoming(line, key, engine, "Quais os horários a partir das 17h?") == "review"
+        assert "Não encontrei vaga" in model.seen[-2]["input"]
+        assert not line.sent and not model.actions
+        assert call("agenda", user)["visits"][0]["status"] == "cancelled"
+        assert conversation(line, user)["reason"] == "delivery.not_started"
+        assert not lab.runtime.command(key, "status")["pending"]

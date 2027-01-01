@@ -266,3 +266,43 @@ def test_brief_is_only_a_pending_request_and_its_owner_controls_changes(web):
         update = proposal.model_copy(update=dict(project=identity, title=None))
         assert assistant.plan(actor, other, update, "x").route == "handoff"
     assert web.request("tasks", user)["count"] == 1
+
+
+def test_all_offered_days_are_bookable_within_the_assistant_horizon(web):
+    _, user = web.signup()
+    profile(web, user)
+    pro = staff(web, user)
+    form = visit(user, web, pro, at=1020)
+    with scene(web, user) as view:
+        t = turn(view, web)
+        s = assistant.automated(view)
+        now = assistant.cases.local(s).date()
+        end = (now + timedelta(days=366)).isoformat()
+        later = (now + timedelta(days=367)).isoformat()
+        at_limit = choice(form, day=end)
+        search = choice(form, day=end, action="slots")
+        response = assistant.plan(s, t, search, "one")
+        assert assistant.spoken_day(end) in response.body
+        assert assistant.spoken_day(later) not in response.body
+        t["pending"] = assistant.plan(s, t, at_limit, "one").proposal
+        assert t["pending"]
+        own = assistant.accept(s, t, "one", ["Sim"]).effect["id"]
+        assert assistant.plan(s, t, choice(form, day=later), "one").route == "handoff"
+        assert (
+            assistant.plan(s, t, choice(form, day=later, action="move", visit=own), "one").route
+            == "handoff"
+        )
+        other = inbox.locate(
+            web.store,
+            view.db,
+            dict(id=t["channel"], tenant=view.company.tenant),
+            "+15550004001",
+            assistant.cases.local(view),
+        )
+        other["pending"] = assistant.plan(s, other, choice(form), "one").proposal
+        other_id = assistant.accept(s, other, "one", ["Sim"]).effect["id"]
+        for ask in (search, at_limit, choice(form, day=end, action="move", visit=other_id)):
+            none_left = assistant.plan(s, other, ask, "one")
+            assert none_left.route == "send" and not none_left.proposal
+            assert "Não encontrei vaga" in none_left.body
+            assert assistant.spoken_day(later) not in none_left.body

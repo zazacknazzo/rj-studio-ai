@@ -60,6 +60,8 @@ const reasons = {
     "O histórico e os dados da empresa excederam o limite da assistente. Continue pela equipe.",
   "job.context": "Há muitas mensagens juntas para uma resposta automática. Continue pela equipe.",
   "delivery.failed": "Houve uma falha de entrega.",
+  "delivery.changed": "Os dados mudaram antes do envio. Confira a agenda e responda à pessoa.",
+  "delivery.not_started": "A resposta ficou retida antes do envio. Confira a conversa e a agenda.",
   "delivery.conflict": "Os recibos de entrega são incompatíveis.",
   "delivery.unknown": "Confira se houve entrega antes de prosseguir.",
   "delivery.reviewed": "A entrega foi conferida. Revise a conversa antes de retomar.",

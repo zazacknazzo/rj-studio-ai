@@ -42,9 +42,10 @@ class Dispatcher:
                 queue.finish_review(s.db, task, turn.reason or "review")
                 return "review"
         body = language.compose(frame, choice, turn, call)
-        if not queue.prepare(run, task, frame, choice, turn, body):
+        prepared = queue.prepare(run, task, frame, choice, turn, body)
+        if not prepared:
             return "draft"
-        return delivery.submit(run, task)
+        return delivery.submit(run, task, prepared)
 
     def process(self, key, *, epoch=None):
         with self.guard:

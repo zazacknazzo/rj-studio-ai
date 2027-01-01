@@ -11,11 +11,11 @@ from rj_studio_ai.providers.base import OutboundPermanentError
 from rj_studio_ai.providers.ycloud import YCloudAPI, YCloudSender, encode_message
 from rj_studio_ai.waha_monthly_budget import period
 
-from . import assistant, authority, channels, effects, inbox, queue
+from . import assistant, authority, channels, effects, inbox, language, queue
 from .activation import Blocked, now_ms, require
 
 
-def message(run, s, task):
+def message(run, s, task, prepared):
     item = s.db.execute(
         """SELECT body FROM whatsapp_entries WHERE id=%s AND job=%s
                 AND channel=%s AND thread=%s AND actor=%s AND state=%s""",
@@ -23,7 +23,17 @@ def message(run, s, task):
     ).fetchone()
     require(item and item[0], "delivery.inconsistent")
     if task.source == "assistant":
+        require(
+            prepared
+            and prepared.ticket == task
+            and prepared.entry == s.job["prepared"]
+            and prepared.digest == assistant.tag(item[0]),
+            "delivery.inconsistent",
+        )
         assistant.person(s.view, s.thread)
+        if prepared.availability:
+            latest = assistant.plan(s.view, s.thread, prepared.availability, task.epoch)
+            require(assistant.tag(language.proof(latest)) == prepared.facts, "delivery.changed")
         if s.job["effect"]:
             require(
                 s.job["effect"]["proof"] == queue.evidence(s, s.job["effect"]), "delivery.changed"
@@ -47,9 +57,10 @@ def message(run, s, task):
 class Submission:
     """A real durable job is mandatory. Preparing alone cannot grant transport access."""
 
-    def __init__(self, run, task):
+    def __init__(self, run, task, prepared):
         self.run = run
         self.task = task
+        self.prepared = prepared
         self.used = self.started = False
         self.witnessed = None
         self.claim = None
@@ -57,7 +68,7 @@ class Submission:
             keys = channels.secret(run.store, s.line)
             self.api = YCloudAPI(keys.api.get_secret_value(), client=run.client)
             self.settings = SimpleNamespace(general_inbound=True, ycloud_waba_id=keys.waba)
-            self.expected = message(run, s, task)
+            self.expected = message(run, s, task, self.prepared)
             self.grant = s.grant
 
     @contextmanager
@@ -69,7 +80,7 @@ class Submission:
         )
         self.used = True
         with queue.scope(run, task.tenant, task, "prepared") as s:
-            require(s.grant == self.grant and message(run, s, task) == outbound)
+            require(s.grant == self.grant and message(run, s, task, self.prepared) == outbound)
             claim = authority.Claim(
                 "send",
                 outbound.submission_key,
@@ -101,7 +112,7 @@ class Submission:
         with queue.scope(run, task.tenant, task, "submitting") as s:
             require(
                 s.grant == self.grant
-                and message(run, s, task) == outbound
+                and message(run, s, task, self.prepared) == outbound
                 and period(now_ms()) == claim.month
                 and run.store.available(),
                 "delivery.changed",
@@ -161,8 +172,8 @@ class Submission:
         )
 
 
-def submit(run, task):
-    tx = Submission(run, task)
+def submit(run, task, prepared=None):
+    tx = Submission(run, task, prepared)
     result = "unknown"
     external = None
     try:
