@@ -237,3 +237,79 @@ def live_plan(web, **options):
     web.request("tribel/plan", admin, offer(**options))
     subscribe(web, admin, tenant)
     return admin, tenant, user
+
+
+@contextmanager
+def authority(instance):
+    import json
+    import subprocess
+    from threading import Lock
+    from types import SimpleNamespace
+
+    import httpx
+
+    from rj_studio_ai.tribel.authority import AuthoritySettings, Operator, Runtime
+
+    assert os.getenv("LIVIA_WORKER_TEST") == "1"
+    env = dict(
+        PATH=os.environ["PATH"],
+        HOME=os.environ["HOME"],
+        TRIBEL_FIXTURE=instance,
+        WRANGLER_SEND_METRICS="false",
+    )
+    with subprocess.Popen(
+        ["node", "infra/waha-authority/test/tribel-bridge.mjs"],
+        stdout=subprocess.PIPE,
+        stdin=subprocess.PIPE,
+        text=True,
+        env=env,
+    ) as process:
+        try:
+            keys = json.loads(process.stdout.readline())
+            lock = Lock()
+            lab = SimpleNamespace(replace=None, count=0, previous=None, fail=None)
+
+            def send(req):
+                assert req.url == httpx.URL("https://ledger.test/v7")
+                with lock:
+                    lab.count += 1
+                    payload = dict(
+                        body=req.content.decode(), signature=req.headers["x-tribel-signature"]
+                    )
+                    process.stdin.write(json.dumps(payload) + "\n")
+                    process.stdin.flush()
+                    status, out = json.loads(process.stdout.readline())
+                    if lab.fail == json.loads(payload["body"])["action"]:
+                        raise httpx.ReadTimeout("lost response")
+                    if lab.replace:
+                        out = lab.replace
+                    lab.previous = out
+                    return httpx.Response(status, json=out)
+
+            config = AuthoritySettings(
+                endpoint="https://ledger.test/v7",
+                public=keys["public"],
+                runtime=keys["runtime"],
+                global_microbrl=100000,
+            )
+            transport = httpx.MockTransport(send)
+            lab.runtime = Runtime(instance, config, transport=transport)
+            lab.operator = Operator(
+                instance,
+                config.endpoint,
+                config.public,
+                bytes.fromhex(keys["operator"]),
+                transport=transport,
+            )
+            try:
+                yield lab
+            finally:
+                lab.runtime.close()
+                lab.operator.close()
+        finally:
+            process.stdin.close()
+            try:
+                assert process.wait(timeout=5) == 0
+            except subprocess.TimeoutExpired:
+                process.kill()
+                raise

@@ -341,3 +341,20 @@ consumo desconhecido e concorrência entre empresas. O [pacote do piloto em
 passou em Linux com restauração isolada. Acompanhar
 `gh run view 53081016679`. Próximo passo, autoridade de saída, canal e
 simulação. Rodar `python -m pytest -q tests/test_tribel_*.py` no laboratório.
+
+### CP10 · autorização externa de uma única operação
+
+[ADR 0061](../decisions/0061-autoridade-v7.md). Objeto separado para a V7.
+A autorização de operador não fica na VPS. A execução reserva antes do efeito
+e concilia por comprovante, com teto por instalação e por empresa. Uma saída
+incerta, uma recusa de contato ou uma referência repetida não podem ser
+desfeitas por outra autorização.
+
+Passaram os 40 testes do Worker em workerd local, inclusive concorrência,
+rotação, retenção após interrupção e tetos. Passou também a comunicação do
+Python com o Worker local usando chaves novas e perda de resposta injetada.
+Nenhuma publicação, configuração de conta ou chamada externa.
+
+Próximo passo, conectar o roteamento e a preparação de canal com
+`python -m pytest -q tests/test_tribel_*.py` e
+`npm test --prefix infra/waha-authority` no laboratório.
