@@ -465,6 +465,13 @@ export async function guide(company, live) {
       chat();
       $("#say").value = original || message;
       $("#say").oninput();
+      if (e.message === "402") {
+        pop(
+          "Limite de IA da homologação",
+          `<p>${esc(explain(e))}</p>${btn("close", "Voltar à conversa", "primary")}`,
+        );
+        return;
+      }
       pop(
         "Vamos tentar de novo?",
         `<p>${esc(explain(e))}</p>${btn("close", "Voltar", "quiet")}${btn("refresh", "Retomar conversa", "primary")}`,

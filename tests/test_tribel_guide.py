@@ -397,7 +397,13 @@ def test_team_hours_inside_chat(tmp_path, engine, width):
     folder = tmp_path / "setup"
     folder.mkdir(mode=0o700)
     data = dict(reply="Vamos começar?", facts=dict(salon="Sol", city="Natal"))
-    service = guide.Guide(folder, lambda a, b: json.dumps(data))
+
+    def respond(prompt, payload):
+        if json.loads(payload)["message"] == "Teste de saldo":
+            raise guide.HTTPException(402, "Limite de teste.")
+        return json.dumps(data)
+
+    service = guide.Guide(folder, respond)
     with (
         platform(tmp_path, samples=False) as store,
         browser(store, engine, width, height=820, onboarding=service) as b,
@@ -406,6 +412,12 @@ def test_team_hours_inside_chat(tmp_path, engine, width):
         p.goto(b.origin)
         b.enter("primeiro@sol.test")
         p.locator("[data-act=begin]").click()
+        p.locator("#say").fill("Teste de saldo")
+        p.locator("#say").press("Enter")
+        p.get_by_text("Limite de IA da homologação").wait_for()
+        assert not p.locator('[data-act="refresh"]').count()
+        p.get_by_text("Voltar à conversa").click()
+        b.expect(p.locator("#say")).to_have_value("Teste de saldo")
         p.locator("#say").fill("Salão Sol em Natal")
         p.locator("#say").press("Enter")
         p.locator("[data-name]").first.fill("Bia")

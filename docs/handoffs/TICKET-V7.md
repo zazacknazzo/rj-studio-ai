@@ -2207,3 +2207,17 @@ modelo simulado. Ruff, JS e diff limpos. Ativos verificados no servidor de
 homologação. Próximo passo é avaliação humana da apresentação e dos formulários.
 Repetição local com dados sintéticos e cluster descartável
 `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py tests/test_tribel_surface.py::test_closed_asset_list_cache_and_google_frame`.
+
+## CP63 · Limite de IA no primeiro acesso
+
+A prévia confundia o fim da cota com uma falha temporária. Ao receber HTTP 402,
+a conversa agora preserva o texto e oferece somente o retorno à edição.
+Na homologação privada, o controle por consumo substituiu o limite fixo de
+chamadas e foi corrigida a localização do arquivo de verificação do servidor.
+Essa configuração permanece fora do repositório.
+
+Passaram 14 testes do guia, incluindo a preservação da mensagem em Chromium
+e WebKit móvel, além de Ruff e sintaxe JS. Duas mensagens sintéticas seguidas
+com modelo real avançaram de salão para equipe e horários. Pendente nova
+avaliação humana. Sem alteração em produção. Repetir em ambiente isolado com
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py`.
