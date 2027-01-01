@@ -122,9 +122,15 @@ def register(line, count, admin):
     return seats, distribution(timings)
 
 
-def work(line, seats, run, workers):
+def work(line, seats, run, workers, *, windows=None):
     web = line.web
-    engine = dispatch.Dispatcher(run, fixture=httpx.MockTransport(predict))
+    inference = []
+
+    def model(request):
+        inference.append(time.monotonic())
+        return predict(request)
+
+    engine = dispatch.Dispatcher(run, fixture=httpx.MockTransport(model))
     posted = {}
     replay = {}
     planned = {}
@@ -191,6 +197,11 @@ def work(line, seats, run, workers):
             entry.result()
         assert len(replay) == len(seats)
         drain = time.monotonic() - start
+    if windows is not None:
+        windows.update(
+            admission=(min(posted.values()), max(replay.values())),
+            dispatch=(min(inference), max(sent.values())),
+        )
     assert len(line.sent) == len(seats)
     expected = {line.keys[k]["number"]: answer(f"Loja {i}") for k, (i, _) in seats.items()}
     assert {row["from"]: row["text"]["body"] for row in line.sent} == expected
@@ -279,6 +290,7 @@ def background(root, folder, report):
     stop = Event()
     samples = []
     reserved = []
+    windows = {}
     sub = folder / "overlap"
     sub.mkdir(mode=0o700)
 
@@ -302,11 +314,12 @@ def background(root, folder, report):
         observer = Storage(root, slots=1)
         with observer.reuse():
             while not stop.is_set():
-                reserved.append(recorder(observer))
+                observed = recorder(observer)
+                reserved.append((time.monotonic(), observed))
                 stop.wait(0.5)
 
     def snapshot():
-        return custody(sub, saved, copies=1)
+        return custody(sub, saved, copies=1, windows=windows)
 
     with (
         launched(monitor, "web", settings) as app,
@@ -319,7 +332,7 @@ def background(root, folder, report):
         copy = tasks.submit(snapshot)
         provision = tasks.submit(runtime.prepare, registrar, stop)
         try:
-            yield
+            yield windows
         finally:
             stop.set()
         watch.result()
@@ -335,13 +348,73 @@ def background(root, folder, report):
     report["overlap"] = dict(
         monitor_ms=distribution(samples),
         connection_samples=len(reserved),
-        peak_sessions=max(reserved),
+        peak_sessions=max(n for _, n in reserved),
+        **simultaneous(windows, reserved),
         snapshot=proof[0],
     )
     assert proof[0]["companies"] == report["companies"] and max(samples) < supervisor.WINDOW
 
 
-def custody(tmp_path, store, *, copies=2):
+def simultaneous(windows, samples):
+    assert set(windows) == {"admission", "dispatch", "backup"}
+    start = max(x for x, _ in windows.values())
+    end = min(y for _, y in windows.values())
+    shared = [count for tick, count in samples if start <= tick < end]
+    assert end > start and shared, "No measured overlap between intake, dispatch and backup"
+    return dict(
+        shared_ms=round((end - start) * 1000, 1),
+        shared_samples=len(shared),
+        shared_peak=max(shared),
+    )
+
+
+def test_cold_repository_start_does_not_count_as_a_concurrent_capture():
+    loading = dict(admission=(1, 8), dispatch=(3, 12))
+    samples = [(2, 50), (5, 15), (9, 32)]
+    with pytest.raises(AssertionError):
+        simultaneous(dict(**loading, backup=(13, 18)), samples)
+    with pytest.raises(AssertionError):
+        simultaneous(dict(**loading, backup=(6, 9)), samples)
+    assert simultaneous(dict(**loading, backup=(4, 10)), samples) == dict(
+        shared_ms=4000.0, shared_samples=1, shared_peak=15
+    )
+
+
+def measured_backup(store, vault, spool, windows):
+    for attempt in range(4):
+        start = time.monotonic()
+        try:
+            capture = archive.backup(store, vault, spool)
+        except archive.Busy:
+            if attempt == 3:
+                raise
+            time.sleep(0.1 * (attempt + 1))
+        else:
+            if windows is not None:
+                windows["backup"] = (start, time.monotonic())
+            return capture
+
+
+def test_capture_retries_only_preflight_busy(monkeypatch):
+    from unittest.mock import Mock
+
+    backup = Mock(side_effect=[archive.Busy(), {"companies": 1}])
+    monkeypatch.setattr(archive, "backup", backup)
+    windows = {}
+    assert measured_backup(None, None, None, windows) == {"companies": 1}
+    assert "backup" in windows and backup.call_count == 2
+    windows.clear()
+    backup.side_effect = OSError
+    with pytest.raises(OSError):
+        measured_backup(None, None, None, windows)
+    assert not windows and backup.call_count == 3
+    backup.side_effect = archive.Busy
+    with pytest.raises(archive.Busy):
+        measured_backup(None, None, None, windows)
+    assert not windows and backup.call_count == 7
+
+
+def custody(tmp_path, store, *, copies=2, windows=None):
     spool = tmp_path / "spool"
     spool.mkdir(mode=0o700)
     phrase = tmp_path / "pass"
@@ -350,7 +423,7 @@ def custody(tmp_path, store, *, copies=2):
     vault._run("init", cwd=tmp_path)
     reports = []
     for _ in range(copies):
-        capture = archive.backup(store, vault, spool)
+        capture = measured_backup(store, vault, spool, windows)
         reports.append({k: capture[k] for k in ("companies", "seconds", "bytes", "added_bytes")})
     return reports
 
@@ -390,8 +463,8 @@ def test_hundred_isolated(tmp_path):
                         for kind, ledger in stack.enter_context(service_store.reuse()).items():
                             ledgers[name + "-" + kind] = ledger
                 result["setup_commands"] = service.count
-                with background(store.root, tmp_path.resolve(), result):
-                    result.update(work(line, seats, run, workers))
+                with background(store.root, tmp_path.resolve(), result) as windows:
+                    result.update(work(line, seats, run, workers, windows=windows))
                 result["connections"] = {
                     k: dict(created=v.created, reused=v.reused, peak=v.peak)
                     for k, v in ledgers.items()

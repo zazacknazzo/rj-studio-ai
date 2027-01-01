@@ -157,3 +157,41 @@ taxa de venda. Escalonar adesões e medir a idade da fila e o P95 em horários
 de pico antes de cada lote. Se piorarem, interromper novas adesões, manter
 a fila existente e medir recursos, cotas e equidade antes de ampliar o número
 de vagas. Não descartar entradas nem repetir aceites para reduzir o atraso.
+
+### Verificação das janelas de medição
+
+No ensaio anterior os processos eram lançados juntos, mas não havia
+comprovação da interseção com a cópia depois da inicialização do cofre.
+Repetimos as três condições, medindo o intervalo dos webhooks, do primeiro
+pedido de IA ao último aceite e do início ao fim da chamada de backup que
+teve sucesso. Exigir uma leitura de sessões na interseção. Se a inicialização
+atrasar demais, a prova falha. Um conflito de trava antes de qualquer envio
+permite até três novas tomadas. Outro erro interrompe o ensaio.
+
+| Intervalo / chamada (ms) | Interseção | Amostras | Pico amostrado na interseção | P95 de fila | P95 de aceite | P95 da jornada |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 / 1.500 | 9,84 s | 19 | 40 | 2,35 s | 5,53 s | 5,66 s |
+| 0 / 0 | 3,01 s | 5 | 59 | 7,55 s | 8,09 s | 13,95 s |
+| 100 / 1.500 | 7,39 s | 14 | 44 | 29,13 s | 32,32 s | 32,42 s |
+
+Nas três execuções houve cem aceites e cem reservas em cada uma. A rajada
+sem atraso ficou acima do alvo de oito segundos na repetição. Na mesma
+máquina ocorreram testes funcionais durante parte da preparação da segunda
+rodada e ao fim da terceira. Dados locais, sem previsão de latência de rede.
+
+### Concentração em uma empresa
+
+O [teste de distribuição](../../checks/livia/fairness_v7.py) coloca 24
+contatos diferentes na mesma empresa, com repetição de cada evento. Depois
+que a primeira inferência começa, entrar com uma conversa em cada uma de
+outras 99 empresas a cada 500 ms. Com 1,5 s por inferência, as 99 terminaram
+antes da última resposta da primeira. As demais tiveram P95 de 5,54 s e
+máximo de 5,72 s. Na empresa com fila, mediana de 39,71 s e P95 de 74,25 s.
+O monitor registrou alerta de lentidão nessa empresa. As 123 respostas
+tinham destinatário, remetente, texto, tentativas e consumo esperados.
+
+O canal comporta uma operação por vez. A medição não permite prometer
+respostas em oito segundos para uma campanha que concentre contatos em
+um número. Para uma expansão assim, rever primeiro a reserva individual
+de efeitos na autoridade, a concorrência da agenda e os limites reais
+do provedor. Aumentar o número de executores por si só não altera esse limite.

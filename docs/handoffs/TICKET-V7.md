@@ -1082,3 +1082,19 @@ parecer. Sem ativação de serviços no piloto.
   externa independente dos serviços.
 - Próximo comando `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.
   Continuar prova de origem e carga. A versão operacional permanece intacta.
+
+## CP31c · Fila concentrada e sobreposição efetiva
+
+- [Segundo ensaio Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53111121504)
+  aprovado em bdbfd41, com a consulta do comprovante sem pasta da origem.
+- Nove verificações da sonda de capacidade em três processos independentes.
+  A interseção medida de entrada, despacho e cópia foi de 3 a 9,84 segundos.
+  P95 da rajada sem atraso de 8,09 s, acima da meta. Duas execuções de
+  [distribuição](../decisions/0066-capacidade-de-atendimento.md), com 5 e
+  100 empresas. Um canal concentrou 24 contatos e bateu P95 de 74,25 s.
+  As outras 99 empresas ficaram em 5,54 s. Asserção específica de ordem
+  para 99 empresas acrescentada para a repetição.
+- Em revisão a continuidade do congelamento da instalação conectada.
+  Próximo comando `python3 -I checks/livia/package_v7.py`. Avaliar aviso
+  de fila em crescimento. Não usar esses dados para declarar capacidade
+  real da VPS, SLA comercial ou autorização de corte.
