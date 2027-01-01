@@ -1,7 +1,13 @@
 """Cold migration of synthetic connected access, a published profile and two visits."""
 
+import os
+import secrets
+from uuid import uuid4
+
 import pytest
 from fastapi.testclient import TestClient
+from nacl.exceptions import BadSignatureError
+from nacl.signing import SigningKey
 from test_agenda_online54 import HEADERS, ORIGIN, configuration, enrolled, start
 from test_agenda_online54 import fresh as fresh
 from test_agenda_online54 import mailbox as mailbox
@@ -21,15 +27,22 @@ from test_luna87_channel import (
     sessions as sessions,
 )
 from test_luna_team54 import DESK, PRO
-from tribel_lab import platform
+from tribel_lab import Line, platform
 
 from rj_studio_ai.livia_pg import cluster, linked_online
-from rj_studio_ai.tribel import costs, migration
+from rj_studio_ai.tribel import costs, migration, transition
 from rj_studio_ai.tribel import legacy_source as legacy
 from rj_studio_ai.tribel.archive_data import write
 
 pytestmark = marks
 STOP = "+15550009001"
+
+
+@pytest.fixture(autouse=True)
+def use_numeric_business_account(monkeypatch):
+    import test_ycloud_live
+
+    monkeypatch.setattr(test_ycloud_live, "WABA", "9800123456")
 
 
 @pytest.fixture
@@ -182,3 +195,298 @@ def test_no_overwrite_of_other_business(source, tmp_path):
         with store.control() as db:
             assert db.execute("SELECT id FROM tenants").fetchall() == [{"id": unrelated}]
         assert not store.location(source.config.company_key)[0].exists()
+
+
+OWNER = "ana@aurora.test"
+
+
+def decide(store, source, key, operation):
+    packet = transition.request(store, source, operation)
+    return transition.sign(
+        key.encode(),
+        packet,
+        instance=store.instance,
+        tenant=source.config.company_key,
+        operation=operation,
+        evidence=secrets.token_hex(32),
+    )
+
+
+def begin(store, source):
+    write(store.root / "FREEZE", b"maintenance\n")
+    key = SigningKey.generate()
+    transition.pin(store, key.verify_key.encode().hex())
+    migration.stage(store, source)
+    return key
+
+
+def preview(store, source):
+    key = begin(store, source)
+    approval = decide(store, source, key, "preview")
+    assert not transition.apply(store, source, approval)["traffic"]
+    (store.root / "FREEZE").unlink()
+    line = Line(store)
+    who = source.config.company_key
+    user = line.web.enter(line.web.login(OWNER), who)
+    return line, who, user, key
+
+
+def test_preview_restricted_by_role_and_safe_return(source, tmp_path):
+    with platform(tmp_path, samples=False) as store:
+        line, who, user, key = preview(store, source)
+        web = line.web
+        call = web.request
+        info = call("context", user)
+        assert info["preview"] and info["modules"] == ["agenda"]
+        data = call("agenda", user)
+        assert len(data["staff"]) == 2 and len(data["visits"]) == 2 and data["blocks"]
+        assert not any(p["write"] or p["block"] for p in data["staff"])
+        for path in ("crm", "business", "inbox", "team", "subscription", "channel", "reports"):
+            call(path, user, status=403)
+        call("agenda", user, {"op": "visit"}, 403)
+        call("team", user, dict(email="mais@agenda.test", role="manager"), 403)
+        for email in (DESK, PRO):
+            person = web.enter(web.login(email), who)
+            page = call("agenda", person)
+            assert len(page["staff"]) == 1 and page["scheduleOnly"]
+            assert not page["staff"][0]["write"]
+            call("inbox", person, status=403)
+        denied = web.login("semdireitos@agenda.test")
+        assert not call("account", denied)["companies"]
+        call("account/enter", denied, dict(company=who), 403)
+        call(
+            "account/signup",
+            denied,
+            dict(name="Concorrente", vertical="beleza", operation=uuid4().hex),
+            403,
+        )
+        assert not line.sent
+        write(store.root / "FREEZE", b"maintenance\n")
+        with pytest.raises(ValueError):
+            decide(store, source, key, "released")
+        rollback = decide(store, source, key, "reverted")
+        result = transition.apply(store, source, rollback)
+        assert result["state"] == "quarantine" and not result["traffic"]
+        with pytest.raises(ValueError):
+            transition.apply(store, source, rollback)
+        with pytest.raises(ValueError):
+            decide(store, source, key, "preview")
+        (store.root / "FREEZE").unlink()
+        call("context", user, status=401)
+        with store.control() as db:
+            assert db.execute("SELECT count(*) AS n FROM sessions").fetchone()["n"] == 0
+            assert not db.execute("SELECT 1 FROM channels").fetchone()
+        with legacy.open_source(source) as snap:
+            assert snap.counts["messages"] == 4
+            assert snap.linked.execute(
+                "SELECT count(*) FROM agenda_records WHERE kind='visits'"
+            ).fetchone() == (2,)
+
+
+def test_transition_requires_exact_independent_fresh_decision(source, tmp_path):
+    with platform(tmp_path, samples=False) as store:
+        key = begin(store, source)
+        with pytest.raises(FileExistsError):
+            transition.pin(store, SigningKey.generate().verify_key.encode().hex())
+        with pytest.raises(ValueError):
+            decide(store, source, SigningKey.generate(), "preview")
+        with pytest.raises(ValueError):
+            decide(store, source, key, "released")
+        decision = decide(store, source, key, "preview")
+        with pytest.raises(BadSignatureError):
+            transition.apply(store, source, decision.model_copy(update={"evidence": "9" * 64}))
+        with pytest.raises(ValueError):
+            transition.sign(
+                key.encode(),
+                decision.request,
+                instance=store.instance,
+                tenant=source.config.company_key,
+                operation="reverted",
+                evidence="e" * 64,
+            )
+        late = decision.request.model_copy(update={"issued": decision.request.issued - 601})
+        stale = transition.sign(
+            key.encode(),
+            late,
+            instance=store.instance,
+            tenant=source.config.company_key,
+            operation="preview",
+            evidence="e" * 64,
+        )
+        with pytest.raises(ValueError):
+            transition.apply(store, source, stale)
+        # Privileged source mutation represents a different set of accounts.
+        name, _ = cluster.credentials(source.access, "control")
+        with cluster.owner(name) as db:
+            db.execute("UPDATE accounts SET active=false WHERE email=%s", (DESK,))
+        with pytest.raises(ValueError):
+            transition.apply(store, source, decision)
+        name, _ = cluster.credentials(*store.location("control"))
+        with cluster.owner(name) as db:
+            assert db.execute("SELECT state FROM tenants").fetchall() == [("quarantine",)]
+            assert not db.execute("SELECT 1 FROM transition_events").fetchall()
+
+
+def rehearsal_reports(store):
+    # Synthetic receipts for testing the branch. Never contact an external vault here.
+
+    from rj_studio_ai.tribel import archive, observe
+
+    with store.control() as db:
+        now = db.execute("SELECT now() AS stamp").fetchone()["stamp"]
+        proof = dict(
+            external=True,
+            repository="e" * 64,
+            schema=archive.schema_id(),
+            started=now.isoformat(),
+            companies=1,
+            snapshot="5" * 64,
+        )
+        observe.heartbeat(db, "backup", "ok", proof)
+        observe.heartbeat(db, "restore", "ok", proof)
+
+
+def released(store, source):
+    line, tenant, owner, key = preview(store, source)
+    line.web.request("agenda", owner)
+    rehearsal_reports(store)
+    write(store.root / "FREEZE", b"maintenance\n")
+    decision = decide(store, source, key, "released")
+    assert transition.apply(store, source, decision) == dict(
+        state="trial", operation="released", traffic=False
+    )
+    with pytest.raises(ValueError):
+        decide(store, source, key, "reverted")
+    (store.root / "FREEZE").unlink()
+    line.web.request("context", owner, status=401)
+    with store.control() as db:
+        # Advance the email cooldown of this disposable test only.
+        db.execute("UPDATE rate_windows SET expires_at=now()-interval '1 minute'")
+    return line, tenant, line.web.enter(line.web.login(OWNER), tenant)
+
+
+def test_released_calendar_has_exact_grants_and_no_replay(source, tmp_path):
+    with platform(tmp_path, samples=False) as store:
+        line, tenant, owner = released(store, source)
+        web = line.web
+        call = web.request
+        assert call("channel", owner)["state"] == "empty"
+        assert not call("business", owner)["simulated"]
+        full = call("agenda", owner)
+        assert full["manager"] and len(full["staff"]) == 2 and len(full["visits"]) == 2
+        for email, edit in ((DESK, True), (PRO, False)):
+            user = web.enter(web.login(email), tenant)
+            page = call("agenda", user)
+            assert len(page["staff"]) == 1 and page["staff"][0]["write"] == edit
+            assert not page["staff"][0]["fit"] and not page["staff"][0]["block"]
+            assert page["scheduleOnly"] and not page["reception"]
+            for other in ("inbox", "crm", "reports", "tasks", "business", "team", "channel"):
+                call(other, user, status=403)
+        other = web.enter(web.login(source.config.co_manager), tenant)
+        assert call("agenda", other)["manager"]
+        call("team", other, status=403)
+        (thread,) = call("inbox", owner)
+        info = call("inbox/" + thread["id"], owner)
+        assert info["mode"] == "human" and not info["canReply"]
+        assert len(info["messages"]) == 4
+        with legacy.open_source(source) as snap:
+            creds = dict(
+                number=snap.phone,
+                waba=snap.waba,
+                api=secrets.token_hex(18),
+                secret=secrets.token_hex(18),
+                verifier="+15550009123",
+            )
+        line.keys[tenant] = creds
+        call("channel/register", owner, dict(creds, waba="123450000"), 409)
+        call("channel/register", owner, dict(creds, number="+15550009765"), 409)
+        cfg = line.lines[tenant] = call("channel/register", owner, creds)
+        line.emit(tenant, text=cfg["challenge"], peer=creds["verifier"])
+        assert call("channel", owner)["state"] == "verified"
+        line.emit(tenant, identity="book", wamid="wamid.book", peer=info["peer"])
+        assert len(call("inbox/" + thread["id"], owner)["messages"]) == 4
+        line.emit(tenant, text="Recomeçar", peer=info["peer"])
+        assert len(call("inbox", owner)) == 1
+        now = call("inbox/" + thread["id"], owner)
+        assert len(now["messages"]) == 5 and now["messages"][-1]["state"] == "held"
+        assert now["mode"] == "human" and not now["canReply"]
+        line.emit(tenant, peer=STOP, text="Olá")
+        assert sorted(t["mode"] for t in call("inbox", owner)) == ["human", "stopped"]
+        assert not line.sent
+        with store.company(tenant) as db:
+            assert db.execute("SELECT count(*) FROM whatsapp_jobs").fetchone() == (0,)
+            assert db.execute("SELECT count(*) FROM whatsapp_stops").fetchone() == (1,)
+
+
+def test_opening_balance_never_bypasses_business_or_platform_limit(source, tmp_path):
+    from tribel_lab import offer as price_plan
+    from tribel_lab import subscribe
+
+    with platform(tmp_path, samples=False) as store:
+        line, tenant, owner = released(store, source)
+        web = line.web
+        (base,) = web.request("subscription", owner)["usage"]
+        assert base["committed_microbrl"] > 0
+        admin = web.admin()
+        web.request("tribel/plan", admin, price_plan(cap_microbrl=60000000))
+        assert subscribe(web, admin, tenant, revision=3)["revision"] == 4
+        data = web.request("subscription", owner)
+        assert data["subscription"]["cap_microbrl"] == 30000000
+        with store.control() as db:
+            db.execute(
+                """INSERT INTO channels(id,tenant,position,state,route,phone_key,suffix,
+                   credentials,verified_at,epoch,worker,policy,config_revision,tenant_revision,
+                   cap,activated_at,expires_at)
+                   VALUES (%s,%s,1,'active',%s,%s,'0000','',now(),'epoch','worker','policy',
+                   1,4,30000000,now(),now()+interval '1 hour')""",
+                (tenant, tenant, tenant, tenant),
+            )
+
+        def reserve(company, system):
+            with store.control() as db:
+                return costs.reserve(
+                    db,
+                    tenant,
+                    4,
+                    tenant,
+                    secrets.token_hex(32),
+                    purpose="answer",
+                    inputs=1000,
+                    outputs=500,
+                    ceiling=company,
+                    global_limit=system,
+                )
+
+        total = base["committed_microbrl"] + 6000
+        with pytest.raises(costs.Closed, match="budget"):
+            reserve(total - 1, total)
+        with pytest.raises(costs.Closed, match="budget"):
+            reserve(total, total - 1)
+        assert reserve(total, total).maximum == 6000
+        usage = web.request("subscription", owner)["usage"]
+        assert sum(r["committed_microbrl"] for r in usage) == total
+
+
+@pytest.mark.skipif(os.getenv("LIVIA_BROWSER54") != "1", reason="loopback headless")
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
+def test_browser_preview_has_no_edit_or_admin_controls(source, tmp_path, engine, width):
+    from tribel_browser import browser
+
+    with platform(tmp_path, samples=False) as store:
+        key = begin(store, source)
+        transition.apply(store, source, decide(store, source, key, "preview"))
+        (store.root / "FREEZE").unlink()
+        with browser(store, engine, width) as b:
+            p = b.page
+            p.goto(b.origin)
+            b.enter(OWNER)
+            p.get_by_text("Agenda em consulta.", exact=False).first.wait_for()
+            for path in ("equipe", "assistente", "conversas", "assinatura"):
+                assert not p.locator(f'a[href="#{path}"]').count()
+            assert not p.locator("#ag-team,#ag-block,#ag-new").count()
+            p.locator("#ag-next").click()
+            visits = p.locator(".ag-scroll [data-visit]")
+            visits.first.wait_for()
+            assert visits.count() >= 2
+            assert not p.locator(".ag-scroll [data-visit][draggable=true]").count()
+            b.capture("preview-schedule")

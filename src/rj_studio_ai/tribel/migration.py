@@ -184,7 +184,8 @@ def population(control, snap):
         )
 
 
-def contract(store, control, key):
+def contract(store, control, snap):
+    key = snap.key
     # Authentication can prove the same email later. No change in roles,
     # subjects, enabled accounts, plan, modules or underlying policies is implicit.
     row = control.execute(
@@ -200,7 +201,14 @@ def contract(store, control, key):
                  WHERE m.tenant=%s ORDER BY p.email""",
         (key,),
     ).fetchall()
-    return store.digest("v7-contract:" + key, canonical([row, people]))
+    original = []
+    for person in people:
+        prior = snap.members.get(person[1])
+        check(prior and (prior["subject"] is None or person[3] == prior["subject"]))
+        # The first independently verified Google sign-in can bind an email
+        # that had no subject yet. Transition approval covers this separately.
+        original.append((*person[:3], prior["subject"], *person[4:]))
+    return store.digest("v7-contract:" + key, canonical([row, original]))
 
 
 def ticket(store, snap, token, line, counts, snapshot, terms):
@@ -297,7 +305,7 @@ def staged(store, control, snap, *, allow_create):
         check(private(path) == snapshot.encode())
     if fresh:
         population(control, snap)
-    terms = contract(store, control, key)
+    terms = contract(store, control, snap)
     report = ticket(store, snap, token, line, counts, snapshot, terms)
     if fresh:
         register(control, report)

@@ -148,6 +148,11 @@ def subscribe(db, actor, form):
     row = db.execute("SELECT * FROM tenants WHERE id=%s FOR UPDATE", (form.company,)).fetchone()
     if not row or row["revision"] != form.revision or not row["provisioned_at"]:
         stale()
+    if db.execute(
+        "SELECT 1 FROM pending_imports WHERE tenant=%s",
+        (form.company,),
+    ).fetchone():
+        forbidden()
     day = today(db)
     if row["state"] == "active":
         renew(db, row, day)

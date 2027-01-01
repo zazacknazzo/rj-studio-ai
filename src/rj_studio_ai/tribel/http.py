@@ -221,6 +221,8 @@ def create_app(store, settings, *, deliver=None, keys=None, provider=None):
                 vertical=member.vertical,
                 segment=member.vertical_name,
             )
+            if member.preview:
+                result.update(preview=True)
             if member.role != "agenda":
                 result.update(plan=member.plan_name, state=member.state)
             return result

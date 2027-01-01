@@ -33,8 +33,11 @@ class Membership:
     revision: int
     cap: int
     policy: str
+    preview: bool = False
 
-    def require(self, module=None, *, owner=False):
+    def require(self, module=None, *, owner=False, write=False):
+        if self.preview and (write or module != "agenda"):
+            forbidden()
         if owner and self.role != "owner":
             forbidden()
         if module and module not in self.modules:
@@ -49,7 +52,8 @@ def membership(db, user, key):
         m.revision AS version,v.name AS vertical_name,p.name AS plan_name,
         least(p.cap_microbrl,(SELECT cap FROM origin_imports WHERE tenant=t.id)) AS cap_microbrl,
         p.modules AS allowed,v.modules,v.guidance,v.safeguards,
-        p.revision AS plan_revision,v.revision AS vertical_revision
+        p.revision AS plan_revision,v.revision AS vertical_revision,
+        EXISTS(SELECT FROM pending_imports WHERE tenant=t.id) AS preview
         FROM tenants t JOIN memberships m ON t.id=m.tenant
         JOIN verticals v ON v.code=t.vertical JOIN plans p ON p.code=t.plan
         WHERE t.id=%s AND m.principal=%s AND t.state IN ('trial','active')
@@ -73,6 +77,10 @@ def membership(db, user, key):
         f"{record['vertical']}:{record['vertical_revision']}:"
         f"{record['plan']}:{record['plan_revision']}"
     )
+    if record["preview"]:
+        if record["state"] != "trial" or "agenda" not in allowed:
+            forbidden()
+        allowed = entitlements = frozenset({"agenda"})
     member = Membership(
         key,
         user["principal"],
@@ -91,6 +99,7 @@ def membership(db, user, key):
         record["revision"],
         record["cap_microbrl"] if record["state"] == "active" else 0,
         policy,
+        record["preview"],
     )
     return member, record["version"]
 
@@ -155,6 +164,7 @@ class Directory:
                 db.execute(
                     """SELECT code,name,modules FROM verticals WHERE enabled
                    AND EXISTS(SELECT FROM plans WHERE code='sandbox' AND enabled)
+                   AND NOT EXISTS(SELECT FROM pending_imports)
                    AND (SELECT count(*) FROM tenants)<%s
                    AND NOT EXISTS(SELECT FROM tenants WHERE creator=%s AND
                      (state IN ('pending','trial') OR (state='suspended' AND plan='sandbox')))
@@ -177,6 +187,8 @@ class Directory:
         with self.session(token, "identity") as (db, user):
             actor = user["principal"]
             db.execute("SELECT pg_advisory_xact_lock(722106)")
+            if db.execute("SELECT 1 FROM pending_imports LIMIT 1").fetchone():
+                forbidden()
             previous = db.execute(
                 """SELECT id,name,vertical,state FROM tenants WHERE creator=%s
                        AND onboarding_key=%s""",

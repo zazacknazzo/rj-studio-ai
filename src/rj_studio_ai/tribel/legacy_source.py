@@ -3,6 +3,7 @@
 import fcntl
 import hashlib
 import os
+import re
 import stat
 import time
 from contextlib import ExitStack, closing, contextmanager
@@ -267,6 +268,7 @@ def open_source(origin):
             and settings.v2_schedule == "internal"
             and settings.v2_reply == "free"
             and settings.ycloud_operation_mode == "continuous"
+            and re.fullmatch(r"[0-9]{5,30}", settings.ycloud_waba_id)
             and not settings.linked_owner_only
             and settings.v2_manager != cfg.admin
         )

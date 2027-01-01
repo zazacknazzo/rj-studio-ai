@@ -657,3 +657,25 @@ Falta a conferência restrita da Agenda, o retorno, a decisão separada de
 liberação e a prova de que o primeiro contato respeita a restrição antiga.
 A próxima prova no laboratório é `LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_WORKER_TEST=1 python -m pytest -q checks/livia/migration_v7.py`.
 Não houve congelamento ou transferência no serviço ativo.
+
+## CP23b — conferência da grade e decisão de passagem
+
+A prévia permite somente consulta da Agenda, com escopo conferido no servidor.
+As decisões assinadas são independentes do pedido comercial do WhatsApp.
+Detalhes no ADR 0067. A primeira simulação de liberação recusou um horário
+incoerente no recibo fictício. Corrigido o relógio da prova para usar o início
+da mesma transação do banco. O caminho real continua exigindo prova posterior
+à migração. Foram aprovados em grupos focados os dois ensaios de assinatura,
+retorno e permissões, os dois de conexão, saldo e acesso posterior e os dois
+de navegador com as duas reservas visíveis. As simulações de autorização
+usaram chaves temporárias e recibos fictícios no cluster descartável.
+
+Passaram também 167 testes locais de regressão do piloto e de integrações da
+V7 preparados no CP23a. A [CI da revisão ff4a2ec](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53093783543)
+terminou com 3488 testes PostgreSQL sem pulos, Worker aprovado e 4940 testes
+offline aprovados com 178 pulos naquela configuração. Em curso a regressão
+ampla V7 e o novo ensaio de custódia. A duração do Linux se aproximou do
+tempo limite. Separar os grupos e tornar obrigatória a prova de migração.
+Reprodução em cluster descartável com navegadores já instalados,
+`PYTHONPATH=src:tests:checks/livia LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 LIVIA_BROWSER54=1 LIVIA_WORKER_TEST=1 python -m pytest -q checks/livia/migration_v7.py`.
+Sem decisão de campo. Seguem a revisão independente e a distribuição.

@@ -1,0 +1,187 @@
+"""Independent decisions for the cold cut. Never thaw an origin, switch DNS or send."""
+
+import hashlib
+import re
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+from uuid import uuid4
+
+from nacl.signing import SigningKey, VerifyKey
+from psycopg.rows import dict_row
+from pydantic import Field
+
+from rj_studio_ai.livia_pg.identity import Form, Key
+
+from . import archive_data, legacy_source, migration, observe, provision
+from .archive_data import check
+from .authority import canonical
+from .storage import CONTROL, private
+
+Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+STATES = {"staged": {"preview", "reverted"}, "preview": {"reverted", "released"}}
+
+
+class Request(Form):
+    installation: Digest
+    tenant: Key
+    command: Key
+    operation: Literal["preview", "released", "reverted"]
+    prior: Literal["staged", "preview"]
+    ticket: Digest
+    state: Digest
+    operator: Digest
+    issued: int = Field(gt=0)
+
+
+class Consent(Form):
+    request: Request
+    evidence: Digest
+    signature: str = Field(pattern=r"^[a-f0-9]{128}$")
+
+
+def pin(store, public):
+    """One-time trust anchor during cold initialization. Never a runtime argument."""
+    migration.frozen(store)
+    check(re.fullmatch(r"[0-9a-f]{64}", public))
+    with provision.operator(store.root):
+        archive_data.write(store.root / "transition.pub", public.encode())
+
+
+def material(packet, digest):
+    check(re.fullmatch(r"[0-9a-f]{64}", digest))
+    return b"Tribel V7 / cold transfer\n" + canonical([packet.model_dump(), digest]).encode()
+
+
+def sign(seed, packet, *, instance, tenant, operation, evidence):
+    """Offline workstation. Check the exact installation and action against the operator's file."""
+    key = SigningKey(seed)
+    check(type(packet) is Request and key.verify_key.encode().hex() == packet.operator)
+    check(
+        packet.installation == instance
+        and packet.tenant == tenant
+        and packet.operation == operation
+    )
+    check(operation in STATES[packet.prior])
+    signature = key.sign(material(packet, evidence)).signature
+    return Consent(request=packet, evidence=evidence, signature=signature.hex())
+
+
+def custody(db, staged):
+    # A local capture, an extracted tenant or a recovery predating the import
+    # cannot qualify as the proof of recovery of this destination.
+    with db.cursor(row_factory=dict_row) as cur:
+        verified = {
+            item["component"]: item
+            for item in observe.snapshot(cur)
+            if item["component"] in {"restore", "backup"}
+        }
+    check(set(verified) == {"restore", "backup"})
+    now = datetime.now(UTC)
+    for item in verified.values():
+        m = item["metrics"]
+        check(item["health"] == "ok" and staged <= item["observed_at"] <= now)
+        check(m.get("companies") == 1 and re.fullmatch(r"[0-9a-f]{64}", m.get("snapshot", "")))
+        check(staged <= datetime.fromisoformat(m["started"]) <= item["observed_at"])
+    return {k: v["metrics"] for k, v in verified.items()}
+
+
+def condition(store, db, snap, operation):
+    result = migration.staged(store, db, snap, allow_create=False)
+    history = db.execute(
+        """SELECT state,operation,proof FROM transition_events
+                       WHERE tenant=%s ORDER BY id""",
+        (snap.key,),
+    ).fetchall()
+    previous = history[-1][0] if history else "staged"
+    check(operation in STATES.get(previous, ()))
+    row = db.execute(
+        """SELECT t.state,t.creator,t.revision,t.effective_revision,
+        i.staged_at,p.verified_at FROM tenants t JOIN origin_imports i ON t.id=i.tenant
+        JOIN principals p ON p.id=t.creator WHERE t.id=%s""",
+        (snap.key,),
+    ).fetchone()
+    check(row and row[0] == ("trial" if previous == "preview" else "quarantine"))
+    check(row[2:4] == ((2, 2) if previous == "preview" else (1, 1)))
+    check(
+        not db.execute(
+            """SELECT 1 FROM tenants WHERE id<>%s
+        UNION ALL SELECT 1 FROM channels UNION ALL SELECT 1 FROM invoices
+        UNION ALL SELECT 1 FROM model_reservations LIMIT 1""",
+            (snap.key,),
+        ).fetchone()
+    )
+    subjects = db.execute(
+        """SELECT p.id,p.google_sub,(p.verified_at IS NOT NULL)
+        FROM memberships m JOIN principals p ON p.id=m.principal
+        WHERE m.tenant=%s ORDER BY p.id""",
+        (snap.key,),
+    ).fetchall()
+    proof = {}
+    if operation == "released":
+        check(
+            row[5]
+            and db.execute(
+                """SELECT 1 FROM admin_events WHERE tenant=%s
+               AND actor=%s AND event='migration.viewed' AND at>=%s""",
+                (snap.key, row[1], row[4]),
+            ).fetchone()
+        )
+        proof = custody(db, row[4])
+    return dict(
+        installation=store.instance,
+        tenant=snap.key,
+        operation=operation,
+        prior=previous,
+        ticket=result["proof"],
+        operator=private(store.root / "transition.pub").decode(),
+        state=store.digest("v7-transfer", canonical([history, subjects, proof])),
+    )
+
+
+def seconds(db):
+    return db.execute("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint").fetchone()[0]
+
+
+def request(store, origin, operation):
+    with (
+        provision.operator(store.root),
+        legacy_source.open_source(origin) as snap,
+        migration.target(store, CONTROL, snap) as db,
+    ):
+        context = condition(store, db, snap, operation)
+        return Request(**context, command=uuid4().hex, issued=seconds(db))
+
+
+def apply(store, origin, decision):
+    check(type(decision) is Consent)
+    form = decision.request
+    pinned = private(store.root / "transition.pub").decode()
+    check(pinned == form.operator and form.installation == store.instance)
+    signature = bytes.fromhex(decision.signature)
+    VerifyKey(bytes.fromhex(pinned)).verify(material(form, decision.evidence), signature)
+    with (
+        provision.operator(store.root),
+        legacy_source.open_source(origin) as snap,
+        migration.target(store, CONTROL, snap) as db,
+    ):
+        state = condition(store, db, snap, form.operation)
+        check(form.model_dump(exclude={"command", "issued"}) == state)
+        check(0 <= seconds(db) - form.issued <= 600)
+        check(private(store.root / "transition.pub").decode() == pinned)
+        # Reauthenticate everyone after viewing. Do not copy or prolong a challenge.
+        db.execute("DELETE FROM sessions")
+        db.execute("DELETE FROM challenges")
+        db.execute(
+            """INSERT INTO transition_events(tenant,operation,state,proof)
+             VALUES (%s,%s,%s,%s)""",
+            (snap.key, form.command, form.operation, hashlib.sha256(signature).hexdigest()),
+        )
+        next_state = "quarantine" if form.operation == "reverted" else "trial"
+        db.execute(
+            """UPDATE tenants SET revision=revision+1,
+             effective_revision=effective_revision+1,state=%s,
+             provisioned_at=CASE WHEN %s THEN now() END WHERE id=%s""",
+            (next_state, form.operation == "released", snap.key),
+        )
+        migration.operator_record(db, snap.key, form.operation)
+        return dict(operation=form.operation, state=next_state, traffic=False)

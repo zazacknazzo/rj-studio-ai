@@ -63,3 +63,32 @@ janela antes de qualquer passagem real. Nunca operar dois escritores.
 
 Ensaios com dados fictícios em `checks/livia/migration_v7.py`. A instalação
 real permanece sob o procedimento vigente até homologação e aceite.
+
+## Conferência e retorno
+
+O operador instala uma vez a chave pública fora dos processos de serviço.
+Cada decisão exige uma assinatura Ed25519 em outra estação, com validade de
+dez minutos. A assinatura vincula instalação, titularidade técnica da empresa,
+ação, etapa, estado de acesso, comprovação da cópia e resumo da ata privada.
+Uma alteração da origem, do destino ou das autorizações invalida o pedido.
+
+- Em `preview`, apenas a Agenda pode ser consultada, dentro da permissão de
+  cada conta. O servidor recusa alterações, outras áreas e novos cadastros.
+  A interface usa o modo de consulta da própria grade. A consulta autenticada
+  pela titular deixa um registro. Não constitui por si só aprovação.
+- Em `reverted`, a plataforma encerra as sessões, descarta os desafios de
+  acesso e devolve a cópia à quarentena terminal. A origem segue congelada.
+  O operador deve conferir a autoridade independente e os dados de entrada
+  do período antes de decidir sobre a volta do atendimento na origem.
+- Em `released`, a assinatura separada exige a etapa de conferência,
+  comprovante externo da V7 iniciado depois da cópia e restauração completa
+  posterior ao preparo no mesmo repositório. A empresa começa em demonstração,
+  com escrita local e sem tráfego. A conexão exige validação nova. O canal
+  ainda precisa de configuração, simulação, plano, solicitação e concessão.
+  Uma nova cópia de segurança ou vinculação de identidade exige atualizar
+  o pedido se a assinatura ficou pendente.
+
+As decisões terminais não têm retorno automático. Antes de devolver qualquer
+agenda que recebeu alterações após a liberação, conciliar essas escritas,
+os saldos e as mensagens em um ensaio próprio. Nunca descartar a instalação
+nova ou desativar o congelamento da antiga para resolver uma divergência.

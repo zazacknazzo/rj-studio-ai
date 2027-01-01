@@ -16,6 +16,10 @@ from .desk import open_view
 def calendar_fields(view, result):
     if isinstance(result, dict) and "grants" in result:
         result.update(grants=[], accounts=[])
+        if view.company.preview:
+            result.update(manager=False, reception=False)
+            for staff in result["staff"]:
+                staff.update(write=False, block=False, fit=False)
         if "inbox" not in view.company.modules:
             for customer in result.get("customers", ()):
                 customer.pop("conversation", None)

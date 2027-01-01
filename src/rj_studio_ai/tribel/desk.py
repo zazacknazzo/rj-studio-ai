@@ -138,7 +138,7 @@ def open_view(directory, token, module=None, *, write=False, owner=False):
     # Hold the authority snapshot until the separate operational transaction commits.
     # All mutations and their receipts live in the same database.
     with directory.access(token) as (control, m):
-        m.require(module, owner=owner)
+        m.require(module, owner=owner, write=write)
         team = managers(control, m.tenant)
         if (m.email in team) != (m.role != "agenda"):
             forbidden()
@@ -159,6 +159,14 @@ def open_view(directory, token, module=None, *, write=False, owner=False):
                 manager_versions=team,
             )
             yield View(m, desk, member)
+        if m.preview and m.role == "owner":
+            control.execute(
+                """INSERT INTO admin_events(actor,event,tenant)
+                 SELECT %s,'migration.viewed',%s WHERE NOT EXISTS(
+                    SELECT FROM admin_events WHERE tenant=%s AND actor=%s
+                    AND event='migration.viewed')""",
+                (m.actor, m.tenant, m.tenant, m.actor),
+            )
         if desk.invalidated:
             # Already committed in the company DB. Even a crash before this
             # second write cannot pass the eligibility check on the new edition.

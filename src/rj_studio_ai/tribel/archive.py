@@ -214,6 +214,8 @@ def record_drill(store, vault, receipt, spool):
     external = vault.external
     measured = dict(
         verified_at=data["verified_at"],
+        started=data["started"],
+        snapshot=data["snapshot"],
         companies=data["companies"],
         seconds=data["seconds"],
         external=external,

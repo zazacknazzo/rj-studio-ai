@@ -33,7 +33,7 @@ import {
   subscription,
   connection,
 } from "./setup.js";
-let agenda;
+let agenda, frozen;
 const screens = {
   inicio: overview,
   clientes: people,
@@ -106,7 +106,7 @@ function menu(entries, active, admin, ctx) {
 }
 
 function allowed(ctx) {
-  if (ctx.role === "agenda") return [["agenda", sections.agenda]];
+  if (ctx.role === "agenda" || ctx.preview) return [["agenda", sections.agenda]];
   return Object.entries(sections).filter(([id, [, , access]]) => {
     if (id === "ensaio" && !ctx.modules.includes("inbox")) return false;
     return !access || ctx.modules.includes(access) || (access === "owner" && ctx.role === "owner");
@@ -119,14 +119,15 @@ export async function workplace(ctx, live) {
   const [route, ref] = location.hash.slice(1).split("/");
   const [page, [label]] = entries.find(([name]) => name === route) || entries[0];
 
-  const solo = ctx.role === "agenda";
+  const solo = ctx.role === "agenda" || ctx.preview;
   document.body.className = "work" + (solo ? " solo" : "") + (admin ? " admin" : "");
   document.title = label + " · " + (admin ? "Tribel" : "Lívia");
   menu(entries, page, admin, ctx);
   if (page === "agenda") {
+    frozen = Boolean(ctx.preview);
     agenda ??= calendar(
       () => [],
-      () => ({ team: true }),
+      () => ({ team: true, frozen }),
     );
     agenda.open();
     return () => agenda.leave();
