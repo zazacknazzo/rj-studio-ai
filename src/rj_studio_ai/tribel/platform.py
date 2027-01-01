@@ -191,7 +191,10 @@ def dashboard(directory, token):
             statistics=db.execute("SELECT * FROM statistics ORDER BY tenant").fetchall(),
             incidents=db.execute("""SELECT id,tenant,code,level,first_seen,last_seen,
                 occurrences,acknowledged_at,resolved_at FROM incidents
-                ORDER BY (resolved_at IS NULL) DESC,last_seen DESC LIMIT 200""").fetchall(),
+                WHERE resolved_at IS NULL OR id IN (
+                  SELECT id FROM incidents WHERE resolved_at IS NOT NULL
+                  ORDER BY resolved_at DESC,id DESC LIMIT 200)
+                ORDER BY (resolved_at IS NULL) DESC,last_seen DESC,id""").fetchall(),
             health=observe.snapshot(db),
             usage=costs.stats(db),
             audit=db.execute("""SELECT seq,at,tenant,event,revision FROM admin_events

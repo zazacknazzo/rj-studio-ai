@@ -1,5 +1,4 @@
 import {
-  main,
   nav,
   scope,
   icon,
@@ -13,12 +12,10 @@ import {
   modal,
   dialog,
   role,
-  state,
   logout,
   move,
-  header,
-  empty,
 } from "./ui.js";
+import { administration } from "./admin.js";
 import { install } from "./login.js";
 import { calendar } from "./agenda.js";
 import { messages } from "./messages.js";
@@ -134,9 +131,6 @@ export async function workplace(ctx, live) {
     agenda.open();
     return () => agenda.leave();
   }
-  if (!admin && Object.hasOwn(screens, page)) return screens[page](ctx, live, ref);
-  const html = admin
-    ? `${header("Tribel", "Visão geral")}<section class="panel">${ctx.companies.length} empresas</section>`
-    : `${header(ctx.segment, ctx.company)}<section class="panel">${s(role[ctx.role])} · ${s(state[ctx.state])}</section>`;
-  if (live()) main.innerHTML = html;
+  if (admin) return administration(ctx, live, page, ref);
+  return screens[page](ctx, live, ref);
 }

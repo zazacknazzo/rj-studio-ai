@@ -172,3 +172,14 @@ def test_expiration_does_not_reprice_a_previous_receipt(web, monkeypatch):
         db.execute("UPDATE channels SET state='retired'")
     with pytest.raises(costs.Closed, match="not_authorized"):
         claim(web, tenant)
+
+
+def test_all_open_incidents_remain_visible_even_when_more_than_two_hundred(web):
+    token = web.admin()
+    with web.store.control() as db:
+        db.execute("""INSERT INTO incidents(id,code,level) SELECT lpad(n::text,32,'0'),
+               'lab.'||n,'critical' FROM generate_series(1,313) n""")
+        db.execute("UPDATE incidents SET resolved_at=now() WHERE code='lab.1'")
+    panel = web.request("tribel", token)
+    assert len([x for x in panel["incidents"] if x["resolved_at"] is None]) == 312
+    assert len([x for x in panel["incidents"] if x["resolved_at"]]) == 1

@@ -529,3 +529,86 @@
     min-width: 115px;
   }
 }
+
+.admin .report-grid .panel,
+.admin .panel {
+  min-width: 0;
+}
+.admin .panel h2,
+.admin .stat strong,
+.admin .snapshot,
+.admin .page-head h1,
+.admin .panel details p {
+  overflow-wrap: anywhere;
+}
+.admin .snapshot {
+  display: block;
+  color: var(--muted);
+  text-align: right;
+}
+.admin .kpis.money .stat strong {
+  font-size: clamp(20px, 1.9vw, 30px);
+}
+.admin .contract .actions {
+  gap: 6px;
+}
+.admin .contract > button {
+  justify-self: start;
+}
+.module-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  min-width: 0;
+  border: 1px solid var(--line);
+  padding: 17px;
+  border-radius: 15px;
+}
+.module-options legend {
+  padding: 0 5px;
+  font-size: 14px;
+  font-weight: 560;
+}
+.admin .firm span:last-of-type {
+  flex: 0 0 auto;
+}
+.admin .kpis.money {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 1270px) {
+  .admin .kpis.money {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 840px) {
+  .admin .mobile-hide {
+    display: none !important;
+  }
+  .admin .firm {
+    flex-wrap: wrap;
+  }
+  .admin .firm .avatar {
+    display: none;
+  }
+  .admin .bill {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .admin .bill > .ico {
+    display: none;
+  }
+  .admin .bill > .pill {
+    justify-self: start;
+  }
+  .admin .item .trailing {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 400px) {
+  .module-options {
+    grid-template-columns: 1fr;
+  }
+}
