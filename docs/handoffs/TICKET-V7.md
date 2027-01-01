@@ -1196,3 +1196,22 @@ havia 20 conversas em fila. A lentidão concentrada continua relevante.
 Próximo comando `gh workflow run agenda-release.yml --ref codex/tribel-fundacao`.
 Prosseguir com comparação de concorrência entre empresas e atualização de
 uma edição anterior em PostgreSQL descartável. Não aplicar no piloto.
+
+## CP34a · Atualização com código de duas revisões da própria plataforma
+
+O ensaio extraiu 9c5724c do Git local, iniciou do zero dois negócios
+fictícios na estrutura 011, fez backup e restaurou em agrupamento separado.
+Criou um contato após essa captura e obrigou a nova cópia no congelamento.
+Interrompeu a atualização após o controle, reiniciou o PostgreSQL, repetiu
+a atualização 012 e conferiu as tabelas e sequências dos dois negócios.
+As provas antigas ficaram desatualizadas. As duas gerências entraram com
+históricos separados e a terceira empresa foi criada sem conteúdo.
+
+A tentativa inicial de entrar pelos titulares foi limitada pelo intervalo
+entre códigos recém-emitidos. A prova usa o primeiro login da gerência
+registrada na revisão anterior, sem reduzir a proteção. Passou em 24,07 s
+no laboratório local com cofre Restic e indicação de ambiente externo
+simulada. Não certifica um cofre externo. Ver 0068 para reprodução.
+Próximo comando no laboratório `python -m pytest -q -s checks/livia/capacity_v7.py`
+com as variáveis da rodada em preparação. Conferir a jornada integrada
+do cadastro à reserva e rodar toda a versão candidata.

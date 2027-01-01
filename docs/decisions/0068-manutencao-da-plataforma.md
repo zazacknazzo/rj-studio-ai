@@ -98,3 +98,42 @@ incertos. O congelamento ainda verifica todos esses estados.
 A parada de emergência repete até duas vezes a consulta de contêineres se
 um identificador sumir entre a listagem e a inspeção. Uma falha persistente
 ou sem alteração no conjunto não dá permissão para ignorar um processo.
+
+## Prova entre edições publicadas na branch
+
+O [ensaio de atualização](../../checks/livia/upgrade_v7.py) prepara
+dois negócios na edição 9c5724c e usa a estrutura de controle 011. A
+edição atual lê a mesma instalação com a estrutura 012. A transição
+é verdadeira, sem injetar SQL de exemplo na lista de migrações.
+
+A edição anterior sai de um commit local fixo para uma pasta temporária,
+sem troca de branch nem acesso ao GitHub. O teste usa um PostgreSQL 17
+novo em socket privado e um cofre Restic local. Só o atributo externo da
+custódia é simulado. Faz uma cópia com restauração em outro agrupamento
+isolado, confere o recibo e registra um contato depois dela. Exige uma
+nova captura durante a manutenção. Na edição seguinte tenta abrir cedo
+demais, interrompe o comando depois da atualização de controle, desliga
+o banco, reinicia e termina a operação duas vezes sob a mesma barreira.
+
+O resultado só vale se o resumo de **todas as tabelas e sequências dos
+dois negócios** for igual antes e depois da troca, as provas antigas de
+custódia não constarem como atuais, as duas gerências entrarem em suas
+contas, o histórico de cada uma estiver separado, a reserva continuar na
+grade e for possível criar uma terceira empresa vazia. A estrutura das
+empresas é idêntica nas duas versões. Para mudanças parciais de estrutura
+em um dos negócios manter também a prova de falha e retomada de
+[test_tribel_maintenance](../../tests/test_tribel_maintenance.py).
+
+Reproduzir a partir de uma cópia local confiável com histórico completo,
+as dependências de teste, PostgreSQL 17 com pgvector, Restic e Git local.
+O teste se recusa a extrair uma árvore sem o identificador esperado.
+Não baixar a edição como parte do teste. Executar em diretório descartável.
+
+```sh
+PYTHONPATH=src:tests:checks/livia LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 \
+  LIVIA_RESTORE_TEST=1 TRIBEL_LAB_UPGRADE=1 \
+  python -m pytest -o addopts='' -q -s checks/livia/upgrade_v7.py
+```
+
+O exercício cobre o caminho entre versões da V7, separado da transferência
+do piloto V2 e da aprovação de uma migração em campo.

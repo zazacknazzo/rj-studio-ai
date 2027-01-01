@@ -1,0 +1,269 @@
+"""Real schema transition from a pinned V7 tree. Cold PG17 and a private synthetic Restic repo."""
+
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from nacl.signing import SigningKey
+from restore_company_v7 import fresh
+from restore_company_v7 import lab as lab
+from restore_company_v7 import pytestmark as restore_only
+from test_pg_pilot_restore import cold as cold
+from tribel_lab import Web
+
+from rj_studio_ai.tribel import (
+    archive,
+    archive_data,
+    command,
+    handover,
+    maintenance,
+    observe,
+    provision,
+    transition,
+)
+from rj_studio_ai.tribel.storage import CONTROL, Storage, private
+
+PRIOR = "9c5724cfc6015369b5f4ec19bf54d74ede545788"
+pytestmark = [
+    restore_only,
+    pytest.mark.skipif(os.getenv("TRIBEL_LAB_UPGRADE") != "1", reason="release lab only"),
+]
+
+
+def companies(store, directory):
+    """Compare every exported tenant table and sequence before any user signs back in."""
+    directory.mkdir(mode=0o700)
+    with store.control(snapshot=True) as db:
+        ids = [row["id"] for row in db.execute("SELECT id FROM tenants ORDER BY id")]
+    assert len(ids) == 2
+    proof = {}
+    for tenant in ids:
+        with store.company(tenant) as db:
+            data = archive_data.capture(db, tenant, directory / tenant)
+            proof[tenant] = hashlib.sha256(
+                archive.canonical([data["tables"], data["sequences"]])
+            ).hexdigest()
+    return proof
+
+
+def earlier(s, destination):
+    """Run inside the old application. The external flag alone is a fixture."""
+    from rj_studio_ai.livia_pg import cluster
+
+    base = s.tmp_path
+    store = s.store
+    original = cluster.ROOT
+    assert original == base / "source" and Path(cluster.LOCAL["host"]).is_dir()
+    assert len(maintenance.editions()[CONTROL]) == 11
+    assert archive.schema_id() != destination
+    assert maintenance.freeze(store)["companies"] == 2
+    transition.pin(store, SigningKey.generate().verify_key.encode().hex())
+    maintenance.thaw(store)
+    # Use first logins after the upgrade without issuing a second OTP to
+    # the owners who just created their accounts in the previous release.
+    for i, key in enumerate((s.a, s.b), 1):
+        s.web.request(
+            "team", s.line.users[key], dict(email=f"gerencia{i}@loja.test", role="manager")
+        )
+    vault = SimpleNamespace(
+        external=True,
+        **{
+            k: getattr(s.vault, k)
+            for k in ("repository", "_run", "save", "download", "separate", "resolve")
+        },
+    )
+    initial = archive.backup(store, vault, s.spool)
+    selection = handover.Selection(installation=store.instance, snapshot=initial["snapshot"])
+    transfer = base / "selected"
+    assert handover.fetch(vault, selection, s.escrow, transfer)["prepared"]
+    fresh(base / "quarantine")
+    s.cold(base / "quarantine")
+    target = base / "checked"
+    assert handover.recover(
+        selection,
+        s.escrow,
+        transfer,
+        target,
+        socket=Path(cluster.LOCAL["host"]).resolve(),
+        port=cluster.LOCAL["port"],
+    )["quarantined"]
+    s.cold(original)
+    assert archive.record_drill(store, vault, target / "proof.json", s.spool)["companies"] == 2
+    s.web.request(
+        "contacts",
+        s.token,
+        dict(op="customer", key=uuid4().hex, name="Após a conferência", phone="11000000002"),
+    )
+    proof = companies(store, base / "original")
+    assert not any(maintenance.drain(store).values())
+    assert (
+        maintenance.freeze(store, target=destination, vault=vault, spool=s.spool)["companies"] == 2
+    )
+    ticket = archive.verify(private(store.root / "key"), "maintenance", store.root / "upgrade.json")
+    assert ticket["snapshot"] != selection.snapshot
+    command.export(
+        base / "verified.json",
+        dict(
+            installation=store.instance,
+            source=archive.schema_id(),
+            companies=proof,
+            first=s.a,
+            second=s.b,
+        ),
+    )
+
+
+def produce(base, revision):
+    """Extract only tracked files out of the exact local commit. No remote or checkout."""
+    prior = base / "prior"
+    prior.mkdir(mode=0o700)
+    root = Path(__file__).resolve().parents[2]
+    tree = base / "prior.tar"
+    with tree.open("xb") as out:
+        subprocess.run(
+            [
+                "git",
+                "--no-replace-objects",
+                "archive",
+                "--format=tar",
+                PRIOR,
+                "src",
+                "tests",
+                "preview",
+                "knowledge",
+                "checks/livia",
+                "pyproject.toml",
+            ],
+            cwd=root,
+            check=True,
+            stdout=out,
+            timeout=60,
+        )
+    with tarfile.open(tree) as data:
+        assert data.pax_headers.get("comment") == PRIOR
+        data.extractall(prior, filter="data")
+    fixture = prior / "checks" / "livia" / "upgrade_v7.py"
+    assert not fixture.exists()
+    shutil.copyfile(__file__, fixture)
+    env = {
+        k: os.environ[k]
+        for k in (
+            "PATH",
+            "HOME",
+            "LIVIA_PG_TEST",
+            "LIVIA_RESTORE_TEST",
+            "LIVIA_COMPOSE",
+            "TRIBEL_LAB_UPGRADE",
+        )
+    }
+    env.update(
+        PYTHONDONTWRITEBYTECODE="1",
+        PYTHONPATH="src:tests:checks/livia",
+        TRIBEL_LAB_NEW_SCHEMA=revision,
+        TRIBEL_PRIOR_RUN=secrets.token_hex(12),
+    )
+    earlier_home = base / "old-run"
+    assert not earlier_home.exists()
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-o",
+            "addopts=",
+            "-o",
+            "tmp_path_retention_policy=all",
+            "-q",
+            "--tb=short",
+            "--basetemp",
+            str(earlier_home),
+            str(fixture),
+        ],
+        env=env,
+        cwd=prior,
+        check=True,
+        timeout=240,
+    )
+    (only,) = list(x for x in earlier_home.glob("*/verified.json") if not x.parent.is_symlink())
+    assert only.resolve().parent.parent == earlier_home
+    return only.parent
+
+
+def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
+    from rj_studio_ai.livia_pg import cluster
+
+    assert not os.getenv("TRIBEL_PACKAGED")
+    if os.getenv("TRIBEL_PRIOR_RUN"):
+        assert Path(__file__).resolve().parents[2].name == "prior"
+        earlier(request.getfixturevalue("lab"), os.environ["TRIBEL_LAB_NEW_SCHEMA"])
+        return
+    target = archive.schema_id()
+    cold()
+    base = produce(tmp_path, target)
+    summary = json.loads(private(base / "verified.json"))
+    source = base / "source"
+    assert not (source / "db" / "postmaster.pid").exists()
+    cold(source)
+    assert source == cluster.ROOT and Path(cluster.LOCAL["host"]).is_dir()
+    store = Storage(base / "platform")
+    assert store.instance == summary["installation"] and not store.available()
+    assert target != summary["source"]
+
+    def invoke(task):
+        args = command.parser().parse_args(["--root", str(store.root), task])
+        return command.execute(args)
+
+    with pytest.raises(ValueError):
+        invoke("thaw")
+    real = provision.prepare
+
+    def interrupt(subject, member, **kw):
+        if member != CONTROL:
+            raise OSError("Simulated stop after control database")
+        return real(subject, member, **kw)
+
+    with monkeypatch.context() as p:
+        p.setattr(provision, "prepare", interrupt)
+        with pytest.raises(OSError, match="Simulated stop"):
+            invoke("upgrade")
+    assert not store.available()
+    cold()
+    cold(source)
+    assert invoke("upgrade") == dict(frozen=True, companies=2, schema=target)
+    assert invoke("upgrade") == dict(frozen=True, companies=2, schema=target)
+    assert invoke("thaw") == dict(frozen=False, companies=2, schema=target)
+    with pytest.raises((ValueError, FileNotFoundError)):
+        invoke("upgrade")
+    assert companies(store, tmp_path / "after") == summary["companies"]
+    with store.control(snapshot=True) as db:
+        evidence = [
+            r["health"]
+            for r in observe.snapshot(db, store)
+            if r["component"] in ("restore", "backup")
+        ]
+        assert len(evidence) == 2 and "ok" not in evidence
+    web = Web(store)
+    for index, key in enumerate(("first", "second"), 1):
+        user = web.enter(web.login(f"gerencia{index}@loja.test"), summary[key])
+        result = web.request("inbox/search", user, {"mode": "waiting"})
+        assert not result["items"] and result["queue"]["waiting"] == 0
+        (thread,) = web.request("inbox", user)
+        assert thread["preview"] == "PalavraAmostraPrivada" + ("A" if index == 1 else "B")
+        if index == 1:
+            assert len(web.request("agenda", user)["visits"]) == 1
+    fresh_key, third = web.signup(email="terceira@loja.test", name="Nova")
+    assert fresh_key not in summary["companies"] and not web.request("inbox", third)
+    print(
+        "UPGRADE",
+        len(maintenance.editions()[CONTROL]),
+        "2 verified, 1 new; external flag simulated",
+    )
