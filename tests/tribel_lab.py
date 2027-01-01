@@ -308,6 +308,7 @@ def authority(instance, *, limit=100000):
                 global_microbrl=limit,
             )
             transport = httpx.MockTransport(send)
+            lab.transport = transport
             lab.runtime = Runtime(instance, config, transport=transport)
             lab.operator = Operator(
                 instance,

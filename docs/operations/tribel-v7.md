@@ -114,3 +114,91 @@ alcance da extração, os limites e os dados sensíveis.
    geral. Reconciliar as diferenças privadas e documentar a decisão de
    recuperação antes de permitir qualquer uso dos dados restaurados.
    Retirar os arquivos de trabalho com o procedimento de custódia autorizado.
+
+## Autoridade e estação independente
+
+Executar `python -m rj_studio_ai.tribel.station` em estação privada independente,
+com a mesma revisão de código e sem a instalação do servidor. O pacote
+de serviço recusa esse modo. Os argumentos apontam para arquivos privados.
+Nunca armazenar os artefatos da estação em um repositório de código.
+
+1. No servidor isolado, obter `identity --out IDENTIDADE`. Na estação,
+   conferir o identificador por canal independente. Preparar o plano com
+   `installation`, `endpoint` HTTPS terminado em `/v7` e `global_microbrl`
+   em milionésimos de real. O teto global não aumenta o teto de uma empresa.
+2. Na estação, `generate --plan PLANO --target PASTA_NOVA` prepara três
+   conjuntos. O material de `station` permanece em custódia local. Enviar
+   somente o conteúdo de `server` ao operador da instalação e reservar
+   `worker/secrets.json` ao cadastro privado de segredos da nova autoridade.
+   A geração não instala recursos, não publica e não substitui chaves.
+   Em caso de dúvida sobre uma instalação existente, preservar o livro
+   remoto, os segredos e as referências. Nunca recriar para zerar o estado.
+3. O [descritor independente](../../infra/waha-authority/wrangler.tribel.json)
+   declara a [migração SQLite](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/)
+   e deixa a rota pública a configurar. Validar sem publicação em
+   `infra/waha-authority` com `node_modules/.bin/wrangler deploy --dry-run
+   -c wrangler.tribel.json` conforme a [opção de compilação local](https://developers.cloudflare.com/workers/wrangler/commands/workers/).
+   Implantar e configurar a rota e os segredos somente após decisão de
+   infraestrutura, identificação do recurso exclusivo e validação do custo.
+4. Depois de pedido da empresa na tela, no servidor executar
+   `grant-request --form ORDEM --out PEDIDO`. A ordem exige `installation`,
+   `tenant`, `expires_ms` em UTC, `cap` em milionésimos de real, `calls`
+   e `sends`. A cópia externa e a recuperação precisam cobrir a empresa.
+5. Na estação usar `status --station PASTA --form CONTA --out ESTADO`.
+   A conta contém apenas `installation` e `tenant`. Conferir a empresa,
+   número, conta empresarial, data, preço, saldos, revisões e limites por
+   um canal independente. Preparar uma decisão contendo a ordem conferida,
+   `channel`, `epoch`, `policy` do pedido e `revision` do estado. Só após
+   aprovação do responsável, `approve --station PASTA --form DECISAO
+   --request PEDIDO`. A autoridade pode recusar um pedido já aposentado.
+   Em caso de resposta perdida, consultar o estado antes de nova decisão.
+   O executor confere tudo novamente antes de liberar tráfego novo.
+6. A estação pode revogar a concessão remota com `pause --station PASTA
+   --form PAUSA`, usando a conta e a `epoch` verificadas. Pausar também
+   localmente e conferir revogação e efeitos pendentes. A pausa não
+   desfaz uma chamada que já saiu para o provedor.
+
+### Resultado incerto
+
+Com o canal em pausa, executar `pending --form CONTA --out PENDENCIAS`.
+Confrontar operação e provedor. A decisão tem instalação, empresa, `id`,
+`kind`, `wire`, `outcome`, `cost` e `evidence` (SHA-256 do relatório privado).
+Usar os nomes de campo `installation` e `tenant`. Para entrega aceita incluir
+`external`. Para modelo, usar `consumed` com valor comprovado ou `not_started`
+com prova de que não começou. Em envio usar `accepted`, `rejected` ou
+`not_started`. Sem comprovação, manter a reserva e o bloqueio.
+
+1. Servidor executa `stage-effect --form DECISAO`.
+2. Após revisão, estação executa `resolve --station PASTA --form DECISAO
+   --evidence RELATORIO`. O relatório deve ser arquivo privado com até 64 KiB.
+3. Servidor executa `apply-effect --form DECISAO` e repete a consulta das
+   pendências. Os comandos usam a mesma decisão. Confirmar o valor nos dois
+   livros. Não reenviar, reabrir o atendimento ou dar crédito automaticamente.
+
+### Receber a Agenda conectada
+
+Cumprir a [decisão 0067](../decisions/0067-migracao-da-agenda.md).
+Manter o servidor conectado fora de serviço e montado para leitura. O
+diretório da origem contém `access`, `profile` e `channels`. As duas
+instalações precisam de bancos distintos no mesmo agrupamento PostgreSQL.
+O operador aguarda por um intervalo limitado o encerramento de sessões antes
+da leitura. Confere novamente o estado antes de confirmar a transferência,
+atualizando a [leitura das estatísticas](https://www.postgresql.org/docs/17/monitoring-stats.html).
+Não desconectar outras sessões à força.
+
+- Congelar o destino V7 vazio e fixar a chave pública com `pin --public
+  ARQUIVO`. Executar `import --origin DIRETORIO --config CONFIG --out PROVA`.
+- Obter pedido com `cut-request --origin DIRETORIO --config CONFIG
+  --operation preview --out PEDIDO`. Conferir instalação, empresa, operação,
+  identificador de comando, estado e prova. A decisão independente contém
+  `installation`, `tenant`, `operation`, `command`, `state` e `ticket`.
+- Na estação usar `sign-cut --station PASTA --form DECISAO --request PEDIDO
+  --evidence RELATORIO --out CONSENTIMENTO`. No destino usar `cut-apply
+  --origin DIRETORIO --config CONFIG --decision CONSENTIMENTO`. Se expirar
+  ou perder o vínculo, obter outro pedido e nova decisão.
+- Abrir apenas a prévia para a pessoa responsável. Conferir grade, contatos,
+  histórico, acessos, saldos, bloqueios e totais. Voltar a congelar para
+  decidir `reverted` ou `released`. Repetir o processo com a operação correta.
+  A reversão mantém o destino bloqueado. A liberação começa em demonstração
+  sem envio. A origem permanece congelada em ambos os casos. Nenhum destes
+  comandos troca DNS, conecta o provedor ou reativa a instalação anterior.

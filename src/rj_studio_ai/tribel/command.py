@@ -10,7 +10,7 @@ from pathlib import Path
 
 from rj_studio_ai.livia_pg import cluster
 
-from . import archive, archive_data, handover, maintenance, runtime
+from . import archive, archive_data, handover, maintenance, operations, runtime
 from .archive_data import check
 from .storage import Storage, directory, private
 from .vault import Vault
@@ -19,7 +19,7 @@ HOME = Path("/var/lib/tribel")
 PRIVATE = Path("/run/tribel")
 SOCKETS = Path("/run/edge")
 SPOOL = Path("/var/lib/spool")
-OWNER = {"init", "prepare", "upgrade", "restore"}
+OWNER = {"init", "prepare", "upgrade", "restore", "import", "cut-request", "cut-apply"}
 
 
 class Parser(argparse.ArgumentParser):
@@ -110,6 +110,7 @@ def parser():
             sub.add_argument("--target", type=Path, required=True)
             sub.add_argument("--socket", type=Path, required=True)
             sub.add_argument("--port", type=int, default=5432)
+    operations.options(subs, PRIVATE)
     return p
 
 
@@ -178,6 +179,10 @@ def execute(args):
         maintenance.initialize(args.root)
         return {"initialized": True, "schema": archive.schema_id()}
     store = store_for(args)
+    if getattr(args, "out", None):
+        check(not args.out.resolve().is_relative_to(store.root))
+    if task in operations.COLD:
+        return operations.transfer(store, args)
     if task == "freeze":
         vault = Vault.read(args.vault) if args.target is not None else None
         return maintenance.freeze(store, target=args.target, vault=vault, spool=args.spool)
@@ -189,6 +194,8 @@ def execute(args):
         }[task](store)
 
     with maintenance.lease(store):
+        if task in operations.GRANTS:
+            return operations.channel(store, args)
         if task == "backup":
             return backup(store, args)
         if task == "record-drill":
@@ -210,13 +217,17 @@ def execute(args):
 
 
 def main(argv=None):
+    return run(parser(), execute, argv)
+
+
+def run(options, handler, argv=None):
     os.umask(0o077)
-    args = parser().parse_args(argv)
+    args = options.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(name)s %(message)s")
     for name in ("httpx", "httpcore", "psycopg", "uvicorn.error", "uvicorn.access"):
         logging.getLogger(name).disabled = True
     try:
-        data = execute(args)
+        data = handler(args)
         if data is not None:
             print(json.dumps(data, allow_nan=False, sort_keys=True), flush=True)
         return 0

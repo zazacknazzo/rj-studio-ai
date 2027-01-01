@@ -58,6 +58,8 @@ def inspect(store, key, *, source=None, advanced=None):
         "-c lock_timeout=4000 -c statement_timeout=30000",
         row_factory=dict_row if key == CONTROL else psycopg.rows.tuple_row,
     ) as db:
+        archive_data.idle(db, wait=True)
+        db.rollback()
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         with db.cursor(row_factory=psycopg.rows.tuple_row) as cur:
             check(
@@ -65,8 +67,6 @@ def inspect(store, key, *, source=None, advanced=None):
                 AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls)
                 AND NOT has_schema_privilege('public','CREATE')
                 AND pg_try_advisory_xact_lock(405261)
-                AND NOT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database()
-                 AND pid<>pg_backend_pid() AND backend_type='client backend')
                 FROM pg_roles WHERE rolname=current_user""").fetchone()
                 == (True,)
             )
@@ -93,6 +93,7 @@ def inspect(store, key, *, source=None, advanced=None):
                 check(advanced is not None and all(n == last for n, _, last in versions))
                 advanced.append(key)
         yield db
+        archive_data.idle(db)
 
 
 def quiet(db):

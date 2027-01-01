@@ -784,3 +784,26 @@ reutilização da saída e devolução da prova. Os dados decifrados existem só
 no espaço privado de ensaio. Continua pendente o teste externo, adiado pelo
 titular. Em andamento a estação de decisão. Próximo comando
 `python -m pytest -q tests/test_tribel_operations.py` com o Worker local.
+
+## CP25c — operação independente da Tribel
+
+Separadas as configurações do servidor, do Worker e da estação do responsável.
+A estação confirma a solicitação exata, nunca a partir de acesso ao banco.
+Implementados os comandos de migração a frio, decisão de prévia, concessão
+e conciliação de efeitos. Compilação local do descritor próprio do Worker
+confirmou a ligação com o Durable Object e saiu sem publicar. Incluída
+a mesma compilação na verificação do GitHub.
+
+A primeira simulação de perda da resposta parou antes da chamada por teto
+fictício insuficiente. Repetida com saldo de laboratório, a decisão liquidou
+uma vez, sem reabrir o canal ou enviar. Uma recusa intermitente de conexão
+à base recém-criada motivou aguardar o encerramento apenas antes de ler e
+revalidar antes do commit. Os 16/16 ensaios de migração passaram, incluindo
+a recusa de conexão adicional e aprovação de prévia pelos dois comandos.
+Passaram 58/58 testes relacionados à operação. A execução 53099632347 de
+bb96b95 encerrou com 3310 casos da Agenda e 203 da plataforma em PostgreSQL,
+4940 offline com 178 pulos e Worker aprovado. Sem alteração no piloto.
+
+Em andamento o retorno a outra instalação após falha de atualização e
+antes de novas escritas. Próximo comando no laboratório com Restic
+`python -m pytest -q checks/livia/restore_company_v7.py -k rollback`.

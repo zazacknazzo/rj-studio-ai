@@ -1,0 +1,12 @@
+{
+  "name": "tribel-ledger-v7",
+  "main": "src/tribel.mjs",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "LEDGER", "class_name": "TribelLedger" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TribelLedger"] }]
+}

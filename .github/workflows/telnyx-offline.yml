@@ -86,6 +86,8 @@ jobs:
       - name: Real workerd storage and Python protocol fixtures (local loopback only)
         run: |
           npm test --prefix infra/waha-authority > work/cloudflare-worker-tests.txt
+          infra/waha-authority/node_modules/.bin/wrangler deploy --dry-run \
+            -c infra/waha-authority/wrangler.tribel.json --outdir "$RUNNER_TEMP/tribel-ledger"
           work/venv/bin/python scripts/check_telnyx_offline.py --python work/venv/bin/python --output work/cloudflare-tests tests/test_waha_cloudflare_integration.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()

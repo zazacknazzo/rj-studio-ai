@@ -103,6 +103,8 @@ def connection(stack, root, label):
             "-c lock_timeout=3000 -c statement_timeout=300000",
         )
     )
+    archive_data.idle(db, wait=True)
+    db.rollback()
     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
     check(
         db.execute("""SELECT current_database()=current_user AND rolcanlogin
@@ -325,6 +327,8 @@ def open_source(origin):
         linked = connection(stack, line, "channel")
 
         def verify():
+            for connection_to_check in (access, profile, linked):
+                archive_data.idle(connection_to_check)
             journal.refresh()
             check(
                 journal.head == snapshot.seals["journal"]

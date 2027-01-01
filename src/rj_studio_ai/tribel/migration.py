@@ -43,12 +43,8 @@ def target(store, key, snap):
     with cluster.owner(name) as db, db.transaction():
         data.settings(db)
         db.execute("SET LOCAL lock_timeout='5s'")
-        check(
-            db.execute("""SELECT pg_try_advisory_xact_lock(405261)
-                  AND NOT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database()
-                  AND pid<>pg_backend_pid() AND backend_type='client backend')""").fetchone()
-            == (True,)
-        )
+        data.idle(db, wait=True)
+        check(db.execute("SELECT pg_try_advisory_xact_lock(405261)").fetchone() == (True,))
         check(
             db.execute(
                 "SELECT version,digest,installation,tenant FROM tribel_schema ORDER BY version"
@@ -58,6 +54,7 @@ def target(store, key, snap):
         if kind != CONTROL:
             check(driver.current_schema(db) and identity_guard(db))
         yield db
+        data.idle(db)
         frozen(store)
         snap.guard()
 

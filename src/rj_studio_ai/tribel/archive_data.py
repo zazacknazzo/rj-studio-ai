@@ -17,6 +17,23 @@ def check(ok):
         raise ValueError("Cópia incompatível ou incompleta. Mantenha a quarentena.")
 
 
+def idle(db, *, wait=False):
+    """Wait only before taking the snapshot. Never ignore another client at commit."""
+    import time
+
+    with db.cursor(row_factory=tuple_row) as cursor:
+        for attempt in range(6 if wait else 1):
+            if attempt:
+                time.sleep(0.05)
+            cursor.execute("SELECT pg_stat_clear_snapshot()")
+            if not cursor.execute("""SELECT 1 FROM pg_stat_activity
+                   WHERE datname=current_database() AND pid<>pg_backend_pid()
+                   AND (backend_type='client backend' OR backend_type IS NULL)
+                   LIMIT 1""").fetchone():
+                return
+    check(False)
+
+
 def regular(path):
     info = path.lstat()
     check(

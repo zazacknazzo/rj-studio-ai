@@ -106,6 +106,9 @@ def test_freeze_and_authenticated_sources_are_mandatory(source):
     channel = source.channels / source.config.company_key
     journal = channel / "state/control/safety.jsonl"
     initial = journal.read_bytes()
+    name, _ = cluster.credentials(source.access, "control")
+    with cluster.owner(name), pytest.raises(ValueError), legacy.open_source(source):
+        pytest.fail("The source still had an administrative connection")
     with legacy.open_source(source) as snap:
         assert snap.month and snap.cap > 0 and snap.used >= snap.estimated
     assert journal.read_bytes() == initial
@@ -650,3 +653,94 @@ def test_reenabling_an_imported_person_never_grants_more_staff(source, tmp_path)
             else:
                 assert not staff
             web.request("business", user, status=403)
+
+
+def test_workstation_can_approve_only_the_private_preview_requested(source, tmp_path, monkeypatch):
+    import json
+    from contextlib import ExitStack
+
+    from rj_studio_ai.tribel import command, station
+    from rj_studio_ai.tribel.storage import private
+
+    def remote(*argv):
+        return command.execute(command.parser().parse_args(list(map(str, argv))))
+
+    def local(*argv):
+        with monkeypatch.context() as m:
+            m.setattr(cluster, "ROOT", tmp_path / "no-access")
+            return station.execute(station.options().parse_args(list(map(str, argv))))
+
+    def read(path):
+        return json.loads(private(path))
+
+    with platform(tmp_path, samples=False) as store, ExitStack() as reset:
+        root = tmp_path / "mounted"
+        root.mkdir(mode=0o700)
+        for kind in ("profile", "access", "channels"):
+            old = getattr(source, kind)
+            old.rename(root / kind)
+            reset.callback((root / kind).rename, old)
+        cfg = tmp_path / "linked.json"
+        fields = source.config.model_dump()
+        for secret in ("smtp_user", "smtp_password", "mfa_key"):
+            fields[secret] = fields[secret].get_secret_value()
+        command.export(cfg, fields)
+        plan = tmp_path / "plan"
+        command.export(
+            plan,
+            dict(
+                installation=store.instance,
+                endpoint="https://ledger.tribel.test/v7",
+                global_microbrl=120000,
+            ),
+        )
+        bundle = tmp_path / "bundle"
+        local("generate", "--plan", plan, "--target", bundle)
+        shared = ("--root", store.root)
+        origin = ("--origin", root, "--config", cfg)
+        planned = tmp_path / "actual.json"
+        with pytest.raises(FileNotFoundError):
+            remote(*shared, "import", *origin, "--out", planned)
+        remote(*shared, "freeze")
+        assert remote(*shared, "pin", "--public", bundle / "server" / "transition.pub") == dict(
+            pinned=True
+        )
+        assert remote(*shared, "import", *origin, "--out", planned) == dict(saved=True)
+        req = tmp_path / "request"
+        remote(*shared, "cut-request", *origin, "--operation", "preview", "--out", req)
+        request = read(req)
+        assert request["ticket"] == read(planned)["proof"]
+        decision = {
+            name: request[name]
+            for name in ("tenant", "installation", "command", "operation", "state", "ticket")
+        }
+        ok = tmp_path / "checked"
+        command.export(ok, decision)
+        changed = tmp_path / "changed"
+        command.export(changed, decision | dict(operation="released"))
+        signed = tmp_path / "consent"
+        sign = (
+            "sign-cut",
+            "--station",
+            bundle / "station",
+            "--request",
+            req,
+            "--evidence",
+            planned,
+            "--out",
+            signed,
+        )
+        with pytest.raises(ValueError):
+            local(*sign, "--form", changed)
+        assert local(*sign, "--form", ok) == dict(saved=True)
+        assert remote(*shared, "cut-apply", *origin, "--decision", signed) == dict(
+            operation="preview", state="trial", traffic=False
+        )
+        with pytest.raises(ValueError):
+            remote(*shared, "cut-apply", *origin, "--decision", signed)
+        assert remote(*shared, "thaw")["companies"] == 1
+        with store.control() as db:
+            assert not db.execute("SELECT 1 FROM channels").fetchone()
+            assert (
+                db.execute("SELECT state FROM transition_events").fetchone()["state"] == "preview"
+            )
