@@ -1,0 +1,163 @@
+"""V7 runtime. One short connection per scope, never open all tenant databases."""
+
+import hashlib
+import hmac
+import os
+import re
+import stat
+from contextlib import contextmanager
+from functools import lru_cache
+from pathlib import Path
+from threading import BoundedSemaphore, Lock
+
+import psycopg
+from fastapi import HTTPException
+from nacl.secret import Aead
+from psycopg.rows import dict_row, tuple_row
+
+from rj_studio_ai.livia_pg import cluster
+
+CONTROL = "control"
+
+
+def refuse():
+    raise HTTPException(
+        503, "Instalação indisponível. Verifique a vinculação antes de tentar de novo."
+    )
+
+
+def directory(path):
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise PermissionError("Diretório reservado ao serviço.")
+
+
+def private(path):
+    info = path.lstat()
+    if not (
+        stat.S_ISREG(info.st_mode)
+        and info.st_uid == os.getuid()
+        and not info.st_mode & 0o077
+        and info.st_nlink == 1
+        and 0 < info.st_size <= 65536
+    ):
+        raise PermissionError("Arquivo privado inválido.")
+    return path.read_bytes()
+
+
+@lru_cache(maxsize=2)
+def revisions(kind):
+    if kind not in {CONTROL, "company"}:
+        refuse()
+    path = Path(__file__).parent / "sql"
+    steps = []
+    for number, file in enumerate(sorted(path.glob(f"{kind}-*.sql")), 1):
+        if file.name != f"{kind}-{number:03}.sql":
+            raise ValueError("Ordem de migração inválida")
+        raw = file.read_bytes()
+        steps.append((number, hashlib.sha256(raw).hexdigest(), raw.decode()))
+    if not steps:
+        raise ValueError("Revisão vazia")
+    return tuple(steps)
+
+
+def stamp(kind):
+    return [(n, digest) for n, digest, _ in revisions(kind)]
+
+
+class Storage:
+    def __init__(self, root: Path, slots: int = 12):
+        if not 1 <= slots <= 32 or not root.is_absolute():
+            raise ValueError("Confira a capacidade e a pasta da plataforma.")
+        directory(root)
+        directory(root / "companies")
+        self.root = root
+        self._key = private(root / "key")
+        if len(self._key) != Aead.KEY_SIZE:
+            refuse()
+        self.instance = self.digest("instance", "v7")
+        self._capacity = {k: BoundedSemaphore(slots) for k in (CONTROL, "company")}
+        self.slots = slots
+        self._guard = Lock()
+        self.active = {CONTROL: 0, "company": 0}
+        self.peak = dict(self.active)
+
+    def digest(self, purpose, value):
+        return hmac.digest(self._key, (purpose + "\0" + value).encode(), "sha256").hex()
+
+    def seal(self, context, plaintext):
+        return bytes(Aead(self._key).encrypt(plaintext.encode(), aad=context.encode()))
+
+    def unseal(self, context, encrypted):
+        return Aead(self._key).decrypt(bytes(encrypted), aad=context.encode()).decode()
+
+    def location(self, key):
+        if key == CONTROL:
+            return self.root, CONTROL
+        if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key):
+            refuse()
+        return self.root / "companies" / key, "company"
+
+    def available(self):
+        frozen = self.root / "FREEZE"
+        return not (frozen.exists() or frozen.is_symlink())
+
+    @contextmanager
+    def _open(self, key, *, write=False):
+        if not self.available():
+            refuse()
+        path, kind = self.location(key)
+        if not self._capacity[kind].acquire(timeout=4):
+            raise HTTPException(503, "Atendimento ocupado. Tente novamente em instantes.")
+        try:
+            with self._guard:
+                self.active[kind] += 1
+                self.peak[kind] = max(self.peak[kind], self.active[kind])
+            directory(path)
+            private(path / ("db-" + kind))
+            dsn = cluster.dsn_for(path, kind)
+            with psycopg.connect(
+                dsn,
+                connect_timeout=3,
+                options="-c search_path=public -c lock_timeout=5000 -c statement_timeout=10000 "
+                "-c idle_in_transaction_session_timeout=30000",
+                row_factory=dict_row if kind == CONTROL else tuple_row,
+            ) as db:
+                if kind != CONTROL:
+                    if write:
+                        # Identical key to the dedicated driver, scoped to this database.
+                        db.execute("SELECT pg_advisory_xact_lock(405261)")
+                    else:
+                        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                with db.cursor(row_factory=tuple_row) as cur:
+                    cur.execute(
+                        """SELECT version,digest FROM tribel_schema
+                         WHERE installation=%s AND tenant=%s AND current_user=current_database()
+                         AND EXISTS(SELECT FROM pg_roles WHERE rolname=current_user
+                           AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb))
+                         AND NOT has_schema_privilege('public','CREATE') ORDER BY version""",
+                        (self.instance, key),
+                    )
+                    if cur.fetchall() != stamp(kind):
+                        refuse()
+                yield db
+        finally:
+            with self._guard:
+                self.active[kind] -= 1
+            self._capacity[kind].release()
+
+    def control(self):
+        return self._open(CONTROL)
+
+    def company(self, tenant, *, write=False):
+        if tenant == CONTROL:
+            refuse()
+        return self._open(tenant, write=write)
+
+
+def event(db, actor, action, *, tenant=None, target=None, revision=None):
+    db.execute(
+        """INSERT INTO admin_events(actor,event,tenant,object_id,revision)
+                  VALUES (%s,%s,%s,%s,%s)""",
+        (actor, action, tenant, target, revision),
+    )

@@ -185,3 +185,29 @@ instalação anterior e não recebe autorização por ter restaurado os arquivos
 - Próximo passo em laboratório, criar bancos e autenticar sessões com novos
   testes `python -m pytest -q tests/test_tribel_*.py`. A revisão final da
   plataforma continua obrigatória. Nenhuma alteração de produção.
+
+### CP5 · isolamento e provisionamento
+
+Implementado o banco de controle e um banco PostgreSQL por empresa.
+O provisionador exclusivo usa o administrador do cluster. Os papéis de execução
+não podem criar tabelas nem editar a identidade da base. A instalação tem chave
+própria e só aceita a sequência de migrações conferida por digest,
+papel e vínculo esperados. Uma trava por banco protege a escrita da Agenda.
+Congelamento local impede novas conexões de aplicação.
+
+Em PostgreSQL descartável, quatro testes passaram. Incluem duas empresas com o
+mesmo ID interno de evento, arquivo de conexão trocado, acesso cruzado negado
+pelo banco, repetição após falha, chave perdida, adulteração de trilha e nove
+gravadores disputando três vagas. A capacidade é por processo. Nenhum teste
+autoriza usar uma única credencial compartilhada na implantação.
+
+A suíte PostgreSQL da base Linux em 53075508844 passou em 3.306 testes, sem
+pulos. As seis falhas em
+cenários de navegador da base local antiga reproduziram ausência do pacote
+Node Playwright. Repetição com o pacote em pasta de ensaio passou nos seis
+cenários e nos quatro testes de isolamento. Os quatro passaram novamente
+após normalizar o final dos arquivos SQL.
+
+Próximo passo, vincular identidade verificada a uma única empresa por sessão.
+Repetir no laboratório com `LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 python -m pytest -q
+tests/test_tribel_*.py`. A suíte também entra no fluxo Linux descartável.

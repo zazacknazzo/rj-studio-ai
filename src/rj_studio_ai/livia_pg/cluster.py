@@ -56,7 +56,7 @@ def dsn_for(folder, key):
     return make_conninfo(**LOCAL, dbname=name, user=name, password=password)
 
 
-def provision_db(folder, key, migrate):
+def provision_db(folder, key, migrate, *, permissions=None):
     name, password = credentials(folder, key, True)
     role = sql.Identifier(name)
     with owner() as db:
@@ -91,4 +91,6 @@ def provision_db(folder, key, migrate):
                             sql.Identifier(table), role
                         )
                     )
+            if permissions is not None:
+                permissions(local, role)
     return dsn_for(folder, key)
