@@ -62,7 +62,7 @@ def test_two_companies_and_misrouted_directory(store):
 
 def test_migrations_dont_grant_overwrites(store):
     key, email = request_company(store)
-    provision.prepare(store, key, email)
+    provision.prepare(store, key, email, initial=True)
     # Prior crash before status update, rerun against exactly the same database.
     assert provision.provision_one(provision.bootstrap(store.root))
     for query in (
@@ -88,7 +88,7 @@ def test_migrations_dont_grant_overwrites(store):
 def test_missing_secret_and_failed_provision(store, monkeypatch):
     key, _ = request_company(store)
     with monkeypatch.context() as m:
-        m.setattr(provision, "prepare", lambda *_: 1 / 0)
+        m.setattr(provision, "prepare", lambda *_, **kw: 1 / 0)
         assert not provision.provision_one(store)
     assert not provision.provision_one(store)
     with store.control() as db:
@@ -122,3 +122,41 @@ def test_parallel_writers_and_capacity(tmp_path):
         assert max(storage.peak.values()) <= 3 and not any(storage.active.values())
         with Storage(storage.root).company(key) as db:
             assert db.execute("SELECT revision FROM company_settings").fetchone() == (10,)
+
+
+@pytest.mark.parametrize("control", [True, False])
+def test_resuming_never_recreates_a_missing_database(store, control):
+    from psycopg import sql
+
+    key, email = request_company(store)
+    assert provision.provision_one(store)
+    target = "control" if control else key
+    folder, kind = store.location(target)
+    name, _ = cluster.credentials(folder, kind)
+
+    def resume():
+        if control:
+            provision.bootstrap(store.root)
+        else:
+            provision.prepare(store, key, email)
+
+    for file in (folder / ("db-" + kind), folder / "initialized"):
+        tmp = file.with_name(".unavailable")
+        file.rename(tmp)
+        try:
+            with pytest.raises(FileNotFoundError):
+                resume()
+            assert not file.exists()
+        finally:
+            tmp.rename(file)
+    resume()
+    with cluster.owner() as db:
+        db.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
+        with pytest.raises(ValueError, match="Banco ausente"):
+            resume()
+        assert db.execute("SELECT 1 FROM pg_database WHERE datname=%s", (name,)).fetchone() is None
+        db.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+        with pytest.raises(ValueError, match="Identidade anterior ausente"):
+            resume()
+        with cluster.owner(name) as empty:
+            assert not empty.execute("SELECT FROM pg_tables WHERE schemaname='public'").fetchall()

@@ -264,3 +264,19 @@ também passou ao ser repetida na nova competência, sem relaxar o orçamento.
 Próximo passo, validar administração comercial e limites por empresa com
 `python -m pytest -q tests/test_tribel_*.py`. Acompanhar também
 `gh run view 53076954704`. Nenhum segmento foi homologado por cliente.
+
+### CP7b · retomada fechada e controle comercial
+
+Achado independente em 4144e27. Reabrir o diretório antigo sem o arquivo de
+controle ou sem a base poderia criar um banco vazio. A criação de uma base
+passa a ser exclusiva da primeira inicialização ou de um cadastro pendente.
+Retomada exige vínculo local autenticado, papel, banco, identidade e revisão.
+A ausência do vínculo em um laboratório V7 anterior exige conciliação
+explícita. Não reconstruir automaticamente a partir de um diretório incompleto.
+
+Passaram os seis testes de `tests/test_tribel_storage.py`, incluindo perda
+do vínculo e das credenciais, remoção da base descartável e substituição por
+banco vazio do mesmo nome, tanto no controle quanto em uma empresa. A migração
+de controle acrescenta as tabelas de comprovantes, histórico comercial,
+faturas e saúde. Não há operação financeira ou troca de ambiente nesta etapa.
+Próximo comando no laboratório, `python -m pytest -q tests/test_tribel_*.py`.

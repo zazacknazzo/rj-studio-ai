@@ -102,6 +102,16 @@ class Storage:
         frozen = self.root / "FREEZE"
         return not (frozen.exists() or frozen.is_symlink())
 
+    def marker(self, key):
+        path, kind = self.location(key)
+        material = private(path / ("db-" + kind))
+        return self.digest("initialized:" + key, hashlib.sha256(material).hexdigest()).encode()
+
+    def verify(self, key):
+        path, _ = self.location(key)
+        if not hmac.compare_digest(private(path / "initialized"), self.marker(key)):
+            raise ValueError("Outra plataforma, empresa ou revisão.")
+
     @contextmanager
     def _open(self, key, *, write=False):
         if not self.available():
@@ -114,7 +124,10 @@ class Storage:
                 self.active[kind] += 1
                 self.peak[kind] = max(self.peak[kind], self.active[kind])
             directory(path)
-            private(path / ("db-" + kind))
+            try:
+                self.verify(key)
+            except (OSError, ValueError):
+                refuse()
             dsn = cluster.dsn_for(path, kind)
             with psycopg.connect(
                 dsn,

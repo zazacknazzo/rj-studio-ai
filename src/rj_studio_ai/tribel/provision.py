@@ -25,9 +25,11 @@ def operator(root):
         yield
 
 
-def _schema(db, store, key, kind, email):
+def _schema(db, store, key, kind, email, create):
     has_stamp = db.execute("SELECT to_regclass('public.tribel_schema')").fetchone()[0]
     if not has_stamp:
+        if not create:
+            raise ValueError("Identidade anterior ausente. Recuperação necessária.")
         if db.execute("SELECT FROM pg_tables WHERE schemaname='public' LIMIT 1").fetchone():
             raise ValueError("Banco ocupado. A importação exige um destino V7 em quarentena.")
         if kind != "control":
@@ -49,7 +51,9 @@ def _schema(db, store, key, kind, email):
     before = db.execute(
         "SELECT version,digest,installation,tenant FROM tribel_schema ORDER BY version"
     ).fetchall()
-    if before != [(n, d, store.instance, key) for n, d in expected[: len(before)]]:
+    if (not create and not before) or before != [
+        (n, d, store.instance, key) for n, d in expected[: len(before)]
+    ]:
         raise ValueError("Outra plataforma, empresa ou revisão.")
     for number, digest, script in revisions(kind)[len(before) :]:
         db.execute(script)
@@ -60,17 +64,29 @@ def _schema(db, store, key, kind, email):
         seed(db)
 
 
-def prepare(store, key, email=None):
+def prepare(store, key, email=None, *, initial=False):
     folder, kind = store.location(key)
-    folder.mkdir(mode=0o700, exist_ok=True)
+    if initial:
+        folder.mkdir(mode=0o700, exist_ok=True)
     directory(folder)
+    marker = folder / "initialized"
+    create = initial and not marker.exists() and not marker.is_symlink()
+    if not create:
+        store.verify(key)
 
     def restrict(db, role):
         # In the same transaction as the GRANTs, on every migration.
         db.execute(sql.SQL("REVOKE INSERT, UPDATE, DELETE ON tribel_schema FROM {}").format(role))
         audit = sql.Identifier("admin_events" if kind == CONTROL else "company_events")
         db.execute(sql.SQL("REVOKE UPDATE, DELETE ON {} FROM {}").format(audit, role))
-        if kind != CONTROL:
+        if kind == CONTROL:
+            db.execute(
+                sql.SQL(
+                    "REVOKE UPDATE, DELETE ON platform_receipts, reconciliations, "
+                    "commercial_history FROM {}"
+                ).format(role)
+            )
+        else:
             db.execute(
                 sql.SQL(
                     "REVOKE UPDATE, DELETE ON case_proposals, case_decisions, "
@@ -79,14 +95,25 @@ def prepare(store, key, email=None):
             )
 
     cluster.provision_db(
-        folder, kind, lambda db: _schema(db, store, key, kind, email), permissions=restrict
+        folder,
+        kind,
+        lambda db: _schema(db, store, key, kind, email, create),
+        permissions=restrict,
+        create=create,
     )
+    if create:
+        with os.fdopen(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as f:
+            f.write(store.marker(key))
+            f.flush()
+            os.fsync(f.fileno())
+    store.verify(key)
 
 
 def bootstrap(root: Path, slots=12):
     root.mkdir(parents=True, mode=0o700, exist_ok=True)
     with operator(root):
-        if not (root / "key").exists():
+        initial = not (root / "key").exists()
+        if initial:
             if any(p.name != "provision.lock" for p in root.iterdir()):
                 raise ValueError("Não recriar a chave sobre uma instalação.")
             with os.fdopen(
@@ -95,9 +122,9 @@ def bootstrap(root: Path, slots=12):
                 f.write(secrets.token_bytes(Aead.KEY_SIZE))
                 f.flush()
                 os.fsync(f.fileno())
-        (root / "companies").mkdir(mode=0o700, exist_ok=True)
+            (root / "companies").mkdir(mode=0o700)
         store = Storage(root, slots)
-        prepare(store, CONTROL)
+        prepare(store, CONTROL, initial=initial)
         return store
 
 
@@ -115,7 +142,7 @@ def provision_one(store):
             return False
         key = row["id"]
         try:
-            prepare(store, key, row["email"])
+            prepare(store, key, row["email"], initial=True)
             with store.company(key) as company:
                 if company.execute("SELECT manager FROM agenda_control").fetchall() != [
                     (row["email"],)

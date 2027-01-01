@@ -56,17 +56,21 @@ def dsn_for(folder, key):
     return make_conninfo(**LOCAL, dbname=name, user=name, password=password)
 
 
-def provision_db(folder, key, migrate, *, permissions=None):
-    name, password = credentials(folder, key, True)
+def provision_db(folder, key, migrate, *, permissions=None, create=True):
+    name, password = credentials(folder, key, create=create)
     role = sql.Identifier(name)
     with owner() as db:
         db.execute("SET lock_timeout='5s'")
         db.execute("SELECT pg_advisory_lock(261725)")
         if not db.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (name,)).fetchone():
+            if not create:
+                raise ValueError("Papel ausente. Recuperação necessária.")
             db.execute(
                 sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(role, sql.Literal(password))
             )
         if not db.execute("SELECT 1 FROM pg_database WHERE datname=%s", (name,)).fetchone():
+            if not create:
+                raise ValueError("Banco ausente. Recuperação necessária.")
             db.execute(sql.SQL("CREATE DATABASE {}").format(role))
         db.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(role))
         db.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(role, role))
