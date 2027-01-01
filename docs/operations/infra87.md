@@ -82,6 +82,13 @@ de 15 minutos, proxy em execução e HTTP 401 ao consultar a agenda sem login.
 O sinal de saúde indica serviço acessível e protegido mesmo durante a
 conferência em pausa. A escrita real da equipe é uma prova separada.
 
+O pacote inclui `observe`. Depois de conferir a montagem e a revisão, uma
+cópia vencida retém o sinal sem ocultar a conferência do canal e do HTTPS.
+Na instalação integrada nem mesmo um contêiner doente pode ser reiniciado
+pela sonda. Conferir o diário e a autoridade com o operador. O teste de
+partida exige que a opção Google da tela corresponda à configuração instalada.
+Isso não confirma que um login externo tenha sido concluído.
+
 | Uso programado | Em 30 dias sem interrupção |
 | --- | ---: |
 | Cópia a cada cinco minutos | 8.640 execuções |

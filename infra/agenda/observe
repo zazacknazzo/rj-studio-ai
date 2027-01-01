@@ -1,0 +1,54 @@
+# Sourced by manage after checking the installation, deployment and mount.
+observe() {
+  local id health used alerts failed=0
+  id=$(dc ps -q agenda)
+  health=missing
+  if [[ -n $id ]]; then
+    health=$(docker inspect -f '{{.State.Health.Status}}' "$id") || health=unknown
+  fi
+  if [[ $health != healthy ]]; then
+    echo "Falha de saúde do serviço." >&2
+    # A connected instance must be reconciled before any restart.
+    if [[ $data == online && $1 == monitor && $health == unhealthy &&
+          ! -e "$STATE/restarted" && ! -e "$freeze" ]]; then
+      touch "$STATE/restarted"
+      dc restart agenda
+      return 1
+    fi
+    failed=1
+  fi
+  if [[ -e "$freeze" ]]; then echo 'Agenda congelada.'; fi
+  if ! used=$(df -P "$STATE" | awk 'END {gsub(/%/,"",$5); print $5}') ||
+      [[ ! $used =~ ^[0-9]+$ || $used -ge 80 ]]; then
+    echo 'Confira o espaço em disco.' >&2
+    failed=1
+  fi
+  if ! recent; then
+    echo 'Cópia recente não comprovada.' >&2
+    failed=1
+  fi
+  if [[ -n $id ]]; then
+    if ! alerts=$(docker logs --since 5m "$id" 2>&1 | awk '
+      /agenda_(write_failed|read_failed|mail_failed|mail_quota)|ERROR:/ { n++ }
+      END {print n+0}') || [[ $alerts != 0 ]]; then
+      echo 'Confira o registro de falhas da Agenda.' >&2
+      failed=1
+    fi
+    if [[ $data == linked ]] &&
+        ! dc exec -T agenda python -m rj_studio_ai.livia_pg.linked_online --channel-status; then
+      echo 'Canal local indisponível ou pausado.' >&2
+      failed=1
+    fi
+  fi
+  local edge
+  if ! edge=$(dc ps -q edge) || [[ -z $edge ]] || ! python3 -I verify.py public "$DOMAIN"; then
+    echo 'Confira o proxy, o HTTPS e o acesso sem sessão.' >&2
+    failed=1
+  fi
+  if ! timeout 10 openssl s_client -connect "$DOMAIN:443" -servername "$DOMAIN" </dev/null 2>/dev/null |
+      openssl x509 -checkend 1209600 -noout; then
+    echo 'Confira a validade do certificado.' >&2
+    failed=1
+  fi
+  return "$failed"
+}

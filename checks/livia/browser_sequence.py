@@ -78,7 +78,8 @@ def test_compose_and_reopen(engine, width, isolated):  # noqa: F811
             (visit,) = get(c)["visits"]
             assert [w["op"] for w in app.writes].count("visit") == 1
             assert [(s["service"], s["start"], s["end"]) for s in visit["items"]] == [
-                ("cut", 540, 580), ("color", 580, 680),
+                ("cut", 540, 580),
+                ("color", 580, 680),
             ]
             card = p.locator("[data-visit]")
             expect(card).to_have_count(1)

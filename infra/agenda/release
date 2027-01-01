@@ -10,4 +10,4 @@ git archive "$rev" src preview/pilot preview/livia/style.css requirements knowle
   docker build --pull -f infra/agenda/Dockerfile --build-arg REVISION="$rev" -t "livia-agenda:$rev" -
 docker save "livia-agenda:$rev" | gzip -1 >"$out/agenda.tar.gz"
 printf '%s\n' "$rev" >"$out/REVISION"
-(cd "$out"; sha256sum REVISION agenda.tar.gz compose.yaml connected.yaml connected.caddy Caddyfile manage verify.py *.service *.timer >SHA256SUMS)
+(cd "$out"; sha256sum REVISION agenda.tar.gz compose.yaml connected.yaml connected.caddy Caddyfile manage observe verify.py *.service *.timer >SHA256SUMS)

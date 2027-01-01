@@ -25,3 +25,34 @@ git fetch origin && git status -sb && git rev-parse HEAD '@{u}'
 LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 python -m pytest -q tests/test_pg_product.py tests/test_agenda_deploy87.py
 npm test --prefix infra/waha-authority
 ```
+
+## CP1 · concorrência e falhas operacionais
+
+Sobre 357772b, teste em banco descartável com dez cadastros disputando uma
+vaga. Uma reserva, nove conflitos e uma cliente. Dez repetições e a retomada
+depois do reinício recuperaram o mesmo recibo, com uma alteração no histórico.
+Sessão antiga recusada. Mesma chave com outros dados recusada.
+
+A sonda de partida rejeitava o contexto atual com Google. Agora exige a
+correspondência exata com o arquivo instalado. O monitor integrado nunca
+solicita reinício e continua verificando os demais sinais se faltar a cópia.
+O recibo do Restic deixa de ser escrito na árvore capturada e passa a exigir
+correspondência da identificação e da etiqueta. A idade só é atualizada ao
+fim. O teste de restauração Linux agora inclui a opção Google. Nada instalado.
+
+- Ensaios de contrato, implantação e simulação offline 17/17. Ruff passou
+  incluindo o ajuste de formatação no ensaio de sequência.
+- Na cópia inicial sem histórico, 6189 passaram e 560 foram pulados.
+  As duas falhas eram a revisão ausente para simulação e a falta de
+  `prlimit` Linux para áudio. A primeira passou em checkout. A segunda
+  permanece para o ambiente Linux, sem relaxar o limite de recursos.
+- Navegadores e memória com modelo local 54 passaram. Os cinco testes
+  pulados pelo seletor do navegador foram repetidos com ele ativo, 5/5.
+  Em andamento as demais regressões e a prova do cofre em quarentena.
+
+Próximos comandos após comparar HEAD com a ponta remota.
+
+```sh
+gh workflow run telnyx-offline.yml --ref codex/tribel-fundacao
+LIVIA_PG_TEST=1 LIVIA_COMPOSE=0 python -m pytest -q tests/test_agenda_stability_v7.py tests/test_agenda_monitor_v7.py
+```

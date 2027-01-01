@@ -18,6 +18,7 @@ restic init
 python3 - <<'PY' >"$root/config"
 import json,secrets
 print(json.dumps(dict(origin="https://agenda.example.test",admin="admin@agenda.test",
+    google_client_id="123-example.apps.googleusercontent.com",
     company="Figueira",smtp_from="mail@agenda.test",smtp_host="smtp.example.test",smtp_port=587,
     smtp_user="test",smtp_password=secrets.token_hex(),mfa_key=secrets.token_hex())))
 PY

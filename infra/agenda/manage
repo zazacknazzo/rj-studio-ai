@@ -86,13 +86,15 @@ boot() {
 }
 start() {
   dc up -d --wait --wait-timeout 120 agenda
-  dc exec -T agenda python - <<'PY'
-import json, os, urllib.request as u
+  dc exec -T agenda python - <<'PY' | python3 -I verify.py runtime "$STATE/agenda.json"
+import os, sys, urllib.request as u
 request=u.Request("http://127.0.0.1:4186/api/context",
     headers={"Host":os.environ["AGENDA_DOMAIN"],"X-Forwarded-Proto":"https"})
 with u.urlopen(request,timeout=6) as r:
-    if json.load(r)!=dict(mode="team",online=True,team=True,inbox=None,capture=False,recovery="mail"):
+    payload = r.read(8193)
+    if len(payload) > 8192 or r.geturl() != request.full_url:
         raise SystemExit("unexpected runtime")
+    sys.stdout.buffer.write(payload)
 PY
 }
 witness() {
@@ -171,7 +173,9 @@ backup() {
     [[ $attempt -lt 3 ]]
     sleep 1
   done
-  (cd "$stage"; restic backup --json --tag "$project" .) |
+  # Keep the receipt outside the tree while Restic reads it.
+  local result
+  result=$( (cd "$stage"; restic backup --json --tag "$project" .) |
     python3 -c 'import json,re,sys
 entry, = (x for x in map(json.loads,sys.stdin) if x.get("message_type")=="summary")
 key=entry["snapshot_id"]
@@ -180,14 +184,16 @@ for field in ("total_bytes_processed","data_added","data_added_packed"):
     value=entry.get(field)
     if type(value) is int and value >= 0:
         print("agenda_backup",field,value,file=sys.stderr)
-print(key)' >"$stage/result"
-  restic snapshots --json "$(cat "$stage/result")" |
+print(key)')
+  restic snapshots --json "$result" |
     python3 -c 'import json,re,sys
 entry,=json.load(sys.stdin)
-if not re.fullmatch("[a-f0-9]{64}",entry["id"]): sys.exit(1)
-print(entry["id"])' >"$STATE/snapshot.next"
+if not re.fullmatch("[a-f0-9]{64}",entry["id"]) or not entry["id"].startswith(sys.argv[1]): sys.exit(1)
+if entry.get("tags") != [sys.argv[2]]: sys.exit(1)
+print(entry["id"])' "$result" "$project" >"$STATE/snapshot.next"
+  cp "$stage/taken" "$STATE/last-copy.next"
   mv "$STATE/snapshot.next" "$STATE/snapshot"
-  cp "$stage/taken" "$STATE/last-copy"
+  mv "$STATE/last-copy.next" "$STATE/last-copy"
 }
 case "${1:-}" in
   preflight|preflight-linked)
@@ -309,36 +315,12 @@ case "${1:-}" in
     ;;
   monitor|status)
     current
-    id=$(dc ps -q agenda)
-    if [[ -n $id && $(docker inspect -f '{{.State.Health.Status}}' "$id") == unhealthy ]]; then
-      # One recovery attempt per incident. Never force a restart through a quarantine.
-      [[ $1 == monitor && ! -f "$STATE/restarted" ]]
-      touch "$STATE/restarted"
-      dc restart agenda
-      exit 1
-    fi
-    [[ -n $id && $(docker inspect -f '{{.State.Health.Status}}' "$id") == healthy ]]
-    [[ $(df -P "$STATE" | awk 'END {gsub(/%/,"",$5); print $5}') -lt 80 ]]
-    recent
-    # No URLs, names, data or credential values are copied into the heartbeat.
-    alerts=$(docker logs --since 5m "$id" 2>&1 | awk '
-      /agenda_(write_failed|read_failed|mail_failed|mail_quota)|ERROR:/ { n++ }
-      END {print n+0}')
-    [[ $alerts == 0 ]]
-    [[ -n $(dc ps -q edge) ]]
-    python3 -I verify.py public "$DOMAIN"
-    timeout 10 openssl s_client -connect "$DOMAIN:443" -servername "$DOMAIN" </dev/null 2>/dev/null |
-      openssl x509 -checkend 1209600 -noout
+    source ./observe
+    observe "$1"
     if [[ $1 == status ]]; then
       echo 'Serviço, acesso anônimo, disco, certificado e cópia recente conferidos.'
-      if [[ -e "$freeze" ]]; then echo 'Agenda congelada.'; fi
+      exit 0
     fi
-    if [[ $data == linked ]]; then
-      # A healthy dashboard is not proof of a working chat after restart.
-      # Never restart or activate the channel on the basis of this signal.
-      dc exec -T agenda python -m rj_studio_ai.livia_pg.linked_online --channel-status
-    fi
-    if [[ $1 == status ]]; then exit 0; fi
     [[ ${PING:?} =~ ^https://hc-ping.com/[A-Za-z0-9_-]+$ ]]
     code=$(printf 'url = "%s"\n' "$PING" | curl -qfs --max-time 8 -K - -o /dev/null -w '%{http_code}')
     [[ $code == 200 ]]

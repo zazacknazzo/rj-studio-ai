@@ -47,6 +47,34 @@ def configuration(path, domain):
     )
 
 
+def runtime(path, stream):
+    # This is the installed copy, owned by the container uid, not the operator.
+    meta = path.lstat()
+    require(
+        stat.S_ISREG(meta.st_mode)
+        and meta.st_nlink == 1
+        and stat.S_IMODE(meta.st_mode) == 0o600
+        and 0 < meta.st_size <= 65536,
+        "Revise a configuração instalada.",
+    )
+    config = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    require(
+        isinstance(config, dict) and config.get("origin") == "https://" + os.environ["DOMAIN"],
+        "Origem instalada diferente de DOMAIN.",
+    )
+    expected = dict(mode="team", online=True, team=True, inbox=None, capture=False, recovery="mail")
+    if config.get("google_client_id"):
+        expected["google"] = True
+    context = json.loads(stream.read(8193), object_pairs_hook=unique)
+    # JSON booleans must not compare equal to Python integers here.
+    require(
+        isinstance(context, dict)
+        and context.keys() == expected.keys()
+        and all(type(context[k]) is type(v) and context[k] == v for k, v in expected.items()),
+        "Modo da Agenda ou login diferente da instalação.",
+    )
+
+
 def environment(path, site, extra):
     entries = []
     for line in private(path).splitlines():
@@ -159,6 +187,8 @@ def main():
         recent(Path(path), int(time.time()))
     elif action == "config":
         configuration(Path(path), os.environ["DOMAIN"])
+    elif action == "runtime":
+        runtime(Path(path), sys.stdin)
     elif action == "services":
         services(Path(path), {name: os.environ[name] for name in ("DOMAIN", "STATE", "SITE")})
     else:
