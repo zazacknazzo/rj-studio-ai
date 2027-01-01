@@ -119,3 +119,42 @@ async function render() {
 window.addEventListener("tribel:reload", render);
 window.addEventListener("hashchange", render);
 render();
+
+// Both contact editors share a telephone field. Keep the caret anchored to digits
+// so editing the middle of a number never drops digits at the 10/11 transition.
+function formatTelephone(event) {
+  const input = event.target;
+  if (event.isComposing || !input.matches('input[type="tel"][name="phone"]') || input.readOnly)
+    return;
+  const raw = input.value;
+  if (!/^\+?[\d\s()-]+$/.test(raw)) return;
+  const digits = raw.replace(/\D/g, "");
+  if (!digits && event.inputType?.startsWith("delete")) {
+    input.value = "";
+    return;
+  }
+  const country = digits.startsWith("55") && (raw.startsWith("+") || digits.length > 11);
+  if (raw.startsWith("+") && !country) return;
+  const local = country ? digits.slice(2) : digits;
+  if (local.length > 11 || !local.length) return;
+  const split = local.length === 11 ? 7 : 6;
+  const value =
+    (country ? "+55 " : "") +
+    "(" +
+    local.slice(0, 2) +
+    (local.length > 2 ? ") " + local.slice(2, split) : "") +
+    (local.length > split ? "-" + local.slice(split) : "");
+  if (value === raw) return;
+  const n = raw.slice(0, input.selectionStart).replace(/\D/g, "").length;
+  input.value = value;
+  const indexes = [...value.matchAll(/\d/g)];
+  const caret =
+    event.inputType === "deleteContentForward" && n < indexes.length
+      ? indexes[n].index
+      : n
+        ? indexes[n - 1].index + 1
+        : 0;
+  input.setSelectionRange(caret, caret);
+}
+document.addEventListener("input", formatTelephone, true);
+document.addEventListener("compositionend", formatTelephone, true);

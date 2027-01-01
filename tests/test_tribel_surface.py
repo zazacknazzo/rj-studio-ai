@@ -522,3 +522,85 @@ def test_previous_calendar_reader_cannot_release_a_newer_get(web, engine, width)
         p.locator("[data-visit]").first.wait_for()
         b.expect(p.locator("#ag-daylist")).to_have_text("1 visita")
         assert p.evaluate("window.countReads") >= 3
+
+
+@browser_only
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
+def test_find_page_and_guide_during_setup(web, engine, width):
+    with browser(web.store, engine, width, web=web) as b:
+        b.create("beleza")
+        p = b.page
+        if width > 759:
+            p.locator("[data-collapse]").click()
+            b.expect(p.locator("body")).to_have_class("work compact-rail")
+            p.keyboard.press("Control+k")
+        else:
+            p.locator("[data-menu]").click()
+        search = p.locator('#modal [type="search"]')
+        search.fill("preco")
+        search.press("ArrowDown")
+        b.expect(p.locator('#modal a[href="#servicos"]')).to_be_focused()
+        p.keyboard.press("ArrowUp")
+        b.expect(search).to_be_focused()
+        search.fill("horario")
+        b.expect(p.locator("#modal a:visible")).to_have_count(1)
+        search.press("Enter")
+        p.locator("[data-start-guide]").click()
+        b.expect(p.locator(".checklist")).to_contain_text("Primeiros passos")
+        b.navigate("clientes")
+        p.locator('[data-command="new"]').click()
+        phone = p.locator('#modal input[name="phone"]')
+        phone.press_sequentially("11000000000")
+        b.expect(phone).to_have_value("(11) 00000-0000")
+        phone.press("Backspace")
+        b.expect(phone).to_have_value("(11) 0000-0000")
+        phone.evaluate("el => el.setSelectionRange(3, 3)")
+        phone.press("Delete")
+        phone.press("Delete")
+        b.expect(phone).to_have_value("(11) 0000-000")
+        phone.fill("1")
+        phone.press("Backspace")
+        b.expect(phone).to_have_value("")
+        phone.fill("+55 (55) 00000-0000")
+        b.expect(phone).to_have_value("+55 (55) 00000-0000")
+        phone.fill("+1 202 555 0100")
+        b.expect(phone).to_have_value("+1 202 555 0100")
+        phone.fill("11000000000")
+        b.capture("contact-create")
+        phone.fill("+1 202 555 0100")
+        p.locator('#modal input[name="name"]').fill("Contato Exemplo")
+        p.locator("#modal [type=submit]").click()
+        p.get_by_role("heading", name="Contato Exemplo").wait_for()
+        p.locator('[data-command="edit"]').click()
+        b.expect(phone).to_have_value("+1 202 555 0100")
+
+
+@browser_only
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
+def test_report_date_opens_the_selected_day(web, engine, width):
+    _, owner = web.signup()
+    profile(web, owner)
+    staff(web, owner)
+    email = "gestao@solar.test"
+    web.request("team", owner, dict(email=email, role="manager"))
+    with browser(web.store, engine, width, web=web) as b:
+        p = b.page
+        p.goto(b.origin)
+        b.enter(email)
+        p.locator(".hero").wait_for()
+        b.navigate("relatorios")
+        info = web.request("reports", owner)
+        day = "15" if info["today"][-2:] != "15" else "16"
+        selected = info["month"][:8] + day
+        button = p.locator(f'.month-days a[href="#agenda/dia/{selected}"]')
+        button.wait_for()
+        b.capture("month-report")
+        button.click()
+        if width > 759:
+            b.expect(p.locator("#ag-date")).to_contain_text(day + " de")
+        else:
+            b.expect(p.locator(".ag-weekstrip [aria-pressed=true]")).to_have_attribute(
+                "data-date", selected
+            )
+        b.expect(p.locator(".ag-grid")).to_be_visible()
+        assert p.url.endswith("#agenda")

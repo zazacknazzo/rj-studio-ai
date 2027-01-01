@@ -1,4 +1,9 @@
 const paths = {
+  sidebar: "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM9 4v16",
+  expand: "m8 9 4-4 4 4m-8 6 4 4 4-4",
+  funnel: "M3 5h18l-7 8v6l-4 2v-8z",
+  chat: "M5 17a9 9 0 1 1 4 3l-6 1 2-4ZM9 8q1 5 7 7",
+  sun: "M8 12a4 4 0 1 0 8 0 4 4 0 0 0-8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
   copy: "M9 9h12v12H9ZM14 6V3H3v11h3",
   repeat: "M20 8a9 9 0 1 0 .4 7M20 3v5h-5M12 7v5l3 2",
   history: "M4 8a9 9 0 1 1-.4 7M4 3v5h5M12 7v5l-3 2",
@@ -11,7 +16,8 @@ const paths = {
   tune: "M3 6h6m4 0h8M3 17h9m4 0h5M9 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0M12 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0",
   running: "M12 3a9 9 0 1 0 9 9M12 7v5l4 2M17 3h4v4",
   finished: "M2 12l5 5L18 6m-7 9 2 2 9-9",
-  agenda: "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2m-8 3h2",
+  agenda:
+    "M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM8 3v4m8-4v4M3 10h18M8 14h1m4 0h1M8 17h1",
   empresas: "M4 21V4h10v17M14 10h6v11H2M8 9h2m-2 4h2m-2 4h2",
   usuarios:
     "M4 21v-2a6 6 0 0 1 12 0v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M17 5a3 3 0 0 1 0 6M18 14q4 1 4 7",

@@ -264,3 +264,34 @@ def test_working_hours_must_fit_an_actual_service(web):
         assert not web.request("business", token)["staffReady"]
     staff(web, token)
     assert web.request("business", token)["staffReady"]
+
+
+def test_daily_report_counts_whole_visits_in_company_month(web):
+    _, user = web.signup()
+    profile(web, user)
+    specialist = staff(web, user)
+    form = visit(user, web, specialist)
+    report = web.request("reports", user)
+    assert report["visits_by_day"] == {}
+    # Use a future day for the booking, including on the final day of a month.
+    form["items"].append(dict(staff=specialist, service="ret", start=600))
+    booked = web.request("agenda", user, form)["visits"][0]
+    row = web.request("reports", user)
+    expected = {form["day"]: 1} if form["day"][:7] == row["month"][:7] else {}
+    assert row["visits_by_day"] == expected
+    assert row["visits"] == sum(expected.values())
+    web.request(
+        "agenda",
+        user,
+        dict(
+            op="status",
+            key=uuid4().hex,
+            id=booked["id"],
+            version=booked["version"],
+            status="cancelled",
+        ),
+    )
+    assert not web.request("reports", user)["visits_by_day"]
+    _, another = web.signup("team@fixture.test", "Exemplo", vertical="agencia")
+    restricted = web.request("reports", another)
+    assert "visits_by_day" not in restricted and "today" not in restricted

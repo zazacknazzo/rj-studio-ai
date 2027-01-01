@@ -39,9 +39,11 @@ def totals(db):
     """Monthly scheduled visits by local day, stock measures for CRM and workload."""
     with db.cursor(row_factory=dict_row) as cur:
         return cur.execute("""WITH moment AS (
-            SELECT date_trunc('month',now() AT TIME ZONE zone)::date AS month FROM agenda_control
+            SELECT date_trunc('month',now() AT TIME ZONE zone)::date AS month,
+                   (now() AT TIME ZONE zone)::date AS today FROM agenda_control
           ), bookings AS (
-            SELECT id, body->>'customer' AS customer FROM agenda_records, moment
+            SELECT id, body->>'customer' AS customer, body->>'day' AS day
+            FROM agenda_records, moment
             WHERE kind='visits' AND body->>'status' NOT IN ('missed','cancelled')
               AND (body->>'day')::date>=month
               AND (body->>'day')::date<month+interval '1 month'
@@ -50,7 +52,10 @@ def totals(db):
               NOT coalesce((body->>'superseded')::boolean,false)
               AND NOT coalesce((body->>'withdrawn')::boolean,false)
           )
-          SELECT transaction_timestamp() AS observed_at, month,
+          SELECT transaction_timestamp() AS observed_at, month, today,
+            coalesce((SELECT jsonb_object_agg(day, n) FROM
+                 (SELECT day, count(*) AS n FROM bookings GROUP BY day) days),
+                 '{}'::jsonb) AS visits_by_day,
             (SELECT count(*) FROM agenda_records WHERE kind='customers')
              +(SELECT count(*) FROM crm_contacts) AS contacts,
             (SELECT count(*) FROM conversations) AS conversations,
@@ -353,6 +358,8 @@ def install(app, directory, token):
                     ),
                 ).fetchone()[0]
             if "agenda" not in view.company.modules:
+                row.pop("visits_by_day")
+                row.pop("today")
                 row.pop("visits")
                 row.pop("conversions")
             if "pipeline" not in view.company.modules:

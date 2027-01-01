@@ -1895,3 +1895,37 @@ Próximo comando em cópia descartável preparada com PostgreSQL, Playwright
 e Worker locais, incluindo as telas da revisão visual ainda pendente
 `python -m pytest -ra tests/test_tribel_surface.py tests/test_tribel_journey.py`.
 Sem ações de produção.
+
+## CP49 · Sistema e Agenda para nova avaliação visual
+
+Isaac aprovou o sentido geral da Fundação e manteve a homologação visual
+pendente. Esta revisão parte de `b15994d`. Atualiza o login, a navegação por
+perfil, o painel de primeiros passos e de operação, a Agenda, Clientes,
+Conversas, Pendências, Funil e Relatórios. A arte vetorial e os estilos
+são locais e entram no pacote versionado da PWA. O menu recolhe e aceita
+busca por teclado, termos cotidianos e nomes sem acento. No celular há
+atalhos para a rotina e um menu com as demais páginas autorizadas.
+
+A grade mantém a divisão por profissional, intervalos, hora corrente e
+estados das visitas. O painel e o mês usam o dia da empresa. O relatório
+conta uma visita com vários serviços uma vez, exclui faltas e cancelamentos
+e abre a data escolhida na Agenda. Só a V7 habilita esse atalho. As novas
+contagens diárias ficam fora da resposta sem o módulo de agenda. A máscara
+brasileira funciona ao digitar ou colar e preserva telefones internacionais
+explícitos ao reabrir a ficha. A configuração por conversa continua futura.
+
+Em rodadas locais com dados fictícios, PostgreSQL descartável, Chromium,
+WebKit e Worker local, passaram 41 casos de atendimento, configuração e
+administração, 50 de interface, jornada, workspace, custos, casos e Agenda
+e 16 de regressão do piloto e monitoramento. A primeira asserção do dia
+no celular falhou por procurar o número no título mensal. A correção
+confere a data selecionada na faixa semanal. Quatro casos de busca,
+máscara e navegação pelo mês passaram novamente após os últimos ajustes.
+Ruff, sintaxe dos módulos JS e comparação das telas em desktop e celular
+conferidos. As capturas sintéticas e a demonstração permanecem locais.
+
+A aprovação visual continua com Isaac. Nenhuma mudança na instalação do RJ,
+no canal real ou nas aprovações de campo. Falta validar a candidata no Linux
+antes de qualquer liberação. Próximo comando para reproduzir a homologação
+em cópia descartável preparada com o PostgreSQL, Playwright e Worker locais
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 LIVIA_WORKER_TEST=1 python -m pytest -ra tests/test_tribel_surface.py tests/test_tribel_journey.py tests/test_tribel_workspace.py tests/test_tribel_care_ui.py tests/test_tribel_setup_ui.py tests/test_tribel_admin_ui.py`.

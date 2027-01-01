@@ -1,3 +1,4 @@
+import { aurora } from "./aurora.js";
 import {
   main,
   $,
@@ -69,7 +70,7 @@ function steps(ctx, b) {
     [
       "assistente",
       "Personalize sua assistente",
-      "Nome, estilo de conversa e informações do negócio.",
+      "Escolha o nome, o tom de voz e as regras do atendimento.",
       baseDone(b),
     ],
   ];
@@ -77,13 +78,13 @@ function steps(ctx, b) {
     list.push([
       "servicos",
       "Defina os serviços",
-      "Cadastre pelo menos um serviço disponível.",
+      "Adicione um serviço, o preço e a duração.",
       hasOffer(b),
     ]);
     list.push([
       "agenda",
       "Monte a agenda",
-      "Abra Equipe na Agenda, defina horários e vincule os serviços.",
+      "Defina quem atende, em quais horários e quais serviços oferece.",
       b.staffReady,
     ]);
   }
@@ -91,29 +92,61 @@ function steps(ctx, b) {
     list.push([
       "ensaio",
       "Simule um atendimento",
-      "Veja o que a Lívia faz e quando chama sua equipe.",
+      "Teste uma conversa antes de ativar o WhatsApp.",
       b.simulated,
     ]);
   }
   return list;
 }
 function checklist(ctx, b) {
-  const items = steps(ctx, b),
-    count = items.filter((x) => x[3]).length;
-  return `<section class="panel checklist"><div class="section-title"><h2>Primeiros passos</h2>${pill(count + " de " + items.length)}</div>
-    <progress value="${count}" max="${items.length}"></progress>
-    <div class="row-list">${items.map(([path, title, copy, ok], i) => `<a href="#${path}" class="item"><span class="bullet ${ok ? "done" : ""}">${ok ? icon("check") : i + 1}</span><span><strong>${title}</strong><small>${copy}</small></span>${icon("right")}</a>`).join("")}</div></section>`;
+  const items = steps(ctx, b);
+  const count = items.filter((x) => x[3]).length;
+  const current = items.findIndex((x) => !x[3]);
+  return `<section class="panel checklist">
+    <div class="section-title"><h2>Primeiros passos</h2><span class="completion">${count} de ${items.length}</span></div>
+    <progress aria-label="Configuração concluída" value="${count}" max="${items.length}"></progress>
+    <div class="row-list">${items
+      .map(
+        ([path, title, copy, ok], i) =>
+          `<a href="#${path}" class="item" ${i === current ? 'aria-current="step"' : ""}>
+        <span class="bullet ${ok ? "done" : ""}">${ok ? icon("check") + '<span class="sr">Concluído</span>' : i + 1}</span>
+        <span><strong>${title}</strong><small>${copy}</small></span>${icon("right")}</a>`,
+      )
+      .join("")}</div>
+  </section>`;
 }
 
 function volume(rep) {
   if (!rep) return "";
   const values = [
-    ["Conversas", rep.conversations, "conversas"],
-    ["Contatos", rep.contacts, "clientes"],
-    ["Visitas no mês", rep.visits, "agenda"],
-    ["Pendências", rep.open_tasks, "pendencias"],
+    [
+      "Visitas hoje",
+      rep.visits_by_day ? (rep.visits_by_day[rep.today] ?? 0) : undefined,
+      "agenda",
+      "agenda/dia/" + rep.today,
+    ],
+    ["Visitas no mês", rep.visits, "chart", "relatorios"],
+    ["Conversas", rep.conversations, "conversas", "conversas"],
+    ["Contatos", rep.contacts, "clientes", "clientes"],
   ].filter((v) => v[1] !== undefined);
-  return `<div class="kpis">${values.map((x) => stat(...x)).join("")}</div>`;
+  return `<div class="kpis home-summary">${values.map(([label, n, glyph, to]) => `<a href="#${s(to)}">${stat(label, n, glyph)}${icon("arrowup")}</a>`).join("")}</div>`;
+}
+
+function followUp(ctx, rep) {
+  const actions = [
+    ["tasks", "pendencias", "Pendências em aberto", rep?.open_tasks],
+    ["inbox", "conversas/equipe", "Conversas com a equipe", rep?.service?.human],
+    ["pipeline", "funil", "Oportunidades", rep?.opportunities],
+    ["agenda", "agenda", "Ver agenda", null],
+  ];
+  return `<section class="panel follow-up"><div class="section-title"><h2>Para acompanhar</h2>${has(ctx, "reports") ? link("relatorios", "Relatórios", "arrowup", "text-link") : ""}</div>
+    <div class="row-list">${actions
+      .filter(([m]) => has(ctx, m))
+      .map(
+        ([, id, label, v]) =>
+          `<a class="item" href="#${id}"><span class="bullet">${icon(id === "funil" ? "funnel" : id.split("/")[0])}</span><strong>${label}</strong><b>${s(v)}</b>${icon("right")}</a>`,
+      )
+      .join("")}</div></section>`;
 }
 
 export async function overview(ctx, live) {
@@ -124,56 +157,60 @@ export async function overview(ctx, live) {
   ]);
   if (!live()) return;
   const next = steps(ctx, b).find((x) => !x[3]);
-  const label = next
-    ? "Concluir configuração"
-    : has(ctx, "agenda")
-      ? "Abrir agenda"
-      : "Abrir clientes";
-  const to = next ? next[0] : has(ctx, "agenda") ? "agenda" : "clientes";
-  const name = b.details.assistant;
-  const title = next ? `Vamos preparar <em>${s(name)}.</em>` : `${s(name)} <em>e sua equipe.</em>`;
-  const primaryAction = next ? next[1] : label;
+  const calendar = has(ctx, "agenda");
+  const to = next ? next[0] : calendar ? "agenda" : "clientes";
+  const name = s(b.details.assistant);
+  const title = next ? `Vamos configurar a ${name}` : `${name} e sua equipe`;
+  const primaryAction = next ? next[1] : calendar ? "Abrir agenda" : "Abrir clientes";
   const fg = line?.state === "active";
-  main.innerHTML = `<div class="section-title space-name"><div>${icon("empresas")} ${s(ctx.company)}</div>${pill(state[ctx.state], ctx.state === "active" ? "success" : "")}</div>
-       <section class="hero">
-       <div class="hero-art" aria-hidden="true">${mark}</div>
-       <div class="hero-info"><span class="eyebrow">${s(ctx.segment)}</span><h1>${title}</h1><p>${s(next ? b.guidance : suggestion(ctx))}</p>${link(to, primaryAction, "arrow", "primary")}</div>
-       </section>
-       ${has(ctx, "inbox") ? queueBanner(rep?.service, link("conversas/fila", "Ver fila", "right", "text-link")) : ""}
-       ${next ? "" : volume(rep)}
-       <div class="split">
-        ${
-          next
-            ? checklist(ctx, b)
-            : `<section class="panel"><div class="section-title"><h2>Para acompanhar</h2>${has(ctx, "reports") ? link("relatorios", "Relatórios", "arrowup", "text-link") : ""}</div>
-        <div class="row-list">
-        ${[
-          ["tasks", "pendencias", "Pendências", rep?.open_tasks],
-          ["inbox", "conversas", "Com a equipe", rep?.service?.human],
-          ["pipeline", "funil", "Oportunidades", rep?.opportunities],
-          ["crm", "clientes", "Contatos", rep?.contacts],
-        ]
-          .filter(([m]) => has(ctx, m))
-          .map(
-            ([, id, label, v]) =>
-              `<a class="item" href="#${id}"><span class="bullet">${icon(id === "funil" ? "chart" : id)}</span><strong>${label}</strong><b>${s(v)}</b>${icon("right")}</a>`,
-          )
-          .join("")}</div></section>`
-        }
-        <aside class="stack">
+  const dateHere = rep?.today ? new Date(rep.today + "T12:00Z") : new Date();
+  const today = dateHere.toLocaleDateString("pt-BR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: rep?.today ? "UTC" : b.details.timezone,
+  });
+  const pending = rep?.open_tasks;
+  const summary = pending
+    ? pending === 1
+      ? "Você tem uma pendência em aberto."
+      : `Você tem ${pending} pendências em aberto.`
+    : calendar
+      ? "Consulte os horários e organize os próximos atendimentos."
+      : suggestion(ctx);
+  main.innerHTML = `<div class="section-title space-name">
+    <div><strong>${s(ctx.company)}</strong>${pill(state[ctx.state], ctx.state === "active" ? "success" : "")}</div>
+    <span class="today-stamp">${icon("agenda")}${s(today[0].toUpperCase() + today.slice(1))}</span>
+    </div>
+    <section class="hero">
+      <div class="hero-art">${aurora()}</div>
+      <div class="hero-info"><span class="eyebrow">${icon("beauty")}${next ? "Configuração inicial" : "Visão geral"}</span>
+        <h1>${title}</h1><p>${s(next ? next[2] : summary)}</p>
+        <div class="actions">${link(to, primaryAction, "arrow", "primary")}${!next && pending && has(ctx, "tasks") ? link("pendencias", "Ver pendências", "right", "text-link") : ""}</div>
+      </div>
+    </section>
+    ${has(ctx, "inbox") ? queueBanner(rep?.service, link("conversas/fila", "Ver fila", "right", "text-link")) : ""}
+    ${next ? "" : volume(rep)}
+    <div class="split home-grid">
+      ${next ? checklist(ctx, b) : followUp(ctx, rep)}
+      <aside class="stack">
+        <section class="panel assistant-card">
+          <div class="home-id">${mark}<div><small>Assistente</small><h2>${name}</h2></div></div>
+          <p>${s(aut[b.details.autonomy])}</p>
+          ${b.details.hours ? `<small class="hours">${icon("time")}${s(b.details.hours)}</small>` : ""}
+          ${link("assistente", "Editar perfil", "edit", "text-link")}
+        </section>
         ${
           line
-            ? `<section class="panel"><div class="section-title"><h2>WhatsApp</h2><span class="dot ${fg ? "on" : ""}"></span></div>
-           <p>${s(channelState[line.state])}${line.suffix ? " · Final " + s(line.suffix) : ""}</p>
-           <small>${ctx.state === "trial" ? "Na demonstração, teste as regras sem enviar mensagens." : fg ? "Autorizado até " + date(line.expires, true) + "." : "O envio depende de conexão e autorização."}</small>
-           ${link("whatsapp", line.state === "empty" ? "Ver conexão" : "Gerenciar canal", "arrow", "text-link")}</section>`
+            ? `<section class="panel channel-card">
+          <div class="home-id"><div class="chat-icon">${icon("chat")}</div><div><h2>WhatsApp</h2>
+            <small><span class="dot ${fg ? "on" : ""}"></span>${s(channelState[line.state])}${line.suffix ? " · Final " + s(line.suffix) : ""}</small></div></div>
+          <p>${ctx.state === "trial" ? "A demonstração não envia mensagens." : fg ? "Autorizado até " + date(line.expires, true) + "." : "O envio depende de conexão e autorização."}</p>
+          ${link("whatsapp", line.state === "empty" ? "Ver conexão" : "Gerenciar canal", "arrow", "text-link")}</section>`
             : ""
         }
-        <section class="panel"><h2>${s(name)}</h2><p>${s(aut[b.details.autonomy])}</p>
-        <small>${s(b.details.hours || "Informe o horário de atendimento.")}</small>
-        ${link("assistente", "Editar perfil", "edit", "text-link")}</section>
-        </aside>
-       </div>`;
+      </aside>
+    </div>`;
 }
 
 function publish(b, changes, op = uid()) {
@@ -206,15 +243,15 @@ export async function assistant(ctx, live) {
     `
     <form class="split editor" id="assistant">
     <div class="stack">
-     <section class="panel fields"><h2>O negócio</h2>
+     <section class="panel fields"><h2>${icon("empresas")}O negócio</h2>
        ${field("assistant", "Nome da assistente", cfg.assistant, 'required minlength="2" maxlength="90"')}
-       ${area("summary", "O que sua empresa faz?", cfg.summary, 'required maxlength="1000"')}
+       ${area("summary", "O que sua empresa faz?", cfg.summary, 'required maxlength="1000" placeholder="Ex. Salão especializado em cortes e coloração"')}
        ${field("address", "Endereço ou atendimento online", cfg.address, 'maxlength="350"')}
-       ${area("hours", "Dias e horários de atendimento", cfg.hours, 'required maxlength="500"')}
+       ${area("hours", "Dias e horários de atendimento", cfg.hours, 'required maxlength="500" placeholder="Ex. De terça a sábado, das 9h às 18h"')}
        ${select("timezone", "Fuso horário", zones, cfg.timezone)}
        <small>Os horários disponíveis para reserva dependem da grade de cada profissional.</small>
      </section>
-     <section class="panel fields"><h2>Voz e estilo</h2>
+     <section class="panel fields"><h2>${icon("conversas")}Voz e estilo</h2>
        <div class="cols">${select("formality", "Linguagem", { informal: "Informal", neutra: "Neutra", formal: "Formal" }, cfg.formality)}
        ${select("tone", "Tom de voz", { acolhedor: "Acolhedor", elegante: "Elegante", direto: "Direto", adaptavel: "Adaptável" }, voice.tone)}
        ${select("length", "Tamanho das respostas", { curta: "Curtas", adaptavel: "Adaptável", detalhada: "Detalhadas" }, voice.length)}
@@ -225,13 +262,13 @@ export async function assistant(ctx, live) {
     </div>
     <aside class="stack">
      <section class="panel fields">
-       <h2>Autonomia</h2><p>${s(b.guidance)}</p>
+       <h2>${icon("tune")}Autonomia</h2><p>${s(b.guidance)}</p>
        ${select("autonomy", "O que a assistente pode fazer?", aut, cfg.autonomy)}
-       ${area("fallback", "Instruções internas para quem assumir a conversa", cfg.fallback, 'required maxlength="600"')}
-       ${area("rules", "Regras da assistente e quando encaminhar, uma por linha", cfg.rules.join("\n"), 'maxlength="5600"')}
+       ${area("fallback", "O que a equipe deve fazer ao assumir a conversa?", cfg.fallback, 'required maxlength="600" placeholder="Ex. Conferir o pedido com a gerência antes de oferecer desconto"')}
+       ${area("rules", "Quando chamar a equipe? Escreva uma regra por linha", cfg.rules.join("\n"), 'maxlength="5600"')}
        <small>Até 16 regras de 350 caracteres. Mantenha aqui apenas informações úteis para o atendimento.</small>
      </section>
-     ${b.revision > 1 ? notice(safety) : notice("A personalização não liga a automação. Você poderá simular o atendimento antes de liberar.")}
+     ${b.revision > 1 ? notice(safety) : notice("A personalização não liga a automação. Você pode testar antes de ativar o WhatsApp.")}
      ${footer("Salvar perfil")}
     </aside></form>`;
   const op = uid();

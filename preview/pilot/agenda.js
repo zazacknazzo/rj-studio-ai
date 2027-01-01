@@ -404,6 +404,15 @@ function calendar(chats, scope = () => ({})) {
         data = next;
         online = true;
         const [, target, ref] = location.hash.split("/");
+        // An explicit date from the monthly summary opens the whole authorized day.
+        if (scope().reportDays && target === "dia" && /^\d{4}-\d\d-\d\d$/.test(ref) &&
+            ref >= "1900-01-01" && ref <= "9998-12-31" &&
+            Number.isFinite(Date.parse(ref)) && offset(ref, 0) === ref) {
+          history.replaceState(null, "", "#agenda");
+          back = selected = null;
+          go(ref, "");
+          return;
+        }
         const visit = ref && target === "visita" && next.visits.find((v) => v.id === ref);
         if (visit) selectVisit(visit);
         draw(!visit);

@@ -6,6 +6,7 @@ const digits = (value) =>
   String(value ?? "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
 
 export const contactPhone = (value) => {
+  if (/^\s*\+(?!55)/.test(value)) return phone(value);
   const n = digits(value);
   return n.length === 10 || n.length === 11
     ? phone("+55" + n)

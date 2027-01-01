@@ -1,3 +1,4 @@
+import { aurora } from "./aurora.js";
 import {
   main,
   scope,
@@ -65,7 +66,7 @@ export async function install() {
 
 function chrome(content, kind) {
   document.body.className = "guest " + kind;
-  main.innerHTML = `<div class="access-top">${brand}<div class="actions"><button type="button" class="install-link" data-install>${icon("download")}Instalar app</button>${scope ? `<button data-exit class="secondary">Sair</button>` : ""}</div></div>${content}`;
+  main.innerHTML = `<div class="entry-art">${aurora()}</div><div class="access-top">${brand}<div class="actions"><button type="button" class="install-link" data-install>${icon("download")}Instalar app</button>${scope ? `<button data-exit class="secondary">Sair</button>` : ""}</div></div>${content}`;
   action("[data-install]", install);
   action("[data-exit]", logout);
 }
@@ -157,10 +158,10 @@ export async function login() {
   function verify() {
     remove?.();
     clearInterval(timer);
-    form.innerHTML = `<div class="entry-heading"><h1>Confira seu e-mail</h1><p id="help">Enviamos um código de 8 dígitos para <strong>${safe(address)}</strong>. Ele vale por 10 minutos.</p></div>
+    form.innerHTML = `<div class="entry-heading"><h1>Confira seu e-mail</h1><p id="code-help">Enviamos um código de 8 dígitos para <strong>${safe(address)}</strong>. Ele vale por 10 minutos.</p></div>
         <label class="entry-code">Código de acesso <span class="digits">
         <span aria-hidden="true">${"<i></i>".repeat(8)}</span>
-        <input id="code" inputmode="numeric" pattern="[0-9]{8}" autocomplete="one-time-code" name="code" maxlength="8" required aria-describedby="help"></span></label>
+        <input id="code" inputmode="numeric" pattern="[0-9]{8}" autocomplete="one-time-code" name="code" maxlength="8" required aria-describedby="code-help"></span></label>
         <div role="alert" class="error"></div>
         <button class="primary" type="submit"><span>Entrar</span>${icon("arrow")}</button>
         <div class="code-options"><button data-back type="button">Trocar e-mail</button><button type="button" data-again data-resend disabled>Reenviar em 60 s</button></div>`;

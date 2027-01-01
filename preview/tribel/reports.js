@@ -1,5 +1,6 @@
 import {
   main,
+  icon,
   elapsed,
   header,
   link,
@@ -77,25 +78,59 @@ function timeParts(m) {
   </details>`;
 }
 function service(m) {
+  const quiet =
+    !m.waiting && !m.human && !m.reviews && !m.uncertain && !m.conflicts && !m.unsettled;
+  if (!m.incoming && !m.accepted && !m.failed && !m.sample && !m.delivered && !m.read && quiet) {
+    return `<section class="panel">
+      <h2>${icon("chat")}WhatsApp no mês</h2>
+      <div class="note">${icon("check")}Nenhuma conversa na fila.</div>
+      <p>Quando houver mensagens, você verá aqui as entregas e o tempo de resposta da assistente.</p>
+      ${link("conversas", "Abrir conversas", "arrow", "text-link")}
+    </section>`;
+  }
   return `<section class="panel">
-      <div class="section-title"><h2>WhatsApp no mês</h2>${link("conversas", "Conversas", "arrow", "text-link")}</div>
+      <div class="section-title"><h2>${icon("chat")}WhatsApp no mês</h2>${link("conversas", "Conversas", "arrow", "text-link")}</div>
       ${rows({ Recebidas: m.incoming, "Aceitas pelo provedor": m.accepted, "Com entrega confirmada": m.delivered, "Com leitura confirmada": m.read, "Falhas ou recusas": m.failed })}
       <small>Os recibos podem chegar mais tarde. Uma mensagem aceita ainda pode falhar na entrega.</small>
       ${metric("Entrega confirmada entre as aceitas", m.delivered, m.accepted)}
     </section>
     <section class="panel">
-      <div class="section-title"><h2>Tempo de resposta</h2>${pill(m.sample === 1 ? "1 resposta" : count(m.sample) + " respostas")}</div>
+      <div class="section-title"><h2>${icon("time")}Tempo de resposta</h2>${pill(m.sample === 1 ? "1 resposta" : count(m.sample) + " respostas")}</div>
       ${m.sample ? rows({ Mediana: seconds(m.median_ms), "Percentil 95": seconds(m.p95_ms) }) + metric("Abaixo de 8 segundos", m.under_eight_seconds, m.sample) : "<p>Assim que houver respostas automáticas com tempo registrado neste mês, os indicadores aparecerão aqui.</p>"}
       ${responseTiming(m)}
       <details><summary>Como medimos</summary><p>Contamos as respostas automáticas com hora de aceite registrada neste mês, desde a primeira mensagem de cada grupo até o aceite pelo provedor. Excluímos envios conciliados posteriormente. O percentil 95 indica o tempo em que pelo menos 95% dessas respostas foram aceitas.</p>
       <p>Se outra mensagem chegou durante o processamento e mudou o grupo, contamos o tempo total. Para as médias por etapa usamos apenas grupos sem reprocessamento e com medições completas.</p></details>
     </section>
     <section class="panel">
-      <div class="section-title"><h2>Fila agora</h2>${link("conversas/equipe", "Ver equipe", "hand", "text-link")}</div>
-      ${rows({ "Com a equipe": m.human, "Revisões abertas": m.reviews, "Conversas na fila": m.waiting_threads, "Mensagens na fila": m.waiting, "Maior espera": elapsed(m.oldest_ms), "Há mais de 1 minuto": m.late, "Envios incertos": m.uncertain, "Conflitos em aberto": m.conflicts, "Tentativas a conferir": m.unsettled })}
+      <div class="section-title"><h2>${icon("pendencias")}Fila agora</h2>${link("conversas/equipe", "Ver equipe", "hand", "text-link")}</div>
+      ${quiet ? `<div class="note">${icon("check")}Nenhuma conversa aguardando atenção.</div>` : rows({ "Com a equipe": m.human, "Revisões abertas": m.reviews, "Conversas na fila": m.waiting_threads, "Mensagens na fila": m.waiting, "Maior espera": elapsed(m.oldest_ms), "Há mais de 1 minuto": m.late, "Envios incertos": m.uncertain, "Conflitos em aberto": m.conflicts, "Tentativas a conferir": m.unsettled })}
       ${m.waiting ? link("conversas/fila", "Ver fila", "right", "text-link") : ""}
-      <small>A mesma conversa pode pedir mais de uma conferência.</small>
+      ${quiet ? "" : "<small>A mesma conversa pode pedir mais de uma conferência.</small>"}
     </section>`;
+}
+
+// Dates arrive as civil days of the business. UTC here only indexes calendar cells.
+function monthGrid(d, month) {
+  if (d.visits_by_day === undefined) return "";
+  const [year, number] = d.month.split("-").map(Number);
+  const days = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  const before = (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7;
+  const peak = Math.max(1, ...Object.values(d.visits_by_day));
+  const cells = Array.from({ length: days }, (_, i) => {
+    const day = d.month.slice(0, 8) + String(i + 1).padStart(2, "0");
+    const n = d.visits_by_day[day] || 0;
+    const label = `${i + 1} de ${month}, ${n === 1 ? "1 visita" : n + " visitas"}. Abrir agenda`;
+    const level = Math.ceil((4 * n) / peak);
+    return `<a class="load-${level}" href="#agenda/dia/${day}" aria-label="${s(label)}" title="${s(label)}" ${day === d.today ? 'aria-current="date"' : ""}>
+      <span>${i + 1}</span>${n ? `<b>${count(n)}</b>` : ""}</a>`;
+  });
+  return `<section class="panel month-load">
+    <div class="section-title"><h2>${icon("agenda")}Visitas por dia</h2>${link("agenda/dia/" + d.today, "Hoje", "arrow", "text-link")}</div>
+    <p>Escolha uma data para abrir a agenda.</p>
+    <div class="month-days">${["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map((day) => `<span>${day}</span>`).join("")}
+    ${'<i aria-hidden="true"></i>'.repeat(before)}${cells.join("")}</div>
+    <small>O número em destaque indica o total de visitas. Inclui as futuras e exclui faltas e cancelamentos.</small>
+  </section>`;
 }
 
 export async function reports(ctx, live) {
@@ -118,8 +153,8 @@ export async function reports(ctx, live) {
       .map(([name, n, icon, info]) => stat(name, count(n), icon, info))
       .join("")}</div>
          <div class="report-grid">
-           ${d.service ? service(d.service) : ""}
-           <section class="panel"><h2>Relacionamento</h2>${rows(
+           ${monthGrid(d, month)}
+           <section class="panel"><h2>${icon("clientes")}Relacionamento</h2>${rows(
              Object.fromEntries(
                [
                  ["Contatos", d.contacts],
@@ -129,10 +164,11 @@ export async function reports(ctx, live) {
                ].filter((a) => a[1] != null),
              ),
            )}
-           ${d.visits !== undefined ? "<small>Consideramos visitas do mês local, inclusive as futuras. Excluímos cancelamentos e faltas.</small>" : ""}
+
            ${d.conversions !== undefined ? "<small>Várias oportunidades podem corresponder à mesma visita. Esse vínculo não confirma um pagamento.</small>" : ""}
            <div class="actions">${link("clientes", "Contatos", "clientes")}${d.opportunities !== undefined ? link("funil", "Funil", "chart") : ""}</div>
            </section>
+           ${d.service ? service(d.service) : ""}
          </div><small>Atualizado em ${s(date(d.observed_at, true))} · Horário do dispositivo</small>`;
   bind({ refresh });
 }
