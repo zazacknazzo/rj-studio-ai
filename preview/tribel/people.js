@@ -232,7 +232,9 @@ export async function people(ctx, live, id) {
     header(
       "Relacionamento",
       "Clientes",
-      cmd("fields", "Campos da ficha", "tune") + cmd("new", "Novo contato", "add", "primary"),
+      (has(ctx, "pipeline") ? link("funil", "Funil", "funnel") : "") +
+        cmd("fields", "Campos da ficha", "tune") +
+        cmd("new", "Novo contato", "add", "primary"),
     ) +
     `
       <div class="filters searchbar">

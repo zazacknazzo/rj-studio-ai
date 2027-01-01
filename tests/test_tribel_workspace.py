@@ -73,7 +73,7 @@ def test_schedule_only_even_with_imported_reception_access(web):
     assert data["customers"][0]["phone"] == "•••• 0000"
     assert not data["visits"][0]["history"] and "Nota reservada" not in str(data)
     assert "Preferência privada" not in str(data)
-    for page in ("team", "business", "crm", "tasks"):
+    for page in ("team", "business", "crm", "tasks", "tasks/today", "agenda/day", "channel/state"):
         web.request(page, desk, status=403)
     for op in ("staff", "grant", "customer", "block"):
         payload = dict(op=op, key=uuid4().hex)

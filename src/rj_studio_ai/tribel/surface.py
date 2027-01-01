@@ -19,6 +19,7 @@ brand/newsreader-latin-standard-italic.woff2
 TRIBEL = """
 app.js ui.js login.js workspace.js setup.js people.js tasks.js reports.js messages.js
 admin.js offers.js design-v7.css operations.css studio-v7.css calendar-v7.css care-v7.css aurora.js
+home.js routine.css month.js
 """
 TYPES = {
     ".html": "text/html",

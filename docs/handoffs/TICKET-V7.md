@@ -1929,3 +1929,31 @@ no canal real ou nas aprovações de campo. Falta validar a candidata no Linux
 antes de qualquer liberação. Próximo comando para reproduzir a homologação
 em cópia descartável preparada com o PostgreSQL, Playwright e Worker locais
 `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 LIVIA_WORKER_TEST=1 python -m pytest -ra tests/test_tribel_surface.py tests/test_tribel_journey.py tests/test_tribel_workspace.py tests/test_tribel_care_ui.py tests/test_tribel_setup_ui.py tests/test_tribel_admin_ui.py`.
+
+## CP50 · Início e Agenda após aprovação da proposta
+
+Na branch exclusiva codex/tribel-fundacao, base 55c67b3, o Início de rotina
+reúne pedidos de hoje agrupados por pessoa, conversas recentes e próximos
+serviços. Atualiza a cada minuto com a janela visível. O primeiro acesso
+mantém a preparação. A navegação principal tem até cinco destinos conforme
+permissões. Relatórios ficam no Início, Funil em Clientes e ajustes na conta.
+A Agenda reutiliza a grade do piloto e a navegação mensal em telas largas.
+A recepção permanece sem acesso às novas consultas do Início.
+
+No laboratório local, 33 de 34 casos de superfície, jornadas e workspace
+passaram de início. O WebKit encontrou a barra móvel com área nula e a
+inspeção mostrou rótulos ocultos. Corrigido o contêiner, passaram as duas
+variantes de primeiro acesso. Os 41 casos de configuração, atendimento e
+administração passaram. Passaram também os dois novos casos de rotina em
+Chromium e WebKit e a regressão de permissões ampliada. Repetição final
+de cinco casos de ativos, entrada e rotina passou. Ruff e sintaxe JS passaram
+após ajuste de importação e quebra da lista de ativos. Em ensaios sintéticos
+locais conferi ainda os atalhos de visita e conversa e a largura da página
+em 320 e 764 px. Demonstração local autenticada em empresa fictícia.
+
+Pendente avaliação de Isaac da versão funcional e validação Linux antes de
+liberação. A leitura do dia ainda usa o snapshot da agenda antes de reduzir
+a resposta. Medir o custo com bases maiores. Sem deploy ou envio real.
+Próximo comando na cópia descartável com dependências locais preparadas
+
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 LIVIA_WORKER_TEST=1 python -m pytest -ra tests/test_tribel_surface.py tests/test_tribel_journey.py tests/test_tribel_workspace.py tests/test_tribel_care_ui.py tests/test_tribel_setup_ui.py tests/test_tribel_admin_ui.py`.

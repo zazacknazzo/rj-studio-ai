@@ -124,6 +124,44 @@ def install(app, directory, token):
         with scope(req, write=True) as view:
             return business.publish(view, form)
 
+    @app.get("/api/agenda/day")
+    def upcoming(req: Request):
+        with scope(req, "agenda") as v:
+            v.company.require()  # Home is never available to preview or agenda-only users.
+            data = agenda.snapshot(v.desk, v.member)
+            people = {x["id"]: x["name"] for x in data["customers"]}
+            staff = {x["id"]: x["name"] for x in data["staff"]}
+            now = data["now"]
+            rows = []
+            for visit in data["visits"]:
+                if visit["day"] != data["today"] or visit["status"] not in (
+                    "booked",
+                    "confirmed",
+                    "pending",
+                ):
+                    continue
+                for item in visit["items"]:
+                    if item["start"] >= now:
+                        rows.append(
+                            dict(
+                                id=visit["id"],
+                                start=item["start"],
+                                name=people.get(visit["customer"], ""),
+                                service=item["name"],
+                                staff=staff.get(item["staff"], ""),
+                            )
+                        )
+            rows.sort(key=lambda x: x["start"])
+            # Only display a shared break when every working column has that interval.
+            weekday = datetime.fromisoformat(data["today"]).isoweekday()
+            breaks = [
+                {(b["start"], b["end"]) for b in person.get("breaks", []) if b["start"] >= now}
+                for person in data["staff"]
+                if weekday in person["days"]
+            ]
+            common = sorted(set.intersection(*breaks)) if breaks else []
+            return dict(today=data["today"], now=now, visits=rows[:6], breaks=common)
+
     @app.get("/api/agenda")
     def schedule(req: Request):
         with scope(req, "agenda") as v:
@@ -201,6 +239,31 @@ def install(app, directory, token):
                 # once in this transaction so the new task and count agree.
                 return tasks.snapshot(v.desk, v.member, None)
             return result
+
+    @app.get("/api/tasks/today")
+    def today_tasks(req: Request):
+        # Use the same synchronization and visibility rules as Pendências.
+        data = queue(req)
+        people = {x["id"]: x for x in data["crm"]["customers"]}
+        due = [t for t in data["items"] if t["status"] == "open" and t["due"] <= data["today"]]
+        due.sort(key=lambda t: (not t["urgent"], t["due"]))
+        items = {}
+        for task in due:
+            key = task["customer"]
+            if key in items:
+                items[key]["extra"] += 1
+            elif len(items) < 5:
+                person = people.get(key, {})
+                items[key] = dict(
+                    id=task["id"],
+                    customer=key,
+                    name=person.get("name") or "Contato",
+                    reason=task.get("reason"),
+                    urgent=task["urgent"],
+                    late=task["due"] < data["today"],
+                    extra=0,
+                )
+        return dict(count=data["count"], items=list(items.values()))
 
     @app.get("/api/tasks")
     def pending(req: Request):

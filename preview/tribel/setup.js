@@ -1,4 +1,4 @@
-import { aurora } from "./aurora.js";
+import { dashboard } from "./home.js";
 import {
   main,
   $,
@@ -18,8 +18,6 @@ import {
   uid,
   state,
   safe as s,
-  mark,
-  queueBanner,
   field,
   area,
   select,
@@ -35,7 +33,6 @@ import {
   add,
   money,
   date,
-  stat,
   rows,
 } from "./ui.js";
 
@@ -57,12 +54,6 @@ const aut = {
 const baseDone = (b) => Boolean(b.details.summary && b.details.hours && b.details.fallback);
 const hasOffer = (b) =>
   (b.document.services || []).some((x) => x.status === "active" && x.availability === "available");
-const suggestion = (ctx) =>
-  ctx.modules.includes("projects")
-    ? "Briefings, projetos e mudanças de escopo."
-    : ctx.modules.includes("intake")
-      ? "Primeiro atendimento e orientação para a equipe."
-      : "Serviços, disponibilidade e agendamentos.";
 const has = (ctx, id) => ctx.modules.includes(id);
 
 function steps(ctx, b) {
@@ -116,101 +107,18 @@ function checklist(ctx, b) {
   </section>`;
 }
 
-function volume(rep) {
-  if (!rep) return "";
-  const values = [
-    [
-      "Visitas hoje",
-      rep.visits_by_day ? (rep.visits_by_day[rep.today] ?? 0) : undefined,
-      "agenda",
-      "agenda/dia/" + rep.today,
-    ],
-    ["Visitas no mês", rep.visits, "chart", "relatorios"],
-    ["Conversas", rep.conversations, "conversas", "conversas"],
-    ["Contatos", rep.contacts, "clientes", "clientes"],
-  ].filter((v) => v[1] !== undefined);
-  return `<div class="kpis home-summary">${values.map(([label, n, glyph, to]) => `<a href="#${s(to)}">${stat(label, n, glyph)}${icon("arrowup")}</a>`).join("")}</div>`;
-}
-
-function followUp(ctx, rep) {
-  const actions = [
-    ["tasks", "pendencias", "Pendências em aberto", rep?.open_tasks],
-    ["inbox", "conversas/equipe", "Conversas com a equipe", rep?.service?.human],
-    ["pipeline", "funil", "Oportunidades", rep?.opportunities],
-    ["agenda", "agenda", "Ver agenda", null],
-  ];
-  return `<section class="panel follow-up"><div class="section-title"><h2>Para acompanhar</h2>${has(ctx, "reports") ? link("relatorios", "Relatórios", "arrowup", "text-link") : ""}</div>
-    <div class="row-list">${actions
-      .filter(([m]) => has(ctx, m))
-      .map(
-        ([, id, label, v]) =>
-          `<a class="item" href="#${id}"><span class="bullet">${icon(id === "funil" ? "funnel" : id.split("/")[0])}</span><strong>${label}</strong><b>${s(v)}</b>${icon("right")}</a>`,
-      )
-      .join("")}</div></section>`;
-}
-
 export async function overview(ctx, live) {
-  const [b, line, rep] = await Promise.all([
-    request("business"),
-    ctx.role === "owner" && has(ctx, "inbox") ? request("channel") : null,
-    has(ctx, "reports") ? request("reports") : null,
-  ]);
+  const b = await request("business");
   if (!live()) return;
   const next = steps(ctx, b).find((x) => !x[3]);
-  const calendar = has(ctx, "agenda");
-  const to = next ? next[0] : calendar ? "agenda" : "clientes";
+  if (!next) return dashboard(ctx, b, live);
   const name = s(b.details.assistant);
-  const title = next ? `Vamos configurar a ${name}` : `${name} e sua equipe`;
-  const primaryAction = next ? next[1] : calendar ? "Abrir agenda" : "Abrir clientes";
-  const fg = line?.state === "active";
-  const dateHere = rep?.today ? new Date(rep.today + "T12:00Z") : new Date();
-  const today = dateHere.toLocaleDateString("pt-BR", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    timeZone: rep?.today ? "UTC" : b.details.timezone,
-  });
-  const pending = rep?.open_tasks;
-  const summary = pending
-    ? pending === 1
-      ? "Você tem uma pendência em aberto."
-      : `Você tem ${pending} pendências em aberto.`
-    : calendar
-      ? "Consulte os horários e organize os próximos atendimentos."
-      : suggestion(ctx);
   main.innerHTML = `<div class="section-title space-name">
-    <div><strong>${s(ctx.company)}</strong>${pill(state[ctx.state], ctx.state === "active" ? "success" : "")}</div>
-    <span class="today-stamp">${icon("agenda")}${s(today[0].toUpperCase() + today.slice(1))}</span>
-    </div>
-    <section class="hero">
-      <div class="hero-art">${aurora()}</div>
-      <div class="hero-info"><span class="eyebrow">${icon("beauty")}${next ? "Configuração inicial" : "Visão geral"}</span>
-        <h1>${title}</h1><p>${s(next ? next[2] : summary)}</p>
-        <div class="actions">${link(to, primaryAction, "arrow", "primary")}${!next && pending && has(ctx, "tasks") ? link("pendencias", "Ver pendências", "right", "text-link") : ""}</div>
-      </div>
-    </section>
-    ${has(ctx, "inbox") ? queueBanner(rep?.service, link("conversas/fila", "Ver fila", "right", "text-link")) : ""}
-    ${next ? "" : volume(rep)}
-    <div class="split home-grid">
-      ${next ? checklist(ctx, b) : followUp(ctx, rep)}
-      <aside class="stack">
-        <section class="panel assistant-card">
-          <div class="home-id">${mark}<div><small>Assistente</small><h2>${name}</h2></div></div>
-          <p>${s(aut[b.details.autonomy])}</p>
-          ${b.details.hours ? `<small class="hours">${icon("time")}${s(b.details.hours)}</small>` : ""}
-          ${link("assistente", "Editar perfil", "edit", "text-link")}
-        </section>
-        ${
-          line
-            ? `<section class="panel channel-card">
-          <div class="home-id"><div class="chat-icon">${icon("chat")}</div><div><h2>WhatsApp</h2>
-            <small><span class="dot ${fg ? "on" : ""}"></span>${s(channelState[line.state])}${line.suffix ? " · Final " + s(line.suffix) : ""}</small></div></div>
-          <p>${ctx.state === "trial" ? "A demonstração não envia mensagens." : fg ? "Autorizado até " + date(line.expires, true) + "." : "O envio depende de conexão e autorização."}</p>
-          ${link("whatsapp", line.state === "empty" ? "Ver conexão" : "Gerenciar canal", "arrow", "text-link")}</section>`
-            : ""
-        }
-      </aside>
-    </div>`;
+    <strong>${s(ctx.company)}</strong>${pill(state[ctx.state])}</div>
+    <section class="hero starter"><div class="hero-info">
+    <h1>Vamos configurar a ${name}</h1><p>${s(next[2])}</p>
+    <div class="actions">${link(next[0], next[1], "arrow", "primary")}</div></div></section>
+    ${checklist(ctx, b)}`;
 }
 
 function publish(b, changes, op = uid()) {

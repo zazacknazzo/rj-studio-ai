@@ -1,3 +1,4 @@
+import { installMonth } from "./month.js";
 import {
   nav,
   main,
@@ -52,7 +53,7 @@ const screens = {
   whatsapp: connection,
 };
 const sections = {
-  inicio: ["Visão geral", "inicio"],
+  inicio: ["Início", "inicio"],
   agenda: ["Agenda", "agenda", "agenda"],
   conversas: ["Conversas", "conversas", "inbox"],
   pendencias: ["Pendências", "pendencias", "tasks"],
@@ -94,12 +95,27 @@ const keywords = {
   assinatura: "plano pagamento mensalidade",
   whatsapp: "conectar número canal",
 };
+installMonth();
 let compact = false;
+let due = 0;
+document.addEventListener("tribel:due", (e) => {
+  due = Number.isSafeInteger(e.detail) ? e.detail : 0;
+  for (const badge of $$("[data-due]", nav)) {
+    badge.textContent = String(due);
+    badge.hidden = !due;
+  }
+});
 
 function menu(entries, active, admin, ctx) {
   const tab = ([id, [label, glyph]]) =>
-    `<a class="nav-link" title="${s(label)}" aria-label="${s(label)}" href="#${id}" ${id === active ? 'aria-current="page"' : ""}>${icon(glyph)}<span>${s(label)}</span></a>`;
+    `<a class="nav-link" title="${s(label)}" aria-label="${s(label)}" href="#${id}" ${id === active ? 'aria-current="page"' : ""}>${icon(glyph)}<span>${s(label)}</span>${id === "pendencias" ? `<b data-due title="Contatos com pendências até hoje" ${due ? "" : "hidden"}>${due}</b>` : ""}</a>`;
   const first = entries[0][0];
+  const primary = admin
+    ? entries
+    : entries.filter(([id]) =>
+        ["inicio", "agenda", "conversas", "pendencias", "clientes"].includes(id),
+      );
+  const more = entries.filter((item) => !primary.includes(item));
   const company = admin ? "Tribel" : ctx.company;
   const description = admin ? "Administração" : role[ctx.role];
   const options = () =>
@@ -110,10 +126,10 @@ function menu(entries, active, admin, ctx) {
   function open(all, searchOnly = false) {
     const directory = all
       ? `<div class="find-page">${icon("search")}<input type="search" autocomplete="off" placeholder="Buscar página" aria-label="Buscar página"></div>
-      <div class="menu-all">${entries.map(tab).join("")}</div><p data-no-match hidden>Nenhuma página encontrada.</p>`
+      <div class="menu-all">${(searchOnly || admin ? entries : more).map(tab).join("")}</div><p data-no-match hidden>Nenhuma página encontrada.</p>`
       : "";
     modal(
-      searchOnly ? "Ir para" : all ? "Menu" : "Minha conta",
+      searchOnly ? "Ir para" : !admin && all ? "Configurações" : all ? "Menu" : "Minha conta",
       directory + (searchOnly ? "" : options()),
     );
     if (all) {
@@ -156,14 +172,8 @@ function menu(entries, active, admin, ctx) {
     action("[data-switch]", async () => move(await request("leave", {}), "empresas"), dialog);
   }
   const many = entries.length > 1;
-  const labels = admin
-    ? { inicio: "Plataforma", planos: "Configurações" }
-    : { inicio: "Atendimento", clientes: "Gestão", assistente: "Configurações" };
-  const mobile = admin
-    ? entries.slice(0, 4)
-    : ["agenda", "clientes", "conversas", "pendencias"].flatMap((id) =>
-        entries.filter(([key]) => key === id),
-      );
+  const labels = admin ? { inicio: "Plataforma", planos: "Configurações" } : {};
+  const mobile = admin ? entries.slice(0, 4) : primary;
   const initials = company
     .trim()
     .split(/\s+/)
@@ -177,12 +187,13 @@ function menu(entries, active, admin, ctx) {
         ${many ? `<button class="rail-toggle" data-collapse title="${toggleTitle}" aria-label="${toggleTitle}">${icon("sidebar")}</button>` : ""}
         </div>
         ${many ? `<button data-find aria-label="Buscar página" title="Buscar página">${icon("search")}<span>Buscar página</span><kbd>${/Mac/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd></button>` : ""}
-        <div class="nav-list">${entries.map((e) => (many && labels[e[0]] ? `<small class="group-label">${labels[e[0]]}</small>` : "") + tab(e)).join("")}</div>
-        <button type="button" class="nav-link account" data-account title="Minha conta" aria-label="Minha conta"><span class="initials">${s(initials)}</span><span class="company-name">${s(company)}<small>${s(description)}</small></span>${icon("expand")}</button>
+        <div class="nav-list">${primary.map((e) => (many && labels[e[0]] ? `<small class="group-label">${labels[e[0]]}</small>` : "") + tab(e)).join("")}</div>
+        <button type="button" class="nav-link account" data-account title="Minha conta" aria-label="Minha conta"><span class="initials">${s(initials)}</span><span class="company-name">${s(company)}<small>${s(description)}</small></span>${icon(admin ? "expand" : "tune")}</button>
         <div class="mobile-nav">${mobile.map(tab).join("")}
-        <button class="nav-link ${mobile.some((e) => e[0] === active) ? "" : "selected"}" data-menu>${icon(many ? "menu" : "usuarios")}<span>${many ? "Menu" : "Conta"}</span></button></div>`;
+        ${admin ? `<button class="nav-link ${mobile.some((e) => e[0] === active) ? "" : "selected"}" data-menu>${icon(many ? "menu" : "usuarios")}<span>${many ? "Menu" : "Conta"}</span></button>` : ""}</div>
+        ${admin ? "" : `<button class="mobile-profile" data-menu aria-label="Minha conta e configurações">${mark}</button>`}`;
   nav.hidden = false;
-  $("[data-account]").onclick = () => open(false);
+  $("[data-account]").onclick = () => open(!admin && many);
   $("[data-menu]").onclick = () => open(many);
   if (many) {
     $("[data-find]").onclick = () => open(true, true);

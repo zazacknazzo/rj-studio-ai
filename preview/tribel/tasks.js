@@ -179,6 +179,7 @@ export async function tasks(ctx, live, id) {
   const data = await request("tasks");
   if (!live()) return;
   const { items, crm, today } = data;
+  document.dispatchEvent(new CustomEvent("tribel:due", { detail: data.count }));
   const byId = new Map(crm.customers.map((x) => [x.id, x]));
   const open = items.filter((x) => x.status === "open");
   const review = ctx.modules.includes("inbox")
@@ -263,6 +264,12 @@ export async function tasks(ctx, live, id) {
   q.oninput = status.onchange = who.onchange = draw;
   if (id) {
     history.replaceState(null, "", "#pendencias");
+    if (id.startsWith("tarefa-")) {
+      const item = items.find((x) => "tarefa-" + encodeURIComponent(x.id) === id);
+      if (item && item.status === "open") detail(data, item, byId.get(item.customer));
+      else update("Esta pendência não está mais aberta.");
+      return;
+    }
     const p = crm.customers.find((x) => encodeURIComponent(x.id) === id && x.kind === "customer");
     if (p) create(data, p);
   }

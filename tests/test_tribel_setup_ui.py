@@ -32,7 +32,7 @@ def profile(b, assistant="Maya"):
     p.locator("#assistant [name=autonomy]").select_option("confirm")
     p.locator("#assistant [name=tone]").select_option("elegante")
     p.locator("#assistant button[type=submit]").click()
-    p.locator(".hero").wait_for()
+    p.locator(".hero, .routine").wait_for()
     b.expect(p.locator(".hero h1")).to_contain_text(assistant)
 
 
@@ -45,7 +45,7 @@ def rehearse(b, expected):
     b.capture("rehearsal")
     p.locator("#review input").check()
     p.locator("#review button").click()
-    p.locator(".kpis").wait_for()
+    p.locator(".routine").wait_for()
 
 
 @pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
@@ -71,7 +71,7 @@ def test_agency_journey(store, engine, width):
         b.navigate("inicio")
         rehearse(b, "Brisa")
         b.capture("agency")
-        b.expect(p.locator(".stat strong").first).to_have_text("0")
+        b.expect(p.locator(".routine")).to_contain_text("Nenhuma pendência para hoje")
         b.navigate("assinatura")
         p.get_by_text("Demonstração gratuita").wait_for()
         b.capture("subscription")
@@ -213,7 +213,7 @@ def test_simulation_separates_suggestions_and_sent_examples(web, mode, count, dr
             owner,
         )
         p.reload()
-        p.locator(".hero").wait_for()
+        p.locator(".hero, .routine").wait_for()
         b.navigate("ensaio")
         p.locator("#scenario button").click()
         p.locator("#review").wait_for()
@@ -248,7 +248,7 @@ def test_zero_limit_never_offers_activation(line):
             owner,
         )
         p.reload()
-        p.locator(".hero").wait_for()
+        p.locator(".hero, .routine").wait_for()
         b.navigate("whatsapp")
         p.get_by_text("não tem limite de IA", exact=False).wait_for()
         assert not p.locator("[data-control=request]").count() and not line.sent
@@ -270,7 +270,7 @@ def test_large_business_can_revise_its_registration_without_an_invalid_approval(
             owner,
         )
         p.reload()
-        p.locator(".hero").wait_for()
+        p.locator(".hero, .routine").wait_for()
         b.navigate("ensaio")
         p.locator("#scenario button").click()
         p.get_by_text("Catálogo e Conhecimento", exact=False).wait_for()

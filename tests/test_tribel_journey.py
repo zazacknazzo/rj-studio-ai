@@ -75,7 +75,7 @@ def configure(b):
     b.capture("first-simulation")
     p.locator("#review input").check()
     p.locator("#review button").click()
-    p.locator(".kpis").wait_for()
+    p.locator(".routine").wait_for()
 
 
 def connect(b, line, key, runner, service):
@@ -249,7 +249,7 @@ def test_owner_to_real_calendar_in_a_single_fictional_business(tmp_path, engine,
             line.web.request("tribel/plan", admin, offer(cap_microbrl=100000))
             subscribe(line.web, admin, key)
             b.page.reload()
-            b.page.locator(".hero").wait_for()
+            b.page.locator(".hero, .routine").wait_for()
             configure(b)
             with (
                 authority(store.instance) as service,

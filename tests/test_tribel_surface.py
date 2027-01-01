@@ -85,7 +85,7 @@ def test_first_access_and_pwa(store, engine, width):
         assert provision.provision_one(store)
         p.locator("#rail").wait_for()
         assert not p.locator('a[href="#agenda"]').count()
-        p.locator(".hero").wait_for()
+        p.locator(".hero, .routine").wait_for()
         b.capture("company")
         if engine == "chromium":
             p.evaluate("navigator.serviceWorker.ready")
@@ -141,7 +141,7 @@ def test_membership_change_clears_existing_content_on_return(web):
         p = b.page
         p.goto(b.origin)
         b.enter(grant["email"])
-        p.locator(".hero").wait_for()
+        p.locator(".hero, .routine").wait_for()
         p.evaluate("""() => {
           Object.defineProperty(document, "hidden", {value:true,configurable:true});
           document.dispatchEvent(new Event("visibilitychange"));
@@ -202,7 +202,7 @@ def test_old_check_never_unlocks_a_new_visibility_session(web):
         p = b.page
         p.goto(b.origin)
         b.enter(grant["email"])
-        p.locator(".hero").wait_for()
+        p.locator(".hero, .routine").wait_for()
         # Delay the previous 200 and the next 403 independently. The cached
         # authorization must not uncover content for even one rendering cycle.
         p.evaluate("""() => {
@@ -479,7 +479,7 @@ def test_previous_calendar_reader_cannot_release_a_newer_get(web, engine, width)
         p = b.page
         p.goto(b.origin)
         b.enter(who)
-        p.locator(".hero").wait_for()
+        p.locator(".hero, .routine").wait_for()
         # Delay two completed GETs in two successive displays. Finishing A
         # must neither paint nor release B's in-flight guard.
         p.evaluate("""() => {
@@ -501,7 +501,7 @@ def test_previous_calendar_reader_cannot_release_a_newer_get(web, engine, width)
         b.navigate("agenda")
         b.expect(p.locator("body")).to_have_attribute("data-got-1", "200")
         b.navigate("inicio")
-        p.locator(".hero").wait_for()
+        p.locator(".hero, .routine").wait_for()
         b.navigate("agenda")
         b.expect(p.locator("body")).to_have_attribute("data-got-2", "200")
         # Tomorrow remains valid regardless of the wall time during this test.
@@ -542,9 +542,13 @@ def test_find_page_and_guide_during_setup(web, engine, width):
         b.expect(p.locator('#modal a[href="#servicos"]')).to_be_focused()
         p.keyboard.press("ArrowUp")
         b.expect(search).to_be_focused()
-        search.fill("horario")
-        b.expect(p.locator("#modal a:visible")).to_have_count(1)
-        search.press("Enter")
+        if width <= 759:
+            search.press("Escape")
+            p.locator('.mobile-nav [href="#agenda"]').click()
+        else:
+            search.fill("horario")
+            b.expect(p.locator("#modal a:visible")).to_have_count(1)
+            search.press("Enter")
         p.locator("[data-start-guide]").click()
         b.expect(p.locator(".checklist")).to_contain_text("Primeiros passos")
         b.navigate("clientes")
@@ -587,7 +591,7 @@ def test_report_date_opens_the_selected_day(web, engine, width):
         p = b.page
         p.goto(b.origin)
         b.enter(email)
-        p.locator(".hero").wait_for()
+        p.locator(".hero, .routine").wait_for()
         b.navigate("relatorios")
         info = web.request("reports", owner)
         day = "15" if info["today"][-2:] != "15" else "16"
@@ -604,3 +608,60 @@ def test_report_date_opens_the_selected_day(web, engine, width):
             )
         b.expect(p.locator(".ag-grid")).to_be_visible()
         assert p.url.endswith("#agenda")
+
+
+@browser_only
+@pytest.mark.parametrize("engine,width", [("chromium", 1366), ("webkit", 390)])
+def test_daily_home(web, engine, width):
+    from uuid import uuid4
+
+    from tribel_lab import check_business, visit
+
+    _, owner = web.signup()
+    profile(web, owner)
+    pro = staff(web, owner)
+    data = web.request("agenda", owner, visit(owner, web, pro))
+    check_business(web, owner)
+    email = "gerente@solar.test"
+    web.request("team", owner, dict(email=email, role="manager"))
+    for urgent in [False, True]:
+        web.request(
+            "tasks",
+            owner,
+            dict(
+                op="create",
+                key=uuid4().hex,
+                customer=data["customers"][0]["id"],
+                reason="Revisar orçamento" if urgent else "Conferir horário",
+                urgent=urgent,
+                due=data["today"],
+            ),
+        )
+    tasks = web.request("tasks/today", owner)
+    assert len(tasks["items"]) == 1 and tasks["items"][0]["urgent"]
+    assert tasks["items"][0]["extra"] == 1 and "phone" not in str(tasks)
+    assert web.request("agenda/day", owner)["visits"] == []
+    assert web.request("channel/state", owner) == dict(state="empty")
+    with browser(web.store, engine, width, web=web) as b:
+        p = b.page
+        p.goto(b.origin)
+        b.enter(email)
+        p.locator(".routine").wait_for()
+        tabs = p.locator(".mobile-nav a span" if width < 760 else ".nav-list a span")
+        b.expect(tabs).to_have_text(["Início", "Agenda", "Conversas", "Pendências", "Clientes"])
+        assert all(label.is_visible() for label in tabs.all())
+        p.locator('.routine [href^="#pendencias/tarefa-"]').click()
+        b.expect(p.locator("#modal")).to_contain_text("Revisar orçamento")
+        p.keyboard.press("Escape")
+        b.navigate("agenda")
+        p.locator(".ag-grid").wait_for()
+        if width > 759:
+            day = p.locator(".lv-days button[aria-pressed=false]:not(.outside)").first
+            target = day.get_attribute("data-date")
+            day.click()
+            b.expect(p.locator(".lv-days button[aria-pressed=true]")).to_have_attribute(
+                "data-date", target
+            )
+        b.navigate("clientes")
+        p.locator('main a[href="#funil"]').first.click()
+        p.locator(".board").wait_for()

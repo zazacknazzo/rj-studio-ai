@@ -336,6 +336,18 @@ def install(app, directory, token, transport=None):
 
     transport = lab.accounts(transport)
 
+    @app.get("/api/channel/state")
+    def channel_state(req: Request):
+        with directory.access(token(req)) as (db, member):
+            member.require("inbox")
+            row = db.execute(
+                """SELECT CASE WHEN state='active' AND (expires_at IS NULL OR expires_at<=now())
+                    THEN 'expired' ELSE state END AS state FROM channels
+                    WHERE tenant=%s AND position=1 AND state<>'retired'""",
+                (member.tenant,),
+            ).fetchone()
+            return {"state": row["state"] if row else "empty"}
+
     @app.get("/api/channel")
     def status(req: Request):
         with directory.access(token(req)) as (db, m):

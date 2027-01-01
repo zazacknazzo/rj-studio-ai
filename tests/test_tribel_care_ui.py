@@ -25,7 +25,7 @@ def enter(b, email):
     p = b.page
     p.goto(b.origin)
     b.enter(email)
-    p.locator(".hero").wait_for()
+    p.locator(".hero, .routine").wait_for()
     return p
 
 
@@ -399,7 +399,7 @@ def test_owner_reviews_exact_delivery_outside_latest_history(line):
             user,
         )
         p.reload()
-        p.locator(".hero").wait_for()
+        p.locator(".hero, .routine").wait_for()
         b.navigate("conversas")
         p.locator("#threads .thread-item").click()
         p.locator("[data-conflict]").click()

@@ -103,11 +103,12 @@ def browser(store, engine="chromium", width=1366, *, web=None, height=None, work
 
             def navigate(route):
                 selector = f'a[href="#{route}"]'
-                if width <= 759 and not page.locator(".mobile-nav " + selector).count():
-                    page.locator("[data-menu]").click()
+                prefix = ".mobile-nav " if width <= 759 else ".nav-list "
+                if not page.locator(prefix + selector).count():
+                    menu = "[data-menu]" if width <= 759 else "[data-account]"
+                    page.locator(menu).click()
                     page.locator("#modal " + selector).click()
                 else:
-                    prefix = ".mobile-nav " if width <= 759 else ".nav-list "
                     page.locator(prefix + selector).click()
 
             def create(
