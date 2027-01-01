@@ -126,3 +126,79 @@ def web_fixture(tmp_path):
         server = Web(storage)
         with server.client:
             yield server
+
+
+def profile(web, token, *, name="Lívia", autonomy="confirm", price=12000):
+    current = web.request("business", token)
+
+    def service(ref, title, minutes):
+        return dict(
+            id=ref,
+            name=title,
+            duration="fixed",
+            minutes=minutes,
+            availability="available",
+            status="active",
+            price=dict(kind="fixed", cents=price),
+        )
+
+    result = web.request(
+        "business",
+        token,
+        {
+            "operation": uuid4().hex,
+            "revision": current["revision"],
+            "publication": current["publication"],
+            "details": dict(
+                assistant=name,
+                summary="Equipe fictícia de demonstração.",
+                hours="Diariamente das 9h às 18h.",
+                fallback="Chamar a coordenação.",
+                autonomy=autonomy,
+                address="Rua de Exemplo, 123",
+            ),
+            "document": {
+                "services": [service("av1", "Avaliação", 60), service("ret", "Retorno", 30)],
+                "items": [
+                    {
+                        "topic": "Estacionamento",
+                        "category": "other",
+                        "statement": "Há vagas na entrada.",
+                    }
+                ],
+            },
+        },
+    )
+    return result
+
+
+def staff(web, token, name="Lia"):
+    form = dict(
+        op="staff",
+        key=uuid4().hex,
+        name=name,
+        days=list(range(1, 8)),
+        start=540,
+        end=1080,
+        breaks=[dict(start=720, end=780)],
+        skills=[
+            dict(service="av1", minutes=60, waitStart=20, waitEnd=50),
+            dict(service="ret", minutes=30),
+        ],
+    )
+    return web.request("agenda", token, form)["result"]["id"]
+
+
+def visit(token, web, professional, *, op="visit", at=540, operation=None):
+    from datetime import date, timedelta
+
+    data = web.request("agenda", token)
+    tomorrow = date.fromisoformat(data["today"]) + timedelta(days=1)
+    return dict(
+        op=op,
+        key=operation or uuid4().hex,
+        day=tomorrow.isoformat(),
+        customer=dict(name="Pessoa de exemplo", phone="11000000000"),
+        items=[dict(staff=professional, service="av1", start=at, staffVersion=1)],
+        publication=data["publication"],
+    )

@@ -70,6 +70,13 @@ def prepare(store, key, email=None):
         db.execute(sql.SQL("REVOKE INSERT, UPDATE, DELETE ON tribel_schema FROM {}").format(role))
         audit = sql.Identifier("admin_events" if kind == CONTROL else "company_events")
         db.execute(sql.SQL("REVOKE UPDATE, DELETE ON {} FROM {}").format(audit, role))
+        if kind != CONTROL:
+            db.execute(
+                sql.SQL(
+                    "REVOKE UPDATE, DELETE ON case_proposals, case_decisions, "
+                    "operation_receipts FROM {}"
+                ).format(role)
+            )
 
     cluster.provision_db(
         folder, kind, lambda db: _schema(db, store, key, kind, email), permissions=restrict

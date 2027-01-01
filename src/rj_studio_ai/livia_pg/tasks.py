@@ -560,6 +560,7 @@ def _change(db, form, rows, people, now, actor, owners, manager, grants):
             event = ("Antecipada para " if earlier else "Adiada para ") + due.strftime("%d/%m/%Y")
         else:
             require(not row["source"].startswith("chat:"), "Assuma e resolva pela conversa.")
+            require(not row["source"].startswith("case:"), "Revise o pedido na solicitação.")
             require(row["kind"] != "identity", "Confirme a titular na ficha da cliente.")
             row["status"] = "done"
             event = "Resolvida"
@@ -569,6 +570,10 @@ def _change(db, form, rows, people, now, actor, owners, manager, grants):
 
 def _grants(db, member, manager):
     """Intersect the account snapshot with this company's current reception grants."""
+    if "manager_versions" in member:
+        # V7 supplies only the current tenant's verified owner and managers.
+        agenda.allowed(manager in member["manager_versions"])
+        return dict(member["manager_versions"])
     eligible = dict(
         db.execute(
             """SELECT id,(body->>'version')::int FROM agenda_records WHERE kind='grants'

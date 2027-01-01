@@ -66,6 +66,10 @@ def manager(store, email, zone="America/Sao_Paulo"):
 
 
 def bound(store, member):
+    if hasattr(store, "tenant_key"):
+        return (
+            store.tenant_key == member["company"] and store.channel == "tenant-" + store.tenant_key
+        )
     if hasattr(store, "company_key"):
         return store.company_key == member["company"] and store.store.pg.desk is store
     return store.channel == "simulation-" + member["company"]
@@ -150,6 +154,17 @@ class Book:
         self.managers = _managers(store, self.owner)
         self.manager = self.writable and self.actor in self.managers
         grant = self.state["grants"].get(self.actor, {})
+        if not self.ai and getattr(store, "calendar_only_actor", None) == self.actor:
+            # V7 resolves a calendar-only membership in the control transaction.
+            # Never inherit a historical reception grant or a manager's rights.
+            allowed(self.writable and not self.manager)
+            grant = {
+                "scheduleOnly": True,
+                "rights": [
+                    dict(staff=k, read=True, write=True, fit=False, block=False)
+                    for k in self.state["staff"]
+                ],
+            }
         self.home = grant.get("home")
         self.rights = {r["staff"]: r for r in grant.get("rights", [])}
         self.full = self.manager or self.ai

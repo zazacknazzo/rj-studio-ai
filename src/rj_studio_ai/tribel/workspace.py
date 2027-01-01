@@ -1,0 +1,89 @@
+"""Bind existing Agenda, CRM and Pendências to the authorized transaction."""
+
+from fastapi import Request
+
+from rj_studio_ai.livia_pg import agenda, crm, tasks
+
+from . import business
+from .contracts import forbidden
+from .desk import open_view
+
+
+def install(app, directory, token):
+    def scope(req, module=None, *, write=False):
+        return open_view(directory, token(req), module, write=write)
+
+    @app.get("/api/business")
+    def business_profile(req: Request):
+        with scope(req) as view:
+            return business.onboarding(view)
+
+    @app.post("/api/business")
+    def business_publish(req: Request, form: business.Publish):
+        with scope(req, write=True) as view:
+            return business.publish(view, form)
+
+    @app.get("/api/agenda")
+    def schedule(req: Request):
+        with scope(req, "agenda") as v:
+            result = agenda.snapshot(v.desk, v.member)
+            result.update(grants=[], accounts=[])
+            return result
+
+    @app.post("/api/agenda")
+    def calendar(req: Request, payload: dict):
+        with scope(req, "agenda", write=True) as v:
+            if payload.get("op") == "grant":
+                forbidden()
+            result = agenda.execute(v.desk, v.member, payload)
+            if v.desk.tx.changed:
+                if payload["op"] in ("pairs", "staff"):
+                    v.desk.invalidate()
+                v.record("calendar." + payload["op"])
+            if isinstance(result, dict) and "grants" in result:
+                result.update(grants=[], accounts=[])
+            return result
+
+    @app.get("/api/crm")
+    def customers(req: Request):
+        with scope(req, "crm") as v:
+            return crm.snapshot(v.desk, v.member)
+
+    @app.post("/api/contacts")
+    def contact(req: Request, payload: dict):
+        with scope(req, "crm", write=True) as v:
+            if payload.get("op") != "customer" or "conversation" in payload:
+                forbidden()
+            result = agenda.execute(v.desk, v.member, payload)
+            if v.desk.tx.changed:
+                v.record("crm.contact", result["result"]["id"])
+            return result["result"]
+
+    @app.post("/api/crm")
+    def save_profile(req: Request, payload: dict):
+        with scope(req, "crm", write=True) as v:
+            if payload.get("op") == "lead":
+                v.company.require("pipeline")
+            result = crm.execute(v.desk, v.member, payload)
+            if v.desk.tx.changed:
+                v.record("crm.update")
+            return result
+
+    def queue(req, form=None):
+        with scope(req, "tasks", write=True) as v:
+            v.company.require("crm")
+            result = tasks.snapshot(v.desk, v.member, [], form)
+            if form:
+                v.record("tasks." + form.op)
+                # The legacy mutation returns its pre-insert snapshot. Reconcile
+                # once in this transaction so the new task and count agree.
+                return tasks.snapshot(v.desk, v.member, [])
+            return result
+
+    @app.get("/api/tasks")
+    def pending(req: Request):
+        return queue(req)
+
+    @app.post("/api/tasks")
+    def save_task(req: Request, form: tasks.Change):
+        return queue(req, form)

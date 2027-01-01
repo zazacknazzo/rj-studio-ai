@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from rj_studio_ai.livia_pg.google_login import Credential
 from rj_studio_ai.livia_pg.identity import Mail
 
+from . import cases, workspace
 from .auth import Login
 from .contracts import Access, PlatformKey, Select, Signup, Verify, deny
 from .directory import Directory
@@ -139,6 +140,12 @@ def create_app(store, settings, *, deliver=None, keys=None):
     async def rejected(req, exc):
         if isinstance(exc.detail, str):
             return failure(exc.status_code, exc.detail)
+        if (
+            exc.status_code == 409
+            and isinstance(exc.detail, dict)
+            and set(exc.detail) == {"message", "alternatives"}
+        ):
+            return JSONResponse({"detail": exc.detail}, status_code=409)
         return failure(exc.status_code, "Não foi possível concluir a operação.")
 
     @app.get("/api/ready")
@@ -213,4 +220,6 @@ def create_app(store, settings, *, deliver=None, keys=None):
                 result.update(plan=member.plan_name, state=member.state)
             return result
 
+    workspace.install(app, directory, token)
+    cases.install(app, directory, token)
     return app

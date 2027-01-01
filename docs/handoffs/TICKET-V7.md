@@ -236,3 +236,31 @@ pelo orçamento. Repetir dentro de um único mês com `python -m pytest -q
 tests/test_luna_booking54.py -k test_return_answers_without_reusing`.
 Em seguida validar `tests/test_tribel_*.py` com Agenda e CRM reais do núcleo,
 em dados sintéticos.
+
+### CP7 · operação autorizada de quatro segmentos
+
+A mesma Agenda transacional atende a empresa e a recepção. O perfil de Agenda
+recebe permissões de marcação calculadas no servidor e ignora concessões antigas.
+Sem ficha, histórico, valor privado da observação, canal, encaixe ou bloqueio.
+O CRM, as oportunidades e as Pendências reutilizam o núcleo. O editor controla
+dados da empresa, autonomia, personalidade, fatos e publicação. Mudanças de
+contexto invalidam a simulação. Sem conexão ou autorização de WhatsApp nesta
+fatia.
+
+Solicitações preservam proposta, origem, alterações, revisão anterior e decisão
+humana. Em agência, contato e projeto são coisas diferentes. Duas campanhas do
+mesmo contato permanecem distintas. Um novo relato gera uma só pendência e
+não altera o escopo aceito. Havendo divergência é necessário conciliar. A
+exportação CSV é explícita pelo titular e exclui propostas ainda não aprovadas.
+Nos segmentos regulados, triagem geral e contato. Nenhuma decisão especializada.
+
+Na primeira prova de três segmentos a criação de tarefa retornava o contador
+anterior à inclusão. Corrigida a leitura após gravar, na mesma transação.
+Passaram 34 testes de Agenda, tarefas, concessões e plataforma no ponto da
+correção. Em seguida passaram os 21 testes V7 incluindo projetos. Os grupos
+se sobrepõem. A retomada do piloto que coincidiu com o fechamento do mês
+também passou ao ser repetida na nova competência, sem relaxar o orçamento.
+
+Próximo passo, validar administração comercial e limites por empresa com
+`python -m pytest -q tests/test_tribel_*.py`. Acompanhar também
+`gh run view 53076954704`. Nenhum segmento foi homologado por cliente.
