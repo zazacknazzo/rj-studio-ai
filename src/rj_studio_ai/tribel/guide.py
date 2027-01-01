@@ -135,6 +135,73 @@ class Turn(Form):
     message: text(1800)
 
 
+class Member(Person):
+    original: Name | None = None
+
+
+class Roster(Form):
+    revision: Annotated[int, Field(ge=1)]
+    team: list[Member] = Field(min_length=1, max_length=15)
+
+
+class Schedule(Form):
+    revision: Annotated[int, Field(ge=1)]
+    hours: Hours
+
+
+def setup_answer(draft, form):
+    facts = Facts.model_validate(draft["facts"])
+    before = facts.checks()
+    if not before[0]:
+        stale()
+    if isinstance(form, Roster):
+        previous = {p.name for p in facts.team}
+        links = {}
+        for member in form.team:
+            if member.original:
+                if member.original not in previous or member.original in links:
+                    stale()
+                links[member.original] = member.name
+        facts.team = [Person(name=p.name, job=p.job) for p in form.team]
+        if not facts.checks()[1]:
+            invalid("Use um nome diferente para cada pessoa.")
+        for offer in facts.services:
+            offer.people = [links[n] for n in offer.people if n in links]
+        summary = " · ".join(p.name for p in facts.team)
+    else:
+        if not before[1]:
+            stale()
+        facts.hours = form.hours
+        h = form.hours
+        if not facts.checks()[2]:
+            invalid("Confira os dias, a abertura, o fechamento e o intervalo.")
+        days = " · ".join(
+            ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][i - 1] for i in sorted(h.days)
+        )
+
+        def clock(t):
+            return f"{t // 60:02d}:{t % 60:02d}"
+
+        summary = f"{days} · {clock(h.start)} às {clock(h.end)}"
+        if h.pause:
+            summary += f" · Pausa das {clock(h.pause[0])} às {clock(h.pause[1])}"
+    if not facts.checks()[2]:
+        return summary, Answer(facts=facts, reply=HOURS_QUESTION)
+    if not facts.services:
+        return summary, Answer(facts=facts, reply=SERVICES_QUESTION)
+    return summary, sheet_answer(
+        dict(facts=facts.model_dump()), Sheet(revision=form.revision, services=facts.services)
+    )
+
+
+HOURS_QUESTION = (
+    "Em quais dias e horários o salão abre? Se vocês fazem uma pausa, pode incluir também."
+)
+SERVICES_QUESTION = (
+    "Quais serviços vocês oferecem? Deixei algumas ideias aqui. Preencha só as que fizerem sentido."
+)
+
+
 class Sheet(Form):
     revision: Annotated[int, Field(ge=1)]
     services: list[Offer] = Field(max_length=studio.MAX_SERVICES)
@@ -458,16 +525,14 @@ oriente a tocar em Serviços nos primeiros passos. Se completo, continue com o p
         previous = draft["history"][-1]["text"] if draft["history"] else ""
         facts = ordered or reconcile(proposal, draft["facts"], message, previous)
         answer = guide_reply(facts, prior, proposal.reply, message)
-        if (
-            not all(prior.checks()[:3])
-            and all(facts.checks()[:3])
-            and not facts.services
-            and "?" not in message
-        ):
-            answer.reply = (
-                "Quais serviços vocês oferecem? "
-                "Deixei algumas ideias aqui. Preencha só as que fizerem sentido."
-            )
+        flags = facts.checks()
+        if flags[0] and "?" not in message:
+            if not flags[1] and not facts.team:
+                answer.reply = "Quem atende no salão? Inclua seu nome se você também atende."
+            elif flags[1] and not flags[2] and not facts.hours and not prior.team:
+                answer.reply = HOURS_QUESTION
+            elif not all(prior.checks()[:3]) and all(flags[:3]) and not facts.services:
+                answer.reply = SERVICES_QUESTION
         return answer
     except (ValidationError, ValueError, TypeError):
         raise HTTPException(502, "Não consegui organizar a resposta. Tente novamente.") from None
@@ -624,6 +689,15 @@ def install(app, directory, token, guide):
             stale()
         answer = ask(guide.model, draft, form.message)
         return record(req, actor, draft, answer, form.message)
+
+    @app.post("/api/guide/setup")
+    def setup(req: Request, form: Roster | Schedule):
+        actor = identify(req)
+        draft = guide.read(actor)
+        if draft["revision"] != form.revision or draft.get("company"):
+            stale()
+        summary, answer = setup_answer(draft, form)
+        return record(req, actor, draft, answer, summary)
 
     @app.post("/api/guide/services")
     def services(req: Request, form: Sheet):

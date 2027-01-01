@@ -367,3 +367,65 @@ def test_services_inside_chat(tmp_path):
             el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true}))
         }""")
         b.expect(p.get_by_label("Preço 3")).to_have_value("75,50")
+
+
+def test_setup_edits_keep_links_and_validate_pause():
+    facts = dict(
+        salon="Mar",
+        city="Natal",
+        team=[dict(name="Bia", job="Cabelo")],
+        services=[dict(name="Corte", cents=5000, minutes=40, people=["Bia"])],
+        hours=dict(days=[2], start=540, end=1080),
+    )
+    _, answer = guide.setup_answer(
+        dict(facts=facts),
+        guide.Roster(revision=1, team=[dict(original="Bia", name="Beatriz", job="Cabelo")]),
+    )
+    assert answer.facts.services[0].people == ["Beatriz"]
+    assert answer.action == "profile"
+    with pytest.raises(guide.HTTPException) as ex:
+        guide.setup_answer(
+            dict(facts=facts),
+            guide.Schedule(revision=1, hours=dict(days=[2], start=540, end=1080, pause=[500, 600])),
+        )
+    assert ex.value.status_code == 422
+
+
+@browser_only
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1320), ("webkit", 390)])
+def test_team_hours_inside_chat(tmp_path, engine, width):
+    folder = tmp_path / "setup"
+    folder.mkdir(mode=0o700)
+    data = dict(reply="Vamos começar?", facts=dict(salon="Sol", city="Natal"))
+    service = guide.Guide(folder, lambda a, b: json.dumps(data))
+    with (
+        platform(tmp_path, samples=False) as store,
+        browser(store, engine, width, height=820, onboarding=service) as b,
+    ):
+        p = b.page
+        p.goto(b.origin)
+        b.enter("primeiro@sol.test")
+        p.locator("[data-act=begin]").click()
+        p.locator("#say").fill("Salão Sol em Natal")
+        p.locator("#say").press("Enter")
+        p.locator("[data-name]").first.fill("Bia")
+        p.locator("[data-job]").first.fill("Cabelo")
+        p.locator(".addLine").click()
+        p.locator("[data-name]").last.fill("Lara")
+        p.locator("[data-job]").last.fill("Unhas")
+        p.locator(".keepLines").click()
+        p.locator(".weekPick button").nth(1).click()
+        p.locator(".weekPick button").nth(2).click()
+        p.locator(".addLine").click()
+        p.get_by_label("Fechamento").fill("1730")
+        with p.expect_response("**/guide/setup") as saved:
+            p.locator(".keepLines").click()
+        result = saved.value.json()
+        assert result["facts"]["hours"] == dict(days=[2, 3], start=540, end=1050, pause=[720, 780])
+        assert result["checks"][:3] == [True] * 3
+        p.reload()
+        b.expect(p.locator(".lineItems .lineGrid")).to_have_count(3)
+        if width < 850:
+            p.locator("[data-act=progress]").click()
+        p.locator('[data-act="edit:1"]:visible').first.click()
+        b.expect(p.locator("[data-name]").last).to_have_value("Lara")

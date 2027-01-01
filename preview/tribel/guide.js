@@ -1,3 +1,4 @@
+import { setupLines } from "./setup-lines.js";
 import { serviceLines } from "./service-sheet.js";
 import { main, request, logout, refresh, explain, mark, uid } from "./ui.js";
 export async function guide(company, live) {
@@ -102,16 +103,24 @@ export async function guide(company, live) {
       ["Vamos <em>começar?</em>", "Pode falar do seu jeito. Eu vou anotando aqui."],
     ];
     function show(n) {
-      if (!lines.isConnected) return;
+      if (!lines.isConnected || stage.closest(".leaving")) return;
       stage.dataset.scene = n;
-      lines.innerHTML = `<div class="caption"><h1>${scenes[n][0]}</h1><div class="sub">${scenes[n][1]}</div></div>`;
+      const previous = lines.firstElementChild;
+      if (previous) {
+        previous.setAttribute("aria-hidden", "true");
+        previous.classList.add("exit");
+        setTimeout(() => previous.remove(), 540);
+      }
+      lines.insertAdjacentHTML(
+        "beforeend",
+        `<div class="caption"><h1>${scenes[n][0]}</h1><div class="sub">${scenes[n][1]}</div></div>`,
+      );
       if (n === 3) {
         go.innerHTML = btn("begin", "Conversar com a Lívia " + icon("next"), "primary");
         $(".welcomeFlow [data-act=skip]").hidden = true;
         return;
       }
-      const dwell = [2350, 2850, 2250][n];
-      setTimeout(() => lines.firstElementChild?.classList.add("exit"), dwell - 310);
+      const dwell = [2600, 3050, 2600][n];
       setTimeout(() => show(n + 1), dwell);
     }
     if (reduced())
@@ -208,37 +217,49 @@ export async function guide(company, live) {
   }
 
   function begin() {
+    const intro = $(".welcomeFlow");
+    if (!intro || intro.inert) return;
     const r = $(".breath .orb").getBoundingClientRect();
-
+    if (reduced()) return render();
+    intro.inert = true;
+    intro.classList.add("leaving");
+    root.append(intro);
     render();
-    if (reduced()) return;
-    writeReply(true);
-    const dest = $(".guide .signature");
-    if (!dest) return;
-    const to = dest.getBoundingClientRect();
+    const duration = 920,
+      easing = "cubic-bezier(.4,0,.14,1)";
+    const dest = $(".guide .signature"),
+      to = dest.getBoundingClientRect();
+    const dx = r.left + r.width / 2 - to.left - to.width / 2,
+      dy = r.top + r.height / 2 - to.top - to.height / 2;
+    const fade = intro.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: 590,
+      easing: "ease-in-out",
+      fill: "forwards",
+    });
+    fade.onfinish = () => intro.remove();
     dest.animate(
       [
+        { opacity: 0, transform: `translate(${dx}px,${dy}px) scale(${r.width / to.width})` },
+        { opacity: 1, offset: 0.62 },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration, easing },
+    );
+    for (const el of root.querySelectorAll(".board,.ask,.composer,.dock small,.speaker strong")) {
+      el.animate(
+        [
+          { opacity: 0, transform: "translateY(9px)" },
+          { opacity: 1, transform: "none" },
+        ],
         {
-          transform: `translate(${r.left + r.width / 2 - to.left - to.width / 2}px,${r.top + r.height / 2 - to.top - to.height / 2}px) scale(${r.width / to.width})`,
+          duration: 620,
+          delay: el.matches(".board") ? 240 : 390,
+          easing: "cubic-bezier(.16,.7,.2,1)",
+          fill: "backwards",
         },
-        { transform: "none" },
-      ],
-      { duration: 780, easing: "cubic-bezier(.2,.8,.2,1)" },
-    );
-    $(".board").animate(
-      [
-        { opacity: 0, transform: "translateX(-24px)" },
-        { opacity: 1, transform: "none" },
-      ],
-      { duration: 580, delay: 230, fill: "backwards" },
-    );
-    $(".dock").animate(
-      [
-        { opacity: 0, transform: "translateY(24px)" },
-        { opacity: 1, transform: "none" },
-      ],
-      { duration: 540, delay: 350, fill: "backwards" },
-    );
+      );
+    }
+    writeReply(true);
   }
   function chat() {
     const i = current(),
@@ -309,7 +330,8 @@ export async function guide(company, live) {
     }
   }
   function options(i) {
-    if (s.log.at(-1)?.text && (i === 3 || editing)) return '<div class="linesForm"></div>';
+    if (s.log.at(-1)?.text && ([1, 2, 3].includes(i) || editing))
+      return '<div class="linesForm"></div>';
     if (i === 5) return btn("review", "Conferir e criar meu salão " + icon("next"), "primary");
     if (i === 4 && draft.action === "profile") return btn("agree", "Sim, pode ser assim");
     if (s.log.length) return "";
@@ -388,8 +410,10 @@ export async function guide(company, live) {
       modal.querySelectorAll("section")[index]?.scrollIntoView({ block: "nearest" });
   }
   function attachSheet() {
+    const step = editing || current();
+    const build = step === 3 ? serviceLines : setupLines;
     sheet = $(".linesForm")
-      ? serviceLines($(".linesForm"), draft, esc, icon, () => saveLines(false))
+      ? build($(".linesForm"), draft, esc, icon, () => saveLines(false), step)
       : null;
   }
   async function saveLines(quiet) {
@@ -516,22 +540,33 @@ export async function guide(company, live) {
     const b = event.target.closest("[data-act]");
     if (!b) return;
     const [k, n] = b.dataset.act.split(":");
+    if (busy && k !== "close") return;
     if (k === "exit") {
       if (sheet?.changed() && !(await saveLines(true))) return;
       return logout();
     }
     if (k === "close") return modal.close();
-    if (busy) return;
     if (k === "review" && sheet?.changed()) {
       if (!(await saveLines(true))) return;
       return review();
     }
-    if (["edit", "correct"].includes(k) && n === "3" && s.v.slice(0, 3).every(Boolean)) {
+    if (
+      ["edit", "correct"].includes(k) &&
+      ["1", "2", "3"].includes(n) &&
+      s.v.slice(0, +n).every(Boolean)
+    ) {
       finishWriting();
       modal.close();
-      if (!$(".linesForm")) {
-        editing = true;
-        $(".answers").innerHTML = options(3);
+      if (!$(".linesForm") || (editing || current()) !== +n) {
+        if (sheet?.changed() && !(await saveLines(true))) return;
+        editing = +n;
+        $("#prompt").textContent = [
+          "",
+          "Quem faz parte da equipe?",
+          "Quais são os horários do salão?",
+          "Quais serviços vocês oferecem?",
+        ][editing];
+        $(".answers").innerHTML = options(editing);
         attachSheet();
       }
       $(".linesForm input")?.focus();
@@ -569,10 +604,7 @@ export async function guide(company, live) {
       progress: () => pop("Primeiros passos", steps() + btn("exit", "Sair", "quiet")),
       agree: () => talk("Sim, pode ser assim."),
       help: () => talk("Por onde começo?"),
-      example: () =>
-        talk(
-          "Oi! Tenho o Studio Aurora em Recife. A Ana faz cabelo e a Júlia faz unhas. Abrimos de terça a sábado, das 9h às 18h.",
-        ),
+      example: () => talk("Oi! Tenho o Studio Aurora em Recife."),
     };
     if (Object.hasOwn(actions, k)) actions[k]();
   });

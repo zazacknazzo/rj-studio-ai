@@ -2185,3 +2185,25 @@ Percursos sintéticos móveis no WebKit e desktop no Chromium chegaram ao painel
 Ruff, sintaxe JS e diff verificados. Próximo passo é revisão humana.
 Em cluster descartável com caixa sintética, repetir com
 `LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py tests/test_tribel_surface.py::test_closed_asset_list_cache_and_google_frame`.
+
+## CP62 · Equipe e horários dentro da conversa
+
+Base a46c8c6, homologação local. Campos de nome e especialidade, seleção dos
+dias, expediente comum e intervalo opcional aparecem na mensagem da Lívia.
+O exemplo começa com salão e cidade para passar por todas as etapas. As etapas
+já informadas podem ser revisitadas pelo checklist. Salvar o formulário usa a
+revisão do rascunho e dispensa chamada ao modelo. Alterar um nome pelo formulário
+preserva os vínculos daquela pessoa. Remover uma pessoa exige rever serviços
+que ficaram sem responsável. Sugestões editáveis de 09h a 18h e pausa de 12h
+a 13h quando solicitada. Nenhum dia pré-selecionado em novo expediente.
+Não contempla escalas individuais. Mantidas as pendências do CP58.
+
+A introdução sobrepõe entrada e saída das frases e dissolve a abertura junto
+à assinatura da assistente. Mantidas a opção de pular e a redução de movimento.
+Em Chromium a hora nativa usava AM/PM, corrigida para relógio de 24 horas.
+Quinze testes passaram, incluindo WebKit móvel e Chromium, edição, vínculos,
+intervalo e recarga. Percursos sintéticos com animação até o painel usaram
+modelo simulado. Ruff, JS e diff limpos. Ativos verificados no servidor de
+homologação. Próximo passo é avaliação humana da apresentação e dos formulários.
+Repetição local com dados sintéticos e cluster descartável
+`LIVIA_PG_TEST=1 LIVIA_BROWSER54=1 python -m pytest -ra tests/test_tribel_guide.py tests/test_tribel_surface.py::test_closed_asset_list_cache_and_google_frame`.
