@@ -201,7 +201,10 @@ TRIBEL_LAB_COUNT=100 TRIBEL_LAB_WORKERS=8 TRIBEL_LAB_MODEL_MS=1500 \
 
 - Cada grupo de dez inclui oito confirmações, uma ocupação concorrente pela
   recepção com perfil restrito à Agenda e uma interrupção solicitada pela
-  pessoa. O mesmo telefone, identificadores de mensagem, chave de gravação
+  pessoa. Alternar a disputa entre uma vaga tomada antes do aceite e
+  uma gravação da recepção durante a revisão da confirmação. No segundo
+  caso, esperar o recibo da Agenda antes de devolver a avaliação ao
+  executor. O mesmo telefone, identificadores de mensagem, chave de gravação
   da recepção e horário são reutilizados entre empresas. Variar o preço.
 - O primeiro turno é um pedido. Conferir que nenhuma empresa tem ficha ou
   visita criada antes de a pessoa aceitar. Registrar a leitura da proposta.
@@ -209,8 +212,16 @@ TRIBEL_LAB_COUNT=100 TRIBEL_LAB_WORKERS=8 TRIBEL_LAB_MODEL_MS=1500 \
   Repetir os dois eventos em todas as empresas e a gravação da recepção.
 - Exigir uma visita por confirmação válida, somente a visita da recepção
   nos horários disputados e nenhuma para quem pediu interrupção. Conferir
-  fila, saldos, textos por empresa, recibos, relatórios e revisão humana.
+  data, serviço, profissional, início, fim, preço, quantidade de itens,
+  origem, vínculo com a ficha e conversa, fila, saldos, textos por empresa,
+  recibos, relatórios e revisão humana.
   Uma falha em qualquer um desses pontos reprova o ensaio.
+- Interromper uma leitura de supervisão após a primeira coleta. As
+  estatísticas antigas continuam disponíveis. Exigir o sinal de cobertura
+  incompleta e a ocorrência da empresa, e recusar o relatório como prova
+  atual. Na coleta seguinte exigir todas as empresas, resolução dessas
+  ocorrências e igualdade dos indicadores de atendimento de cada conta
+  com o respectivo banco.
 - Conservar a linha `BOOKING` junto do resultado do teste. O tempo de resposta
   vai da entrada local até o aceite do provedor simulado. Registrar também
   o atraso de admissão e a espera na fila. Contar separadamente conflitos e

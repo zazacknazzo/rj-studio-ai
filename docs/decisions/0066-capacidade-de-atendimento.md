@@ -392,7 +392,8 @@ com 100 propostas aceitas pelo provedor fictício em 105,89 s e o segundo
 lote em 102,65 s. O P95 do atraso na admissão foi de 10,1 e 88,1 ms na
 segunda rodada. Nenhuma delas simula conectividade móvel ou a VPS.
 
-Em cada rodada houve 200 eventos repetidos, 460 chamadas de modelo
+Nessas primeiras rodadas as dez vagas em disputa já estavam tomadas no
+momento da confirmação. Houve 200 eventos repetidos, 460 chamadas de modelo
 simuladas, 80 visitas confirmadas pela assistente e dez pela recepção.
 Os dez conflitos de horário ficaram para revisão. As dez recusas ficaram
 bloqueadas. A recepção não obteve acesso a conversas nem ao CRM. O cliente
@@ -400,3 +401,33 @@ e o identificador do evento coincidiram entre empresas, com resposta e
 preço verificados por conta. As 180 respostas automáticas tinham recibos
 locais e saldos compatíveis com a autoridade. As 20 decisões sem resposta
 automática permanecem visíveis nos totais do ensaio.
+
+### Confirmações em disputa
+
+Repetição com chegada a cada 500 ms, 1,5 s por chamada simulada e a
+mesma distribuição de desfechos. Em cinco das dez disputas a recepção
+ocupou a vaga durante a revisão final da confirmação, nas outras cinco
+a vaga já estava ocupada. A barreira no adaptador só libera o parecer
+após receber o comprovante da gravação independente na Agenda. Verificar
+que a proposta desatualizada não altere o cadastro ou resulte em envio.
+
+| Execuções simultâneas | Turno | Pico em 1 s | P95 de fila | P95 do aceite | Abaixo de 8 s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 8 | Proposta | 3 | 10,03 s | 14,72 s | 16 de 100 |
+| 8 | Confirmação | 3 | 2,36 s | 5,52 s | 80 de 80 |
+| 10 | Proposta | 3 | 2,40 s | 7,08 s | 100 de 100 |
+| 10 | Confirmação | 3 | 2,36 s | 5,53 s | 80 de 80 |
+
+Foram 470 chamadas fictícias em cada repetição. Consumo, origem,
+profissional, pessoa, vínculo com a conversa, itens, horário e valores
+das visitas foram conferidos por empresa. Uma falha provocada de leitura
+do supervisor deixou o último conjunto de estatísticas disponível. A
+cobertura incompleta foi sinalizada e a leitura seguinte conciliou as
+100 contas. O painel com dados antigos não basta para aceitar o teste.
+
+Comparar o percentil discreto de ordem `ceil(0,95 × n)` com o limiar
+estrito, sem arredondamento. A tabela exibe apenas duas casas decimais.
+Oito execuções não sustentaram o ritmo das propostas nesse perfil. Dez
+são uma hipótese para um ensaio na infraestrutura de destino. Antes de
+escolher o limite conferir as conexões, os recursos da máquina, a
+concentração por número e a duração e cotas dos provedores reais.

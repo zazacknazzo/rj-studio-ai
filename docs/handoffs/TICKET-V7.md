@@ -1770,3 +1770,21 @@ reservas ainda precisa verificar os campos de cada lançamento, o observador,
 a tomada da vaga durante a confirmação e o limiar exato nos testes de carga.
 Próximo comando em banco e Worker descartáveis `TRIBEL_LAB_COUNT=20
 LIVIA_CAPACITY_TEST=1 python -m pytest -q -s checks/livia/booking_v7.py`.
+
+## CP44b · Disputa durante a confirmação e prova do observador
+
+A verificação ampliada confronta cada visita com a respectiva proposta
+ou com o recibo da recepção e os indicadores do controle com cada banco.
+O teste induz indisponibilidade durante uma varredura. Exige aviso,
+cobertura incompleta, recuperação e nova leitura de todas as contas.
+Os limiares em segundos usam a amostra original, antes da formatação.
+
+Passaram duas provas com 20 empresas, cinco verificações focadas e duas
+rodadas com 100 empresas, 200 repetições e 470 chamadas simuladas por
+rodada. A recepção tomou cinco vagas antes da confirmação e cinco durante
+o parecer. Nenhuma disputa gerou segunda visita ou resposta automática.
+Com intervalo de 500 ms, o P95 de proposta variou de 14,72 s com oito
+execuções a 7,08 s com dez. Não aplicar a configuração na VPS. Ver ADR
+0066. Seguem as provas de distribuição e de concentração e o ciclo
+completo da visita com `python -m pytest -q tests/test_tribel_visit_cycle.py`
+no laboratório descartável com o Worker local.

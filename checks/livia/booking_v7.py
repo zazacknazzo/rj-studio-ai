@@ -6,8 +6,10 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from datetime import date
 
 import httpx
+import pytest
 from capacity_v7 import distribution, register
 from capacity_v7 import pytestmark as pytestmark
 from fastapi.testclient import TestClient
@@ -40,18 +42,33 @@ def answer(i, proposal):
     )
 
 
-def model(seats, delay):
+def competing(i):
+    # Alternate a reservation already made with one made mid-confirmation.
+    return i % 20 == 9
+
+
+def reserve(line, key, form, reception):
+    user = reception[key]
+    result = line.web.request("agenda", user, form)["result"]
+    assert line.web.request("agenda", user, form)["result"] == result
+    return result["id"]
+
+
+def model(seats, delay, conflict):
     # Only the two HTTP adapters are synthetic. Check the business facts in the
     # actual prompts, including the writer and the independent reader.
-    days = {f"Loja {i}": (i, form["day"]) for i, form in seats.values()}
+    days = {f"Loja {i}": (key, i, form) for key, (i, form) in seats.items()}
 
     def predict(req):
         data = json.loads(req.content)
         p = json.loads(data["input"])
         context = p.get("context", p)
-        i, day = days[context["company"]]
+        key, i, form = days[context["company"]]
+        day = form["day"]
         first = context["messages"] == [question(i)]
-        assert first or (context["messages"] == ["Sim"] and outcome(i) == "accepted")
+        assert first or (
+            context["messages"] == ["Sim"] and (outcome(i) == "accepted" or competing(i))
+        )
         stage = data["text"]["format"]["name"]
         stub = Model()
         if stage == "plan7":
@@ -64,12 +81,18 @@ def model(seats, delay):
             proof = p["tool"]
             assert proof["proposal"] is first
             assert proof["effect"] == (None if first else "book")
-            assert price(i) in proof["facts"] and "09:00" in proof["facts"]
+            facts = proof["facts"]
+            assert price(i) in facts and "09:00" in facts and "Avaliação com Lia" in facts
+            assert date.fromisoformat(day).strftime("%d/%m/%Y") in facts
             words = answer(i, first)
             if stage == "write7":
                 stub.write(words)
             else:
                 assert stage == "review7" and p["proposed"] == words
+                if not first and competing(i):
+                    # The confirmation text is ready. Do not return the
+                    # review until a separate reception request has committed.
+                    conflict(key, form)
                 stub.review()
         if delay:
             time.sleep(delay / 1000)
@@ -106,11 +129,8 @@ def messages(line, key, i, form, first, reception):
                         WHERE actor='assistant' AND state='accepted'""").fetchall()
         assert receipt
         line.emit(key, kind="message.updated", identity=receipt, changes={"status": "read"})
-        if outcome(i) == "review":
-            # The receptionist wins the slot, then repeats the same command.
-            user = reception[key]
-            result = line.web.request("agenda", user, form)["result"]
-            assert line.web.request("agenda", user, form)["result"] == result
+        if outcome(i) == "review" and not competing(i):
+            reserve(line, key, form, reception)
         body = "Não quero mais\nreceber mensagens.\nObrigada." if outcome(i) == "stopped" else "Sim"
     # Same participant, IDs, receipt keys and hour across independent databases.
     phase = "request" if first else "reply"
@@ -169,7 +189,8 @@ def traffic(engine, line, seats, workers, interval, reception, *, first):
     )
 
 
-def verify(line, key, i, row, service):
+def verify(line, key, seat, row, service, observed):
+    i, form = seat
     result = outcome(i)
     success = result == "accepted"
     stopped = result == "stopped"
@@ -177,15 +198,32 @@ def verify(line, key, i, row, service):
     assert len(visits["visits"]) == len(visits["customers"]) == int(not stopped)
     if not stopped:
         visit = visits["visits"][0]
-        assert visit["items"][0]["cents"] == 12000 + i
-        assert visit["items"][0]["start"] == 540
         customer = visits["customers"][0]
+        assert visit["day"] == form["day"] and visit["customer"] == customer["id"]
+        assert visit["origin"] == ("WhatsApp" if success else "Recepção")
+        (item,) = visit["items"]
+        (requested,) = form["items"]
+        assert item["staff"] == requested["staff"] and item["service"] == requested["service"]
+        assert item["cents"] == 12000 + i
+        assert item["start"] == requested["start"] == visit["start"] == 540
+        assert item["end"] == visit["end"] == 600 and not visit["fit"]
         if success:
             assert customer["phone"] == "+15550003001" and customer["name"] == "Lua Monte"
             assert visit["status"] == "confirmed"
         else:
-            assert customer["name"] == "Pessoa de exemplo"
+            assert customer["name"] == form["customer"]["name"] and visit["status"] == "booked"
+            assert not customer["conversation"]
+            assert customer["phone"] == form["customer"]["phone"]
     with line.store.company(key) as db:
+        ((thread, peer),) = db.execute("SELECT id,peer FROM whatsapp_threads").fetchall()
+        assert peer == "+15550003001"
+        effects = db.execute("""SELECT thread,effect->>'kind',effect->>'id'
+            FROM whatsapp_jobs WHERE effect IS NOT NULL""").fetchall()
+        if success:
+            assert customer["conversation"] == thread
+            assert effects == [(thread, "book", visit["id"])]
+        else:
+            assert not effects
         assert db.execute("SELECT mode,pending FROM whatsapp_threads").fetchall() == [
             ("auto" if success else "stopped" if stopped else "human", None)
         ]
@@ -199,9 +237,10 @@ def verify(line, key, i, row, service):
             UNION ALL SELECT 1 FROM whatsapp_attempts
             WHERE settled_at IS NULL LIMIT 1""").fetchone()
         assert db.execute("SELECT count(*) FROM whatsapp_attempts").fetchone() == (
-            7 if success else 4,
+            7 if success else 6 if competing(i) else 4,
         )
         report = metrics.service(db)
+        assert observed == report
         assert report["incoming"] == 2 and report["read"] == 1
         assert {k: v["sample"] for k, v in report["by_class"].items()} == (
             {"request": 1, "decision": 1} if success else {"request": 1}
@@ -217,13 +256,48 @@ def verify(line, key, i, row, service):
             WHERE j.state='sent' AND j.source='assistant' ORDER BY e.id""").fetchall()
         assert len(values) == 1 + int(success)
     witness = service.runtime.command(key, "status")
-    calls = 5 if success else 3
+    calls = 5 if (success or competing(i)) else 3
     assert witness["active"] and witness["pending"] is None
     assert (
         witness["committed"] == row["settled_microbrl"] == row["committed_microbrl"] == 180 * calls
     )
     assert row["calls"] == row["successes"] == row["reservations"] == calls and not row["waiting"]
     return [(float(total), float(wait)) for total, wait in values]
+
+
+def coverage(summary, seats):
+    stats = summary["statistics"]
+    snapshot = {v["tenant"]: v["service"] for v in stats}
+    assert len(snapshot) == len(stats) and set(snapshot) == set(seats)
+    (observer,) = [item["metrics"] for item in summary["health"] if item["component"] == "observer"]
+    assert observer["expected"] == observer["checked"] == len(seats)
+    assert not any(
+        row["code"] in {"observer.incomplete", "database.unavailable"} and not row["resolved_at"]
+        for row in summary["incidents"]
+    )
+    return snapshot
+
+
+def missing_reading(line, seats, admin, patch):
+    store = line.store
+    company = store.company
+    target = next(iter(seats))
+
+    def disconnected(key, *, write=False):
+        if key == target and not write:
+            raise OSError("Synthetic reading failure")
+        return company(key, write=write)
+
+    with patch.context() as changed:
+        changed.setattr(store, "company", disconnected)
+        assert not observe.monitor(store)
+    partial = line.web.request("tribel", admin)
+    # Last good readings are retained. Counts alone cannot establish freshness.
+    assert len(partial["statistics"]) == len(seats)
+    errors = {v["code"] for v in partial["incidents"] if not v["resolved_at"]}
+    assert {"database.unavailable", "observer.incomplete"} <= errors
+    with pytest.raises(AssertionError):
+        coverage(partial, seats)
 
 
 def totals(numbers):
@@ -235,7 +309,7 @@ def totals(numbers):
     )
 
 
-def test_competing_and_duplicate_confirmations(tmp_path):
+def test_competing_and_duplicate_confirmations(tmp_path, monkeypatch):
     assert cluster.LOCAL["host"] == "127.0.0.1"
     count = int(os.getenv("TRIBEL_LAB_COUNT", "100"))
     workers = int(os.getenv("TRIBEL_LAB_WORKERS", "8"))
@@ -268,7 +342,21 @@ def test_competing_and_duplicate_confirmations(tmp_path):
             print("activated", count, flush=True)
             for pool in store, hooks, worker:
                 stack.enter_context(pool.reuse())
-            engine = dispatch.Dispatcher(run, fixture=model(seats, delay))
+            competing_visits = {}
+            desk = stack.enter_context(ThreadPoolExecutor(5))
+
+            def conflict(key, form):
+                with line.store.company(key) as db:
+                    assert db.execute("""SELECT count(*) FROM whatsapp_jobs j
+                        JOIN whatsapp_attempts a ON a.job=j.id
+                        WHERE j.state='working' AND a.phase='review'
+                        AND a.settled_at IS NULL""").fetchone() == (1,)
+                assert key not in competing_visits
+                competing_visits[key] = desk.submit(reserve, line, key, form, reception).result(
+                    timeout=10
+                )
+
+            engine = dispatch.Dispatcher(run, fixture=model(seats, delay, conflict))
             for first, label in ((True, "offer"), (False, "confirmation")):
                 mark = len(line.sent)
                 result[label] = traffic(
@@ -290,18 +378,30 @@ def test_competing_and_duplicate_confirmations(tmp_path):
                 print(label, result[label], flush=True)
             run.beat()
             assert not observe.monitor(store)  # No off-site recovery in this lab.
+            coverage(line.web.request("tribel", admin), seats)
+            missing_reading(line, seats, admin, monkeypatch)
+            run.beat()
+            assert not observe.monitor(store)
             summary = line.web.request("tribel", admin)
             assert not any(
                 p in str(summary) for p in ("Lua Monte", "Pessoa de exemplo", "+15550003001")
             )
             usage = {r["tenant"]: r for r in summary["usage"]}
             assert len(summary["usage"]) == len(usage) == count
-            durations = [verify(line, k, i, usage[k], service) for k, (i, _) in seats.items()]
+            assert set(competing_visits) == {k for k, (i, _) in seats.items() if competing(i)}
+            snapshots = coverage(summary, seats)
+            durations = [
+                verify(line, k, seat, usage[k], service, snapshots[k]) for k, seat in seats.items()
+            ]
+            for k, ref in competing_visits.items():
+                assert line.web.request("agenda", line.users[k])["visits"][0]["id"] == ref
             result["offer"].update(totals([v[0] for v in durations]))
             result["confirmation"].update(totals([v[1] for v in durations if len(v) == 2]))
             result["totals"] = dict(
                 contacts=count,
                 duplicate_events=2 * count,
+                during_confirmation=len(competing_visits),
+                already_taken=len(reception) - len(competing_visits),
                 accepted=len(line.sent),
                 calls=sum(r["calls"] for r in usage.values()),
                 **Counter(outcome(i) + "_contacts" for i, _ in seats.values()),

@@ -66,6 +66,22 @@ def distribution(samples):
     )
 
 
+def meets_p95(samples, goal_ms):
+    # Match percentile_disc with an unrounded strict target in milliseconds.
+    assert samples and goal_ms > 0
+    return sorted(samples)[(95 * len(samples) + 99) // 100 - 1] < goal_ms / 1000
+
+
+def test_p95_uses_unrounded_durations():
+    sample = [7.999999] * 23 + [8.0]
+    assert distribution(sample)["p95"] == 8000
+    assert meets_p95(sample, 8000)
+    sample[0] = 8
+    assert not meets_p95(sample, 8000)
+    assert meets_p95([0.999999], 1000)
+    assert not meets_p95([1], 1000)
+
+
 def answer(company):
     return f"Olá! Você está falando com a {company}. Posso ajudar?"
 
@@ -251,7 +267,10 @@ def work(line, seats, run, workers, *, windows=None):
     peak = max(sum(a <= t < a + 1 for a in posted.values()) for t in posted.values())
     actual = max(first_hook.values()) - min(posted.values())
     peak_active = max(sum(posted[k] <= t < sent[k] for k in seats) for t in posted.values())
+    goal = int(os.getenv("TRIBEL_LAB_SLO_MS", "0"))
     return dict(
+        goal_ms=goal,
+        goal_met=meets_p95(sample["accepted"], goal) if goal else None,
         workers=workers,
         clients=8,
         max_arrivals_per_second=peak,
@@ -574,5 +593,5 @@ def test_hundred_isolated(tmp_path):
         if os.getenv("LIVIA_RESTORE_TEST") == "1":
             result["custody"] = custody(tmp_path.resolve(), store)
         print("CAPACITY", json.dumps(result, sort_keys=True), flush=True)
-        if goal := int(os.getenv("TRIBEL_LAB_SLO_MS", "0")):
-            assert result["milliseconds"]["accepted"]["p95"] < goal
+        if result["goal_ms"]:
+            assert result["goal_met"]

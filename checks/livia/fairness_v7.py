@@ -9,7 +9,7 @@ from threading import Event
 
 import httpx
 import pytest
-from capacity_v7 import answer, distribution, incoming, predict, register
+from capacity_v7 import answer, distribution, incoming, meets_p95, predict, register
 from fastapi.testclient import TestClient
 from tribel_lab import Line, authority, offer, permit, platform, switch
 
@@ -164,6 +164,7 @@ def challenge(line, seats, run, service):
             values = [float(row[0]) for row in rows]
             if key == hot:
                 result["hot"] = distribution(values)
+                result["hot"]["within_goal"] = meets_p95(values, 8000)
             else:
                 normal.extend(values)
     result["normal"] = distribution(normal)
@@ -174,7 +175,7 @@ def challenge(line, seats, run, service):
             "AND resolved_at IS NULL",
             (hot,),
         ).fetchone()
-        assert bool(warning) == (result["hot"]["p95"] >= 8000)
+        assert bool(warning) == (burst >= 20 and not result["hot"]["within_goal"])
         result["warning"] = bool(warning)
         assert not db.execute(
             "SELECT 1 FROM incidents WHERE tenant=%s AND code LIKE 'queue.%%' "
