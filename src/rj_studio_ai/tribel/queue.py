@@ -128,6 +128,12 @@ def scope(run, tenant, task=None, phase="working"):
             s = Scope(db, View(replace(m, actor="assistente"), desk, member), line, grant)
             if task:
                 validate(s, task, phase)
+                if task.source == "assistant":
+                    # Its own confirmed booking can promote a provisional card.
+                    # Edits in any other transaction still invalidate this job.
+                    company.execute(
+                        "SELECT set_config('tribel.effect_thread',%s,true)", (task.thread,)
+                    )
             require(store.available())
             yield s
 

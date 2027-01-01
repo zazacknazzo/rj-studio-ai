@@ -468,3 +468,82 @@ def test_pause_between_provider_acceptance_and_commit_preserves_receipt(line, mo
         assert run.flush_revocations() == 1
         assert not lab.runtime.command(key, "status")["pending"]
         switch(line, user, "disconnect")
+
+
+@pytest.mark.parametrize("phase", ["seen", "prepared", "renamed"])
+def test_identity_correction_invalidates_confirmation_and_team_queue(line, phase):
+    from uuid import uuid4
+
+    with operating(line) as (key, user, _, lab, run):
+        model, engine = turn(line, run)
+        call = line.web.request
+        line.emit(key, "Quero tirar uma dúvida.", peer="+5511000000000")
+        row = conversation(line, user)
+        call(
+            "inbox/control",
+            user,
+            dict(thread=row["id"], revision=row["revision"], operation=uuid4().hex, resume=False),
+        )
+
+        def rename(name):
+            person = call("crm", user)["customers"][0]
+            call(
+                "crm",
+                user,
+                dict(
+                    op="profile",
+                    key=uuid4().hex,
+                    id=person["id"],
+                    version=person["version"],
+                    name=name,
+                ),
+            )
+
+        if phase == "renamed":
+            rename("Primeira Pessoa")
+        row = conversation(line, user)
+        form = dict(
+            thread=row["id"],
+            revision=row["revision"],
+            operation=uuid4().hex,
+            body="Confirmei a sua reserva.",
+        )
+        if phase != "seen":
+            call("inbox/reply", user, form)
+        before = conversation(line, user)
+        rename("Titular Corrigida")
+        if phase == "seen":
+            call("inbox/reply", user, form, 409)
+        else:
+            assert engine.process(key) == "review"
+        after = conversation(line, user)
+        assert after["revision"] > before["revision"] and after["stamp"] != before["stamp"]
+        assert after["mode"] == "human" and after["name"] == "Titular Corrigida"
+        assert not line.sent and not model.seen
+
+
+def test_team_eligibility_follows_pause_and_age(line):
+    with operating(line) as (key, user, _, lab, run):
+        from uuid import uuid4
+
+        call = line.web.request
+        line.emit(key, "Oi")
+        row = conversation(line, user)
+        call(
+            "inbox/control",
+            user,
+            dict(thread=row["id"], revision=row["revision"], operation=uuid4().hex, resume=False),
+        )
+        before = conversation(line, user)
+        assert before["canReply"] and not before["replyBlock"]
+        with line.store.company(key, write=True) as db:
+            db.execute("UPDATE whatsapp_threads SET last_inbound=now()-interval '1 day'")
+        old = conversation(line, user)
+        assert not old["canReply"] and old["replyBlock"] == "window"
+        assert (
+            call("inbox/" + row["id"] + "/pulse", user)["stamp"] == old["stamp"] != before["stamp"]
+        )
+        switch(line, user, "pause")
+        paused = conversation(line, user)
+        assert not paused["canReply"] and paused["replyBlock"] == "channel"
+        assert not line.sent

@@ -122,13 +122,13 @@ def intervene(db, identity, reason, *, stop=False, except_job=None):
            SELECT participant FROM whatsapp_threads WHERE id=%s ON CONFLICT DO NOTHING""",
             (identity,),
         )
-    db.execute(
+    mode = db.execute(
         """UPDATE whatsapp_threads SET revision=revision+1,updated_at=now(),
          mode=CASE WHEN %s OR mode='stopped' THEN 'stopped' ELSE 'human' END,
          reason=%s,pending=NULL,stopped_at=CASE WHEN %s THEN now() ELSE stopped_at END
-         WHERE id=%s""",
+         WHERE id=%s RETURNING mode""",
         (stop, reason, stop, identity),
-    )
+    ).fetchone()[0]
     db.execute(
         """UPDATE whatsapp_entries SET state='held' WHERE thread=%s
          AND state IN ('queued','working','prepared') AND job IS DISTINCT FROM %s""",
@@ -139,6 +139,13 @@ def intervene(db, identity, reason, *, stop=False, except_job=None):
          WHERE thread=%s AND state IN ('working','prepared') AND id IS DISTINCT FROM %s""",
         (reason, identity, except_job),
     )
+    if mode == "stopped":
+        db.execute(
+            """UPDATE whatsapp_reviews SET closed_at=now(),closed_by='contact.stop'
+              WHERE thread=%s AND closed_at IS NULL""",
+            (identity,),
+        )
+        return
     db.execute(
         """INSERT INTO whatsapp_reviews(id,thread,reason) VALUES(%s,%s,%s)
             ON CONFLICT(thread) WHERE closed_at IS NULL DO UPDATE SET reason=excluded.reason""",
@@ -436,7 +443,7 @@ def search(db, form):
     return dict(items=items, more=more)
 
 
-def activity(c, identity):
+def activity(c, identity, reason):
     row = c.execute(
         """SELECT t.revision,
         EXISTS(SELECT FROM whatsapp_jobs j WHERE j.thread=t.id
@@ -451,8 +458,12 @@ def activity(c, identity):
         raise HTTPException(404, "Conversa não encontrada.")
     # Refreshing the marker never downloads the transcript or writes an audit event.
     return dict(
-        stamp=sha256(str((row["revision"], row["busy"], row["recent"])).encode()).hexdigest(),
+        stamp=sha256(
+            str((row["revision"], row["busy"], row["recent"], reason)).encode()
+        ).hexdigest(),
         busy=row["busy"],
+        canReply=reason is None,
+        replyBlock=reason,
     )
 
 
@@ -469,6 +480,8 @@ def history(v, c, identity, before=None):
 
 
 def install(app, directory, token):
+    from . import team
+
     @app.get("/api/inbox")
     def listing(req: Request):
         with open_view(directory, token(req), "inbox") as v, v.db.cursor(row_factory=dict_row) as c:
@@ -487,8 +500,14 @@ def install(app, directory, token):
 
     @app.get("/api/inbox/{identity}/pulse")
     def pulse(req: Request, identity: Key):
-        with open_view(directory, token(req), "inbox") as v, v.db.cursor(row_factory=dict_row) as c:
-            return {"stamp": activity(c, identity)["stamp"]}
+        with (
+            team.access(directory, token(req), write=False) as (v, blocked, _),
+            v.db.cursor(row_factory=dict_row) as c,
+        ):
+            t = thread(v.db, identity)
+            if not t:
+                raise HTTPException(404, "Conversa não encontrada.")
+            return {"stamp": activity(c, identity, blocked(t))["stamp"]}
 
     @app.get("/api/inbox/{identity}/earlier/{before}")
     def earlier(req: Request, identity: Key, before: int = Path(ge=1, le=9223372036854775807)):
@@ -503,7 +522,7 @@ def install(app, directory, token):
     @app.get("/api/inbox/{identity}")
     def messages(req: Request, identity: Key):
         with (
-            open_view(directory, token(req), "inbox", write=True) as v,
+            team.access(directory, token(req), write=True) as (v, blocked, _),
             v.db.cursor(row_factory=dict_row) as c,
         ):
             data = thread(v.db, identity)
@@ -527,12 +546,17 @@ def install(app, directory, token):
                 revision=data["revision"],
                 name=person.get("name") or data["peer"],
                 customer=person.get("customer"),
-                **activity(c, identity),
+                **activity(c, identity, blocked(data)),
                 **history(v, c, identity),
                 conflicts=c.execute(
-                    """SELECT id,entry,evidence FROM whatsapp_conflicts
-                    WHERE thread=%s AND resolution IS NULL""",
-                    (identity,),
+                    """SELECT k.id,k.entry,k.evidence,e.happened_at,e.state,
+                        left(e.body,240) AS excerpt,
+                        CASE WHEN %s THEN e.external_id END AS provider_reference
+                    FROM whatsapp_conflicts k JOIN whatsapp_entries e
+                      ON e.id=k.entry AND e.thread=k.thread
+                    WHERE k.thread=%s AND k.resolution IS NULL
+                    ORDER BY k.first_seen,k.id""",
+                    (v.company.role == "owner", identity),
                 ).fetchall(),
             )
 

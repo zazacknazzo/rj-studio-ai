@@ -68,7 +68,7 @@ const notes = {
   "delivery.conflict": "Os recibos de entrega divergem",
   "delivery.uncertain": "Há envio sem confirmação",
   "effect.pending": "Conferir tentativas pendentes",
-  "effect.unknown": "Mudança na agenda a conferir",
+  "effect.unknown": "Operação sem confirmação",
   "queue.delayed": "Fila com atraso",
   "service.slow": "Tempo de resposta elevado",
   "tariff.review": "Revisar a validade dos preços de IA",

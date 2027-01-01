@@ -234,6 +234,8 @@ def offer(code="essencial", **options):
 
 def subscribe(web, admin, company, revision=2, action="activate", **options):
     defaults = {"plan": "essencial"} if action == "activate" else {}
+    if action in ("activate", "plan"):
+        defaults["plan_revision"] = 1
     return web.request(
         "tribel/subscription",
         admin,

@@ -37,7 +37,7 @@ function service(m) {
     </section>
     <section class="panel">
       <div class="section-title"><h2>Fila agora</h2>${link("conversas/equipe", "Ver equipe", "hand", "text-link")}</div>
-      ${rows({ "Com a equipe": m.human, "Revisões abertas": m.reviews, "Em espera": m.waiting, "Há mais de 1 minuto": m.late, "Envios incertos": m.uncertain, "Conflitos em aberto": m.conflicts, "Tentativas de IA a conferir": m.unsettled })}
+      ${rows({ "Com a equipe": m.human, "Revisões abertas": m.reviews, "Em espera": m.waiting, "Há mais de 1 minuto": m.late, "Envios incertos": m.uncertain, "Conflitos em aberto": m.conflicts, "Tentativas a conferir": m.unsettled })}
       <small>A mesma conversa pode pedir mais de uma conferência.</small>
     </section>`;
 }

@@ -176,3 +176,47 @@ def test_admin_separates_unsettled_from_accounted_usage(web):
         p.locator('main a[href^="#incidentes/"]').click()
         b.expect(p.locator("#alerts")).to_contain_text("Conferir o custo")
         b.expect(p.locator("#alerts")).not_to_contain_text("Cópia de segurança")
+
+
+def test_admin_second_page_on_first_open(web):
+    with web.store.control() as db:
+        db.execute("""INSERT INTO incidents(id,code,level) SELECT lpad(n::text,32,'0'),
+               'lab.'||n,'critical' FROM generate_series(1,47) n""")
+    with browser(web.store, web=web) as b:
+        p = enter(web, b)
+        b.navigate("incidentes")
+        b.expect(p.locator("#alerts .item")).to_have_count(40)
+        p.locator('[data-command="more"]').click()
+        b.expect(p.locator("#alerts .item")).to_have_count(47)
+
+
+def test_activation_rejects_new_price_in_other_tab(web):
+    web.signup()
+    with browser(web.store, web=web) as b:
+        p = enter(web, b)
+        b.navigate("planos")
+        make_plan(p, "Jardim", "plano-base", "80")
+        b.navigate("empresas")
+        p.locator("#businesses .firm").click()
+        p.locator('[data-command="activate"]').click()
+        b.expect(p.locator("#modal select")).to_contain_text("80,00")
+        # Same synthetic admin, two distinct views of the same approved catalogue.
+        other = p.context.new_page()
+        other.goto(b.origin)
+        other.evaluate(
+            "v=>sessionStorage.setItem('tribel.tab.v7',v)",
+            p.evaluate("sessionStorage.getItem('tribel.tab.v7')"),
+        )
+        other.goto(b.origin + "/#planos")
+        other.reload()
+        other.locator(".contract [data-offer]").first.click(timeout=4000)
+        other.locator('#modal [name="monthly"]').fill("200")
+        submit(other)
+        other.get_by_text("R$ 200,00", exact=True).wait_for(timeout=5000)
+        other.close()
+        p.locator("#modal input[type=checkbox]").check()
+        p.locator("#modal [type=submit]").click()
+        b.expect(p.locator("#modal .error")).to_contain_text("mud")
+        with web.store.control() as db:
+            assert db.execute("SELECT state FROM tenants").fetchone()["state"] == "trial"
+            assert db.execute("SELECT count(*) n FROM invoices").fetchone()["n"] == 0

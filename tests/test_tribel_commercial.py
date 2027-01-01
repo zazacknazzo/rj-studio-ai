@@ -27,7 +27,12 @@ def test_plans_payment_receipts_and_resume(web):
     web.request("tribel/plan", admin, form | dict(modules=["agenda"]), 422)
     web.request("tribel/plan", admin, form)
     repeat = dict(
-        operation=uuid4().hex, action="activate", plan="essencial", revision=2, company=tenant
+        operation=uuid4().hex,
+        action="activate",
+        plan="essencial",
+        plan_revision=1,
+        revision=2,
+        company=tenant,
     )
     with ThreadPoolExecutor(2) as pool:
         first, second = list(
@@ -191,3 +196,28 @@ def test_history_cursor_has_no_500_invoice_ceiling(web):
         assert bool(cursor) == (n < 5)
         seen.update(i["id"] for i in data["invoices"])
     assert len(seen) == 502
+
+
+@pytest.mark.parametrize("action", ["activate", "plan"])
+def test_contracted_conditions_have_to_match_displayed_revision(web, action):
+    key, _ = web.signup()
+    token = web.admin()
+    call = web.request
+    if action == "plan":
+        call("tribel/plan", token, offer())
+        subscribe(web, token, key)
+    call("tribel/plan", token, offer("beta"))
+    state = call("tribel", token)
+    form = dict(
+        operation=uuid4().hex,
+        action=action,
+        company=key,
+        revision=state["companies"][0]["revision"],
+        plan="beta",
+    )
+    call("tribel/plan", token, offer("beta", monthly_cents=89900, revision=1))
+    call("tribel/subscription", token, form | dict(plan_revision=1), 409)
+    call("tribel/subscription", token, form, 422)
+    after = call("tribel", token)
+    assert state["companies"] == after["companies"] and state["invoices"] == after["invoices"]
+    call("tribel/subscription", token, form | dict(plan_revision=2))

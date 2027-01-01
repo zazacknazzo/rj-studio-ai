@@ -6,7 +6,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from rj_studio_ai.livia_pg.identity import Form, Key
 
@@ -20,6 +20,14 @@ class Subscription(Form):
     revision: Revision
     action: Literal["activate", "suspend", "resume", "plan", "cancel_change"]
     plan: Code | None = None
+    plan_revision: Revision | None = None
+
+    @model_validator(mode="after")
+    def require_terms(self):
+        choosing = self.action in ("activate", "plan")
+        if (self.plan is not None) != choosing or (self.plan_revision is not None) != choosing:
+            raise ValueError("Confirme o plano e sua versão.")
+        return self
 
 
 class Reconcile(Form):
@@ -46,16 +54,18 @@ def next_cycle(anchor, last):
     return anniversary(anchor, offset + 1)
 
 
-def sale(db, plan):
+def sale(db, plan, revision=None):
     if not plan or plan == "sandbox":
         invalid("Escolha um plano comercial.")
     row = db.execute(
-        """SELECT code,monthly_cents FROM plans WHERE code=%s AND enabled
+        """SELECT code,monthly_cents,revision FROM plans WHERE code=%s AND enabled
                  AND monthly_cents IS NOT NULL FOR SHARE""",
         (plan,),
     ).fetchone()
     if not row:
         invalid("Este plano não está disponível.")
+    if revision is not None and row["revision"] != revision:
+        stale()
     return row
 
 
@@ -143,8 +153,6 @@ def subscribe(db, actor, form):
         renew(db, row, day)
         # The expected revision was checked under the tenant lock. Keep both
         # financial entries and the requested administrative action atomic.
-    if form.plan and form.action not in ("activate", "plan"):
-        invalid()
     if form.action == "suspend" and row["state"] in ("active", "trial"):
         row["state"] = "suspended"
         # A resume must not resurrect any token or channel approval.
@@ -161,13 +169,13 @@ def subscribe(db, actor, form):
                 row["next_plan"] = None
                 issue(db, row["id"], sale(db, row["plan"]), day)
     elif form.action == "activate" and row["state"] == "trial":
-        plan = sale(db, form.plan)
+        plan = sale(db, form.plan, form.plan_revision)
         row.update(state="active", billing_anchor=day, plan=plan["code"])
         issue(db, row["id"], plan, day)
     elif form.action == "plan" and row["state"] == "active":
         if form.plan in (row["plan"], row["next_plan"]):
             invalid("Escolha outro plano para o próximo ciclo.")
-        row["next_plan"] = sale(db, form.plan)["code"]
+        row["next_plan"] = sale(db, form.plan, form.plan_revision)["code"]
     elif form.action == "cancel_change" and row["state"] == "active" and row["next_plan"]:
         row["next_plan"] = None
     else:

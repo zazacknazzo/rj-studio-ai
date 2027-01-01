@@ -263,7 +263,9 @@ export function subscribe(d, x, action) {
         action,
         revision: x.revision,
         operation,
-        ...(choose ? { plan: values.plan } : {}),
+        ...(choose
+          ? { plan: values.plan, plan_revision: plans.find((p) => p.code === values.plan).revision }
+          : {}),
       });
       update("Assinatura atualizada.");
     },

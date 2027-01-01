@@ -169,7 +169,7 @@ class Storage:
                     )
                     if cur.fetchall() != stamp(kind):
                         refuse()
-                if kind != CONTROL and not driver.current_schema(db):
+                if kind != CONTROL and (not driver.current_schema(db) or not identity_guard(db)):
                     refuse()
                 if not self.available():
                     refuse()
@@ -186,6 +186,16 @@ class Storage:
         if tenant == CONTROL:
             refuse()
         return self._open(tenant, write=write)
+
+
+def identity_guard(db):
+    return db.execute("""SELECT count(*)=3 FROM pg_trigger t
+        WHERE t.tgenabled='O' AND NOT t.tgisinternal AND
+            tgfoid='public.tribel_contact_edited()'::regprocedure AND
+            (tgrelid,tgname) IN (
+               ('public.crm_contacts'::regclass, 'tribel_contact_revision'),
+               ('public.agenda_records'::regclass, 'tribel_customer_revision'),
+               ('public.crm_profiles'::regclass,'tribel_profile_revision'))""").fetchone()[0]
 
 
 def event(db, actor, action, *, tenant=None, target=None, revision=None):

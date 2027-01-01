@@ -246,3 +246,90 @@ def test_workspace_contact_to_human_review_and_stop(line, engine, width):
             b.capture("performance")
             assert line.web.request("reports", user)["service"]["accepted"] == 1
             assert len(line.sent) == 1 and not model.seen
+
+
+def test_stopped_contact_shows_cancelled_not_completed_followup(line):
+    key, user = line.setup()
+    web = line.web
+    profile(web, user)
+    manager = "atendimento@primavera.test"
+    web.request("team", user, dict(email=manager, role="manager"))
+    line.emit(key)
+    contact = web.request("crm", user)["customers"][0]
+    web.request(
+        "crm",
+        user,
+        dict(
+            op="lead",
+            key=uuid4().hex,
+            customer=contact["id"],
+            service="ret",
+            stage="requested",
+            action="Retornar pelo WhatsApp",
+        ),
+    )
+    assert web.request("tasks", user)["items"][0]["status"] == "open"
+    line.emit(key, "PARE")
+    with browser(line.store, web=web) as b:
+        p = enter(b, manager)
+        b.navigate("pendencias")
+        p.locator(".searchbar [name=status]").select_option("done")
+        assert not p.locator("#queue [data-task]").count()
+        p.locator(".searchbar [name=status]").select_option("cancelled")
+        b.expect(p.locator("#queue .pill")).to_have_text("Cancelada")
+        p.locator("#queue [data-task]").click()
+        p.locator("#modal summary").click()
+        b.expect(p.locator("#modal")).to_contain_text("Contato recusado")
+        assert not p.locator("#modal [data-command=done]").count()
+    assert not line.sent
+
+
+def test_owner_reviews_exact_delivery_outside_latest_history(line):
+    from rj_studio_ai.tribel import inbox
+
+    key, user = line.setup()
+    web = line.web
+    profile(web, user)
+    line.emit(key)
+    tid = web.request("inbox", user)[0]["id"]
+    with line.store.company(key, write=True) as db:
+        channel = inbox.thread(db, tid)["channel"]
+        db.execute(
+            """INSERT INTO whatsapp_entries(thread,channel,actor,identity,
+            happened_at,body,state,external_id) SELECT %s,%s,'assistant','sim'||n,
+            now(),'Confirmação '||n,'sent','referencia'||n FROM generate_series(1,103) n""",
+            (tid, channel),
+        )
+    for delivery in ("read", "failed"):
+        line.emit(key, identity="referencia1", kind="message.updated", changes={"status": delivery})
+    current = web.request("inbox/" + tid, user)
+    [conflict] = current["conflicts"]
+    assert conflict["entry"] < current["earlier"]
+    manager = "nao-titular@primavera.test"
+    web.request("team", user, dict(email=manager, role="manager"))
+    another = web.enter(web.login(manager), key)
+    assert web.request("inbox/" + tid, another)["conflicts"][0]["provider_reference"] is None
+    with browser(line.store, "webkit", 390, web=web) as b:
+        p = b.page
+        p.goto(b.origin)
+        p.evaluate(
+            """token=>sessionStorage.setItem('tribel.tab.v7',JSON.stringify({
+                   token,scope:"company",expires:new Date(Date.now()+600000).toISOString()
+                 }))""",
+            user,
+        )
+        p.reload()
+        p.locator(".hero").wait_for()
+        b.navigate("conversas")
+        p.locator("#threads .thread-item").click()
+        p.locator("[data-conflict]").click()
+        b.expect(p.locator("#modal")).to_contain_text("referencia1")
+        p.get_by_text("Confirmação 1", exact=True).wait_for()
+        b.expect(p.locator("#modal")).to_contain_text("confirmação de leitura")
+        fill(p, dict(resolution="Recibos conferidos pela equipe"))
+        p.locator("#modal [type=checkbox]").check()
+        save(p)
+        p.locator('[data-command="resume"]').wait_for()
+        assert not p.locator('[data-command="reply"]').count()
+        b.expect(p.locator("main")).to_contain_text("pausado")
+    assert not line.sent

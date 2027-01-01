@@ -334,7 +334,8 @@ export const inputSearch = (text = "Buscar") =>
 export const cmd = (action, label, glyph = "edit", cls = "secondary") =>
   `<button type="button" class="${cls}" data-command="${action}">${icon(glyph)}${safe(label)}</button>`;
 export function bind(map, root = main) {
-  action("[data-command]", (btn) => map[btn.dataset.command]?.(btn), root);
+  for (const [name, run] of Object.entries(map))
+    action('[data-command="' + CSS.escape(name) + '"]', run, root);
 }
 export const avatar = (name) =>
   `<span class="avatar" aria-hidden="true">${safe(

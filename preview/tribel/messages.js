@@ -18,6 +18,7 @@ import {
   action,
   date,
   explain,
+  rows,
   modalForm,
   area,
   notice,
@@ -213,7 +214,19 @@ function resolution(t, x) {
       "Compare este envio com o histórico no WhatsApp e com os recibos do provedor. A conferência ficará registrada.",
       "alert",
     ) +
-      `<p>Mensagem ${Number(x.entry)} · ${s(x.evidence)}</p>` +
+      rows({
+        Mensagem: "#" + x.entry,
+        Quando: date(x.happened_at, true),
+        "Referência no provedor": x.provider_reference || "A conferir",
+        Estado: states[x.state] || "A conferir",
+        Divergência:
+          {
+            "echo.peer": "O contato no aplicativo difere do destino.",
+            "read.failed": "Há confirmação de leitura e registro de falha.",
+            "delivered.failed": "Há confirmação de entrega e registro de falha.",
+          }[x.evidence] || "Recibos incompatíveis",
+      }) +
+      `<p class="multiline">${s(x.excerpt)}</p>` +
       area(
         "resolution",
         "Resultado da conferência",
@@ -292,6 +305,11 @@ async function detail(ctx, live, id) {
   if (!live()) return;
   const human = t.mode === "human";
   const ready = human && !t.conflicts.length && !t.busy;
+  const blocked = {
+    window: "A janela de resposta está encerrada. Aguarde uma nova mensagem.",
+    channel: "Este canal está pausado ou sem autorização para responder.",
+    pending: "Confira as pendências do contato antes de responder.",
+  };
   const changed = () => {
     const out = $("#pulse");
     if (out) {
@@ -315,6 +333,7 @@ async function detail(ctx, live, id) {
         )
         .join("")}
       ${human && t.busy ? notice("Confira o estado do envio ou do processamento antes de continuar.", "time") : ""}
+      ${ready && !t.canReply ? notice(blocked[t.replyBlock] || "Confira o canal.", "alert") : ""}
       <div class="transcript" role="region" aria-label="Histórico de mensagens" tabindex="0">
         <div class="actions" id="earlier"></div>
         <div id="entries">${t.messages.map(message).join("")}</div>
@@ -322,7 +341,7 @@ async function detail(ctx, live, id) {
       <p role="status" id="pulse" hidden></p>
       <div class="actions" id="thread-actions">
          ${t.mode === "auto" ? cmd("take", "Assumir atendimento", "hand") : ""}
-         ${ready ? cmd("resume", "Retomar automação", "repeat") + cmd("reply", "Responder", "send", "primary") : ""}
+         ${ready ? cmd("resume", "Retomar automação", "repeat") + (t.canReply ? cmd("reply", "Responder", "send", "primary") : "") : ""}
       </div></section>
       <small>Horários do dispositivo. A leitura desta conversa fica registrada.</small>`;
   const transcript = $(".transcript");

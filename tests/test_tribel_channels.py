@@ -336,3 +336,18 @@ def test_paged_inbox_cursor_and_audited_history_are_tenant_bound(line):
             "SELECT count(*) FROM company_events WHERE event='inbox.read' AND object_id=%s", (tid,)
         ).fetchone() == (2,)
     assert not line.sent
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_stop_closes_pending_human_action_even_after_late_event(line, first):
+    key, user = line.setup()
+    call = line.web.request
+    if first:
+        line.emit(key, kind="smb.message.created", text="Oi")
+        assert call("reports", user)["service"]["reviews"] == 1
+    line.emit(key, "PARE")
+    line.emit(key, kind="smb.message.created", text="Já registrada")
+    m = call("reports", user)["service"]
+    assert m["reviews"] == m["human"] == 0
+    assert call("inbox", user)[0]["mode"] == "stopped"
+    assert not line.sent

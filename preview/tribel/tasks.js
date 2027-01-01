@@ -53,7 +53,9 @@ const moment = (x, today) =>
       : x.due === today
         ? "Hoje"
         : date(x.due)
-    : "Resolvida";
+    : x.status === "cancelled"
+      ? "Cancelada"
+      : "Resolvida";
 function choose(data, row) {
   const options = row?.kind === "technical" ? data.operators : ["", ...data.owners];
   return select(
@@ -195,7 +197,7 @@ export async function tasks(ctx, live, id) {
          ${stat("Comigo", open.filter((x) => x.owner === data.me).length, "usuarios")}</div>
        <div class="filters searchbar">
         ${inputSearch("Buscar contato ou tarefa")}
-        ${select("status", "Fila", { open: "Em aberto", today: "Até hoje", future: "Futuras", urgent: "Urgentes", done: "Resolvidas" }, "open")}
+        ${select("status", "Fila", { open: "Em aberto", today: "Até hoje", future: "Futuras", urgent: "Urgentes", done: "Resolvidas", cancelled: "Canceladas" }, "open")}
         ${select("who", "Responsável", Object.fromEntries([["all", "Todos"], ["mine", "Comigo"], ["none", "Sem atribuição"], ...data.owners.map((o) => ["o:" + o, o])]), "all")}
        </div>${listing("queue", "Tarefas")}`;
   const q = $(".search-field input"),
@@ -211,7 +213,7 @@ export async function tasks(ctx, live, id) {
         )
       )
         return false;
-      if (status.value === "done") return x.status !== "open";
+      if (["done", "cancelled"].includes(status.value)) return x.status === status.value;
       return (
         x.status === "open" &&
         (status.value === "open" ||
@@ -223,9 +225,17 @@ export async function tasks(ctx, live, id) {
     const render = (x, i) => {
       const p = byId.get(x.customer);
       const tone =
-        x.status !== "open" ? "success" : x.due < today ? "danger" : x.urgent ? "gold" : "";
+        x.status === "cancelled"
+          ? ""
+          : x.status !== "open"
+            ? "success"
+            : x.due < today
+              ? "danger"
+              : x.urgent
+                ? "gold"
+                : "";
       return `<button class="item" data-task="${i}" type="button">
-            <span class="bullet ${x.urgent && x.status === "open" ? "priority" : ""}">${icon(x.status !== "open" ? "check" : x.urgent ? "alert" : "pendencias")}</span>
+            <span class="bullet ${x.urgent && x.status === "open" ? "priority" : ""}">${icon(x.status === "cancelled" ? "close" : x.status !== "open" ? "check" : x.urgent ? "alert" : "pendencias")}</span>
             <span><strong>${s(describe(p, x))}</strong><small>${s(name(p))} · ${s(owner(x))}</small>
               ${x.action && x.kind !== "manual" ? `<small>${s(x.action)}</small>` : ""}</span>
             ${pill(moment(x, today), tone)}${icon("right")}</button>`;
