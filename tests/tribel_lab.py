@@ -455,3 +455,21 @@ class Line:
 def line_fixture(tmp_path):
     with platform(tmp_path) as storage:
         yield Line(storage)
+
+
+def check_business(web, user, scenario="standard"):
+    cfg = web.request("business", user)
+    proof = web.request(
+        "simulation", user, dict(revision=cfg["revision"], operation=uuid4().hex, scenario=scenario)
+    )
+    if proof["canReview"]:
+        command = dict(
+            id=proof["id"],
+            fingerprint=proof["fingerprint"],
+            revision=cfg["revision"],
+            operation=uuid4().hex,
+            reviewed=True,
+        )
+        assert web.request("simulation/approve", user, command)["approved"]
+        assert web.request("business", user)["simulated"]
+    return proof

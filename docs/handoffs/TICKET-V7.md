@@ -406,3 +406,23 @@ Ela agora usa a sessão já verificada. Regressão do piloto ainda em execução
 Próxima prova, `python -m pytest -q tests/test_tribel_simulation.py` em
 PostgreSQL descartável após integrar o ensaio e os comandos da assistente.
 Aguardam-se ainda as validações da saída e das condições comerciais.
+
+### CP12 · ensaio operacional por segmento
+
+[ADR 0062](../decisions/0062-ensaio-e-confirmacao.md). Ensaio pelo titular
+com comandos do produto e reversão obrigatória. Conferência do fluxo
+principal, contexto de empresa, verificação adicional de exceção e revisão
+expirável. Reserva de múltiplos serviços, remarcação, cancelamento integral
+e pedido de briefing verificados em PostgreSQL real descartável. Um aceite
+ambíguo, cadastro alheio, mudança de preço ou conflito de horário impede
+a gravação da operação. Um teste previa transferência em vez de rascunho no
+modo de redação assistida. A expectativa passou a verificar a rota correta.
+
+67 provas V7 e 104 de regressão do CRM, tarefas e canal passaram localmente.
+Na [repetição Linux](https://github.com/zazacknazzo/rj-studio-ai/actions/runs/53082990022)
+do CP11 passaram Worker e offline com 4.940 provas e 168 pulos offline.
+A bateria PostgreSQL separada continua. Não há autorização ou custo novo.
+
+Próxima prova, ligar o ciclo de autorização de uma instalação de exemplo,
+`python -m pytest -q tests/test_tribel_activation.py` com workerd e banco
+descartáveis. A redação e auditoria não fizeram inferência real.

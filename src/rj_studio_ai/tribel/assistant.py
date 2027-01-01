@@ -1,0 +1,430 @@
+"""Operational tools shared by the guided rehearsal and the authorized receptionist.
+
+A plan is an untrusted suggestion. Only the current participant's explicit answer
+to a delivered proposal can submit a booking or a request for human review.
+"""
+
+import re
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
+from hashlib import sha256
+from typing import Literal
+from uuid import uuid4
+
+from fastapi import HTTPException
+from pydantic import Field
+
+from rj_studio_ai.knowledge_versions import canonical
+from rj_studio_ai.livia_pg import agenda, crm
+from rj_studio_ai.livia_pg.agenda_catalog import offers
+from rj_studio_ai.livia_pg.agenda_forms import Day, Minute, Ref
+from rj_studio_ai.livia_pg.crm_values import _plain
+from rj_studio_ai.livia_pg.identity import Form
+
+from . import business, cases
+from .contracts import Name, text
+from .desk import Desk, View
+
+Action = Literal["say", "fact", "price", "slots", "book", "move", "cancel", "brief", "handoff"]
+Risk = Literal["routine", "medical", "legal", "exception", "dispute", "uncertain", "human"]
+
+
+class Part(Form):
+    staff: Ref
+    service: Ref
+    start: Minute
+
+
+class Choice(Form):
+    action: Action
+    risk: Risk
+    speech: text(1400, 0) = ""
+    topic: text(100, 0) = ""
+    service: Ref | None = None
+    name: Name | None = None
+    day: Day | None = None
+    items: list[Part] = Field(default_factory=list, max_length=10)
+    visit: Ref | None = None
+    project: Ref | None = None
+    title: Name | None = None
+    fields: dict[str, text(500)] = Field(default_factory=dict, max_length=12)
+
+
+@dataclass(frozen=True)
+class Turn:
+    body: str
+    route: Literal["send", "draft", "handoff"] = "send"
+    reason: str | None = None
+    proposal: dict | None = None
+    effect: dict | None = None
+
+
+def automated(v):
+    """Internal only. This never selects an owner, company or role from client input."""
+    m = v.company
+    assistant = Desk(
+        v.db, m.tenant, m.name, v.member["manager_versions"], modules=m.entitlements, automated=True
+    )
+    return View(replace(m, actor="assistente"), assistant, v.member)
+
+
+def handoff(reason, body=""):
+    return Turn(body, route="handoff", reason=reason)
+
+
+def assert_safe(condition, code="review"):
+    if not condition:
+        raise HTTPException(409, code)
+
+
+def tag(value):
+    return sha256(canonical(value).encode()).hexdigest()
+
+
+def spoken_day(day):
+    return date.fromisoformat(day).strftime("%d/%m/%Y")
+
+
+def same_phone(a, b):
+    def standard(x):
+        digits = re.sub("[^0-9]", "", x)
+        return "55" + digits if len(digits) in (10, 11) and not x.startswith("+") else digits
+
+    return standard(a) == standard(b)
+
+
+def person(v, t):
+    customer = None
+    for (row,) in v.db.execute("SELECT body FROM agenda_records WHERE kind='customers'"):
+        if row["conversation"] == t["id"]:
+            assert_safe(not customer and same_phone(row["phone"], t["peer"]), "identity")
+            customer = row
+        elif row.get("phone"):
+            assert_safe(not same_phone(row["phone"], t["peer"]), "identity")
+    if customer:
+        key = customer["id"]
+    else:
+        provisional = v.db.execute(
+            "SELECT id FROM crm_contacts WHERE conversation=%s AND phone=%s",
+            (t["id"], t["peer"]),
+        ).fetchone()
+        assert_safe(provisional, "identity")
+        key = provisional[0]
+    profile = crm._profile(v.desk.tx, key)
+    assert_safe(
+        not profile.get("identityReview") and profile.get("kind", "customer") == "customer",
+        "identity",
+    )
+    return customer
+
+
+def book(v):
+    v.company.require("agenda")
+    return agenda.Book(v.desk, v.desk.tx, None)
+
+
+def personal_visits(calendar, customer):
+    if not customer:
+        return {}
+    now = calendar.now
+    return {
+        key: r
+        for key, r in calendar.state["visits"].items()
+        if r["customer"] == customer["id"]
+        and r["sender"] in (None, customer["id"])
+        and r["status"] in {"pending", "booked", "confirmed"}
+        and (r["day"], r["start"]) > (now.date().isoformat(), now.hour * 60 + now.minute)
+    }
+
+
+def verify_day(now, day):
+    assert_safe(day and now.date() <= date.fromisoformat(day) <= now.date() + timedelta(days=366))
+
+
+def request(v, t, c, customer):
+    """Build an exact confirmed visit from current catalogue, permissions and versions."""
+    calendar = book(v)
+    surname = (customer or {}).get("name") or c.name
+    previous = None
+    if c.action in {"cancel", "move"} or c.visit:
+        previous = personal_visits(calendar, customer).get(c.visit)
+        assert_safe(previous and c.action in {"slots", "cancel", "move"})
+    old = {}
+    notice = ""
+    if previous:
+        old = dict(id=previous["id"], version=previous["version"])
+        notice = (
+            spoken_day(previous["day"])
+            + " às "
+            + agenda.clock(previous["start"])
+            + " · "
+            + ", ".join(i["name"] for i in previous["items"])
+        )
+    if c.action == "cancel":
+        assert_safe(not c.items and not c.day)
+        return (
+            dict(op="status", status="cancelled", **old),
+            "Cancelar a visita inteira de " + notice,
+        )
+    verify_day(calendar.now, c.day)
+    assert_safe(c.items)
+    people = calendar.state["staff"]
+    items = []
+    lines = []
+    for part in c.items:
+        worker = people.get(part.staff)
+        service = calendar.services.get(part.service)
+        assert_safe(worker and service)
+        items.append(dict(**part.model_dump(), staffVersion=worker["version"]))
+        lines.append(
+            f"{agenda.clock(part.start)} · {service['name']} com {worker['name']}"
+            f" · {service['price']}"
+        )
+    if previous:
+        # Moving cannot silently discard a stage or change a service.
+        assert_safe(
+            sorted(i["service"] for i in previous["items"]) == sorted(i["service"] for i in items)
+        )
+    form = dict(day=c.day, items=items, publication=v.desk.profile.version, **old)
+    current = dict(customer=(customer or {}).get("id"), sender=(previous or {}).get("sender"))
+    result = agenda.execute(
+        v.desk,
+        None,
+        dict(op="slots", key=uuid4().hex, conversation=t["id"], **form, **current),
+        ai=True,
+    )
+    alternatives = result["alternatives"]
+    exact = {"day": c.day, "start": min(i["start"] for i in items)}
+    if c.action == "slots" or exact not in alternatives:
+        if not alternatives:
+            return (
+                None,
+                "Não encontrei vaga para essa combinação. Quer tentar outra data?",
+            )
+        options = "\n".join(
+            f"{spoken_day(o['day'])} às {agenda.clock(o['start'])}" for o in alternatives[:3]
+        )
+        label = " + ".join(
+            calendar.services[i["service"]]["name"] + " com " + people[i["staff"]]["name"]
+            for i in items
+        )
+        return None, f"Encontrei estas opções para {label}\n{options}\nQual prefere?"
+    assert_safe(surname)
+    prefix = (
+        "Remarcar a visita de " + notice + " para " if previous else "Agendar para "
+    ) + spoken_day(c.day)
+    return (
+        dict(op="visit", status="confirmed", sender=current["sender"], **form),
+        f"{prefix} · {surname}\n" + "\n".join(lines),
+    )
+
+
+def briefing(v, c, customer):
+    v.company.require("intake")
+    v.company.require("tasks")
+    labels = cases.labels(v)
+    assert_safe(c.fields and c.fields.keys() <= labels.keys())
+    assert_safe(
+        "subject" in c.fields or ("projects" in v.company.modules and "objective" in c.fields)
+    )
+    assert_safe(all("\n" not in value for value in c.fields.values()))
+    if c.project:
+        assert_safe(customer and not c.title)
+        row = v.db.execute(
+            """SELECT title,revision FROM cases WHERE id=%s AND customer=%s
+                      AND closed_at IS NULL""",
+            (c.project, customer["id"]),
+        ).fetchone()
+        assert_safe(row)
+        title, version = row
+    else:
+        assert_safe(c.title)
+        title, version = c.title, None
+        if customer:
+            assert_safe(
+                not v.db.execute(
+                    """SELECT 1 FROM cases WHERE customer=%s
+                  AND lower(title)=lower(%s) AND closed_at IS NULL""",
+                    (customer["id"], title),
+                ).fetchone()
+            )
+    item = dict(op="case", id=c.project, revision=version, title=c.title, fields=c.fields)
+    who = (customer or {}).get("name") or c.name
+    assert_safe(who)
+    summary = "\n".join(f"{labels[k]} · {x}" for k, x in c.fields.items())
+    return item, f"Enviar para análise da equipe · {title} · {who}\n{summary}"
+
+
+def proposal(v, t, c, config, epoch):
+    customer = person(v, t)
+    if c.action == "brief":
+        action, words = briefing(v, c, customer)
+    else:
+        action, words = request(v, t, c, customer)
+    if action is None:
+        return Turn(words)
+    if config["details"].autonomy != "confirm":
+        return handoff("permission", words)
+    assert_safe(len(words) <= 2400)
+    pending = dict(
+        choice=c.model_dump(),
+        action=action,
+        thread=t["id"],
+        channel=t["channel"],
+        epoch=epoch,
+        revision=config["revision"],
+        policy=v.company.policy,
+        person=tag(customer) if customer else None,
+        summary=words,
+        deadline=int((cases.local(v) + timedelta(minutes=10)).timestamp()),
+    )
+    ask = (
+        "Responda CONFIRMO CANCELAMENTO para cancelar."
+        if c.action == "cancel"
+        else "Posso enviar o pedido para análise?"
+        if c.action == "brief"
+        else "Posso confirmar essa visita?"
+    )
+    return Turn(f"{words}\n\n{ask}", proposal=pending)
+
+
+def published(v, c, details):
+    table = {"hours": details.hours, "address": details.address, "about": details.summary}
+    if c.topic in table:
+        return table[c.topic]
+    return next(
+        (item.statement for item in v.desk.profile.edition.items if item.topic == c.topic), ""
+    )
+
+
+def plan(v, t, c, epoch):
+    if t["mode"] != "auto":
+        return handoff("manual")
+    cfg = business.current(v.db)
+    details = cfg["details"]
+    if c.risk != "routine" or c.action == "handoff":
+        return handoff("review." + c.risk)
+    try:
+        if c.action == "fact":
+            result = Turn(published(v, c, details))
+        elif c.action == "price":
+            s = next((s for s in offers(v.desk.profile.edition) if s["id"] == c.service), None)
+            if not s or "project" in v.company.safeguards:
+                return handoff("price")
+            result = Turn(f"{s['name']} · {s['price']}")
+        elif c.action == "say":
+            # In protected industries only reviewed facts and operational tools
+            # can be sent autonomously. Free prose is a suggestion for a person.
+            result = Turn(c.speech)
+            if (
+                v.company.safeguards
+                or v.desk.profile.edition.personality.response_mode == "constrained"
+            ):
+                return Turn(c.speech, "draft", "protected")
+        else:
+            result = proposal(v, t, c, cfg, epoch)
+        if not result.body.strip():
+            return handoff("missing")
+        if details.autonomy == "draft":
+            return Turn(result.body, "draft", "draft")
+        return result
+    except (HTTPException, ValueError, OverflowError):
+        return handoff("verify")
+
+
+def decision(texts, pending):
+    if not pending or len(texts) != 1:
+        return None
+    value = _plain(texts[0]).strip().strip("!.").strip()
+    if value in ("nao", "nao quero", "deixa pra la", "nao confirmo"):
+        return False
+    if pending["choice"]["action"] == "cancel":
+        return True if value == "confirmo cancelamento" else None
+    if value in (
+        "sim",
+        "pode",
+        "pode sim",
+        "sim, pode",
+        "pode confirmar",
+        "confirmo",
+        "sim, confirmo",
+    ):
+        return True
+    return None
+
+
+def accept(v, t, epoch, texts):
+    pending = t["pending"]
+    if t["mode"] != "auto":
+        return handoff("manual")
+    vote = decision(texts, pending)
+    if vote is None:
+        return handoff("confirmation")
+    cfg = business.current(v.db)
+    if not vote:
+        return Turn("Tudo bem, deixei como estava.")
+    try:
+        with v.db.transaction():
+            assert_safe(pending["deadline"] >= cases.local(v).timestamp())
+            c = Choice.model_validate(pending["choice"])
+            refreshed = proposal(v, t, c, cfg, epoch).proposal
+            assert_safe(refreshed and dict(refreshed, deadline=pending["deadline"]) == pending)
+            customer = person(v, t)
+            ref = tag([t["id"], pending])
+            if not customer:
+                record = agenda.execute(
+                    v.desk,
+                    None,
+                    dict(
+                        op="customer",
+                        name=c.name,
+                        phone=t["peer"],
+                        conversation=t["id"],
+                        key="person:" + ref,
+                    ),
+                    ai=True,
+                )
+                key = record["result"]["id"]
+            else:
+                key = customer["id"]
+            action = pending["action"].copy()
+            op = action.pop("op")
+            if op == "case":
+                form = cases.Proposal(
+                    **action,
+                    customer=key,
+                    source="whatsapp",
+                    source_date=cases.local(v).date().isoformat(),
+                    operation=ref[:32],
+                )
+                saved = cases.propose(v, form, automated=True)
+                words = (
+                    "Registrei o pedido para análise. "
+                    "Escopo, prazos e valores dependem da aprovação da equipe."
+                    if "projects" in v.company.modules
+                    else "Registrei seu pedido de contato para a equipe analisar."
+                )
+            else:
+                if op == "visit":
+                    action["customer"] = key
+                saved = agenda.execute(
+                    v.desk, None, dict(op=op, conversation=t["id"], key=ref, **action), ai=True
+                )["result"]
+                words = (
+                    "Visita cancelada."
+                    if op == "status"
+                    else "Visita remarcada!"
+                    if c.action == "move"
+                    else "Visita confirmada!"
+                )
+                if op == "visit":
+                    words += (
+                        "\n"
+                        + spoken_day(c.day)
+                        + "\n"
+                        + "\n".join(pending["summary"].splitlines()[1:])
+                    )
+            v.record("assistant." + c.action, saved["id"])
+            return Turn(words, effect=dict(kind=c.action, id=saved["id"]))
+    except (HTTPException, ValueError, OverflowError):
+        return handoff("changed")
