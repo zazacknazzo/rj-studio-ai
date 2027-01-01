@@ -330,3 +330,44 @@ def test_connections_bound_under_parallel_rotation(tmp_path):
             not ledger.live and not ledger.idle and 0 < ledger.peak <= 3
             for ledger in ledgers.values()
         )
+
+
+def test_stale_sockets_replaced_only_before_begin_and_expired_logins_fail(store):
+    key, _ = request_company(store)
+    assert provision.provision_one(store)
+    name, _ = cluster.credentials(*store.location(key))
+    role = psycopg.sql.Identifier(name)
+    with store.reuse() as ledgers, cluster.owner() as owner:
+        with store.company(key) as company, store.control() as db:
+            ids = [c.info.backend_pid for c in (company, db)]
+        for pid in ids:
+            assert owner.execute("SELECT pg_terminate_backend(%s,3000)", (pid,)).fetchone() == (
+                True,
+            )
+        with store.company(key) as company, store.control() as db:
+            assert all(c.info.backend_pid not in ids for c in (company, db))
+        assert all(lg.created == 2 and lg.live == 1 for lg in ledgers.values())
+        ledger = ledgers["company"]
+        with ledger.mutex:
+            for item in ledger.opened:
+                ledger.opened[item] -= 301
+        with store.company(key):
+            pass
+        assert ledger.created == 3
+        owner.execute(psycopg.sql.SQL("ALTER ROLE {} VALID UNTIL '2000-01-01'").format(role))
+        with pytest.raises(HTTPException), store.company(key):
+            pytest.fail("Expired role remained usable on an existing connection")
+        assert ledger.live == 0
+        owner.execute(psycopg.sql.SQL("ALTER ROLE {} VALID UNTIL 'infinity'").format(role))
+        attempts = []
+        with pytest.raises(psycopg.Error), store.company(key, write=True) as db:
+            attempts.append(1)
+            db.execute("INSERT INTO company_events(actor,event) VALUES ('lab','interrupted')")
+            assert owner.execute(
+                "SELECT pg_terminate_backend(%s,3000)", (db.info.backend_pid,)
+            ).fetchone() == (True,)
+        assert attempts == [1] and ledger.live == 0
+        with store.company(key) as db:
+            assert not db.execute(
+                "SELECT 1 FROM company_events WHERE event='interrupted'"
+            ).fetchone()

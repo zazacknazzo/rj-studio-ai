@@ -117,6 +117,9 @@ def work(line, seats, run, workers):
     engine = dispatch.Dispatcher(run, fixture=httpx.MockTransport(predict))
     posted = {}
     replay = {}
+    planned = {}
+    started = {}
+    first_hook = {}
     sent = {}
     seen = Counter()
     sample = {"booking": [], "receipt": [], "agenda": [], "hook": [], "duplicate": [], "inbox": []}
@@ -127,8 +130,10 @@ def work(line, seats, run, workers):
 
     def check(key):
         i, form = seats[key]
+        planned[key] = start + (i - 1) * interval / 1000
         if interval:
-            time.sleep(max(0, start + (i - 1) * interval / 1000 - time.monotonic()))
+            time.sleep(max(0, planned[key] - time.monotonic()))
+        started[key] = time.monotonic()
         user = line.users[key]
 
         def request(label, path, body=None):
@@ -151,6 +156,8 @@ def work(line, seats, run, workers):
                 identity="same-inbound",
                 event="same-event",
             )
+            if label == "hook":
+                first_hook[key] = time.monotonic()
             sample[label].append(time.monotonic() - t)
         replay[key] = time.monotonic()
 
@@ -188,19 +195,40 @@ def work(line, seats, run, workers):
         assert expected[line.keys[key]["number"]] in str(data["messages"])
         sample["inbox"].append(time.monotonic() - start)
         with line.store.company(key) as db:
-            wait, execution = db.execute("""SELECT extract(epoch FROM j.started_at-e.seen_at),
-                                       extract(epoch FROM j.finished_at-j.started_at)
-                  FROM whatsapp_jobs j JOIN whatsapp_entries e ON j.leader=e.id""").fetchone()
+            (durations,) = db.execute("""
+                   SELECT extract(epoch FROM j.started_at-e.seen_at),
+                          extract(epoch FROM j.finished_at-j.started_at),
+                          extract(epoch FROM j.finished_at-e.seen_at)
+                   FROM whatsapp_jobs j JOIN whatsapp_entries e ON j.leader=e.id
+                   WHERE j.state='sent' AND j.source='assistant'""").fetchall()
+            wait, execution, total = durations
+            assert not db.execute("""SELECT 1 FROM whatsapp_entries
+                     WHERE state IN ('queued','working','prepared','submitting','unknown')
+                UNION ALL SELECT 1 FROM whatsapp_jobs WHERE state<>'sent'
+                UNION ALL SELECT 1 FROM whatsapp_attempts WHERE settled_at IS NULL
+                UNION ALL SELECT 1 FROM whatsapp_reviews WHERE closed_at IS NULL
+                LIMIT 1""").fetchone()
+            assert db.execute("SELECT count(*) FROM whatsapp_attempts").fetchone() == (3,)
+            sample["accepted"].append(float(total))
             sample["queue"].append(float(wait))
             sample["handling"].append(float(execution))
 
-    sample.update(queue=[], handling=[])
+    sample.update(queue=[], handling=[], accepted=[])
     with ThreadPoolExecutor(8) as clients:
         list(clients.map(check_inbox, seats))
     sample["turn"] = [sent[k] - posted[k] for k in seats]
+    sample["start_lag"] = [started[k] - planned[k] for k in seats]
+    sample["arrival_lag"] = [posted[k] - planned[k] for k in seats]
+    sample["complete"] = [sent[k] - planned[k] for k in seats]
+    peak = max(sum(a <= t < a + 1 for a in posted.values()) for t in posted.values())
+    actual = max(first_hook.values()) - min(posted.values())
+    peak_active = max(sum(posted[k] <= t < sent[k] for k in seats) for t in posted.values())
     return dict(
         workers=workers,
         clients=8,
+        max_arrivals_per_second=peak,
+        max_outstanding=peak_active,
+        arrivals_per_second=round(len(seats) / actual, 3),
         interval_ms=interval,
         model_ms=per_model,
         milliseconds={k: distribution(s) for k, s in sample.items()},
@@ -258,13 +286,22 @@ def test_hundred_isolated(tmp_path):
                     if reuse:
                         for kind, ledger in stack.enter_context(service_store.reuse()).items():
                             ledgers[name + "-" + kind] = ledger
+                result["setup_commands"] = service.count
                 result.update(work(line, seats, run, workers))
                 result["connections"] = {
                     k: dict(created=v.created, reused=v.reused, peak=v.peak)
                     for k, v in ledgers.items()
                 }
             assert all(not x.live for x in ledgers.values())
-            result["signed_commands"] = service.count
+            result["load_commands"] = service.count - result["setup_commands"]
+            for tenant in seats:
+                witness = service.runtime.command(tenant, "status")
+                assert (
+                    witness["active"] and witness["pending"] is None and witness["committed"] == 360
+                )
+            result["verification_commands"] = (
+                service.count - result["load_commands"] - result["setup_commands"]
+            )
             run.beat()
             t = time.monotonic()
             assert not observe.monitor(store)  # No external custody.
@@ -273,7 +310,12 @@ def test_hundred_isolated(tmp_path):
             report = line.web.request("tribel", admin)
             result["dashboard_ms"] = round((time.monotonic() - t) * 1000, 1)
             assert len(report["usage"]) == count
-            assert all(r["settled_microbrl"] == 360 for r in report["usage"])
+            assert all(
+                r["settled_microbrl"] == r["committed_microbrl"] == 360
+                and r["calls"] == r["reservations"] == r["successes"] == 2
+                and r["waiting"] == 0
+                for r in report["usage"]
+            )
             assert "Pessoa de exemplo" not in str(report) and "Oi, aqui é" not in str(report)
             with store.control() as db:
                 assert db.execute("SELECT count(*) n FROM tenants").fetchone()["n"] == count
@@ -281,6 +323,19 @@ def test_hundred_isolated(tmp_path):
                     "SELECT metrics FROM heartbeat WHERE component='observer'"
                 ).fetchone()["metrics"]
                 assert stats["expected"] == stats["checked"] == count
+                assert (
+                    db.execute("SELECT count(*) n FROM channels WHERE state='active'").fetchone()[
+                        "n"
+                    ]
+                    == count
+                )
+                incidents = [
+                    r["code"]
+                    for r in db.execute("""SELECT code FROM incidents
+                          WHERE resolved_at IS NULL AND level='critical' ORDER BY code""")
+                ]
+                assert incidents == ["backup.unproven", "restore.unproven"]
+                result["critical"] = incidents
                 result["max_connections"] = stats["maximum"]
                 result["postgres"] = db.info.server_version
             result["connection_peaks"] = {name: s.peak.copy() for name, s in services.items()}
@@ -295,3 +350,5 @@ def test_hundred_isolated(tmp_path):
         if os.getenv("LIVIA_RESTORE_TEST") == "1":
             result["custody"] = custody(tmp_path.resolve(), store)
         print("CAPACITY", json.dumps(result, sort_keys=True), flush=True)
+        if goal := int(os.getenv("TRIBEL_LAB_SLO_MS", "0")):
+            assert result["milliseconds"]["accepted"]["p95"] < goal

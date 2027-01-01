@@ -314,7 +314,8 @@ def receive(store, db, line, message, *, live):
     state = "observed" if echo else "queued" if ready else "held"
     saved = db.execute(
         """INSERT INTO whatsapp_entries(thread,channel,actor,identity,happened_at,
-           body,epoch,state) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+           body,epoch,state,recorded_at)
+           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()) RETURNING id""",
         (
             tid,
             key,

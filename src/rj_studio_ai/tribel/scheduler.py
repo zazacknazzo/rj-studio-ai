@@ -130,8 +130,8 @@ def serve(engine, row):
 
 class Scheduler:
     def __init__(self, engine, workers=4):
-        if type(workers) is not int or not 1 <= workers <= min(16, engine.run.store.slots - 1):
-            raise ValueError("Reserve uma conexão para a supervisão.")
+        if type(workers) is not int or not 1 <= workers <= min(16, engine.run.store.slots - 2):
+            raise ValueError("Reserve conexões para supervisão e revogações.")
         self.engine = engine
         self.run = engine.run
         self.workers = workers

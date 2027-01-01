@@ -27,10 +27,12 @@ class Sessions:
         self.slots = slots
         self.mutex = Lock()
         self.idle = []
+        self.opened = {}
         self.live = self.peak = self.reused = self.created = 0
         self.closed = False
 
     def _retire(self, conn):
+        self.opened.pop(conn, None)
         conn.close()
         self.live -= 1
 
@@ -41,7 +43,7 @@ class Sessions:
                 self._retire(conn)
             self.idle.clear()
 
-    def checkout(self, route, dsn, factory):
+    def checkout(self, route, dsn, factory, *, fresh=False):
         with self.mutex:
             if self.closed:
                 raise RuntimeError("Serviço encerrado.")
@@ -50,13 +52,16 @@ class Sessions:
                 self._retire(self.idle.pop(0)[2])
             for i in range(len(self.idle) - 1, -1, -1):
                 _, bound, conn = self.idle[i]
-                if bound == route:
+                if bound == route and not fresh:
                     self.idle.pop(i)
-                    if conn.closed or conn.info.transaction_status != TransactionStatus.IDLE:
+                    if (
+                        conn.closed
+                        or conn.info.transaction_status != TransactionStatus.IDLE
+                        or self.opened[conn] + 300 <= now
+                    ):
                         self._retire(conn)
                         continue
-                    self.reused += 1
-                    return conn
+                    return conn, True
             if self.live >= self.slots:
                 if not self.idle:
                     raise RuntimeError("Capacidade esgotada.")
@@ -65,7 +70,10 @@ class Sessions:
             self.peak = max(self.peak, self.live)
             self.created += 1
         try:
-            return open_db(dsn, factory)
+            conn = open_db(dsn, factory)
+            with self.mutex:
+                self.opened[conn] = time.monotonic()
+            return conn, False
         except BaseException:
             with self.mutex:
                 self.live -= 1
@@ -99,7 +107,22 @@ class Sessions:
     @contextmanager
     def lease(self, key, dsn, factory):
         route = (key, sha256(dsn.encode()).digest())
-        conn = self.checkout(route, dsn, factory)
+        conn, reusing = self.checkout(route, dsn, factory)
+        if reusing:
+            # A killed backend can still look IDLE until the next real I/O.
+            # Only this probe may replace a stale socket, before BEGIN and before
+            # the caller gets access. Never retry a transaction or its commit.
+            try:
+                conn.autocommit = True
+                conn.execute("SELECT 1")
+                conn.autocommit = False
+            except (psycopg.Error, ValueError):
+                with self.mutex:
+                    self._retire(conn)
+                conn, _ = self.checkout(route, dsn, factory, fresh=True)
+            else:
+                with self.mutex:
+                    self.reused += 1
         clean = False
         try:
             conn.row_factory = factory

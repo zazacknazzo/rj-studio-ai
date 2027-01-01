@@ -312,3 +312,68 @@ def test_one_wake_after_burst_stops_still_wake_immediately(line):
         with line.store.company(key) as db:
             assert db.execute("SELECT witnessed FROM whatsapp_stops").fetchone() == (True,)
         assert not line.sent
+
+
+def test_supervision_keeps_its_slot_during_revocation(line, monkeypatch):
+    with operating(line) as (_, _, _, _, run):
+        engine = dispatch.Dispatcher(run, fixture=Model().transport)
+        capacity = line.store.slots - 2
+        with pytest.raises(ValueError):
+            scheduler.Scheduler(engine, capacity + 1)
+        ready = threading.Barrier(capacity + 2)
+        release = threading.Event()
+
+        def hold():
+            with line.store.control():
+                ready.wait(timeout=5)
+                assert release.wait(5)
+
+        monkeypatch.setattr(run, "flush_revocations", hold)
+        with scheduler.Scheduler(engine, capacity) as clock:
+            clock.step()
+            for i in range(capacity):
+                clock.pending[str(i)] = clock.pool.submit(hold)
+            try:
+                ready.wait(timeout=5)
+                assert line.store.active["control"] == line.store.slots - 1
+                clock.pulse = 0
+                clock.step()
+                assert clock.pulse > 0 and line.store.peak["control"] == line.store.slots
+            finally:
+                release.set()
+
+
+def test_batch_quiet_time_starts_at_insert_after_waiting_for_the_writer(line):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from rj_studio_ai.livia_pg import cluster
+
+    with operating(line) as (key, user, _, _, run):
+        line.emit(key, "Primeira")
+        model = Model()
+        engine = dispatch.Dispatcher(run, fixture=model.transport)
+        with ThreadPoolExecutor(1) as submits:
+            with line.store.company(key, write=True) as db, cluster.owner() as owner:
+                pid = db.info.backend_pid
+                waiting = submits.submit(line.emit, key, "Segunda")
+                for _ in range(100):
+                    if owner.execute(
+                        """SELECT 1 FROM pg_stat_activity
+                         WHERE %s=ANY(pg_blocking_pids(pid))""",
+                        (pid,),
+                    ).fetchone():
+                        break
+                    time.sleep(0.02)
+                else:
+                    pytest.fail("Ingress did not reach the company lock")
+                time.sleep(2.05)
+            waiting.result(5)
+        assert engine.process(key) == "idle"
+        line.emit(key, "Terceira")
+        assert engine.process(key) == "idle"
+        model.say("Resposta única")
+        flush(line, key)
+        assert engine.process(key) == "accepted"
+        assert len(line.sent) == 1
+        assert json.loads(model.seen[0]["input"])["messages"] == ["Primeira", "Segunda", "Terceira"]

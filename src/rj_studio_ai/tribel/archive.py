@@ -1,8 +1,10 @@
 """Online capture with independent, signed database manifests. No message authority."""
 
+import fcntl
 import hashlib
 import hmac
 import json
+import os
 import re
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -95,6 +97,16 @@ def snapshot(store, folder):
 
 
 def backup(store, vault, spool):
+    # Keep a second backup from taking over the proof while an older upload
+    # is still outstanding. Do not block tenant creation during network I/O.
+    with os.fdopen(
+        os.open(store.root / "backup.lock", os.O_NOFOLLOW | os.O_RDWR | os.O_CREAT, 0o600), "r+b"
+    ) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return capture_and_save(store, vault, spool)
+
+
+def capture_and_save(store, vault, spool):
     try:
         directory(spool)
         check(not spool.is_relative_to(store.root))

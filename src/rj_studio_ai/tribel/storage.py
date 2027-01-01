@@ -196,6 +196,7 @@ class Storage:
                          WHERE installation=%s AND tenant=%s AND current_user=current_database()
                          AND EXISTS(SELECT FROM pg_roles WHERE rolname=current_user
                            AND rolcanlogin AND has_database_privilege(current_database(),'CONNECT')
+                           AND (rolvaliduntil IS NULL OR rolvaliduntil>clock_timestamp())
                            AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb))
                          AND NOT has_schema_privilege('public','CREATE') ORDER BY version""",
                         (self.instance, key),

@@ -445,3 +445,52 @@ def test_jobs_attempts_and_unapproved_rehearsals_cannot_restart(lab):
             (rehearsal["id"],),
         ).fetchone() == (True, None, None, None, None)
     assert not s.line.sent
+
+
+@pytest.mark.parametrize("fail_first", [True, False])
+def test_exactly_one_in_flight_backup_can_publish_health(lab, monkeypatch, fail_first):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    s = lab
+    started = threading.Event()
+    release = threading.Event()
+    original = Vault.save
+    attempts = []
+
+    def intercept(self, *args):
+        attempts.append(1)
+        started.set()
+        assert release.wait(10)
+        if fail_first:
+            raise OSError("Synthetic loss")
+        return original(self, *args)
+
+    with ThreadPoolExecutor(1) as pool, monkeypatch.context() as patch:
+        patch.setattr(Vault, "save", intercept)
+        job = pool.submit(archive.backup, s.store, s.vault, s.spool)
+        try:
+            assert started.wait(10)
+            with pytest.raises(BlockingIOError):
+                archive.backup(s.store, s.vault, s.spool)
+        finally:
+            release.set()
+        assert attempts == [1]
+        if fail_first:
+            with pytest.raises(OSError):
+                job.result(10)
+        else:
+            assert job.result(15)["companies"] == 2
+
+    def failed():
+        with s.store.control() as db:
+            return db.execute("""SELECT count(*) n FROM incidents
+                    WHERE code='backup.failed' AND resolved_at IS NULL""").fetchone()["n"]
+
+    assert failed() == int(fail_first)
+    if fail_first:
+        archive.backup(s.store, s.vault, s.spool)
+    else:
+        with pytest.raises(FileNotFoundError):
+            archive.backup(s.store, s.vault, s.tmp_path / "missing")
+    assert failed() == int(not fail_first)

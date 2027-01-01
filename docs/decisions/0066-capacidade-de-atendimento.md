@@ -22,16 +22,22 @@ transacional aguarda uma inferência.
   ocorre fora da transação. O cliente mantém a
   [preparação automática do Psycopg](https://www.psycopg.org/psycopg3/docs/advanced/prepare.html)
   desligada. Na retirada, aposentar sessões há mais de 30 segundos sem uso.
-  O servidor encerra sessões ociosas após 90 segundos. Encerrar as restantes
-  ao parar o serviço.
+  Testar o socket sem transação e antes de entregar a sessão. Se o servidor
+  já o tiver encerrado, abrir uma nova conexão para a operação ainda não
+  iniciada. Expirar por tempo total de cinco minutos, mesmo com tráfego,
+  e conferir a validade do login. O servidor encerra sessões ociosas após
+  90 segundos. Encerrar as restantes ao parar o serviço.
 - O limite de 8 por classe no aplicativo, 6 nos webhooks e 12 na fila soma
   52 sessões físicas possíveis entre os três processos. Reservar espaço
   para observação, custódia, provisionamento, manutenção e administração.
   Um segundo processo com os mesmos limites dobraria o consumo potencial.
   Evitar réplicas sem recalcular as cotas. O despachante tem dono único.
+  Reservar dois lugares além das tarefas, um para o sinal de vida e outro
+  para registrar revogações.
 - Manter a janela de dois segundos para agrupar mensagens. A entrada agenda
   a leitura para o primeiro instante útil, preservando uma sinalização mais
-  antiga. Uma interrupção de contato acorda a fila imediatamente. A conclusão
+  antiga. Medir a janela na gravação da entrada, depois de conquistar o
+  bloqueio. Uma interrupção de contato acorda a fila imediatamente. A conclusão
   de uma tarefa acorda o distribuidor para a próxima empresa. Se houver perda
   do aviso, permanece a varredura de segurança do ADR 0063.
 
@@ -96,3 +102,17 @@ injetados não foram calibrados no provedor. Um canal lento por empresa, mais
 turnos na mesma conversa ou saturação da API mudam o resultado. Uma máquina
 de produção com 8 GB ainda precisa de medição de CPU, memória e I/O antes
 de aceitar a mesma densidade.
+
+Depois da revisão independente, a sonda mede também a espera anterior ao
+webhook, o aceite registrado no banco e o pico real de entradas. Confere os
+recibos de cada uma das cem autorizações, a conciliação do consumo, filas,
+tentativas, situações do canal e incidentes. Na nova rajada sem espera
+artificial, com `TRIBEL_LAB_SLO_MS=8000`, 32,2 entradas por segundo e pico de
+40 em um segundo, ficaram até 100 pedidos em aberto. Houve 500 comandos de
+preparação, 600 durante a carga e 100 conferências após a execução. A meta
+local passou com P95 de 6,425 s da gravação da entrada ao aceite simulado.
+A conclusão da tarefa medida a partir do envio do webhook teve P95 de
+6,524 s. Já da hora planejada da jornada até a conclusão foram 9,529 s,
+incluindo a espera pelas oito vagas de cliente e as operações de Agenda que
+antecedem a conversa. Os únicos incidentes críticos foram a falta das duas
+provas de custódia externa, esperada no laboratório. Sem inferência real.
