@@ -96,7 +96,12 @@ alcance da extração, os limites e os dados sensíveis.
    escolha privada separada contendo o identificador dessa empresa. A opção
    periódica `backup --interval 300` exige cofre externo e autorização de
    custo. Medir duração, espaço, operações do provedor e idade da última
-   cópia concluída. Ajustar a frequência ao consumo real.
+   cópia concluída. Ajustar a frequência ao consumo real. Usar um único
+   serviço periódico por instalação. O diretório de preparação exclui uma
+   segunda instância local. Se o cadastro estiver ocupado, a cópia aguarda
+   até 30 segundos e abre incidente se precisar adiar esse ciclo. Uma falha
+   após iniciar o envio aguarda a próxima janela. O cadastro aguarda a cópia
+   liberar o inventário e sinaliza demora a partir de um minuto.
 3. Em um ambiente de recuperação com Restic, sem banco nem aplicação,
    usar `fetch --choice ESCOLHA --escrow CHAVE --exchange SAIDA`.
    A saída nova é **privada e decifrada**. Usar armazenamento temporário

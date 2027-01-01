@@ -16,13 +16,22 @@ from .policy import seed
 from .storage import CONTROL, Storage, directory, event, revisions, stamp
 
 
+class Busy(BlockingIOError):
+    """The operator lock was taken. This caller did not start a transaction."""
+
+
 @contextmanager
 def operator(root):
     directory(root)
     path = root / "provision.lock"
     create = 0 if os.path.lexists(path) else os.O_CREAT | os.O_EXCL
     with os.fdopen(os.open(path, os.O_NOFOLLOW | os.O_RDONLY | create, 0o600), "rb") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Busy from None
+        if not os.path.samestat(os.fstat(lock.fileno()), path.lstat()):
+            raise OSError
         yield
 
 

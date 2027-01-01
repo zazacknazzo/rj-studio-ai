@@ -160,16 +160,11 @@ def role_check(task):
 
 
 def backup(store, args):
-    import time
-
     vault = Vault.read(args.vault)
     if args.interval is not None:
         check(vault.external and 60 <= args.interval <= 600)
         with runtime.shutdown_event() as stop:
-            while not stop.is_set():
-                start = time.monotonic()
-                archive.backup(store, vault, args.spool)
-                stop.wait(max(15, args.interval - (time.monotonic() - start)))
+            runtime.snapshots(store, vault, args.spool, args.interval, stop)
         return
     if args.out:
         vault.separate(args.out)

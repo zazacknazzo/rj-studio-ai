@@ -226,3 +226,123 @@ def test_private_configuration_is_never_reflected_on_mistake(store, tmp_path, mo
         with pytest.raises(ValueError), runtime.listen(folder, "web"):
             pass
         assert point.is_symlink() and secret in path.read_text()
+
+
+class Cycle:
+    """No wall-clock minute in tests. Stop at the end of one scheduled interval."""
+
+    def __init__(self, after=None):
+        self.done = False
+        self.waits = []
+        self.after = after
+
+    def is_set(self):
+        return self.done
+
+    def wait(self, delay):
+        self.waits.append(delay)
+        if delay >= 10:
+            self.done = True
+        elif self.after:
+            self.after()
+        return self.done
+
+
+def test_periodic_preparation_survives_a_slow_capture_and_keeps_the_signup(
+    store, tmp_path, monkeypatch
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from tempfile import TemporaryDirectory
+    from threading import Event
+
+    from rj_studio_ai.tribel import archive, archive_data
+
+    key, _ = request_company(store)
+    waiting, release, resumed = Event(), Event(), Event()
+    original = archive_data.capture
+
+    def slow(db, subject, folder):
+        waiting.set()
+        assert release.wait(15)
+        return original(db, subject, folder)
+
+    monkeypatch.setattr(archive_data, "capture", slow)
+
+    def handover():
+        release.set()
+        task.result(10)
+        resumed.set()
+        stop.done = len(stop.waits) > 1
+
+    stop = Cycle(handover)
+    with TemporaryDirectory(dir=tmp_path) as temp, ThreadPoolExecutor(1) as pool:
+        task = pool.submit(archive.snapshot, store, Path(temp))
+        try:
+            assert waiting.wait(10)
+            with pytest.raises(BlockingIOError):
+                runtime.prepare(store, stop, once=True)
+            assert runtime.prepare(store, stop) == dict(completed=1)
+            assert resumed.is_set()
+        finally:
+            release.set()
+    with store.control() as db:
+        assert db.execute(
+            "SELECT state,failures FROM tenants WHERE id=%s", (key,)
+        ).fetchone() == dict(state="trial", failures=0)
+        assert (
+            db.execute(
+                "SELECT count(*) AS n FROM admin_events WHERE event='provision.completed'"
+            ).fetchone()["n"]
+            == 1
+        )
+
+
+def test_timer_retries_only_unstarted_contention_and_never_repeats_uncertain_upload(
+    store, tmp_path, monkeypatch
+):
+    from contextlib import ExitStack
+    from types import SimpleNamespace
+
+    from rj_studio_ai.tribel import archive
+
+    attempts = []
+
+    def save(folder, tag):
+        assert (folder / "index.json").exists()
+        attempts.append(tag)
+        raise BlockingIOError("Simulação após a tentativa de upload")
+
+    spool = tmp_path / "spool"
+    spool.mkdir(mode=0o700)
+    vault = SimpleNamespace(external=True, separate=lambda *_: None, save=save)
+    with runtime.single(spool), pytest.raises(BlockingIOError):
+        runtime.snapshots(store, vault, spool, 60, Cycle())
+    with ExitStack() as lease:
+        lease.enter_context(provision.operator(store.root))
+        stop = Cycle(lease.close)
+        runtime.snapshots(store, vault, spool, 60, stop)
+    assert len(attempts) == 1 and len(stop.waits) == 2
+    with store.control() as db:
+        assert db.execute("SELECT code FROM incidents WHERE resolved_at IS NULL").fetchall() == [
+            dict(code="backup.failed")
+        ]
+    with provision.operator(store.root):
+        stop = Cycle()
+        runtime.snapshots(store, vault, spool, 60, stop)
+        assert len(stop.waits) == 7 and len(attempts) == 1
+    with store.control() as db:
+        assert {
+            x["code"] for x in db.execute("SELECT code FROM incidents WHERE resolved_at IS NULL")
+        } == {"backup.failed", "backup.busy"}
+
+    def success(*_):
+        attempts.append("next")
+        return dict(snapshot="1" * 64, bytes=1, added_bytes=1)
+
+    vault.save = success
+    monkeypatch.setattr(archive, "repository_id", lambda *_: "2" * 64)
+    runtime.snapshots(store, vault, spool, 60, Cycle())
+    assert len(attempts) == 2 and attempts[-1] == "next"
+    with store.control() as db:
+        assert not db.execute("SELECT 1 FROM incidents WHERE resolved_at IS NULL").fetchone()
+    assert not any(spool.iterdir())

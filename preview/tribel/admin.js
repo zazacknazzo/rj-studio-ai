@@ -82,6 +82,7 @@ const notes = {
   "database.capacity": "Limite de conexões próximo",
   "restore.unproven": "Restauração completa sem comprovação recente",
   "backup.failed": "Última cópia falhou",
+  "backup.busy": "Cópia adiada durante outra operação",
   "backup.unproven": "Cópia de segurança sem comprovação recente",
   "worker.offline": "Atendimento sem sinal recente",
   "authority.revocation": "Conferir revogação do canal",

@@ -142,22 +142,32 @@ def snapshot(store, folder):
     return data
 
 
+class Busy(BlockingIOError):
+    """No upload or external effect has been attempted."""
+
+
 def backup(store, vault, spool):
     # Keep a second backup from taking over the proof while an older upload
     # is still outstanding. Do not block tenant creation during network I/O.
     with os.fdopen(os.open(store.root / "key", os.O_NOFOLLOW | os.O_RDONLY), "rb") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Busy from None
         return capture_and_save(store, vault, spool)
 
 
 def capture_and_save(store, vault, spool):
     try:
         directory(spool)
-        check(not spool.is_relative_to(store.root))
+        content.outside(spool, store.root)
         vault.separate(spool, store.root)
         with TemporaryDirectory(dir=spool) as staging:
             folder = Path(staging)
-            index = snapshot(store, folder)
+            try:
+                index = snapshot(store, folder)
+            except provision.Busy:
+                raise Busy from None
             stats = vault.save(folder, tag(store.instance))
             repository = repository_id(store, vault, folder)
         started = datetime.fromisoformat(index["started"])
@@ -190,7 +200,10 @@ def capture_and_save(store, vault, spool):
                 ),
             )
             observe.signal(db, "backup.failed", issue=False)
+            observe.signal(db, "backup.busy", issue=False)
         return summary
+    except Busy:
+        raise
     except Exception:
         with store.control() as db:
             db.execute("UPDATE heartbeat SET health='degraded' WHERE component='backup'")

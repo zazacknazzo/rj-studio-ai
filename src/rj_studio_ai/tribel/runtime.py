@@ -7,6 +7,7 @@ import os
 import signal
 import socket
 import stat
+import time
 from contextlib import closing, contextmanager
 from threading import Event
 
@@ -18,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 from rj_studio_ai.livia_pg.identity import Form
 
-from . import activation, authority, dispatch, http, ingress, observe, provision, scheduler
+from . import activation, archive, authority, dispatch, http, ingress, observe, provision, scheduler
 from .archive_data import check
 from .settings import Settings
 from .storage import directory, private
@@ -211,8 +212,26 @@ def work(store, *, authority_file, api_file, workers):
 
 def prepare(store, stop, *, once=False):
     count = 0
+    waiting = None
     while not stop.is_set():
-        made = provision.provision_one(store)
+        try:
+            made = provision.provision_one(store)
+        except provision.Busy:
+            if once:
+                raise
+            now = time.monotonic()
+            if waiting is None:
+                waiting = now
+            with store.control() as db:
+                observe.heartbeat(
+                    db,
+                    "provisioner",
+                    "degraded" if now - waiting >= 60 else "ok",
+                    dict(completed=count, waiting=True),
+                )
+            stop.wait(1)
+            continue
+        waiting = None
         count += int(made)
         with store.control() as db:
             observe.heartbeat(db, "provisioner", "ok", dict(completed=count))
@@ -221,3 +240,46 @@ def prepare(store, stop, *, once=False):
         if not made:
             stop.wait(3)
     return dict(completed=count)
+
+
+@contextmanager
+def single(folder):
+    """One local scheduler for each private state directory."""
+    check(folder.is_absolute() and folder.resolve() == folder)
+    directory(folder)
+    descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        check(os.path.samestat(os.fstat(descriptor), folder.lstat()))
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def snapshots(store, vault, spool, interval, stop):
+    check(vault.external and 60 <= interval <= 600)
+    with single(spool):
+        _periodic_capture(store, vault, spool, interval, stop)
+
+
+def _periodic_capture(store, vault, spool, interval, stop):
+    """Wait at most 30s for a local lock. Never immediately replay a started upload."""
+    while not stop.is_set():
+        start = time.monotonic()
+        for turn in range(7):
+            if stop.is_set():
+                return
+            try:
+                archive.backup(store, vault, spool)
+            except archive.Busy:
+                if turn < 6:
+                    stop.wait(5)
+                    continue
+                with store.control() as db:
+                    observe.signal(db, "backup.busy")
+            except Exception:
+                # capture_and_save has marked the failure. If the control DB
+                # itself is unavailable, the independent observer sees the gap.
+                logging.getLogger("tribel").error("backup.failed")
+            break
+        stop.wait(max(15, interval - (time.monotonic() - start)))

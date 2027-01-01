@@ -893,3 +893,21 @@ Em andamento a repetição dos 16 casos locais da migração. Próximo comando
 de Linux `bash scripts/ci_pg_fixture.sh v7` pelo fluxo manual na branch.
 A causa precisa no executor anterior não foi observada diretamente.
 Seguem contenção, supervisão e distribuição.
+
+## CP25h · Cadastro e captura no mesmo servidor
+
+O teste novo reproduziu a parada do cadastro ao disputar a trava de cópia.
+Classificar a contenção antes do início separadamente de erros de um envio.
+O cadastro mantém a fila e sinaliza espera. O serviço de cópia recusa
+outro responsável pelo mesmo diretório, aguarda de forma limitada, registra
+adiamento quando necessário e evita repetir de imediato um envio incerto.
+Os comandos avulsos continuam mostrando que a instalação está ocupada.
+
+Passaram 42/42 testes do conjunto de manutenção, operação, armazenamento,
+serviços e custo. A repetição dedicada passou em 2/2 também com a recusa de
+um segundo agendador. Os 16/16 ensaios locais de migração passaram após a
+distinção do VACUUM. A repetição Linux 53104662304 e os ensaios completos de
+custódia ainda estão em execução. Nenhuma cópia externa ou envio real.
+
+Em andamento a passagem de sinais agregados para um processo de aviso
+isolado. Próximo comando `python -m pytest -q tests/test_tribel_monitor.py`.
