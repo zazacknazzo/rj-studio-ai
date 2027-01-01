@@ -17,18 +17,49 @@ def backlog(db):
 
 def service(db):
     with db.cursor(row_factory=dict_row) as cur:
-        return (
-            cur.execute("""WITH period AS (
+        return cur.execute("""WITH period AS (
             SELECT date_trunc('month',now() AT TIME ZONE zone) AT TIME ZONE zone AS since
             FROM agenda_control
           ), recent AS MATERIALIZED (
             SELECT state,actor,job,seen_at FROM whatsapp_entries,period WHERE seen_at>=since
-          ), latency AS (
-            SELECT round(extract(epoch FROM (j.finished_at - min(e.seen_at)))*1000)::bigint AS ms
-            FROM whatsapp_jobs j JOIN recent e ON e.job=j.id
+          ), latency AS MATERIALIZED (
+            -- The completed reply belongs to this month. Include its entire
+            -- burst even if its first message arrived just before midnight.
+            SELECT j.id,
+                (extract(epoch FROM (j.finished_at-min(e.seen_at)))*1000000)::bigint AS total_us,
+                (extract(epoch FROM (j.started_at-min(e.seen_at)))*1000000)::bigint AS queue_us
+            FROM whatsapp_jobs j JOIN whatsapp_entries e ON e.job=j.id CROSS JOIN period
             WHERE j.source='assistant' AND j.state='sent' AND e.actor='peer'
-                  AND NOT j.reconciled_delivery AND j.finished_at>=e.seen_at
-            GROUP BY j.id,j.finished_at
+              AND NOT j.reconciled_delivery AND j.finished_at>=since AND j.finished_at<=now()
+            GROUP BY j.id,j.started_at,j.finished_at HAVING max(e.seen_at)<=j.finished_at
+          ), calls AS (
+            -- Settlement of a send follows acceptance, outside the customer-facing interval.
+            SELECT a.job, sum(a.authorize_us) +
+                  sum(a.settle_us) FILTER(WHERE a.kind='model') AS authorization_us,
+                sum(a.external_us) FILTER(WHERE a.kind='model') AS model_us,
+                sum(a.external_us) FILTER(WHERE a.kind='send') AS transport_us
+            FROM whatsapp_attempts a JOIN latency l ON l.id=a.job
+            GROUP BY a.job
+            HAVING bool_and(a.authorize_us IS NOT NULL AND a.external_us IS NOT NULL
+                AND a.settled_at IS NOT NULL AND
+                (a.kind='send' OR a.settle_us IS NOT NULL))
+                AND count(*) FILTER(WHERE a.kind='model') IN (2,3)
+                AND count(*) FILTER(WHERE a.kind='send')=1
+          ), complete AS (
+            SELECT l.*, a.authorization_us, a.model_us, a.transport_us,
+                total_us-queue_us-authorization_us-model_us-transport_us AS platform_us
+            FROM latency l JOIN calls a ON l.id=a.job
+            WHERE queue_us>=0 AND queue_us+authorization_us+model_us+transport_us<=total_us
+          ), timing AS (
+            SELECT jsonb_build_object(
+                'sample',count(*),
+                'mean_ms',round(avg(total_us)/1000),
+                'queue_ms',round(avg(queue_us)/1000),
+                'authorization_ms',round(avg(authorization_us)/1000),
+                'model_ms',round(avg(model_us)/1000),
+                'transport_ms',round(avg(transport_us)/1000),
+                'platform_ms',round(avg(platform_us)/1000)) AS parts
+            FROM complete
           )
           SELECT (SELECT count(*) FROM recent WHERE actor='peer') AS incoming,
             (SELECT count(*) FROM recent WHERE actor IN ('team','assistant')
@@ -44,9 +75,10 @@ def service(db):
             (SELECT count(*) FROM whatsapp_attempts WHERE settled_at IS NULL
                 AND (evidence='unknown' OR at<now()-interval '2 minutes')) AS unsettled,
             (SELECT count(*) FROM whatsapp_jobs WHERE state='unknown') AS uncertain,
-            count(ms) AS sample,
-            count(ms) FILTER(WHERE ms<8000) AS under_eight_seconds,
-            percentile_disc(0.50) WITHIN GROUP (ORDER BY ms) AS median_ms,
-            percentile_disc(0.95) WITHIN GROUP (ORDER BY ms) AS p95_ms FROM latency""").fetchone()
-            | backlog(db)
-        )
+            (SELECT parts FROM timing) AS timing,
+            count(*) AS sample,
+            count(*) FILTER(WHERE total_us<8000000) AS under_eight_seconds,
+            round((percentile_disc(0.50) WITHIN GROUP (ORDER BY total_us))/1000.0)::bigint
+                AS median_ms,
+            round((percentile_disc(0.95) WITHIN GROUP (ORDER BY total_us))/1000.0)::bigint
+                AS p95_ms FROM latency""").fetchone() | backlog(db)

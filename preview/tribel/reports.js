@@ -15,7 +15,11 @@ import {
 } from "./ui.js";
 
 export const seconds = (value) =>
-  value == null ? "—" : (value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " s";
+  value == null
+    ? "—"
+    : value < 10
+      ? "< 0,01 s"
+      : (value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " s";
 const count = (value) => value.toLocaleString("pt-BR");
 export function metric(label, n, d) {
   const share = d
@@ -23,6 +27,24 @@ export function metric(label, n, d) {
     : "—";
   return `<div class="metric"><div><strong>${s(label)}</strong><span>${s(share)}</span></div>
     <progress value="${Number(n)}" max="${Number(d) || 1}" aria-label="${s(label)}"></progress><small>${s(count(n))} de ${s(count(d))}</small></div>`;
+}
+export function responseTiming(m) {
+  const t = m?.timing;
+  if (!t?.sample) return "";
+  const n = t.sample === 1 ? "1 resposta" : count(t.sample) + " respostas";
+  return `<details class="response-timing">
+    <summary>Tempo médio por etapa</summary>
+    <p>${s(n)} com todas as etapas medidas, de ${s(count(m.sample))} no total.</p>
+    ${rows({
+      "Espera na fila": seconds(t.queue_ms),
+      Autorizações: seconds(t.authorization_ms),
+      "Chamadas de IA": seconds(t.model_ms),
+      "Envio ao WhatsApp": seconds(t.transport_ms),
+      "Outras etapas da plataforma": seconds(t.platform_ms),
+      "Média até o aceite": seconds(t.mean_ms),
+    })}
+    <small>A fila inclui o tempo para juntar mensagens seguidas. As autorizações incluem a conferência do limite e o registro dos custos. Os tempos são arredondados.</small>
+  </details>`;
 }
 function service(m) {
   return `<section class="panel">
@@ -34,7 +56,8 @@ function service(m) {
     <section class="panel">
       <div class="section-title"><h2>Tempo de resposta</h2>${pill(m.sample === 1 ? "1 resposta" : count(m.sample) + " respostas")}</div>
       ${m.sample ? rows({ Mediana: seconds(m.median_ms), "Percentil 95": seconds(m.p95_ms) }) + metric("Abaixo de 8 segundos", m.under_eight_seconds, m.sample) : "<p>Assim que houver respostas automáticas com tempo registrado neste mês, os indicadores aparecerão aqui.</p>"}
-      <details><summary>Como medimos</summary><p>Da primeira mensagem recebida em cada grupo até a aceitação da resposta automática. Excluímos envios conciliados posteriormente. O percentil 95 indica o tempo em que pelo menos 95% dessas respostas foram aceitas.</p></details>
+      ${responseTiming(m)}
+      <details><summary>Como medimos</summary><p>Contamos as respostas automáticas aceitas neste mês, desde a primeira mensagem de cada grupo até o aceite pelo provedor. Excluímos envios conciliados posteriormente. O percentil 95 indica o tempo em que pelo menos 95% dessas respostas foram aceitas.</p></details>
     </section>
     <section class="panel">
       <div class="section-title"><h2>Fila agora</h2>${link("conversas/equipe", "Ver equipe", "hand", "text-link")}</div>

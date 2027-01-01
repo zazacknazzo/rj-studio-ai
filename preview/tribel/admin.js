@@ -42,7 +42,7 @@ import {
   subscribe,
   subscriptionOptions,
 } from "./offers.js";
-import { metric, seconds } from "./reports.js";
+import { metric, responseTiming, seconds } from "./reports.js";
 
 const serviceName = {
   observer: "Monitoramento",
@@ -188,7 +188,8 @@ function companyView(d, x) {
             ? `<section class="panel"><h2>Atendimento</h2>${rows({ "Entradas no mês": m.incoming, "Falhas de envio": m.failed, "Com a equipe": m.human, "Conversas na fila": m.waiting_threads ?? "—", "Mensagens na fila": m.waiting, "Maior espera": elapsed(m.oldest_ms), "Envios incertos": m.uncertain, "Respostas cronometradas": m.sample, Mediana: seconds(m.median_ms), "Percentil 95": seconds(m.p95_ms) })}
          <small>Fila na coleta de ${observed(obs.observed_at)}</small>
          ${metric("Entregas confirmadas entre as aceitas", m.delivered, m.accepted)}
-         <small>Tempo até a aceitação das respostas automáticas, sem incluir conciliações posteriores.</small></section>`
+         <small>Tempo até a aceitação das respostas automáticas, sem incluir conciliações posteriores.</small>
+         ${responseTiming(m)}</section>`
             : ""
         }
     </div>`;

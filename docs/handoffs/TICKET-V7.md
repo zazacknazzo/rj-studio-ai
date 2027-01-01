@@ -1587,3 +1587,20 @@ As fichas fictícias da recepção continuaram sem notas e preferências. A
 Próximo comando `python -m pytest -q tests/test_tribel_scheduler.py -k
 breakdown` no laboratório com Worker. A média por etapa de cada resposta
 ainda não aparece no relatório.
+
+## CP40a · Separar as etapas da demora
+
+O controle da Tribel e a empresa passaram a receber médias sobre a mesma
+amostra completa de respostas. O tempo inclui a primeira entrada da rajada
+mesmo que o mês mude antes do aceite. Registros sem cronômetro continuam
+fora das médias por etapa. A [decisão 0063](../decisions/0063-distribuicao-e-medicao.md)
+detalha os limites e a edição 017 de empresa.
+
+Passaram 116 testes de despacho, custo, manutenção, armazenamento, supervisão
+e recuperação, além da jornada nas duas telas e da atualização desde a
+edição 015 com duas interrupções. A simulação inseriu atrasos conhecidos
+individualmente e conferiu que os agregados não levavam texto ao controle.
+A exibição de tempos menores que um centésimo foi refinada após a captura.
+O ensaio associado ao consentimento e a nova revisão de concorrência seguem
+à parte. Próximo comando `python -m pytest -q tests/test_tribel_channels.py
+-k 'stop or opt_out or suspension_receives'` no laboratório descartável.

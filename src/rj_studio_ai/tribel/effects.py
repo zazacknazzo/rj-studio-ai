@@ -1,6 +1,8 @@
 """Reserve before I/O. Reconciliation may repeat a proof, never the effect."""
 
 import time
+from contextlib import contextmanager
+from dataclasses import dataclass
 from hashlib import sha256
 
 from rj_studio_ai.generation import GenerationFailure
@@ -10,6 +12,23 @@ from rj_studio_ai.waha_monthly_budget import period
 
 from . import authority, costs, language, queue
 from .activation import Blocked, now_ms, require
+
+
+@dataclass
+class Durations:
+    """Elapsed times only. No text, destination, request ID or provider credentials."""
+
+    authorize_us: int | None = None
+    external_us: int | None = None
+    settle_us: int | None = None
+
+    @contextmanager
+    def measure(self, field):
+        start = time.monotonic_ns()
+        try:
+            yield
+        finally:
+            setattr(self, field, max(0, time.monotonic_ns() - start) // 1000)
 
 
 def identity(run, s, task, phase):
@@ -37,14 +56,24 @@ def attempt(s, task, phase, claim, hold=None):
     )
 
 
-def proof(run, tenant, claim, outcome, detail, amount, *, witnessed=True, grant=None):
+def proof(run, tenant, claim, outcome, detail, amount, *, timing, witnessed=True, grant=None):
     receipt = run.store.digest("effect-receipt", canonical([claim.args(), outcome, detail, amount]))
     with run.store.company(tenant, write=True) as db:
         require(
             db.execute(
-                """UPDATE whatsapp_attempts SET receipt=%s,evidence=%s,charged=%s
+                """UPDATE whatsapp_attempts SET receipt=%s,evidence=%s,charged=%s,
+                     authorize_us=%s,external_us=%s
                   WHERE id=%s AND participant=%s AND wire=%s AND receipt IS NULL RETURNING id""",
-                (receipt, outcome, amount, claim.identity, claim.participant, claim.wire),
+                (
+                    receipt,
+                    outcome,
+                    amount,
+                    timing.authorize_us,
+                    timing.external_us,
+                    claim.identity,
+                    claim.participant,
+                    claim.wire,
+                ),
             ).fetchone(),
             "effect.receipt",
         )
@@ -54,12 +83,13 @@ def proof(run, tenant, claim, outcome, detail, amount, *, witnessed=True, grant=
         # A signed refusal is final. A lost response is not a refusal.
         return
     if witnessed:
-        run.runtime.settle(grant, claim, receipt, amount)
+        with timing.measure("settle_us"):
+            run.runtime.settle(grant, claim, receipt, amount)
     with run.store.company(tenant, write=True) as db:
         db.execute(
-            """UPDATE whatsapp_attempts SET settled_at=clock_timestamp()
+            """UPDATE whatsapp_attempts SET settled_at=clock_timestamp(),settle_us=%s
                  WHERE id=%s AND receipt=%s""",
-            (claim.identity, receipt),
+            (timing.settle_us, claim.identity, receipt),
         )
 
 
@@ -95,15 +125,18 @@ def model(run, task, provider, phase, wire):
     started = False
     metric = None
     content = None
+    timing = Durations()
     before = time.monotonic()
     try:
-        run.runtime.consume(cfg, claim)
+        with timing.measure("authorize_us"):
+            run.runtime.consume(cfg, claim)
         witnessed = True
         with queue.scope(run, task.tenant, task) as current:
             require(current.grant == cfg and claim.month == period(now_ms()))
         # Release every lease, transaction and advisory lock before inference.
         started = True
-        content, metric = provider.infer(wire, remaining_budget=35)
+        with timing.measure("external_us"):
+            content, metric = provider.infer(wire, remaining_budget=35)
     except authority.Denied:
         witnessed = False
         raise
@@ -121,6 +154,7 @@ def model(run, task, provider, phase, wire):
             outcome,
             [inputs, outputs],
             amount,
+            timing=timing,
             witnessed=witnessed,
             grant=cfg,
         )

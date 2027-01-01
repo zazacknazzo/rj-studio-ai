@@ -61,6 +61,7 @@ class Submission:
         self.run = run
         self.task = task
         self.prepared = prepared
+        self.timing = effects.Durations()
         self.used = self.started = False
         self.witnessed = None
         self.claim = None
@@ -102,7 +103,8 @@ class Submission:
             )
         self.claim = claim
         try:
-            run.runtime.consume(self.grant, claim)
+            with self.timing.measure("authorize_us"):
+                run.runtime.consume(self.grant, claim)
         except authority.Denied:
             self.witnessed = False
             raise
@@ -117,8 +119,9 @@ class Submission:
                 and run.store.available(),
                 "delivery.changed",
             )
-            self.started = True
-            yield
+            with self.timing.measure("external_us"):
+                self.started = True
+                yield
 
     def record(self, result, external):
         task = self.task
@@ -167,6 +170,7 @@ class Submission:
             result,
             external,
             None if result == "unknown" else 0,
+            timing=self.timing,
             witnessed=self.witnessed,
             grant=self.grant,
         )

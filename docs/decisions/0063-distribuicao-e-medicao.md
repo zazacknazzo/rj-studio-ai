@@ -50,3 +50,40 @@ Medir saturação antes de aumentar executores, inclusive o limite global de
 conexões nos demais processos. Se houver falha, pausar canais, aguardar ou
 conciliar trabalhos incertos e retornar com as instruções de recuperação.
 Não remover a tabela de tentativas nem reabrir épocas de autorização.
+
+## Decomposição do tempo de resposta
+
+Desde a edição 017 de empresa, medir cada intervalo de autorização e cada
+chamada externa no processo de atendimento com relógio monotônico. Gravar
+durações em microssegundos nas mesmas transações que já registram o recibo
+e sua conciliação. A medição não altera a assinatura, os valores reservados,
+a prova da entrega ou a decisão de repetir uma operação. Colunas nulas
+preservam o significado do histórico e das interrupções.
+
+O mês da latência é o do aceite automático registrado. Usar toda a rajada,
+inclusive se a primeira entrada ocorreu no mês anterior. A contagem das
+mensagens recebidas continua no respectivo mês de entrada. Comparar com
+o limite de oito segundos antes do arredondamento. Não incluir conciliações
+posteriores nem respostas humanas no tempo automático.
+
+- Fila desde a primeira entrada local do grupo até o início do trabalho,
+  incluindo a espera intencional para unir mensagens.
+- Autorizações antes das chamadas de modelo e do envio, mais os acertos de
+  modelo. O acerto do envio ocorre depois do aceite e fica de fora.
+- IA em todas as chamadas do turno. Inclui o tempo do adaptador do modelo.
+- Transporte apenas na chamada HTTP ao provedor do WhatsApp.
+- Plataforma como tempo residual. Inclui persistência, verificações locais,
+  formação do contexto e esperas por recursos. Não é uma medida de CPU.
+
+Exibir médias das cinco parcelas para a mesma população de respostas com
+medições completas, junto do seu tamanho e da amostra total. Excluir da
+decomposição intervalos impossíveis, inclusive por correção do relógio.
+Não somar percentis de etapas. Um tempo medido de menos de 10 ms aparece
+como `< 0,01 s`. Os números do laboratório incluem provedores fictícios.
+Um aceite não prova que a pessoa recebeu ou leu a mensagem.
+
+Uma única distribuição por chamada de IA ocultaria a fila e o custo de
+fazer mais de uma chamada no mesmo turno. Não enviar eventos individuais
+ao controle. Para reverter, manter o aplicativo anterior junto de seu
+banco anterior enquanto não houver escritas posteriores. Depois disso,
+seguir a conciliação de atualização da instalação.

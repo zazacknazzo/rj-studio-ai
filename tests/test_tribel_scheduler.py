@@ -514,3 +514,71 @@ def test_health_snapshot_cannot_dismiss_a_newer_failure(line, monkeypatch):
         assert unresolved() >= codes
         assert observe.scan_business(line.store, key)
         assert not (codes & unresolved())
+
+
+def test_automatic_time_breakdown_uses_one_complete_cohort_including_the_burst(line, monkeypatch):
+    from time import sleep
+
+    from rj_studio_ai.providers.ycloud import YCloudAPI
+
+    with operating(line) as (key, user, admin, lab, run):
+        model = Model()
+        model.say()
+        model.callback = lambda phase: sleep(0.012)
+        engine = dispatch.Dispatcher(run, fixture=model.transport)
+        authorize, settle, exchange = lab.runtime.consume, lab.runtime.settle, YCloudAPI._exchange
+
+        def consume(*args, **kw):
+            sleep(0.005)
+            return authorize(*args, **kw)
+
+        def confirm(*args, **kw):
+            sleep(0.006)
+            return settle(*args, **kw)
+
+        def send(*args, **kw):
+            sleep(0.017)
+            return exchange(*args, **kw)
+
+        call = line.web.request
+        assert call("reports", user)["service"]["timing"]["sample"] == 0
+        with monkeypatch.context() as patch:
+            patch.setattr(lab.runtime, "consume", consume)
+            patch.setattr(lab.runtime, "settle", confirm)
+            patch.setattr(YCloudAPI, "_exchange", send)
+            line.emit(key, "Mensagem privada de teste")
+            line.emit(key, "Mais uma mensagem")
+            flush(line, key)
+            assert engine.process(key) == "accepted"
+        data = call("reports", user)["service"]
+        split = data["timing"]
+        assert split["sample"] == data["sample"] == 1 and data["incoming"] == 2
+        assert split["model_ms"] >= 24 and split["transport_ms"] >= 17
+        assert split["authorization_ms"] >= 27
+        assert split["mean_ms"] == data["median_ms"]
+        fields = ["queue_ms", "authorization_ms", "model_ms", "transport_ms", "platform_ms"]
+        assert all(split[k] >= 0 for k in fields)
+        assert abs(sum(split[k] for k in fields) - split["mean_ms"]) <= 3
+        assert observe.scan_business(line.store, key)
+        panel = call("tribel", admin)
+        assert panel["statistics"][0]["service"]["timing"] == split
+        assert "Mensagem privada" not in str(panel)
+        with line.store.company(key, write=True) as db:
+            # A batch can begin before midnight and finish in the next month.
+            db.execute("""UPDATE whatsapp_entries SET seen_at=(SELECT
+                 (date_trunc('month',now() AT TIME ZONE zone) AT TIME ZONE zone)
+                 -interval '30 seconds' FROM agenda_control)
+                 WHERE id=(SELECT min(id) FROM whatsapp_entries WHERE actor='peer')""")
+        next_month = call("reports", user)["service"]
+        assert next_month["incoming"] == 1 and next_month["sample"] == 1
+        assert next_month["timing"]["queue_ms"] >= 30000
+        assert next_month["median_ms"] >= 30000
+        with line.store.company(key, write=True) as db:
+            db.execute("UPDATE whatsapp_attempts SET authorize_us=NULL WHERE phase='review'")
+        missing = call("reports", user)["service"]
+        assert missing["sample"] == 1 and missing["timing"]["sample"] == 0
+        assert all(v is None for k, v in missing["timing"].items() if k != "sample")
+        with line.store.company(key, write=True) as db:
+            db.execute("UPDATE whatsapp_jobs SET reconciled_delivery=true")
+        repaired = call("reports", user)["service"]
+        assert repaired["sample"] == repaired["timing"]["sample"] == 0

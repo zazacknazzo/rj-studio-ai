@@ -87,7 +87,7 @@ def companies(store, directory):
                 f"{n}\t{digest}\t{store.instance}\t{tenant}\n".encode()
                 for n, digest in stamp("company")
             ]
-            assert len(expected) == (15 if os.getenv("TRIBEL_PRIOR_RUN") else 16)
+            assert len(expected) == (15 if os.getenv("TRIBEL_PRIOR_RUN") else 17)
             assert sorted(ledger) == sorted(expected)
             del data["tables"]["tribel_schema"]
             if tenant == ids[0]:
@@ -440,15 +440,15 @@ def test_from_earlier_release(tmp_path, cold, request, monkeypatch):
         assert not store.available()
         cold()
         cold(source)
-        midway = inspect_company(summary["second"], 15 + i)
+        midway = inspect_company(summary["second"], 15 if i == 0 else 17)
         inspect_company(summary["first"], 15)
         with pytest.raises(ValueError):
             invoke("thaw")
         assert not store.available()
     assert invoke("upgrade") == dict(frozen=True, companies=2, schema=target)
     assert invoke("upgrade") == dict(frozen=True, companies=2, schema=target)
-    assert inspect_company(summary["second"], 16) == midway
-    inspect_company(summary["first"], 16)
+    assert inspect_company(summary["second"], 17) == midway
+    inspect_company(summary["first"], 17)
     assert invoke("thaw") == dict(frozen=False, companies=2, schema=target)
     with pytest.raises((ValueError, FileNotFoundError)):
         invoke("upgrade")

@@ -204,6 +204,11 @@ def schedule(b, line, key, worker, service):
         p.locator("#ag-next").click()
         b.expect(p.locator("#ag-daylist")).to_have_text("1 visita")
         b.capture("first-result")
+        b.navigate("relatorios")
+        p.locator(".response-timing summary").click()
+        b.expect(p.locator(".response-timing")).to_contain_text("2 respostas com todas as etapas")
+        b.expect(p.locator(".response-timing")).to_contain_text("Chamadas de IA")
+        b.capture("first-latency")
         with line.store.company(key) as db:
             assert db.execute(
                 "SELECT count(*) FROM agenda_records WHERE kind='visits'"
